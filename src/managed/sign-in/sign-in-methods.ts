@@ -1,9 +1,9 @@
 /**
  * Which personal sign-in methods this deployment offers (DG-397). A deployment of the
  * `better-auth` identity kind answers `GET /api/identity/better-auth/methods` with 200
- * `{"google": boolean, "passkey": boolean, "passwordReset": boolean, "sso": boolean}`
- * (`passwordReset` since contract 1.36.0, DG-398; `sso` since 1.48.0, DG-399; an answer without
- * either still reads). Any other answer (the foundation's 401 on a
+ * `{"google": boolean, "passkey": boolean, "passwordReset": boolean, "sso": "oidc" | "saml" | null}`
+ * (`passwordReset` since contract 1.36.0, DG-398; `sso` since 1.48.0, DG-399, naming the
+ * protocol rather than a boolean since DG-399 D5; an answer without either still reads). Any other answer (the foundation's 401 on a
  * deployment without the adapter, a 404 or 503, a malformed body, a network failure or no answer
  * within five seconds) means "not personal
  * sign-in": the screens keep the organization sign-in flow and wording.
@@ -24,19 +24,23 @@ export type SignInMethods = {
    */
   readonly passwordReset?: boolean;
   /**
-   * Whether single sign-on (OIDC or SAML) is configured (contract 1.48.0, DG-399): directory
-   * groups then decide who gets in, so there is no invitation link to hand out. Absent in an
-   * older answer, which means it is not.
+   * The single sign-on protocol, `"oidc"` or `"saml"`, or `null` without single sign-on
+   * (DG-399). While it is set, directory groups decide who gets in, so there is no invitation
+   * link to hand out, and the sign-in page posts exactly this providerId. Absent in an older
+   * answer, which means there is no single sign-on.
    */
-  readonly sso?: boolean;
+  readonly sso?: SsoProtocol | null;
 };
+
+/** The single sign-on protocols the methods answer may name. */
+export type SsoProtocol = "oidc" | "saml";
 
 export const SIGN_IN_METHODS_URL = "/api/identity/better-auth/methods";
 
 /** How long the gate waits for the answer before it shows the organization sign-in flow. */
 export const SIGN_IN_METHODS_TIMEOUT_MS = 5000;
 
-/** The keys an answer may carry besides `google` and `passkey`, each a boolean. */
+/** The keys an answer may carry besides `google` and `passkey`. */
 const OPTIONAL_KEYS = ["passwordReset", "sso"] as const;
 
 /** The methods an answer names, or `null` when it is not exactly the contract's shape. */
@@ -56,13 +60,16 @@ export function parseSignInMethods(
     google: boolean;
     passkey: boolean;
     passwordReset?: boolean;
-    sso?: boolean;
+    sso?: SsoProtocol | null;
   } = { google: record.google, passkey: record.passkey };
-  for (const key of OPTIONAL_KEYS) {
-    if (!(key in record)) continue;
-    const value = record[key];
-    if (typeof value !== "boolean") return null;
-    methods[key] = value;
+  if ("passwordReset" in record) {
+    if (typeof record.passwordReset !== "boolean") return null;
+    methods.passwordReset = record.passwordReset;
+  }
+  if ("sso" in record) {
+    const sso = record.sso;
+    if (sso !== null && sso !== "oidc" && sso !== "saml") return null;
+    methods.sso = sso;
   }
   return Object.freeze(methods);
 }

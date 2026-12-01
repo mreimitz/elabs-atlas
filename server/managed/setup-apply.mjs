@@ -194,7 +194,66 @@ export async function configWithStoredSetup(
     await sleep(SETUP_READ_PAUSE_MS);
   }
   if (stored === null) return base;
-  return loadManagedConfig({ ...env, ...storedEnvironment(stored, env) });
+  const filled = storedEnvironment(stored, env);
+  let config;
+  try {
+    config = loadManagedConfig({ ...env, ...filled });
+  } catch (error) {
+    throw storedConflict(error, filled);
+  }
+  return withStoredKeys(config, Object.keys(filled));
+}
+
+/**
+ * DG-399 D7a: `services.storedSetupKeys` names the environment keys a
+ * stored setting filled (names only, never values). `services.setup` keeps
+ * them as the start applied them; the administrator's single sign-on
+ * settings page leaves them out of what it shows as fixed by an
+ * environment key, so it shows as fixed only a field the operator's own
+ * environment sets (criterion 6). `services` and `organization` stay
+ * non-enumerable, as loadManagedConfig makes them.
+ */
+function withStoredKeys(config, keys) {
+  if (!config.services) return config;
+  return Object.freeze(
+    Object.defineProperties(
+      { ...config },
+      {
+        services: {
+          value: Object.freeze({
+            ...config.services,
+            storedSetupKeys: Object.freeze([...keys]),
+          }),
+          enumerable: false,
+        },
+        organization: { value: config.organization, enumerable: false },
+      },
+    ),
+  );
+}
+
+/**
+ * DG-399 D1 (owner decision 2026-12-01, Q4): stored and environment keys
+ * apply strictly key by key, so a combination neither would make alone (an
+ * environment ATLAS_AUTH_SSO_PROTOCOL=saml over stored OpenID Connect keys)
+ * stops the start with the same check as the environment's own keys. The
+ * refusal then also says which keys it names came from setup, since the
+ * operator cannot see them in the environment. Names keys, never values.
+ */
+function storedConflict(error, filled) {
+  const message = typeof error?.message === "string" ? error.message : "";
+  const named = Object.keys(filled).filter((name) =>
+    new RegExp(`\\b${name}\\b`).test(message),
+  );
+  if (!named.length) return error;
+  return new ManagedConfigError(
+    `${message} Setup stored ${named.join(", ")}: an environment key wins only over the stored key of the same name, so make the environment agree with the stored settings.`,
+    {
+      setting: error.setting ?? named[0],
+      ...(error.value !== undefined ? { value: error.value } : {}),
+      reason: "setup-stored-conflict",
+    },
+  );
 }
 
 const invalidStore = (error) =>

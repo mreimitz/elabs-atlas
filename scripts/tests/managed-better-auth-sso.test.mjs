@@ -7,9 +7,11 @@
 // the engine is scripts/integration/managed-better-auth.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { hashPassword } from "better-auth/crypto";
 import { memoryStore } from "./helpers/identity-harness.mjs";
+import { ssoDraft, ssoSetup } from "./helpers/setup-sso-harness.mjs";
 import { betterAuthInput } from "./helpers/better-auth-fake.mjs";
 import { startOidcProvider } from "./helpers/oidc-provider.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
@@ -448,11 +450,12 @@ test("sso: the routes exist only with single sign-on, and only the two Atlas all
 });
 
 // DG-399 B2 (contract 1.48.0): the methods answer says single sign-on is configured, so the
-// pages stop promising invitation links; without it the key is false.
-test("sso: GET methods says sso true with single sign-on configured and false without it", async (t) => {
+// pages stop promising invitation links; since D5 it names the protocol (the page posts exactly
+// that providerId), and without single sign-on the key is null.
+test("sso: GET methods names oidc with OIDC single sign-on configured and null without it", async (t) => {
   for (const [sso, expected] of [
-    [true, { google: false, passkey: true, passwordReset: false, sso: true }],
-    [false, { google: false, passkey: true, passwordReset: false, sso: false }],
+    [true, { google: false, passkey: true, passwordReset: false, sso: "oidc" }],
+    [false, { google: false, passkey: true, passwordReset: false, sso: null }],
   ]) {
     const f = await setup(t, { sso });
     const answer = await f.call("GET", `${PREFIX}/methods`);
@@ -604,6 +607,77 @@ test("sso: password sign-in is refused for everyone but the owner, whose sign-in
   assert.equal(f.recorded.length, 1);
   assert.equal(f.recorded[0].method, "password");
   assert.equal(f.recorded[0].id, f.db.user.find((u) => u.atlasOwner).id);
+});
+
+// DG-399 D5 (owner Q1): the first administrator a single sign-on setup
+// names by email and password is created through setup itself
+// (completeSetup under an enterprise-sso draft with a bound passed test,
+// hashed by setup's default hasher, the engine's). The store writes the
+// owner as repositories/setup.mjs createPasswordOwner does: the owner user,
+// email verified, and its credential account keyed by the user ID. After the
+// restart it is the break-glass account, and nobody else signs in by password.
+test("sso: the administrator setup names by email and password signs in with the password as break-glass; nobody else does", async (t) => {
+  const f = await setup(t);
+  let id = null;
+  const wizard = await ssoSetup({
+    async writeOwner({ name, email, passwordHash, at }) {
+      id = randomUUID();
+      f.db.user.push({
+        id,
+        name,
+        email,
+        emailVerified: true,
+        atlasOwner: true,
+        createdAt: at,
+        updatedAt: at,
+      });
+      f.db.account.push({
+        id: randomUUID(),
+        accountId: String(id),
+        providerId: "credential",
+        userId: id,
+        password: passwordHash,
+        createdAt: at,
+        updatedAt: at,
+      });
+      return id;
+    },
+  });
+  const draft = ssoDraft();
+  await wizard.passTest(draft);
+  await wizard.service.saveSignIn(wizard.session, draft);
+  assert.deepEqual(
+    await wizard.finish({
+      email: "Ada@Example.org",
+      password: "setup-password-123",
+    }),
+    { restart: true },
+  );
+  assert.ok(id, "setup wrote the owner");
+  assert.equal(f.db.user.length, 1);
+  assert.equal(f.db.account.length, 1);
+  await passwordPerson(f, "pat@example.test");
+  const refused = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "pat@example.test",
+    password: "person-password-123",
+  });
+  assert.notEqual(refused.status, 200, refused.body);
+  const wrong = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "ada@example.org",
+    password: "not-the-password",
+  });
+  assert.notEqual(wrong.status, 200, wrong.body);
+  assert.deepEqual(f.db.session, []);
+  assert.deepEqual(f.recorded, []);
+  const owner = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "ada@example.org",
+    password: "setup-password-123",
+  });
+  assert.equal(owner.status, 200, owner.body);
+  assert.equal(f.db.session.length, 1);
+  assert.deepEqual(f.recorded, [
+    { id, name: "ada@example.org", method: "password" },
+  ]);
 });
 
 test("sso: an owner sign-in whose audit record fails is refused", async (t) => {

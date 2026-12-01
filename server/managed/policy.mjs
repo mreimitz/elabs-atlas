@@ -93,6 +93,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-397 B3: list, create and cancel invitations by email address on a
   // personal sign-in deployment (untargeted).
   "admin.email-invitation.manage",
+  // DG-399 D7a: read, test and save the enterprise single sign-on settings
+  // after setup (untargeted).
+  "admin.sign-in.manage",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

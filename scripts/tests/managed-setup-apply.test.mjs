@@ -196,6 +196,16 @@ test("at start the stored values fill the configuration; an unreadable database 
   assert.equal(organizationOverride(config).name, "Stored <Org> & Co");
   // The secret never reaches a serialized configuration.
   assert.ok(!JSON.stringify(config).includes(SECRET));
+  // DG-399 D7a: the keys a stored setting filled are named, never a value,
+  // so the single sign-on settings page shows only the operator's own
+  // environment keys as fixed.
+  assert.deepEqual([...services.storedSetupKeys].sort(), [
+    "ATLAS_ENTRA_CLIENT_SECRET",
+    "ATLAS_ENTRA_TENANT_ID",
+    "ATLAS_IDENTITY_PROVIDER",
+    "ATLAS_ORGANIZATION_NAME",
+  ]);
+  assert.ok(!JSON.stringify(services.storedSetupKeys).includes(SECRET));
   // A database that cannot be read: no start, in plain words.
   for (const failing of [
     async () => {
@@ -425,4 +435,163 @@ test("a stored organization name reaches the emails escaped, and never adds a li
   // Unset again: the organization pack's name.
   setOrganizationOverride();
   assert.notEqual(currentOrganization().name, "A <i>\n& B");
+});
+
+// DG-399 D1: stored enterprise single sign-on applies at start; each
+// environment key wins over the stored key of the same name only, and a
+// combination neither would make alone stops the start (owner Q4).
+const SSO_STORED_SECRET = "sso~stored.secret";
+const ssoBase = (keyring) => ({
+  ATLAS_DATABASE_URL: "postgres://atlas@db.example.test/atlas",
+  ATLAS_CURSOR_KEYS: keyring,
+  ATLAS_AUTH_SECRET: "s".repeat(40),
+  ATLAS_PUBLIC_ORIGIN: "https://atlas.example.test",
+});
+const ssoRows = (keyring) => [
+  { key: "sign-in.provider", value: "enterprise-sso", sealed: false },
+  { key: "sso.protocol", value: "oidc", sealed: false },
+  { key: "sso.issuer", value: "https://login.example.org", sealed: false },
+  { key: "sso.client-id", value: "atlas-client", sealed: false },
+  sealed(keyring, "sso.client-secret", SSO_STORED_SECRET),
+  { key: "sso.admission-groups", value: "atlas-users", sealed: false },
+  { key: "sso.admin-groups", value: "atlas-admins", sealed: false },
+];
+const ssoConnect = (rows) => async () => ({
+  query: fakeQuery({ rows }).query,
+  close: async () => {},
+});
+
+test("stored single sign-on fills its keys at start, and an environment key wins over the stored key of the same name", async () => {
+  const opened = new Map([
+    ["sign-in.provider", "enterprise-sso"],
+    ["sso.protocol", "oidc"],
+    ["sso.issuer", "https://login.example.org"],
+    ["sso.client-id", "atlas-client"],
+    ["sso.client-secret", SSO_STORED_SECRET],
+    ["sso.admission-groups", "atlas-users"],
+  ]);
+  assert.deepEqual(
+    storedEnvironment(opened, {
+      ATLAS_AUTH_SSO_ISSUER: "https://idp.example.org",
+    }),
+    {
+      ATLAS_IDENTITY_PROVIDER: "better-auth",
+      ATLAS_AUTH_SSO_PROTOCOL: "oidc",
+      ATLAS_AUTH_SSO_CLIENT_ID: "atlas-client",
+      ATLAS_AUTH_SSO_CLIENT_SECRET: SSO_STORED_SECRET,
+      ATLAS_AUTH_SSO_ADMISSION_GROUPS: "atlas-users",
+    },
+  );
+  for (const name of [
+    "ATLAS_AUTH_SSO_PROTOCOL",
+    "ATLAS_AUTH_SSO_ISSUER",
+    "ATLAS_AUTH_SSO_CLIENT_ID",
+    "ATLAS_AUTH_SSO_CLIENT_SECRET",
+    "ATLAS_AUTH_SSO_ADMISSION_GROUPS",
+    "ATLAS_AUTH_SSO_ADMIN_GROUPS",
+    "ATLAS_AUTH_SSO_GROUPS_CLAIM",
+    "ATLAS_AUTH_SSO_SAML_ENTRY_POINT",
+    "ATLAS_AUTH_SSO_SAML_IDP_CERT",
+    "ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID",
+  ])
+    assert.ok(STORED_SETUP_ALLOWLIST.includes(name), name);
+
+  const keyring = keyringText();
+  const env = ssoBase(keyring);
+  const config = await configWithStoredSetup(env, {
+    connect: ssoConnect(ssoRows(keyring)),
+  });
+  assert.equal(config.services.identityProvider, "better-auth");
+  assert.deepEqual(config.services.identity.sso, {
+    issuer: "https://login.example.org",
+    clientId: "atlas-client",
+    clientSecret: SSO_STORED_SECRET,
+    admissionGroups: ["atlas-users"],
+    administratorGroups: ["atlas-admins"],
+  });
+  assert.ok(!JSON.stringify(config).includes(SSO_STORED_SECRET));
+
+  const won = await configWithStoredSetup(
+    {
+      ...env,
+      ATLAS_AUTH_SSO_ISSUER: "https://idp.example.org",
+      ATLAS_AUTH_SSO_ADMISSION_GROUPS: "staff",
+    },
+    { connect: ssoConnect(ssoRows(keyring)) },
+  );
+  assert.equal(won.services.identity.sso.issuer, "https://idp.example.org");
+  assert.deepEqual(won.services.identity.sso.admissionGroups, ["staff"]);
+  assert.equal(won.services.identity.sso.clientId, "atlas-client");
+});
+
+test("an environment single sign-on protocol other than the stored one stops the start, naming the stored key, never a value", async () => {
+  const keyring = keyringText();
+  for (const [extra, named] of [
+    [{ ATLAS_AUTH_SSO_PROTOCOL: "saml" }, "ATLAS_AUTH_SSO_ISSUER"],
+    [
+      { ATLAS_AUTH_SSO_SAML_ENTRY_POINT: "https://login.example.org/saml" },
+      "ATLAS_AUTH_SSO_SAML_ENTRY_POINT",
+    ],
+  ])
+    await assert.rejects(
+      configWithStoredSetup(
+        { ...ssoBase(keyring), ...extra },
+        { connect: ssoConnect(ssoRows(keyring)) },
+      ),
+      (error) => {
+        assert.ok(error instanceof ManagedConfigError, String(error));
+        assert.equal(error.reason, "setup-stored-conflict");
+        assert.match(error.message, new RegExp(named));
+        assert.match(error.message, /Setup stored ATLAS_AUTH_SSO_/);
+        assert.ok(!error.message.includes(SSO_STORED_SECRET));
+        assert.ok(!error.message.includes("atlas-client"));
+        return true;
+      },
+      named,
+    );
+});
+
+test("a stored enterprise-sso without its single sign-on rows stops the start, naming ATLAS_AUTH_SSO_ISSUER, and is inert under an environment Entra", async () => {
+  // Every single sign-on field came from the environment at save, and
+  // those keys were removed later: the start must not run personal
+  // sign-in in silence (review D1 round 1).
+  const keyring = keyringText();
+  const rows = [
+    { key: "sign-in.provider", value: "enterprise-sso", sealed: false },
+    { key: "sign-in.admission", value: "directory-groups", sealed: false },
+  ];
+  await assert.rejects(
+    configWithStoredSetup(ssoBase(keyring), { connect: ssoConnect(rows) }),
+    (error) => {
+      assert.match(error.message, /^ATLAS_AUTH_SSO_ISSUER is not set\./);
+      assert.ok(!error.message.includes("enterprise-sso"));
+      assert.ok(!error.message.includes("directory-groups"));
+      return true;
+    },
+  );
+  // The stored protocol is the one named.
+  await assert.rejects(
+    configWithStoredSetup(ssoBase(keyring), {
+      connect: ssoConnect([
+        ...rows,
+        { key: "sso.protocol", value: "saml", sealed: false },
+      ]),
+    }),
+    { message: /^ATLAS_AUTH_SSO_SAML_ENTRY_POINT is not set\./ },
+  );
+  // An environment Entra wins over the stored kind; the filled protocol
+  // key changes nothing there.
+  const entra = await configWithStoredSetup(
+    { ...ssoBase(keyring), ATLAS_IDENTITY_PROVIDER: "entra" },
+    {
+      connect: ssoConnect([
+        ...rows,
+        { key: "entra.tenant-id", value: TENANT, sealed: false },
+        sealed(keyring, "entra.client-secret", SECRET),
+      ]),
+    },
+  );
+  assert.equal(entra.services.identityProvider, "entra");
+  assert.equal(entra.services.identity.tenantId, TENANT);
+  assert.equal(entra.services.identity.sso, undefined);
 });

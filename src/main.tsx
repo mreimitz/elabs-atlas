@@ -27,6 +27,7 @@ import { signInMoveKept } from "./managed/session-end";
 import { PageCacheProvider } from "./managed/page-cache";
 import { loadSharedDoc } from "./io/share-url";
 import { isSetupPath } from "./managed/setup/setup-path";
+import { takeSignInTestReturn } from "./settings/sign-in-settings-client";
 import { diagramStore } from "./state/diagram-store";
 import { installHistory, onHistoryKeyDown } from "./state/history";
 
@@ -63,9 +64,11 @@ if (isSetupPath(window.location.pathname))
   void import("./managed/setup/setup-page").then(({ renderSetupPage }) =>
     renderSetupPage(document.getElementById("root")!),
   );
+// DG-399 D7b: an administrator's test sign-in back from the provider: its window reports to
+// Settings and closes; any other visit opens Settings on Sign-in (the URL becomes its route).
 // DG-16: a share link (`#doc=…`) replaces the seed before the first render; the history
 // starts after it, so the shared document is where Undo stops.
-else
+else if (!takeSignInTestReturn(document.getElementById("root")))
   void loadSharedDoc().then(() => {
     installHistory();
     window.addEventListener("keydown", onHistoryKeyDown);

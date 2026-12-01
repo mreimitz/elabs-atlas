@@ -24,6 +24,7 @@ import { loadManagedConfig } from "../../server/managed/config.mjs";
 import * as managedConfig from "../../server/managed/config.mjs";
 import { MCP_BODY_BYTES } from "../../server/managed/routes/mcp.mjs";
 import { currentRequestId } from "../../server/managed/request-id.mjs";
+import { SSO_CALLBACK_PATH } from "../../server/managed/identity-port/better-auth.mjs";
 import {
   waitForExit,
   waitForServerStarted,
@@ -1086,4 +1087,35 @@ test("executable starts without Vite or adapters, reports sanitized release info
     build: "1.2.3",
     commit: "abc123",
   });
+});
+
+// DG-399 D7a: an administrator's test sign-in returns to the address a
+// real single sign-on uses; the server hands a GET with the binding cookie
+// to the sign-in settings services before identity sees it.
+test("a single sign-on callback with the test sign-in's cookie reaches the sign-in settings services", async (t) => {
+  const seen = [];
+  const signInSettings = {
+    async completeTest(input) {
+      seen.push(input);
+      return { result: { kind: "success", message: "The test worked." } };
+    },
+  };
+  const { port } = await running(t, { dependencies: { signInSettings } });
+  const binding = "d".repeat(43);
+  const path = `${SSO_CALLBACK_PATH}?code=c&state=pending-state`;
+  // Without the cookie the callback is identity's: the services never see it.
+  await call(port, path);
+  assert.deepEqual(seen, []);
+  const response = await call(port, path, {
+    headers: { Cookie: `__Host-atlas_sign_in_probe=${binding}` },
+  });
+  assert.equal(response.status, 303, response.body);
+  assert.equal(response.headers.location, "/administration/sign-in-test");
+  assert.deepEqual(seen, [
+    {
+      path: SSO_CALLBACK_PATH,
+      search: "?code=c&state=pending-state",
+      binding,
+    },
+  ]);
 });

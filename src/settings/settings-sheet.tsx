@@ -27,6 +27,7 @@ import {
   Info,
   Keyboard,
   Lightbulb,
+  LogIn,
   Megaphone,
   Plug,
   ShieldCheck,
@@ -50,6 +51,8 @@ import type { SessionState } from "../shell/access-section";
 import { displayKeys, SHORTCUTS } from "../shell/keymap";
 import { AdminFeedbackTab } from "../feedback/feedback-lists";
 import { AdminAnnouncementsTab } from "./announcements-tab";
+import { AdminSignInSettingsTab } from "./sign-in-settings-tab";
+import type { SignInSettingsClient } from "./sign-in-settings-client";
 import { AdminUsersTab } from "../managed/admin/users-tab";
 import { PersonalActivityTab } from "../stats/personal-activity";
 import { StatisticsTab } from "../stats/statistics-page";
@@ -116,6 +119,7 @@ const TAB_ICONS: Record<
   statistics: ChartColumn,
   feedback: Lightbulb,
   announcements: Megaphone,
+  "sign-in": LogIn,
   updates: Download,
   backup: Archive,
 };
@@ -210,6 +214,8 @@ export interface SettingsPreviewOptions {
   signOut: () => Promise<void>;
   /** The release About Atlas shows instead of reading `GET /api/version`. */
   release?: RunningRelease;
+  /** Administration → Sign-in's sample settings (DG-399 D7b). */
+  signInClient?: SignInSettingsClient;
 }
 
 export interface SettingsSheetProps {
@@ -454,6 +460,13 @@ export function SettingsSheet({
             </SettingsPanel>
             <SettingsPanel value="announcements" onShown={reveal}>
               <AdminAnnouncementsTab paused={paused} selfId={selfId} />
+            </SettingsPanel>
+            <SettingsPanel value="sign-in" onShown={reveal}>
+              <AdminSignInSettingsTab
+                paused={paused}
+                client={preview?.signInClient}
+                publicOrigin={preview?.mcpOrigin}
+              />
             </SettingsPanel>
             {operations === "offered" ? (
               <>

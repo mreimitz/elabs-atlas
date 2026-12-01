@@ -39,14 +39,15 @@ import {
 import { SETUP_LABELS } from "./setup-labels";
 import {
   SETUP_STEPS,
+  admissionFormsFor,
   administratorChoices,
   administratorErrors,
   canContinue,
   mailDraft,
   mailErrors,
-  offeredProviders,
   organizationDraft,
   organizationErrors,
+  providerChoices,
   ownMailboxOffered,
   signInDraft,
   signInNeedsTest,
@@ -122,7 +123,9 @@ export function SetupWizard({
     return {
       ...draft,
       provider: start.provider,
-      admission: start.provider === "entra" ? "directory-groups" : "invitation",
+      admission:
+        admissionFormsFor(start.provider, state.capabilities)[0] ??
+        "invitation",
     };
   });
   const [signInSaved, setSignInSaved] = useState<ProbeResult | null>(
@@ -213,7 +216,11 @@ export function SetupWizard({
           ...(name ? { name } : {}),
         });
         return onComplete({
-          provider: "better-auth",
+          // Under single sign-on the typed account is its break-glass administrator.
+          provider:
+            signIn.provider === "enterprise-sso"
+              ? "enterprise-sso"
+              : "better-auth",
           name: name || email,
           email,
         });
@@ -437,7 +444,7 @@ function SignInStep({
   const L = SETUP_LABELS.signIn;
   const [open, setOpen] = useState(start.dialogOpen ?? false);
   const opener = useRef<HTMLButtonElement>(null);
-  const providers = offeredProviders(state.capabilities);
+  const providers = providerChoices(state.signIn, state.capabilities);
   const name = L.providers[draft.provider].name;
   return (
     <div className="flex flex-col gap-5">
@@ -445,7 +452,8 @@ function SignInStep({
         legend={L.methodLegend}
         name="identity-provider"
         value={draft.provider}
-        setting={state.signIn.provider}
+        // Fixed to Atlas's own sign-in, the key still leaves two methods to pick from.
+        setting={providers.open ? undefined : state.signIn.provider}
         onChange={(provider) =>
           onChange(
             {
@@ -453,12 +461,25 @@ function SignInStep({
               provider,
               // Each provider has its own admission forms; start from its first.
               admission:
-                provider === "entra" ? "directory-groups" : "invitation",
+                admissionFormsFor(provider, state.capabilities)[0] ??
+                "invitation",
             },
             null,
           )
         }
-        choices={providers.map((value) => ({ value, ...L.providers[value] }))}
+        choices={providers.kinds.map(({ kind, locked }) => ({
+          value: kind,
+          ...L.providers[kind],
+          ...(locked
+            ? {
+                disabled: true,
+                note:
+                  locked.by === "method"
+                    ? L.providerLocked(locked.key)
+                    : L.personalLocked(locked.key),
+              }
+            : {}),
+        }))}
       />
       <div
         data-slot="sign-in-method-status"
@@ -745,6 +766,12 @@ function AdministratorStep({
           className="flex flex-col gap-4"
           data-slot="setup-typed-administrator"
         >
+          {signIn.provider === "enterprise-sso" ? (
+            // Owner decision 2026-12-01, Q1: never the tested identity under single sign-on.
+            <Text as="p" tone="muted" data-slot="setup-break-glass">
+              {L.breakGlass}
+            </Text>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
             <SettingField
               label={L.typedEmail}
@@ -812,7 +839,11 @@ function AdministratorStep({
           <dt className="text-muted-foreground">
             {SETUP_LABELS.signIn.admission.label}
           </dt>
-          <dd>{SETUP_LABELS.signIn.admission.options[signIn.admission]}</dd>
+          <dd>
+            {signIn.provider === "enterprise-sso"
+              ? SETUP_LABELS.signIn.sso.admission
+              : SETUP_LABELS.signIn.admission.options[signIn.admission]}
+          </dd>
           <dt className="text-muted-foreground">
             {SETUP_LABELS.steps.email.title}
           </dt>

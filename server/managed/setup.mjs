@@ -9,7 +9,16 @@ import {
   mailFrom,
   signInFrom,
 } from "./setup-connections.mjs";
-import { createSetupProbes, SIGN_IN_PROVIDERS } from "./setup-probes.mjs";
+import {
+  createSetupProbes,
+  GROUP_DECISIONS,
+  samlConnection,
+  SIGN_IN_PROVIDERS,
+} from "./setup-probes.mjs";
+import {
+  readSamlAcsForm,
+  SAML_ACS_PATH,
+} from "./identity-port/better-auth.mjs";
 import { validAddress } from "./mail-smtp.mjs";
 import {
   PASSWORD_MAX,
@@ -21,6 +30,7 @@ import { normaliseInvitationEmail } from "./repositories/administration.mjs";
 import {
   createDeploymentSettingSeal,
   createSetupTestDigest,
+  MAX_SEALED_TOKEN_BYTES,
 } from "./token-seal.mjs";
 
 /**
@@ -151,7 +161,11 @@ const ADMINISTRATOR_NAME_MAX = 120;
  * ATLAS_CURSOR_KEYS keyring or null; `probes` the connection tests
  * (setup-probes.mjs, a test seam); `applyOrganization` puts the
  * organization names in effect (composition passes organization.mjs's
- * setOrganizationOverride; nothing by default).
+ * setOrganizationOverride; nothing by default). `allowLoopbackIssuer` (off by default)
+ * lets the wizard's validation (signInFrom) take a plain-http loopback
+ * single sign-on issuer or SAML address, as createSetupProbes's option of
+ * the same name does for the test; the production composition never passes
+ * it, and it is never read from the environment.
  */
 export function createSetupService({
   store,
@@ -163,6 +177,7 @@ export function createSetupService({
   probes = createSetupProbes(),
   hashPassword = hashEnginePassword,
   applyOrganization = () => {},
+  allowLoopbackIssuer = false,
 }) {
   const environment = setup?.environment ?? {};
   const secrets = setup?.secrets ?? {};
@@ -172,6 +187,12 @@ export function createSetupService({
   const keyedTest = keys ? createSetupTestDigest(keys) : null;
   const tested = (digest) => (keyedTest ? keyedTest(digest) : digest);
   const now = () => new Date(clock());
+  /** A sign-in draft resolved (signInFrom), with this service's options. */
+  const signInOf = (draft, sources, { full = false } = {}) =>
+    signInFrom(draft, sources, {
+      full,
+      allowLoopbackIssuer: allowLoopbackIssuer === true,
+    });
 
   /** One setting as the wizard sees it: the environment key wins. */
   const setting = (storedValue, environmentKey, { secret = false } = {}) => {
@@ -290,11 +311,18 @@ export function createSetupService({
   const signInTestOf = (row) => {
     if (typeof row?.sign_in_result !== "string") return null;
     try {
-      const { kind, message, providerCode } = JSON.parse(row.sign_in_result);
+      const { kind, message, providerCode, groups } = JSON.parse(
+        row.sign_in_result,
+      );
       return {
         kind,
         message,
         ...(providerCode !== undefined ? { providerCode } : {}),
+        // A passed single sign-on test's group decision (DG-399, Q2); a
+        // row stored before it has none.
+        ...(kind === "success" && GROUP_DECISIONS.includes(groups)
+          ? { groups }
+          : {}),
       };
     } catch {
       return null;
@@ -308,7 +336,22 @@ export function createSetupService({
    */
   const currentSignIn = (sources) => {
     try {
-      const { connection, digest } = signInFrom({}, sources, { full: true });
+      const { connection, digest } = signInOf({}, sources, { full: true });
+      // DG-399 (owner decisions 2026-12-01): under single sign-on Google
+      // stays offered beside it when its client ID is set (Q5), and email
+      // and password stays on for the break-glass administrator only (Q1;
+      // the engine refuses everyone else), so the first administrator is
+      // named by email and password. The tested person is never it.
+      if (connection.provider === "enterprise-sso")
+        return {
+          provider: connection.provider,
+          tested: tested(digest),
+          // Informational only: completeSetup returns before reading it here.
+          google:
+            connectionState(sources).signIn.personal.googleClientId.value !==
+            "",
+          emailPassword: true,
+        };
       return {
         provider: connection.provider,
         tested: tested(digest),
@@ -343,8 +386,8 @@ export function createSetupService({
     const current = currentSignIn(sources);
     return {
       capabilities: {
-        // DG-399 (Enterprise single sign-on) has not landed: hidden.
-        identity: { entra: true, "better-auth": true, "enterprise-sso": false },
+        // DG-399 D2/D3: single sign-on (OIDC and SAML) can be tested.
+        identity: { entra: true, "better-auth": true, "enterprise-sso": true },
         // Owner decision 2026-11-30: open admission is built but hidden.
         admission: { open: false },
         // Owner decision 2026-11-30: the logo upload is deferred.
@@ -365,14 +408,17 @@ export function createSetupService({
       ...connectionState(sources),
       signInTest: signInTestOf(row),
       // Who becomes the first administrator: the person whose test sign-in
-      // passed with exactly the settings Atlas would use (read-only).
-      administrator: bound(row, current)
-        ? {
-            provider: current.provider,
-            name: row.tested_name ?? "",
-            email: row.tested_email ?? "",
-          }
-        : null,
+      // passed with exactly the settings Atlas would use (read-only). Under
+      // single sign-on nobody tested becomes it (owner Q1): the wizard names
+      // the break-glass administrator by email and password instead.
+      administrator:
+        current?.provider !== "enterprise-sso" && bound(row, current)
+          ? {
+              provider: current.provider,
+              name: row.tested_name ?? "",
+              email: row.tested_email ?? "",
+            }
+          : null,
     };
   };
 
@@ -456,6 +502,10 @@ export function createSetupService({
       });
       return accepted ? secret : null;
     },
+    /** Whether setup is open (a SAML test's return is then the wizard's). */
+    isOpen() {
+      return store.read((tx) => tx.setup.open());
+    },
     /** Whether `secret` is the live setup session. */
     admits(secret) {
       return store.read((tx) => admitted(tx, secret));
@@ -490,18 +540,26 @@ export function createSetupService({
     },
     /**
      * Starts a test sign-in with `draft`'s values; null without a live
-     * session. `{ authorizationUrl, binding }` (the binding secret goes in
-     * the probe cookie; only its hash and the state's are stored) or
+     * session. `{ authorizationUrl, binding, saml }` (the binding secret
+     * goes in the probe cookie; only its hash and the state's are stored;
+     * `saml` when the provider posts its answer back cross-site) or
      * `{ result }`, a failure already recorded.
      */
     async beginSignInTest(secret, draft) {
       const resolved = await store.read(async (tx) => {
         if (!(await admitted(tx, secret))) return null;
         const sources = await sourcesOf(tx);
-        return asValidation(() => signInFrom(draft, sources));
+        return asValidation(() => signInOf(draft, sources));
       });
       if (!resolved) return null;
-      if (resolved.connection.clientId === "")
+      if (!Object.hasOwn(SIGN_IN_PROVIDERS, resolved.connection?.provider))
+        throw new SetupValidationError("Choose how people sign in.");
+      // Only Atlas's own sign-in can have Google off; single sign-on and
+      // Microsoft Entra always have something to test.
+      if (
+        resolved.connection.provider === "better-auth" &&
+        resolved.connection.clientId === ""
+      )
         throw new SetupValidationError(
           "Sign-in with Google is off, so there is nothing to test: email and password needs no test. Save the settings.",
         );
@@ -515,7 +573,10 @@ export function createSetupService({
           "Atlas cannot test sign-in yet: set ATLAS_CURSOR_KEYS, the key Atlas locks stored secrets with, and restart Atlas.",
         );
       const { connection, digest } = resolved;
-      const redirectUri = `${publicOrigin}${SIGN_IN_PROVIDERS[connection.provider].callbackPath}`;
+      // Over SAML the provider posts its answer to the assertion consumer
+      // service a real sign-in uses (setupCallback).
+      const saml = samlConnection(connection);
+      const redirectUri = `${publicOrigin}${saml ? SAML_ACS_PATH : SIGN_IN_PROVIDERS[connection.provider].callbackPath}`;
       const begun = await probes.beginSignIn(connection, redirectUri);
       if (begun.result) {
         const recorded = await store.transaction(async (tx) => {
@@ -526,19 +587,26 @@ export function createSetupService({
         });
         return recorded ? { result: begun.result } : null;
       }
-      const { authorizationUrl, state, nonce, pkceVerifier } = begun.start;
+      const { authorizationUrl, state, nonce, pkceVerifier, held } =
+        begun.start;
       const binding = random(32).toString("base64url");
-      const sealed = seal.seal({
-        key: PROBE_SEAL_KEY,
-        value: JSON.stringify({
-          connection,
-          redirectUri,
-          nonce,
-          pkceVerifier,
-          digest: digest.toString("base64url"),
-        }),
+      const attempt = JSON.stringify({
+        connection,
+        redirectUri,
+        nonce,
+        pkceVerifier,
+        // SAML: the probe engine's state between the two steps.
+        ...(held ? { held } : {}),
+        digest: digest.toString("base64url"),
       });
-      const held = await store.transaction(async (tx) => {
+      // The seal takes at most MAX_SEALED_TOKEN_BYTES, and what it seals from
+      // that fits setup_state.probe_draft's 22000 bytes (migration 115).
+      if (Buffer.byteLength(attempt, "utf8") > MAX_SEALED_TOKEN_BYTES)
+        throw new SetupValidationError(
+          "These sign-in settings are too large to test. Check the certificate and the other values.",
+        );
+      const sealed = seal.seal({ key: PROBE_SEAL_KEY, value: attempt });
+      const stored = await store.transaction(async (tx) => {
         if (!(await admitted(tx, secret))) return false;
         await tx.setup.state({ lock: true });
         return tx.setup.holdProbe({
@@ -548,7 +616,7 @@ export function createSetupService({
           expiresAt: new Date(now().getTime() + SETUP_PROBE_SECONDS * 1000),
         });
       });
-      return held ? { authorizationUrl, binding } : null;
+      return stored ? { authorizationUrl, binding, saml } : null;
     },
     /**
      * Finishes the test sign-in a callback at `path` with query `search`
@@ -556,13 +624,18 @@ export function createSetupService({
      * state match the pending, unexpired test while setup is open: spends
      * it (first use only), exchanges the code (nonce and PKCE checked) and
      * records the result. `{ result }`, or null for any other callback,
-     * which then goes on to identity unchanged.
+     * which then goes on to identity unchanged. A SAML test's return is the
+     * posted `form` (samlAcsBody's) instead of `search`: its RelayState is
+     * the state.
      */
-    async completeSignInTest({ path, search, binding }) {
+    async completeSignInTest({ path, search = "", form, binding }) {
       if (!seal || typeof binding !== "string" || !SESSION.test(binding))
         return null;
       if (typeof search !== "string" || search.length > 16384) return null;
-      const states = new URLSearchParams(search).getAll("state");
+      const posted = Buffer.isBuffer(form);
+      const states = posted
+        ? new URLSearchParams(form.toString("utf8")).getAll("RelayState")
+        : new URLSearchParams(search).getAll("state");
       if (states.length !== 1 || !states[0] || states[0].length > 512)
         return null;
       const [state] = states;
@@ -584,12 +657,14 @@ export function createSetupService({
       const valid =
         attempt &&
         SIGN_IN_PROVIDERS[attempt.connection?.provider] &&
+        samlConnection(attempt.connection) === posted &&
         new URL(attempt.redirectUri).pathname === path;
       const result = valid
         ? await probes.completeSignIn(
             attempt,
             `${attempt.redirectUri}${search}`,
             state,
+            posted ? { form: form.toString("utf8") } : {},
           )
         : Object.freeze({
             kind: "failure",
@@ -657,13 +732,14 @@ export function createSetupService({
         const row = await tx.setup.state({ lock: true });
         const sources = await sourcesOf(tx);
         const { connection, digest, entries } = asValidation(() =>
-          signInFrom(draft, sources, { full: true }),
+          signInOf(draft, sources, { full: true }),
         );
-        // Without Google, personal sign-in has nothing a test proves.
-        if (
-          connection.clientId !== "" &&
-          !sameDigest(row?.sign_in_tested, tested(digest))
-        )
+        // Every sign-in needs a passed test of exactly these values, single
+        // sign-on and Microsoft Entra always; only personal sign-in without
+        // Google has nothing a test proves.
+        const untestable =
+          connection.provider === "better-auth" && connection.clientId === "";
+        if (!untestable && !sameDigest(row?.sign_in_tested, tested(digest)))
           throw new SetupValidationError(
             "Test sign-in with these settings before saving them.",
           );
@@ -713,6 +789,14 @@ export function createSetupService({
      * are one transaction. The password is never stored elsewhere, logged
      * or put in an answer. Sent under any other sign-in, it is refused
      * (SetupConflictError) and nothing changes.
+     *
+     * DG-399 (owner decision 2026-12-01, Q1): under enterprise single
+     * sign-on `administrator` is required (ADMINISTRATOR_REQUIRED without
+     * it): it names the break-glass administrator, the one account the
+     * engine still lets sign in with a password or passkey. It is taken only
+     * with a passed test of exactly the single sign-on values Atlas would
+     * use (a test of other values is cleared and a new one asked for, as
+     * above); the tested person never becomes administrator.
      */
     async completeSetup(secret, { requestId, administrator } = {}) {
       const typed =
@@ -741,10 +825,33 @@ export function createSetupService({
               "Save the sign-in settings before finishing setup.",
             );
           const at = now();
+          const sso = current.provider === "enterprise-sso";
+          // DG-399 (owner Q1): under single sign-on the first administrator
+          // is the break-glass account, named by email and password, never
+          // the person who signed in during the test; and only once a test
+          // of exactly the values Atlas would use passed, as for the other
+          // sign-ins, so a setup never finishes on a provider nobody tried.
+          if (sso && !typed)
+            throw new SetupValidationError(
+              "Name the first administrator: an email address and a password. With single sign-on this administrator signs in with the password when the identity provider is unavailable; the person who tested sign-in does not become administrator.",
+              ADMINISTRATOR_REQUIRED,
+            );
+          if (sso && !bound(row, current)) {
+            if (row?.sign_in_tested || row?.tested_issuer) {
+              await tx.setup.clearSignInTest();
+              return { retest: true, sso: true };
+            }
+            throw new SetupValidationError(
+              "Test sign-in with single sign-on before finishing setup.",
+            );
+          }
           if (typed) {
-            if (current.provider !== "better-auth" || !current.emailPassword)
+            if (
+              !sso &&
+              (current.provider !== "better-auth" || !current.emailPassword)
+            )
               throw new SetupConflictError(
-                "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on.",
+                "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on, or with single sign-on.",
               );
             await tx.setup.createPasswordOwner({
               name: typed.name,
@@ -828,7 +935,9 @@ export function createSetupService({
       );
       if (outcome?.retest)
         throw new SetupValidationError(
-          "The sign-in settings changed after the test. Test sign-in again; the person who signs in becomes the first administrator.",
+          outcome.sso
+            ? "The sign-in settings changed after the test. Test sign-in with single sign-on again."
+            : "The sign-in settings changed after the test. Test sign-in again; the person who signs in becomes the first administrator.",
         );
       if (outcome?.restart) await applyInEffect();
       return outcome;
@@ -1071,9 +1180,11 @@ export async function setupRoute({
         const begun = await setup.beginSignInTest(secret, draft);
         if (!begun) return notFound();
         if (begun.result) return json(req, res, 200, { result: begun.result });
+        // DG-399 D3: a SAML provider posts its answer from its own site,
+        // which a Lax cookie would not accompany; only then is it None.
         res.setHeader(
           "Set-Cookie",
-          `${SETUP_PROBE_COOKIE}=${begun.binding}; Path=/; Max-Age=${SETUP_PROBE_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
+          `${SETUP_PROBE_COOKIE}=${begun.binding}; Path=/; Max-Age=${SETUP_PROBE_SECONDS}; Secure; HttpOnly; SameSite=${begun.saml ? "None" : "Lax"}`,
         );
         return json(req, res, 200, {
           authorizationUrl: begun.authorizationUrl,
@@ -1138,6 +1249,13 @@ export async function setupRoute({
  * address only with the `__Host-atlas_setup_probe` cookie, and only when
  * that cookie and the callback's state match the one pending, unexpired
  * test while setup is open (setup.completeSignInTest).
+ *
+ * DG-399 D3: a SAML test returns as a POST to the assertion consumer
+ * service. While setup is open a post with the probe cookie is the
+ * wizard's: its form is read with the ACS's own bounds (readSamlAcsForm,
+ * 400 or 413), and a form no pending test matches answers 400. A post
+ * without the cookie, and every post once setup is complete, goes on to
+ * identity (lead decision 2026-12-01).
  */
 export async function setupCallback({
   req,
@@ -1148,17 +1266,44 @@ export async function setupCallback({
   logger,
 }) {
   const setup = dependencies?.setup;
-  if (!setup || req.method !== "GET" || !SETUP_CALLBACK_PATHS.includes(path))
+  const acs = req.method === "POST" && path === SAML_ACS_PATH;
+  if (
+    !setup ||
+    (!acs && (req.method !== "GET" || !SETUP_CALLBACK_PATHS.includes(path)))
+  )
     return false;
+  // Lead decision 2026-12-01: a post to the ACS without the probe cookie is
+  // identity's, as every other callback; a SAML deployment configured by
+  // environment keys can then sign its first person in while setup is open.
   const binding = cookieValue(req, SETUP_PROBE_COOKIE);
   if (!binding) return false;
+  const refuse = (status, code, message) => {
+    failure(req, res, status, code, message, requestId);
+    return true;
+  };
   try {
+    if (acs && !(await setup.isOpen())) return false;
+    let form;
+    if (acs)
+      try {
+        form = await readSamlAcsForm(req);
+      } catch (error) {
+        if (error?.code === "request-too-large")
+          return refuse(413, "request-too-large", "The answer is too large.");
+        return refuse(400, "invalid-request", "Invalid request.");
+      }
     const query = req.url.indexOf("?");
     const done = await setup.completeSignInTest({
       path,
-      search: query < 0 ? "" : req.url.slice(query),
+      ...(acs ? { form } : { search: query < 0 ? "" : req.url.slice(query) }),
       binding,
     });
+    if (!done && acs)
+      return refuse(
+        400,
+        "invalid-request",
+        "This answer belongs to no pending test sign-in. Start the test again.",
+      );
     if (!done) return false;
     logSafely(logger ?? (() => {}), {
       event: "setup-sign-in-tested",
@@ -1169,7 +1314,7 @@ export async function setupCallback({
     });
     res.setHeader(
       "Set-Cookie",
-      `${SETUP_PROBE_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
+      `${SETUP_PROBE_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=${acs ? "None" : "Lax"}`,
     );
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");

@@ -111,8 +111,8 @@ const LABEL = "atlas.dev";
 export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
-       pnpm dev:managed --ephemeral --identity better-auth [--port <n>] [--json]
-       pnpm dev:managed --ephemeral --setup-walk [--port <n>] [--json]
+       pnpm dev:managed --ephemeral --identity better-auth [--sso oidc|saml] [--port <n>] [--json]
+       pnpm dev:managed --ephemeral --setup-walk [--sso oidc|saml] [--port <n>] [--json]
        node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
 
@@ -130,6 +130,12 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
                   Personal sign-in (email and password, passkey; no Google) instead of
                   the test users; only with --ephemeral. Creates an owner account and no
                   example content; its email and password are only in the --json ready line
+  --sso oidc|saml Single sign-on against a stand-in identity provider on 127.0.0.1
+                  (scripts/dev-sso-fake.mjs) with test people in and out of the mapped
+                  groups; with --identity better-auth or --setup-walk. /person?key=<key>
+                  on the provider's address (printed at start) picks who signs in next.
+                  With --setup-walk it is the setup wizard's provider to test against,
+                  and the wizard accepts its plain-http 127.0.0.1 address
   --setup-walk    The setup wizard on an empty database, its test sign-in answered by a
                   stand-in Microsoft Entra (scripts/dev-entra-fake.mjs); only with
                   --ephemeral. Creates no example content; the setup token is logged
@@ -226,6 +232,13 @@ export function parseDevArgs(argv) {
         options.identity = kind;
         break;
       }
+      case "--sso": {
+        const protocol = value();
+        if (protocol !== "oidc" && protocol !== "saml")
+          throw new DevUsageError("--sso takes oidc or saml.");
+        options.sso = protocol;
+        break;
+      }
       case "--setup-walk":
         plain();
         options.setupWalk = true;
@@ -272,6 +285,12 @@ export function parseDevArgs(argv) {
   if (options.identity === "better-auth" && !options.ephemeral)
     throw new DevUsageError(
       "--identity better-auth works only with --ephemeral: it creates an owner account in a throwaway database.",
+    );
+  // Single sign-on is configured on the Better Auth engine, or tested by the setup wizard;
+  // the test users' sign-in has none.
+  if (options.sso && options.identity !== "better-auth" && !options.setupWalk)
+    throw new DevUsageError(
+      "--sso works only with --identity better-auth or --setup-walk: the test users' sign-in has no single sign-on.",
     );
   // The setup walk makes its first administrator through a stand-in provider; the shared
   // development database must never keep one.
@@ -1439,7 +1458,30 @@ async function startVite({ provider, port, apiPort, json }) {
   return vite;
 }
 
-function banner({ origin, database, provider, seed, services, output }) {
+/**
+ * DG-399 D6: what the start output says about the stand-in provider. `settings` are the values
+ * the setup wizard's single sign-on form takes for `protocol`, without the client secret, which
+ * no output carries (it is DEV_SSO_CLIENT's, in scripts/dev-sso-fake.mjs).
+ */
+export function ssoSummary(fake, protocol) {
+  const { clientSecret: _secret, ...settings } = fake.ssoInput(protocol);
+  return {
+    protocol,
+    provider: fake.origin,
+    settings,
+    switchPerson: `${fake.origin}/person?key=<key>`,
+    people: fake.people.map((p) => ({
+      key: p.key,
+      name: p.name,
+      email: p.email,
+      groups: [...p.groups],
+      role: p.role,
+    })),
+    current: fake.person.key,
+  };
+}
+
+function banner({ origin, database, provider, seed, services, sso, output }) {
   const width = provider
     ? Math.max(...provider.users.map((u) => u.displayName.length))
     : 0;
@@ -1471,6 +1513,20 @@ function banner({ origin, database, provider, seed, services, output }) {
           "  Personal sign-in (Better Auth): one owner account with a password made up for this",
           "  run. Its email and password are shown only with --json, in the dev-managed-ready line.",
         ]),
+    ...(sso
+      ? [
+          `  Single sign-on (${sso.protocol}) against the test provider ${sso.provider}.`,
+          provider
+            ? "  Test people for the setup wizard's test sign-in:"
+            : "  Test people (the owner above still signs in with a password):",
+          ...sso.people.map(
+            (p) =>
+              `    ${p.key.padEnd(9)} ${p.name.padEnd(13)} ${p.email}  ${p.role}`,
+          ),
+          `  Signing in as: ${sso.current}. Switch with ${sso.switchPerson}`,
+          "",
+        ]
+      : []),
     "",
   ];
   if (seed)
@@ -1504,25 +1560,35 @@ async function devAuthSecret(runDir) {
 
 /**
  * DG-397: the Better Auth engine of `--identity better-auth` on the throwaway database,
- * built as the adapter builds its own (createBetterAuthIdentity: email invitations admit
- * people) and handed to the composition as `seams.identityEngine`.
+ * built as the adapter builds its own (createBetterAuthIdentity): email invitations admit
+ * people, and (DG-399) with `--sso` the owner's break-glass password or passkey sign-in is
+ * allowed only after its audit record is written; a completed password reset ends the person's
+ * Atlas sessions (DG-398). Handed to the composition as `seams.identityEngine`.
+ * `engineModule` is a test seam (the adapter module by default).
  */
-async function createDevBetterAuthEngine({
+export async function createDevBetterAuthEngine({
   adapter,
   identityInput,
   connectionString,
   store,
+  engineModule,
 }) {
-  const { createBetterAuthEngine, createEmailInvitationAdmission } =
-    await import("../server/managed/identity-port/better-auth.mjs");
+  const {
+    createBetterAuthEngine,
+    createEmailInvitationAdmission,
+    createBreakGlassAudit,
+    createPasswordResetSignOut,
+  } =
+    engineModule ??
+    (await import("../server/managed/identity-port/better-auth.mjs"));
   const config = adapter.validateConfig(identityInput);
+  const { tenantId } = config;
   return createBetterAuthEngine({
     config,
     database: { connectionString, ssl: false },
-    admission: createEmailInvitationAdmission({
-      store,
-      tenantId: config.tenantId,
-    }),
+    admission: createEmailInvitationAdmission({ store, tenantId }),
+    breakGlass: createBreakGlassAudit({ store, tenantId }),
+    signOut: createPasswordResetSignOut({ store, tenantId }),
   });
 }
 
@@ -1666,6 +1732,41 @@ export function devServiceSettings(env = process.env) {
   return {
     ...(convertService ? { convertService } : {}),
     ...(renderService ? { renderService } : {}),
+  };
+}
+
+/**
+ * DG-401 C2 and DG-399 D6: the composition seams of `--setup-walk`. The setup wizard's test
+ * sign-in reaches the stand-in Microsoft Entra (scripts/dev-entra-fake.mjs), never the network.
+ * With `--sso` (`ssoFake`, a started scripts/dev-sso-fake.mjs) a request to that stand-in
+ * single sign-on provider on 127.0.0.1 goes to it for real, and both the probes and the setup
+ * service (through the composition's `createSetupService` factory seam) take its plain-http
+ * loopback address (`allowLoopbackIssuer`). This development command is the only caller that
+ * passes that option; the managed server's start passes the composition no seams.
+ * `createSetupService` is a test seam (the real one by default).
+ */
+export async function setupWalkSeams({
+  ssoFake = null,
+  createSetupService,
+} = {}) {
+  const [{ createSetupProbes }, setupModule, { createFakeEntraFetch }] =
+    await Promise.all([
+      import("../server/managed/setup-probes.mjs"),
+      import("../server/managed/setup.mjs"),
+      import("./dev-entra-fake.mjs"),
+    ]);
+  const entra = createFakeEntraFetch();
+  if (!ssoFake) return { setupProbes: createSetupProbes({ fetch: entra }) };
+  const provider = `${new URL(ssoFake.origin).origin}/`;
+  const fetch = (url, init) =>
+    String(url).startsWith(provider)
+      ? globalThis.fetch(url, init)
+      : entra(url, init);
+  const build = createSetupService ?? setupModule.createSetupService;
+  return {
+    setupProbes: createSetupProbes({ fetch, allowLoopbackIssuer: true }),
+    createSetupService: (config) =>
+      build({ ...config, allowLoopbackIssuer: true }),
   };
 }
 
@@ -2060,7 +2161,7 @@ export async function startDevManaged(
     } = await import("../server/managed/dev-identity.mjs");
     // DG-397: `--identity better-auth` (only with --ephemeral) signs in through the real
     // Better Auth adapter instead of the test users.
-    const personal =
+    let personal =
       options.identity === "better-auth"
         ? await createDevelopmentBetterAuthAdapter({
             listenHost,
@@ -2068,6 +2169,23 @@ export async function startDevManaged(
             secret: await devAuthSecret(runDir),
           })
         : null;
+    // DG-399 D6: `--sso` starts the stand-in identity provider and gives the engine's identity
+    // input its `sso` (the same shape ATLAS_AUTH_SSO_* produces), validated as production does.
+    // With --setup-walk it is the setup wizard's provider to test against (setupWalkSeams).
+    let ssoFake = null;
+    if (options.sso) {
+      const { startDevSsoFake } = await import("./dev-sso-fake.mjs");
+      ssoFake = await startDevSsoFake();
+      cleanups.push(() => ssoFake.close());
+    }
+    if (personal && ssoFake) {
+      const identityInput = Object.freeze({
+        ...personal.identityInput,
+        sso: ssoFake.ssoInput(options.sso),
+      });
+      personal.adapter.validateConfig(identityInput);
+      personal = { ...personal, identityInput };
+    }
     const provider = personal
       ? null
       : createDevelopmentIdentityProvider({
@@ -2173,15 +2291,8 @@ export async function startDevManaged(
         })
       : null;
     if (engine) cleanups.push(() => engine.close());
-    const setupProbes = options.setupWalk
-      ? await (async () => {
-          const [{ createSetupProbes }, { createFakeEntraFetch }] =
-            await Promise.all([
-              import("../server/managed/setup-probes.mjs"),
-              import("./dev-entra-fake.mjs"),
-            ]);
-          return createSetupProbes({ fetch: createFakeEntraFetch() });
-        })()
+    const setupSeams = options.setupWalk
+      ? await setupWalkSeams({ ssoFake })
       : null;
     // DG-347: the organization pack's icon sets live in its own folder here; the build merges
     // them into the frontend's `icons/`.
@@ -2238,7 +2349,9 @@ export async function startDevManaged(
             }),
         // DG-401 slice C2: the test sign-in reaches the stand-in Microsoft Entra, never the
         // network.
-        ...(setupProbes ? { setupProbes } : {}),
+        // DG-399 D6: with --sso also the stand-in single sign-on provider on 127.0.0.1, and a
+        // setup service whose validation takes its plain-http address.
+        ...(setupSeams ?? {}),
         // The staged starter content above: without it the action created three empty
         // folders and completed for good.
         createStarterContentServices: (config) =>
@@ -2341,6 +2454,7 @@ export async function startDevManaged(
           ? { external: true }
           : { container: database.container, port: database.port },
         identity: personal ? "better-auth" : "development",
+        ...(ssoFake ? { sso: ssoSummary(ssoFake, options.sso) } : {}),
         ...(options.setupWalk ? { setupWalk: true } : {}),
         users: (provider?.users ?? []).map((u) => ({
           key: u.key,
@@ -2358,6 +2472,7 @@ export async function startDevManaged(
         provider,
         seed: options.seed,
         services: serviceLines,
+        sso: ssoFake ? ssoSummary(ssoFake, options.sso) : null,
         output,
       });
     return { origin, apiPort, database };

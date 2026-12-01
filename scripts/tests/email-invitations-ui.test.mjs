@@ -602,7 +602,7 @@ test("Invite with single sign-on: the dialog says directory groups decide access
   for (const google of [false, true]) {
     const view = await mount(
       withMethods(
-        { google, passkey: true, passwordReset: false, sso: true },
+        { google, passkey: true, passwordReset: false, sso: "oidc" },
         h(settings.InviteDialog, {
           open: true,
           onOpenChange() {},

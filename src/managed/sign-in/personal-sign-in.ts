@@ -19,6 +19,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
+import type { SsoProtocol } from "./sign-in-methods";
 
 export const BETTER_AUTH_BASE = "/api/identity/better-auth";
 /** Where `GET /api/auth/login` sends the browser on a personal sign-in deployment. */
@@ -96,7 +97,7 @@ async function codeOf(response: Response): Promise<string | null> {
  * from the password check is a wrong password, a 401 from the passkey check an unknown passkey.
  */
 export function signInErrorFor(
-  step: "password" | "passkey" | "google",
+  step: "password" | "passkey" | "google" | "sso",
   status: number,
   code: string | null,
 ): PersonalSignInError {
@@ -181,6 +182,70 @@ export async function signInWithGoogle(
       return { ok: false, error: "unavailable" };
     return { ok: true, next: target.href };
   } catch {
+    return { ok: false, error: "unavailable" };
+  }
+}
+
+/** This machine's loopback names, as `URL.hostname` and `location.hostname` spell them. */
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** The host name of the page this runs on, or "" outside a browser. */
+function pageHostname(): string {
+  return typeof window === "undefined" ? "" : window.location.hostname;
+}
+
+/**
+ * Where a sign-in start may send the browser: an https address, or plain http on this machine's
+ * loopback only while the page itself is on loopback too (the development command's stand-in
+ * identity provider). A deployment's page never sends the browser to plain http, even on
+ * loopback; the server also refuses any other single sign-on address in production.
+ */
+function providerAddress(url: unknown, pageHost: string): string | null {
+  if (typeof url !== "string") return null;
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return null;
+  }
+  if (target.protocol === "https:") return target.href;
+  const loopback =
+    LOOPBACK_HOSTS.includes(target.hostname) &&
+    LOOPBACK_HOSTS.includes(pageHost);
+  return target.protocol === "http:" && loopback ? target.href : null;
+}
+
+/**
+ * Single sign-on (DG-399): one start with the provider ID the methods answer names (`oidc` or
+ * `saml`, contract betterAuthSignInSso). The engine answers the address of the organization's
+ * identity provider, which the browser opens; the provider sends the person back to the bridge.
+ */
+export async function signInWithSso(
+  state: string,
+  providerId: SsoProtocol,
+  fetchImpl: Fetch = defaultFetch,
+  pageHost: string = pageHostname(),
+): Promise<SignInOutcome> {
+  if (providerId !== "oidc" && providerId !== "saml")
+    return { ok: false, error: "unavailable" };
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/sign-in/sso`,
+      jsonPost({ providerId, callbackURL: bridgeUrl(state) }),
+    );
+    if (!response.ok)
+      return {
+        ok: false,
+        error: signInErrorFor("sso", response.status, await codeOf(response)),
+      };
+    const body: unknown = await response.json();
+    const next = providerAddress(
+      body && typeof body === "object" && "url" in body ? body.url : null,
+      pageHost,
+    );
+    return next ? { ok: true, next } : { ok: false, error: "unavailable" };
+  } catch {
+    // A network failure or an answer that is not JSON.
     return { ok: false, error: "unavailable" };
   }
 }

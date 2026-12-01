@@ -33,7 +33,7 @@ import {
   fakeBetterAuthEngine,
   withEngineSessions,
 } from "./helpers/better-auth-fake.mjs";
-import { keyWithCertificate } from "./helpers/saml-certificate.mjs";
+import { keyWithCertificate } from "../saml-certificate.mjs";
 import {
   IDENTITY_CAPABILITIES,
   IDENTITY_PROVIDER_KINDS,

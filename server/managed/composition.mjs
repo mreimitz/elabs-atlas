@@ -19,6 +19,7 @@ import {
   publicStarterCheck,
 } from "./starter-content-services.mjs";
 import { createDesignDefaultServices } from "./design-default-services.mjs";
+import { createSignInSettingsServices } from "./sign-in-settings.mjs";
 import { createContentQueryServices } from "./content-query-services.mjs";
 import {
   apiKeyPepperFrom,
@@ -721,11 +722,12 @@ function storeFrom(input, createStore) {
  * `createHistoryServices`, `createContentServices`, `createFolderServices`,
  * `createDeletionServices`, `createReviewServices`, `createMoveServices`,
  * `createAdminServices`, `createApiKeyServices`, `createApiKeyAuthentication`,
- * `createContentQueryServices`, `createLinkInfo` and `createImageFetch` factories (each called at most once;
+ * `createContentQueryServices`, `createLinkInfo`, `createImageFetch`, `createSetupService` and `createSignInSettingsServices` factories (each called at most once;
  * routes only ever receive the adapters), and `mcpRateLimit`, the MCP
  * endpoint's limits (rate-limit.mjs). The development harness
  * (scripts/dev-managed.mjs) also uses it, for `store`,
- * `administratorEvidence` and `identityProvider` (see identityAdapterFrom).
+ * `administratorEvidence` and `identityProvider` (see identityAdapterFrom),
+ * and, for the setup walk, `setupProbes` and `createSetupService`.
  * start.mjs never passes it and no environment variable can select it.
  *
  * Hosted catalog (DG-108): with a store and identity, `dependencies.catalog` serves
@@ -1031,8 +1033,10 @@ function composeWith({
     // DG-401: the setup wizard's server side on an empty database. Its
     // routes answer 404 unless setup is open and the caller holds the
     // one-time token's session (setup.mjs); secrets are sealed under the
-    // cursor keyring, refused without it.
-    dependencies.setup = createSetupService({
+    // cursor keyring, refused without it. `seams.createSetupService` (DG-399
+    // D6) is the development walk's factory, which wraps this one for the
+    // stand-in single sign-on provider on 127.0.0.1; production passes none.
+    dependencies.setup = (seams?.createSetupService ?? createSetupService)({
       store,
       setup: services?.setup,
       keys: cursors.keys ?? null,
@@ -2031,6 +2035,20 @@ function composeWith({
       // administrator group seam as the read and folder services, and the
       // composition's one credential revocation registry. adminAdapter throws
       // when one is incomplete, so a broken seam fails composition.
+      // DG-399 D7a: an administrator changes the single sign-on settings
+      // after setup; the test sign-in's return reaches it through
+      // dependencies.signInSettings (signInSettingsCallback).
+      const signInSettingsServices = (
+        seams?.createSignInSettingsServices ?? createSignInSettingsServices
+      )({
+        ...serviceConfig,
+        administratorEvidence,
+        setup: services?.setup,
+        storedSetupKeys: services?.storedSetupKeys ?? [],
+        keys: cursors.keys ?? null,
+        ...(seams?.setupProbes ? { probes: seams.setupProbes } : {}),
+      });
+      dependencies.signInSettings = signInSettingsServices;
       dependencies.admin = adminAdapter({
         adminServices: (seams.createAdminServices ?? createAdminServices)({
           ...serviceConfig,
@@ -2064,6 +2082,7 @@ function composeWith({
         designDefaultServices: (
           seams.createDesignDefaultServices ?? createDesignDefaultServices
         )({ ...serviceConfig, administratorEvidence }),
+        signInSettingsServices,
       });
       // DG-82 personal API keys (owner decisions 2026-10-04): the person's
       // own keys over the same store, tenant and clock and the one

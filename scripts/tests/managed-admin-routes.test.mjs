@@ -21,6 +21,7 @@ import {
 } from "../../server/managed/routes/admin.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { SignInSettingsError } from "../../server/managed/sign-in-settings.mjs";
 import {
   createCursorCodec,
   createCursorPagination,
@@ -168,6 +169,30 @@ function services() {
         "document-design": SUBJECT,
       })),
     },
+    // DG-399 D7a: the single sign-on settings after setup.
+    signIn: {
+      read: record("getSignInSettings", () => ({
+        provider: "enterprise-sso",
+        editable: true,
+        sso: null,
+        signInTest: null,
+      })),
+      beginTest: record("startSignInSettingsTest", () => ({
+        authorizationUrl: "https://idp.example.test/authorize",
+        binding: "b".repeat(43),
+        saml: false,
+      })),
+      save: record("putSignInSettings", () => ({
+        settings: {
+          provider: "enterprise-sso",
+          editable: true,
+          sso: null,
+          signInTest: null,
+        },
+        restart: false,
+        changed: [],
+      })),
+    },
     starter: {
       status: record("starterContent", () => ({ state: "absent" })),
       batch: record("addStarterContent", () => ({
@@ -294,6 +319,7 @@ function dependencies(stub, extra = {}) {
       tenantId: TENANT,
       starterContentServices: stub.starter,
       designDefaultServices: stub.designDefaults,
+      signInSettingsServices: stub.signIn,
     }),
   };
 }
@@ -404,6 +430,20 @@ const requests = [
     method: "PUT",
     unsafe: true,
     body: { kind: "document-design", name: "whitepaper" },
+  },
+  // DG-399 D7a: the single sign-on settings after setup.
+  { path: "/api/v1/admin/sign-in" },
+  {
+    path: "/api/v1/admin/sign-in/test",
+    method: "POST",
+    unsafe: true,
+    body: { sso: { admissionGroups: "atlas-users" } },
+  },
+  {
+    path: "/api/v1/admin/sign-in",
+    method: "PUT",
+    unsafe: true,
+    body: { sso: { admissionGroups: "atlas-users" } },
   },
 ];
 /** The route template a request exercises (its UUIDs and query removed). */
@@ -1136,4 +1176,70 @@ test("DG-382 render service status: the administrator's read, never a URL, token
     400,
     "invalid-request",
   );
+});
+
+// DG-399 D7a: the single sign-on settings routes. The test start answers
+// the authorization address only (the binding secret travels in the
+// cookie, never the body), sets the binding cookie only when a test
+// started, and a service refusal keeps its status, code and sentence.
+test("the sign-in test answers only the authorization address, with the binding cookie; refusals keep their status, code and message", async (t) => {
+  const stub = services();
+  const port = await serve(t, dependencies(stub));
+  const start = requests.find((r) => r.path === "/api/v1/admin/sign-in/test");
+  const put = requests.find(
+    (r) => r.path === "/api/v1/admin/sign-in" && r.method === "PUT",
+  );
+  const cookie = (sameSite) =>
+    new RegExp(
+      `^__Host-atlas_sign_in_probe=[A-Za-z0-9_-]{43}; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=${sameSite}$`,
+    );
+  const binding = "b".repeat(43);
+  const oidc = await send(port, "admin", start);
+  assert.equal(oidc.status, 200, oidc.body);
+  assert.deepEqual(oidc.json, {
+    authorizationUrl: "https://idp.example.test/authorize",
+  });
+  assert.ok(!oidc.body.includes(binding));
+  assert.equal(oidc.headers["set-cookie"].length, 1);
+  assert.match(oidc.headers["set-cookie"][0], cookie("Lax"));
+  assert.ok(oidc.headers["set-cookie"][0].includes(binding));
+  stub.signIn.beginTest = async () => ({
+    authorizationUrl: "https://idp.example.test/saml",
+    binding: "c".repeat(43),
+    saml: true,
+  });
+  const saml = await send(port, "admin", start);
+  assert.equal(saml.status, 200, saml.body);
+  assert.deepEqual(saml.json, {
+    authorizationUrl: "https://idp.example.test/saml",
+  });
+  assert.match(saml.headers["set-cookie"][0], cookie("None"));
+  const failed = {
+    kind: "failure",
+    message: "The provider cannot be reached.",
+  };
+  stub.signIn.beginTest = async () => ({ result: failed });
+  const unreachable = await send(port, "admin", start);
+  assert.equal(unreachable.status, 200, unreachable.body);
+  assert.deepEqual(unreachable.json, { result: failed });
+  assert.equal(unreachable.headers["set-cookie"], undefined);
+  for (const [status, code, message] of [
+    [
+      422,
+      "validation-failed",
+      "The issuer is set by ATLAS_AUTH_SSO_ISSUER; change it there.",
+    ],
+    [
+      409,
+      "sso-not-configured",
+      "This deployment does not sign people in with enterprise single sign-on.",
+    ],
+  ]) {
+    stub.signIn.save = async () => {
+      throw new SignInSettingsError(status, code, message);
+    };
+    const refused = await send(port, "admin", put);
+    expectError(refused, status, code);
+    assert.equal(refused.json.error, message);
+  }
 });

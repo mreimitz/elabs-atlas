@@ -34,7 +34,7 @@ function subjectKeyValues({ identityProvider, externalSubject }) {
 }
 // Evidence of the last SUCCESSFUL directory eligibility check (G-REVOCATION).
 // Only a complete, sorted, unique lowercase group list may be persisted.
-function eligibilityValues(eligibility) {
+export function eligibilityValues(eligibility) {
   const { checkedAt, identityVersion, groupIds } = eligibility ?? {};
   if (
     !(checkedAt instanceof Date) ||

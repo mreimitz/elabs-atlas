@@ -5,7 +5,9 @@ import { randomBytes } from "node:crypto";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
 import {
+  ADMINISTRATOR_REQUIRED,
   createSetupService,
   ORGANIZATION_SETTINGS,
   SETUP_COOKIE,
@@ -13,6 +15,10 @@ import {
   SetupValidationError,
   setupRoute,
 } from "../../server/managed/setup.mjs";
+import {
+  ssoDraft,
+  ssoSetup as sharedSsoSetup,
+} from "./helpers/setup-sso-harness.mjs";
 
 // DG-401 slice A: the setup wizard's server core on an empty database.
 // Criteria: (1) an environment key wins over a stored setting and the state
@@ -405,8 +411,9 @@ test("an environment key wins over a stored setting and the state names it", asy
     value: ORIGIN,
     source: { kind: "environment", key: "ATLAS_PUBLIC_ORIGIN" },
   });
+  // DG-399 D2/D3: single sign-on can be tested in the wizard.
   assert.deepEqual(state.capabilities, {
-    identity: { entra: true, "better-auth": true, "enterprise-sso": false },
+    identity: { entra: true, "better-auth": true, "enterprise-sso": true },
     admission: { open: false },
     logo: false,
   });
@@ -584,4 +591,136 @@ test("a failing store at start logs a code, never the token, and never throws", 
   assert.deepEqual(logs, [
     { event: "setup-token-failed", code: "store-failed" },
   ]);
+});
+
+// DG-399 D5 (owner decision 2026-12-01, Q1): under enterprise single sign-on
+// the first administrator is a separate email-and-password administrator
+// (the break-glass account), never the person who tested sign-in, and only
+// after a passed test of exactly the single sign-on values Atlas would use.
+// The store keeps the setup repository's semantics for the whole flow; the
+// probes stand in for the identity provider (a test seam of the service).
+const SSO_PASSWORD = "correct horse battery staple";
+const SSO_ADMINISTRATOR = { email: "Ada@Example.org", password: SSO_PASSWORD };
+/** The shared harness, with a stand-in hasher so the tests can read the hash. */
+const ssoSetup = () =>
+  sharedSsoSetup({
+    hashPassword: async (password) => `engine-hash-${password.length}`,
+  });
+
+const refusedWith = (Kind, code, pattern) => (error) => {
+  assert.ok(error instanceof Kind, String(error));
+  assert.equal(error.code, code);
+  assert.match(error.message, pattern);
+  assert.ok(!error.message.includes(SSO_PASSWORD));
+  return true;
+};
+
+test("single sign-on: the typed break-glass administrator finishes setup after a passed test of exactly these values; the tester never becomes administrator", async () => {
+  const h = await ssoSetup();
+  const draft = ssoDraft();
+  await h.passTest(draft);
+  await h.service.saveSignIn(h.session, draft);
+  // The wizard's state names nobody: the tester is not the administrator.
+  const state = await h.service.state(h.session);
+  assert.equal(state.signIn.provider.value, "enterprise-sso");
+  assert.equal(state.administrator, null);
+  validateManagedModel("SetupState", state);
+  // The tested-identity path is refused in plain words, and nothing changes.
+  await assert.rejects(
+    h.finish(),
+    refusedWith(
+      SetupValidationError,
+      ADMINISTRATOR_REQUIRED,
+      /^Name the first administrator: an email address and a password\. With single sign-on .*the person who tested sign-in does not become administrator\.$/,
+    ),
+  );
+  assert.equal(h.store.db.row.completed_at, null);
+  assert.equal(h.store.db.owner, null);
+  assert.equal(h.store.db.google, null);
+  // The typed administrator is the engine's owner (the break-glass account).
+  assert.deepEqual(await h.finish(SSO_ADMINISTRATOR), { restart: true });
+  const { at, ...owner } = h.store.db.owner;
+  assert.ok(at instanceof Date);
+  assert.deepEqual(owner, {
+    name: "ada@example.org",
+    email: "ada@example.org",
+    passwordHash: `engine-hash-${SSO_PASSWORD.length}`,
+  });
+  assert.equal(h.store.db.google, null);
+  assert.ok(h.store.db.row.completed_at instanceof Date);
+  assert.ok(!JSON.stringify(h.logs).includes(SSO_PASSWORD));
+});
+
+test("single sign-on: the typed administrator is refused without a passed test, and after the tested values changed the test is cleared", async () => {
+  // Saved without a test (only a test makes single sign-on savable, so the
+  // values are stored as an earlier step or another session left them).
+  const untested = await ssoSetup();
+  const draft = ssoDraft();
+  await untested.passTest(draft);
+  await untested.service.saveSignIn(untested.session, draft);
+  await untested.store.transaction((tx) => tx.setup.clearSignInTest());
+  await assert.rejects(
+    untested.finish(SSO_ADMINISTRATOR),
+    refusedWith(
+      SetupValidationError,
+      "validation-failed",
+      /^Test sign-in with single sign-on before finishing setup\.$/,
+    ),
+  );
+  assert.equal(untested.store.db.owner, null);
+  assert.equal(untested.store.db.row.completed_at, null);
+
+  // A passed test of other values: the stored values changed after it.
+  const changed = await ssoSetup();
+  await changed.passTest(draft);
+  await changed.service.saveSignIn(changed.session, draft);
+  const other = ssoDraft({ issuer: "https://login.example.org/other" });
+  await changed.passTest(other);
+  await changed.service.saveSignIn(changed.session, other);
+  await changed.passTest(draft);
+  assert.ok(changed.store.db.row.sign_in_tested);
+  await assert.rejects(
+    changed.finish(SSO_ADMINISTRATOR),
+    refusedWith(
+      SetupValidationError,
+      "validation-failed",
+      /^The sign-in settings changed after the test\. Test sign-in with single sign-on again\.$/,
+    ),
+  );
+  // The stale test is cleared (that commits); nobody became administrator.
+  assert.equal(changed.store.db.row.sign_in_tested, null);
+  assert.equal(changed.store.db.row.tested_issuer, null);
+  assert.equal(changed.store.db.owner, null);
+  assert.equal(changed.store.db.row.completed_at, null);
+  // A new test of the stored values lets the same administrator finish.
+  await changed.passTest(other);
+  assert.deepEqual(await changed.finish(SSO_ADMINISTRATOR), {
+    restart: true,
+  });
+});
+
+test("single sign-on: with Google on beside it, the tested person still never becomes a Google owner", async () => {
+  const h = await ssoSetup();
+  const draft = ssoDraft(
+    {},
+    {
+      googleClientId: "123-abc.apps.googleusercontent.com",
+      googleClientSecret: "google-secret",
+    },
+  );
+  await h.passTest(draft);
+  await h.service.saveSignIn(h.session, draft);
+  await assert.rejects(
+    h.finish(),
+    refusedWith(
+      SetupValidationError,
+      ADMINISTRATOR_REQUIRED,
+      /email address and a password/,
+    ),
+  );
+  assert.equal(h.store.db.google, null);
+  assert.equal(h.store.db.owner, null);
+  assert.deepEqual(await h.finish(SSO_ADMINISTRATOR), { restart: true });
+  assert.equal(h.store.db.google, null);
+  assert.equal(h.store.db.owner.email, "ada@example.org");
 });

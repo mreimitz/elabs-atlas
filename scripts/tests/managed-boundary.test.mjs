@@ -22,6 +22,8 @@ const LOCAL_ONLY = [
   "server/pack-catalog-files.mjs",
   // DG-401 C2: the stand-in Microsoft Entra of the setup wizard's walk step (development only).
   "scripts/dev-entra-fake.mjs",
+  // DG-399 D6: the stand-in single sign-on identity provider of `--sso` (development only).
+  "scripts/dev-sso-fake.mjs",
 ];
 // The test helpers, among them the spec checker the MCP parity tests compare against.
 const LOCAL_ONLY_DIRS = ["scripts/tests/"];

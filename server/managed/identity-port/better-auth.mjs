@@ -933,6 +933,20 @@ function samlAcsBody(raw, contentType) {
 }
 
 /**
+ * DG-399 D3: the identity provider's post to the assertion consumer service
+ * as samlAcsBody re-encodes it, read with the ACS's own size bound. The
+ * setup wizard's SAML test sign-in (setup.mjs setupCallback) reads its
+ * return with it. An IdentityError (`request-too-large`, `invalid-request`)
+ * before any engine is reached.
+ */
+export async function readSamlAcsForm(req) {
+  return samlAcsBody(
+    await readBody(req, SAML_MAX_BODY_BYTES),
+    singleHeader(req, "content-type"),
+  );
+}
+
+/**
  * Atlas's passkey registration body: exactly `{response}` or
  * `{response, name}`, the browser's WebAuthn answer and an optional label.
  * Never `createSession`: a registration starts no engine session.
@@ -1314,9 +1328,17 @@ export const betterAuthRoutes = Object.freeze({
           // DG-398: whether the page offers "Forgot password" (a usable
           // system sender; owner decision 2026-11-30).
           passwordReset: extras.engine.passwordReset?.() === true,
-          // DG-399 (contract 1.48.0): single sign-on (OIDC or SAML) is
-          // configured, so directory groups decide admission, not invitations.
-          sso: extras.sso === true,
+          // DG-399: the single sign-on protocol ("oidc" or "saml"), or null
+          // without single sign-on. While set, directory groups decide
+          // admission, not invitations, and the sign-in page posts exactly
+          // this providerId to sign-in/sso. OIDC's normalized config carries
+          // no protocol key, so anything but "saml" is OIDC.
+          sso:
+            extras.sso !== true
+              ? null
+              : extras.ssoProtocol === "saml"
+                ? "saml"
+                : "oidc",
         });
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8",
@@ -2047,6 +2069,28 @@ function sameTokenHash(stored, presented) {
 const ssoOutcome = new AsyncLocalStorage();
 
 /**
+ * DG-399: what the mapped groups decide for one sign-in, from the groups
+ * claim (OIDC, a list) or attribute (`saml`: one value or several);
+ * anything else is no groups. `administrator`: in an administrator group;
+ * `admitted`: in an admission or administrator group. The sign-in
+ * (resolveSsoUser) and the setup wizard's test sign-in (setup-probes.mjs)
+ * decide with this one function.
+ */
+export function ssoGroupDecision(sso, claim, { saml = false } = {}) {
+  const values = saml && typeof claim === "string" ? [claim] : claim;
+  const groups = Array.isArray(values)
+    ? values.filter((group) => typeof group === "string")
+    : [];
+  const administrator = groups.some((group) =>
+    sso.administratorGroups.includes(group),
+  );
+  const admitted =
+    administrator ||
+    groups.some((group) => sso.admissionGroups.includes(group));
+  return { administrator, admitted };
+}
+
+/**
  * DG-399: the single sign-on plugin's `resolveUser`, called with the
  * verified ID token's claims inside the engine's sign-in transaction before
  * the engine writes anything. Groups come only from the signed ID token's
@@ -2074,19 +2118,13 @@ export function resolveSsoUser(config, clock = Date.now) {
       return refuse("access_denied");
     // OIDC: the signed ID token's claim (a list). SAML (B1): the signed
     // assertion's attribute, one value or several.
-    const claim = samlMode
-      ? input?.providerAttributes?.[sso.groupsClaim]
-      : input?.verifiedIdTokenClaims?.[sso.groupsClaim];
-    const values = samlMode && typeof claim === "string" ? [claim] : claim;
-    const groups = Array.isArray(values)
-      ? values.filter((group) => typeof group === "string")
-      : [];
-    const administrator = groups.some((group) =>
-      sso.administratorGroups.includes(group),
+    const { administrator, admitted } = ssoGroupDecision(
+      sso,
+      samlMode
+        ? input?.providerAttributes?.[sso.groupsClaim]
+        : input?.verifiedIdTokenClaims?.[sso.groupsClaim],
+      { saml: samlMode },
     );
-    const admitted =
-      administrator ||
-      groups.some((group) => sso.admissionGroups.includes(group));
     const accountId = input?.accountKey?.accountId;
     if (typeof accountId !== "string" || !accountId)
       return refuse("access_denied");
@@ -2348,14 +2386,15 @@ function ssoMemberPlugin() {
  * the routes that would reach that table are disabled (SSO_DISABLED_PATHS)
  * or 404 at the adapter, so the declaration is dropped.
  */
-function ssoPlugin(config, sso, clock) {
-  const plugin = ssoProtocolPlugin(config, sso, clock);
+function ssoPlugin(config, sso, clock, resolveUser) {
+  const plugin = ssoProtocolPlugin(config, sso, clock, resolveUser);
   const { ssoProvider: _unused, ...schema } = plugin.schema ?? {};
   return { ...plugin, schema };
 }
 
-function ssoProtocolPlugin(config, sso, clock) {
-  if (config.sso.protocol === "saml") return samlPlugin(config, sso, clock);
+function ssoProtocolPlugin(config, sso, clock, resolveUser) {
+  if (config.sso.protocol === "saml")
+    return samlPlugin(config, sso, clock, resolveUser);
   const issuer = config.sso.issuer.replace(/\/$/, "");
   return sso({
     defaultSSO: [
@@ -2386,7 +2425,12 @@ function ssoProtocolPlugin(config, sso, clock) {
  * no key), asks for no encryption and offers no single logout. Without
  * relay state an error lands on Atlas's error answer.
  */
-function samlPlugin(config, sso, clock) {
+function samlPlugin(
+  config,
+  sso,
+  clock,
+  resolveUser = resolveSsoUser(config, clock),
+) {
   const entityId = samlEntityId(config.origin);
   return sso({
     defaultSSO: [
@@ -2412,9 +2456,174 @@ function samlPlugin(config, sso, clock) {
       requireTimestamps: true,
     },
     trustEmailVerified: false,
-    resolveUser: resolveSsoUser(config, clock),
+    resolveUser,
   });
 }
+/**
+ * DG-399 D3 (owner decision 2026-12-01, Q6): the setup wizard's SAML test
+ * sign-in is validated by a probe instance of the sign-in engine, never by a
+ * second SAML validator. `draft` is a SAML single sign-on setting in the
+ * shape identity-config.mjs validates (`protocol: "saml"`, `entryPoint`,
+ * `idpCert`, `idpEntityId`, the group lists and `groupsClaim`); `origin` is
+ * Atlas's public origin, so the request names the same entity ID and
+ * assertion consumer service a real sign-in does.
+ *
+ * Each step runs a fresh Better Auth instance on the in-memory adapter with
+ * only this one provider, through the very plugin options production uses
+ * (samlPlugin: InResponseTo checked, unsolicited answers refused, the
+ * assertion signed by the configured certificate, timestamps required, an
+ * assertion ID used once). Its `resolveUser` records the identity the
+ * engine verified and always rejects, so the probe never creates an engine
+ * user, account or session, and nothing reaches Atlas's database.
+ *
+ * `begin()` answers `{ authorizationUrl, relayState, held }`. `held` is the
+ * probe engine's whole state between the two steps (its own random secret,
+ * its encrypted relay-state cookie and its verification rows, which hold the
+ * request ID an answer must name); the caller seals it, so the provider's
+ * answer may land on any replica. `complete({ held, body })` takes the form
+ * samlAcsBody re-encoded and answers `{ verified: { issuer, subject, email,
+ * name, decision } }` or `{ refused: code, unknownRequest? }`, the
+ * engine's reason (`unknownRequest` when the answer names no request this
+ * probe sent: InResponseTo).
+ */
+export function createSsoProbe({ origin, draft, load } = {}) {
+  if (draft?.protocol !== "saml")
+    throw new TypeError("createSsoProbe takes a SAML single sign-on draft.");
+  const config = Object.freeze({ origin, sso: draft });
+  const revive = (row) => ({
+    ...row,
+    expiresAt: new Date(row.expiresAt),
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  });
+  async function engineWith({ secret, verification = [] }) {
+    const [{ betterAuth }, { memoryAdapter }, { sso }] = await Promise.all([
+      (load?.betterAuth ?? (() => import("better-auth")))(),
+      (load?.memory ?? (() => import("better-auth/adapters/memory")))(),
+      (load?.sso ?? (() => import("@better-auth/sso")))(),
+    ]);
+    const db = {
+      user: [],
+      session: [],
+      account: [],
+      verification: verification.map(revive),
+    };
+    const seen = { verified: null };
+    // Records what the engine verified, then refuses: no engine row.
+    const resolveUser = async (input) => {
+      const attributes = input?.providerAttributes ?? {};
+      seen.verified = {
+        issuer: input?.accountKey?.issuer ?? "",
+        subject: input?.accountKey?.accountId ?? "",
+        email: input?.providerUser?.email ?? "",
+        name: input?.providerUser?.name ?? "",
+        decision: ssoGroupDecision(draft, attributes[draft.groupsClaim], {
+          saml: true,
+        }),
+      };
+      return { action: "reject", code: "access_denied" };
+    };
+    withoutEngineTelemetry();
+    const auth = betterAuth({
+      appName: "Atlas",
+      baseURL: origin,
+      basePath: BETTER_AUTH_BASE_PATH,
+      secret,
+      database: memoryAdapter(db),
+      emailAndPassword: { enabled: false },
+      trustedOrigins: [origin],
+      telemetry: { enabled: false },
+      logger: { disabled: true },
+      rateLimit: { enabled: false },
+      account: {
+        accountLinking: { enabled: false },
+        storeStateStrategy: "cookie",
+      },
+      // Belt and braces: the probe never creates anyone.
+      databaseHooks: {
+        user: { create: { before: async () => false } },
+        session: { create: { before: async () => false } },
+      },
+      plugins: [ssoPlugin(config, sso, Date.now, resolveUser)],
+      advanced: {
+        database: { generateId: "uuid" },
+        useSecureCookies: true,
+        cookiePrefix: "atlas-engine",
+        defaultCookieAttributes: {
+          path: PREFIX,
+          sameSite: "lax",
+          httpOnly: true,
+          secure: true,
+        },
+      },
+    });
+    return { auth, db, seen };
+  }
+  return Object.freeze({
+    async begin() {
+      const secret = randomBytes(32).toString("base64url");
+      const { auth, db } = await engineWith({ secret });
+      const answer = await auth.handler(
+        new Request(`${origin}${PREFIX}sign-in/sso`, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({
+            providerId: SAML_PROVIDER_ID,
+            callbackURL: "/setup",
+            errorCallbackURL: "/setup",
+          }),
+        }),
+      );
+      if (answer.status !== 200) throw unavailable();
+      const { url } = await answer.json();
+      const relayCookie = answer.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0])
+        .find((pair) => pair.startsWith(`${SAML_RELAY_STATE_COOKIE}=`));
+      const relayState = new URL(url).searchParams.get("RelayState");
+      if (!relayCookie || !relayState || !SAML_RELAY_STATE.test(relayState))
+        throw unavailable();
+      return {
+        authorizationUrl: url,
+        relayState,
+        held: {
+          secret,
+          relayCookie,
+          verification: JSON.parse(JSON.stringify(db.verification)),
+        },
+      };
+    },
+    async complete({ held, body }) {
+      const { auth, seen } = await engineWith({
+        secret: held.secret,
+        verification: held.verification,
+      });
+      const answer = await auth.handler(
+        new Request(`${origin}${SAML_ACS_PATH}`, {
+          method: "POST",
+          headers: {
+            cookie: held.relayCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body,
+        }),
+      );
+      if (seen.verified) return { verified: seen.verified };
+      const location = answer.headers.get("location");
+      const query = location ? new URL(location, origin).searchParams : null;
+      const reason = query?.get("error");
+      const refused =
+        reason && /^[a-z_]{1,64}$/.test(reason)
+          ? reason
+          : "invalid_saml_response";
+      // The engine names an answer to no request it sent only in words.
+      return query?.get("error_description") === "Unknown or expired request ID"
+        ? { refused, unknownRequest: true }
+        : { refused };
+    },
+  });
+}
+
 // The engine's OAuth callback route as its endpoint context names it
 // (`path`, with the provider in `params.id`), relative to the base path.
 const ENGINE_CALLBACK_ROUTE = "/callback/:id";

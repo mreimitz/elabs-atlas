@@ -244,6 +244,7 @@ export function ChoiceList<T extends string>({
   choices,
   setting,
   name,
+  error,
 }: {
   legend: string;
   value: T;
@@ -251,9 +252,15 @@ export function ChoiceList<T extends string>({
   choices: readonly Choice<T>[];
   setting?: SetupSetting<unknown>;
   name: string;
+  /** Why the chosen value is refused; the radio group is described by it. */
+  error?: string;
 }) {
   const id = useId();
   const key = setting ? fixedKey(setting) : null;
+  const describedBy =
+    [key ? `${id}-fixed` : null, error ? `${id}-error` : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <div className="flex flex-col gap-2" data-setting-fixed={key ?? undefined}>
       <div className="flex items-center justify-between gap-3">
@@ -265,7 +272,8 @@ export function ChoiceList<T extends string>({
         value={value}
         onValueChange={(next) => onChange(next as T)}
         aria-labelledby={`${id}-legend`}
-        aria-describedby={key ? `${id}-fixed` : undefined}
+        aria-describedby={describedBy}
+        aria-invalid={error ? true : undefined}
         disabled={key !== null}
         className="flex flex-col divide-y divide-rule"
       >
@@ -314,6 +322,11 @@ export function ChoiceList<T extends string>({
         <Text as="p" variant="caption" tone="muted" id={`${id}-fixed`}>
           {SETUP_LABELS.fixed.description(key)}
         </Text>
+      ) : null}
+      {error ? (
+        <FieldRoot invalid className="flex flex-col">
+          <FieldError id={`${id}-error`}>{error}</FieldError>
+        </FieldRoot>
       ) : null}
     </div>
   );

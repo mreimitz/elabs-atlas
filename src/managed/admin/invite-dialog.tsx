@@ -444,7 +444,8 @@ export function InviteDialog({
   // DG-399 B2 (contract 1.48.0): single sign-on admits by directory groups, so there is no
   // invitation link. Only where Google sign-in is on too can an email invitation be used (the
   // person signs in with Google using that address); otherwise the dialog only explains.
-  const sso = methods?.sso === true;
+  // On while the methods answer names a protocol ("oidc" or "saml"); null or absent is off.
+  const sso = methods?.sso != null;
   const id = useId();
   const guard = useCommandGuard();
   // Whether the dialog is still shown when an answer arrives: it can be closed (by its parent)

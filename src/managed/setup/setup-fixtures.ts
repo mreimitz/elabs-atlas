@@ -79,6 +79,30 @@ export interface PersonalSignInSettings {
   readonly requireVerifiedEmail: SetupSetting<boolean>;
 }
 
+/** DG-399: the two protocols enterprise single sign-on speaks (`ATLAS_AUTH_SSO_PROTOCOL`). */
+export type SsoProtocol = "oidc" | "saml";
+
+/**
+ * DG-399: enterprise single sign-on's settings (`ATLAS_AUTH_SSO_*`, an environment key wins key
+ * by key). Only the chosen protocol's own fields are read: OpenID Connect's issuer, client ID
+ * and secret, or SAML's sign-on address, signing certificate and entity ID. The group lists
+ * are comma separated; the groups claim defaults to `groups`.
+ */
+export interface SsoSettings {
+  /** `oidc` or `saml`; anything else from the server is read as `oidc`. */
+  readonly protocol: SetupSetting<string>;
+  readonly issuer: SetupSetting<string>;
+  readonly clientId: SetupSetting<string>;
+  readonly clientSecret: SetupSetting<string>;
+  readonly samlEntryPoint: SetupSetting<string>;
+  /** Public: the identity provider's signing certificate is answered, PEM or its body. */
+  readonly samlIdpCert: SetupSetting<string>;
+  readonly samlIdpEntityId: SetupSetting<string>;
+  readonly admissionGroups: SetupSetting<string>;
+  readonly administratorGroups: SetupSetting<string>;
+  readonly groupsClaim: SetupSetting<string>;
+}
+
 export interface SignInSettings {
   /** `ATLAS_IDENTITY_PROVIDER`; `""` until one is chosen (a new database). */
   readonly provider: SetupSetting<IdentityKind | "">;
@@ -88,6 +112,7 @@ export interface SignInSettings {
   readonly domains: SetupSetting<string>;
   readonly entra: EntraSettings;
   readonly personal: PersonalSignInSettings;
+  readonly sso: SsoSettings;
 }
 
 export interface SmtpSettings {
@@ -149,12 +174,24 @@ export interface SetupState {
   readonly administrator: SetupAdministrator | null;
 }
 
+/** What the mapped groups decide for a single sign-on tester (`groupsDecision` on the server). */
+export type GroupDecision = "administrator" | "member" | "refused";
+
 /**
  * The answer of a test sign-in or a test message. A failure carries a plain sentence for
  * people and, optionally, the provider's own code for an administrator to look up.
  */
 export type ProbeResult =
-  | { readonly kind: "success"; readonly message: string }
+  | {
+      readonly kind: "success";
+      readonly message: string;
+      /**
+       * Only on a passed enterprise single sign-on test (DG-399, owner decision 2026-12-01,
+       * Q2): what the mapped groups decide for the tester. The message ends with the same
+       * decision in words.
+       */
+      readonly groups?: GroupDecision;
+    }
   | {
       readonly kind: "failure";
       readonly message: string;
@@ -197,8 +234,8 @@ export interface SetupApi {
   /** The state, or `null` without a live setup session. */
   state(): Promise<SetupState | null>;
   saveOrganization(draft: OrganizationDraft): Promise<SetupState>;
-  testSignIn(draft: SignInDraft): Promise<ProbeResult>;
-  saveSignIn(draft: SignInDraft): Promise<SetupState>;
+  testSignIn(draft: SignInRequest): Promise<ProbeResult>;
+  saveSignIn(draft: SignInRequest): Promise<SetupState>;
   sendTestMessage(draft: MailDraft, to: string): Promise<ProbeResult>;
   saveMail(draft: MailDraft): Promise<SetupState>;
   /** Finishes setup; `administrator` names a typed first administrator. */
@@ -231,6 +268,32 @@ export interface SignInDraft {
     readonly emailPassword: boolean;
     readonly requireVerifiedEmail: boolean;
   };
+  /** DG-399: enterprise single sign-on, as `SsoSettings` names its fields. */
+  readonly sso: {
+    readonly protocol: SsoProtocol;
+    readonly issuer: string;
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly samlEntryPoint: string;
+    readonly samlIdpCert: string;
+    readonly samlIdpEntityId: string;
+    readonly admissionGroups: string;
+    readonly administratorGroups: string;
+    readonly groupsClaim: string;
+  };
+}
+
+/**
+ * A sign-in draft as the setup routes take it (`SetupSignInDraft`): any field may be left
+ * out, and a field an environment key fixes is (`signInRequest` in `setup-model.ts`).
+ */
+export interface SignInRequest {
+  readonly provider?: IdentityKind;
+  readonly admission?: AdmissionPolicy;
+  readonly domains?: string;
+  readonly entra?: Partial<SignInDraft["entra"]>;
+  readonly personal?: Partial<SignInDraft["personal"]>;
+  readonly sso?: Partial<SignInDraft["sso"]>;
 }
 
 export interface MailDraft {
@@ -248,8 +311,8 @@ export interface MailDraft {
 /** The stand-in server state: one setting fixed by an environment key (contract D, criterion 8). */
 export const SETUP_STATE: SetupState = {
   capabilities: {
-    // DG-399 (Enterprise single sign-on) has not landed: its form stays hidden.
-    identity: { entra: true, "better-auth": true, "enterprise-sso": false },
+    // DG-399 D2/D3: enterprise single sign-on can be tested, as the server says.
+    identity: { entra: true, "better-auth": true, "enterprise-sso": true },
     admission: { open: false },
     logo: false,
   },
@@ -280,6 +343,21 @@ export const SETUP_STATE: SetupState = {
       googleClientSecret: { ...stored(""), secret: true, secretSet: false },
       emailPassword: stored(true),
       requireVerifiedEmail: stored(true),
+    },
+    sso: {
+      protocol: stored("oidc"),
+      issuer: stored(""),
+      clientId: stored(""),
+      clientSecret: { ...stored(""), secret: true, secretSet: false },
+      samlEntryPoint: stored(""),
+      samlIdpCert: stored(""),
+      samlIdpEntityId: stored(""),
+      admissionGroups: fixedBy(
+        "ATLAS_AUTH_SSO_ADMISSION_GROUPS",
+        "atlas-people",
+      ),
+      administratorGroups: stored(""),
+      groupsClaim: stored("groups"),
     },
   },
   mail: {
@@ -326,7 +404,9 @@ export const FIXTURE_FAILURES = {
   },
   "enterprise-sso": {
     kind: "failure",
-    message: "Enterprise single sign-on is not available on this server yet.",
+    message:
+      "The identity provider refused the client ID or secret. Copy both again and test again.",
+    providerCode: "invalid_client",
   },
   mail: {
     kind: "failure",
@@ -335,6 +415,16 @@ export const FIXTURE_FAILURES = {
     providerCode: "535 5.7.8",
   },
 } as const satisfies Record<IdentityKind | "mail", ProbeResult>;
+
+/**
+ * The stand-in pass of a single sign-on test, in the server's words (`setup-probes.mjs`,
+ * `groupsSentence`): the tester's groups make them an administrator.
+ */
+export const FIXTURE_SSO_PASSED =
+  "Sign-in works: the identity provider accepted these settings and signed you in. Your groups make you an administrator of Atlas.";
+
+const isFixedSetting = (setting: SetupSetting<unknown>): boolean =>
+  setting.source.kind === "environment";
 
 const pause = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -376,29 +466,34 @@ export function fixtureSetupApi(
     async testSignIn(draft) {
       await pause(delayMs);
       live();
-      if (
-        draft.provider === "better-auth" &&
-        !draft.personal.googleClientId.trim()
-      )
+      const provider = draft.provider ?? "entra";
+      if (provider === "better-auth" && !draft.personal?.googleClientId?.trim())
         throw new SetupRefusedError(
           "Sign-in with Google is off, so there is nothing to test: email and password needs no test. Save the settings.",
         );
       const answer: ProbeResult =
         scenario === "failure"
-          ? FIXTURE_FAILURES[draft.provider]
+          ? FIXTURE_FAILURES[provider]
           : {
               kind: "success",
               message:
-                draft.provider === "entra"
+                provider === "entra"
                   ? "Sign-in works: Microsoft Entra accepted these settings and signed you in."
-                  : "Sign-in works: Google accepted these settings and signed you in.",
+                  : provider === "enterprise-sso"
+                    ? FIXTURE_SSO_PASSED
+                    : "Sign-in works: Google accepted these settings and signed you in.",
+              ...(provider === "enterprise-sso"
+                ? { groups: "administrator" as const }
+                : {}),
             };
       state = {
         ...state,
         signInTest: answer,
+        // Under enterprise single sign-on the tester never becomes the administrator: the
+        // break-glass administrator is typed at the end (owner decision 2026-12-01, Q1).
         administrator:
-          answer.kind === "success"
-            ? { ...FIXTURE_ADMINISTRATOR, provider: draft.provider }
+          answer.kind === "success" && provider !== "enterprise-sso"
+            ? { ...FIXTURE_ADMINISTRATOR, provider }
             : null,
       };
       return answer;
@@ -406,16 +501,34 @@ export function fixtureSetupApi(
     async saveSignIn(draft) {
       await pause(delayMs);
       const { signIn } = live();
+      const keep = <T>(setting: SetupSetting<T>, value: T | undefined) =>
+        value === undefined || isFixedSetting(setting)
+          ? setting
+          : { ...setting, value };
       state = {
         ...state,
         signIn: {
           ...signIn,
-          provider: stored(draft.provider),
-          admission: stored(draft.admission),
+          provider: keep(signIn.provider, draft.provider),
+          admission: keep(signIn.admission, draft.admission),
           personal: {
             ...signIn.personal,
-            googleClientId: stored(draft.personal.googleClientId.trim()),
-            emailPassword: stored(draft.personal.emailPassword),
+            googleClientId: keep(
+              signIn.personal.googleClientId,
+              draft.personal?.googleClientId?.trim(),
+            ),
+            emailPassword: keep(
+              signIn.personal.emailPassword,
+              draft.personal?.emailPassword,
+            ),
+          },
+          sso: {
+            ...signIn.sso,
+            protocol: keep(signIn.sso.protocol, draft.sso?.protocol),
+            admissionGroups: keep(
+              signIn.sso.admissionGroups,
+              draft.sso?.admissionGroups,
+            ),
           },
         },
       };
@@ -439,13 +552,19 @@ export function fixtureSetupApi(
     async complete(administrator) {
       await pause(delayMs);
       const { signIn } = live();
-      if (
-        administrator &&
-        (signIn.provider.value !== "better-auth" ||
-          !signIn.personal.emailPassword.value)
-      )
+      // DG-399 (owner decision 2026-12-01, Q1): under enterprise single sign-on the first
+      // administrator is always typed, the break-glass account.
+      const typedOffered =
+        signIn.provider.value === "enterprise-sso" ||
+        (signIn.provider.value === "better-auth" &&
+          signIn.personal.emailPassword.value);
+      if (administrator && !typedOffered)
         throw new SetupRefusedError(
-          "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on.",
+          "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on, or with enterprise single sign-on.",
+        );
+      if (!administrator && signIn.provider.value === "enterprise-sso")
+        throw new SetupRefusedError(
+          "Name the first administrator by email and password: with enterprise single sign-on it is the break-glass account.",
         );
       admitted = false;
     },

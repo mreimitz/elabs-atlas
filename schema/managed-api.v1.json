@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.53.0",
+    "version": "1.54.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -3408,7 +3408,7 @@
       "post": {
         "operationId": "startSetupSignInTest",
         "summary": "Start a test sign-in with draft sign-in settings",
-        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings to test (SetupSignInDraft). Discovers the provider's OpenID configuration (Microsoft Entra: the tenant's v2.0 issuer; Google) through a transport limited to that provider's own hosts (Entra: login.microsoftonline.com; Google: accounts.google.com, oauth2.googleapis.com, www.googleapis.com, openidconnect.googleapis.com), with no redirect followed, no credentials in a URL and at most 1 MiB per answer; an authorization, token or keys endpoint outside those hosts stops the test. On success it holds one pending test (replacing any earlier one and clearing the last result) for 15 minutes: the SHA-256 of its OAuth state and of a fresh binding secret, and the attempt (the values, nonce and PKCE verifier) sealed under ATLAS_CURSOR_KEYS; it answers {authorizationUrl} (prompt select_account, PKCE S256, a nonce) with Set-Cookie __Host-atlas_setup_probe=<43 base64url characters>; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=Lax, the binding secret. The provider returns to the address a real sign-in uses (/api/auth/callback for Entra, /api/identity/better-auth/callback/google for Google), already registered with it (lead decision 2026-11-30). A GET there is the setup wizard's only while setup is open and only when the binding cookie, the state, the nonce and the PKCE verifier all match the one pending, unexpired test; it is spent on first use, the code is exchanged and the ID token checked (signature, issuer, audience, nonce; for Entra the tenant), the result (and, when it passed, the digest of the tested values) is recorded, the cookie is cleared and the answer is 303 to /setup (since contract 1.46.0, DG-401 slice C2: the test's own window lands on the wizard's page, tells the wizard and closes). Every other callback (no binding cookie, another one, a reused, replaced or expired state, setup complete) goes to the identity route unchanged. When the provider cannot be reached or configured, it answers {result} with a failure in plain words instead and records it. Without ATLAS_CURSOR_KEYS it is 422 with a plain message saying to set them. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. ",
+        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings to test (SetupSignInDraft). Discovers the provider's OpenID configuration (Microsoft Entra: the tenant's v2.0 issuer; Google) through a transport limited to that provider's own hosts (Entra: login.microsoftonline.com; Google: accounts.google.com, oauth2.googleapis.com, www.googleapis.com, openidconnect.googleapis.com), with no redirect followed, no credentials in a URL and at most 1 MiB per answer; an authorization, token or keys endpoint outside those hosts stops the test. On success it holds one pending test (replacing any earlier one and clearing the last result) for 15 minutes: the SHA-256 of its OAuth state and of a fresh binding secret, and the attempt (the values, nonce and PKCE verifier) sealed under ATLAS_CURSOR_KEYS; it answers {authorizationUrl} (prompt select_account, PKCE S256, a nonce) with Set-Cookie __Host-atlas_setup_probe=<43 base64url characters>; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=Lax, the binding secret. The provider returns to the address a real sign-in uses (/api/auth/callback for Entra, /api/identity/better-auth/callback/google for Google), already registered with it (lead decision 2026-11-30). A GET there is the setup wizard's only while setup is open and only when the binding cookie, the state, the nonce and the PKCE verifier all match the one pending, unexpired test; it is spent on first use, the code is exchanged and the ID token checked (signature, issuer, audience, nonce; for Entra the tenant), the result (and, when it passed, the digest of the tested values) is recorded, the cookie is cleared and the answer is 303 to /setup (since contract 1.46.0, DG-401 slice C2: the test's own window lands on the wizard's page, tells the wizard and closes). Every other callback (no binding cookie, another one, a reused, replaced or expired state, setup complete) goes to the identity route unchanged. When the provider cannot be reached or configured, it answers {result} with a failure in plain words instead and records it. Without ATLAS_CURSOR_KEYS it is 422 with a plain message saying to set them. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Since contract 1.54.0 (DG-399; owner decisions 2026-12-01; SetupState capabilities.identity.enterprise-sso is true): enterprise single sign-on is tested too. Over OIDC the only allowed origin is the issuer's own: discovery, token and keys requests go there only, and an authorization, token, keys, userinfo, revocation, end-session or introspection endpoint on another host stops the test with a failure in plain words, as the engine refuses it; the client authenticates as the engine chooses from token_endpoint_auth_methods_supported (client_secret_basic when it is absent, empty or listed, else client_secret_post; private_key_jwt alone is a failure in plain words); the provider returns to /api/identity/better-auth/sso/callback/oidc. Over SAML a probe instance of the sign-in engine with only the draft's provider and production's checks (signed assertion, InResponseTo, timestamps, audience, one use) builds the request, and the provider POSTs its answer to /api/identity/better-auth/sso/saml2/sp/acs/saml; the RelayState is the test's state, the probe engine's state between the two steps is sealed in the attempt, and the binding cookie is SameSite=None (only for SAML; Lax otherwise) so the cross-site post carries it. The issuer or entry point must be https. A passed single sign-on test records the tester even when they are in no mapped group (owner decision Q2): its message says in plain words whether the groups make the tester an administrator, admit them, or would refuse them; the groups are not part of the tested values. The probe never creates an engine user, account or session. ",
         "security": [
           {
             "setupSession": []
@@ -3514,7 +3514,7 @@
       "put": {
         "operationId": "putSetupSignIn",
         "summary": "Save the sign-in settings",
-        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings (SetupSignInDraft): the provider (entra or better-auth; enterprise-sso 422 until DG-399), its connection values, the admission (directory-groups for Entra, invitation or domain; open 422, owner decision 2026-11-30) with its domains (lower case) or eligible group IDs, and the provider's other options. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. Admission, domains, groups and the other options are outside the digest and need no new test. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Atlas applies a stored value at its next start once setup is complete (slice C1, owner decision 2026-11-30: restart Atlas); an environment key still wins.",
+        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings (SetupSignInDraft): the provider (entra, better-auth or, since contract 1.54.0, enterprise-sso), its connection values, the admission (directory-groups for Entra and for enterprise-sso, which admits by directory groups only; invitation or domain; open 422, owner decision 2026-11-30) with its domains (lower case) or eligible group IDs, and the provider's other options. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. Admission, domains, groups and the other options are outside the digest and need no new test. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Atlas applies a stored value at its next start once setup is complete (slice C1, owner decision 2026-11-30: restart Atlas); an environment key still wins.",
         "security": [
           {
             "setupSession": []
@@ -3814,7 +3814,7 @@
       "post": {
         "operationId": "completeSetup",
         "summary": "Finish setup and make the tested identity, or the administrator named by email and password, the first administrator",
-        "description": "DG-401 (setup wizard on an empty database, slice C1, contract 1.43.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (SetupCompleteRequest, at most 16 KiB) is read. Needs an organization name (stored or from ATLAS_ORGANIZATION_NAME), saved sign-in settings, and a passed test sign-in of exactly the sign-in settings Atlas would use now; otherwise 422 validation-failed with a plain message. If the sign-in settings changed after that test, the tested identity is cleared and the answer is 422 asking for a new test (lead decision 2026-11-30). In one transaction it makes the identity that signed in during the test the first administrator (Microsoft Entra: a person keyed by the tenant and object IDs, with an Atlas administrator grant through the operator path and an audit row setup.administrator.grant; Google: the identity engine's owner account keyed by the Google subject), marks setup complete, and clears the setup session, the pending test, both tested digests and the tested identity. The name and email address are never used to match anyone. It works once: afterwards setup is closed and this route, as every setup route, answers the uniform 404. The answer clears the setup cookie. Atlas applies the stored settings at its next start (owner decision 2026-11-30: restart Atlas); an environment key still wins. Since contract 1.49.0 (DG-401, owner decision 2026-12-01): when the stored sign-in is Atlas's own (better-auth) with email and password on, the body may name the first administrator, {administrator: {email, password, name?}}, instead of a tested identity; whoever holds the setup session names it, and no test sign-in is needed. The email address is trimmed and lowercased; the password has 12 to 128 characters (the identity engine's own rules, as for sign-up) and is hashed by the engine's own hasher; the name (at most 120 characters, no control characters) defaults to the address. In one transaction it creates the identity engine's owner account (email marked verified) with its password, and marks setup complete as above; a failed write leaves setup open and the setup session valid. The password is never stored elsewhere, logged, audited or answered, and no refusal repeats a value. Sent while the stored sign-in is Microsoft Entra or email and password is off, it is 409 administrator-not-offered and nothing changes (an Entra deployment's password owner is DG-399's break-glass owner). With email and password on and Google off there is no tested identity: a body without administrator is 422 administrator-required.",
+        "description": "DG-401 (setup wizard on an empty database, slice C1, contract 1.43.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (SetupCompleteRequest, at most 16 KiB) is read. Needs an organization name (stored or from ATLAS_ORGANIZATION_NAME), saved sign-in settings, and a passed test sign-in of exactly the sign-in settings Atlas would use now; otherwise 422 validation-failed with a plain message. If the sign-in settings changed after that test, the tested identity is cleared and the answer is 422 asking for a new test (lead decision 2026-11-30). In one transaction it makes the identity that signed in during the test the first administrator (Microsoft Entra: a person keyed by the tenant and object IDs, with an Atlas administrator grant through the operator path and an audit row setup.administrator.grant; Google: the identity engine's owner account keyed by the Google subject), marks setup complete, and clears the setup session, the pending test, both tested digests and the tested identity. The name and email address are never used to match anyone. It works once: afterwards setup is closed and this route, as every setup route, answers the uniform 404. The answer clears the setup cookie. Atlas applies the stored settings at its next start (owner decision 2026-11-30: restart Atlas); an environment key still wins. Since contract 1.49.0 (DG-401, owner decision 2026-12-01): when the stored sign-in is Atlas's own (better-auth) with email and password on, the body may name the first administrator, {administrator: {email, password, name?}}, instead of a tested identity; whoever holds the setup session names it, and no test sign-in is needed. The email address is trimmed and lowercased; the password has 12 to 128 characters (the identity engine's own rules, as for sign-up) and is hashed by the engine's own hasher; the name (at most 120 characters, no control characters) defaults to the address. In one transaction it creates the identity engine's owner account (email marked verified) with its password, and marks setup complete as above; a failed write leaves setup open and the setup session valid. The password is never stored elsewhere, logged, audited or answered, and no refusal repeats a value. Sent while the stored sign-in is Microsoft Entra or email and password is off, it is 409 administrator-not-offered and nothing changes (an Entra deployment's password owner is DG-399's break-glass owner). With email and password on and Google off there is no tested identity: a body without administrator is 422 administrator-required. DG-399 (owner decision 2026-12-01, Q1): when the stored sign-in is enterprise single sign-on (enterprise-sso), the first administrator is always named by email and password: a separate break-glass account, the one account the identity engine still lets sign in with a password or passkey while single sign-on is on (each such sign-in is audited as auth.break-glass.sign-in). The person who signed in during the test never becomes administrator, Google beside single sign-on included; a body without administrator is 422 administrator-required. The named administrator is taken only with a passed test sign-in of exactly the single sign-on values Atlas would use now: without one it is 422 validation-failed, and after those values changed the test is cleared and the answer is 422 asking for a new test, as above.",
         "security": [
           {
             "setupSession": []
@@ -3894,7 +3894,7 @@
             }
           },
           "409": {
-            "description": "administrator-not-offered (since 1.49.0, DG-401): the body names an administrator, but the stored sign-in is not Atlas's own with email and password on; nothing changed and the setup session stays valid.",
+            "description": "administrator-not-offered (since 1.49.0, DG-401): the body names an administrator, but the stored sign-in is neither Atlas's own with email and password on nor enterprise single sign-on (DG-399); nothing changed and the setup session stays valid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3904,7 +3904,7 @@
             }
           },
           "422": {
-            "description": "validation-failed: an unknown field, no organization name, no saved sign-in settings, no passed test sign-in, sign-in settings that changed after the test (the tested identity is then cleared), or a named administrator that is not valid (an email address that is not one, a password outside 12 to 128 characters, a name too long or with a character Atlas cannot show); administrator-required (since 1.49.0): email and password is the only way to sign in and the body names no administrator. The message says which in plain words.",
+            "description": "validation-failed: an unknown field, no organization name, no saved sign-in settings, no passed test sign-in, sign-in settings that changed after the test (the tested identity is then cleared), or a named administrator that is not valid (an email address that is not one, a password outside 12 to 128 characters, a name too long or with a character Atlas cannot show); administrator-required (since 1.49.0): email and password is the only way to sign in, or the stored sign-in is enterprise single sign-on (DG-399), and the body names no administrator. The message says which in plain words.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4784,6 +4784,255 @@
           },
           "413": {
             "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/sign-in": {
+      "get": {
+        "operationId": "getSignInSettings",
+        "summary": "Read the enterprise single sign-on settings after setup",
+        "description": "Since contract 1.54.0 (DG-399, criterion 6, owner decision 2026-12-01): administrators only (anyone else gets 404). Answers SignInSettings: the single sign-on settings with each field's source (a field an environment key fixes names that key and cannot be changed here), the client secret as \"\" plus whether one is held, whether they can be changed here, and the last test sign-in's result. Reads only; not audited. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.sign-in.manage",
+        "x-work-item": "DG-399",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInSettings"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putSignInSettings",
+        "summary": "Save changed enterprise single sign-on settings",
+        "description": "Since contract 1.54.0 (DG-399, criterion 6, owner decision 2026-12-01): administrators only (anyone else gets 404, checked before the body, at most 16 KiB, is read); exact Origin and X-CSRF-Token. No If-Match. Body SignInSettingsRequest, checked as setup checks it (422 validation-failed with a plain sentence; a field an environment key fixes sent with another value names the key). 409 sso-not-configured when the deployment does not sign in with enterprise single sign-on, or settings-not-stored when setup never stored its sign-in. A change to a value a test proves (the protocol; OIDC issuer, client ID and client secret; SAML sign-on address, signing certificate and entity ID) needs the last administrator test sign-in to have passed with exactly these values, else 422 validation-failed 'Test sign-in with these settings before saving them.'; a change to the admission groups, administrator groups or groups claim alone saves without a test. Writes only the changed fields (a secret sealed under ATLAS_CURSOR_KEYS) and audits admin.sign-in.update on the tenant with the changed stored keys, never a value; a save that changes nothing writes nothing and is not audited. Answers SignInSettingsSaved with restart true when something changed: the stored settings apply at the next start (no live reload), where an environment key still wins over the stored key of the same name. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.sign-in.manage",
+        "x-work-item": "DG-399",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings after the save.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInSettingsSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/sign-in/test": {
+      "post": {
+        "operationId": "startSignInSettingsTest",
+        "summary": "Start a test sign-in with changed single sign-on settings",
+        "description": "Since contract 1.54.0 (DG-399): administrators only (anyone else gets 404, checked before the body, at most 16 KiB, is read); exact Origin and X-CSRF-Token. No If-Match. Body SignInSettingsRequest, checked as setup checks it. 409 sso-not-configured or settings-not-stored when the settings cannot be changed here. It runs setup's probe (as startSetupSignInTest: the same discovery limits, OIDC PKCE and nonce, SAML signed-assertion checks) with the administrator's session. On success one pending test (replacing any earlier one and clearing the last result) is held for 15 minutes as the sealed deployment setting sign-in-test.probe (the SHA-256 of its state and of a fresh binding secret, and the attempt, sealed under ATLAS_CURSOR_KEYS), and it answers {authorizationUrl} with Set-Cookie __Host-atlas_sign_in_probe=<43 base64url characters>; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=Lax (SameSite=None for SAML, whose provider posts cross-site). The provider returns to the address a real single sign-on uses (a GET to /api/identity/better-auth/sso/callback/oidc, or a POST to /api/identity/better-auth/sso/saml2/sp/acs/saml), after the setup wizard's own check. A GET there is the test's only with that cookie and the pending, unexpired test's state, else it goes on to identity unchanged; a POST there with the cookie is the test's, and a form no pending test matches answers 400 and clears the cookie. The test is spent on first use; the result is recorded (sealed, as sign-in-test.result: the result in plain words and, when it passed, the keyed digest of the tested values; never the tested identity, which never becomes anything), the cookie is cleared and the answer is 303 to /administration/sign-in-test. When the provider cannot be reached it answers {result}, a failure in plain words, recorded. Without ATLAS_PUBLIC_ORIGIN or ATLAS_CURSOR_KEYS it is 422 saying which to set. A passed result carries `groups`. Not audited. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.sign-in.manage",
+        "x-work-item": "DG-399",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The test started (authorizationUrl, with the binding cookie) or could not start (result, a failure).",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "__Host-atlas_sign_in_probe, the test's binding secret (x-managed-cookies.signInProbe), only with authorizationUrl."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupSignInTestStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -17985,7 +18234,7 @@
                   "providerId": {
                     "type": "string",
                     "enum": ["oidc", "saml"],
-                    "description": "The deployment's one single sign-on provider: oidc (SSO_PROVIDER_ID) when ATLAS_AUTH_SSO_PROTOCOL is unset or oidc, saml (SAML_PROVIDER_ID) when it is saml. The other value is 400 invalid-request."
+                    "description": "The deployment's one single sign-on provider: oidc (SSO_PROVIDER_ID) when ATLAS_AUTH_SSO_PROTOCOL is unset or oidc, saml (SAML_PROVIDER_ID) when it is saml. The other value is 400 invalid-request, before anything reaches the engine. The sign-in page's single sign-on button posts exactly the protocol betterAuthSignInMethods names in sso, in one request."
                   },
                   "callbackURL": {
                     "type": "string",
@@ -18223,7 +18472,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the SAML assertion consumer service of the single sign-on provider (HTTP-POST binding; the response and its one assertion signed by the configured certificate, the audience this server's entity ID, InResponseTo an open request this server issued, each assertion ID used once); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-399 deliverable B1. The assertion consumer service URL of the SAML provider: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/acs/saml` (SAML_ACS_PATH) with entity ID `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/metadata?providerId=saml` (docs/managed-identity.md \"Single sign-on over SAML\"). Only when ATLAS_AUTH_SSO_PROTOCOL=saml; otherwise 404. Service-provider initiated only: an unsolicited (identity-provider initiated) response is refused. Atlas admits the person by the groups in the signed assertion's groups attribute (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups; one value or many), as for OIDC; a refused new person leaves no engine user, account or Atlas row, and a refused sign-in of a known person deletes auth.\"atlasSsoMember\". Atlas trusts no email verification and keeps no assertion. A cross-site POST from the provider's page, so no Origin rule (the only identity POST without one): the engine's relay-state cookie, the consumed request ID and the signature bind it to the browser and the request that started it. Atlas forwards only the re-encoded form plus the Cookie and User-Agent headers and its own X-Atlas-Client-Address. Since contract 1.48.0 (DG-399 B2) a request without the engine's relay-state cookie (one that did not come back to the browser that started the sign-in) is 400 invalid-request before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+        "description": "DG-399 deliverable B1. The assertion consumer service URL of the SAML provider: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/acs/saml` (SAML_ACS_PATH) with entity ID `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/metadata?providerId=saml` (docs/managed-identity.md \"Single sign-on over SAML\"). Only when ATLAS_AUTH_SSO_PROTOCOL=saml; otherwise 404. Service-provider initiated only: an unsolicited (identity-provider initiated) response is refused. Atlas admits the person by the groups in the signed assertion's groups attribute (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups; one value or many), as for OIDC; a refused new person leaves no engine user, account or Atlas row, and a refused sign-in of a known person deletes auth.\"atlasSsoMember\". Atlas trusts no email verification and keeps no assertion. A cross-site POST from the provider's page, so no Origin rule (the only identity POST without one): the engine's relay-state cookie, the consumed request ID and the signature bind it to the browser and the request that started it. Atlas forwards only the re-encoded form plus the Cookie and User-Agent headers and its own X-Atlas-Client-Address. Since contract 1.48.0 (DG-399 B2) a request without the engine's relay-state cookie (one that did not come back to the browser that started the sign-in) is 400 invalid-request before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth. Since contract 1.54.0 (DG-399; setup wizard, startSetupSignInTest): while setup is open a POST here is the setup wizard's SAML test return, never the engine's: without the __Host-atlas_setup_probe cookie it is 400 invalid-request before any engine; its form is read with this route's bounds (400 invalid-request, 413 request-too-large); a form whose RelayState and cookie match no pending, unexpired test (spent, replaced, replayed) is 400 invalid-request; otherwise the probe engine validates it, the result is recorded, the cookie is cleared (SameSite=None) and the answer is 303 to /setup. Once setup is complete every POST goes to the engine as above."
       }
     },
     "/api/identity/better-auth/sso/saml2/sp/metadata": {
@@ -18386,7 +18635,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the OIDC redirect URI of the single sign-on provider (authorization code with PKCE, state in the engine's encrypted cookie, the signed ID token checked against the issuer's keys); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-399 deliverable A. The redirect URI of the single sign-on provider's client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/callback/oidc` (SSO_CALLBACK_PATH, docs/managed-identity.md \"Single sign-on over OIDC\"). Only when single sign-on is configured; otherwise 404. The engine exchanges the code, checks the ID token, and Atlas admits the person by the groups in the signed ID token's groups claim (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups): a member of an admission group is admitted, a member of an administrator group also gets the administrator group; anyone else is refused, and a refused new person leaves no engine user, account or Atlas row. A first admitted sign-in creates the engine user (its UUID is the Atlas object ID; subject key better-auth) and records the groups' decision in auth.\"atlasSsoMember\" (schema 113); a refused sign-in of a known person deletes it. No account linking (owner decision 2026-11-21, one sign-in method per person). Atlas trusts no email_verified claim and keeps no token. A top-level GET from the provider, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+        "description": "DG-399 deliverable A. The redirect URI of the single sign-on provider's client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/callback/oidc` (SSO_CALLBACK_PATH, docs/managed-identity.md \"Single sign-on over OIDC\"). Only when single sign-on is configured; otherwise 404. The engine exchanges the code, checks the ID token, and Atlas admits the person by the groups in the signed ID token's groups claim (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups): a member of an admission group is admitted, a member of an administrator group also gets the administrator group; anyone else is refused, and a refused new person leaves no engine user, account or Atlas row. A first admitted sign-in creates the engine user (its UUID is the Atlas object ID; subject key better-auth) and records the groups' decision in auth.\"atlasSsoMember\" (schema 113); a refused sign-in of a known person deletes it. No account linking (owner decision 2026-11-21, one sign-in method per person). Atlas trusts no email_verified claim and keeps no token. A top-level GET from the provider, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth. Since contract 1.54.0 (DG-399): while setup is open, a GET here with the __Host-atlas_setup_probe cookie and the state of the one pending test is the setup wizard's OIDC single sign-on test return (startSetupSignInTest), answered 303 to /setup; every other GET goes to the engine unchanged."
       }
     },
     "/api/identity/better-auth/error": {
@@ -18482,8 +18731,9 @@
                       "description": "Since contract 1.36.0 (DG-398): true when \"Forgot password\" works here, that is when the deployment has a usable system sender (ATLAS_MAIL smtp with ATLAS_MAIL_FROM); then betterAuthRequestPasswordReset and betterAuthResetPassword are mounted. False otherwise: the page shows no Forgot link and both routes answer 404."
                     },
                     "sso": {
-                      "type": "boolean",
-                      "description": "Since contract 1.48.0 (DG-399): true when single sign-on is configured (the ATLAS_AUTH_SSO_ keys, OIDC or SAML); then directory groups decide admission and the administrator role at each sign-in, so the administration's invite dialog offers no invitation link, and inviteEmail answers 409 email-invitations-off where no Google sign-in is configured either. False otherwise. An answer from before 1.48.0 has no sso key; the page reads it as false."
+                      "type": ["string", "null"],
+                      "enum": ["oidc", "saml", null],
+                      "description": "Since contract 1.48.0 (DG-399), naming the protocol since 1.54.0 (before, a boolean; there is no compatibility before 1.0): the single sign-on protocol when single sign-on is configured (the ATLAS_AUTH_SSO_ keys), oidc when ATLAS_AUTH_SSO_PROTOCOL is unset or oidc and saml when it is saml; null without single sign-on. While it is set, directory groups decide admission and the administrator role at each sign-in, so the administration's invite dialog offers no invitation link, and inviteEmail answers 409 email-invitations-off where no Google sign-in is configured either; the sign-in page's single sign-on button posts exactly this value as betterAuthSignInSso's providerId, once. Any other value makes the whole answer unreadable to the page (no personal sign-in methods). An answer without the sso key reads as null."
                     }
                   }
                 }
@@ -29382,6 +29632,232 @@
         "required": ["ran", "failed"],
         "additionalProperties": false
       },
+      "SignInSettings": {
+        "type": "object",
+        "description": "Since contract 1.54.0 (DG-399): the enterprise single sign-on settings as the administrator's page shows them, after setup. `provider` is the sign-in kind Atlas would start with (SetupSignInSettings' provider value). `editable` is false, with `reason` and a plain `message`, when this deployment does not sign in with enterprise single sign-on (sso-not-configured) or setup never stored its sign-in, so a change here would never apply (settings-not-stored). `sso` is null unless the kind is enterprise-sso; each setting carries its source (a field an environment key fixes names that key), and the client secret answers \"\" and whether one is held. `signInTest` is the last administrator test sign-in's result, or null (none yet, or a new test pending).",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "enum": ["sso-not-configured", "settings-not-stored"]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "sso": {
+            "oneOf": [
+              {
+                "type": "object",
+                "description": "Since contract 1.54.0 (DG-399): enterprise single sign-on's settings, each with its source (an ATLAS_AUTH_SSO_ environment key wins key by key); the client secret answers an empty value. The SAML signing certificate is public and answered.",
+                "properties": {
+                  "protocol": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "issuer": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "clientId": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "clientSecret": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "samlEntryPoint": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "samlIdpCert": {
+                    "description": "A SetupSetting whose value may be as long as a certificate the start accepts (16384 characters).",
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 16384
+                      },
+                      "source": {
+                        "$ref": "#/components/schemas/SetupSettingSource"
+                      }
+                    },
+                    "required": ["value", "source"],
+                    "additionalProperties": false
+                  },
+                  "samlIdpEntityId": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  },
+                  "admissionGroups": {
+                    "type": "object",
+                    "description": "The admission groups as the wizard sees it: up to 4000 characters, the server's cap for the stored text.",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "source": {
+                        "$ref": "#/components/schemas/SetupSettingSource"
+                      }
+                    },
+                    "required": ["value", "source"],
+                    "additionalProperties": false
+                  },
+                  "administratorGroups": {
+                    "type": "object",
+                    "description": "The administrator groups as the wizard sees it: up to 4000 characters, the server's cap for the stored text.",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "source": {
+                        "$ref": "#/components/schemas/SetupSettingSource"
+                      }
+                    },
+                    "required": ["value", "source"],
+                    "additionalProperties": false
+                  },
+                  "groupsClaim": {
+                    "$ref": "#/components/schemas/SetupSetting"
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "issuer",
+                  "clientId",
+                  "clientSecret",
+                  "samlEntryPoint",
+                  "samlIdpCert",
+                  "samlIdpEntityId",
+                  "admissionGroups",
+                  "administratorGroups",
+                  "groupsClaim"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signInTest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupProbeResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["provider", "editable", "sso", "signInTest"],
+        "dependentRequired": {
+          "reason": ["message"],
+          "message": ["reason"]
+        },
+        "additionalProperties": false
+      },
+      "SignInSettingsRequest": {
+        "type": "object",
+        "description": "Since contract 1.54.0 (DG-399): the single sign-on fields to test or save, exactly SetupSignInDraft's `sso` (same fields, same checks). A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. The client secret omitted or \"\" keeps the one held. The sign-in kind is not changed here; any other body field is 422.",
+        "properties": {
+          "sso": {
+            "type": "object",
+            "description": "Since contract 1.54.0 (DG-399): enterprise single sign-on's fields (provider enterprise-sso, which runs as the better-auth kind). Only the protocol's own fields are read (oidc: issuer, clientId, clientSecret; saml: samlEntryPoint, samlIdpCert, samlIdpEntityId); the other protocol's are ignored, and one of them fixed by an environment key is 422 naming that key. Values are checked by the same rules as the ATLAS_AUTH_SSO_ environment keys. Group lists are comma-separated. This route takes the single sign-on fields only (no personal group).",
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "oidc (the default) or saml; ATLAS_AUTH_SSO_PROTOCOL."
+              },
+              "issuer": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: the issuer, an https URL without query, fragment or credentials; ATLAS_AUTH_SSO_ISSUER."
+              },
+              "clientId": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: ATLAS_AUTH_SSO_CLIENT_ID."
+              },
+              "clientSecret": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: a secret, stored sealed under ATLAS_CURSOR_KEYS; omitted or \"\" keeps the one held; ATLAS_AUTH_SSO_CLIENT_SECRET."
+              },
+              "samlEntryPoint": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "SAML: the identity provider's sign-on URL (https); ATLAS_AUTH_SSO_SAML_ENTRY_POINT."
+              },
+              "samlIdpCert": {
+                "type": "string",
+                "maxLength": 16384,
+                "description": "SAML: the identity provider's signing certificate, PEM or its base64 body, at most 16384 characters (the request body limit of 16 KiB applies to the whole draft); public, stored plain; ATLAS_AUTH_SSO_SAML_IDP_CERT."
+              },
+              "samlIdpEntityId": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "SAML: ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID."
+              },
+              "admissionGroups": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "1 to 100 group names separated by commas, each at most 256 characters without spaces; the server takes at most 4000 characters of text here (its cap for a setup text field); ATLAS_AUTH_SSO_ADMISSION_GROUPS."
+              },
+              "administratorGroups": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "Up to 100 group names separated by commas, each at most 256 characters without spaces; the server takes at most 4000 characters of text here (its cap for a setup text field); ATLAS_AUTH_SSO_ADMIN_GROUPS."
+              },
+              "groupsClaim": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "The ID token claim or SAML attribute that lists the groups (default groups); ATLAS_AUTH_SSO_GROUPS_CLAIM."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["sso"],
+        "additionalProperties": false
+      },
+      "SignInSettingsSaved": {
+        "type": "object",
+        "description": "Since contract 1.54.0 (DG-399): a save's answer. `changed` lists the stored keys written, never a value; it is empty when nothing changed (nothing written or audited). `restart` is true when something changed: stored settings apply at the next start, where an environment key still wins over the stored key of the same name.",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/SignInSettings"
+          },
+          "restart": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "array",
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "sso.protocol",
+                "sso.issuer",
+                "sso.client-id",
+                "sso.client-secret",
+                "sso.saml-entry-point",
+                "sso.saml-idp-cert",
+                "sso.saml-idp-entity-id",
+                "sso.admission-groups",
+                "sso.admin-groups",
+                "sso.groups-claim"
+              ]
+            }
+          }
+        },
+        "required": ["settings", "restart", "changed"],
+        "additionalProperties": false
+      },
       "SetupTokenRequest": {
         "type": "object",
         "description": "DG-401: the one-time setup token printed at start.",
@@ -29527,7 +30003,7 @@
             ]
           },
           "administrator": {
-            "description": "DG-401 slice C1 (lead decision 2026-11-30): who becomes the first administrator when setup completes: the identity that signed in during the last passed test sign-in, shown read-only. Null until a test of the current sign-in settings passed; a change to the sign-in settings after the test hides it, and finishing setup then clears it. The name and email address are what the provider gave, for display only; Atlas never matches anyone by them.",
+            "description": "DG-401 slice C1 (lead decision 2026-11-30): who becomes the first administrator when setup completes: the identity that signed in during the last passed test sign-in, shown read-only. Null until a test of the current sign-in settings passed; a change to the sign-in settings after the test hides it, and finishing setup then clears it. Always null under enterprise single sign-on (DG-399, owner decision 2026-12-01): the tested person never becomes administrator there; the administrator is named by email and password (completeSetup). The name and email address are what the provider gave, for display only; Atlas never matches anyone by them.",
             "oneOf": [
               {
                 "type": "null"
@@ -29573,7 +30049,7 @@
       },
       "SetupCompleteRequest": {
         "type": "object",
-        "description": "DG-401 slice C1: the body of completeSetup, an empty object; since contract 1.49.0 it may name the first administrator by email and password (only under Atlas's own sign-in with email and password on).",
+        "description": "DG-401 slice C1: the body of completeSetup, an empty object; since contract 1.49.0 it may name the first administrator by email and password (only under Atlas's own sign-in with email and password on, or under enterprise single sign-on, where it is required: DG-399).",
         "properties": {
           "administrator": {
             "$ref": "#/components/schemas/SetupTypedAdministrator"
@@ -29708,9 +30184,92 @@
               "requireVerifiedEmail"
             ],
             "additionalProperties": false
+          },
+          "sso": {
+            "type": "object",
+            "description": "Since contract 1.54.0 (DG-399): enterprise single sign-on's settings, each with its source (an ATLAS_AUTH_SSO_ environment key wins key by key); the client secret answers an empty value. The SAML signing certificate is public and answered.",
+            "properties": {
+              "protocol": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "issuer": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "clientId": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "clientSecret": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "samlEntryPoint": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "samlIdpCert": {
+                "description": "A SetupSetting whose value may be as long as a certificate the start accepts (16384 characters).",
+                "type": "object",
+                "properties": {
+                  "value": { "type": "string", "maxLength": 16384 },
+                  "source": {
+                    "$ref": "#/components/schemas/SetupSettingSource"
+                  }
+                },
+                "required": ["value", "source"],
+                "additionalProperties": false
+              },
+              "samlIdpEntityId": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "admissionGroups": {
+                "type": "object",
+                "description": "The admission groups as the wizard sees it: up to 4000 characters, the server's cap for the stored text.",
+                "properties": {
+                  "value": { "type": "string", "maxLength": 4000 },
+                  "source": {
+                    "$ref": "#/components/schemas/SetupSettingSource"
+                  }
+                },
+                "required": ["value", "source"],
+                "additionalProperties": false
+              },
+              "administratorGroups": {
+                "type": "object",
+                "description": "The administrator groups as the wizard sees it: up to 4000 characters, the server's cap for the stored text.",
+                "properties": {
+                  "value": { "type": "string", "maxLength": 4000 },
+                  "source": {
+                    "$ref": "#/components/schemas/SetupSettingSource"
+                  }
+                },
+                "required": ["value", "source"],
+                "additionalProperties": false
+              },
+              "groupsClaim": {
+                "$ref": "#/components/schemas/SetupSetting"
+              }
+            },
+            "required": [
+              "protocol",
+              "issuer",
+              "clientId",
+              "clientSecret",
+              "samlEntryPoint",
+              "samlIdpCert",
+              "samlIdpEntityId",
+              "admissionGroups",
+              "administratorGroups",
+              "groupsClaim"
+            ],
+            "additionalProperties": false
           }
         },
-        "required": ["provider", "admission", "domains", "entra", "personal"],
+        "required": [
+          "provider",
+          "admission",
+          "domains",
+          "entra",
+          "personal",
+          "sso"
+        ],
         "additionalProperties": false
       },
       "SetupMailSettings": {
@@ -29770,6 +30329,10 @@
           "providerCode": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          },
+          "groups": {
+            "description": "DG-399 (owner decision 2026-12-01, Q2): present only on a passed enterprise single sign-on test sign-in. What the mapped groups decide for the tester: administrator (an administrator group makes them an administrator of Atlas), member (an admission group admits them as a member) or refused (in no mapped group, so Atlas would refuse them; the test still passes). The message ends with the same decision in plain words.",
+            "enum": ["administrator", "member", "refused"]
           }
         },
         "required": ["kind", "message"],
@@ -29965,6 +30528,63 @@
                     "type": "boolean"
                   }
                 ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "sso": {
+            "type": "object",
+            "description": "Since contract 1.54.0 (DG-399): enterprise single sign-on's fields (provider enterprise-sso, which runs as the better-auth kind). Only the protocol's own fields are read (oidc: issuer, clientId, clientSecret; saml: samlEntryPoint, samlIdpCert, samlIdpEntityId); the other protocol's are ignored, and one of them fixed by an environment key is 422 naming that key. Values are checked by the same rules as the ATLAS_AUTH_SSO_ environment keys. Group lists are comma-separated. The personal group's Google fields stay optional beside it (owner decision 2026-12-01, Q5); email and password is not a choice here: it stays on for the break-glass administrator only (Q1), and the personal group's other fields are not stored.",
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "oidc (the default) or saml; ATLAS_AUTH_SSO_PROTOCOL."
+              },
+              "issuer": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: the issuer, an https URL without query, fragment or credentials; ATLAS_AUTH_SSO_ISSUER."
+              },
+              "clientId": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: ATLAS_AUTH_SSO_CLIENT_ID."
+              },
+              "clientSecret": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "OIDC: a secret, stored sealed under ATLAS_CURSOR_KEYS; omitted or \"\" keeps the one held; ATLAS_AUTH_SSO_CLIENT_SECRET."
+              },
+              "samlEntryPoint": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "SAML: the identity provider's sign-on URL (https); ATLAS_AUTH_SSO_SAML_ENTRY_POINT."
+              },
+              "samlIdpCert": {
+                "type": "string",
+                "maxLength": 16384,
+                "description": "SAML: the identity provider's signing certificate, PEM or its base64 body, at most 16384 characters (the request body limit of 16 KiB applies to the whole draft); public, stored plain; ATLAS_AUTH_SSO_SAML_IDP_CERT."
+              },
+              "samlIdpEntityId": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "SAML: ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID."
+              },
+              "admissionGroups": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "1 to 100 group names separated by commas, each at most 256 characters without spaces; the server takes at most 4000 characters of text here (its cap for a setup text field); ATLAS_AUTH_SSO_ADMISSION_GROUPS."
+              },
+              "administratorGroups": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "Up to 100 group names separated by commas, each at most 256 characters without spaces; the server takes at most 4000 characters of text here (its cap for a setup text field); ATLAS_AUTH_SSO_ADMIN_GROUPS."
+              },
+              "groupsClaim": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "The ID token claim or SAML attribute that lists the groups (default groups); ATLAS_AUTH_SSO_GROUPS_CLAIM."
               }
             },
             "additionalProperties": false
@@ -48446,6 +49066,11 @@
       "condition": "Administrator evidence; team folders only, metadata only, from stored evidence.",
       "workItem": "DG-73"
     },
+    "admin.sign-in.manage": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; reads, tests and saves the enterprise single sign-on settings after setup, never answers a secret; a save that changes something is audited (admin.sign-in.update, the changed keys only).",
+      "workItem": "DG-399"
+    },
     "admin.render-service.read": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; whether the render service is configured and reachable, never its URL, host or token; reads only, not audited.",
@@ -49212,7 +49837,8 @@
     "csrf": "__Host-atlas_csrf",
     "login": "__Host-atlas_login",
     "setup": "__Host-atlas_setup",
-    "setupProbe": "__Host-atlas_setup_probe"
+    "setupProbe": "__Host-atlas_setup_probe",
+    "signInProbe": "__Host-atlas_sign_in_probe"
   },
   "x-projection-contract": {
     "closure": "complete-exact-pins-only",
@@ -50793,7 +51419,7 @@
         },
         {
           "family": "admin",
-          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status) stays in the browser; reopenable later.",
+          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status, the single sign-on settings after setup (DG-399)) stays in the browser; reopenable later.",
           "decided": "2026-11-08",
           "decision": "Owner decision 2026-11-08 (RS-29 decision 4)",
           "operations": [
@@ -50809,7 +51435,10 @@
             "getRenderServiceStatus",
             "listEmailInvitations",
             "inviteEmail",
-            "cancelEmailInvitation"
+            "cancelEmailInvitation",
+            "getSignInSettings",
+            "startSignInSettingsTest",
+            "putSignInSettings"
           ]
         },
         {

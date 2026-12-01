@@ -10,6 +10,7 @@ import {
 } from "../home/browser-state";
 import { flushAuthoring } from "../state/authoring-flush";
 import { isCanonicalUuid } from "../managed/uuid";
+import { settingsTabOf, type SettingsTabId } from "../settings/settings-tabs";
 import { FIGURE_ID } from "../managed/figures/figure-ids";
 import {
   COMPARE_PARAM,
@@ -159,8 +160,11 @@ export type Route =
       share?: string;
     }
   | { kind: "catalog"; vendor?: string; entry?: string; browser?: BrowserState }
-  /** DG-309: `#settings&release=<v>` opens About on release `<v>`'s entry. */
-  | { kind: "settings"; release?: string }
+  /**
+   * DG-309: `#settings&release=<v>` opens About on release `<v>`'s entry. DG-399 D7b:
+   * `#settings&tab=<id>` opens that section (the sign-in test's return opens Sign-in).
+   */
+  | { kind: "settings"; release?: string; tab?: SettingsTabId }
   | { kind: "dev"; name: string }
   /**
    * DG-56/DG-77/DG-65: a managed-server page (`#m/trash`, `#m/reviews`, `#m/review/<uuid>`).
@@ -477,9 +481,12 @@ export function parseRoute(hash: string): Route {
     const release = releasePart
       ? decodeSegment(releasePart.slice("release=".length))
       : undefined;
-    return release && RELEASE_NAME.test(release)
-      ? { kind: "settings", release }
-      : { kind: "settings" };
+    if (release && RELEASE_NAME.test(release))
+      return { kind: "settings", release };
+    const tab = settingsTabOf(
+      parts.find((part) => part.startsWith("tab="))?.slice("tab=".length),
+    );
+    return tab ? { kind: "settings", tab } : { kind: "settings" };
   }
   // DG-24: v1's bare `#icons[/<vendor>]` opens the catalog; `#dev/icons` stays the dev sheet.
   if (head === "icons" || head.startsWith("icons/")) {
@@ -580,7 +587,9 @@ export function toHash(route: Route): string {
     case "settings":
       return route.release && RELEASE_NAME.test(route.release)
         ? `#settings&release=${encodeURIComponent(route.release)}`
-        : "#settings";
+        : route.tab && settingsTabOf(route.tab)
+          ? `#settings&tab=${route.tab}`
+          : "#settings";
     case "dev":
       return `#${DEV_PREFIX}${route.name}`;
     case "story":

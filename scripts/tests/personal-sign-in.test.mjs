@@ -104,11 +104,12 @@ test("methods: the passwordReset key is read when present, and only as a boolean
     assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
 });
 
-// DG-399 (contract 1.48.0): the answer also says whether single sign-on is configured. An
-// answer without the key (before 1.48.0) still reads, and reads as no single sign-on; a wrong
-// type or another key does not read.
-test("methods: the sso key is read when present, only as a boolean, and its absence is no single sign-on", async () => {
-  for (const sso of [true, false])
+// DG-399 (contract 1.48.0): the answer also says whether single sign-on is configured; since
+// D5 it names the protocol ("oidc" or "saml") or is null. An answer without the key (before
+// 1.48.0) still reads, and reads as no single sign-on; another value or another key does not
+// read.
+test("methods: the sso key is read when present, only as oidc, saml or null, and its absence is no single sign-on", async () => {
+  for (const sso of ["oidc", "saml", null])
     assert.deepEqual(
       await ui.loadSignInMethods(
         stub([200, { google: false, passkey: true, passwordReset: false, sso }])
@@ -116,22 +117,24 @@ test("methods: the sso key is read when present, only as a boolean, and its abse
       ),
       { google: false, passkey: true, passwordReset: false, sso },
     );
-  assert.deepEqual(ui.parseSignInMethods(200, { ...BOTH, sso: true }), {
+  assert.deepEqual(ui.parseSignInMethods(200, { ...BOTH, sso: "saml" }), {
     ...BOTH,
-    sso: true,
+    sso: "saml",
   });
   const older = ui.parseSignInMethods(200, { ...BOTH, passwordReset: true });
   assert.deepEqual(older, { ...BOTH, passwordReset: true });
-  assert.equal(
-    older.sso === true,
-    false,
-    "an older answer is no single sign-on",
-  );
+  assert.equal(older.sso ?? null, null, "an older answer is no single sign-on");
   for (const body of [
+    { ...BOTH, sso: true },
+    { ...BOTH, sso: false },
     { ...BOTH, sso: "yes" },
-    { ...BOTH, sso: null },
-    { ...BOTH, sso: true, saml: true },
-    { passkey: true, sso: true },
+    { ...BOTH, sso: "OIDC" },
+    { ...BOTH, sso: "" },
+    { ...BOTH, sso: 1 },
+    { ...BOTH, sso: ["oidc"] },
+    { ...BOTH, sso: { protocol: "saml" } },
+    { ...BOTH, sso: "saml", saml: true },
+    { passkey: true, sso: "oidc" },
   ])
     assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
 });
@@ -393,6 +396,208 @@ test("Google: exactly provider and bridge in the body, then Google's https addre
       { ok: false, error: "unavailable" },
       JSON.stringify(answer),
     );
+});
+
+// --- Single sign-on (DG-399 D5) --------------------------------------------------------------
+
+const SSO_ON = {
+  google: false,
+  passkey: true,
+  passwordReset: true,
+  sso: "oidc",
+};
+const ssoPage = (methods, supportsPasskey = true) =>
+  html(ui.PersonalSignInPage, { state: STATE, methods, supportsPasskey });
+/** The opening tag of the first button that carries `marker`. */
+const buttonTag = (page, marker) =>
+  page.match(new RegExp(`<button[^>]*${marker}[^>]*>`))?.[0] ?? "";
+
+test("single sign-on: the page leads with its button, and keeps email and password for the break-glass administrator, quieter and in words", () => {
+  const page = ssoPage(SSO_ON);
+  assert.match(page, /data-method="sso"[^>]*>Single sign-on<\/button>/);
+  // The markup escapes the apostrophe.
+  assert.ok(
+    page.includes(ui.PERSONAL_SIGN_IN_LABELS.ssoBody.replace("'", "&#x27;")),
+  );
+  // The single sign-on button comes before the administrator's form.
+  assert.ok(
+    page.indexOf('data-method="sso"') <
+      page.indexOf('data-slot="personal-sign-in-form"'),
+  );
+  assert.match(page, /<section[^>]*data-slot="personal-sign-in-break-glass"/);
+  const section = page.slice(
+    page.indexOf('data-slot="personal-sign-in-break-glass"'),
+  );
+  assert.ok(section.includes(">Administrator access<"));
+  assert.ok(
+    section.includes(
+      "If single sign-on is unavailable, the Atlas administrator signs in here with email and password. Everyone else uses single sign-on.",
+    ),
+  );
+  // Email and password, "Forgot password?" and the passkey sit in that section.
+  for (const marker of [
+    'autoComplete="current-password"',
+    'data-slot="personal-sign-in-forgot-link"',
+    'data-method="passkey"',
+  ])
+    assert.ok(section.includes(marker), marker);
+  // One accent: the single sign-on button; the administrator's Sign in is the
+  // same gray plate as the passkey button.
+  const submit = buttonTag(page, 'type="submit"');
+  const passkey = buttonTag(page, 'data-method="passkey"');
+  const single = buttonTag(page, 'data-method="sso"');
+  const classes = (tag) => tag.match(/class="([^"]*)"/)?.[1] ?? "";
+  assert.equal(
+    classes(submit).replace("mt-4 ", ""),
+    classes(passkey),
+    "the administrator's Sign in is a gray plate",
+  );
+  assert.notEqual(classes(single), classes(passkey));
+  // No "or" divider of the ordinary page, and Google only when it is on.
+  assert.doesNotMatch(page, /personal-sign-in-others/);
+  assert.doesNotMatch(page, /data-method="google"/);
+  const withGoogle = ssoPage({ ...SSO_ON, google: true });
+  assert.match(withGoogle, /data-method="google"[^>]*>Sign in with Google</);
+  assert.ok(
+    withGoogle.indexOf('data-method="google"') <
+      withGoogle.indexOf('data-slot="personal-sign-in-break-glass"'),
+    "Google sits beside single sign-on, above the administrator's form",
+  );
+});
+
+test("single sign-on: without sso the page is the ordinary one, with no single sign-on words", () => {
+  for (const methods of [
+    { ...SSO_ON, sso: null },
+    { google: true, passkey: true, passwordReset: true },
+  ]) {
+    const page = ssoPage(methods);
+    assert.doesNotMatch(page, /data-method="sso"|break-glass|single sign-on/i);
+    assert.ok(page.includes(ui.PERSONAL_SIGN_IN_LABELS.body));
+    assert.match(page, /personal-sign-in-others/);
+    // Sign in stays the accent: not the passkey's gray plate.
+    const classes = (tag) => tag.match(/class="([^"]*)"/)?.[1] ?? "";
+    assert.notEqual(
+      classes(buttonTag(page, 'type="submit"')).replace("mt-4 ", ""),
+      classes(buttonTag(page, 'data-method="passkey"')),
+    );
+  }
+});
+
+test("single sign-on: the start posts exactly the named provider ID and bridge in one request, then opens the provider's address", async () => {
+  const idp = "https://login.example.org/authorize?client_id=atlas";
+  const sso = "https://idp.example.org/saml/sso?SAMLRequest=x&RelayState=y";
+  for (const [providerId, url] of [
+    ["oidc", idp],
+    ["saml", sso],
+  ]) {
+    const named = stub([200, { url, redirect: true }]);
+    assert.deepEqual(await ui.signInWithSso(STATE, providerId, named.fetch), {
+      ok: true,
+      next: url,
+    });
+    assert.equal(named.calls.length, 1, providerId);
+    assert.equal(named.calls[0].url, "/api/identity/better-auth/sign-in/sso");
+    assert.equal(named.calls[0].init.method, "POST");
+    assert.equal(named.calls[0].init.credentials, "same-origin");
+    assert.deepEqual(JSON.parse(named.calls[0].init.body), {
+      providerId,
+      callbackURL: BRIDGE,
+    });
+  }
+  // A 400 for the named protocol is the answer: no second request with the other one.
+  const refused = stub(
+    [400, { error: "Request is not valid.", code: "invalid-request" }],
+    [200, { url: sso, redirect: true }],
+  );
+  assert.deepEqual(await ui.signInWithSso(STATE, "oidc", refused.fetch), {
+    ok: false,
+    error: "unavailable",
+  });
+  assert.equal(refused.calls.length, 1);
+  // A value outside the contract is never posted.
+  const other = stub([200, { url: idp }]);
+  assert.deepEqual(await ui.signInWithSso(STATE, "google", other.fetch), {
+    ok: false,
+    error: "unavailable",
+  });
+  assert.equal(other.calls.length, 0);
+  // The development command's stand-in provider on plain-http loopback, from a page on
+  // loopback too.
+  const local = "http://127.0.0.1:9401/authorize?x=1";
+  assert.deepEqual(
+    await ui.signInWithSso(
+      STATE,
+      "oidc",
+      stub([200, { url: local }]).fetch,
+      "localhost",
+    ),
+    { ok: true, next: local },
+  );
+});
+
+// DG-399 D5 review round 1: plain http is the development command's stand-in provider only,
+// so it is opened only when both the provider address and the page are on this machine's
+// loopback. A deployment's page (or no page at all) never opens plain http, not even a
+// loopback one; https opens from any page.
+test("single sign-on: a plain-http provider address opens only when the page is on loopback too", async () => {
+  const start = (url, pageHost) =>
+    ui.signInWithSso(STATE, "oidc", stub([200, { url }]).fetch, pageHost);
+  for (const url of [
+    "http://127.0.0.1:9401/authorize?x=1",
+    "http://localhost:9401/authorize",
+    "http://[::1]:9401/authorize",
+  ]) {
+    for (const pageHost of ["localhost", "127.0.0.1", "[::1]"])
+      assert.deepEqual(
+        await start(url, pageHost),
+        { ok: true, next: new URL(url).href },
+        `${url} from ${pageHost}`,
+      );
+    for (const pageHost of ["atlas.example.org", "localhost.example.org", ""])
+      assert.deepEqual(
+        await start(url, pageHost),
+        { ok: false, error: "unavailable" },
+        `${url} from ${pageHost || "no page"}`,
+      );
+  }
+  // Without a page host argument, outside a browser there is no page: refused.
+  assert.deepEqual(
+    await ui.signInWithSso(
+      STATE,
+      "oidc",
+      stub([200, { url: "http://127.0.0.1:9401/authorize" }]).fetch,
+    ),
+    { ok: false, error: "unavailable" },
+  );
+  const secure = "https://login.example.org/authorize?client_id=atlas";
+  for (const pageHost of ["atlas.example.org", "localhost", ""])
+    assert.deepEqual(await start(secure, pageHost), { ok: true, next: secure });
+});
+
+test("single sign-on: a SAML deployment's answer leads with the same button as an OIDC one", () => {
+  const saml = ssoPage({ ...SSO_ON, sso: "saml" });
+  assert.match(saml, /data-method="sso"[^>]*>Single sign-on<\/button>/);
+  assert.match(saml, /data-slot="personal-sign-in-break-glass"/);
+  assert.equal(saml, ssoPage(SSO_ON));
+});
+
+test("single sign-on: a refused start or an address Atlas would not open reads in plain words", async () => {
+  for (const [answers, error] of [
+    [[[429, { code: "too-many-requests" }]], "too-many-tries"],
+    [[[404, { error: "x", code: "not-found" }]], "unavailable"],
+    [[[503, { error: "x", code: "service-unavailable" }]], "unavailable"],
+    [[[400, { code: "invalid-request" }]], "unavailable"],
+    [[[200, { url: "http://idp.example.org/authorize" }]], "unavailable"],
+    [[[200, { url: "javascript:alert(1)" }]], "unavailable"],
+    [[[200, { redirect: true }]], "unavailable"],
+    [[new TypeError("Failed to fetch")], "unavailable"],
+  ])
+    for (const providerId of ["oidc", "saml"])
+      assert.deepEqual(
+        await ui.signInWithSso(STATE, providerId, stub(...answers).fetch),
+        { ok: false, error },
+        `${providerId} ${JSON.stringify(answers)}`,
+      );
 });
 
 test("passkey: the engine's challenge goes to the ceremony, its answer to the check, then the bridge", async () => {

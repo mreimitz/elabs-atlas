@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { memoryStore } from "./helpers/identity-harness.mjs";
 import { betterAuthInput } from "./helpers/better-auth-fake.mjs";
-import { keyWithCertificate } from "./helpers/saml-certificate.mjs";
+import { keyWithCertificate } from "../saml-certificate.mjs";
 import {
   IDP_ENTITY_ID,
   responseXml,
@@ -845,6 +845,34 @@ test("saml: only the sign-in start, the ACS and the metadata of the one provider
     400,
   );
   assert.deepEqual(oidc.handled, []);
+});
+
+// DG-399 D5: the methods answer names the protocol, and the sign-in page posts exactly that
+// providerId once. In SAML mode it is saml, the one provider ID the start accepts here; in OIDC
+// mode it is oidc (the SSO test file covers OIDC's answer and null without single sign-on).
+test("saml: GET methods names saml in SAML mode and oidc in OIDC mode; the named provider is the one the start accepts", async (t) => {
+  const f = await setup(t);
+  const answer = await f.call("GET", `${PREFIX}/methods`);
+  assert.equal(answer.status, 200, answer.body);
+  assert.deepEqual(JSON.parse(answer.body), {
+    google: false,
+    passkey: true,
+    passwordReset: false,
+    sso: "saml",
+  });
+  assert.equal(answer.headers["Cache-Control"], "no-store");
+  const login = await f.identity.beginLogin({ returnPath: "/" });
+  const state = new URL(login.authorizationUrl).searchParams.get("state");
+  const start = await f.post(`${PREFIX}/sign-in/sso`, {
+    providerId: JSON.parse(answer.body).sso,
+    callbackURL: `${PREFIX}/bridge?state=${state}`,
+  });
+  assert.equal(start.status, 200, start.body);
+  assert.ok(JSON.parse(start.body).url.startsWith(f.idp.entryPoint));
+  const oidc = await setup(t, { protocol: "oidc" });
+  const named = await oidc.call("GET", `${PREFIX}/methods`);
+  assert.equal(named.status, 200, named.body);
+  assert.equal(JSON.parse(named.body).sso, "oidc");
 });
 
 const ENV = {

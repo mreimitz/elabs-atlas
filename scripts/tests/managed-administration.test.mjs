@@ -122,6 +122,7 @@ test("administration actions are a separate registry, never content or session a
     "admin.render-service.read",
     "admin.role.manage",
     "admin.session.revoke",
+    "admin.sign-in.manage",
     "admin.starter-content.manage",
     "admin.statistics.read",
     "admin.user.invitation-email",

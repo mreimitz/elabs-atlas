@@ -189,6 +189,16 @@ test("its HKDF info is its own, so no seal shares a subkey with a public cursor"
   assert.throws(() => open(cursorInfo));
 });
 
+test("the largest allowed setting value under a 16-character key ID seals within the column limit", () => {
+  const keyId = "k".repeat(16);
+  const settings = createDeploymentSettingSeal(ring([keyId, key()]));
+  const value = "a".repeat(MAX_SEALED_TOKEN_BYTES);
+  assert.equal(Buffer.byteLength(value), 16384);
+  const sealed = settings.seal({ key: "sign-in.probe", value });
+  assert.ok(sealed.length <= 22000, String(sealed.length));
+  assert.equal(settings.open({ key: "sign-in.probe", sealed }), value);
+});
+
 // DG-401: a secret deployment setting is sealed under the same keyring with
 // its own info string, bound to its setting key.
 test("a sealed deployment setting opens only for its own key and its own seal", () => {

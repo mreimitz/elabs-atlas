@@ -370,7 +370,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
 import { parse as parseYaml, parseDocument } from "yaml";
-import { SEED_PUBLISHED_TITLE, seedImportFiles } from "../dev-managed.mjs";
+import {
+  DEV_OWNER,
+  SEED_PUBLISHED_TITLE,
+  seedImportFiles,
+} from "../dev-managed.mjs";
+import { DEV_SSO_CLIENT } from "../dev-sso-fake.mjs";
 import { rerunArgs, WALK_FAILED_STEPS } from "../gate-plan.mjs";
 import { holdHeavyLock, refuseProofRun } from "../heavy-lock.mjs";
 import { IMAGE_REFUSALS } from "../../server/managed/asset-validation.mjs";
@@ -94240,6 +94245,251 @@ async function personalSharedMarkWalk(
   }
 }
 
+/**
+ * The session a page holds once a sign-in has settled. The page may still be navigating back
+ * from the provider, which ends a running evaluate; such a read counts as no answer yet.
+ */
+async function settledSession(page, expected, timeout = 60_000) {
+  let last = null;
+  await expect
+    .poll(
+      async () => {
+        last = await sessionStatus(page).catch(() => null);
+        return last?.status ?? 0;
+      },
+      { timeout },
+    )
+    .toBe(expected);
+  return last;
+}
+
+/**
+ * DG-399 D6, item criterion 5: a sign-in against a test OIDC provider and a test SAML provider,
+ * shown in a browser. For each protocol the step starts its own hosted mode with
+ * `--identity better-auth --sso <protocol>` (the stand-in provider on 127.0.0.1,
+ * scripts/dev-sso-fake.mjs) and reads the provider, its people and the owner from the ready
+ * line. Single sign-on is the first way offered on the sign-in page; the administrator and the
+ * member sign in through the provider with their roles; the person in no mapped group is
+ * refused in plain words and holds no session; the owner signs in with email and password
+ * under "Administrator access" (break-glass).
+ */
+async function ssoSignInWalk(browser) {
+  for (const protocol of ["oidc", "saml"]) {
+    const label = `sso sign-in walk (${protocol})`;
+    const logFile = join(out, `sso-sign-in-walk-${protocol}-server.log`);
+    const harness = startDevManagedHarness(
+      ["--identity", "better-auth", "--sso", protocol],
+      { logFile },
+    );
+    try {
+      const started = await waitForHarnessEvent(
+        harness,
+        (event) => event.event === "dev-managed-ready",
+        `the ${protocol} single sign-on walk's readiness`,
+      );
+      const { origin, sso, owner } = started;
+      const people = Object.fromEntries(
+        (sso?.people ?? []).map((entry) => [entry.key, entry]),
+      );
+      check(
+        `${label}: the ready line names the provider, its people and the owner`,
+        sso?.protocol === protocol &&
+          typeof sso.provider === "string" &&
+          people.admin &&
+          people.member &&
+          people.outsider &&
+          typeof owner?.email === "string" &&
+          typeof owner?.password === "string",
+        JSON.stringify({
+          protocol: sso?.protocol,
+          provider: sso?.provider,
+          people: Object.keys(people),
+          owner: Boolean(owner),
+        }),
+      );
+      // The stand-in signs in whoever is current; the walk chooses before each sign-in.
+      const choose = async (key) => {
+        const answer = await fetch(
+          `${sso.provider}/person?key=${encodeURIComponent(key)}`,
+        );
+        check(
+          `${label}: the provider signs in ${key} next`,
+          answer.ok,
+          String(answer.status),
+        );
+      };
+      const signInPage = async (who) => {
+        const page = (await person(browser, `sso-${protocol}-${who}`)).page;
+        pages.push(page);
+        await page.goto(`${origin}/`, {
+          waitUntil: "domcontentloaded",
+          timeout: 180_000,
+        });
+        await page.waitForURL(/\/sign-in/, { timeout: 120_000 });
+        await expect(
+          page.locator('[data-slot="personal-sign-in-sso"]'),
+        ).toBeVisible({ timeout: 120_000 });
+        return page;
+      };
+      const throughProvider = async (who, expected) => {
+        await choose(who);
+        const page = await signInPage(who);
+        await page
+          .locator('[data-slot="personal-sign-in-sso"]')
+          .getByRole("button", { name: "Single sign-on", exact: true })
+          .click();
+        return { page, session: await settledSession(page, expected) };
+      };
+
+      // The administrator: the sign-in page offers single sign-on first.
+      await choose("admin");
+      const adminPage = await signInPage("admin");
+      const order = await adminPage.evaluate(() => {
+        const ways = [...document.querySelectorAll("button")].filter(
+          (button) => button.dataset.method || button.type === "submit",
+        );
+        const sso = document.querySelector(
+          '[data-slot="personal-sign-in-sso"]',
+        );
+        const breakGlass = document.querySelector(
+          '[data-slot="personal-sign-in-break-glass"]',
+        );
+        return {
+          ways: ways.map(
+            (button) => button.dataset.method ?? button.textContent?.trim(),
+          ),
+          ssoBeforeBreakGlass: Boolean(
+            sso &&
+            breakGlass &&
+            sso.compareDocumentPosition(breakGlass) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+        };
+      });
+      check(
+        `${label}: Single sign-on is the first way to sign in, before administrator access`,
+        order.ways[0] === "sso" && order.ssoBeforeBreakGlass,
+        JSON.stringify(order),
+      );
+      await verify(
+        `${label}: the password form sits under "Administrator access"`,
+        async () => {
+          const section = adminPage.locator(
+            '[data-slot="personal-sign-in-break-glass"]',
+          );
+          await expect(section).toContainText("Administrator access");
+          await expect(section.getByLabel("Password")).toBeVisible();
+        },
+      );
+      await adminPage
+        .locator('[data-slot="personal-sign-in-sso"]')
+        .getByRole("button", { name: "Single sign-on", exact: true })
+        .click();
+      const admin = await settledSession(adminPage, 200);
+      check(
+        `${label}: the administrator signs in through the provider as an administrator`,
+        admin.body?.deploymentRole === "platform-administrator" &&
+          admin.body?.subject?.displayName === people.admin.name,
+        JSON.stringify({
+          role: admin.body?.deploymentRole,
+          name: admin.body?.subject?.displayName,
+        }),
+      );
+
+      // The member.
+      const member = await throughProvider("member", 200);
+      check(
+        `${label}: the member signs in through the provider as a member`,
+        member.session.body?.deploymentRole === "employee" &&
+          member.session.body?.subject?.displayName === people.member.name,
+        JSON.stringify({
+          role: member.session.body?.deploymentRole,
+          name: member.session.body?.subject?.displayName,
+        }),
+      );
+
+      // The person in no mapped group: refused in plain words, without a session.
+      await choose("outsider");
+      const outsiderPage = await signInPage("outsider");
+      await outsiderPage
+        .locator('[data-slot="personal-sign-in-sso"]')
+        .getByRole("button", { name: "Single sign-on", exact: true })
+        .click();
+      await verify(
+        `${label}: the person in no mapped group is refused in plain words`,
+        () =>
+          expect(
+            outsiderPage.locator('[data-slot="sign-in-notice"]'),
+          ).toContainText(
+            "Your account can’t use Atlas right now. Contact your Atlas administrator.",
+            { timeout: 60_000 },
+          ),
+      );
+      const outsider = await sessionStatus(outsiderPage);
+      check(
+        `${label}: the refused person holds no session`,
+        outsider.status === 401,
+        String(outsider.status),
+      );
+      // Nor an engine session: the engine's own session route is closed (DG-397), so the
+      // browser's cookies are the evidence. The engine's cookies are `__Secure-atlas-engine.*`
+      // (its session `session_token`, its cache `session_data`); Atlas's is `__Host-atlas_session`.
+      const engineSession = /atlas-engine\.session_(token|data)$/;
+      const outsiderCookies = (await outsiderPage.context().cookies()).map(
+        (cookie) => cookie.name,
+      );
+      check(
+        `${label}: the refused person holds no engine session either`,
+        !outsiderCookies.some(
+          (name) => engineSession.test(name) || name === "__Host-atlas_session",
+        ),
+        JSON.stringify(outsiderCookies),
+      );
+      // The control: the same names find the session cookies in the jars of the people who
+      // signed in, so the refused person's empty answer means something. (The bridge ends their
+      // engine session on the server; the browser still holds the cookie.)
+      const signedInCookies = [
+        ...(await adminPage.context().cookies()),
+        ...(await member.page.context().cookies()),
+      ].map((cookie) => cookie.name);
+      check(
+        `${label}: the same names find the engine's and Atlas's session cookies in a signed-in person's browser`,
+        signedInCookies.some((name) => engineSession.test(name)) &&
+          signedInCookies.includes("__Host-atlas_session"),
+        JSON.stringify(signedInCookies),
+      );
+
+      // The owner: email and password under "Administrator access".
+      const ownerPage = await signInPage("owner");
+      const breakGlass = ownerPage.locator(
+        '[data-slot="personal-sign-in-break-glass"]',
+      );
+      await breakGlass.getByLabel("Email address").fill(owner.email);
+      await breakGlass.getByLabel("Password").fill(owner.password);
+      await breakGlass
+        .getByRole("button", { name: "Sign in", exact: true })
+        .click();
+      const ownerSession = await settledSession(ownerPage, 200);
+      check(
+        `${label}: the owner signs in with email and password as the break-glass administrator`,
+        ownerSession.body?.deploymentRole === "platform-administrator" &&
+          ownerSession.body?.subject?.displayName === DEV_OWNER.name,
+        JSON.stringify({
+          role: ownerSession.body?.deploymentRole,
+          name: ownerSession.body?.subject?.displayName,
+        }),
+      );
+    } finally {
+      const stopped = await stopDevManagedHarness(harness);
+      record(
+        `${label}: its hosted mode stopped cleanly`,
+        stopped.code === 0,
+        JSON.stringify(stopped),
+      );
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Step 21x7: the reader's Home (DG-492).
 // ---------------------------------------------------------------------------
@@ -94441,6 +94691,371 @@ async function homeReaderNoContinueWalk(origin, people) {
     (await reader.locator('[data-slot="home-continue"]').count()) === 0 &&
       (await reader.locator('[data-slot="home-earlier"]').count()) === 0,
   );
+}
+
+/**
+ * DG-399 D7b, item criterion 6: Settings → Administration → Sign-in, on a hosted mode of its
+ * own (`--identity better-auth --sso oidc`, the stand-in provider on 127.0.0.1). The
+ * administrator signs in through the provider; the test's return address
+ * (`/administration/sign-in-test`), visited outside a test window, ends on
+ * `#settings&tab=sign-in`, and that address loaded directly opens Settings on the Sign-in tab. This hosted mode stored no sign-in
+ * settings (its stand-in provider is handed to the engine directly, so the server answers
+ * `sso-not-configured`; a deployment set by environment keys answers `settings-not-stored`):
+ * the tab shows the server's plain sentence and offers no form, no Test and no Save. The member has no Sign-in tab, and the
+ * settings route answers the member 404. Changing stored settings (a fixed field read-only with
+ * its key, the secret hint, Test, Save) needs a deployment set up through the wizard and
+ * restarted, which one hosted mode cannot do: scripts/tests/sign-in-settings-ui.test.mjs and
+ * the settings preview cover it.
+ */
+async function ssoSignInSettingsWalk(browser) {
+  const label = "sso sign-in settings walk";
+  const logFile = join(out, "sso-sign-in-settings-walk-server.log");
+  const harness = startDevManagedHarness(
+    ["--identity", "better-auth", "--sso", "oidc"],
+    { logFile },
+  );
+  try {
+    const started = await waitForHarnessEvent(
+      harness,
+      (event) => event.event === "dev-managed-ready",
+      "the sign-in settings walk's readiness",
+    );
+    const { origin, sso } = started;
+    check(
+      `${label}: the ready line names the provider`,
+      typeof sso?.provider === "string",
+      JSON.stringify({ provider: sso?.provider }),
+    );
+    const signIn = async (who, expected) => {
+      const answer = await fetch(
+        `${sso.provider}/person?key=${encodeURIComponent(who)}`,
+      );
+      check(
+        `${label}: the provider signs in ${who} next`,
+        answer.ok,
+        String(answer.status),
+      );
+      const page = (await person(browser, `sso-settings-${who}`)).page;
+      pages.push(page);
+      await page.goto(`${origin}/`, {
+        waitUntil: "domcontentloaded",
+        timeout: 180_000,
+      });
+      await page.waitForURL(/\/sign-in/, { timeout: 120_000 });
+      await page
+        .locator('[data-slot="personal-sign-in-sso"]')
+        .getByRole("button", { name: "Single sign-on", exact: true })
+        .click();
+      const session = await settledSession(page, 200);
+      check(
+        `${label}: ${who} signs in through the provider as ${expected}`,
+        session.body?.deploymentRole === expected,
+        JSON.stringify({ role: session.body?.deploymentRole }),
+      );
+      return page;
+    };
+    const settingsRead = (page) =>
+      page.evaluate(async () => {
+        const response = await fetch("/api/v1/admin/sign-in", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        return {
+          status: response.status,
+          body: await response.json().catch(() => null),
+        };
+      });
+
+    // The administrator: the test's return address opens Settings on Sign-in.
+    const admin = await signIn("admin", "platform-administrator");
+    const read = await settingsRead(admin);
+    check(
+      `${label}: the server answers the administrator that these settings cannot be changed here`,
+      read.status === 200 &&
+        read.body?.editable === false &&
+        ["sso-not-configured", "settings-not-stored"].includes(
+          read.body?.reason,
+        ) &&
+        typeof read.body?.message === "string" &&
+        read.body.message.length > 0,
+      JSON.stringify({ status: read.status, reason: read.body?.reason }),
+    );
+    // The test's return address, as the server's 303 sends the window there, visited outside
+    // a test window: the page replaces it with #settings&tab=sign-in and opens Sign-in.
+    await admin.goto(`${origin}/administration/sign-in-test`);
+    await verify(
+      `${label}: the test's return address, outside a test window, ends on /#settings&tab=sign-in with the Sign-in tab selected`,
+      async () => {
+        await expect(admin).toHaveURL(`${origin}/#settings&tab=sign-in`, {
+          timeout: 30_000,
+        });
+        const returned = admin.getByRole("dialog", { name: "Settings" });
+        await expect(returned).toBeVisible({ timeout: 30_000 });
+        await expect(
+          returned.locator('[data-settings-tab="sign-in"]'),
+        ).toHaveAttribute("aria-selected", "true");
+      },
+    );
+    // A fresh page load for the direct open (the same address again would only scroll).
+    await admin.goto("about:blank");
+    await admin.goto(`${origin}/#settings&tab=sign-in`);
+    const dialog = admin.getByRole("dialog", { name: "Settings" });
+    const section = dialog.locator('[data-settings-section="sign-in"]');
+    await verify(
+      `${label}: #settings&tab=sign-in opens Settings on the Sign-in tab under Administration`,
+      async () => {
+        await expect(dialog).toBeVisible({ timeout: 30_000 });
+        const tab = dialog.locator('[data-settings-tab="sign-in"]');
+        await expect(tab).toHaveText("Sign-in");
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        await expect(tab).toHaveAttribute(
+          "aria-describedby",
+          "settings-admin-label",
+        );
+      },
+    );
+    await verify(
+      `${label}: where they cannot be changed, the tab shows the server's sentence and no form`,
+      async () => {
+        await expect(section).toHaveAttribute("data-state", "unavailable", {
+          timeout: 30_000,
+        });
+        await expect(
+          section.locator('[data-slot="sign-in-settings-unavailable"]'),
+        ).toHaveText(read.body?.message ?? "");
+        await expect(section.locator("input, textarea")).toHaveCount(0);
+        await expect(
+          section.locator(
+            '[data-action="save-sign-in"], [data-action="test-sign-in"]',
+          ),
+        ).toHaveCount(0);
+      },
+    );
+    await shot(admin, "sso-sign-in-settings-not-stored");
+
+    // The member: no Sign-in tab, and the route is not there for them.
+    const member = await signIn("member", "employee");
+    await member.goto(`${origin}/#settings&tab=sign-in`);
+    const memberDialog = member.getByRole("dialog", { name: "Settings" });
+    await verify(
+      `${label}: the member's Settings have no Sign-in tab and open on Personal`,
+      async () => {
+        await expect(memberDialog).toBeVisible({ timeout: 30_000 });
+        await expect(
+          memberDialog.locator('[data-settings-tab="personal"]'),
+        ).toHaveAttribute("aria-selected", "true");
+        await expect(
+          memberDialog.locator('[data-settings-tab="sign-in"]'),
+        ).toHaveCount(0);
+        await expect(
+          memberDialog.locator('[data-settings-section="sign-in"]'),
+        ).toHaveCount(0);
+      },
+    );
+    const refused = await settingsRead(member);
+    check(
+      `${label}: the sign-in settings answer the member 404`,
+      refused.status === 404,
+      String(refused.status),
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(harness);
+    record(
+      `${label}: its hosted mode stopped cleanly`,
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+  }
+}
+
+/**
+ * DG-399 D6: the setup wizard's enterprise single sign-on path, on a hosted mode of its own
+ * (`--setup-walk --sso oidc`) with an empty database. The wizard picks enterprise single
+ * sign-on, takes the stand-in provider's settings from the ready line (the client secret is
+ * the stand-in's own constant, never printed), runs the test sign-in in a popup and shows the
+ * groups' sentence, saves, types the break-glass administrator and finishes. The finish screen
+ * asks for a restart, which the walk cannot perform inside one hosted mode, so the step ends
+ * there; sign-in under single sign-on after a restart is ssoSignInWalk's part.
+ */
+async function setupEnterpriseSsoWalk(browser) {
+  const PASSWORD = "walk-break-glass-password-2026";
+  const logFile = join(out, "setup-enterprise-sso-walk-server.log");
+  const setupHarness = startDevManagedHarness(
+    ["--setup-walk", "--sso", "oidc"],
+    { logFile },
+  );
+  try {
+    const started = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "dev-managed-ready",
+      "the enterprise single sign-on setup walk's readiness",
+    );
+    const origin = started.origin;
+    const settings = started.sso?.settings ?? {};
+    check(
+      "setup enterprise sso walk: the ready line names the provider's settings, never its secret",
+      started.setupWalk === true &&
+        settings.protocol === "oidc" &&
+        typeof settings.issuer === "string" &&
+        !("clientSecret" in settings) &&
+        !JSON.stringify(started).includes(DEV_SSO_CLIENT.clientSecret),
+      JSON.stringify({
+        setupWalk: started.setupWalk,
+        keys: Object.keys(settings),
+      }),
+    );
+    const issued = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "setup-token",
+      "the setup token",
+    );
+    const page = (await person(browser, "setup-enterprise-sso")).page;
+    pages.push(page);
+    await page.goto(`${origin}/setup`, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const gate = page.locator('[data-slot="setup-token-gate"]');
+    await expect(gate).toBeVisible({ timeout: 120_000 });
+    await gate.getByLabel("Setup token").fill(issued.token);
+    await gate.getByRole("button", { name: "Continue", exact: true }).click();
+    const wizard = page.locator('[data-slot="setup-card"]');
+    const proceed = wizard.locator('[data-action="continue"]');
+    await expect(
+      page.getByRole("heading", { name: "Your organization", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByLabel("Organization name", { exact: true })
+      .fill("Single Sign-On Walk");
+    await wizard.getByLabel("Short name", { exact: true }).fill("Walk");
+    await proceed.click();
+
+    // Enterprise single sign-on with the stand-in provider's OpenID Connect settings.
+    await expect(
+      page.getByRole("heading", { name: "How people sign in", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByRole("radiogroup", { name: "Sign-in method" })
+      .getByText("Enterprise single sign-on", { exact: true })
+      .click();
+    await wizard.locator('[data-action="open-sign-in-setup"]').click();
+    const dialog = page.locator('[data-slot="sign-in-provider-dialog"]');
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole("radiogroup", { name: "Protocol" })
+      .getByText("OpenID Connect", { exact: true })
+      .click();
+    const fields = dialog.locator("[data-sso-protocol]");
+    await fields.getByLabel("Issuer", { exact: true }).fill(settings.issuer);
+    await fields
+      .getByLabel("Client ID", { exact: true })
+      .fill(settings.clientId);
+    await fields
+      .getByLabel("Client secret", { exact: true })
+      .fill(DEV_SSO_CLIENT.clientSecret);
+    await dialog
+      .getByLabel("Groups that may sign in", { exact: true })
+      .fill(settings.admissionGroups.join(", "));
+    await dialog
+      .getByLabel("Administrator groups", { exact: true })
+      .fill(settings.administratorGroups.join(", "));
+    await dialog
+      .getByLabel("Groups claim", { exact: true })
+      .fill(settings.groupsClaim);
+
+    // The test sign-in: a popup through the provider (its current person is the administrator).
+    const popup = page.waitForEvent("popup", { timeout: 30_000 });
+    await dialog.locator('[data-action="test-sign-in"]').click();
+    await (await popup).waitForEvent("close", { timeout: 60_000 });
+    await verify(
+      "setup enterprise sso walk: the test sign-in works and speaks for the groups",
+      async () => {
+        const outcome = dialog.locator('[data-slot="setup-test-result"]');
+        await expect(outcome).toHaveAttribute("data-result", "success", {
+          timeout: 30_000,
+        });
+        await expect(outcome).toContainText(
+          "Your groups make you an administrator of Atlas.",
+        );
+      },
+    );
+    await dialog.locator('[data-action="save-sign-in"]').click();
+    await verify(
+      "setup enterprise sso walk: enterprise single sign-on is saved as tested",
+      async () => {
+        await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+        const status = wizard.locator('[data-slot="sign-in-method-status"]');
+        await expect(status).toContainText("Enterprise single sign-on");
+        await expect(status).toContainText("Tested");
+      },
+    );
+    await proceed.click();
+    await expect(
+      page.getByRole("heading", { name: "Email", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByRole("radiogroup", { name: "How messages are sent" })
+      .getByText("Don’t send email", { exact: true })
+      .click();
+    await proceed.click();
+
+    // The break-glass administrator, typed.
+    const typed = wizard.locator('[data-slot="setup-typed-administrator"]');
+    await verify(
+      "setup enterprise sso walk: the administrator step asks for the break-glass administrator",
+      async () => {
+        await expect(typed).toBeVisible({ timeout: 30_000 });
+        await expect(wizard).toContainText(
+          "This is the break-glass administrator.",
+        );
+      },
+    );
+    await typed
+      .getByLabel("Email address", { exact: true })
+      .fill("break.glass@atlas-dev.invalid");
+    await typed.getByLabel("Name", { exact: true }).fill("Glass Owner");
+    await typed.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await wizard.locator('[data-action="finish-setup"]').click();
+    await verify(
+      "setup enterprise sso walk: the finish screen speaks for single sign-on and asks for a restart",
+      async () => {
+        const done = page.locator('[data-slot="setup-complete"]');
+        await expect(done).toBeVisible({ timeout: 30_000 });
+        await expect(done).toContainText(
+          "Restart Atlas so it uses these settings.",
+        );
+        await expect(done).toContainText(
+          "People in the admission groups then sign in through your identity provider",
+        );
+        await expect(done).toContainText(
+          "Glass Owner is the break-glass administrator",
+        );
+      },
+    );
+    const closed = await page.evaluate(async () => ({
+      state: (await fetch("/api/setup/state")).status,
+    }));
+    check(
+      "setup enterprise sso walk: after setup the setup routes answer 404",
+      closed.state === 404,
+      JSON.stringify(closed),
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(setupHarness);
+    record(
+      "setup enterprise sso walk: its hosted mode stopped cleanly",
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+    const log = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+    record(
+      "setup enterprise sso walk: neither the password nor the client secret reaches the server log",
+      log.length > 0 &&
+        !log.includes(PASSWORD) &&
+        !log.includes(DEV_SSO_CLIENT.clientSecret),
+      `${log.length} bytes`,
+    );
+  }
 }
 
 function walkSteps(origin) {
@@ -95465,6 +96080,12 @@ function walkSteps(origin) {
     step(setupWizardWalk, async () => setupWizardWalk(browser)),
     // DG-401: the same, with email and password and a typed first administrator.
     step(setupPasswordWalk, async () => setupPasswordWalk(browser)),
+    // DG-399 D6: enterprise single sign-on in the setup wizard, against the stand-in provider.
+    step(setupEnterpriseSsoWalk, async () => setupEnterpriseSsoWalk(browser)),
+    // DG-399 D6: sign-in through the stand-in OIDC and SAML providers, and the break-glass owner.
+    step(ssoSignInWalk, async () => ssoSignInWalk(browser)),
+    // DG-399 D7b: Settings → Administration → Sign-in, for the administrator only.
+    step(ssoSignInSettingsWalk, async () => ssoSignInSettingsWalk(browser)),
   ];
 }
 

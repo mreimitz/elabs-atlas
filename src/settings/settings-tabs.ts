@@ -10,7 +10,9 @@
  *   role, the "Folders to hand over" filter and a row action, DG-198), Statistics (platform
  *   totals over 30 days, DG-217), Feedback (the GitHub repository for user feedback and every
  *   submission, DG-308), Announcements (an email to everyone who uses Atlas, its preview, a
- *   test to oneself and the sent ones, DG-312), Updates, GitHub backup.
+ *   test to oneself and the sent ones, DG-312), Sign-in (the enterprise single sign-on settings
+ *   after setup, DG-399; the page itself says when they cannot be changed here), Updates,
+ *   GitHub backup.
  *   Hiding them is presentation; the server answers a non-administrator 404 on every
  *   administrator route.
  * - Updates and GitHub backup also need the deployment to offer them (DG-190): the server answers
@@ -32,6 +34,7 @@ export const ADMIN_TABS = [
   "statistics",
   "feedback",
   "announcements",
+  "sign-in",
   "updates",
   "backup",
 ] as const;
@@ -50,6 +53,7 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   statistics: "Statistics",
   feedback: "Feedback",
   announcements: "Announcements",
+  "sign-in": "Sign-in",
   updates: "Updates",
   backup: "GitHub backup",
 };
@@ -83,6 +87,11 @@ export function visibleTabs(
     ...GENERAL_TABS,
     ...(isAdministratorSession(session) ? adminTabs(operations) : []),
   ];
+}
+
+/** A section's id from text (a link's `tab=`), or `null` when it names none. */
+export function settingsTabOf(value: string | null | undefined) {
+  return [...GENERAL_TABS, ...ADMIN_TABS].find((id) => id === value) ?? null;
 }
 
 /** The requested section when this session may open it, else Personal. */

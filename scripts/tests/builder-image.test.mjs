@@ -156,6 +156,9 @@ test("everything the atlas command imports is copied into the builder and allowe
     "scripts/build-managed.mjs",
     "server/organization-pack.mjs",
     "scripts/dev-managed.mjs",
+    // `atlas dev --sso` (DG-399): the fake provider and the certificate maker it imports.
+    "scripts/dev-sso-fake.mjs",
+    "scripts/saml-certificate.mjs",
     "scripts/migrate-managed.mjs",
     "server/local-settings.mjs",
     "server/viewer-plugin.mjs",

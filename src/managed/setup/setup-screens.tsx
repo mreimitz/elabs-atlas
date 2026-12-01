@@ -15,6 +15,7 @@ import {
   Text,
 } from "@elabs-ai/components-ui";
 import type {
+  IdentityKind,
   SetupAdministrator,
   SetupApi,
   SetupState,
@@ -122,8 +123,11 @@ export function SetupTokenGate({
  */
 export function SetupComplete({
   administratorName,
+  provider,
 }: {
   administratorName: string;
+  /** The sign-in method set up; under single sign-on the sheet names the break-glass account. */
+  provider?: IdentityKind;
 }) {
   const L = SETUP_LABELS.complete;
   const titleId = useId();
@@ -147,7 +151,11 @@ export function SetupComplete({
         <SetupHeading
           id={titleId}
           title={L.title}
-          body={L.body(administratorName)}
+          body={
+            provider === "enterprise-sso"
+              ? L.bodySso(administratorName)
+              : L.body(administratorName)
+          }
         />
         <Text as="p" tone="muted" variant="caption" className="mt-8">
           {L.note}
@@ -161,7 +169,7 @@ export type SetupScreen =
   | { kind: "loading" }
   | { kind: "token"; token?: string; answer?: TokenGateAnswer }
   | { kind: "wizard"; state: SetupState; start?: WizardStart }
-  | { kind: "complete"; administratorName: string };
+  | { kind: "complete"; administratorName: string; provider?: IdentityKind };
 
 /**
  * The whole flow: token, then the wizard, then the last sheet. Without `initial` it asks the
@@ -224,9 +232,18 @@ export function SetupFlow({
         start={screen.start}
         onEnded={ended}
         onComplete={(administrator: SetupAdministrator) =>
-          setScreen({ kind: "complete", administratorName: administrator.name })
+          setScreen({
+            kind: "complete",
+            administratorName: administrator.name,
+            provider: administrator.provider,
+          })
         }
       />
     );
-  return <SetupComplete administratorName={screen.administratorName} />;
+  return (
+    <SetupComplete
+      administratorName={screen.administratorName}
+      provider={screen.provider}
+    />
+  );
 }

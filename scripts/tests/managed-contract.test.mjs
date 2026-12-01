@@ -445,7 +445,8 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
   const answer = methods.responses[200].content["application/json"].schema;
   assert.equal(answer.additionalProperties, false);
   // Since 1.36.0 (DG-398) the answer also names passwordReset, whether "Forgot password"
-  // works on this deployment; since 1.48.0 (DG-399 B2) sso, whether single sign-on is configured.
+  // works on this deployment; since 1.48.0 (DG-399 B2) sso, whether single sign-on is configured
+  // (since DG-399 D5 its protocol, "oidc" or "saml", or null).
   assert.deepEqual(answer.required, [
     "google",
     "passkey",
@@ -458,8 +459,10 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
     "passwordReset",
     "sso",
   ]);
-  for (const name of ["google", "passkey", "passwordReset", "sso"])
+  for (const name of ["google", "passkey", "passwordReset"])
     assert.equal(answer.properties[name].type, "boolean", name);
+  assert.deepEqual(answer.properties.sso.type, ["string", "null"]);
+  assert.deepEqual(answer.properties.sso.enum, ["oidc", "saml", null]);
 
   const error = byId.betterAuthError;
   assert.deepEqual(Object.keys(error.responses), ["303"]);
@@ -581,6 +584,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/admin/email-invitations",
     "GET /api/v1/admin/orphaned-folders",
     "GET /api/v1/admin/render-service",
+    "GET /api/v1/admin/sign-in",
     "GET /api/v1/admin/starter-content",
     "GET /api/v1/admin/users",
     "GET /api/v1/admin/users/{subjectId}",
@@ -670,6 +674,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/bulk/suspension",
     "POST /api/v1/admin/email-invitations",
     "POST /api/v1/admin/invitations",
+    "POST /api/v1/admin/sign-in/test",
     "POST /api/v1/admin/starter-content",
     "POST /api/v1/admin/users/{subjectId}/invitation/email",
     "POST /api/v1/admin/users/{subjectId}/sign-out",
@@ -720,6 +725,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/stories",
     "POST /api/v1/stories/{documentId}/pdf",
     "PUT /api/v1/admin/design-defaults",
+    "PUT /api/v1/admin/sign-in",
     "PUT /api/v1/admin/users/{subjectId}/administrator",
     "PUT /api/v1/documents/{documentId}/access",
     "PUT /api/v1/documents/{documentId}/owner",
@@ -5342,8 +5348,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // DG-508's 1.51.0 (the sharing summary on listed folders and documents)
   // follows, DG-507's 1.52.0 (the people list carries the stored sign-in
   // address) follows, and DG-506's 1.53.0 (inherited grants and General
-  // access) is the file's version.
-  assert.equal(contract.info.version, "1.53.0");
+  // access) follows, and DG-399's 1.54.0 (the administrator's sign-in
+  // settings routes; the methods answer names the protocol) is the file's
+  // version.
+  assert.equal(contract.info.version, "1.54.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5436,6 +5444,21 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
         emailPassword: stored(false),
         requireVerifiedEmail: stored(true),
       },
+      // DG-399 D1: enterprise single sign-on's settings.
+      sso: {
+        ...group([
+          "issuer",
+          "clientId",
+          "samlEntryPoint",
+          "samlIdpCert",
+          "samlIdpEntityId",
+          "admissionGroups",
+          "administratorGroups",
+        ]),
+        protocol: stored("oidc"),
+        clientSecret: { ...stored(), secret: true, secretSet: false },
+        groupsClaim: stored("groups"),
+      },
     },
     mail: {
       adapter: stored("graph-delegated"),
@@ -5456,6 +5479,61 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
     ...state,
     signInTest: { kind: "failure", message: "x", providerCode: "AADSTS50011" },
   });
+  // DG-399, Q2: a passed single sign-on test names what the groups decide.
+  for (const groups of ["administrator", "member", "refused"]) {
+    validateManagedModel("SetupState", {
+      ...state,
+      signInTest: { kind: "success", message: "x", groups },
+    });
+    validateManagedModel("SetupProbeAnswer", {
+      result: { kind: "success", message: "x", groups },
+    });
+  }
+  assert.throws(() =>
+    validateManagedModel("SetupProbeAnswer", {
+      result: { kind: "success", message: "x", groups: "owner" },
+    }),
+  );
+  assert.throws(() =>
+    validateManagedModel("SetupProbeAnswer", {
+      result: { kind: "success", message: "x", identity: {} },
+    }),
+  );
+  // DG-399 D1: the sso group is always answered, and the SAML signing
+  // certificate may be longer than another setting (up to 16384).
+  const { sso: _sso, ...withoutSso } = state.signIn;
+  assert.throws(() =>
+    validateManagedModel("SetupState", { ...state, signIn: withoutSso }),
+  );
+  const withCertificate = (length) => ({
+    ...state,
+    signIn: {
+      ...state.signIn,
+      sso: { ...state.signIn.sso, samlIdpCert: stored("A".repeat(length)) },
+    },
+  });
+  validateManagedModel("SetupState", withCertificate(16384));
+  assert.throws(() =>
+    validateManagedModel("SetupState", withCertificate(16385)),
+  );
+  // The draft's sso group: the chosen protocol's fields, nothing else.
+  validateManagedModel("SetupSignInDraft", {
+    provider: "enterprise-sso",
+    admission: "directory-groups",
+    sso: {
+      protocol: "saml",
+      samlEntryPoint: "https://idp.example.org/sso",
+      samlIdpCert: "A".repeat(4000),
+      samlIdpEntityId: "https://idp.example.org/metadata",
+      admissionGroups: "atlas-users",
+    },
+  });
+  assert.throws(() =>
+    validateManagedModel("SetupSignInDraft", {
+      provider: "enterprise-sso",
+      sso: { tenantId: "x" },
+    }),
+  );
   // Slice C1: the bound administrator, display fields only.
   validateManagedModel("SetupState", {
     ...state,
@@ -5889,10 +5967,16 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   const answer =
     byId.betterAuthSignInMethods.responses[200].content["application/json"]
       .schema;
-  assert.equal(answer.properties.sso.type, "boolean");
+  // DG-399 D5: the answer names the protocol the page posts, or null without single sign-on.
+  assert.deepEqual(answer.properties.sso.type, ["string", "null"]);
+  assert.deepEqual(answer.properties.sso.enum, ["oidc", "saml", null]);
   assert.match(
     answer.properties.sso.description,
     /^Since contract 1\.48\.0 \(DG-399\)/,
+  );
+  assert.match(
+    answer.properties.sso.description,
+    /posts exactly this value as betterAuthSignInSso's providerId, once/,
   );
   assert.ok(answer.required.includes("sso"));
   const invite = byId.inviteEmail;

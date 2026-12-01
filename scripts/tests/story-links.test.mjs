@@ -230,7 +230,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.51.0 (DG-508) the sharing summary on listed folders and documents.
   // 1.52.0 (DG-507) the people list carries the stored sign-in address.
   // 1.53.0 (DG-506) inherited grants and General access.
-  assert.equal(contract.info.version, "1.53.0");
+  // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
+  assert.equal(contract.info.version, "1.54.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

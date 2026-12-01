@@ -26,6 +26,7 @@ import {
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { PRINCIPAL_SEARCH } from "../principal-search.mjs";
 import { RENDER_UNAVAILABLE_REASONS } from "../render-reasons.mjs";
+import { signInProbeCookie } from "../sign-in-settings.mjs";
 
 /**
  * Administration over HTTP (owner decisions 2026-10-04; DG-72, DG-73): the
@@ -69,6 +70,9 @@ export const ADMIN_BODY_BYTES = Object.freeze({
   // DG-397 B3 EmailInvitationRequest: {"email": ≤254 characters}, fully
   // \u-escaped at most ~1.6 KiB.
   emailInvitation: 2 * 1024,
+  // DG-399 D7a SignInSettingsRequest: the single sign-on fields, a SAML
+  // certificate among them; the setup sign-in routes' bound.
+  signInSettings: 16 * 1024,
 });
 /**
  * DG-130 invitation and DG-198 bulk methods, present when the admin services
@@ -122,6 +126,7 @@ export function adminAdapter({
   tenantId,
   starterContentServices,
   designDefaultServices,
+  signInSettingsServices,
 } = {}) {
   if (
     ![
@@ -143,7 +148,11 @@ export function adminAdapter({
       (typeof starterContentServices?.status !== "function" ||
         typeof starterContentServices?.batch !== "function")) ||
     (designDefaultServices !== undefined &&
-      typeof designDefaultServices?.setDefault !== "function")
+      typeof designDefaultServices?.setDefault !== "function") ||
+    (signInSettingsServices !== undefined &&
+      !["read", "beginTest", "save"].every(
+        (name) => typeof signInSettingsServices?.[name] === "function",
+      ))
   )
     throw new Error("Invalid managed administration adapter configuration.");
   return Object.freeze({
@@ -200,6 +209,17 @@ export function adminAdapter({
             designDefaultServices.setDefault({ actor, input, requestId }),
         }
       : {}),
+    // DG-399 D7a: absent, the sign-in settings routes answer 503.
+    ...(signInSettingsServices
+      ? {
+          getSignInSettings: ({ actor }) =>
+            signInSettingsServices.read({ actor }),
+          startSignInSettingsTest: ({ actor, input }) =>
+            signInSettingsServices.beginTest({ actor, input }),
+          putSignInSettings: ({ actor, input, requestId }) =>
+            signInSettingsServices.save({ actor, input, requestId }),
+        }
+      : {}),
   });
 }
 
@@ -232,6 +252,10 @@ const unavailable = () =>
 export function adminError(error) {
   if (error?.name === "StoreError" && error.code === "forbidden")
     return conflict();
+  // DG-399 D7a: a sign-in settings refusal carries its status, code and
+  // plain sentence (sign-in-settings.mjs).
+  if (error?.name === "SignInSettingsError")
+    return new TransportError(error.status, error.code, error.message);
   // DG-399 B2 (contract 1.48.0): single sign-on without Google sign-in
   // takes no email invitation; its own code, so the page can say why.
   if (error?.name === "StoreError" && error.code === EMAIL_INVITATIONS_OFF)
@@ -340,6 +364,8 @@ function adminRoute(
           auditRequestId,
         });
       if (result.etag) res.setHeader("ETag", result.etag);
+      // DG-399 D7a: the started test sign-in's binding cookie.
+      if (result.cookie) res.setHeader("Set-Cookie", result.cookie);
       json(req, res, result.status ?? status, result.body);
     } catch (error) {
       const mapped = mapError(error);
@@ -663,6 +689,50 @@ const setDesignDefault = adminRoute(
 );
 
 /**
+ * GET /api/v1/admin/sign-in → SignInSettings (DG-399 D7a): the enterprise
+ * single sign-on settings as the administrator's page shows them (a secret
+ * as "" plus secretSet; a field an environment key fixes with that key as
+ * its source), whether they can be changed here, and the last test's
+ * result.
+ */
+const getSignInSettings = adminRoute(
+  { methods: ["getSignInSettings"] },
+  async ({ actor, admin }) => ({
+    body: await admin.getSignInSettings({ actor }),
+  }),
+);
+
+/**
+ * POST /api/v1/admin/sign-in/test `{sso}` → `{authorizationUrl}` plus the
+ * `__Host-atlas_sign_in_probe` binding cookie, or `{result}` (a failure in
+ * plain words). No If-Match.
+ */
+const startSignInSettingsTest = adminRoute(
+  { unsafe: true, body: true, methods: ["startSignInSettingsTest"] },
+  async ({ actor, input, admin }) => {
+    const begun = await admin.startSignInSettingsTest({ actor, input });
+    if (begun.result) return { body: { result: begun.result } };
+    return {
+      body: { authorizationUrl: begun.authorizationUrl },
+      cookie: signInProbeCookie(begun.binding, begun.saml),
+    };
+  },
+);
+
+/**
+ * PUT /api/v1/admin/sign-in `{sso}` → `{settings, restart, changed}`
+ * (DG-399 D7a). No If-Match. A provider value change needs a passed test of
+ * exactly those values; audited `admin.sign-in.update` with the changed
+ * fields.
+ */
+const putSignInSettings = adminRoute(
+  { unsafe: true, body: true, methods: ["putSignInSettings"] },
+  async ({ actor, input, requestId, admin }) => ({
+    body: await admin.putSignInSettings({ actor, input, requestId }),
+  }),
+);
+
+/**
  * GET /api/v1/admin/render-service → RenderServiceStatus (DG-382): whether this deployment has
  * a render service and whether it answers, for Settings → About Atlas. Administrators only
  * (404 for anyone else, like every administration route); no query, no side effect beyond the
@@ -849,6 +919,26 @@ export const adminRoutes = defineRoutes([
     path: "/api/v1/admin/design-defaults",
     maxBodyBytes: ADMIN_BODY_BYTES.designDefault,
     handler: setDesignDefault,
+  },
+  {
+    name: "admin-sign-in-get",
+    method: "GET",
+    path: "/api/v1/admin/sign-in",
+    handler: getSignInSettings,
+  },
+  {
+    name: "admin-sign-in-test",
+    method: "POST",
+    path: "/api/v1/admin/sign-in/test",
+    maxBodyBytes: ADMIN_BODY_BYTES.signInSettings,
+    handler: startSignInSettingsTest,
+  },
+  {
+    name: "admin-sign-in-put",
+    method: "PUT",
+    path: "/api/v1/admin/sign-in",
+    maxBodyBytes: ADMIN_BODY_BYTES.signInSettings,
+    handler: putSignInSettings,
   },
   {
     name: "recovery-owner",

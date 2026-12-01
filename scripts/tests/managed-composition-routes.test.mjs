@@ -104,6 +104,13 @@ function recordingSeams(overrides = {}) {
         "reassignOrphanOwner",
       ]),
       createDesignDefaultServices: factory("designDefault", ["setDefault"]),
+      // DG-399 D7a: the single sign-on settings after setup.
+      createSignInSettingsServices: factory("signInSettings", [
+        "read",
+        "beginTest",
+        "completeTest",
+        "save",
+      ]),
       createAdminServices: factory("admin", [
         "gate",
         "listUsers",
@@ -155,6 +162,8 @@ test("composition builds history and deletion adapters over the shared service i
     "move",
     "read",
     "review",
+    // DG-399 D7a: the single sign-on settings after setup.
+    "signInSettings",
   ]);
   // History services receive the same content instance the write adapter uses.
   const historyConfig = calls.find((call) => call.name === "history").config;
@@ -534,17 +543,35 @@ test("administration shares one administrator group seam and one credential revo
     tenantId: configInput.tenantId,
     groupObjectId: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30",
   });
-  const { calls, seams } = recordingSeams({ administratorEvidence: groupSeam });
+  const { built, calls, seams } = recordingSeams({
+    administratorEvidence: groupSeam,
+  });
+  // DG-399 D7a: the start's setup environment and the keys a stored
+  // setting filled reach the single sign-on settings services as given.
+  const setup = Object.freeze({
+    environment: {},
+    publicOrigin: configInput.origin,
+  });
+  const storedSetupKeys = Object.freeze(["ATLAS_AUTH_SSO_ISSUER"]);
   const composed = composeManagedServices({
-    services: { identity: configInput, cursorKeys },
+    services: { identity: configInput, cursorKeys, setup, storedSetupKeys },
     seams,
   });
   const config = (name) => calls.find((call) => call.name === name).config;
   // Read (Session v2 role), folder (bootstrap, orphans, recovery),
   // administration and design default (DG-325) services decide
   // "administrator" with the same seam.
-  for (const name of ["read", "folder", "admin", "designDefault"])
+  for (const name of [
+    "read",
+    "folder",
+    "admin",
+    "designDefault",
+    "signInSettings",
+  ])
     assert.equal(config(name).administratorEvidence, groupSeam, name);
+  assert.equal(calls.filter((c) => c.name === "signInSettings").length, 1);
+  assert.equal(config("signInSettings").storedSetupKeys, storedSetupKeys);
+  assert.equal(config("signInSettings").setup, setup);
   assert.deepEqual(Object.keys(config("admin")).sort(), [
     "administratorEvidence",
     // DG-398: an email invitation has a link only under `invitation`.
@@ -589,15 +616,19 @@ test("administration shares one administrator group seam and one credential revo
   assert.deepEqual(Object.keys(admin).sort(), [
     "addStarterContent",
     "gate",
+    // DG-399 D7a: the single sign-on settings after setup.
+    "getSignInSettings",
     "getUser",
     "listOrphanedFolders",
     "listUsers",
     "pagination",
+    "putSignInSettings",
     "recoverOwnership",
     "setAdministrator",
     // DG-325: decided with the administrator seam above.
     "setDesignDefault",
     "signOut",
+    "startSignInSettingsTest",
     "starterContent",
     "suspend",
     "tenantId",
@@ -606,6 +637,14 @@ test("administration shares one administrator group seam and one credential revo
   assert.equal(admin.pagination, reads.pagination);
   assert.equal(admin.tenantId, configInput.tenantId);
   const actor = { id: "actor" };
+  // DG-399 D7a: the test sign-in's callback reaches the services the
+  // administration adapter wraps.
+  assert.equal(composed.dependencies.signInSettings, built.signInSettings);
+  assert.deepEqual(await admin.getSignInSettings({ actor }), {
+    service: "signInSettings",
+    method: "read",
+    input: { actor },
+  });
   assert.equal((await admin.listUsers({ actor })).service, "admin");
   assert.equal((await admin.suspend({ actor })).method, "suspend");
   // Orphans and recovery use the same folder service instance as the writes.

@@ -502,7 +502,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.51.0 (DG-508) the sharing summary on listed folders and documents.
   // 1.52.0 (DG-507) the people list carries the stored sign-in address.
   // 1.53.0 (DG-506) inherited grants and General access.
-  assert.equal(contract.info.version, "1.53.0");
+  // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
+  assert.equal(contract.info.version, "1.54.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

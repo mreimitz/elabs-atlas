@@ -1,6 +1,12 @@
 import * as oidc from "openid-client";
 import { smtpClient } from "./mail-smtp.mjs";
 import { productName } from "./organization.mjs";
+import {
+  createSsoProbe,
+  SAML_ACS_PATH,
+  SSO_CALLBACK_PATH,
+  ssoGroupDecision,
+} from "./identity-port/better-auth.mjs";
 
 /**
  * DG-401 slice B: the setup wizard's connection tests, the only network the
@@ -14,6 +20,19 @@ import { productName } from "./organization.mjs";
  * returns to the address a real sign-in uses (owner lead decision
  * 2026-11-30), which the provider already has registered, so passing the test
  * also proves the redirect registration.
+ *
+ * DG-399 D2 and D3: enterprise single sign-on is tested too. Over OIDC the
+ * same exchange runs against the issuer's own origin only (owner decision
+ * 2026-12-01, Q7: discovered endpoints on another host are refused, as the
+ * engine refuses them), with the client authentication the engine picks
+ * from discovery. Over SAML a probe instance of the sign-in engine
+ * (better-auth.mjs createSsoProbe, owner decision Q6) builds the request
+ * and validates the answer the identity provider posts back. Either way a
+ * pass says in plain words what the mapped groups decide (admitted,
+ * administrator or refused); a tester in no mapped group still passes
+ * (owner decision Q2). The issuer or entry point must be https; only
+ * `allowLoopbackIssuer` (the development server's, never the production
+ * composition's) also accepts plain http on 127.0.0.1.
  *
  * A test email goes to the SMTP server the draft names: any host the holder
  * of the setup session chooses (docs/managed-platform-contract.md, Setup
@@ -53,13 +72,72 @@ export const SIGN_IN_PROVIDERS = Object.freeze({
     scope: "openid email profile",
     callbackPath: GOOGLE_CALLBACK_PATH,
   }),
+  // DG-399: the organization's own provider. `connection.sso` is the
+  // single sign-on setting in identity-config.mjs's shape; its only host
+  // is the issuer's origin. Over SAML the provider posts its answer to
+  // `samlCallbackPath` instead (setup.mjs setupCallback).
+  "enterprise-sso": Object.freeze({
+    label: "the identity provider",
+    origins: ({ sso }) => [
+      new URL(sso.protocol === "saml" ? sso.entryPoint : sso.issuer).origin,
+    ],
+    issuer: ({ sso }) => sso.issuer,
+    scope: "openid email profile",
+    callbackPath: SSO_CALLBACK_PATH,
+    samlCallbackPath: SAML_ACS_PATH,
+  }),
 });
+
+/** A provider's own origins for `connection`. */
+const originsOf = (provider, connection) =>
+  typeof provider.origins === "function"
+    ? provider.origins(connection)
+    : provider.origins;
+
+/**
+ * A discovered endpoint as the engine reads it (@better-auth/sso
+ * normalizeUrl): an absolute http(s) address as is, otherwise a path under
+ * the issuer's path on the issuer's origin.
+ */
+function engineEndpoint(value, issuer) {
+  if (typeof value !== "string" || value === "") throw new TypeError(value);
+  const web = (url) => url.protocol === "http:" || url.protocol === "https:";
+  try {
+    const absolute = new URL(value);
+    if (web(absolute)) return absolute;
+  } catch {
+    // Not absolute: resolved against the issuer below.
+  }
+  const base = new URL(issuer);
+  const resolved = new URL(
+    `${base.pathname.replace(/\/+$/, "")}/${value.replace(/^\/+/, "")}`,
+    base.origin,
+  );
+  if (!web(resolved)) throw new TypeError(value);
+  return resolved;
+}
+
+/** A sentence that starts with a provider's label. */
+const sentence = (label) => `${label[0].toUpperCase()}${label.slice(1)}`;
+
+/** Whether `connection` is enterprise single sign-on over SAML. */
+export const samlConnection = (connection) =>
+  connection?.provider === "enterprise-sso" &&
+  connection.sso?.protocol === "saml";
 
 /** A request to a host outside a provider's own, or an oversized answer. */
 export class ProbeLimitError extends Error {
   constructor(message) {
     super(message);
     this.name = "ProbeLimitError";
+  }
+}
+
+/** A single sign-on setting the test cannot use, as one plain sentence. */
+class ProbeSettingError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ProbeSettingError";
   }
 }
 
@@ -144,6 +222,20 @@ function identityOf(provider, claims) {
     /^[^\s@]+@[^\s@]+$/.test(claims.email)
       ? claims.email.toLowerCase()
       : null;
+  // The engine signs a single sign-on user in by address, verified or not
+  // (trustEmailVerified: false keeps it unverified), and refuses one without.
+  if (provider === "enterprise-sso") {
+    if (!email)
+      return "The identity provider did not give an email address for this account, which Atlas needs. Release the email claim or attribute to Atlas and test again.";
+    return Object.freeze({
+      issuer,
+      subject,
+      tenantId: null,
+      objectId: null,
+      name,
+      email,
+    });
+  }
   if (!email || claims.email_verified !== true)
     return "Google did not give a verified email address for this account, which Atlas needs for the first administrator. Sign in with an account whose address Google has verified.";
   return Object.freeze({
@@ -196,9 +288,19 @@ function networkFailure(error) {
 /** A failed test sign-in as one plain sentence (and the provider's code). */
 export function signInFailure(error, provider, redirectUri) {
   const { label } = SIGN_IN_PROVIDERS[provider];
+  const Label = sentence(label);
+  if (error instanceof ProbeSettingError) return failure(error.message);
+  if (
+    error instanceof ProbeLimitError &&
+    provider === "enterprise-sso" &&
+    error.message.startsWith("refused-endpoint ")
+  )
+    return failure(
+      `The identity provider's discovery names ${error.message.slice(17)} on another host. Atlas uses only endpoints on the issuer's own origin, as sign-in does, so this provider cannot be used as configured.`,
+    );
   if (error instanceof ProbeLimitError)
     return failure(
-      `${label} answered with an address outside its own hosts, so Atlas stopped the test.`,
+      `${Label} answered with an address outside its own hosts, so Atlas stopped the test.`,
     );
   const text = errorText(error);
   const aadsts = /AADSTS(\d{4,8})/.exec(text)?.[0];
@@ -221,12 +323,12 @@ export function signInFailure(error, provider, redirectUri) {
   )?.error;
   if (code === "redirect_uri_mismatch")
     return failure(
-      `${label} does not list Atlas's sign-in address. Add ${redirectUri} as an authorized redirect URI and test again.`,
+      `${Label} does not list Atlas's sign-in address. Add ${redirectUri} as an authorized redirect URI and test again.`,
       code,
     );
   if (code === "invalid_client" || code === "unauthorized_client")
     return failure(
-      `${label} refused the client ID or secret. Copy both again and test again.`,
+      `${Label} refused the client ID or secret. Copy both again and test again.`,
       code,
     );
   if (code === "access_denied")
@@ -239,10 +341,52 @@ export function signInFailure(error, provider, redirectUri) {
       `Atlas could not reach ${label}. Check that this server can open secure connections to it.`,
     );
   return failure(
-    `${label} refused the test sign-in. Check the values and test again.`,
+    `${Label} refused the test sign-in. Check the values and test again.`,
     aadsts ?? code,
   );
 }
+
+/** The values of a passed single sign-on test's `groups`. */
+export const GROUP_DECISIONS = Object.freeze([
+  "administrator",
+  "member",
+  "refused",
+]);
+
+/**
+ * What the mapped groups decide for the tester: `administrator`, `member`
+ * or `refused` (the probe result's `groups`).
+ */
+export function groupsDecision({ administrator, admitted }) {
+  if (administrator) return "administrator";
+  if (admitted) return "member";
+  return "refused";
+}
+
+/** What the mapped groups decide for the tester, as one plain sentence. */
+export function groupsSentence(decision) {
+  return {
+    administrator: "Your groups make you an administrator of Atlas.",
+    member: "Your groups admit you to Atlas as a member.",
+    refused:
+      "You are in none of the mapped groups, so Atlas would refuse you. Add yourself to an admission or administrator group, or check the groups claim, before others sign in.",
+  }[groupsDecision(decision)];
+}
+
+/** The engine's reason for refusing a SAML answer, as one plain sentence. */
+const SAML_REFUSALS = Object.freeze({
+  invalid_saml_response:
+    "The identity provider's answer did not pass Atlas's checks: it must be signed with the certificate in these settings, be addressed to Atlas and still be current. Check the certificate and test again.",
+  replay_detected:
+    "This answer from the identity provider was already used. Start the test again.",
+  unsolicited_response:
+    "The answer does not belong to the test sign-in Atlas started. Start the test again from this page.",
+  invalid_state:
+    "The answer does not belong to the test sign-in Atlas started. Start the test again from this page.",
+  // The engine's code for a response it could not check at all (unsigned).
+  saml_error:
+    "The identity provider's answer did not pass Atlas's checks: it must be signed with the certificate in these settings, be addressed to Atlas and still be current. Check the certificate and test again.",
+});
 
 /** A failed test email as one plain sentence (and nodemailer's code). */
 export function mailFailure(error, smtp) {
@@ -285,46 +429,144 @@ export function createSetupProbes({
   fetch: fetchImpl = globalThis.fetch,
   smtpTransport = smtpClient,
   timeoutSeconds = 10,
+  allowLoopbackIssuer = false,
+  ssoProbe = createSsoProbe,
 } = {}) {
+  /**
+   * The single sign-on issuer or entry point `address`: https, or (only
+   * with `allowLoopbackIssuer`) plain http on 127.0.0.1. Whether it is
+   * plain http, which openid-client must then be told.
+   */
+  function checkedAddress(address) {
+    let url;
+    try {
+      url = new URL(address);
+    } catch {
+      throw new ProbeSettingError(
+        "The identity provider's address is not a web address. Check it and test again.",
+      );
+    }
+    if (url.username || url.password)
+      throw new ProbeSettingError(
+        "The identity provider's address must not carry a user name or password.",
+      );
+    if (url.protocol === "https:") return false;
+    if (
+      allowLoopbackIssuer &&
+      url.protocol === "http:" &&
+      url.hostname === "127.0.0.1"
+    )
+      return true;
+    throw new ProbeSettingError(
+      "The identity provider's address must start with https://. Atlas signs in only over a secure connection.",
+    );
+  }
+
+  /** The client authentication the engine picks from discovery (sso). */
+  function clientAuthOf(metadata, secret) {
+    const supported = metadata.token_endpoint_auth_methods_supported;
+    if (
+      !Array.isArray(supported) ||
+      supported.length === 0 ||
+      supported.includes("client_secret_basic")
+    )
+      return oidc.ClientSecretBasic(secret);
+    if (supported.includes("client_secret_post"))
+      return oidc.ClientSecretPost(secret);
+    if (supported.includes("private_key_jwt"))
+      throw new ProbeSettingError(
+        "The identity provider accepts only a signed key from its clients, not a client secret. Allow a client secret (client_secret_basic or client_secret_post) for Atlas and test again.",
+      );
+    return oidc.ClientSecretBasic(secret);
+  }
+
   /** The provider's configuration, its endpoints checked against its hosts. */
   async function discover(connection) {
     const provider = SIGN_IN_PROVIDERS[connection.provider];
-    const client = await oidc.discovery(
+    const sso = connection.provider === "enterprise-sso";
+    const insecure = sso ? checkedAddress(connection.sso.issuer) : false;
+    const clientId = sso ? connection.sso.clientId : connection.clientId;
+    const secret = sso ? connection.sso.clientSecret : connection.clientSecret;
+    const origins = originsOf(provider, connection);
+    const options = {
+      timeout: timeoutSeconds,
+      [oidc.customFetch]: limitedFetch(origins, fetchImpl),
+      ...(insecure ? { execute: [oidc.allowInsecureRequests] } : {}),
+    };
+    let client = await oidc.discovery(
       new URL(provider.issuer(connection)),
-      connection.clientId,
-      {
-        client_secret: connection.clientSecret,
-        id_token_signed_response_alg: "RS256",
-      },
-      oidc.ClientSecretPost(connection.clientSecret),
-      {
-        timeout: timeoutSeconds,
-        [oidc.customFetch]: limitedFetch(provider.origins, fetchImpl),
-      },
+      clientId,
+      sso
+        ? { client_secret: secret }
+        : { client_secret: secret, id_token_signed_response_alg: "RS256" },
+      oidc.ClientSecretPost(secret),
+      options,
     );
-    const metadata = client.serverMetadata();
+    const metadata = { ...client.serverMetadata() };
+    // Owner decision 2026-12-01, Q7: as the engine (normalizeDiscoveryUrls),
+    // every endpoint discovery names sits on the issuer's own origin.
+    const optional = sso
+      ? [
+          "userinfo_endpoint",
+          "revocation_endpoint",
+          "end_session_endpoint",
+          "introspection_endpoint",
+        ].filter((key) => metadata[key] !== undefined)
+      : [];
     for (const key of [
       "authorization_endpoint",
       "token_endpoint",
       "jwks_uri",
+      ...optional,
     ]) {
       let url;
       try {
-        url = new URL(metadata[key]);
+        // Single sign-on: a relative endpoint resolves against the issuer,
+        // as the engine's normalizeUrl does; the host check sees the result.
+        url = sso
+          ? engineEndpoint(metadata[key], provider.issuer(connection))
+          : new URL(metadata[key]);
       } catch {
         throw new ProbeLimitError(`missing ${key}`);
       }
-      if (
-        !provider.origins.includes(url.origin) ||
-        url.username ||
-        url.password
-      )
+      if (!origins.includes(url.origin) || url.username || url.password)
         throw new ProbeLimitError(`refused-endpoint ${key}`);
+      if (sso) metadata[key] = url.href;
+    }
+    if (sso) {
+      client = new oidc.Configuration(
+        metadata,
+        clientId,
+        { client_secret: secret },
+        clientAuthOf(metadata, secret),
+      );
+      client[oidc.customFetch] = options[oidc.customFetch];
+      if (insecure) oidc.allowInsecureRequests(client);
     }
     oidc.enableNonRepudiationChecks(client);
     client.timeout = timeoutSeconds;
     return client;
   }
+
+  /** The probe engine for a SAML `connection` behind `redirectUri`. */
+  const samlProbe = (connection, redirectUri) =>
+    ssoProbe({
+      origin: new URL(redirectUri).origin,
+      draft: connection.sso,
+    });
+
+  /**
+   * A passed single sign-on test: what the groups decide (in words and as
+   * `groups`), and who.
+   */
+  const ssoPassed = (identity, decision) =>
+    Object.freeze({
+      ...success(
+        `Sign-in works: the identity provider accepted these settings and signed you in. ${groupsSentence(decision)}`,
+      ),
+      groups: groupsDecision(decision),
+      identity,
+    });
 
   return Object.freeze({
     /**
@@ -334,6 +576,24 @@ export function createSetupProbes({
      */
     async beginSignIn(connection, redirectUri) {
       const provider = SIGN_IN_PROVIDERS[connection.provider];
+      if (samlConnection(connection))
+        try {
+          checkedAddress(connection.sso.entryPoint);
+          const { authorizationUrl, relayState, held } = await samlProbe(
+            connection,
+            redirectUri,
+          ).begin();
+          if (
+            new URL(authorizationUrl).origin !==
+            new URL(connection.sso.entryPoint).origin
+          )
+            throw new ProbeLimitError("refused-host");
+          return { start: { authorizationUrl, state: relayState, held } };
+        } catch (error) {
+          return {
+            result: signInFailure(error, connection.provider, redirectUri),
+          };
+        }
       let client;
       try {
         client = await discover(connection);
@@ -367,11 +627,39 @@ export function createSetupProbes({
      * (`{ connection, redirectUri, nonce, pkceVerifier }`) and the `state`
      * the callback carried. A ProbeResult; a passed one also carries the
      * `identity` that signed in (identityOf), which the wizard never shows
-     * as part of the result.
+     * as part of the result. Over SAML the provider's answer is the posted
+     * `form` (samlAcsBody's), which the probe engine validates against the
+     * held state (`attempt.held`); `callbackUrl` and `state` are unused.
      */
-    async completeSignIn(attempt, callbackUrl, state) {
+    async completeSignIn(attempt, callbackUrl, state, { form } = {}) {
       const { connection } = attempt;
       const { label } = SIGN_IN_PROVIDERS[connection.provider];
+      if (samlConnection(connection))
+        try {
+          const answer = await samlProbe(
+            connection,
+            attempt.redirectUri,
+          ).complete({ held: attempt.held, body: form ?? "" });
+          if (!answer.verified)
+            return failure(
+              (answer.unknownRequest
+                ? SAML_REFUSALS.unsolicited_response
+                : SAML_REFUSALS[answer.refused]) ??
+                "The identity provider refused the test sign-in. Check the values and test again.",
+              answer.refused,
+            );
+          const { verified } = answer;
+          const identity = identityOf("enterprise-sso", {
+            iss: verified.issuer,
+            sub: verified.subject,
+            name: verified.name,
+            email: verified.email,
+          });
+          if (typeof identity === "string") return failure(identity);
+          return ssoPassed(identity, verified.decision);
+        } catch (error) {
+          return signInFailure(error, connection.provider, attempt.redirectUri);
+        }
       try {
         const tokens = await oidc.authorizationCodeGrant(
           await discover(connection),
@@ -393,6 +681,14 @@ export function createSetupProbes({
           );
         const identity = identityOf(connection.provider, claims);
         if (typeof identity === "string") return failure(identity);
+        if (connection.provider === "enterprise-sso")
+          return ssoPassed(
+            identity,
+            ssoGroupDecision(
+              connection.sso,
+              claims[connection.sso.groupsClaim],
+            ),
+          );
         return Object.freeze({
           ...success(
             `Sign-in works: ${label} accepted these settings and signed you in.`,

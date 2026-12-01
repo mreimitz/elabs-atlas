@@ -299,6 +299,26 @@ export function setupRepositories(tx) {
           [settingKey(key), value, sealed, time(at)],
         );
       },
+      /**
+       * DG-399 D7a: replaces one setting only while it still holds
+       * `expected` (a compare-and-swap, so one use spends it); true when it
+       * did. A missing row is never written.
+       */
+      async replaceSetting(key, expected, value, sealed, at) {
+        if (
+          typeof expected !== "string" ||
+          typeof value !== "string" ||
+          Buffer.byteLength(value) > MAX_VALUE_BYTES ||
+          typeof sealed !== "boolean"
+        )
+          bad();
+        tx.write();
+        const { rowCount } = await tx.query(
+          "UPDATE public.deployment_settings SET value = $3, sealed = $4, updated_at = $5 WHERE key = $1 AND value = $2",
+          [settingKey(key), expected, value, sealed, time(at)],
+        );
+        return rowCount === 1;
+      },
     }),
   };
 }

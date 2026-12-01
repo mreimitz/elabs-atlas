@@ -181,7 +181,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.51.0 (DG-508) the sharing summary on listed folders and documents.
   // 1.52.0 (DG-507) the people list carries the stored sign-in address.
   // 1.53.0 (DG-506) inherited grants and General access.
-  assert.equal(managedContract.info.version, "1.53.0");
+  // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
+  assert.equal(managedContract.info.version, "1.54.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

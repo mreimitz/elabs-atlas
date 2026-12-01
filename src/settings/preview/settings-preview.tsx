@@ -25,6 +25,10 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import { createOperationsPreview } from "./operations-preview";
+import {
+  createSignInPreview,
+  type SignInPreviewState,
+} from "./sign-in-preview";
 import { createManagedClient } from "../../managed/client";
 import {
   createFeedbackClient,
@@ -77,6 +81,14 @@ export const PREVIEW_LABELS = {
   servers: { offered: "Offered", withheld: "Not offered" },
   serverHint:
     "Not offered: what Settings shows when the server does not offer API keys or Administration.",
+  signIn: "Sign-in settings",
+  signIns: {
+    stored: "Stored",
+    fixed: "Partly fixed",
+    environment: "Environment only",
+  } satisfies Record<SignInPreviewState, string>,
+  signInHint:
+    "Administration → Sign-in: every setting stored by setup, some fixed by environment keys, or all set by environment keys.",
   open: "Open Settings",
   back: "Back to Atlas",
   signOut: "This is a preview: signing out does nothing here.",
@@ -116,6 +128,16 @@ function Preview() {
       () => server.offered && server.role === "platform-administrator",
     ),
   );
+  const [signInShown, setSignInShown] = useState<SignInPreviewState>("stored");
+  // A new sample deployment is a new client, so the Sign-in tab reads it again.
+  const signIn = useMemo(
+    () =>
+      createSignInPreview(
+        () => signInShown,
+        () => server.offered && server.role === "platform-administrator",
+      ),
+    [server, signInShown],
+  );
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<PreviewRole>(server.role);
@@ -154,12 +176,13 @@ function Preview() {
       session: previewSession(role),
       mcpOrigin: PREVIEW_ORIGIN,
       operationsClient: operations,
+      signInClient: signIn,
       release: PREVIEW_RELEASE,
       signOut: async () => {
         toast.info(PREVIEW_LABELS.signOut);
       },
     }),
-    [role, operations],
+    [role, operations, signIn],
   );
 
   const chooseRole = (next: PreviewRole) => {
@@ -216,6 +239,24 @@ function Preview() {
             />
             <Text variant="meta" tone="muted">
               {PREVIEW_LABELS.serverHint}
+            </Text>
+          </div>
+          <div className="flex max-w-sm flex-col gap-1">
+            <SegmentedField
+              label={PREVIEW_LABELS.signIn}
+              value={signInShown}
+              onValueChange={(next) =>
+                setSignInShown(next as SignInPreviewState)
+              }
+              options={(
+                Object.keys(PREVIEW_LABELS.signIns) as SignInPreviewState[]
+              ).map((value) => ({
+                value,
+                label: PREVIEW_LABELS.signIns[value],
+              }))}
+            />
+            <Text variant="meta" tone="muted">
+              {PREVIEW_LABELS.signInHint}
             </Text>
           </div>
         </div>

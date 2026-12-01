@@ -6,6 +6,11 @@
  * while one runs (a closed or lost sign-in window): the newer test wins. Atlas's own sign-in
  * with Google off (email and password alone) has nothing to test: Test is not shown and Save
  * needs only a complete form.
+ *
+ * DG-399: enterprise single sign-on draws its own sections (`EnterpriseSignInForm`). Its test
+ * answers for the provider's values; editing the group mapping keeps the pass (the server's
+ * digest leaves the mapping out) but marks what the groups decided for the tester as out of
+ * date until the next test. A field an environment key fixes is never sent.
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -31,13 +36,17 @@ import {
   type SignInDraft,
   type SignInSettings,
 } from "./setup-fixtures";
+import { EnterpriseSignInForm } from "./enterprise-sign-in-form";
 import { SETUP_LABELS } from "./setup-labels";
 import {
   admissionFormsFor,
   googleRedirectUri,
   providerSecretHeld,
+  shownTestResult,
   signInErrors,
   signInNeedsTest,
+  signInRequest,
+  testStanding,
 } from "./setup-model";
 import {
   ChoiceList,
@@ -105,10 +114,19 @@ export function SignInProviderDialog({
   }, [open]);
 
   const providerName = L.providers[draft.provider].name;
-  const errors = signInErrors(draft, providerSecretHeld(draft, settings));
+  const errors = signInErrors(
+    draft,
+    providerSecretHeld(draft, settings),
+    settings,
+  );
   const shown = touched ? errors : {};
-  // A test answers for the form it ran on; any change after it asks for a new test.
-  const current = result && result.of === draft ? result.answer : null;
+  // A test answers for the form it ran on; a change to what it proved asks for a new test.
+  // Under single sign-on a group mapping edit keeps the pass but not the groups' answer.
+  const standing = result ? testStanding(result.of, draft) : "stale";
+  const current =
+    result && standing !== "stale"
+      ? shownTestResult(result.answer, standing, L.sso.groupsStale)
+      : null;
   const needsTest = signInNeedsTest(draft);
   const canSave = needsTest ? current?.kind === "success" : true;
 
@@ -130,7 +148,7 @@ export function SignInProviderDialog({
     setPending(true);
     let answer: ProbeResult;
     try {
-      answer = await api.testSignIn(of);
+      answer = await api.testSignIn(signInRequest(of, settings));
     } catch (error) {
       if (error instanceof SetupEndedError) return onEnded();
       answer = {
@@ -149,10 +167,9 @@ export function SignInProviderDialog({
 
   async function save() {
     if (needsTest && !current) return;
-    if (!needsTest) {
-      setTouched(true);
-      if (Object.keys(errors).length > 0) return;
-    }
+    // A passed single sign-on test survives a group edit, so the form is checked here too.
+    setTouched(true);
+    if (Object.keys(errors).length > 0) return;
     // Saved without a test: the wizard shows it as saved, never as tested.
     const answer: ProbeResult = (needsTest ? current : null) ?? {
       kind: "success",
@@ -161,7 +178,11 @@ export function SignInProviderDialog({
     setSaving(true);
     setSaveFailure(null);
     try {
-      onSave(draft, answer, await api.saveSignIn(draft));
+      onSave(
+        draft,
+        answer,
+        await api.saveSignIn(signInRequest(draft, settings)),
+      );
     } catch (error) {
       if (error instanceof SetupEndedError) return onEnded();
       setSaveFailure({
@@ -249,6 +270,14 @@ export function SignInProviderDialog({
                   />
                 </div>
               </DialogSection>
+            ) : draft.provider === "enterprise-sso" ? (
+              <EnterpriseSignInForm
+                draft={draft}
+                settings={settings}
+                publicOrigin={publicOrigin}
+                errors={shown}
+                onChange={update}
+              />
             ) : (
               <>
                 {/* Google is optional while email and password is on (owner decision
@@ -315,55 +344,58 @@ export function SignInProviderDialog({
                 </DialogSection>
               </>
             )}
-            <DialogSection
-              title={L.sections.admission}
-              description={L.sections.admissionDescription}
-            >
-              <div className="flex flex-col gap-4">
-                <ChoiceList
-                  legend={L.admission.label}
-                  name="admission"
-                  value={draft.admission}
-                  onChange={(admission) => update({ ...draft, admission })}
-                  choices={admissionChoices}
-                  setting={settings.admission}
-                />
-                {draft.provider === "entra" &&
-                draft.admission === "directory-groups" ? (
-                  <SettingField
-                    label={L.entra.groups}
-                    description={L.entra.groupsDescription}
-                    setting={settings.entra.eligibilityGroupIds}
-                    value={draft.entra.eligibilityGroupIds}
-                    onChange={(eligibilityGroupIds) =>
-                      entra({ eligibilityGroupIds })
-                    }
-                    error={shown.eligibilityGroupIds}
-                    required
+            {/* Single sign-on admits by its mapped groups only: its form holds them. */}
+            {draft.provider === "enterprise-sso" ? null : (
+              <DialogSection
+                title={L.sections.admission}
+                description={L.sections.admissionDescription}
+              >
+                <div className="flex flex-col gap-4">
+                  <ChoiceList
+                    legend={L.admission.label}
+                    name="admission"
+                    value={draft.admission}
+                    onChange={(admission) => update({ ...draft, admission })}
+                    choices={admissionChoices}
+                    setting={settings.admission}
                   />
-                ) : null}
-                {draft.provider === "entra" &&
-                draft.admission === "directory-groups" ? (
-                  <SwitchField
-                    label={L.entra.nestedGroups}
-                    setting={settings.entra.nestedGroups}
-                    checked={draft.entra.nestedGroups}
-                    onChange={(nestedGroups) => entra({ nestedGroups })}
-                  />
-                ) : null}
-                {draft.admission === "domain" ? (
-                  <SettingField
-                    label={L.admission.domains}
-                    description={L.admission.domainsDescription}
-                    setting={settings.domains}
-                    value={draft.domains}
-                    onChange={(domains) => update({ ...draft, domains })}
-                    error={shown.domains}
-                    required
-                  />
-                ) : null}
-              </div>
-            </DialogSection>
+                  {draft.provider === "entra" &&
+                  draft.admission === "directory-groups" ? (
+                    <SettingField
+                      label={L.entra.groups}
+                      description={L.entra.groupsDescription}
+                      setting={settings.entra.eligibilityGroupIds}
+                      value={draft.entra.eligibilityGroupIds}
+                      onChange={(eligibilityGroupIds) =>
+                        entra({ eligibilityGroupIds })
+                      }
+                      error={shown.eligibilityGroupIds}
+                      required
+                    />
+                  ) : null}
+                  {draft.provider === "entra" &&
+                  draft.admission === "directory-groups" ? (
+                    <SwitchField
+                      label={L.entra.nestedGroups}
+                      setting={settings.entra.nestedGroups}
+                      checked={draft.entra.nestedGroups}
+                      onChange={(nestedGroups) => entra({ nestedGroups })}
+                    />
+                  ) : null}
+                  {draft.admission === "domain" ? (
+                    <SettingField
+                      label={L.admission.domains}
+                      description={L.admission.domainsDescription}
+                      setting={settings.domains}
+                      value={draft.domains}
+                      onChange={(domains) => update({ ...draft, domains })}
+                      error={shown.domains}
+                      required
+                    />
+                  ) : null}
+                </div>
+              </DialogSection>
+            )}
             {draft.provider === "entra" ? (
               <DialogSection
                 title={L.sections.directory}

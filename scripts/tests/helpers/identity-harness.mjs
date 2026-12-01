@@ -8,6 +8,7 @@ import * as oidc from "openid-client";
 import { validateIdentityConfig } from "../../../server/managed/identity-config.mjs";
 import { createEntraIdentity } from "../../../server/managed/identity.mjs";
 import { createEntraDirectory } from "../../../server/managed/directory.mjs";
+import { eligibilityValues } from "../../../server/managed/repositories/identity.mjs";
 import { StoreError } from "../../../server/managed/store-errors.mjs";
 
 export const tenantId = "11111111-1111-4111-8111-111111111111";
@@ -40,13 +41,16 @@ const json = (value) =>
   });
 
 // Mirrors the PostgreSQL row shape of the last successful eligibility check.
+// The PostgreSQL repository's own check runs first, so a group list it would
+// refuse (unsorted, duplicated, not UUIDs) is refused here too (DG-399).
 const persistedEligibility = (eligibility) =>
   eligibility
-    ? {
+    ? (eligibilityValues(eligibility),
+      {
         eligibilityCheckedAt: new Date(+eligibility.checkedAt).toISOString(),
         eligibilityIdentityVersion: eligibility.identityVersion,
         eligibilityGroupIds: [...eligibility.groupIds],
-      }
+      })
     : {
         eligibilityCheckedAt: null,
         eligibilityIdentityVersion: null,

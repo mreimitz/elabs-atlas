@@ -26,6 +26,7 @@ import { mcpStatus, mcpTooLarge } from "./routes/mcp.mjs";
 import { publicError } from "./routes/transport.mjs";
 import { RUN_DUE_PATH, runDueRoute } from "./scheduler-trigger.mjs";
 import { SETUP_PATH_PREFIX, setupCallback, setupRoute } from "./setup.mjs";
+import { signInSettingsCallback } from "./sign-in-settings.mjs";
 
 const lifecycle = new WeakMap();
 const maxBodyBytes = 65536;
@@ -182,6 +183,22 @@ export async function createManagedServer({
         })
       ) {
         route = "setup-callback";
+        return;
+      }
+      // DG-399 D7a: an administrator's test sign-in returns to the address
+      // a real single sign-on uses; only one with the binding cookie (and,
+      // for a GET, the pending test's state) is the test's.
+      if (
+        await signInSettingsCallback({
+          req,
+          res,
+          path,
+          requestId,
+          dependencies,
+          logger,
+        })
+      ) {
+        route = "sign-in-settings-callback";
         return;
       }
       // DG-226: a render grant request runs as its requester, scoped to the

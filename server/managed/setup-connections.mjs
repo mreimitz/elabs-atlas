@@ -1,4 +1,10 @@
 import { createHash } from "node:crypto";
+import { BETTER_AUTH_SSO_ENVIRONMENT as SSO_ENV } from "./config.mjs";
+import {
+  SAML_CERT_MAX,
+  SsoSettingError,
+  validateSingleSignOn,
+} from "./identity-config.mjs";
 import { smtpConfigFrom } from "./mail-smtp.mjs";
 
 /**
@@ -157,6 +163,90 @@ const FIELDS = Object.freeze([
     kind: "boolean",
     initial: true,
   },
+  // DG-399 D1: enterprise single sign-on (sign-in kind `enterprise-sso`,
+  // which runs as ATLAS_IDENTITY_PROVIDER=better-auth). `protocol` marks the
+  // fields only one protocol reads; the other protocol's stored fields are
+  // never applied (environmentFromStored).
+  {
+    group: "sso",
+    field: "protocol",
+    key: "sso.protocol",
+    env: SSO_ENV.protocol,
+    kind: "text",
+    initial: "oidc",
+  },
+  {
+    group: "sso",
+    field: "issuer",
+    key: "sso.issuer",
+    env: SSO_ENV.issuer,
+    kind: "text",
+    protocol: "oidc",
+  },
+  {
+    group: "sso",
+    field: "clientId",
+    key: "sso.client-id",
+    env: SSO_ENV.clientId,
+    kind: "text",
+    protocol: "oidc",
+  },
+  {
+    group: "sso",
+    field: "clientSecret",
+    key: "sso.client-secret",
+    env: SSO_ENV.clientSecret,
+    kind: "secret",
+    protocol: "oidc",
+  },
+  {
+    group: "sso",
+    field: "samlEntryPoint",
+    key: "sso.saml-entry-point",
+    env: SSO_ENV.samlEntryPoint,
+    kind: "text",
+    protocol: "saml",
+  },
+  {
+    // Public: the identity provider's signing certificate, stored plain.
+    group: "sso",
+    field: "samlIdpCert",
+    key: "sso.saml-idp-cert",
+    env: SSO_ENV.samlIdpCert,
+    kind: "text",
+    protocol: "saml",
+    max: SAML_CERT_MAX,
+  },
+  {
+    group: "sso",
+    field: "samlIdpEntityId",
+    key: "sso.saml-idp-entity-id",
+    env: SSO_ENV.samlIdpEntityId,
+    kind: "text",
+    protocol: "saml",
+  },
+  {
+    group: "sso",
+    field: "admissionGroups",
+    key: "sso.admission-groups",
+    env: SSO_ENV.admissionGroups,
+    kind: "text",
+  },
+  {
+    group: "sso",
+    field: "administratorGroups",
+    key: "sso.admin-groups",
+    env: SSO_ENV.administratorGroups,
+    kind: "text",
+  },
+  {
+    group: "sso",
+    field: "groupsClaim",
+    key: "sso.groups-claim",
+    env: SSO_ENV.groupsClaim,
+    kind: "text",
+    initial: "groups",
+  },
   {
     group: "mail",
     field: "adapter",
@@ -224,12 +314,34 @@ export const CONNECTION_SETTING_KEYS = Object.freeze(
  * a stored key to its value, secrets opened. A field without an
  * environment key (admission, domains, the personal sign-in choices) has
  * none here.
+ *
+ * DG-399 D1: a stored `enterprise-sso` stands for
+ * ATLAS_IDENTITY_PROVIDER=better-auth plus the stored single sign-on keys.
+ * Those keys stand for nothing under another stored kind (a setup that
+ * moved away from single sign-on keeps the rows, which the runtime may not
+ * delete), and a key only the other protocol reads stands for nothing
+ * either. A stored key the environment also sets is dropped later
+ * (storedEnvironment), key by key.
+ *
+ * A stored `enterprise-sso` always stands for its protocol key
+ * (ATLAS_AUTH_SSO_PROTOCOL, the stored protocol or else `oidc`), even
+ * when no single sign-on row is stored (every field came from the
+ * environment at save, and those keys were later removed): the start then
+ * stops on its missing-key check, naming the first missing key, instead
+ * of running personal sign-in in silence (review D1 round 1).
  */
 export function environmentFromStored(stored) {
   const environment = {};
+  const sso = stored.get(fieldOf("signIn", "provider").key) === SSO_KIND;
+  const protocol = stored.get(fieldOf("sso", "protocol").key) || "oidc";
   for (const field of FIELDS) {
     if (field.env === undefined || !stored.has(field.key)) continue;
-    const raw = stored.get(field.key);
+    if (field.group === "sso" && !sso) continue;
+    if (field.protocol !== undefined && field.protocol !== protocol) continue;
+    const raw =
+      field.field === "provider" && stored.get(field.key) === SSO_KIND
+        ? "better-auth"
+        : stored.get(field.key);
     // A blank stored value (Google's client ID when Google is off) sets
     // nothing: the key stays unset, as if never stored.
     if (raw === "") continue;
@@ -249,6 +361,7 @@ export function environmentFromStored(stored) {
           ? "implicit"
           : raw;
   }
+  if (sso) environment[SSO_ENV.protocol] ??= protocol;
   return environment;
 }
 /** The environment key a stored setting stands for, or undefined. */
@@ -258,6 +371,10 @@ export function environmentKeyOf(key) {
 
 const fieldOf = (group, name) =>
   FIELDS.find((field) => field.group === group && field.field === name);
+
+/** DG-399 D1: the wizard's sign-in kind for enterprise single sign-on. */
+const SSO_KIND = "enterprise-sso";
+const SSO_FIELDS = FIELDS.filter((field) => field.group === "sso");
 
 const LABELS = Object.freeze({
   provider: "The sign-in kind",
@@ -282,7 +399,20 @@ const LABELS = Object.freeze({
   username: "The SMTP username",
   password: "The SMTP password",
   sender: "The sender address",
+  // DG-399 D1: by `group.field`, where a field name repeats another group's.
+  "sso.protocol": "The single sign-on protocol",
+  "sso.issuer": "The single sign-on issuer",
+  "sso.clientId": "The single sign-on client ID",
+  "sso.clientSecret": "The single sign-on client secret",
+  "sso.samlEntryPoint": "The SAML sign-on address",
+  "sso.samlIdpCert": "The SAML signing certificate",
+  "sso.samlIdpEntityId": "The SAML identity provider entity ID",
+  "sso.admissionGroups": "The admission groups",
+  "sso.administratorGroups": "The administrator groups",
+  "sso.groupsClaim": "The groups claim",
 });
+const labelOf = (field) =>
+  LABELS[`${field.group}.${field.field}`] ?? LABELS[field.field];
 
 /**
  * Reads one field for `sources` (`{ environment, secrets, stored }`, where
@@ -290,7 +420,36 @@ const LABELS = Object.freeze({
  * `value` is the wizard's spelling; a secret's `value` is the real secret
  * (for a test), never sent to the wizard.
  */
-function read(field, { environment, secrets, stored }) {
+function read(field, sources) {
+  const result = readRaw(field, sources);
+  return field.field === "provider" && field.group === "signIn"
+    ? { ...result, value: providerShown(result, sources) }
+    : result;
+}
+
+/**
+ * DG-399 D1: enterprise single sign-on runs as the `better-auth` kind, so a
+ * `better-auth` sign-in is shown as `enterprise-sso` when an environment
+ * single sign-on key is set (the start turns it on), or when the
+ * environment fixes `better-auth` and setup stored `enterprise-sso`.
+ */
+function providerShown({ value, fixed }, sources) {
+  if (value !== "better-auth") return value;
+  if (ssoEnvironmentKey(sources) !== undefined) return SSO_KIND;
+  return fixed &&
+    sources.stored.get(fieldOf("signIn", "provider").key) === SSO_KIND
+    ? SSO_KIND
+    : value;
+}
+
+/** The first single sign-on key the environment sets, or undefined. */
+function ssoEnvironmentKey({ environment, secrets }) {
+  return SSO_FIELDS.find((field) =>
+    Object.hasOwn(field.kind === "secret" ? secrets : environment, field.env),
+  )?.env;
+}
+
+function readRaw(field, { environment, secrets, stored }) {
   const source = field.kind === "secret" ? secrets : environment;
   const fixed = field.env !== undefined && Object.hasOwn(source, field.env);
   if (fixed) {
@@ -323,9 +482,28 @@ function read(field, { environment, secrets, stored }) {
   };
 }
 
+/**
+ * DG-399 D4: with no sign-in kind in the environment or the store, an
+ * environment single sign-on key shows the wizard `enterprise-sso`, so a
+ * deployment that sets single sign-on only by its keys opens the wizard on
+ * it. Only the wizard's view: a save and the finish still read no kind
+ * (review D4 round 1), so the kind is stored before setup can finish.
+ */
+function suggested(field, { value, fixed }, sources) {
+  return field.group === "signIn" &&
+    field.field === "provider" &&
+    !fixed &&
+    !sources.stored.has(field.key) &&
+    ssoEnvironmentKey(sources) !== undefined
+    ? SSO_KIND
+    : value;
+}
+
 /** One field as the wizard's state shows it. */
 function settingOf(field, sources) {
-  const { value, fixed, envKey, held } = read(field, sources);
+  const result = read(field, sources);
+  const { fixed, envKey, held } = result;
+  const value = suggested(field, result, sources);
   return {
     value: field.kind === "secret" ? "" : value,
     source: fixed ? { kind: "environment", key: envKey } : { kind: "stored" },
@@ -347,6 +525,7 @@ export function connectionState(sources) {
       ...group("signIn"),
       entra: group("entra"),
       personal: group("personal"),
+      sso: group("sso"),
     },
     mail: { ...group("mail"), smtp: group("smtp") },
   };
@@ -359,8 +538,10 @@ export function connectionState(sources) {
  * stored text to write, or undefined to leave it.
  */
 function take(field, draftValue, sources) {
+  if (field.group === "signIn" && field.field === "provider")
+    return takeProvider(field, draftValue, sources);
   const current = read(field, sources);
-  const label = LABELS[field.field];
+  const label = labelOf(field);
   if (current.fixed) {
     const unchanged =
       draftValue === undefined ||
@@ -389,8 +570,45 @@ function take(field, draftValue, sources) {
     return { value: draftValue, write: bool.toStored(draftValue) };
   }
   if (draftValue === undefined) return { value: current.value };
-  if (typeof draftValue !== "string" || draftValue.length > 4000)
+  if (typeof draftValue !== "string" || draftValue.length > (field.max ?? 4000))
     throw new ConnectionError(`${label} is not valid text.`);
+  const value = draftValue.trim();
+  return { value, write: value };
+}
+
+/**
+ * DG-399 D1: the sign-in kind. Enterprise single sign-on is the
+ * `better-auth` kind at start, so the environment's ATLAS_IDENTITY_PROVIDER
+ * fixes it key by key: `better-auth` there still lets setup store
+ * `better-auth` or `enterprise-sso` (both start as `better-auth`), and an
+ * environment single sign-on key rules out `better-auth` (it would start
+ * with single sign-on).
+ */
+function takeProvider(field, draftValue, sources) {
+  const current = read(field, sources);
+  const ssoKey = ssoEnvironmentKey(sources);
+  if (draftValue === undefined) return { value: current.value };
+  // Personal sign-in would start as single sign-on.
+  if (ssoKey !== undefined && draftValue === "better-auth")
+    throw new ConnectionError(
+      `Personal sign-in is not available: ${ssoKey} is set, so Atlas starts with enterprise single sign-on. Unset every ATLAS_AUTH_SSO_ key for personal sign-in.`,
+    );
+  if (
+    current.fixed &&
+    current.envKey !== undefined &&
+    readRaw(field, sources).value === "better-auth" &&
+    (draftValue === "better-auth" || draftValue === SSO_KIND)
+  )
+    return { value: draftValue, write: draftValue };
+  if (current.fixed) {
+    if (draftValue !== current.value)
+      throw new ConnectionError(
+        `${labelOf(field)} is set by ${current.envKey}; change it there.`,
+      );
+    return { value: current.value };
+  }
+  if (typeof draftValue !== "string" || draftValue.length > 4000)
+    throw new ConnectionError(`${labelOf(field)} is not valid text.`);
   const value = draftValue.trim();
   return { value, write: value };
 }
@@ -424,11 +642,17 @@ const onlyKeys = (object, allowed, where) => {
  * `clientSecret`, and `tenantId` for Entra); `digest` the SHA-256 of exactly
  * those values; `entries` the settings a save writes (only with `full`, which
  * also checks the admission choices). Throws a ConnectionError.
+ * `allowLoopbackIssuer` (off by default) is for enterprise single sign-on
+ * only: see ssoSignInFrom.
  */
-export function signInFrom(draft, sources, { full = false } = {}) {
+export function signInFrom(
+  draft,
+  sources,
+  { full = false, allowLoopbackIssuer = false } = {},
+) {
   const top = onlyKeys(
     draft,
-    ["provider", "admission", "domains", "entra", "personal"],
+    ["provider", "admission", "domains", "entra", "personal", "sso"],
     "The sign-in",
   );
   const taken = new Map();
@@ -439,12 +663,17 @@ export function signInFrom(draft, sources, { full = false } = {}) {
     return result.value;
   };
   const provider = takeField("signIn", "provider", top.provider);
-  if (provider === "enterprise-sso")
-    throw new ConnectionError(
-      "Enterprise single sign-on is not available in this Atlas yet.",
-    );
+  if (provider === SSO_KIND)
+    return ssoSignInFrom(top, sources, {
+      full,
+      taken,
+      takeField,
+      allowLoopbackIssuer: allowLoopbackIssuer === true,
+    });
   if (provider !== "entra" && provider !== "better-auth")
-    throw new ConnectionError("Choose Microsoft Entra or personal sign-in.");
+    throw new ConnectionError(
+      "Choose Microsoft Entra, personal sign-in or enterprise single sign-on.",
+    );
   let connection;
   if (provider === "entra") {
     const entra = onlyKeys(
@@ -615,6 +844,176 @@ export function signInFrom(draft, sources, { full = false } = {}) {
   ]);
   const entries = full ? writes(taken) : [];
   return { connection, digest, entries };
+}
+
+// DG-399 D1: what the wizard says when the single sign-on check
+// (validateSingleSignOn, the one the start runs) refuses a setting.
+const SSO_MESSAGES = Object.freeze({
+  protocol:
+    "The single sign-on protocol is OpenID Connect (oidc) or SAML (saml).",
+  issuer:
+    "The single sign-on issuer is an https address without a query, fragment or credentials, such as https://login.example.org.",
+  clientId:
+    "The single sign-on client ID is required: 1 to 1024 characters without spaces.",
+  clientSecret:
+    "The single sign-on client secret is required: 1 to 1024 characters without spaces.",
+  entryPoint:
+    "The SAML sign-on address is an https address without a query, fragment or credentials.",
+  idpCert:
+    "The SAML signing certificate is one X.509 certificate in PEM form (or its base64 body).",
+  idpEntityId:
+    "The SAML identity provider entity ID is required: 1 to 1024 characters without spaces.",
+  admissionGroups:
+    "The admission groups are 1 to 100 group names separated by commas; a name has no spaces.",
+  administratorGroups:
+    "The administrator groups are up to 100 group names separated by commas; a name has no spaces.",
+  groupsClaim:
+    "The groups claim is 1 to 128 letters, digits or the characters . _ : / -.",
+});
+const PROTOCOL_NAMES = Object.freeze({ oidc: "OpenID Connect", saml: "SAML" });
+
+/**
+ * DG-399 D1: an `enterprise-sso` draft resolved (signInFrom's answer).
+ * The `sso` group holds the provider; values are checked by the start's own
+ * check (validateSingleSignOn). Only the chosen protocol's fields are
+ * taken; one of the other protocol fixed by the environment is refused,
+ * naming the key, as the start refuses it (owner decision 2026-12-01, Q4).
+ * Sign-in with Google stays offered beside it (Q5): optional, with the same
+ * rules as personal sign-in. Email and password is not a choice here: it
+ * stays on for the break-glass administrator only (Q1; the engine refuses
+ * everyone else), so the draft's personal options other than Google are
+ * neither taken nor stored. Admission is by
+ * directory groups (the admission groups), stored as such.
+ *
+ * `connection`: exactly `{ provider: "enterprise-sso", sso }`, where `sso`
+ * is the object validateSingleSignOn returns (protocol, then issuer,
+ * clientId and clientSecret, or entryPoint, idpCert and idpEntityId, then
+ * admissionGroups, administratorGroups and groupsClaim), as the setup test
+ * probes read it. Google is validated and stored but is no part of it. The
+ * digest covers the protocol and the values a test proves; it leaves the
+ * group mapping (the groups and the groups claim) out, so editing groups
+ * keeps a passed test.
+ *
+ * `allowLoopbackIssuer` (signInFrom's option, off by default; never read
+ * from the environment) also accepts a plain-http loopback issuer or SAML
+ * address, as createSetupProbes({ allowLoopbackIssuer }) does for the test.
+ * Only the development command passes it (`pnpm dev:managed --ephemeral
+ * --setup-walk --sso`, setupWalkSeams in scripts/dev-managed.mjs, through the
+ * setup service); the managed server's start never does.
+ */
+function ssoSignInFrom(
+  top,
+  sources,
+  { full, taken, takeField, allowLoopbackIssuer },
+) {
+  const draft = onlyKeys(
+    top.sso,
+    SSO_FIELDS.map((field) => field.field),
+    "The single sign-on settings",
+  );
+  const protocol = takeField("sso", "protocol", draft.protocol);
+  if (!Object.hasOwn(PROTOCOL_NAMES, protocol))
+    throw new ConnectionError(SSO_MESSAGES.protocol);
+  const foreign = SSO_FIELDS.find(
+    (field) =>
+      field.protocol !== undefined &&
+      field.protocol !== protocol &&
+      read(field, sources).fixed,
+  );
+  if (foreign)
+    throw new ConnectionError(
+      `${foreign.env} is a ${PROTOCOL_NAMES[foreign.protocol]} key and the single sign-on protocol is ${PROTOCOL_NAMES[protocol]}. Unset ${foreign.env}, or choose ${PROTOCOL_NAMES[foreign.protocol]}.`,
+    );
+  const value = (name) => takeField("sso", name, draft[name]);
+  const groupsClaim = value("groupsClaim");
+  const input = {
+    protocol,
+    ...(protocol === "saml"
+      ? {
+          entryPoint: value("samlEntryPoint"),
+          idpCert: value("samlIdpCert"),
+          idpEntityId: value("samlIdpEntityId"),
+        }
+      : {
+          issuer: value("issuer"),
+          clientId: value("clientId"),
+          clientSecret: value("clientSecret") ?? "",
+        }),
+    admissionGroups: list(value("admissionGroups")),
+    administratorGroups: list(value("administratorGroups")),
+    ...(groupsClaim ? { groupsClaim } : {}),
+  };
+  let sso;
+  try {
+    sso = validateSingleSignOn(input, { development: allowLoopbackIssuer });
+  } catch (error) {
+    if (!(error instanceof SsoSettingError)) throw error;
+    throw new ConnectionError(
+      SSO_MESSAGES[error.setting] ??
+        "The single sign-on settings are not valid.",
+    );
+  }
+
+  // Google beside single sign-on: the personal sign-in rules, repeated here
+  // so that branch stays its own.
+  const personal = onlyKeys(
+    top.personal,
+    FIELDS.filter((f) => f.group === "personal").map((f) => f.field),
+    "The personal sign-in settings",
+  );
+  const googleId = takeField(
+    "personal",
+    "googleClientId",
+    personal.googleClientId,
+  );
+  const secretField = fieldOf("personal", "googleClientSecret");
+  const googleSecret = takeField(
+    "personal",
+    "googleClientSecret",
+    personal.googleClientSecret,
+  );
+  if (googleId === "") {
+    const fixed = read(secretField, sources).fixed;
+    if (taken.get(secretField).write !== undefined || fixed)
+      throw new ConnectionError(
+        fixed
+          ? `Sign-in with Google needs a client ID: ${secretField.env} is set without one. Set the client ID, or unset ${secretField.env} for single sign-on only.`
+          : "Sign-in with Google needs a client ID with its secret. Enter the client ID, or clear the secret for single sign-on only.",
+      );
+  } else {
+    if (!GOOGLE_CLIENT.test(googleId))
+      throw new ConnectionError(
+        "The Google client ID ends in .apps.googleusercontent.com.",
+      );
+    if (!googleSecret)
+      throw new ConnectionError("The Google client secret is required.");
+  }
+
+  if (full) {
+    const admission = takeField("signIn", "admission", top.admission);
+    if (admission === "")
+      taken.get(fieldOf("signIn", "admission")).write = "directory-groups";
+    else if (admission !== "directory-groups")
+      throw new ConnectionError(
+        "With enterprise single sign-on, directory groups decide who may sign in: choose directory groups.",
+      );
+  }
+  // The connection a test signs in with (the D2/D3 interface, lead note
+  // 2026-12-01): exactly `{ provider, sso }`, `sso` being the validator's
+  // own object. Google is stored beside it but never tested here, and
+  // email and password needs no choice: the break-glass first
+  // administrator keeps it under single sign-on (owner Q1). The digest
+  // covers the values a test proves and leaves the group mapping out
+  // (groups and groups claim), so editing groups keeps a passed test.
+  const connection = { provider: SSO_KIND, sso };
+  const digest = digestOf("sign-in", [
+    SSO_KIND,
+    protocol,
+    ...(protocol === "saml"
+      ? [sso.entryPoint, sso.idpCert, sso.idpEntityId]
+      : [sso.issuer, sso.clientId, sso.clientSecret]),
+  ]);
+  return { connection, digest, entries: full ? writes(taken) : [] };
 }
 
 /**

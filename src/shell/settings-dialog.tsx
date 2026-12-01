@@ -62,6 +62,8 @@ export interface SettingsDialogProps {
    * that release's entry, instead of Personal.
    */
   focusRelease?: string | null;
+  /** DG-399 D7b: `#settings&tab=<id>`: each opening starts on that section. */
+  focusTab?: SettingsTabId | null;
 }
 
 /**
@@ -76,12 +78,17 @@ export function SettingsDialog({
   onCloseAutoFocus,
   preview,
   focusRelease = null,
+  focusTab = null,
 }: SettingsDialogProps) {
   const [fetchedState, setFetchedState] = useState<SessionState>({
     status: "loading",
   });
   const [requestVersion, setRequestVersion] = useState(0);
-  const [tab, setTab] = useState<SettingsTabId>("personal");
+  // A page loaded on `#settings&tab=<id>` (the sign-in test's return) mounts the dialog
+  // already open, so the first opening's section is chosen here too.
+  const [tab, setTab] = useState<SettingsTabId>(() =>
+    open && !focusRelease && focusTab ? focusTab : "personal",
+  );
   const [shownOpen, setShownOpen] = useState(open);
   const gate = useGateSession();
   const sessionState: SessionState = preview
@@ -92,10 +99,15 @@ export function SettingsDialog({
   // Each opening starts on Personal (on About for a release link). Adjusted while rendering,
   // not in an effect: the dialog's open auto-focus must already find that tab selected.
   const [shownRelease, setShownRelease] = useState(focusRelease);
-  if (open !== shownOpen || (open && focusRelease !== shownRelease)) {
+  const [shownTab, setShownTab] = useState(focusTab);
+  if (
+    open !== shownOpen ||
+    (open && (focusRelease !== shownRelease || focusTab !== shownTab))
+  ) {
     setShownOpen(open);
     setShownRelease(focusRelease);
-    if (open) setTab(focusRelease ? "about" : "personal");
+    setShownTab(focusTab);
+    if (open) setTab(focusRelease ? "about" : (focusTab ?? "personal"));
   }
 
   useEffect(() => {

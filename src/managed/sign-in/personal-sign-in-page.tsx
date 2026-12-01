@@ -8,6 +8,11 @@
  * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
  * its fragment, and offers "Forgot password?" where the deployment sends reset links
  * (`passwordReset`); those screens live in `sign-in-link-forms.tsx`.
+ *
+ * DG-399: with single sign-on on (`sso` names its protocol) the page leads with the single sign-on button (the
+ * accent) and Google beside it when on. Email and password, the passkey and "Forgot password?"
+ * stay below, quieter, for the break-glass administrator only (the engine refuses every other
+ * account's password and passkey there); the words say so.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert, KeyRound } from "lucide-react";
@@ -31,6 +36,7 @@ import { loginUrl } from "../session-api";
 import {
   PERSONAL_SIGN_IN_ERRORS,
   signInWithGoogle,
+  signInWithSso,
   signInWithPasskey,
   signInLinkFrom,
   signInWithPassword,
@@ -59,6 +65,12 @@ export const PERSONAL_SIGN_IN_LABELS = {
   or: "or",
   passkey: "Sign in with a passkey",
   google: "Sign in with Google",
+  /** DG-399: with single sign-on on. Two words (`.claude/rules/ui-controls.md`). */
+  sso: "Single sign-on",
+  ssoBody: "Sign in with your organization's account.",
+  breakGlass: "Administrator access",
+  breakGlassBody:
+    "If single sign-on is unavailable, the Atlas administrator signs in here with email and password. Everyone else uses single sign-on.",
   expired:
     "This sign-in page is no longer valid. Start again to get a new one.",
   startAgain: "Start again",
@@ -139,7 +151,11 @@ function PasswordSignIn({
 }) {
   const titleId = useId();
   const errorId = useId();
+  const breakGlassId = useId();
   const email = useRef<HTMLInputElement>(null);
+  const ssoButton = useRef<HTMLButtonElement>(null);
+  // DG-399: single sign-on leads; email and password is the break-glass administrator's.
+  const sso = methods.sso ?? null;
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -148,8 +164,10 @@ function PasswordSignIn({
   const others = otherSignInMethods(methods, passkeyOk);
   const [forgot, setForgot] = useState(initialForgot);
   useEffect(() => {
-    if (!forgot) email.current?.focus();
-  }, [forgot]);
+    if (forgot) return;
+    if (sso) ssoButton.current?.focus();
+    else email.current?.focus();
+  }, [forgot, sso]);
   // The back/forward cache restores this page after a cancelled Google sign-in.
   useEffect(() => {
     const restore = () => setPending(false);
@@ -173,6 +191,75 @@ function PasswordSignIn({
   // DG-398: only where the deployment sends reset links (`passwordReset` in the methods answer).
   if (forgot && methods.passwordReset === true)
     return <ForgotPasswordView onBack={() => setForgot(false)} />;
+
+  // The password form and "Forgot password?": the page's own sign-in, or under single sign-on
+  // the break-glass administrator's.
+  const passwordForm =
+    state === null ? null : (
+      <form
+        className="mt-6 flex flex-col gap-4"
+        data-slot="personal-sign-in-form"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(() =>
+            signInWithPassword({ email: address, password, state }),
+          );
+        }}
+      >
+        <FieldRoot className="flex flex-col gap-1.5">
+          <FieldLabel>{PERSONAL_SIGN_IN_LABELS.email}</FieldLabel>
+          <FieldControl>
+            <Input
+              ref={email}
+              type="email"
+              name="email"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              autoComplete="username"
+              spellCheck={false}
+              disabled={pending}
+              aria-describedby={error ? errorId : undefined}
+            />
+          </FieldControl>
+        </FieldRoot>
+        <FieldRoot className="flex flex-col gap-1.5">
+          <FieldLabel>{PERSONAL_SIGN_IN_LABELS.password}</FieldLabel>
+          <FieldControl>
+            <Input
+              type="password"
+              name="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              disabled={pending}
+              aria-describedby={error ? errorId : undefined}
+            />
+          </FieldControl>
+        </FieldRoot>
+        <Button
+          type="submit"
+          size="lg"
+          variant={sso ? "secondary" : undefined}
+          className="mt-4 w-full"
+          disabled={pending}
+        >
+          {PERSONAL_SIGN_IN_LABELS.submit}
+        </Button>
+      </form>
+    );
+  const forgotLink =
+    methods.passwordReset === true ? (
+      <Button
+        variant="link"
+        className="mt-2 self-start px-0"
+        data-slot="personal-sign-in-forgot-link"
+        disabled={pending}
+        onClick={() => setForgot(true)}
+      >
+        {SIGN_IN_LINK_LABELS.forgot}
+      </Button>
+    ) : null;
 
   return (
     <SignInFrame titleId={titleId} slot="personal-sign-in">
@@ -206,7 +293,9 @@ function PasswordSignIn({
       ) : (
         <>
           <Text as="p" tone="muted" className="mt-4 text-pretty">
-            {PERSONAL_SIGN_IN_LABELS.body}
+            {sso
+              ? PERSONAL_SIGN_IN_LABELS.ssoBody
+              : PERSONAL_SIGN_IN_LABELS.body}
           </Text>
           {error ? (
             <Alert
@@ -223,96 +312,22 @@ function PasswordSignIn({
               </AlertDescription>
             </Alert>
           ) : null}
-          <form
-            className="mt-6 flex flex-col gap-4"
-            data-slot="personal-sign-in-form"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(() =>
-                signInWithPassword({ email: address, password, state }),
-              );
-            }}
-          >
-            <FieldRoot className="flex flex-col gap-1.5">
-              <FieldLabel>{PERSONAL_SIGN_IN_LABELS.email}</FieldLabel>
-              <FieldControl>
-                <Input
-                  ref={email}
-                  type="email"
-                  name="email"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  autoComplete="username"
-                  spellCheck={false}
-                  disabled={pending}
-                  aria-describedby={error ? errorId : undefined}
-                />
-              </FieldControl>
-            </FieldRoot>
-            <FieldRoot className="flex flex-col gap-1.5">
-              <FieldLabel>{PERSONAL_SIGN_IN_LABELS.password}</FieldLabel>
-              <FieldControl>
-                <Input
-                  type="password"
-                  name="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete="current-password"
-                  disabled={pending}
-                  aria-describedby={error ? errorId : undefined}
-                />
-              </FieldControl>
-            </FieldRoot>
-            <Button
-              type="submit"
-              size="lg"
-              className="mt-4 w-full"
-              disabled={pending}
-            >
-              {PERSONAL_SIGN_IN_LABELS.submit}
-            </Button>
-          </form>
-          {methods.passwordReset === true ? (
-            <Button
-              variant="link"
-              className="mt-2 self-start px-0"
-              data-slot="personal-sign-in-forgot-link"
-              disabled={pending}
-              onClick={() => setForgot(true)}
-            >
-              {SIGN_IN_LINK_LABELS.forgot}
-            </Button>
-          ) : null}
-          {others.length ? (
+          {sso ? (
             <div
               className="mt-6 flex flex-col gap-3"
-              data-slot="personal-sign-in-others"
+              data-slot="personal-sign-in-sso"
             >
-              <div
-                aria-hidden="true"
-                className="flex items-center gap-3 text-meta text-muted-foreground"
+              <Button
+                ref={ssoButton}
+                size="lg"
+                className="w-full"
+                data-method="sso"
+                disabled={pending}
+                onClick={() => void run(() => signInWithSso(state, sso))}
               >
-                <span className="h-px flex-1 bg-rule" />
-                {PERSONAL_SIGN_IN_LABELS.or}
-                <span className="h-px flex-1 bg-rule" />
-              </div>
-              {others.includes("passkey") ? (
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="w-full"
-                  data-method="passkey"
-                  disabled={pending}
-                  onClick={() =>
-                    void run(() => signInWithPasskey(state, ceremony))
-                  }
-                >
-                  <KeyRound aria-hidden="true" />
-                  {PERSONAL_SIGN_IN_LABELS.passkey}
-                </Button>
-              ) : null}
-              {others.includes("google") ? (
+                {PERSONAL_SIGN_IN_LABELS.sso}
+              </Button>
+              {methods.google ? (
                 <Button
                   variant="secondary"
                   size="lg"
@@ -326,6 +341,90 @@ function PasswordSignIn({
               ) : null}
             </div>
           ) : null}
+          {sso ? (
+            <section
+              className="mt-8 flex flex-col"
+              aria-labelledby={breakGlassId}
+              data-slot="personal-sign-in-break-glass"
+            >
+              <div className="flex items-center gap-3 text-meta text-muted-foreground">
+                <span aria-hidden="true" className="h-px flex-1 bg-rule" />
+                <span id={breakGlassId}>
+                  {PERSONAL_SIGN_IN_LABELS.breakGlass}
+                </span>
+                <span aria-hidden="true" className="h-px flex-1 bg-rule" />
+              </div>
+              <Text as="p" tone="muted" className="mt-3 text-pretty">
+                {PERSONAL_SIGN_IN_LABELS.breakGlassBody}
+              </Text>
+              {passwordForm}
+              {forgotLink}
+              {others.includes("passkey") ? (
+                <div className="mt-4 flex flex-col">
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    className="w-full"
+                    data-method="passkey"
+                    disabled={pending}
+                    onClick={() =>
+                      void run(() => signInWithPasskey(state, ceremony))
+                    }
+                  >
+                    <KeyRound aria-hidden="true" />
+                    {PERSONAL_SIGN_IN_LABELS.passkey}
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          ) : (
+            <>
+              {passwordForm}
+              {forgotLink}
+              {others.length ? (
+                <div
+                  className="mt-6 flex flex-col gap-3"
+                  data-slot="personal-sign-in-others"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="flex items-center gap-3 text-meta text-muted-foreground"
+                  >
+                    <span className="h-px flex-1 bg-rule" />
+                    {PERSONAL_SIGN_IN_LABELS.or}
+                    <span className="h-px flex-1 bg-rule" />
+                  </div>
+                  {others.includes("passkey") ? (
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      className="w-full"
+                      data-method="passkey"
+                      disabled={pending}
+                      onClick={() =>
+                        void run(() => signInWithPasskey(state, ceremony))
+                      }
+                    >
+                      <KeyRound aria-hidden="true" />
+                      {PERSONAL_SIGN_IN_LABELS.passkey}
+                    </Button>
+                  ) : null}
+                  {others.includes("google") ? (
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      className="w-full"
+                      data-method="google"
+                      disabled={pending}
+                      onClick={() => void run(() => signInWithGoogle(state))}
+                    >
+                      {PERSONAL_SIGN_IN_LABELS.google}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          )}
           <div role="status" className="mt-4 min-h-6">
             {pending ? (
               <Text as="p" tone="muted">

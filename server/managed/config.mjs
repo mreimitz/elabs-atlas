@@ -55,8 +55,10 @@ export const BETTER_AUTH_GOOGLE_ENVIRONMENT = Object.freeze({
   clientSecret: "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
 });
 /**
- * The Better Auth kind's optional single sign-on provider (DG-399):
- * environment keys only until the stored settings of DG-401.
+ * The Better Auth kind's optional single sign-on provider (DG-399). Since
+ * D1 the setup wizard may store them (SETUP_ENVIRONMENT); each key set here
+ * wins over the stored one, key by key, and the merged keys pass the same
+ * checks, so a stored key of the other protocol stops the start too.
  * `ATLAS_AUTH_SSO_PROTOCOL` picks OIDC (the default) or SAML (`saml`, B1).
  * The protocol's four required keys turn it on together; with none set the
  * deployment has no single sign-on; any other combination, an unknown
@@ -258,6 +260,16 @@ export const SETUP_ENVIRONMENT = Object.freeze({
     groupVariable,
     "ATLAS_ENTRA_PRINCIPAL_SEARCH",
     BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId,
+    // DG-399 D1: single sign-on; the SAML signing certificate is public.
+    BETTER_AUTH_SSO_ENVIRONMENT.protocol,
+    BETTER_AUTH_SSO_ENVIRONMENT.issuer,
+    BETTER_AUTH_SSO_ENVIRONMENT.clientId,
+    BETTER_AUTH_SSO_ENVIRONMENT.admissionGroups,
+    BETTER_AUTH_SSO_ENVIRONMENT.administratorGroups,
+    BETTER_AUTH_SSO_ENVIRONMENT.groupsClaim,
+    BETTER_AUTH_SSO_ENVIRONMENT.samlEntryPoint,
+    BETTER_AUTH_SSO_ENVIRONMENT.samlIdpCert,
+    BETTER_AUTH_SSO_ENVIRONMENT.samlIdpEntityId,
     MAIL_ENVIRONMENT.adapter,
     MAIL_ENVIRONMENT.host,
     MAIL_ENVIRONMENT.port,
@@ -268,6 +280,7 @@ export const SETUP_ENVIRONMENT = Object.freeze({
   secret: Object.freeze([
     identityStrings.clientSecret,
     BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret,
+    BETTER_AUTH_SSO_ENVIRONMENT.clientSecret,
     MAIL_ENVIRONMENT.password,
   ]),
 });

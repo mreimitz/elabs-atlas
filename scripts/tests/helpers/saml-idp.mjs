@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { inflateRawSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { keyWithCertificate } from "./saml-certificate.mjs";
+import { keyWithCertificate } from "../../saml-certificate.mjs";
 
 // The samlify that @better-auth/sso bundles (not a dependency of Atlas).
 export const samlify = createRequire(import.meta.resolve("@better-auth/sso"))(

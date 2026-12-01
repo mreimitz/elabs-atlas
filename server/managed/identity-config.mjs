@@ -435,13 +435,96 @@ function validateBetterAuth(input, development) {
 }
 
 /**
- * DG-399: the optional single sign-on provider of the Better Auth kind (OIDC,
- * environment keys only until DG-401's stored settings): `issuer` (an https
- * URL without query, fragment or credentials; the development harness also
- * accepts a plain-http loopback issuer for its test provider), `clientId`,
- * `clientSecret`, `admissionGroups` (at least one), `administratorGroups`
- * (may be empty) and `groupsClaim` (the ID token claim that lists the
- * person's groups, default `groups`). Null without.
+ * DG-399 D1: a single sign-on setting that fails its check. `setting` names
+ * the input field (`protocol`, `issuer`, `clientId`, `clientSecret`,
+ * `entryPoint`, `idpCert`, `idpEntityId`, `admissionGroups`,
+ * `administratorGroups`, `groupsClaim`, or `unknown` for a field the
+ * provider has not); never a value. The Better Auth validation turns it into
+ * identity-unavailable, as every other refusal.
+ */
+export class SsoSettingError extends Error {
+  constructor(setting) {
+    super(`The single sign-on setting ${setting} is not valid.`);
+    this.name = "SsoSettingError";
+    this.setting = setting;
+  }
+}
+const ssoInvalid = (setting) => new SsoSettingError(setting);
+
+/**
+ * DG-399 D1: the one check of a single sign-on provider, for the start
+ * (through the Better Auth validation) and the setup wizard's stored
+ * settings alike: the validated provider (frozen, as the adapter receives
+ * it), or an SsoSettingError naming the first setting that fails. Input as
+ * `sso` below; `development` allows a plain-http loopback issuer or entry
+ * point (the development harness only).
+ */
+export function validateSingleSignOn(input, { development = false } = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw ssoInvalid("protocol");
+  try {
+    return validateSso(input, development);
+  } catch (error) {
+    if (error instanceof SsoSettingError) throw error;
+    throw ssoInvalid("unknown");
+  }
+}
+
+// An https URL setting (a loopback http URL in development) without
+// credentials, query or fragment, at most 1024 characters, as written.
+function ssoUrl(value, development, setting) {
+  if (typeof value !== "string" || value.length > 1024)
+    throw ssoInvalid(setting);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw ssoInvalid(setting);
+  }
+  const loopback =
+    development &&
+    url.protocol === "http:" &&
+    LOOPBACK_ORIGIN_HOSTS.includes(url.hostname);
+  if (
+    (url.protocol !== "https:" && !loopback) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.href.replace(/\/$/, "") !== value.replace(/\/$/, "")
+  )
+    throw ssoInvalid(setting);
+  return value;
+}
+
+// A client ID, client secret or entity ID: 1 to 1024 characters without a
+// space or control character.
+function ssoToken(value, setting) {
+  if (
+    typeof value !== "string" ||
+    value.length < 1 ||
+    value.length > 1024 ||
+    /[\s\p{Cc}]/u.test(value)
+  )
+    throw ssoInvalid(setting);
+  return value;
+}
+
+function ssoClaim(value) {
+  if (typeof value !== "string" || !SSO_CLAIM.test(value))
+    throw ssoInvalid("groupsClaim");
+  return value;
+}
+
+/**
+ * DG-399: the optional single sign-on provider of the Better Auth kind (OIDC):
+ * `issuer` (an https URL without query, fragment or credentials; the
+ * development harness also accepts a plain-http loopback issuer for its test
+ * provider), `clientId`, `clientSecret`, `admissionGroups` (at least one),
+ * `administratorGroups` (may be empty) and `groupsClaim` (the ID token claim
+ * that lists the person's groups, default `groups`). Null without. Its
+ * values come from the ATLAS_AUTH_SSO_* keys, each filled from the setup
+ * wizard's stored settings where the environment leaves it unset (D1).
  */
 function validateSso(input, development) {
   if (input === undefined || input === null) return null;
@@ -459,70 +542,53 @@ function validateSso(input, development) {
     groupsClaim = "groups",
     ...rest
   } = input;
-  if (Object.keys(rest).length) throw 0;
-  const url = new URL(issuer);
-  const loopback =
-    development &&
-    url.protocol === "http:" &&
-    LOOPBACK_ORIGIN_HOSTS.includes(url.hostname);
-  if (
-    typeof issuer !== "string" ||
-    issuer.length > 1024 ||
-    (url.protocol !== "https:" && !loopback) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.href.replace(/\/$/, "") !== issuer.replace(/\/$/, "")
-  )
-    throw 0;
-  if (
-    ![clientId, clientSecret].every(
-      (value) =>
-        typeof value === "string" &&
-        value.length >= 1 &&
-        value.length <= 1024 &&
-        !/[\s\p{Cc}]/u.test(value),
-    )
-  )
-    throw 0;
-  if (typeof groupsClaim !== "string" || !SSO_CLAIM.test(groupsClaim)) throw 0;
+  if (Object.hasOwn(rest, "protocol")) throw ssoInvalid("protocol");
+  if (Object.keys(rest).length) throw ssoInvalid("unknown");
   return Object.freeze({
     protocol: "oidc",
-    issuer,
-    clientId,
-    clientSecret,
-    admissionGroups: ssoGroups(admissionGroups, 1),
-    administratorGroups: ssoGroups(administratorGroups, 0),
-    groupsClaim,
+    issuer: ssoUrl(issuer, development, "issuer"),
+    clientId: ssoToken(clientId, "clientId"),
+    clientSecret: ssoToken(clientSecret, "clientSecret"),
+    admissionGroups: ssoGroups(admissionGroups, 1, "admissionGroups"),
+    administratorGroups: ssoGroups(
+      administratorGroups,
+      0,
+      "administratorGroups",
+    ),
+    groupsClaim: ssoClaim(groupsClaim),
   });
 }
 
 // A directory group list: `min` to SSO_MAX_GROUPS values, duplicates dropped.
-function ssoGroups(list, min) {
+function ssoGroups(list, min, setting) {
   if (
     !Array.isArray(list) ||
     list.length < min ||
     list.length > SSO_MAX_GROUPS ||
     !list.every((group) => typeof group === "string" && SSO_GROUP.test(group))
   )
-    throw 0;
+    throw ssoInvalid(setting);
   return Object.freeze([...new Set(list)]);
 }
 
 // The IdP signing certificate as PEM: a PEM block or its bare base64 body
-// (one environment line), a parseable X.509 certificate, at most 16384
-// characters.
-const SAML_CERT_MAX = 16384;
+// (one environment line), a parseable X.509 certificate, at most
+// SAML_CERT_MAX characters.
+export const SAML_CERT_MAX = 16384;
 function samlCertificate(value) {
-  if (typeof value !== "string" || value.length > SAML_CERT_MAX) throw 0;
+  if (typeof value !== "string" || value.length > SAML_CERT_MAX)
+    throw ssoInvalid("idpCert");
   const body = value
     .replace(/-----BEGIN CERTIFICATE-----/, "")
     .replace(/-----END CERTIFICATE-----/, "")
     .replace(/\s+/g, "");
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) throw 0;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) throw ssoInvalid("idpCert");
   const pem = `-----BEGIN CERTIFICATE-----\n${body.match(/.{1,64}/g).join("\n")}\n-----END CERTIFICATE-----\n`;
-  new X509Certificate(pem);
+  try {
+    new X509Certificate(pem);
+  } catch {
+    throw ssoInvalid("idpCert");
+  }
   return pem;
 }
 
@@ -546,38 +612,20 @@ function validateSamlSso(input, development) {
     groupsClaim = "groups",
     ...rest
   } = input;
-  if (protocol !== "saml" || Object.keys(rest).length) throw 0;
-  if (typeof entryPoint !== "string" || entryPoint.length > 1024) throw 0;
-  const url = new URL(entryPoint);
-  const loopback =
-    development &&
-    url.protocol === "http:" &&
-    LOOPBACK_ORIGIN_HOSTS.includes(url.hostname);
-  if (
-    (url.protocol !== "https:" && !loopback) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.href.replace(/\/$/, "") !== entryPoint.replace(/\/$/, "")
-  )
-    throw 0;
-  if (
-    typeof idpEntityId !== "string" ||
-    idpEntityId.length < 1 ||
-    idpEntityId.length > 1024 ||
-    /[\s\p{Cc}]/u.test(idpEntityId)
-  )
-    throw 0;
-  if (typeof groupsClaim !== "string" || !SSO_CLAIM.test(groupsClaim)) throw 0;
+  if (protocol !== "saml") throw ssoInvalid("protocol");
+  if (Object.keys(rest).length) throw ssoInvalid("unknown");
   return Object.freeze({
     protocol: "saml",
-    entryPoint,
+    entryPoint: ssoUrl(entryPoint, development, "entryPoint"),
     idpCert: samlCertificate(idpCert),
-    idpEntityId,
-    admissionGroups: ssoGroups(admissionGroups, 1),
-    administratorGroups: ssoGroups(administratorGroups, 0),
-    groupsClaim,
+    idpEntityId: ssoToken(idpEntityId, "idpEntityId"),
+    admissionGroups: ssoGroups(admissionGroups, 1, "admissionGroups"),
+    administratorGroups: ssoGroups(
+      administratorGroups,
+      0,
+      "administratorGroups",
+    ),
+    groupsClaim: ssoClaim(groupsClaim),
   });
 }
 

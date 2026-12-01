@@ -34,7 +34,7 @@
 // password sign-in is the audited break-glass.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,10 +72,14 @@ import {
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { administratorEvidenceFrom } from "../../server/managed/composition.mjs";
 import { createMail } from "../../server/managed/mail.mjs";
+import { ManagedConfigError } from "../../server/managed/config.mjs";
+import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
+import { configWithStoredSetup } from "../../server/managed/setup-apply.mjs";
+import { createDeploymentSettingSeal } from "../../server/managed/token-seal.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
 import { startOidcProvider } from "../tests/helpers/oidc-provider.mjs";
-import { keyWithCertificate } from "../tests/helpers/saml-certificate.mjs";
+import { keyWithCertificate } from "../saml-certificate.mjs";
 import {
   IDP_ENTITY_ID,
   SAML_TEST_ORIGIN,
@@ -2179,6 +2183,108 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         ).rows[0].n,
         auditBefore.length + 1,
       );
+    },
+  );
+
+  // DG-399 D1: a completed setup's stored enterprise single sign-on is
+  // read from PostgreSQL at start (the secret sealed in its row), runs as
+  // better-auth, and each environment key wins over the stored key of the
+  // same name only; a protocol the stored keys do not match stops the
+  // start. In one transaction, rolled back: the suite's setup stays open.
+  await t.test(
+    "stored single sign-on applies; an environment key wins",
+    async () => {
+      const keyring = `k1:${randomBytes(32).toString("base64url")}`;
+      const secret = "stored~sso.secret";
+      const seal = createDeploymentSettingSeal(parseCursorKeyring(keyring));
+      const env = {
+        ATLAS_DATABASE_URL: suUrl,
+        ATLAS_CURSOR_KEYS: keyring,
+        ATLAS_AUTH_SECRET: "s".repeat(40),
+        ATLAS_PUBLIC_ORIGIN: ORIGIN,
+      };
+      const connect = async () => ({
+        query: (sql, values) => db.query(sql, values),
+        close: async () => {},
+      });
+      await db.query("BEGIN");
+      try {
+        // The suite's setup was never opened: no state row to complete.
+        assert.equal(
+          (await db.query("SELECT count(*)::int AS n FROM public.setup_state"))
+            .rows[0].n,
+          0,
+        );
+        await db.query(
+          "INSERT INTO public.setup_state(singleton, completed_at) VALUES (true, now())",
+        );
+        const rows = [
+          ["sign-in.provider", "enterprise-sso", false],
+          ["sso.protocol", "oidc", false],
+          ["sso.issuer", "https://login.example.org", false],
+          ["sso.client-id", "atlas-client", false],
+          [
+            "sso.client-secret",
+            seal.seal({ key: "sso.client-secret", value: secret }),
+            true,
+          ],
+          ["sso.admission-groups", "atlas-users", false],
+          ["sso.admin-groups", "atlas-admins", false],
+        ];
+        for (const [key, value, sealed] of rows)
+          await db.query(
+            "INSERT INTO public.deployment_settings(key, value, sealed) VALUES ($1, $2, $3)",
+            [key, value, sealed],
+          );
+        assert.ok(
+          !(
+            await db.query(
+              "SELECT value FROM public.deployment_settings WHERE key = 'sso.client-secret'",
+            )
+          ).rows[0].value.includes(secret),
+        );
+        // The start reads as the runtime role, through its grants only.
+        await db.query(`SET LOCAL ROLE ${role}`);
+
+        const config = await configWithStoredSetup(env, {
+          connect,
+          retryFor: 0,
+        });
+        assert.equal(config.services.identityProvider, "better-auth");
+        assert.deepEqual(config.services.identity.sso, {
+          issuer: "https://login.example.org",
+          clientId: "atlas-client",
+          clientSecret: secret,
+          admissionGroups: ["atlas-users"],
+          administratorGroups: ["atlas-admins"],
+        });
+
+        const won = await configWithStoredSetup(
+          { ...env, ATLAS_AUTH_SSO_ISSUER: "https://idp.example.org" },
+          { connect, retryFor: 0 },
+        );
+        assert.equal(
+          won.services.identity.sso.issuer,
+          "https://idp.example.org",
+        );
+        assert.equal(won.services.identity.sso.clientSecret, secret);
+
+        await assert.rejects(
+          configWithStoredSetup(
+            { ...env, ATLAS_AUTH_SSO_PROTOCOL: "saml" },
+            { connect, retryFor: 0 },
+          ),
+          (error) => {
+            assert.ok(error instanceof ManagedConfigError, String(error));
+            assert.equal(error.reason, "setup-stored-conflict");
+            assert.match(error.message, /ATLAS_AUTH_SSO_ISSUER/);
+            assert.ok(!error.message.includes(secret));
+            return true;
+          },
+        );
+      } finally {
+        await db.query("ROLLBACK");
+      }
     },
   );
 });

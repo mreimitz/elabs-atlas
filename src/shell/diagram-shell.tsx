@@ -326,6 +326,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
         focusRelease={
           route.kind === "settings" ? (route.release ?? null) : null
         }
+        focusTab={route.kind === "settings" ? (route.tab ?? null) : null}
         onOpenChange={(next) => {
           if (!next && route.kind === "settings")
             navigate({ kind: "home" }, { replace: true });

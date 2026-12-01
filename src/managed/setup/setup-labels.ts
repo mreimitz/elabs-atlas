@@ -3,6 +3,7 @@ import type {
   AdmissionPolicy,
   IdentityKind,
   MailAdapter,
+  SsoProtocol,
 } from "./setup-fixtures";
 import { PASSWORD_MIN, type SetupStepId } from "./setup-model";
 
@@ -79,6 +80,12 @@ export const SETUP_LABELS = {
   },
   signIn: {
     methodLegend: "Sign-in method",
+    /** Personal sign-in under a single sign-on key: the server's own refusal. */
+    personalLocked: (key: string) =>
+      `Personal sign-in is not available: ${key} is set, so Atlas starts with enterprise single sign-on. Unset every ATLAS_AUTH_SSO_ key for personal sign-in.`,
+    /** A method the environment's sign-in kind rules out, beside the ones it allows. */
+    providerLocked: (key: string) =>
+      `Not available: ${key} on the server sets Atlas’s own sign-in, which runs personal sign-in or enterprise single sign-on.`,
     providers: {
       entra: {
         name: "Microsoft Entra ID",
@@ -92,7 +99,8 @@ export const SETUP_LABELS = {
       },
       "enterprise-sso": {
         name: "Enterprise single sign-on",
-        description: "Any identity provider that speaks OpenID Connect.",
+        description:
+          "Your organization’s identity provider, over OpenID Connect or SAML. Its groups decide who may sign in.",
       },
     } satisfies Record<IdentityKind, { name: string; description: string }>,
     notSetUp: "Not set up yet",
@@ -107,7 +115,8 @@ export const SETUP_LABELS = {
         "Use the values of the app registration you created for Atlas in the Microsoft Entra admin center.",
       "better-auth":
         "People sign in with Google, with an email address and a password, or both. Atlas keeps the accounts itself, in their own part of the database.",
-      "enterprise-sso": "",
+      "enterprise-sso":
+        "Register Atlas at your identity provider with the addresses shown here, then paste what the provider gives you. People in the groups you map sign in through it; passwords stay off for everyone but the first administrator.",
     } satisfies Record<IdentityKind, string>,
     sections: {
       connection: "Connection",
@@ -122,6 +131,13 @@ export const SETUP_LABELS = {
         "From the OAuth client you created for Atlas in Google Cloud console. Leave both empty to turn Google off. The sign-in test signs you in with Google.",
       accounts: "Email and password",
       accountsDescription: "Needed when Google is off.",
+      provider: "Identity provider",
+      providerDescription:
+        "From the application you registered for Atlas at your identity provider. The sign-in test signs you in through it.",
+      ssoAdmissionDescription:
+        "People in these groups sign in; everyone else is turned away, even with a valid account.",
+      ssoGoogleDescription:
+        "Optional, beside single sign-on. From the OAuth client you created for Atlas in Google Cloud console; leave both empty to turn Google off. The sign-in test does not try Google.",
     },
     entra: {
       tenantId: "Directory (tenant) ID",
@@ -160,6 +176,56 @@ export const SETUP_LABELS = {
       requireVerifiedEmail: "Require a verified email address",
       requireVerifiedEmailDescription:
         "Needs email, the next step. Without it, people can sign in right away.",
+    },
+    sso: {
+      protocolLegend: "Protocol",
+      protocols: {
+        oidc: {
+          name: "OpenID Connect",
+          description:
+            "The provider names its issuer address and gives Atlas a client ID and secret.",
+        },
+        saml: {
+          name: "SAML 2.0",
+          description:
+            "The provider names its sign-on address and entity ID and signs its answers with a certificate.",
+        },
+      } satisfies Record<SsoProtocol, { name: string; description: string }>,
+      issuer: "Issuer",
+      issuerDescription:
+        "The provider’s https address, for example https://login.example.org. Atlas reads the rest from it.",
+      clientId: "Client ID",
+      clientSecret: "Client secret",
+      redirect: "Redirect URI",
+      redirectDescription:
+        "Register this address at the provider before you test.",
+      samlEntryPoint: "Sign-on URL",
+      samlEntryPointDescription:
+        "The provider’s single sign-on address, where Atlas sends people to sign in.",
+      samlIdpEntityId: "Identity provider entity ID",
+      samlIdpCert: "Signing certificate",
+      samlIdpCertDescription:
+        "The provider’s X.509 certificate in PEM form, as its metadata gives it.",
+      acs: "Assertion consumer service URL",
+      acsDescription:
+        "Where the provider posts its answer. Register this address before you test.",
+      entityId: "Entity ID and metadata URL",
+      entityIdDescription:
+        "Atlas’s name at the provider. The same address serves Atlas’s metadata.",
+      admissionGroups: "Groups that may sign in",
+      admissionGroupsDescription:
+        "Group names as the provider sends them, separated by commas.",
+      administratorGroups: "Administrator groups",
+      administratorGroupsDescription:
+        "Optional. People in these groups sign in and also become administrators of Atlas.",
+      groupsClaim: "Groups claim",
+      groupsClaimDescription: {
+        oidc: "The ID token claim that lists a person’s groups. Left empty, Atlas reads groups.",
+        saml: "The assertion attribute that lists a person’s groups. Left empty, Atlas reads groups.",
+      } satisfies Record<SsoProtocol, string>,
+      groupsStale:
+        "You changed the groups after this test, so what they decide for you is not known yet. Test again to see it.",
+      admission: "Members of the mapped groups",
     },
     admission: {
       label: "Sign-in rule",
@@ -265,12 +331,17 @@ export const SETUP_LABELS = {
     typedNameDescription:
       "Optional. The email address is used if you leave it empty.",
     summary: "You chose",
+    breakGlass:
+      "This is the break-glass administrator. With single sign-on on, it is the only account that signs in with a password, for when your identity provider is down. Keep its password somewhere safe.",
   },
   complete: {
     sheet: "Done",
     title: "Atlas is set up",
     body: (name: string) =>
       `Setup is finished and cannot be opened again. Restart Atlas so it uses these settings, then sign in as ${name} to start inviting people.`,
+    /** Under enterprise single sign-on: people join by their groups, not by invitation. */
+    bodySso: (name: string) =>
+      `Setup is finished and cannot be opened again. Restart Atlas so it uses these settings. People in the admission groups then sign in through your identity provider; nobody needs an invitation. ${name} is the break-glass administrator, the one account that signs in with a password when the provider is down.`,
     note: "The setup token no longer works. Settings live under Administration from now on.",
   },
   test: {

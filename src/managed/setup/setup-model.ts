@@ -5,6 +5,7 @@
  */
 import type {
   AdmissionPolicy,
+  GroupDecision,
   IdentityKind,
   MailAdapter,
   MailDraft,
@@ -14,6 +15,9 @@ import type {
   SetupSetting,
   SetupState,
   SignInDraft,
+  SignInRequest,
+  SignInSettings,
+  SsoProtocol,
 } from "./setup-fixtures";
 
 export const SETUP_STEPS = [
@@ -42,6 +46,57 @@ export function offeredProviders(
   );
 }
 
+/**
+ * DG-399 (lead decision 2026-12-01): an environment that fixes `ATLAS_IDENTITY_PROVIDER` to
+ * `better-auth` still lets setup choose personal sign-in or enterprise single sign-on, because
+ * both start as `better-auth` (the server shows that key's value as either). Any other fixed
+ * method allows only itself.
+ */
+const SHARED_KIND: readonly string[] = ["better-auth", "enterprise-sso"];
+export const providerOpenWhileFixed = (setting: SetupSetting<unknown>) =>
+  isFixed(setting) &&
+  typeof setting.value === "string" &&
+  SHARED_KIND.includes(setting.value);
+
+/** Why a shown method cannot be picked: the key that rules it out. */
+export type ProviderLock =
+  { by: "method"; key: string } | { by: "single-sign-on"; key: string };
+
+/**
+ * The sign-in methods the wizard shows. `open` says the person can pick among them; a `locked`
+ * method is shown but cannot be picked. ATLAS_IDENTITY_PROVIDER fixed to `better-auth` locks
+ * Microsoft Entra, and any single sign-on key the environment sets locks personal sign-in
+ * (Atlas would start with single sign-on; review D4 round 1). Its key is the first single
+ * sign-on key in the server's order, as the server's refusal names it.
+ */
+export function providerChoices(
+  signIn: SignInSettings,
+  capabilities: SetupCapabilities,
+): {
+  open: boolean;
+  kinds: { kind: IdentityKind; locked: ProviderLock | null }[];
+} {
+  const setting = signIn.provider;
+  const offered = offeredProviders(capabilities);
+  const shared = providerOpenWhileFixed(setting);
+  const methodKey = fixedKey(setting);
+  const ssoKey =
+    Object.values(signIn.sso)
+      .map(fixedKey)
+      .find((key) => key !== null) ?? null;
+  const lockOf = (kind: IdentityKind): ProviderLock | null => {
+    if (shared && methodKey && !SHARED_KIND.includes(kind))
+      return { by: "method", key: methodKey };
+    if (kind === "better-auth" && ssoKey)
+      return { by: "single-sign-on", key: ssoKey };
+    return null;
+  };
+  return {
+    open: !isFixed(setting) || shared,
+    kinds: offered.map((kind) => ({ kind, locked: lockOf(kind) })),
+  };
+}
+
 export function organizationDraft(state: SetupState): OrganizationDraft {
   const { name, shortName } = state.organization;
   return { name: name.value, shortName: shortName.value };
@@ -66,7 +121,7 @@ const MAIL_ADAPTERS: readonly string[] = ["graph-delegated", "smtp", "none"];
  * and that method's first admission form, as choosing it on the screen does.
  */
 export function signInDraft(state: SetupState): SignInDraft {
-  const { provider, admission, domains, entra, personal } = state.signIn;
+  const { provider, admission, domains, entra, personal, sso } = state.signIn;
   const kind = IDENTITY_KINDS.includes(provider.value)
     ? (provider.value as IdentityKind)
     : (offeredProviders(state.capabilities)[0] ?? "entra");
@@ -91,6 +146,18 @@ export function signInDraft(state: SetupState): SignInDraft {
       googleClientSecret: "",
       emailPassword: personal.emailPassword.value,
       requireVerifiedEmail: personal.requireVerifiedEmail.value,
+    },
+    sso: {
+      protocol: sso.protocol.value === "saml" ? "saml" : "oidc",
+      issuer: sso.issuer.value,
+      clientId: sso.clientId.value,
+      clientSecret: "",
+      samlEntryPoint: sso.samlEntryPoint.value,
+      samlIdpCert: sso.samlIdpCert.value,
+      samlIdpEntityId: sso.samlIdpEntityId.value,
+      admissionGroups: sso.admissionGroups.value,
+      administratorGroups: sso.administratorGroups.value,
+      groupsClaim: sso.groupsClaim.value,
     },
   };
 }
@@ -138,13 +205,19 @@ export function organizationErrors(draft: OrganizationDraft): FieldErrors {
 /**
  * The provider form's errors. A secret already held by the server counts as given, so a
  * person who reopens the form need not paste it again (`secretHeld` is the secret of the
- * provider in the draft: Entra's client secret, or Google's for personal sign-in).
+ * provider in the draft: Entra's client secret, Google's for personal sign-in, or the single
+ * sign-on client secret). For enterprise single sign-on `settings` says which fields an
+ * environment key fixes (those are the server's to check, never the person's) and whether
+ * Google's secret is held.
  */
 export function signInErrors(
   draft: SignInDraft,
   secretHeld: boolean,
+  settings?: SignInSettings,
 ): FieldErrors {
   const errors: Record<string, string> = {};
+  if (draft.provider === "enterprise-sso")
+    return ssoErrors(draft, secretHeld, settings);
   if (draft.provider === "entra") {
     const { entra } = draft;
     if (!UUID.test(entra.tenantId.trim()))
@@ -209,24 +282,27 @@ export function mailErrors(draft: MailDraft, secretHeld: boolean): FieldErrors {
 /**
  * The admission forms a provider can use (D3: groups need complete group evidence). Open
  * admission is offered only where the server says so (`capabilities.admission.open`; owner
- * decision 2026-11-30: not yet).
+ * decision 2026-11-30: not yet). Enterprise single sign-on admits by its mapped groups only
+ * (DG-399, owner decision 2026-11-21).
  */
 export function admissionFormsFor(
   provider: IdentityKind,
   capabilities: SetupCapabilities,
 ): readonly SignInDraft["admission"][] {
   if (provider === "entra") return ["directory-groups", "invitation", "domain"];
+  if (provider === "enterprise-sso") return ["directory-groups"];
   return capabilities.admission.open
     ? ["invitation", "domain", "open"]
     : ["invitation", "domain"];
 }
 
 /**
- * Whether personal sign-in in the draft uses Google: a client ID or a secret typed. Both left
- * empty turn Google off, even when the server still holds an older secret (it is not used).
+ * Whether the draft uses Google (personal sign-in, or beside enterprise single sign-on): a
+ * client ID or a secret typed. Both left empty turn Google off, even when the server still
+ * holds an older secret (it is not used).
  */
 export const googleOn = (draft: SignInDraft): boolean =>
-  draft.provider === "better-auth" &&
+  draft.provider !== "entra" &&
   (draft.personal.googleClientId.trim() !== "" ||
     draft.personal.googleClientSecret !== "");
 
@@ -241,12 +317,16 @@ export const signInNeedsTest = (draft: SignInDraft): boolean =>
  * How the first administrator can be named (owner decision 2026-12-01): the account whose test
  * sign-in passed, wherever a test runs, and a new account with an email address and a
  * password whenever Atlas's own sign-in has email and password on. First is the default.
+ * Under enterprise single sign-on it is always the typed account, never the tested identity:
+ * the break-glass administrator, who signs in with a password when the identity provider is
+ * down (DG-399, owner decision 2026-12-01, Q1).
  */
 export type AdministratorChoice = "tested" | "typed";
 
 export function administratorChoices(
   signIn: SignInDraft,
 ): readonly AdministratorChoice[] {
+  if (signIn.provider === "enterprise-sso") return ["typed"];
   const choices: AdministratorChoice[] = [];
   if (signInNeedsTest(signIn)) choices.push("tested");
   if (signIn.provider === "better-auth" && signIn.personal.emailPassword)
@@ -295,7 +375,7 @@ export function providerSecretHeld(
     return settings.entra.clientSecret.secretSet === true;
   if (draft.provider === "better-auth")
     return settings.personal.googleClientSecret.secretSet === true;
-  return false;
+  return settings.sso.clientSecret.secretSet === true;
 }
 
 /** Google's redirect address for this Atlas (the Better Auth adapter's `GOOGLE_CALLBACK_PATH`). */
@@ -343,6 +423,334 @@ export function canContinue(
         : input.administratorChoice === "tested" &&
             input.administrator !== null;
   }
+}
+
+// DG-399: enterprise single sign-on. The server checks every value with the start's own check
+// (`validateSingleSignOn`, server/managed/identity-config.mjs) and stays authoritative; these
+// checks mirror it, in the server's words (`SSO_MESSAGES`, server/managed/setup-connections.mjs),
+// so most mistakes show at the field before a test is started.
+
+type SsoField = keyof SignInDraft["sso"];
+
+/** Each protocol's own fields, in the server's order; the other protocol's are never sent. */
+const SSO_PROTOCOL_FIELDS = {
+  oidc: ["issuer", "clientId", "clientSecret"],
+  saml: ["samlEntryPoint", "samlIdpCert", "samlIdpEntityId"],
+} as const satisfies Record<SsoProtocol, readonly SsoField[]>;
+/** The group mapping: a test's pass does not depend on it (the server's digest leaves it out). */
+const SSO_MAPPING_FIELDS = [
+  "admissionGroups",
+  "administratorGroups",
+  "groupsClaim",
+] as const satisfies readonly SsoField[];
+
+const SSO_PROTOCOL_NAMES: Readonly<Record<SsoProtocol, string>> = {
+  oidc: "OpenID Connect",
+  saml: "SAML",
+};
+
+/** The server's sentences for a refused single sign-on value. */
+export const SSO_MESSAGES = {
+  issuer:
+    "The single sign-on issuer is an https address without a query, fragment or credentials, such as https://login.example.org.",
+  clientId:
+    "The single sign-on client ID is required: 1 to 1024 characters without spaces.",
+  clientSecret:
+    "The single sign-on client secret is required: 1 to 1024 characters without spaces.",
+  clientSecretText:
+    "The single sign-on client secret has at most 1024 printable characters and no spaces.",
+  samlEntryPoint:
+    "The SAML sign-on address is an https address without a query, fragment or credentials.",
+  samlIdpCert:
+    "The SAML signing certificate is one X.509 certificate in PEM form (or its base64 body).",
+  samlIdpEntityId:
+    "The SAML identity provider entity ID is required: 1 to 1024 characters without spaces.",
+  admissionGroups:
+    "The admission groups are 1 to 100 group names separated by commas; a name has no spaces.",
+  administratorGroups:
+    "The administrator groups are up to 100 group names separated by commas; a name has no spaces.",
+  groupsClaim:
+    "The groups claim is 1 to 128 letters, digits or the characters . _ : / -.",
+} as const;
+
+/** The SAML signing certificate's limit (the server's `SAML_CERT_MAX`). */
+export const SAML_CERT_MAX = 16384;
+/** The server's limit for any other text setting, before it reads the value. */
+const TEXT_MAX = 4000;
+/** The server's names of the single sign-on fields, for its "is not valid text" sentence. */
+const SSO_LABELS: Readonly<Record<SsoField, string>> = {
+  protocol: "The single sign-on protocol",
+  issuer: "The single sign-on issuer",
+  clientId: "The single sign-on client ID",
+  clientSecret: "The single sign-on client secret",
+  samlEntryPoint: "The SAML sign-on address",
+  samlIdpCert: "The SAML signing certificate",
+  samlIdpEntityId: "The SAML identity provider entity ID",
+  admissionGroups: "The admission groups",
+  administratorGroups: "The administrator groups",
+  groupsClaim: "The groups claim",
+};
+const SSO_TOKEN_MAX = 1024;
+const SSO_MAX_GROUPS = 100;
+const SSO_GROUP = /^[^\s,\p{Cc}]{1,256}$/u;
+const SSO_CLAIM = /^[A-Za-z0-9_.:/-]{1,128}$/;
+const SSO_SECRET = /^[\x21-\x7e]{1,1024}$/;
+const LOOPBACK_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+/**
+ * An https address without credentials, query or fragment, at most 1024 characters, written
+ * as the browser would write it. Plain http on a loopback host passes here too: only the
+ * development server accepts it, and the server says so when it does not.
+ */
+function ssoAddressValid(value: string): boolean {
+  if (value.length > SSO_TOKEN_MAX) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  const loopback =
+    url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname);
+  return (
+    (url.protocol === "https:" || loopback) &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.href.replace(/\/$/, "") === value.replace(/\/$/, "")
+  );
+}
+
+/** A client ID or entity ID: 1 to 1024 characters without a space or control character. */
+const ssoTokenValid = (value: string): boolean =>
+  value.length >= 1 &&
+  value.length <= SSO_TOKEN_MAX &&
+  !/[\s\p{Cc}]/u.test(value);
+
+/** The certificate's shape: a PEM block or its bare base64 body (the server parses it). */
+function ssoCertificateValid(value: string): boolean {
+  if (value.length > SAML_CERT_MAX) return false;
+  const body = value
+    .replace(/-----BEGIN CERTIFICATE-----/, "")
+    .replace(/-----END CERTIFICATE-----/, "")
+    .replace(/\s+/g, "");
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(body);
+}
+
+function ssoGroupsValid(text: string, min: number): boolean {
+  const groups = splitList(text);
+  return (
+    groups.length >= min &&
+    groups.length <= SSO_MAX_GROUPS &&
+    groups.every((group) => SSO_GROUP.test(group))
+  );
+}
+
+function ssoErrors(
+  draft: SignInDraft,
+  secretHeld: boolean,
+  settings: SignInSettings | undefined,
+): FieldErrors {
+  const errors: Record<string, string> = {};
+  const fixed = (field: SsoField): boolean =>
+    settings !== undefined && isFixed(settings.sso[field]);
+  const { sso } = draft;
+  const protocol = sso.protocol;
+  const other: SsoProtocol = protocol === "saml" ? "oidc" : "saml";
+  // The other protocol's key fixed by the environment: the start would refuse it.
+  const foreign = SSO_PROTOCOL_FIELDS[other].find(fixed);
+  if (foreign && settings) {
+    const key = fixedKey(settings.sso[foreign]);
+    errors.protocol = `${key} is a ${SSO_PROTOCOL_NAMES[other]} key and the single sign-on protocol is ${SSO_PROTOCOL_NAMES[protocol]}. Unset ${key}, or choose ${SSO_PROTOCOL_NAMES[other]}.`;
+  }
+  const check = (field: SsoField, valid: (value: string) => boolean) => {
+    if (fixed(field)) return;
+    // Longer than the server reads at all: its own sentence for any text field.
+    if (
+      sso[field].length > (field === "samlIdpCert" ? SAML_CERT_MAX : TEXT_MAX)
+    )
+      errors[field] = `${SSO_LABELS[field]} is not valid text.`;
+    else if (!valid(sso[field].trim()))
+      errors[field] = SSO_MESSAGES[field as keyof typeof SSO_MESSAGES];
+  };
+  if (protocol === "oidc") {
+    check("issuer", ssoAddressValid);
+    check("clientId", ssoTokenValid);
+    if (!fixed("clientSecret")) {
+      if (sso.clientSecret === "") {
+        if (!secretHeld) errors.clientSecret = SSO_MESSAGES.clientSecret;
+      } else if (!SSO_SECRET.test(sso.clientSecret))
+        errors.clientSecret = SSO_MESSAGES.clientSecretText;
+    }
+  } else {
+    check("samlEntryPoint", ssoAddressValid);
+    check("samlIdpCert", ssoCertificateValid);
+    check("samlIdpEntityId", ssoTokenValid);
+  }
+  check("admissionGroups", (text) => ssoGroupsValid(text, 1));
+  check("administratorGroups", (text) => ssoGroupsValid(text, 0));
+  // Left empty, the server reads the claim `groups`.
+  check("groupsClaim", (text) => text === "" || SSO_CLAIM.test(text));
+
+  // Google beside single sign-on (owner decision 2026-12-01, Q5): optional, never half set up.
+  const google = settings?.personal;
+  const googleFixed = (field: "googleClientId" | "googleClientSecret") =>
+    google !== undefined && isFixed(google[field]);
+  if (googleOn(draft)) {
+    if (
+      !googleFixed("googleClientId") &&
+      !GOOGLE_CLIENT_ID.test(draft.personal.googleClientId.trim())
+    )
+      errors.googleClientId =
+        "Paste the client ID of the OAuth client, ending in .apps.googleusercontent.com.";
+    if (
+      !googleFixed("googleClientSecret") &&
+      !draft.personal.googleClientSecret &&
+      google?.googleClientSecret.secretSet !== true
+    )
+      errors.googleClientSecret = "Paste the OAuth client’s secret.";
+  } else if (google && googleFixed("googleClientSecret")) {
+    const key = fixedKey(google.googleClientSecret);
+    errors.googleClientId = `Sign-in with Google needs a client ID: ${key} is set without one. Set the client ID, or unset ${key} for single sign-on only.`;
+  }
+  return errors;
+}
+
+/**
+ * The draft as the setup routes take it. Under enterprise single sign-on it holds only what
+ * the person can change: a field an environment key fixes is left out (the server then uses
+ * the key's value), and so are the other protocol's fields, Entra's and personal sign-in's
+ * own options. Every other method sends the draft as before, without the single sign-on group.
+ */
+export function signInRequest(
+  draft: SignInDraft,
+  settings: SignInSettings,
+): SignInRequest {
+  if (draft.provider !== "enterprise-sso") {
+    const { sso: _sso, ...rest } = draft;
+    return rest;
+  }
+  const editable = <T extends object, K extends keyof T & string>(
+    values: T,
+    fields: readonly K[],
+    group: Readonly<Record<K, SetupSetting<unknown>>>,
+  ): Partial<Pick<T, K>> =>
+    Object.fromEntries(
+      fields
+        .filter((field) => !isFixed(group[field]))
+        .map((field) => [field, values[field]]),
+    ) as Partial<Pick<T, K>>;
+  return {
+    ...(isFixed(settings.provider) && !providerOpenWhileFixed(settings.provider)
+      ? {}
+      : { provider: draft.provider }),
+    ...(isFixed(settings.admission)
+      ? {}
+      : { admission: "directory-groups" as const }),
+    personal: editable(
+      draft.personal,
+      ["googleClientId", "googleClientSecret"],
+      settings.personal,
+    ),
+    sso: editable(
+      draft.sso,
+      [
+        "protocol",
+        ...SSO_PROTOCOL_FIELDS[draft.sso.protocol],
+        ...SSO_MAPPING_FIELDS,
+      ],
+      settings.sso,
+    ),
+  };
+}
+
+const originOf = (publicOrigin: string) => publicOrigin.replace(/\/+$/, "");
+const SSO_BASE = "/api/identity/better-auth/sso";
+
+/** The OpenID Connect redirect URI to register at the provider (`SSO_CALLBACK_PATH`). */
+export const ssoRedirectUri = (publicOrigin: string): string =>
+  `${originOf(publicOrigin)}${SSO_BASE}/callback/oidc`;
+
+/** The SAML assertion consumer service the provider posts to (`SAML_ACS_PATH`). */
+export const samlAcsUrl = (publicOrigin: string): string =>
+  `${originOf(publicOrigin)}${SSO_BASE}/saml2/sp/acs/saml`;
+
+/** Atlas's SAML entity ID, which is also its metadata address (`samlEntityId`). */
+export const samlEntityId = (publicOrigin: string): string =>
+  `${originOf(publicOrigin)}${SSO_BASE}/saml2/sp/metadata?providerId=saml`;
+
+/**
+ * What the mapped groups decide for the tester, in the server's words (`groupsSentence`,
+ * server/managed/setup-probes.mjs); a passed single sign-on test's message ends with the one
+ * its `groups` names.
+ */
+export const GROUP_SENTENCES = {
+  administrator: "Your groups make you an administrator of Atlas.",
+  member: "Your groups admit you to Atlas as a member.",
+  refused:
+    "You are in none of the mapped groups, so Atlas would refuse you. Add yourself to an admission or administrator group, or check the groups claim, before others sign in.",
+} as const satisfies Record<GroupDecision, string>;
+export type { GroupDecision };
+
+/**
+ * The decision a passed single sign-on test reports (its `groups`), or `null` for any other
+ * answer. The message's wording plays no part.
+ */
+export function groupDecisionOf(result: ProbeResult): GroupDecision | null {
+  if (result.kind !== "success") return null;
+  return result.groups && Object.hasOwn(GROUP_SENTENCES, result.groups)
+    ? result.groups
+    : null;
+}
+
+/**
+ * How a test answer stands for the draft as it is now: `current` (nothing it proved changed),
+ * `stale` (a new test is needed), or, for enterprise single sign-on only, `groups-changed`:
+ * the pass for the provider's values stays (the server's digest leaves the group mapping
+ * out, so a save needs no new test), but what the groups decided for the tester is out of date.
+ */
+export type TestStanding = "current" | "groups-changed" | "stale";
+
+export function testStanding(
+  tested: SignInDraft,
+  draft: SignInDraft,
+): TestStanding {
+  if (tested === draft) return "current";
+  if (
+    tested.provider !== "enterprise-sso" ||
+    draft.provider !== "enterprise-sso" ||
+    tested.sso.protocol !== draft.sso.protocol ||
+    SSO_PROTOCOL_FIELDS[draft.sso.protocol].some(
+      (field) => tested.sso[field] !== draft.sso[field],
+    )
+  )
+    return "stale";
+  return SSO_MAPPING_FIELDS.some(
+    (field) => tested.sso[field] !== draft.sso[field],
+  )
+    ? "groups-changed"
+    : "current";
+}
+
+/**
+ * The answer as the form shows it. With the group mapping changed since a passed single
+ * sign-on test, the groups' sentence is replaced by `staleNote` until the next test.
+ */
+export function shownTestResult(
+  answer: ProbeResult,
+  standing: TestStanding,
+  staleNote: string,
+): ProbeResult {
+  if (standing !== "groups-changed" || answer.kind !== "success") return answer;
+  const decision = groupDecisionOf(answer);
+  const sentence = decision ? GROUP_SENTENCES[decision] : null;
+  const kept =
+    sentence && answer.message.endsWith(sentence)
+      ? answer.message.slice(0, -sentence.length).trimEnd()
+      : answer.message;
+  // The groups' answer is out of date: the shown result carries none.
+  return { kind: "success", message: `${kept} ${staleNote}` };
 }
 
 function splitList(text: string): string[] {

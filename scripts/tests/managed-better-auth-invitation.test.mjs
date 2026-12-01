@@ -617,7 +617,7 @@ test("reset: a password account gets one email from the system sender in the Atl
     google: false,
     passkey: true,
     passwordReset: true,
-    sso: false,
+    sso: null,
   });
   const before = Date.now();
   const asked = await f.call("POST", `${PREFIX}/request-password-reset`, {

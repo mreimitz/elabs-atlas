@@ -1318,6 +1318,47 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
     },
   );
 
+  // DG-399 D7a: the administrator's pending test sign-in is a reserved
+  // deployment setting, spent once by a compare-and-swap through the
+  // runtime's UPDATE(value, sealed, updated_at) grant: only the caller that
+  // still sees the held value wins, and clearing writes "" (no DELETE).
+  await t.test(
+    "atlas_runtime spends a reserved deployment setting once, by its held value",
+    async () => {
+      const key = "sign-in-test.probe";
+      const at = new Date();
+      await pgStore.transaction((tx) =>
+        tx.setup.putSetting(key, "sealed-attempt-a", true, at),
+      );
+      assert.equal(
+        await pgStore.transaction((tx) =>
+          tx.setup.replaceSetting(key, "sealed-attempt-b", "", false, at),
+        ),
+        false,
+      );
+      const swaps = await Promise.all(
+        [0, 1].map(() =>
+          pgStore.transaction((tx) =>
+            tx.setup.replaceSetting(key, "sealed-attempt-a", "", false, at),
+          ),
+        ),
+      );
+      assert.deepEqual(swaps.sort(), [false, true]);
+      assert.deepEqual(
+        [...(await pgStore.read((tx) => tx.setup.settings([key])))],
+        [[key, { value: "", sealed: false }]],
+      );
+      // A read transaction cannot spend it.
+      await assert.rejects(
+        pgStore.read((tx) => tx.setup.replaceSetting(key, "", "x", false, at)),
+      );
+      await appSu.query(
+        "DELETE FROM public.deployment_settings WHERE key = $1",
+        [key],
+      );
+    },
+  );
+
   // DG-401 slice B (schema 115): one pending test sign-in, held by hashes
   // and a sealed attempt, is spent once by its matching state and binding
   // before it expires, never once setup is complete; the result and the

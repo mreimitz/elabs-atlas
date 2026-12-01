@@ -1,5 +1,5 @@
 /**
- * DG-401 (design prototype): the development preview of the setup wizard. Each screen and state
+ * DG-401: the development preview of the setup wizard. Each screen and state
  * opens from the address (`?screen=<name>&scheme=light|dark`), so a screenshot set is one
  * address per state. No product route reaches this file; only `vite.config.mjs` beside it
  * serves it.
@@ -42,20 +42,27 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   "token-wrong": {
     kind: "token",
     token: "atlas-setup-0000-0000",
-    answer: "wrong",
+    answer: "refused",
   },
-  organization: { kind: "wizard", start: { step: "organization" } },
-  "sign-in": { kind: "wizard", start: { step: "sign-in" } },
+  organization: {
+    kind: "wizard",
+    state: SETUP_STATE,
+    start: { step: "organization" },
+  },
+  "sign-in": { kind: "wizard", state: SETUP_STATE, start: { step: "sign-in" } },
   "sign-in-dialog": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: { step: "sign-in", dialogOpen: true },
   },
   "sign-in-dialog-success": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: { step: "sign-in", dialogOpen: true, dialogResult: TESTED },
   },
   "sign-in-dialog-error": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: {
       step: "sign-in",
       dialogOpen: true,
@@ -64,10 +71,12 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   },
   "sign-in-personal-dialog": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: { step: "sign-in", provider: "better-auth", dialogOpen: true },
   },
   "sign-in-personal-dialog-error": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: {
       step: "sign-in",
       provider: "better-auth",
@@ -77,10 +86,12 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   },
   "sign-in-tested": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: { step: "sign-in", signInSaved: TESTED },
   },
   email: {
     kind: "wizard",
+    state: SETUP_STATE,
     start: {
       step: "email",
       signInSaved: TESTED,
@@ -89,6 +100,7 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   },
   "email-success": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: {
       step: "email",
       signInSaved: TESTED,
@@ -98,6 +110,7 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   },
   "email-error": {
     kind: "wizard",
+    state: SETUP_STATE,
     start: {
       step: "email",
       signInSaved: TESTED,
@@ -107,15 +120,16 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
   },
   administrator: {
     kind: "wizard",
-    start: {
-      step: "administrator",
-      signInSaved: TESTED,
+    state: {
+      ...SETUP_STATE,
+      signInTest: TESTED,
       administrator: FIXTURE_ADMINISTRATOR,
     },
+    start: { step: "administrator", signInSaved: TESTED },
   },
   complete: {
     kind: "complete",
-    administratorName: FIXTURE_ADMINISTRATOR.displayName,
+    administratorName: FIXTURE_ADMINISTRATOR.name,
   },
 };
 
@@ -127,6 +141,8 @@ const scenario: FixtureScenario =
   params.get("scenario") === "failure" ? "failure" : "success";
 // Screenshots want no waiting; a person clicking through wants to see the pending text.
 const api = fixtureSetupApi(scenario, params.has("instant") ? 0 : 700);
+// A screen inside the wizard starts with the token already accepted, so its saves answer.
+if (screen.kind === "wizard") await api.submitToken(FIXTURE_TOKEN);
 
 installSchemeMarker();
 console.info(`[setup-preview] token for this preview: ${FIXTURE_TOKEN}`);
@@ -139,12 +155,7 @@ createRoot(document.getElementById("root")!).render(
       storageKey={null}
     >
       <TooltipProvider>
-        <SetupFlow
-          api={api}
-          state={SETUP_STATE}
-          initial={screen}
-          onSignIn={() => console.info("[setup-preview] sign in")}
-        />
+        <SetupFlow api={api} initial={screen} />
       </TooltipProvider>
     </ThemeProvider>
   </StrictMode>,

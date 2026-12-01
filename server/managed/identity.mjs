@@ -567,8 +567,18 @@ export function assembleIdentity({
   readinessCacheMs = 10000,
   logger = () => {},
   create,
+  subjectProvider,
 }) {
   requireIdentityConfig(config);
+  // DG-401 C2: only the development identity, composed by the setup walk of
+  // the development harness (scripts/dev-managed.mjs --setup-walk), may
+  // record its people under "entra", the provider the setup wizard writes
+  // for the first administrator. Every other assembly issues under its kind.
+  if (
+    subjectProvider !== undefined &&
+    (kind !== "development" || subjectProvider !== "entra")
+  )
+    throw new IdentityError("identity-unavailable");
   if (
     !Number.isSafeInteger(readinessCacheMs) ||
     readinessCacheMs < 0 ||
@@ -596,7 +606,7 @@ export function assembleIdentity({
     config,
     store,
     directory,
-    provider: kind,
+    provider: subjectProvider ?? kind,
     clock,
   });
   const principals = principalInspection(directory);

@@ -610,13 +610,14 @@ test("a test sign-in starts on Microsoft's hosts and its callback is the wizard'
   assert.equal(identityCalls.length, single + 1);
   assert.deepEqual(h.store.db.row.probe_binding_hash, sha256(probe));
 
-  // With it: the wizard's. 303 to the wizard, the cookie cleared, passed.
+  // With it: the wizard's. 303 back to the wizard's page (DG-401 C2: the sign-in window
+  // lands on /setup, tells the wizard and closes), the cookie cleared, passed.
   const before = identityCalls.length;
   const done = await call(back, {
     headers: { cookie: `${SETUP_PROBE_COOKIE}=${probe}` },
   });
   assert.equal(done.status, 303);
-  assert.equal(done.headers.location, "/");
+  assert.equal(done.headers.location, "/setup");
   assert.match(
     done.headers["set-cookie"][0],
     new RegExp(`^${SETUP_PROBE_COOKIE}=; Path=/; Max-Age=0;`),

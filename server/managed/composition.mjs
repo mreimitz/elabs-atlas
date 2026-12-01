@@ -1007,6 +1007,9 @@ function composeWith({
       keys: cursors.keys ?? null,
       clock,
       logger: (event) => logSafely(logger ?? (() => {}), event),
+      // DG-401 slice C2: the development walk's stand-in provider network
+      // (scripts/dev-entra-fake.mjs); production passes no seam.
+      ...(seams?.setupProbes ? { probes: seams.setupProbes } : {}),
     });
   }
   // DG-388: the convert service's settings, read once; its status is reported below.

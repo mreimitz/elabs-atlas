@@ -1,9 +1,8 @@
 /**
- * DG-401 (design prototype, owner decision 2026-11-29): the stand-in data and the stand-in
- * server for the setup wizard's screens. Nothing here talks to a server. The shapes follow
- * contract drafts D (identity port) and E (mail port) of RS-35, which are proposals until
- * DG-401, DG-397 and DG-403 make them current; the wiring swaps this module for a client of the
- * real setup routes and keeps every screen as it is.
+ * DG-401: the setup wizard's shapes, as the setup routes send and take them
+ * (`schema/managed-api.v1.json`, `/api/setup/*`), and the stand-in server the design preview
+ * (`preview/`) and the model tests use. Nothing here talks to a server: the product uses
+ * `setup-api.ts` (slice C2).
  *
  * Every value is invented: no real secret, tenant ID, person or company. IDs use the reserved
  * all-digit UUID pattern, addresses the reserved `example.org` domain.
@@ -51,8 +50,6 @@ export interface OrganizationSettings {
   readonly shortName: SetupSetting<string>;
   /** `ATLAS_PUBLIC_ORIGIN`, the address of this Atlas. */
   readonly publicOrigin: SetupSetting<string>;
-  /** An uploaded logo's file name, or `null` for the pack's own logo. */
-  readonly logo: SetupSetting<string | null>;
 }
 
 export interface EntraSettings {
@@ -83,10 +80,10 @@ export interface PersonalSignInSettings {
 }
 
 export interface SignInSettings {
-  /** `ATLAS_IDENTITY_PROVIDER`. */
-  readonly provider: SetupSetting<IdentityKind>;
-  /** `ATLAS_ADMISSION_POLICY`. */
-  readonly admission: SetupSetting<AdmissionPolicy>;
+  /** `ATLAS_IDENTITY_PROVIDER`; `""` until one is chosen (a new database). */
+  readonly provider: SetupSetting<IdentityKind | "">;
+  /** `ATLAS_ADMISSION_POLICY`; `""` until one is chosen. */
+  readonly admission: SetupSetting<AdmissionPolicy | "">;
   /** `ATLAS_ADMISSION_DOMAINS`, comma separated. */
   readonly domains: SetupSetting<string>;
   readonly entra: EntraSettings;
@@ -103,26 +100,40 @@ export interface SmtpSettings {
 }
 
 export interface MailSettings {
-  readonly adapter: SetupSetting<MailAdapter>;
+  /** `ATLAS_MAIL`; `""` until one is chosen (a new database). */
+  readonly adapter: SetupSetting<MailAdapter | "">;
   readonly smtp: SmtpSettings;
 }
 
-export interface AdministratorDraft {
-  readonly displayName: string;
+/**
+ * Who becomes the first administrator: the person whose test sign-in passed with exactly the
+ * settings Atlas would use (read-only; the server never takes it from the wizard).
+ */
+export interface SetupAdministrator {
+  readonly provider: IdentityKind;
+  readonly name: string;
   readonly email: string;
 }
 
-/** Which adapters this server build can offer (D1 registered kinds; E1 adapters). */
+/**
+ * Which adapters this server build can offer (D1 registered kinds; E1 adapters), and the
+ * choices built but not offered yet (owner decisions 2026-11-30: open admission, the logo).
+ */
 export interface SetupCapabilities {
   readonly identity: Readonly<Record<IdentityKind, boolean>>;
+  readonly admission: { readonly open: boolean };
+  readonly logo: boolean;
 }
 
-/** What `GET` of the setup state returns once the token was accepted. */
+/** What `GET /api/setup/state` returns once the token was accepted. */
 export interface SetupState {
   readonly capabilities: SetupCapabilities;
   readonly organization: OrganizationSettings;
   readonly signIn: SignInSettings;
   readonly mail: MailSettings;
+  /** The last test sign-in's answer, or `null` before the first. */
+  readonly signInTest: ProbeResult | null;
+  readonly administrator: SetupAdministrator | null;
 }
 
 /**
@@ -137,22 +148,53 @@ export type ProbeResult =
       readonly providerCode?: string;
     };
 
-export type TokenAnswer = "accepted" | "wrong" | "used";
+/**
+ * The server answers every refused token alike (wrong, used or expired), so the screen cannot
+ * tell them apart either.
+ */
+export type TokenAnswer = "accepted" | "refused";
 
-/** The seam the screens call; the DG-401 build implements it against the server. */
+/**
+ * A save or test the server refused with a plain reason (HTTP 422); the screens show `message`.
+ */
+export class SetupRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SetupRefusedError";
+  }
+}
+
+/**
+ * The setup session is gone (HTTP 404): setup finished elsewhere, the session expired, or Atlas
+ * restarted. The flow returns to the token.
+ */
+export class SetupEndedError extends Error {
+  constructor() {
+    super("The setup session ended.");
+    this.name = "SetupEndedError";
+  }
+}
+
+/**
+ * The seam the screens call: `setup-api.ts` against the server, `fixtureSetupApi` in the
+ * preview. A save returns the state as the server now has it.
+ */
 export interface SetupApi {
   submitToken(token: string): Promise<TokenAnswer>;
-  state(): Promise<SetupState>;
+  /** The state, or `null` without a live setup session. */
+  state(): Promise<SetupState | null>;
+  saveOrganization(draft: OrganizationDraft): Promise<SetupState>;
   testSignIn(draft: SignInDraft): Promise<ProbeResult>;
+  saveSignIn(draft: SignInDraft): Promise<SetupState>;
   sendTestMessage(draft: MailDraft, to: string): Promise<ProbeResult>;
-  complete(draft: SetupDraft): Promise<{ readonly signInUrl: string }>;
+  saveMail(draft: MailDraft): Promise<SetupState>;
+  complete(): Promise<void>;
 }
 
 /** What the person typed, per step. Secrets are sent once and never read back. */
 export interface OrganizationDraft {
   readonly name: string;
   readonly shortName: string;
-  readonly logo: string | null;
 }
 
 export interface SignInDraft {
@@ -189,24 +231,18 @@ export interface MailDraft {
   };
 }
 
-export interface SetupDraft {
-  readonly organization: OrganizationDraft;
-  readonly signIn: SignInDraft;
-  readonly mail: MailDraft;
-  readonly administrator: AdministratorDraft;
-}
-
 /** The stand-in server state: one setting fixed by an environment key (contract D, criterion 8). */
 export const SETUP_STATE: SetupState = {
   capabilities: {
     // DG-399 (Enterprise single sign-on) has not landed: its form stays hidden.
     identity: { entra: true, "better-auth": true, "enterprise-sso": false },
+    admission: { open: false },
+    logo: false,
   },
   organization: {
     name: stored("Example Organization"),
     shortName: stored("Example"),
     publicOrigin: fixedBy("ATLAS_PUBLIC_ORIGIN", "https://atlas.example.org"),
-    logo: stored(null),
   },
   signIn: {
     provider: stored("entra"),
@@ -243,14 +279,17 @@ export const SETUP_STATE: SetupState = {
       sender: stored("atlas@example.org"),
     },
   },
+  signInTest: null,
+  administrator: null,
 };
 
 /** The stand-in token; the real one is printed once in the server log. */
 export const FIXTURE_TOKEN = "atlas-setup-0000-0000-0000";
 
-/** The stand-in administrator, prefilled in the preview. */
-export const FIXTURE_ADMINISTRATOR: AdministratorDraft = {
-  displayName: "Sam Example",
+/** The stand-in person whose test sign-in passes; the preview shows them as administrator. */
+export const FIXTURE_ADMINISTRATOR: SetupAdministrator = {
+  provider: "entra",
+  name: "Sam Example",
   email: "sam@example.org",
 };
 
@@ -291,39 +330,90 @@ export function fixtureSetupApi(
   scenario: FixtureScenario = "success",
   delayMs = 600,
 ): SetupApi {
+  let state: SetupState = SETUP_STATE;
+  let admitted = false;
+  const live = () => {
+    if (!admitted) throw new SetupEndedError();
+    return state;
+  };
   return {
     async submitToken(token) {
       await pause(delayMs);
-      return token.trim() === FIXTURE_TOKEN ? "accepted" : "wrong";
+      if (token.trim() !== FIXTURE_TOKEN) return "refused";
+      admitted = true;
+      return "accepted";
     },
     async state() {
-      return SETUP_STATE;
+      return admitted ? state : null;
+    },
+    async saveOrganization(draft) {
+      await pause(delayMs);
+      const { organization } = live();
+      state = {
+        ...state,
+        organization: {
+          ...organization,
+          name: stored(draft.name),
+          shortName: stored(draft.shortName),
+        },
+      };
+      return state;
     },
     async testSignIn(draft) {
       await pause(delayMs);
-      if (scenario === "failure") return FIXTURE_FAILURES[draft.provider];
-      return {
-        kind: "success",
-        message:
-          draft.provider === "entra"
-            ? "Microsoft signed you in and Atlas read your groups. People in the groups you named can sign in."
-            : "Google signed you in and Atlas read your email address. Nothing was stored.",
+      live();
+      const answer: ProbeResult =
+        scenario === "failure"
+          ? FIXTURE_FAILURES[draft.provider]
+          : {
+              kind: "success",
+              message:
+                draft.provider === "entra"
+                  ? "Sign-in works: Microsoft Entra accepted these settings and signed you in."
+                  : "Sign-in works: Google accepted these settings and signed you in.",
+            };
+      state = {
+        ...state,
+        signInTest: answer,
+        administrator:
+          answer.kind === "success"
+            ? { ...FIXTURE_ADMINISTRATOR, provider: draft.provider }
+            : null,
       };
+      return answer;
     },
-    async sendTestMessage(draft, to) {
+    async saveSignIn(draft) {
       await pause(delayMs);
+      const { signIn } = live();
+      state = {
+        ...state,
+        signIn: {
+          ...signIn,
+          provider: stored(draft.provider),
+          admission: stored(draft.admission),
+        },
+      };
+      return state;
+    },
+    async sendTestMessage(_draft, to) {
+      await pause(delayMs);
+      live();
       if (scenario === "failure") return FIXTURE_FAILURES.mail;
       return {
         kind: "success",
-        message:
-          draft.adapter === "graph-delegated"
-            ? `Sent from your own mailbox to ${to}. Check that it arrived.`
-            : `The mail server accepted a message to ${to}. Check that it arrived.`,
+        message: `Atlas sent a test email to ${to}. Check that it arrived.`,
       };
+    },
+    async saveMail(draft) {
+      await pause(delayMs);
+      const { mail } = live();
+      state = { ...state, mail: { ...mail, adapter: stored(draft.adapter) } };
+      return state;
     },
     async complete() {
       await pause(delayMs);
-      return { signInUrl: "/api/auth/login?returnPath=%2F" };
+      live();
+      admitted = false;
     },
   };
 }

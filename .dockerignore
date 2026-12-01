@@ -38,6 +38,7 @@
 !scripts/css-test-loader.mjs
 # atlas dev in the builder (DG-390)
 !scripts/dev-managed.mjs
+!scripts/dev-entra-fake.mjs
 !scripts/illustration-author.mjs
 !scripts/release/
 !scripts/release/version.mjs

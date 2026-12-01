@@ -277,6 +277,34 @@ test("DG-397: --identity better-auth only with --ephemeral, and no other kind", 
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });
 
+test("DG-401: --setup-walk only with --ephemeral, without example content or another identity", () => {
+  const options = parseDevArgs(["--ephemeral", "--setup-walk", "--json"]);
+  assert.equal(options.setupWalk, true);
+  assert.equal(options.ephemeral, true);
+  // Setup is open only on an empty database.
+  assert.equal(options.seed, false);
+  assert.equal(parseDevArgs([]).setupWalk, undefined);
+  // Its first administrator would stay in the shared development database: refused.
+  for (const argv of [
+    ["--setup-walk"],
+    ["--setup-walk", "--port", "0", "--json"],
+    ["--setup-walk", "--external-database"],
+  ])
+    assert.throws(
+      () => parseDevArgs(argv),
+      (error) =>
+        error instanceof DevUsageError &&
+        error.message.startsWith("--setup-walk works only with --ephemeral"),
+      argv.join(" "),
+    );
+  for (const argv of [
+    ["--ephemeral", "--setup-walk", "--identity", "better-auth"],
+    ["--ephemeral", "--setup-walk=1"],
+    ["--ephemeral", "--setup-walk", "--setup-walk"],
+  ])
+    assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
+});
+
 test("DG-390: --external-database is a plain flag that excludes --reset, --ephemeral and --db-port", () => {
   assert.equal(parseDevArgs(["--external-database"]).externalDatabase, true);
   const full = parseDevArgs([

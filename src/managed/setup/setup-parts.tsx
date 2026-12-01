@@ -392,12 +392,12 @@ export function TestResult({ result }: { result: ProbeResult }) {
 /** A live region that holds a test's answer, so it is read when it arrives. */
 export function TestOutcome({
   result,
-  pending,
-  pendingText,
+  pending = false,
+  pendingText = "",
 }: {
   result: ProbeResult | null;
-  pending: boolean;
-  pendingText: string;
+  pending?: boolean;
+  pendingText?: string;
 }) {
   return (
     <div role="status" aria-live="polite" className="empty:hidden">

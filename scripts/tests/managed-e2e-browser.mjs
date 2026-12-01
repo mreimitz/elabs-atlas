@@ -406,6 +406,8 @@ import {
 import { pdfPageCount } from "../../services/render/service.mjs";
 import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
+import { FAKE_ENTRA, fakeEntraAuthorize } from "../dev-entra-fake.mjs";
+import { ORGANIZATION_META } from "../../server/managed/organization-meta.mjs";
 import { startFakeConvertService } from "./helpers/fake-convert-service.mjs";
 import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
 import { selectSteps } from "./helpers/walk-steps.mjs";
@@ -92511,6 +92513,281 @@ async function stalePinsWalk(origin, { admin, adminName }) {
   }
 }
 
+/**
+ * DG-401 slice C2: the setup wizard on an empty database, in a real browser, against a hosted
+ * mode of its own (`pnpm dev:managed --ephemeral --setup-walk`, never the walk's seeded one).
+ * The token from the server log opens the wizard; the test sign-in runs in its own window
+ * through the stand-in Microsoft Entra (scripts/dev-entra-fake.mjs: the browser's visit to
+ * Microsoft is answered here, the code exchange by the server's fake network). A wrong secret
+ * and an unreachable mail server each show a plain failure; the person who signed in, the
+ * development user Bea, becomes the first administrator; afterwards every setup route answers
+ * 404 and Bea signs in as an administrator.
+ */
+async function setupWizardWalk(browser) {
+  const setupHarness = startDevManagedHarness(["--setup-walk"], {
+    logFile: join(out, "setup-walk-server.log"),
+  });
+  try {
+    const started = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "dev-managed-ready",
+      "the setup walk's readiness",
+    );
+    const origin = started.origin;
+    check(
+      "setup walk: the hosted mode started on an empty database",
+      started.setupWalk === true && !started.seed,
+      JSON.stringify({ setupWalk: started.setupWalk, seed: started.seed }),
+    );
+    const issued = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "setup-token",
+      "the setup token",
+    );
+    check(
+      "setup walk: the log names the setup address with the token",
+      typeof issued.token === "string" &&
+        issued.message?.includes(`Open ${origin}/setup `),
+      issued.message,
+    );
+
+    const page = (await person(browser, "setup")).page;
+    pages.push(page);
+    // The browser's visit to Microsoft: answered with the callback, as Microsoft would.
+    await page
+      .context()
+      .route("https://login.microsoftonline.com/**", (route) =>
+        route.fulfill({
+          status: 302,
+          headers: { Location: fakeEntraAuthorize(route.request().url()) },
+        }),
+      );
+    await page.goto(`${origin}/setup`, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const gate = page.locator('[data-slot="setup-token-gate"]');
+    await verify("setup walk: /setup asks for the setup token", () =>
+      expect(gate).toBeVisible({ timeout: 120_000 }),
+    );
+    const meta = await page.evaluate(
+      (name) =>
+        document
+          .querySelector(`meta[name="${name}"]`)
+          ?.getAttribute("content") ?? "",
+      ORGANIZATION_META.name,
+    );
+    check(
+      "setup walk: the page carries the organization's name for the browser",
+      meta.trim() !== "",
+      meta,
+    );
+    const tokenField = gate.getByLabel("Setup token");
+    await tokenField.fill("atlas-setup-wrong");
+    await gate.getByRole("button", { name: "Continue", exact: true }).click();
+    await verify("setup walk: a wrong token is refused in plain words", () =>
+      expect(gate.getByText("Atlas did not accept that token.")).toBeVisible(),
+    );
+    await tokenField.fill(issued.token);
+    await gate.getByRole("button", { name: "Continue", exact: true }).click();
+    const wizard = page.locator('[data-slot="setup-card"]');
+    const proceed = wizard.locator('[data-action="continue"]');
+
+    // Your organization.
+    await verify(
+      "setup walk: the right token opens the organization step",
+      () =>
+        expect(
+          page.getByRole("heading", { name: "Your organization", exact: true }),
+        ).toBeVisible({ timeout: 30_000 }),
+    );
+    // Contract D, criterion 8: the public address comes only from ATLAS_PUBLIC_ORIGIN,
+    // so the wizard shows it as fixed, with the server's value, and it cannot be typed in.
+    await verify(
+      "setup walk: the address set by the environment is shown as fixed",
+      async () => {
+        const fixed = wizard.locator(
+          '[data-setting-fixed="ATLAS_PUBLIC_ORIGIN"]',
+        );
+        await expect(fixed).toBeVisible();
+        await expect(fixed).toContainText("ATLAS_PUBLIC_ORIGIN");
+        const input = fixed.locator("input");
+        await expect(input).toHaveValue(origin);
+        await expect(input).not.toBeEditable();
+      },
+    );
+    await wizard
+      .getByLabel("Organization name", { exact: true })
+      .fill("Walk & Setup <Co>");
+    await wizard.getByLabel("Short name", { exact: true }).fill("Walk");
+    await proceed.click();
+
+    // How people sign in: Microsoft Entra ID through the stand-in.
+    await verify("setup walk: saving the organization opens sign-in", () =>
+      expect(
+        page.getByRole("heading", { name: "How people sign in", exact: true }),
+      ).toBeVisible({ timeout: 30_000 }),
+    );
+    await wizard
+      .getByRole("radiogroup", { name: "Sign-in method" })
+      .getByText("Microsoft Entra ID", { exact: true })
+      .click();
+    await wizard.locator('[data-action="open-sign-in-setup"]').click();
+    const dialog = page.locator('[data-slot="sign-in-provider-dialog"]');
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByLabel("Directory (tenant) ID", { exact: true })
+      .fill(FAKE_ENTRA.tenantId);
+    await dialog
+      .getByLabel("Application (client) ID", { exact: true })
+      .fill(FAKE_ENTRA.clientId);
+    const secret = dialog.getByLabel("Client secret", { exact: true });
+    await secret.fill("not-the-secret");
+    await dialog
+      .getByText("Only people an administrator invites", { exact: true })
+      .click();
+    const outcome = dialog.locator('[data-slot="setup-test-result"]');
+    const testSignIn = async () => {
+      const popup = page.waitForEvent("popup", { timeout: 30_000 });
+      await dialog.locator('[data-action="test-sign-in"]').click();
+      // The window comes back to /setup, tells the wizard and closes itself.
+      await (await popup).waitForEvent("close", { timeout: 60_000 });
+    };
+    await testSignIn();
+    await verify(
+      "setup walk: a wrong client secret fails the test in plain words",
+      async () => {
+        await expect(outcome).toHaveAttribute("data-result", "failure", {
+          timeout: 30_000,
+        });
+        await expect(outcome).toContainText(
+          "Microsoft Entra refused the client secret.",
+        );
+      },
+    );
+    await secret.fill(FAKE_ENTRA.clientSecret);
+    await testSignIn();
+    await verify("setup walk: the right secret passes the test", () =>
+      expect(outcome).toHaveAttribute("data-result", "success", {
+        timeout: 30_000,
+      }),
+    );
+    await dialog.locator('[data-action="save-sign-in"]').click();
+    await verify("setup walk: the tested sign-in is saved", async () => {
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+      await expect(
+        wizard.locator('[data-slot="sign-in-method-status"]'),
+      ).toHaveAttribute("data-tested", "true");
+    });
+    await proceed.click();
+
+    // Email: an unreachable mail server fails; no email instead.
+    await verify("setup walk: sign-in done, the email step follows", () =>
+      expect(
+        page.getByRole("heading", { name: "Email", exact: true }),
+      ).toBeVisible({
+        timeout: 30_000,
+      }),
+    );
+    const closedPort = await new Promise((done) => {
+      const probe = createServer().listen(0, "127.0.0.1", () => {
+        const { port } = probe.address();
+        probe.close(() => done(port));
+      });
+    });
+    await wizard
+      .getByRole("radiogroup", { name: "How messages are sent" })
+      .getByText("From one Atlas address", { exact: true })
+      .click();
+    await wizard
+      .getByLabel("Server address", { exact: true })
+      .fill("127.0.0.1");
+    await wizard.getByLabel("Port", { exact: true }).fill(String(closedPort));
+    await wizard
+      .getByLabel("Send from", { exact: true })
+      .fill("atlas@atlas-dev.invalid");
+    await wizard
+      .getByLabel("Send the test to", { exact: true })
+      .fill(FAKE_ENTRA.person.email);
+    await wizard
+      .getByRole("button", { name: "Send test message", exact: true })
+      .click();
+    await verify("setup walk: an unreachable mail server fails the test", () =>
+      expect(wizard.locator('[data-slot="setup-test-result"]')).toHaveAttribute(
+        "data-result",
+        "failure",
+        { timeout: 60_000 },
+      ),
+    );
+    await verify(
+      "setup walk: without a passed test, email cannot continue",
+      () => expect(proceed).toBeDisabled(),
+    );
+    await wizard
+      .getByRole("radiogroup", { name: "How messages are sent" })
+      .getByText("Don’t send email", { exact: true })
+      .click();
+    await proceed.click();
+
+    // First administrator: the person who signed in during the test.
+    await verify(
+      "setup walk: the first administrator is the person who signed in",
+      async () => {
+        const administrator = wizard.locator(
+          '[data-slot="setup-administrator"]',
+        );
+        await expect(administrator).toBeVisible({ timeout: 30_000 });
+        await expect(administrator).toContainText(FAKE_ENTRA.person.name);
+        await expect(administrator).toContainText(FAKE_ENTRA.person.email);
+      },
+    );
+    await wizard.locator('[data-action="finish-setup"]').click();
+    await verify("setup walk: finishing shows the done sheet", async () => {
+      const done = page.locator('[data-slot="setup-complete"]');
+      await expect(done).toBeVisible({ timeout: 30_000 });
+      await expect(done).toContainText(FAKE_ENTRA.person.name);
+    });
+
+    // Setup is closed: every setup route answers one 404, the used token included.
+    const after = await page.evaluate(async (token) => {
+      const post = (path, body) =>
+        fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }).then((response) => response.status);
+      return {
+        state: (await fetch("/api/setup/state")).status,
+        token: await post("/api/setup/token", { token }),
+        complete: await post("/api/setup/complete", {}),
+      };
+    }, issued.token);
+    check(
+      "setup walk: after setup every setup route answers 404",
+      after.state === 404 && after.token === 404 && after.complete === 404,
+      JSON.stringify(after),
+    );
+
+    // Bea, the first administrator, signs in.
+    const bea = (await person(browser, "bea-after-setup")).page;
+    pages.push(bea);
+    await signIn(bea, origin, PEOPLE.bea);
+    const session = await sessionStatus(bea);
+    check(
+      "setup walk: the person who set Atlas up signs in as an administrator",
+      session.body?.deploymentRole === "platform-administrator",
+      JSON.stringify(session.body?.deploymentRole ?? session.status),
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(setupHarness);
+    record(
+      "setup walk: its hosted mode stopped cleanly",
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -93503,6 +93780,8 @@ function walkSteps(origin) {
     admin(trashSearchWalk),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
     admin(securityHeadersWalk),
+    // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.
+    step(setupWizardWalk, async () => setupWizardWalk(browser)),
   ];
 }
 

@@ -56,20 +56,26 @@ function render() {
   );
 }
 
+// DG-401 slice C2: `/setup` is the setup wizard, before any session exists; it loads apart.
+if (window.location.pathname === "/setup")
+  void import("./managed/setup/setup-page").then(({ renderSetupPage }) =>
+    renderSetupPage(document.getElementById("root")!),
+  );
 // DG-16: a share link (`#doc=…`) replaces the seed before the first render; the history
 // starts after it, so the shared document is where Undo stops.
-void loadSharedDoc().then(() => {
-  installHistory();
-  window.addEventListener("keydown", onHistoryKeyDown);
-  guardUnload(() => {
-    // A standalone picture is clean, but opening one must not discard retained unsaved text.
-    const { text, loadedText } = diagramStore.get();
-    // A managed document whose edits could not be saved holds them in memory only, even
-    // while another document is shown.
-    // A Markdown document's edits are not in this store: its session status says if they are
-    // pending, in flight or failed (`managedEditsUnsaved`).
-    return text !== loadedText || managedEditsUnsaved();
-    // DG-278: the sign-in after a session ended, every unsaved text kept in this tab.
-  }, signInMoveKept);
-  render();
-});
+else
+  void loadSharedDoc().then(() => {
+    installHistory();
+    window.addEventListener("keydown", onHistoryKeyDown);
+    guardUnload(() => {
+      // A standalone picture is clean, but opening one must not discard retained unsaved text.
+      const { text, loadedText } = diagramStore.get();
+      // A managed document whose edits could not be saved holds them in memory only, even
+      // while another document is shown.
+      // A Markdown document's edits are not in this store: its session status says if they are
+      // pending, in flight or failed (`managedEditsUnsaved`).
+      return text !== loadedText || managedEditsUnsaved();
+      // DG-278: the sign-in after a session ended, every unsaved text kept in this tab.
+    }, signInMoveKept);
+    render();
+  });

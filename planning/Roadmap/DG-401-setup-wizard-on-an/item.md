@@ -25,6 +25,7 @@ Without it a first start needs a list of environment keys and a database command
 - [ ] Steps: organization and branding; identity mode with provider form and test sign-in; email with test message; first administrator
 - [ ] A setting fixed by an environment key is shown as fixed
 - [ ] After completion the wizard is gone and cannot be reopened
+- [ ] Setup can create the first administrator from an email address and a password: whoever holds the one-time setup link becomes the administrator (owner decision 2026-12-01; a slice after C2 with a contract version of its own)
 
 ## Acceptance
 

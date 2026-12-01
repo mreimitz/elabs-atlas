@@ -6,11 +6,19 @@
  * server/managed/organization.mjs.
  */
 import { pack } from "virtual:atlas-pack";
+import { organizationFromPage } from "./runtime-organization";
+
+// DG-401 slice C2: the names in effect come from the page the server sent (the environment's,
+// else the ones the setup wizard stored), else the pack's.
+const inEffect = organizationFromPage(
+  typeof document === "undefined" ? null : document,
+  pack.organization,
+);
 
 /** The organization's name as shown to people ("Example Corp"). */
-export const organizationName = pack.organization.name;
+export const organizationName = inEffect.name;
 /** The organization's short name ("Example"). */
-export const organizationShortName = pack.organization.shortName;
+export const organizationShortName = inEffect.shortName;
 /** The product's name ("Atlas"). */
 export const productName = pack.product.name;
 

@@ -5315,12 +5315,13 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
 });
 
-// DG-401 slice A (contract 1.40.0), slice B (1.41.0) and slice C1 (1.43.0),
-// owner decisions 2026-11-30.
+// DG-401 slice A (contract 1.40.0), slice B (1.41.0), slice C1 (1.43.0) and
+// slice C2 (1.46.0), owner decisions 2026-11-30.
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
   // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
-  // (ranked search; 1.33.0 became DG-399 A's) after it is the file's version.
-  assert.equal(contract.info.version, "1.45.0");
+  // (ranked search; 1.33.0 became DG-399 A's) after it; 1.46.0 is slice
+  // C2's (the test's callback returns to /setup) and the file's version.
+  assert.equal(contract.info.version, "1.46.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5510,6 +5511,8 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
       `${SETUP_PROBE_COOKIE}=<43 base64url characters>; Path=/; Max-Age=${SETUP_PROBE_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
     ),
   );
+  // Slice C2: the test's own window comes back to the wizard's page, not the start page.
+  assert.match(start.description, /the answer is 303 to \/setup /);
   for (const op of setupOperations.filter((o) => o.method !== "get"))
     assert.match(op.description, /16 KiB/, op.operationId);
   validateManagedModel("SetupSignInTestStart", {

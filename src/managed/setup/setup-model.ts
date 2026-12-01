@@ -1,10 +1,12 @@
 /**
- * DG-401 (design prototype): the setup wizard's rules without React, so a test reads them
+ * DG-401: the setup wizard's rules without React, so a test reads them
  * directly. Which steps exist, what each needs before Continue, and how the drafts start from
  * the server's settings.
  */
 import type {
+  AdmissionPolicy,
   IdentityKind,
+  MailAdapter,
   MailDraft,
   OrganizationDraft,
   ProbeResult,
@@ -12,7 +14,6 @@ import type {
   SetupSetting,
   SetupState,
   SignInDraft,
-  AdministratorDraft,
 } from "./setup-fixtures";
 
 export const SETUP_STEPS = [
@@ -42,15 +43,38 @@ export function offeredProviders(
 }
 
 export function organizationDraft(state: SetupState): OrganizationDraft {
-  const { name, shortName, logo } = state.organization;
-  return { name: name.value, shortName: shortName.value, logo: logo.value };
+  const { name, shortName } = state.organization;
+  return { name: name.value, shortName: shortName.value };
 }
 
+const IDENTITY_KINDS: readonly string[] = [
+  "entra",
+  "better-auth",
+  "enterprise-sso",
+];
+const ADMISSION_POLICIES: readonly string[] = [
+  "directory-groups",
+  "invitation",
+  "domain",
+  "open",
+];
+const MAIL_ADAPTERS: readonly string[] = ["graph-delegated", "smtp", "none"];
+
+/**
+ * The sign-in draft the step starts from. On a new database the server reports the method and
+ * the admission as `""` (not chosen yet); the draft then starts from the first method offered
+ * and that method's first admission form, as choosing it on the screen does.
+ */
 export function signInDraft(state: SetupState): SignInDraft {
   const { provider, admission, domains, entra, personal } = state.signIn;
+  const kind = IDENTITY_KINDS.includes(provider.value)
+    ? (provider.value as IdentityKind)
+    : (offeredProviders(state.capabilities)[0] ?? "entra");
   return {
-    provider: provider.value,
-    admission: admission.value,
+    provider: kind,
+    admission: ADMISSION_POLICIES.includes(admission.value)
+      ? (admission.value as AdmissionPolicy)
+      : (admissionFormsFor(kind, state.capabilities)[0] ?? "invitation"),
     domains: domains.value,
     entra: {
       tenantId: entra.tenantId.value,
@@ -71,10 +95,17 @@ export function signInDraft(state: SetupState): SignInDraft {
   };
 }
 
+/**
+ * The mail draft the step starts from. On a new database the server reports the adapter as
+ * `""` (not chosen yet); the draft then starts from one Atlas address (SMTP), which every
+ * sign-in method can use.
+ */
 export function mailDraft(state: SetupState): MailDraft {
   const { adapter, smtp } = state.mail;
   return {
-    adapter: adapter.value,
+    adapter: MAIL_ADAPTERS.includes(adapter.value)
+      ? (adapter.value as MailAdapter)
+      : "smtp",
     smtp: {
       host: smtp.host.value,
       port: smtp.port.value,
@@ -168,21 +199,19 @@ export function mailErrors(draft: MailDraft, secretHeld: boolean): FieldErrors {
   return errors;
 }
 
-export function administratorErrors(draft: AdministratorDraft): FieldErrors {
-  const errors: Record<string, string> = {};
-  if (!draft.displayName.trim()) errors.displayName = "Enter a name.";
-  if (!EMAIL.test(draft.email.trim()))
-    errors.email = "Enter the email address this person signs in with.";
-  return errors;
-}
-
-/** The admission forms a provider can use (D3: groups need complete group evidence). */
+/**
+ * The admission forms a provider can use (D3: groups need complete group evidence). Open
+ * admission is offered only where the server says so (`capabilities.admission.open`; owner
+ * decision 2026-11-30: not yet).
+ */
 export function admissionFormsFor(
   provider: IdentityKind,
+  capabilities: SetupCapabilities,
 ): readonly SignInDraft["admission"][] {
-  return provider === "entra"
-    ? ["directory-groups", "invitation", "domain"]
-    : ["invitation", "domain", "open"];
+  if (provider === "entra") return ["directory-groups", "invitation", "domain"];
+  return capabilities.admission.open
+    ? ["invitation", "domain", "open"]
+    : ["invitation", "domain"];
 }
 
 /** Whether the provider in the draft already has its secret on the server. */
@@ -207,7 +236,8 @@ export const ownMailboxOffered = (draft: SignInDraft): boolean =>
 
 /**
  * Whether Continue is offered on a step. Sign-in needs a passed test of the form as it stands;
- * email needs a passed test unless no email is sent.
+ * email needs a passed test only for an SMTP server (the other choices have nothing to test);
+ * the administrator step needs the person a passed test sign-in recorded.
  */
 export function canContinue(
   step: SetupStepId,
@@ -217,7 +247,7 @@ export function canContinue(
     mail: MailDraft;
     mailErrors: FieldErrors;
     mailTested: ProbeResult | null;
-    administrator: AdministratorDraft;
+    administrator: SetupState["administrator"];
   },
 ): boolean {
   switch (step) {
@@ -227,12 +257,12 @@ export function canContinue(
       return input.signInTested?.kind === "success";
     case "email":
       return (
-        input.mail.adapter === "none" ||
+        input.mail.adapter !== "smtp" ||
         (Object.keys(input.mailErrors).length === 0 &&
           input.mailTested?.kind === "success")
       );
     case "administrator":
-      return Object.keys(administratorErrors(input.administrator)).length === 0;
+      return input.administrator !== null;
   }
 }
 

@@ -20,6 +20,8 @@ const LOCAL_ONLY = [
   "server/catalog-fs.mjs",
   // DG-347: the catalog files on disk with the pack layered over them (build and catalog reader).
   "server/pack-catalog-files.mjs",
+  // DG-401 C2: the stand-in Microsoft Entra of the setup wizard's walk step (development only).
+  "scripts/dev-entra-fake.mjs",
 ];
 // The test helpers, among them the spec checker the MCP parity tests compare against.
 const LOCAL_ONLY_DIRS = ["scripts/tests/"];

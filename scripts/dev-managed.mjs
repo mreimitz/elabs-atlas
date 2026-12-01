@@ -112,6 +112,7 @@ export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
        pnpm dev:managed --ephemeral --identity better-auth [--port <n>] [--json]
+       pnpm dev:managed --ephemeral --setup-walk [--port <n>] [--json]
        node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
 
@@ -129,6 +130,9 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
                   Personal sign-in (email and password, passkey; no Google) instead of
                   the test users; only with --ephemeral. Creates an owner account and no
                   example content; its email and password are only in the --json ready line
+  --setup-walk    The setup wizard on an empty database, its test sign-in answered by a
+                  stand-in Microsoft Entra (scripts/dev-entra-fake.mjs); only with
+                  --ephemeral. Creates no example content; the setup token is logged
   --external-database
                   Use the PostgreSQL in the environment variable ATLAS_DATABASE_URL
                   (postgresql://...); runs no Docker command, keeps nothing in ~/
@@ -222,6 +226,10 @@ export function parseDevArgs(argv) {
         options.identity = kind;
         break;
       }
+      case "--setup-walk":
+        plain();
+        options.setupWalk = true;
+        break;
       case "--external-database":
         plain();
         options.externalDatabase = true;
@@ -265,6 +273,18 @@ export function parseDevArgs(argv) {
     throw new DevUsageError(
       "--identity better-auth works only with --ephemeral: it creates an owner account in a throwaway database.",
     );
+  // The setup walk makes its first administrator through a stand-in provider; the shared
+  // development database must never keep one.
+  if (options.setupWalk && !options.ephemeral)
+    throw new DevUsageError(
+      "--setup-walk works only with --ephemeral: it sets Atlas up in a throwaway database.",
+    );
+  if (options.setupWalk && options.identity !== "development")
+    throw new DevUsageError(
+      "--setup-walk and --identity cannot be combined: its administrator signs in as a test user.",
+    );
+  // Setup is open only on an empty database.
+  if (options.setupWalk) options.seed = false;
   if (options.externalDatabase) {
     for (const [other, given] of [
       ["--reset", options.reset],
@@ -1366,12 +1386,19 @@ async function startVite({ provider, port, apiPort, json }) {
       import("@vitejs/plugin-react"),
       import("@tailwindcss/vite"),
     ]);
-  const [{ managedBuildBoundary }, { atlasViewer }, { atlasPack }] =
-    await Promise.all([
-      import("./build-managed.mjs"),
-      import("../server/viewer-plugin.mjs"),
-      import("../server/organization-pack-plugin.mjs"),
-    ]);
+  const [
+    { managedBuildBoundary },
+    { atlasViewer },
+    { atlasPack },
+    { currentOrganization },
+    { withOrganizationMeta },
+  ] = await Promise.all([
+    import("./build-managed.mjs"),
+    import("../server/viewer-plugin.mjs"),
+    import("../server/organization-pack-plugin.mjs"),
+    import("../server/managed/organization.mjs"),
+    import("../server/managed/organization-meta.mjs"),
+  ]);
   const vite = await createDevViteServer(createServer, {
     root,
     configFile: false,
@@ -1384,6 +1411,13 @@ async function startVite({ provider, port, apiPort, json }) {
       // The managed image's frontend: no workspace seed, filesystem catalog or dev views.
       managedBuildBoundary(),
       atlasPack(),
+      // DG-401 slice C2: the entry page names the organization in effect, as the hosted
+      // server's own static serve does (server/managed/app.mjs).
+      {
+        name: "atlas-organization-meta",
+        transformIndexHtml: (html) =>
+          withOrganizationMeta(html, currentOrganization()),
+      },
       react(),
       tailwindcss(),
       atlasViewer(),
@@ -2040,6 +2074,9 @@ export async function startDevManaged(
           listenHost,
           origin,
           logger: output.logger,
+          // DG-401 C2: the setup wizard records the first administrator
+          // under "entra"; only the setup walk's test people sign in so.
+          ...(options.setupWalk ? { subjectProvider: "entra" } : {}),
         });
     const [
       { createPostgresStore },
@@ -2136,6 +2173,16 @@ export async function startDevManaged(
         })
       : null;
     if (engine) cleanups.push(() => engine.close());
+    const setupProbes = options.setupWalk
+      ? await (async () => {
+          const [{ createSetupProbes }, { createFakeEntraFetch }] =
+            await Promise.all([
+              import("../server/managed/setup-probes.mjs"),
+              import("./dev-entra-fake.mjs"),
+            ]);
+          return createSetupProbes({ fetch: createFakeEntraFetch() });
+        })()
+      : null;
     // DG-347: the organization pack's icon sets live in its own folder here; the build merges
     // them into the frontend's `icons/`.
     const composed = composeManagedServices({
@@ -2167,6 +2214,17 @@ export async function startDevManaged(
         // Create dialog's "A file" is shown as unavailable and the render features answer
         // 503 render-unavailable; the hosted walk sets the convert pair to its loopback fake.
         ...devCompositionServices({ env, rendering, converting }),
+        // DG-401 slice C2: the setup wizard's address, as ATLAS_PUBLIC_ORIGIN sets it on a
+        // deployment (config.mjs); nothing fixed by the environment.
+        ...(options.setupWalk
+          ? {
+              setup: Object.freeze({
+                publicOrigin: origin,
+                environment: Object.freeze({}),
+                secrets: Object.freeze({}),
+              }),
+            }
+          : {}),
       },
       logger: output.logger,
       seams: {
@@ -2178,6 +2236,9 @@ export async function startDevManaged(
               identityProvider: provider,
               administratorEvidence: provider.administratorEvidence,
             }),
+        // DG-401 slice C2: the test sign-in reaches the stand-in Microsoft Entra, never the
+        // network.
+        ...(setupProbes ? { setupProbes } : {}),
         // The staged starter content above: without it the action created three empty
         // folders and completed for good.
         createStarterContentServices: (config) =>
@@ -2275,6 +2336,7 @@ export async function startDevManaged(
           ? { external: true }
           : { container: database.container, port: database.port },
         identity: personal ? "better-auth" : "development",
+        ...(options.setupWalk ? { setupWalk: true } : {}),
         users: (provider?.users ?? []).map((u) => ({
           key: u.key,
           displayName: u.displayName,

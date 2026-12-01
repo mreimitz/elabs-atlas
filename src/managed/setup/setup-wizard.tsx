@@ -1,7 +1,7 @@
 /**
- * DG-401 (design prototype): the four setup steps on the sign-in card. Not mounted in the
- * product: only the development preview (`preview/`) renders it, with stand-in data from
- * `setup-fixtures.ts`.
+ * DG-401: the four setup steps on the sign-in card, at `/setup` (slice C2) and in the design
+ * preview (`preview/`, with the stand-in server of `setup-fixtures.ts`). Each step saves on
+ * Continue and keeps the state the server answers; Finish completes setup.
  *
  * Controls per sheet (`.claude/rules/ui-controls.md`): Continue or Finish setup is the one
  * accent; Back and each step's test or Set up are gray plates.
@@ -13,38 +13,32 @@ import {
   FieldControl,
   FieldLabel,
   FieldRoot,
-  FileUpload,
-  FileUploadDropzone,
-  FileUploadItem,
-  FileUploadList,
-  Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
   Text,
-  type UploadFile,
   Wizard,
   WizardStep,
   WizardSteps,
 } from "@elabs-ai/components-ui";
-import type {
-  AdministratorDraft,
-  IdentityKind,
-  MailAdapter,
-  MailDraft,
-  OrganizationDraft,
-  ProbeResult,
-  SetupApi,
-  SetupDraft,
-  SetupState,
-  SignInDraft,
+import {
+  SetupEndedError,
+  SetupRefusedError,
+  type IdentityKind,
+  type MailAdapter,
+  type MailDraft,
+  type OrganizationDraft,
+  type ProbeResult,
+  type SetupAdministrator,
+  type SetupApi,
+  type SetupState,
+  type SignInDraft,
 } from "./setup-fixtures";
 import { SETUP_LABELS } from "./setup-labels";
 import {
   SETUP_STEPS,
-  administratorErrors,
   canContinue,
   mailDraft,
   mailErrors,
@@ -72,22 +66,41 @@ export interface WizardStart {
   dialogOpen?: boolean;
   dialogResult?: ProbeResult;
   mailResult?: ProbeResult;
-  administrator?: AdministratorDraft;
   testRecipient?: string;
+}
+
+/**
+ * A save the server refused: its plain reason is shown above the buttons. A setup session
+ * that ended (404) leaves the wizard for the token (`onEnded`); anything else is a plain
+ * failure, never a stack trace.
+ */
+function failureOf(error: unknown): ProbeResult {
+  return {
+    kind: "failure",
+    message:
+      error instanceof SetupRefusedError
+        ? error.message
+        : "Atlas could not save this step. Check that it is running and try again.",
+  };
 }
 
 export function SetupWizard({
   api,
-  state,
+  state: initialState,
   start = {},
   onComplete,
+  onEnded = () => undefined,
 }: {
   api: SetupApi;
   state: SetupState;
   start?: WizardStart;
-  onComplete: (draft: SetupDraft) => void;
+  onComplete: (administrator: SetupAdministrator) => void;
+  onEnded?: () => void;
 }) {
   const titleId = useId();
+  // The server's state as of the last save; every step's fixed fields and held secrets.
+  const [state, setState] = useState(initialState);
+  const [saveFailure, setSaveFailure] = useState<ProbeResult | null>(null);
   const [index, setIndex] = useState(
     Math.max(
       0,
@@ -116,10 +129,6 @@ export function SetupWizard({
     of: MailDraft;
     answer: ProbeResult;
   } | null>(null);
-  const [administrator, setAdministrator] = useState<AdministratorDraft>(
-    start.administrator ?? { displayName: "", email: "" },
-  );
-  const [adminTouched, setAdminTouched] = useState(false);
   const [finishing, setFinishing] = useState(false);
 
   // The preview may open on a mail answer already shown.
@@ -143,24 +152,37 @@ export function SetupWizard({
     mail,
     mailErrors: currentMailErrors,
     mailTested: mailAnswer,
-    administrator,
+    administrator: state.administrator,
   });
   const last = index === SETUP_STEPS.length - 1;
+
+  /** Runs one server call; a refusal is shown, an ended session leaves the wizard. */
+  async function guarded(work: () => Promise<void>): Promise<void> {
+    setSaveFailure(null);
+    setFinishing(true);
+    try {
+      await work();
+    } catch (error) {
+      if (error instanceof SetupEndedError) return onEnded();
+      setSaveFailure(failureOf(error));
+    } finally {
+      setFinishing(false);
+    }
+  }
 
   async function next() {
     if (step.id === "organization") setOrgTouched(true);
     if (step.id === "email") setMailTouched(true);
-    if (step.id === "administrator") setAdminTouched(true);
     if (!ready) return;
-    if (!last) return setIndex(index + 1);
-    setFinishing(true);
-    const draft: SetupDraft = { organization, signIn, mail, administrator };
-    try {
-      await api.complete(draft);
-      onComplete(draft);
-    } finally {
-      setFinishing(false);
-    }
+    await guarded(async () => {
+      if (step.id === "organization")
+        setState(await api.saveOrganization(organization));
+      if (step.id === "email") setState(await api.saveMail(mail));
+      if (!last) return setIndex(index + 1);
+      const administrator = state.administrator;
+      await api.complete();
+      if (administrator) onComplete(administrator);
+    });
   }
 
   return (
@@ -203,6 +225,8 @@ export function SetupWizard({
               draft={signIn}
               saved={signInSaved}
               start={start}
+              onSaved={setState}
+              onEnded={onEnded}
               onChange={(draft, saved) => {
                 setSignIn(draft);
                 setSignInSaved(saved);
@@ -235,9 +259,7 @@ export function SetupWizard({
         <WizardStep step={3} className="outline-none">
           {index === 3 ? (
             <AdministratorStep
-              draft={administrator}
-              onChange={setAdministrator}
-              touched={adminTouched}
+              administrator={state.administrator}
               signIn={signIn}
               mail={mail}
               organization={organization}
@@ -245,11 +267,15 @@ export function SetupWizard({
           ) : null}
         </WizardStep>
         <div className="flex flex-col gap-3 border-t border-rule pt-6">
+          {saveFailure ? <TestOutcome result={saveFailure} /> : null}
           <div className="flex items-center justify-between gap-3">
             {index > 0 ? (
               <Button
                 variant="secondary"
-                onClick={() => setIndex(index - 1)}
+                onClick={() => {
+                  setSaveFailure(null);
+                  setIndex(index - 1);
+                }}
                 disabled={finishing}
               >
                 {SETUP_LABELS.back}
@@ -261,7 +287,10 @@ export function SetupWizard({
               onClick={() => void next()}
               disabled={
                 finishing ||
-                ((step.id === "sign-in" || step.id === "email") && !ready)
+                ((step.id === "sign-in" ||
+                  step.id === "email" ||
+                  step.id === "administrator") &&
+                  !ready)
               }
               aria-describedby={!ready ? `${titleId}-hint` : undefined}
               data-action={last ? "finish-setup" : "continue"}
@@ -329,12 +358,6 @@ function OrganizationStep({
           required
         />
       </div>
-      <LogoField
-        onChange={(logo) => onChange({ ...draft, logo })}
-        label={L.logo}
-        description={L.logoDescription}
-        browse={L.logoBrowse}
-      />
       <SettingField
         label={L.publicOrigin}
         description={L.publicOriginDescription}
@@ -353,6 +376,8 @@ function SignInStep({
   draft,
   saved,
   start,
+  onSaved,
+  onEnded,
   onChange,
 }: {
   api: SetupApi;
@@ -360,6 +385,8 @@ function SignInStep({
   draft: SignInDraft;
   saved: ProbeResult | null;
   start: WizardStart;
+  onSaved: (state: SetupState) => void;
+  onEnded: () => void;
   onChange: (draft: SignInDraft, saved: ProbeResult | null) => void;
 }) {
   const L = SETUP_LABELS.signIn;
@@ -420,11 +447,14 @@ function SignInStep({
         onOpenChange={setOpen}
         returnFocus={() => opener.current?.focus()}
         settings={state.signIn}
+        capabilities={state.capabilities}
         publicOrigin={state.organization.publicOrigin.value}
         initial={draft}
         api={api}
         initialResult={start.dialogResult ?? null}
-        onSave={(next, result) => {
+        onEnded={onEnded}
+        onSave={(next, result, saved) => {
+          onSaved(saved);
           onChange(next, result);
           setOpen(false);
         }}
@@ -584,9 +614,10 @@ function EmailStep({
           />
         </div>
       ) : null}
-      {draft.adapter === "none" ? (
+      {draft.adapter !== "smtp" ? (
+        // Only an SMTP server has something to test in setup (the server says so too).
         <Text as="p" tone="muted">
-          {L.noneNote}
+          {draft.adapter === "none" ? L.noneNote : L.ownMailboxNote}
         </Text>
       ) : (
         <div className="flex flex-col gap-3 border-t border-rule pt-5">
@@ -622,48 +653,47 @@ function EmailStep({
   );
 }
 
+/**
+ * The first administrator is the person whose test sign-in passed (owner decision
+ * 2026-11-30): shown, never typed. Someone else becomes administrator by testing sign-in
+ * with their account.
+ */
 function AdministratorStep({
-  draft,
-  onChange,
-  touched,
+  administrator,
   signIn,
   mail,
   organization,
 }: {
-  draft: AdministratorDraft;
-  onChange: (draft: AdministratorDraft) => void;
-  touched: boolean;
+  administrator: SetupAdministrator | null;
   signIn: SignInDraft;
   mail: MailDraft;
   organization: OrganizationDraft;
 }) {
   const L = SETUP_LABELS.administrator;
-  const errors = touched ? administratorErrors(draft) : {};
   const provider = SETUP_LABELS.signIn.providers[signIn.provider].name;
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-5 sm:grid-cols-2">
-        <SettingField
-          label={L.displayName}
-          value={draft.displayName}
-          onChange={(displayName) => onChange({ ...draft, displayName })}
-          error={errors.displayName}
-          autoComplete="name"
-          required
-        />
-        <SettingField
-          label={L.email}
-          value={draft.email}
-          onChange={(email) => onChange({ ...draft, email })}
-          error={errors.email}
-          type="email"
-          autoComplete="email"
-          required
-        />
-      </div>
-      <Text as="p" variant="caption" tone="muted" className="-mt-3">
-        {L.emailDescription(provider)}
-      </Text>
+      {administrator ? (
+        <div className="flex flex-col gap-2" data-slot="setup-administrator">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-body">
+            <dt className="text-muted-foreground">{L.name}</dt>
+            <dd>{administrator.name}</dd>
+            <dt className="text-muted-foreground">{L.email}</dt>
+            <dd>{administrator.email}</dd>
+            <dt className="text-muted-foreground">{L.provider}</dt>
+            <dd>
+              {SETUP_LABELS.signIn.providers[administrator.provider].name}
+            </dd>
+          </dl>
+          <Text as="p" variant="caption" tone="muted">
+            {L.retest}
+          </Text>
+        </div>
+      ) : (
+        <Text as="p" tone="muted">
+          {L.missing}
+        </Text>
+      )}
       <div className="flex flex-col gap-2 border-t border-rule pt-5">
         <Text variant="eyebrow" tone="muted">
           {L.summary}
@@ -687,56 +717,6 @@ function AdministratorStep({
           <dd>{SETUP_LABELS.email.modes[mail.adapter].name}</dd>
         </dl>
       </div>
-    </div>
-  );
-}
-
-/** The logo: one square image, dropped or picked, listed once chosen. */
-function LogoField({
-  label,
-  description,
-  browse,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  browse: string;
-  onChange: (logo: string | null) => void;
-}) {
-  const id = useId();
-  const [files, setFiles] = useState<UploadFile[]>([]);
-  return (
-    <div
-      role="group"
-      aria-labelledby={`${id}-label`}
-      aria-describedby={`${id}-help`}
-      className="flex flex-col gap-1.5"
-      data-slot="setup-logo"
-    >
-      <Label id={`${id}-label`}>{label}</Label>
-      <FileUpload
-        files={files}
-        accept="image/svg+xml,image/png"
-        maxFiles={1}
-        maxSize={512 * 1024}
-        onFilesChange={(next) => {
-          setFiles(next);
-          onChange(next[0]?.file.name ?? null);
-        }}
-        className="flex flex-col gap-2"
-      >
-        {files.length === 0 ? (
-          <FileUploadDropzone browseLabel={browse} />
-        ) : null}
-        <FileUploadList>
-          {files.map((file) => (
-            <FileUploadItem key={file.id} uploadFile={file} status="success" />
-          ))}
-        </FileUploadList>
-      </FileUpload>
-      <Text as="p" variant="caption" tone="muted" id={`${id}-help`}>
-        {description}
-      </Text>
     </div>
   );
 }

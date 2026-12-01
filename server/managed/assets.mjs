@@ -108,8 +108,12 @@ export async function loadAssets(distDir) {
   return assets;
 }
 
-/** Recheck every path component and open without following a replaced final symlink. */
-export async function serveAsset(req, res, asset) {
+/**
+ * Recheck every path component and open without following a replaced final symlink.
+ * `transform`, when given, rewrites the file's text before it is sent (the entry page's
+ * organization names, organization-meta.mjs).
+ */
+export async function serveAsset(req, res, asset, transform = null) {
   if ((await realpath(asset.path)) !== asset.path) return false;
   const file = await open(
     asset.path,
@@ -125,6 +129,18 @@ export async function serveAsset(req, res, asset) {
       stat.mtimeMs !== asset.mtimeMs
     )
       return false;
+    if (transform) {
+      const body = Buffer.from(
+        transform(await file.readFile({ encoding: "utf8" })),
+        "utf8",
+      );
+      res.writeHead(200, {
+        "Content-Type": asset.mime,
+        "Content-Length": body.length,
+      });
+      res.end(req.method === "HEAD" ? undefined : body);
+      return true;
+    }
     res.writeHead(200, {
       "Content-Type": asset.mime,
       "Content-Length": stat.size,

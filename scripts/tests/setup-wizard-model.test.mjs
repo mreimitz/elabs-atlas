@@ -1,6 +1,6 @@
-// DG-401 (design prototype): the setup wizard's rules, without React. The screens read every
-// decision from `src/managed/setup/setup-model.ts`; the stand-in server lives in
-// `setup-fixtures.ts`, whose shapes the later wiring keeps.
+// DG-401: the setup wizard's rules, without React. The screens read every decision from
+// `src/managed/setup/setup-model.ts`; the stand-in server the preview uses lives in
+// `setup-fixtures.ts` with the shapes of the setup routes (slice C2 wires the real ones).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -76,22 +76,60 @@ test("a draft never starts with a secret, even when the server holds one", () =>
   assert.equal(model.mailDraft(SETUP_STATE).smtp.password, "");
 });
 
+// DG-401 slice C2, found by the setup walk: a new database reports the sign-in method, the
+// admission and the mail adapter as "" (not chosen yet); the sign-in step then looked up a
+// provider name for "" and the page crashed.
+test("a new database's unchosen method, admission and mail start from the defaults", () => {
+  const unchosen = (state) => ({
+    ...state,
+    signIn: {
+      ...state.signIn,
+      provider: fixtures.stored(""),
+      admission: fixtures.stored(""),
+    },
+    mail: { ...state.mail, adapter: fixtures.stored("") },
+  });
+  const fresh = unchosen(SETUP_STATE);
+  const signIn = model.signInDraft(fresh);
+  assert.equal(signIn.provider, "entra");
+  assert.equal(signIn.admission, "directory-groups");
+  assert.equal(model.mailDraft(fresh).adapter, "smtp");
+
+  // Only personal sign-in offered: it is the start, with its own first admission form.
+  const personal = model.signInDraft(
+    unchosen({
+      ...SETUP_STATE,
+      capabilities: {
+        ...SETUP_STATE.capabilities,
+        identity: {
+          entra: false,
+          "better-auth": true,
+          "enterprise-sso": false,
+        },
+      },
+    }),
+  );
+  assert.equal(personal.provider, "better-auth");
+  assert.equal(personal.admission, "invitation");
+
+  // A chosen value is kept as it is.
+  assert.equal(model.signInDraft(SETUP_STATE).provider, "entra");
+  assert.equal(model.mailDraft(SETUP_STATE).adapter, "smtp");
+});
+
 test("organization: name and short name are required, the short name stays short", () => {
   assert.deepEqual(
-    Object.keys(
-      model.organizationErrors({ name: " ", shortName: "", logo: null }),
-    ).sort(),
+    Object.keys(model.organizationErrors({ name: " ", shortName: "" })).sort(),
     ["name", "shortName"],
   );
   assert.ok(
     model.organizationErrors({
       name: "Example",
       shortName: "x".repeat(25),
-      logo: null,
     }).shortName,
   );
   assert.deepEqual(
-    model.organizationErrors({ name: "Example", shortName: "Ex", logo: null }),
+    model.organizationErrors({ name: "Example", shortName: "Ex" }),
     {},
   );
 });
@@ -222,16 +260,24 @@ test("Google's redirect address is the Better Auth adapter's callback route", ()
   );
 });
 
-test("admission: groups only with Entra, open only without it", () => {
-  assert.deepEqual(model.admissionFormsFor("entra"), [
+test("admission: groups only with Entra, open only without it and only where the server offers it", () => {
+  const capabilities = SETUP_STATE.capabilities;
+  const openOffered = { ...capabilities, admission: { open: true } };
+  assert.deepEqual(model.admissionFormsFor("entra", openOffered), [
     "directory-groups",
     "invitation",
     "domain",
   ]);
-  assert.deepEqual(model.admissionFormsFor("better-auth"), [
+  assert.deepEqual(model.admissionFormsFor("better-auth", openOffered), [
     "invitation",
     "domain",
     "open",
+  ]);
+  // Owner decision 2026-11-30: open admission is built but not offered yet.
+  assert.equal(capabilities.admission.open, false);
+  assert.deepEqual(model.admissionFormsFor("better-auth", capabilities), [
+    "invitation",
+    "domain",
   ]);
 });
 
@@ -287,7 +333,7 @@ test("mail: SMTP needs a host, a valid port, a sender, and a password with a use
   );
 });
 
-test("Continue: sign-in and email wait for a passed test; no email needs none", () => {
+test("Continue: sign-in and SMTP wait for a passed test; the administrator is the tested person", () => {
   const base = {
     organization: model.organizationDraft(SETUP_STATE),
     signInTested: null,
@@ -328,26 +374,43 @@ test("Continue: sign-in and email wait for a passed test; no email needs none", 
     }),
     true,
   );
+  assert.equal(
+    model.canContinue("email", {
+      ...base,
+      mail: { ...base.mail, adapter: "graph-delegated" },
+    }),
+    true,
+    "the person's own mailbox has nothing to test in setup",
+  );
   assert.equal(model.canContinue("administrator", base), true);
   assert.equal(
-    model.canContinue("administrator", {
-      ...base,
-      administrator: { displayName: "", email: "" },
-    }),
+    model.canContinue("administrator", { ...base, administrator: null }),
     false,
+    "nobody becomes administrator without a passed test sign-in",
   );
 });
 
 test("the stand-in server answers like the contract: token, tests and completion", async () => {
   const ok = fixtures.fixtureSetupApi("success", 0);
+  assert.equal(await ok.state(), null, "no state before the token");
+  await assert.rejects(ok.saveOrganization({ name: "A", shortName: "A" }), {
+    name: "SetupEndedError",
+  });
+  assert.equal(await ok.submitToken("atlas-setup-wrong"), "refused");
   assert.equal(await ok.submitToken(fixtures.FIXTURE_TOKEN), "accepted");
-  assert.equal(await ok.submitToken("atlas-setup-wrong"), "wrong");
   const draft = entraDraft();
   assert.equal((await ok.testSignIn(draft)).kind, "success");
+  const state = await ok.state();
+  assert.equal(state.signInTest.kind, "success");
+  assert.equal(state.administrator.provider, "entra");
+  await ok.complete();
+  assert.equal(await ok.state(), null, "completion ends the setup session");
   const failing = fixtures.fixtureSetupApi("failure", 0);
+  await failing.submitToken(fixtures.FIXTURE_TOKEN);
   const answer = await failing.testSignIn(draft);
   assert.equal(answer.kind, "failure");
   assert.ok(answer.message.length > 0, "the failure is explained in words");
+  assert.equal((await failing.state()).administrator, null);
 });
 
 test("the fixtures hold no real secret, tenant or company", () => {

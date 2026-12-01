@@ -1,8 +1,9 @@
 /**
- * DG-401 (design prototype): the dialog that sets up one sign-in method. It holds the
- * provider's form (contract D, D5 setup fields), the admission rule (D3) and the test sign-in.
- * Save is the one accent and stays off until a test of the form as it stands has worked, so a
- * deployment never saves a sign-in nobody could use.
+ * DG-401: the dialog that sets up one sign-in method. It holds the provider's form (contract
+ * D, D5 setup fields), the admission rule (D3) and the test sign-in. Save is the one accent and
+ * stays off until a test of the form as it stands has worked, so a deployment never saves a
+ * sign-in nobody could use; the server checks the same (slice B). Test can be pressed again
+ * while one runs (a closed or lost sign-in window): the newer test wins.
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -17,12 +18,16 @@ import {
   DialogTitle,
   Text,
 } from "@elabs-ai/components-ui";
-import type {
-  AdmissionPolicy,
-  ProbeResult,
-  SetupApi,
-  SignInDraft,
-  SignInSettings,
+import {
+  SetupEndedError,
+  SetupRefusedError,
+  type AdmissionPolicy,
+  type ProbeResult,
+  type SetupApi,
+  type SetupCapabilities,
+  type SetupState,
+  type SignInDraft,
+  type SignInSettings,
 } from "./setup-fixtures";
 import { SETUP_LABELS } from "./setup-labels";
 import {
@@ -44,22 +49,28 @@ export function SignInProviderDialog({
   open,
   onOpenChange,
   settings,
+  capabilities,
   publicOrigin,
   initial,
   api,
   onSave,
+  onEnded = () => undefined,
   returnFocus,
   initialResult = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: SignInSettings;
+  capabilities: SetupCapabilities;
   /** This Atlas's address, for the redirect URI Google must allow. */
   publicOrigin: string;
   /** The draft as it was when the dialog opened; Cancel returns to it. */
   initial: SignInDraft;
   api: SetupApi;
-  onSave: (draft: SignInDraft, result: ProbeResult) => void;
+  /** After the server saved the draft: the draft, its passed test, the state it answered. */
+  onSave: (draft: SignInDraft, result: ProbeResult, state: SetupState) => void;
+  /** The setup session ended (404): the flow returns to the token. */
+  onEnded?: () => void;
   /** Where focus goes when the dialog closes (it has no trigger of its own). */
   returnFocus?: () => void;
   /** Preview only: open on a test answer already shown. */
@@ -72,12 +83,19 @@ export function SignInProviderDialog({
     of: SignInDraft;
     answer: ProbeResult;
   } | null>(initialResult ? { of: initial, answer: initialResult } : null);
+  const [saving, setSaving] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<ProbeResult | null>(null);
+  // The newest test's number: an older test that answers late is ignored.
+  const run = useRef(0);
   const testButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    run.current += 1;
     setDraft(initial);
     setTouched(false);
+    setPending(false);
+    setSaveFailure(null);
     setResult(initialResult ? { of: initial, answer: initialResult } : null);
     // Reset on every open only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,7 +108,10 @@ export function SignInProviderDialog({
   const current = result && result.of === draft ? result.answer : null;
   const canSave = current?.kind === "success";
 
-  const update = (next: SignInDraft) => setDraft(next);
+  const update = (next: SignInDraft) => {
+    setSaveFailure(null);
+    setDraft(next);
+  };
   const entra = (patch: Partial<SignInDraft["entra"]>) =>
     update({ ...draft, entra: { ...draft.entra, ...patch } });
   const personal = (patch: Partial<SignInDraft["personal"]>) =>
@@ -98,18 +119,51 @@ export function SignInProviderDialog({
 
   async function test() {
     setTouched(true);
+    setSaveFailure(null);
     if (Object.keys(errors).length > 0) return;
     const of = draft;
+    const mine = ++run.current;
     setPending(true);
+    let answer: ProbeResult;
     try {
-      setResult({ of, answer: await api.testSignIn(of) });
+      answer = await api.testSignIn(of);
+    } catch (error) {
+      if (error instanceof SetupEndedError) return onEnded();
+      answer = {
+        kind: "failure",
+        message:
+          error instanceof SetupRefusedError || error instanceof Error
+            ? error.message
+            : "The test sign-in could not be started.",
+      };
+    }
+    if (mine !== run.current) return;
+    setResult({ of, answer });
+    setPending(false);
+    testButton.current?.focus();
+  }
+
+  async function save() {
+    if (!current) return;
+    setSaving(true);
+    setSaveFailure(null);
+    try {
+      onSave(draft, current, await api.saveSignIn(draft));
+    } catch (error) {
+      if (error instanceof SetupEndedError) return onEnded();
+      setSaveFailure({
+        kind: "failure",
+        message:
+          error instanceof SetupRefusedError
+            ? error.message
+            : "Atlas could not save this sign-in. Check that it is running and try again.",
+      });
     } finally {
-      setPending(false);
-      testButton.current?.focus();
+      setSaving(false);
     }
   }
 
-  const admissionChoices = admissionFormsFor(draft.provider).map(
+  const admissionChoices = admissionFormsFor(draft.provider, capabilities).map(
     (value: AdmissionPolicy) => ({
       value,
       name: L.admission.options[value],
@@ -339,13 +393,13 @@ export function SignInProviderDialog({
             whenever it arrives. */}
         <DialogFooter className="flex-col sm:flex-col sm:items-stretch sm:justify-start">
           <div className="flex flex-col gap-3">
-            {current === null && !pending ? (
+            {current === null && !pending && !saveFailure ? (
               <Text as="p" variant="caption" tone="muted">
                 {L.testFirst}
               </Text>
             ) : null}
             <TestOutcome
-              result={current}
+              result={saveFailure ?? current}
               pending={pending}
               pendingText={L.testing(L.testingVia[draft.provider])}
             />
@@ -354,17 +408,15 @@ export function SignInProviderDialog({
             <Button
               ref={testButton}
               variant="secondary"
-              disabled={pending}
+              disabled={saving}
               onClick={() => void test()}
               data-action="test-sign-in"
             >
               {L.test}
             </Button>
             <Button
-              disabled={!canSave || pending}
-              onClick={() => {
-                if (current) onSave(draft, current);
-              }}
+              disabled={!canSave || pending || saving}
+              onClick={() => void save()}
               data-action="save-sign-in"
             >
               {L.save}

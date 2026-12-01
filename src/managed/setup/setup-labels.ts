@@ -1,4 +1,4 @@
-/** DG-401 (design prototype): every word the setup wizard shows, in one place. */
+/** DG-401: every word the setup wizard shows, in one place. */
 import type {
   AdmissionPolicy,
   IdentityKind,
@@ -27,12 +27,13 @@ export const SETUP_LABELS = {
     body: "This Atlas has no administrator yet. To prove you run this server, paste the one-time setup token it printed in its log when it started.",
     label: "Setup token",
     description:
-      "Look for the line that starts with “Atlas setup token” in the server log. It works once.",
+      "Look for the line “Atlas is not set up yet” in the server log; the token is printed with it. It works once.",
     action: "Continue",
     checking: "Checking the token…",
-    wrong:
-      "That token is not right. Copy it again from the server log, including every dash.",
-    used: "That token was already used. Restart Atlas to print a new one, if setup is not finished.",
+    refused:
+      "Atlas did not accept that token. Copy it again from the newest server log, including every dash; once used, it works only after Atlas restarts.",
+    ended:
+      "The setup session ended. Paste the setup token again; if it was used already, restart Atlas for a new one.",
   },
   steps: {
     organization: {
@@ -40,7 +41,7 @@ export const SETUP_LABELS = {
       body: "How Atlas names your organization on every page and in every message it sends.",
       panelTitle: "One name, every page.",
       panelBody:
-        "The name and logo appear on the sign-in screen, in the menu bar, in published views and in email.",
+        "The name appears on the sign-in screen, in the menu bar, in published views and in email.",
     },
     "sign-in": {
       title: "How people sign in",
@@ -58,10 +59,10 @@ export const SETUP_LABELS = {
     },
     administrator: {
       title: "First administrator",
-      body: "This person can invite others, manage groups and change these settings later. It can be you.",
+      body: "The person who signed in during the sign-in test becomes the first administrator. They can invite others, manage groups and change these settings later.",
       panelTitle: "Nobody is an administrator by accident.",
       panelBody:
-        "Only the person named here becomes an administrator on first sign-in. Everyone after them is invited or admitted by the rules you chose.",
+        "Only the person who proved the sign-in works becomes an administrator. Everyone after them is invited or admitted by the rules you chose.",
     },
   } satisfies Record<
     SetupStepId,
@@ -73,10 +74,6 @@ export const SETUP_LABELS = {
     shortName: "Short name",
     shortNameDescription:
       "Used where space is tight: the sheet foot, tabs, email subjects.",
-    logo: "Logo",
-    logoBrowse: "Choose image",
-    logoDescription:
-      "A square SVG or PNG, at least 64 pixels. Without one, Atlas uses its own mark.",
     publicOrigin: "Address of this Atlas",
     publicOriginDescription: "Links in email and published views start here.",
   },
@@ -121,7 +118,7 @@ export const SETUP_LABELS = {
       directoryDescription: "What Atlas may ask Microsoft about people.",
       google: "Google",
       googleDescription:
-        "Always on. From the OAuth client you created for Atlas in Google Cloud console.",
+        "Always on. From the OAuth client you created for Atlas in Google Cloud console. The sign-in test signs you in with Google, and that account becomes the first administrator.",
       accounts: "Email and password",
       accountsDescription: "Optional, beside Google.",
     },
@@ -183,6 +180,9 @@ export const SETUP_LABELS = {
       "enterprise-sso": "your identity provider",
     } satisfies Record<IdentityKind, string>,
     testing: (provider: string) => `Waiting for ${provider}…`,
+    popupBlocked:
+      "Your browser blocked the sign-in window. Allow pop-ups for this address and test again.",
+    popupDone: "Sign-in finished. You can close this window.",
     testFirst:
       "Test sign-in before you save. Atlas only saves a setup that worked.",
     save: "Save",
@@ -230,21 +230,25 @@ export const SETUP_LABELS = {
     testing: "Sending…",
     noneNote:
       "Nothing to test. Atlas will show a link to copy wherever it would send email.",
+    ownMailboxNote:
+      "Nothing to test now: each message leaves from the mailbox of the person who sends it, once they have granted access.",
     continueHint: "Send a test message that arrives to continue.",
   },
   administrator: {
-    displayName: "Name",
+    name: "Name",
     email: "Email address",
-    emailDescription: (provider: string) =>
-      `The address this person signs in with through ${provider}. Atlas makes them administrator on that first sign-in.`,
+    provider: "Signs in with",
+    retest:
+      "To make someone else the administrator, go back to sign-in and test it with their account.",
+    missing:
+      "Test sign-in first: the person who signs in becomes the administrator.",
     summary: "You chose",
   },
   complete: {
     sheet: "Done",
     title: "Atlas is set up",
     body: (name: string) =>
-      `Setup is finished and cannot be opened again. Sign in as ${name} to start inviting people.`,
-    action: "Sign in",
+      `Setup is finished and cannot be opened again. Restart Atlas so it uses these settings, then sign in as ${name} to start inviting people.`,
     note: "The setup token no longer works. Settings live under Administration from now on.",
   },
   test: {

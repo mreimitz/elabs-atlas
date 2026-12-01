@@ -5,6 +5,8 @@ import { setRequestId, withRequestIdScope } from "./request-id.mjs";
 import { requestCostReader, withRequestCost } from "./request-cost.mjs";
 import { loadManagedConfig } from "./config.mjs";
 import { loadAssets, serveAsset, isPrivatePath } from "./assets.mjs";
+import { currentOrganization } from "./organization.mjs";
+import { withOrganizationMeta } from "./organization-meta.mjs";
 import {
   failure,
   initializeResponse,
@@ -379,7 +381,19 @@ export async function createManagedServer({
         !path.startsWith("/icons/")
           ? assets.get("/index.html")
           : undefined);
-      if (!asset || !(await serveAsset(req, res, asset)))
+      // DG-401 slice C2: the entry page names the organization in effect.
+      const entry = asset === assets.get("/index.html");
+      if (
+        !asset ||
+        !(await serveAsset(
+          req,
+          res,
+          asset,
+          entry
+            ? (html) => withOrganizationMeta(html, currentOrganization())
+            : null,
+        ))
+      )
         return fail(404, "not-found", "Resource was not found.");
     } catch (error) {
       if (res.headersSent) res.destroy();

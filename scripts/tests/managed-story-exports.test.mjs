@@ -2159,7 +2159,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // markHomeSeen excluded from MCP (family home-mark, owner 2026-11-30).
   // 1.45.0 (DG-480, landed after DG-488's 1.44.0; 1.33.0 became DG-399 A's)
   // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
-  assert.equal(contract.info.version, "1.45.0");
+  // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup.
+  assert.equal(contract.info.version, "1.46.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

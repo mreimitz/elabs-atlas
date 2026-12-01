@@ -1,6 +1,7 @@
 /**
- * DG-401 (design prototype): the sheets before and after the wizard, and the flow that joins
- * them. The token gate and the last sheet keep the sign-in screen's proportions exactly.
+ * DG-401: the sheets before and after the wizard, and the flow that joins them, at `/setup`
+ * (slice C2) and in the design preview. The token gate and the last sheet keep the sign-in
+ * screen's proportions exactly.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -13,7 +14,11 @@ import {
   Input,
   Text,
 } from "@elabs-ai/components-ui";
-import type { SetupApi, SetupState, TokenAnswer } from "./setup-fixtures";
+import type {
+  SetupAdministrator,
+  SetupApi,
+  SetupState,
+} from "./setup-fixtures";
 import { SETUP_LABELS } from "./setup-labels";
 import { SetupFrame, SetupHeading } from "./setup-parts";
 import { SetupWizard, type WizardStart } from "./setup-wizard";
@@ -23,6 +28,9 @@ const PANEL = {
   body: "Write your architecture once in YAML, then read it as a technical map, a visual picture or a guided story.",
 };
 
+/** Why the token gate shows an error: the token was refused, or the setup session ended. */
+export type TokenGateAnswer = "refused" | "ended";
+
 export function SetupTokenGate({
   api,
   onAccepted,
@@ -30,9 +38,10 @@ export function SetupTokenGate({
   initialAnswer = null,
 }: {
   api: SetupApi;
-  onAccepted: () => void;
+  /** The token was accepted; resolves once the next screen is shown. */
+  onAccepted: () => Promise<void> | void;
   initialToken?: string;
-  initialAnswer?: Exclude<TokenAnswer, "accepted"> | null;
+  initialAnswer?: TokenGateAnswer | null;
 }) {
   const L = SETUP_LABELS.token;
   const titleId = useId();
@@ -48,9 +57,13 @@ export function SetupTokenGate({
     if (!token.trim()) return input.current?.focus();
     setPending(true);
     try {
-      const result = await api.submitToken(token);
-      if (result === "accepted") return onAccepted();
+      const result = await api.submitToken(token.trim());
+      if (result === "accepted") return await onAccepted();
       setAnswer(result);
+      input.current?.focus();
+    } catch {
+      // The server did not answer; the token may still be good.
+      setAnswer("ended");
       input.current?.focus();
     } finally {
       setPending(false);
@@ -103,18 +116,20 @@ export function SetupTokenGate({
   );
 }
 
+/**
+ * The last sheet. It offers no sign-in: Atlas uses the saved settings only after a restart
+ * (the server answers `restart: true`), so the sheet says to restart first.
+ */
 export function SetupComplete({
   administratorName,
-  onSignIn,
 }: {
   administratorName: string;
-  onSignIn: () => void;
 }) {
   const L = SETUP_LABELS.complete;
   const titleId = useId();
-  const button = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    button.current?.focus();
+    heading.current?.focus();
   }, []);
   return (
     <SetupFrame
@@ -123,21 +138,18 @@ export function SetupComplete({
       panelTitle={PANEL.title}
       panelBody={PANEL.body}
     >
-      <div data-slot="setup-complete">
+      <div
+        data-slot="setup-complete"
+        ref={heading}
+        tabIndex={-1}
+        className="outline-none"
+      >
         <SetupHeading
           id={titleId}
           title={L.title}
           body={L.body(administratorName)}
         />
-        <Button
-          ref={button}
-          size="lg"
-          className="mt-8 w-full"
-          onClick={onSignIn}
-        >
-          {L.action}
-        </Button>
-        <Text as="p" tone="muted" variant="caption" className="mt-4">
+        <Text as="p" tone="muted" variant="caption" className="mt-8">
           {L.note}
         </Text>
       </div>
@@ -146,50 +158,75 @@ export function SetupComplete({
 }
 
 export type SetupScreen =
-  | { kind: "token"; token?: string; answer?: Exclude<TokenAnswer, "accepted"> }
-  | { kind: "wizard"; start?: WizardStart }
+  | { kind: "loading" }
+  | { kind: "token"; token?: string; answer?: TokenGateAnswer }
+  | { kind: "wizard"; state: SetupState; start?: WizardStart }
   | { kind: "complete"; administratorName: string };
 
-/** The whole flow: token, then the wizard, then the last sheet. */
+/**
+ * The whole flow: token, then the wizard, then the last sheet. Without `initial` it asks the
+ * server first: a live setup session (the page was reloaded) opens the wizard, anything else
+ * the token.
+ */
 export function SetupFlow({
   api,
-  state,
-  initial = { kind: "token" },
-  onSignIn,
+  initial,
 }: {
   api: SetupApi;
-  state: SetupState;
   initial?: SetupScreen;
-  onSignIn: () => void;
 }) {
-  const [screen, setScreen] = useState<SetupScreen>(initial);
+  const [screen, setScreen] = useState<SetupScreen>(
+    initial ?? { kind: "loading" },
+  );
+  useEffect(() => {
+    if (initial) return;
+    let live = true;
+    api.state().then(
+      (state) => {
+        if (live)
+          setScreen(state ? { kind: "wizard", state } : { kind: "token" });
+      },
+      () => {
+        if (live) setScreen({ kind: "token" });
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // The first answer only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toWizard = async () => {
+    const state = await api.state().catch(() => null);
+    setScreen(
+      state ? { kind: "wizard", state } : { kind: "token", answer: "ended" },
+    );
+  };
+  const ended = () => setScreen({ kind: "token", answer: "ended" });
+
+  if (screen.kind === "loading") return null;
   if (screen.kind === "token")
     return (
       <SetupTokenGate
+        key={screen.answer ?? "token"}
         api={api}
         initialToken={screen.token}
         initialAnswer={screen.answer ?? null}
-        onAccepted={() => setScreen({ kind: "wizard" })}
+        onAccepted={toWizard}
       />
     );
   if (screen.kind === "wizard")
     return (
       <SetupWizard
         api={api}
-        state={state}
+        state={screen.state}
         start={screen.start}
-        onComplete={(draft) =>
-          setScreen({
-            kind: "complete",
-            administratorName: draft.administrator.displayName,
-          })
+        onEnded={ended}
+        onComplete={(administrator: SetupAdministrator) =>
+          setScreen({ kind: "complete", administratorName: administrator.name })
         }
       />
     );
-  return (
-    <SetupComplete
-      administratorName={screen.administratorName}
-      onSignIn={onSignIn}
-    />
-  );
+  return <SetupComplete administratorName={screen.administratorName} />;
 }

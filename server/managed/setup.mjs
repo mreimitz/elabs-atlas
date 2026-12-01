@@ -350,7 +350,9 @@ export function createSetupService({
           logSafely(logger, {
             event: "setup-token",
             token,
-            message: `Atlas is not set up yet. Open ${publicOrigin ?? "Atlas"} and enter this one-time setup token; restarting Atlas replaces it.`,
+            message: publicOrigin
+              ? `Atlas is not set up yet. Open ${publicOrigin}/setup and enter this one-time setup token; restarting Atlas replaces it.`
+              : "Atlas is not set up yet. Open its address at /setup and enter this one-time setup token; restarting Atlas replaces it.",
           });
         return { issued };
       } catch (error) {
@@ -655,6 +657,10 @@ export function createSetupService({
             );
           }
           const at = now();
+          // Follow-up (DG-401, owner decision 2026-12-01): setup will also
+          // create the first administrator from an email address and a
+          // password. That slice records the chosen provider here instead
+          // of a fixed "entra" (see the item's milestone).
           if (current.provider === "entra") {
             const subject = await tx.subjects.upsert({
               tenantId: row.tested_tenant_id,
@@ -1004,8 +1010,9 @@ export async function setupCallback({
     );
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
-    // The wizard (slice C) reads the result from its state.
-    res.writeHead(303, { Location: "/" });
+    // The wizard's sign-in window returns to /setup, which tells the
+    // wizard to read the result from its state (slice C2).
+    res.writeHead(303, { Location: "/setup" });
     res.end();
     return true;
   } catch (error) {

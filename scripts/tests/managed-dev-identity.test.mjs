@@ -505,7 +505,7 @@ test("start, config and composition never select the development provider", () =
 });
 
 /** A provider with a composed identity over the shared in-memory store harness. */
-function harness({ users, automatic } = {}) {
+function harness({ users, automatic, subjectProvider } = {}) {
   let now = Date.UTC(2026, 9, 4, 8, 0, 0);
   const clock = () => now;
   const store = memoryStore(clock);
@@ -518,6 +518,7 @@ function harness({ users, automatic } = {}) {
     logger: (entry) => logs.push(entry),
     ...(users ? { users } : {}),
     ...(automatic ? { automatic } : {}),
+    ...(subjectProvider ? { subjectProvider } : {}),
   });
   const config = provider.validateConfig(provider.identityInput);
   const identity = provider.createIdentity({
@@ -1283,6 +1284,134 @@ test("the development seed refuses a provider without a kind instead of recordin
     seedFolderConfig(settings, h.provider).identityProvider,
     "development",
   );
+});
+
+test("DG-401 C2: the development identity records people under 'development' unless the setup walk asks for 'entra'", async () => {
+  // The setup wizard records the first administrator under "entra"
+  // (setup.mjs completeSetup). Only the setup walk's development identity
+  // signs its people in under that provider; the default stays "development".
+  const plain = harness();
+  assert.equal(plain.identity.kind, "development");
+  const first = await signedIn(plain, bea);
+  assert.equal(
+    plain.store.state.subjects.get(first.result.actor.id).identityProvider,
+    "development",
+  );
+  // A row the wizard recorded under "entra" is refused by the default...
+  const recorded = (h) =>
+    h.store.transaction((tx) =>
+      tx.subjects.upsert({
+        tenantId: h.config.tenantId,
+        objectId: chris.objectId,
+        displayName: chris.displayName,
+        identityProvider: "entra",
+        externalSubject: null,
+      }),
+    );
+  await recorded(plain);
+  await assert.rejects(
+    signedIn(plain, chris),
+    identityError("authentication-required"),
+  );
+  // ...and accepted by the setup walk's identity, which keeps its own kind.
+  const walk = harness({ subjectProvider: "entra" });
+  assert.equal(walk.identity.kind, "development");
+  assert.equal(walk.provider.kind, "development");
+  const row = await recorded(walk);
+  const signed = await signedIn(walk, chris);
+  assert.equal(signed.result.actor.id, row.id);
+  assert.equal(walk.store.state.subjects.get(row.id).identityProvider, "entra");
+  // No other provider name is accepted.
+  for (const subjectProvider of ["development", "better-auth", "", null, 7])
+    assert.throws(
+      () =>
+        createDevelopmentIdentityProvider({
+          env: harnessEnv,
+          listenHost: "127.0.0.1",
+          origin: ORIGIN,
+          subjectProvider,
+        }),
+      /records its people under "development", or "entra" for the setup walk/,
+      String(subjectProvider),
+    );
+});
+
+test("DG-401 C2: only the development assembly may carry a subject provider, and only the setup walk sets it", async () => {
+  const { assembleIdentity } =
+    await import("../../server/managed/identity.mjs");
+  const config = validateIdentityConfig(configInput);
+  const store = memoryStore(() => 0);
+  const create = () => {
+    throw new Error("not reached");
+  };
+  // The production assemblies (Entra, email and password) refuse it.
+  for (const kind of ["entra", "better-auth"])
+    assert.throws(
+      () =>
+        assembleIdentity({
+          kind,
+          config,
+          store,
+          create,
+          subjectProvider: "entra",
+        }),
+      identityError("identity-unavailable"),
+      kind,
+    );
+  assert.throws(
+    () =>
+      assembleIdentity({
+        kind: "development",
+        config,
+        store,
+        create,
+        subjectProvider: "better-auth",
+      }),
+    identityError("identity-unavailable"),
+  );
+  // No production identity code passes it; only the shared assembly reads
+  // it, the development identity forwards it, and the development harness
+  // sets it behind its setup-walk flag. Not an environment variable.
+  const sources = (dir) =>
+    readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(?:mjs|ts|tsx)$/.test(entry.name))
+      .map((entry) =>
+        relative(root, join(entry.parentPath, entry.name))
+          .split("\\")
+          .join("/"),
+      )
+      .filter((file) => !file.startsWith("scripts/tests/"));
+  const carriers = [
+    ...sources("server"),
+    ...sources("scripts"),
+    ...sources("infra"),
+    ...sources("src"),
+  ]
+    .filter((file) =>
+      /subjectProvider/.test(readFileSync(join(root, file), "utf8")),
+    )
+    .sort();
+  assert.deepEqual(carriers, [
+    "scripts/dev-managed.mjs",
+    "server/managed/dev-identity.mjs",
+    "server/managed/identity.mjs",
+  ]);
+  const harnessText = readFileSync(
+    join(root, "scripts/dev-managed.mjs"),
+    "utf8",
+  );
+  assert.deepEqual(harnessText.match(/.*subjectProvider.*/g), [
+    '          ...(options.setupWalk ? { subjectProvider: "entra" } : {}),',
+  ]);
+  for (const file of [
+    "server/managed/dev-identity.mjs",
+    "server/managed/identity.mjs",
+  ])
+    assert.doesNotMatch(
+      readFileSync(join(root, file), "utf8"),
+      /env\.[A-Z_]*SUBJECT|SUBJECT_PROVIDER/,
+      file,
+    );
 });
 
 test("migration 104 relabels the development tenant's 'entra' rows before the subject key becomes immutable", () => {

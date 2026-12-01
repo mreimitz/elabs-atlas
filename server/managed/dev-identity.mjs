@@ -528,11 +528,13 @@ export function createDevelopmentIdentity({
   clock = Date.now,
   readinessCacheMs = 10000,
   users = DEVELOPMENT_USERS,
+  subjectProvider,
 }) {
   assertDevelopmentIdentityAllowed();
   return Object.freeze(
     assembleIdentity({
       kind: "development",
+      ...(subjectProvider === undefined ? {} : { subjectProvider }),
       config,
       store,
       clock,
@@ -897,6 +899,11 @@ export function createDevelopmentIdentityProvider({
   automatic = false,
   clock = Date.now,
   logger = () => {},
+  // DG-401 C2: the setup walk (scripts/dev-managed.mjs --setup-walk) alone
+  // passes "entra", so the test people sign in as the administrator the
+  // setup wizard recorded under "entra". Not read from the environment or
+  // any configuration.
+  subjectProvider,
 } = {}) {
   assertDevelopmentIdentityAllowed({
     env,
@@ -904,6 +911,10 @@ export function createDevelopmentIdentityProvider({
     requireListenHost: true,
   });
   validateUsers(users);
+  if (subjectProvider !== undefined && subjectProvider !== "entra")
+    throw new Error(
+      'The development identity records its people under "development", or "entra" for the setup walk.',
+    );
   // Automatic sign-in (the local Docker stack): one user, so there is no choice to make.
   if (automatic !== false && (automatic !== true || users.length !== 1))
     throw new Error("Automatic development sign-in needs exactly one user.");
@@ -1237,6 +1248,7 @@ ${choices}
         clock: identityClock,
         readinessCacheMs,
         users,
+        ...(subjectProvider === undefined ? {} : { subjectProvider }),
       });
       return identity;
     },

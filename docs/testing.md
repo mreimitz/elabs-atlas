@@ -151,6 +151,7 @@ The hosted walk is a list of named steps, each named after its function (`explor
 - Each step signs in its own people and creates what it reads (the starter content, the Public area, a pending proposal) when no earlier step did.
 - Both work on the throwaway database the script starts and against a running `pnpm dev:managed` with `--origin`; through the gate, pass them after `--`: `pnpm gate --walk -- --only explorerWalk`. A selected run is never stamped or remembered as a failed tree; only the full walk is.
 - Before merge, a session that changes UI runs the walk steps its change reaches with `--only` (against its own `pnpm dev:managed` with `--origin`, or through the gate). The full walk runs once per batch, on merged main.
+- `setupWizardWalk` (DG-401) needs an empty database, so it starts its own `pnpm dev:managed --ephemeral --setup-walk` ([managed-server.md](managed-server.md), "Setup walk") whatever the walk's own server is, walks the setup wizard from the setup token to the first administrator's sign-in, and stops that server. Run it alone with `pnpm gate --walk -- --only setupWizardWalk` (about a minute).
 - Against a long-lived `--origin` database a few steps still assume a fresh one: `catalogScopeWalk` (runs once per database), `folderPublishWalk` (fixed folder names), `fullTextSearchWalk` (expects exactly one hit) and `editWalk` (counts History entries). Run those on the throwaway database.
 
 ### Load test with ten sessions

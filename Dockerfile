@@ -84,8 +84,9 @@ COPY edition-template/atlas.edition.schema.json ./edition-template/
 # `atlas dev` (scripts/dev-managed.mjs --external-database) and what it imports beyond the
 # build: local settings and the viewer plugin of its Vite. illustration-author.mjs is the
 # authoring CLI the illustration provenance table names as data (src/illustration/authoring/);
-# nothing imports it at runtime, the closure test counts the quoted path.
-COPY scripts/dev-managed.mjs scripts/illustration-author.mjs ./scripts/
+# nothing imports it at runtime, the closure test counts the quoted path. dev-entra-fake.mjs
+# is the fake Entra tenant `atlas dev --setup-walk` loads (DG-401); the runtime image never has it.
+COPY scripts/dev-managed.mjs scripts/illustration-author.mjs scripts/dev-entra-fake.mjs ./scripts/
 COPY server/local-settings.mjs server/viewer-plugin.mjs ./server/
 # The sources and /app itself stay root-owned; node writes only the build outputs, the
 # pack folder, the Vite caches of `atlas build` and `atlas dev`, and /out (the default

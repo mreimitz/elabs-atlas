@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Audit record export route for administrators"
 description: "Give administrators an audited, server-authorized way to read and export the audit record through Atlas itself, in the browser and over hosted MCP, replacing the database-level reader role and its copy recipe for routine use."
 tags: ["roadmap", "DG-499"]
-timestamp: "2026-11-30T22:31:19Z"
-status: "active"
+timestamp: "2026-12-01T18:32:55Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,8 +20,8 @@ Today the audit record is read only through the NOLOGIN atlas_audit_reader role 
 
 ## Milestones
 
-- [ ] An administrator-only route lists and exports audit rows by time range and action, with server-side authorization, bounded pages and its own audit row
-- [ ] The same capability reaches hosted MCP (tool, docs/managed-mcp.md row, skill reference, contract version bump)
+- [x] An administrator-only route lists and exports audit rows by time range and action, with server-side authorization, bounded pages and its own audit row
+- [x] The same capability reaches hosted MCP (tool, docs/managed-mcp.md row, skill reference, contract version bump)
 
 ## Linked research
 

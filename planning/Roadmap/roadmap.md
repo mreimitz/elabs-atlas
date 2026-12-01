@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T17:52:43Z"
+timestamp: "2026-12-01T18:32:55Z"
 status: "active"
 ---
 
@@ -116,7 +116,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
-* [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `active`
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
@@ -494,6 +493,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-492-home-reader](completed/DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-497-release-proves-workflow-rollback](completed/DG-497-release-proves-workflow-rollback/item.md) — The release task proves a workflow rollback by default · `done`
+* [DG-499-audit-export-route](completed/DG-499-audit-export-route/item.md) — Audit record export route for administrators · `done`
 * [DG-500-search-exact-counts-from](completed/DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`
 * [DG-505-organization-name-everywhere](completed/DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `done`

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T17:34:17Z"
+timestamp: "2026-12-01T18:32:55Z"
 status: "current"
 ---
 
@@ -2760,6 +2760,26 @@ Completed 2026-12-01. Roadmap item: [DG-497](/Roadmap/completed/DG-497-release-p
 
 - `scripts/release/release.mjs`
 - `scripts/release/upgrade-check.mjs`
+
+### DG-499 — Audit record export route for administrators
+
+Completed 2026-12-01. Roadmap item: [DG-499](/Roadmap/completed/DG-499-audit-export-route/item.md).
+
+**Shipped:** Administrators read and download the audit record in Atlas: Administration, Audit tab (time range, optional action prefix and person, a table page and an NDJSON download), GET /api/v1/admin/audit (listAuditRecords, API contract 1.56.0) and the MCP tool admin_audit_list (contract 4.25.0); oldest first, at most 100 rows a page with sealed cursors, decided as admin.audit.read for platform administrators, every page itself audited; migration 121 adds the (created_at, id) index. Landed as 6be97bfb on main; fast gate green on 64746a77 (891 unit tests), auditExportWalk 17/17, DB suites managed-administration 15/15 and managed-mcp 30/30.
+
+**Planned vs delivered:** The window's end defaults to now and is clamped to five minutes before now, fixed by the first page and carried in the cursor, so rows of still-open transactions cannot appear later inside a window already exported.; The action filter is a plain prefix compared with starts_with (no wildcards to escape), and the export is paged at 100 rows; the Audit tab's Download follows the cursor and writes NDJSON only, no CSV.; Hosted MCP gives a read tool no audit request ID, so admin_audit_list makes one on the server per call, as the HTTP route does (unit test failed without the fix).
+
+**Known gaps:** A transaction open longer than five minutes (none today) could still commit a row behind a window already exported; the runbook says to export the window again and compare row IDs when completeness matters.; The database reader role atlas_audit_reader and its psql copy recipe stay as break-glass for when no Atlas administrator is available, or for columns the route leaves out.
+
+**Where the code lives:**
+
+- `server/managed/admin-services.mjs`
+- `server/managed/routes/admin.mjs`
+- `server/managed/repositories/platform.mjs`
+- `server/managed/mcp/tools.mjs`
+- `server/managed/migrations/121-audit-export.sql`
+- `src/managed/admin/audit-tab.tsx`
+- `src/managed/admin/audit-model.ts`
 
 ### DG-500 — Search: exact counts from stored closure targets
 

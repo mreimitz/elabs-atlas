@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.52.0",
+    "version": "1.53.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -5595,7 +5595,7 @@
       "post": {
         "operationId": "previewFolderGrants",
         "summary": "whether saving this access locks people out of diagrams",
-        "description": "DG-132 (owner decisions 2026-10-27): the body a setFolderGrants would send; nothing changes. A current manager of the folder only; anyone else, and an unknown folder, gets 404 not-found. Answers only whether the new access locks people out of diagrams that use a diagram or component in the folder or below (GrantsPreview); setFolderGrants decides again on the state it changes and needs acknowledgeLockout: true when it does. Principals are compared as listed: a person reached only through a group is not known to the server.",
+        "description": "DG-132 (owner decisions 2026-10-27): the body a setFolderGrants would send; nothing changes. A current manager of the folder only; anyone else, and an unknown folder, gets 404 not-found. Answers only whether the new access locks people out of diagrams that use a diagram or component in the folder or below (GrantsPreview); setFolderGrants decides again on the state it changes and needs acknowledgeLockout: true when it does. Principals are compared as listed: a person reached only through a group is not known to the server. DG-506: a generalAccess body previews the access mode and grants it stands for; generalAccess parent on a folder with no parent, or any generalAccess in Public, the Catalog or Design, is 422 validation-failed, as on setFolderGrants. 429 capacity-exceeded past the request's read budget, as on every folder read.",
         "security": [{ "managedSession": [] }],
         "x-status": "implemented",
         "x-authorization-action": "folder.manage",
@@ -5643,6 +5643,8 @@
           "403": { "$ref": "#/components/responses/Error403" },
           "404": { "$ref": "#/components/responses/Error404" },
           "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         }
@@ -30519,6 +30521,12 @@
             "enum": ["inherited", "restricted"],
             "maxLength": 4096
           },
+          "generalAccess": {
+            "type": "string",
+            "enum": ["listed", "everyone", "parent"],
+            "maxLength": 4096,
+            "description": "DG-506: instead of accessMode, the General access choice; send exactly one of the two (both or neither is 400 invalid-request). The server derives what is stored: listed is a restricted folder and parent an inherited one, both without the Everyone signed in grant in grants; everyone keeps the folder's current access mode (read under the same If-Match) and adds the Everyone signed in reader grant when grants lacks it. parent on a folder with no parent (a root) and any generalAccess inside Public, the Catalog or Design are 422 validation-failed; accessMode works there as before. Policy, the lockout preview and acknowledgement, and the audit apply to the derived set exactly as if it had been sent."
+          },
           "grants": {
             "type": "array",
             "items": {
@@ -30540,9 +30548,9 @@
             "description": "DG-132: true confirms the folder manager understood that some people will no longer be able to open diagrams or documents that use what the folder holds. Default false."
           }
         },
-        "required": ["accessMode", "grants", "owners"],
+        "required": ["grants", "owners"],
         "additionalProperties": false,
-        "description": "Replace the complete explicit grant set under folder If-Match. DG-132: when the new access locks people out of diagrams that use a diagram or component in this folder or below (see GrantsPreview), the request needs acknowledgeLockout: true, else 409 conflict. Reject duplicate principal identities; removed principals lose their explicit grant. Server allocates IDs for new principals and preserves IDs for retained principals. All permission/owner checks and audit commit atomically; inherited grants are not copied into this set."
+        "description": "Replace the complete explicit grant set under folder If-Match, with exactly one of accessMode and generalAccess (DG-506). DG-132: when the new access locks people out of diagrams that use a diagram or component in this folder or below (see GrantsPreview), the request needs acknowledgeLockout: true, else 409 conflict. Reject duplicate principal identities; removed principals lose their explicit grant. Server allocates IDs for new principals and preserves IDs for retained principals. All permission/owner checks and audit commit atomically; inherited grants are not copied into this set."
       },
       "GrantsPreview": {
         "type": "object",
@@ -34715,9 +34723,55 @@
           "nextCursor": {
             "type": ["string", "null"],
             "maxLength": 4096
+          },
+          "inherited": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InheritedGrant"
+            },
+            "maxItems": 1000,
+            "description": "DG-506: who reaches the folder through the folders above it, read with the grants (GET and PUT of a document's access, GET of a folder's grants). A folder's are the grants of the folders above it on the access walk, up to and including the first restricted folder; a document's are its folder's own grants plus that folder's inherited rows. One row per principal with the highest role met on the walk (on a tie the nearest folder), nearest folder first. Not removable here: change them on the folder they come through. Empty inside Public, the Catalog and Design. A display read that never refuses the request: a row whose group the directory refuses, or past the first 100 groups only a folder above names, is left out; the field is absent when the directory cannot be asked, past 1000 rows, or past the request's read budget."
+          },
+          "generalAccess": {
+            "type": "string",
+            "enum": ["listed", "everyone", "parent"],
+            "maxLength": 4096,
+            "description": "DG-506: the folder's General access, derived from what is stored (no migration): \"everyone\" when its grants include Everyone signed in, else \"listed\" for a restricted folder (only the people listed) and \"parent\" for an inherited one (the same access as its parent folder). A document's is \"everyone\" when its own grants include Everyone signed in, else \"parent\" (its folder's access). Absent inside Public, the Catalog and Design."
           }
         },
         "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "InheritedGrant": {
+        "type": "object",
+        "description": "DG-506: one principal who reaches a folder or document through a folder above it (or, for a document, through its own folder), with the role met there.",
+        "properties": {
+          "principal": {
+            "$ref": "#/components/schemas/PrincipalDisplay"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FolderRole"
+          },
+          "through": {
+            "type": "object",
+            "description": "The folder the access comes through. name is that folder's name only when the caller may read it, else null (shown as \"Through a folder above\").",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "name": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": ["folderId", "name"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["principal", "role", "through"],
         "additionalProperties": false
       },
       "GrantInput": {
@@ -49220,7 +49274,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.23.0"
+      "version": "4.24.0"
     },
     "limits": {
       "bodyBytes": 4259840,

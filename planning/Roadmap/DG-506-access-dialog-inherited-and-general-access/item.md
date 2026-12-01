@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Who has access: inherited people shown, one General access choice"
 description: "The access dialog for a folder or document lists people who reach it through a parent folder, marked Through '<folder>' and not removable there, and one General access choice (Only people listed / Everyone signed in / Same as parent folder) replaces the Restricted folder checkbox and the Add everyone button."
 tags: ["roadmap", "DG-506"]
-timestamp: "2026-12-01T11:19:38Z"
-status: "planned"
+timestamp: "2026-12-01T11:23:00Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -39,3 +39,12 @@ From the people-and-sharing concept page the owner reviewed and approved on 2026
 4. Personal shows the shared mark on the shared folder or item only; the folder header says it once; an item with extra people of its own shows "+N". Needs a per-item sharing summary from the server and MCP.
 
 The shared people picker (one picker for every people search) already shipped on 2026-11-30; build on it.
+
+Owner, 2026-12-01 (relayed by the supervisor): the concept's visual restyle of the dialog is part of this item: the role is a quiet menu that also holds Remove access and Make owner, the bin column and the Change owner button go, states are one muted line under the name, one border per thing.
+
+Lead readings accepted by the supervisor, 2026-12-01:
+
+1. General access is derived, no migration: Only people listed is a restricted folder without the Everyone signed in grant; Same as parent folder is an inherited folder without it; Everyone signed in is that Reader grant present, the access mode kept as it was. Read: the grant wins, else the access mode.
+2. A single item has no restricted mode (its grants add to its folder's), so it offers Everyone signed in or Same as its folder; only `folder_access_set` takes the value.
+3. Inherited rows walk the folders above up to and including the first restricted one; an item's are its folder's grants plus that folder's inherited rows. The folder is named only when the caller may read it, else "Through a folder above".
+4. Public, Catalog and Design are unchanged; a Personal root offers no Same as parent folder.

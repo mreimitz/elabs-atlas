@@ -145,7 +145,8 @@ const sendShareEmail = protectedWrite(
 
 /**
  * GET /api/v1/folders/{folderId}/grants: the folder's explicit grants for a
- * current folder manager, as one GrantPage with `nextCursor: null`. The
+ * current folder manager, as one GrantPage with `nextCursor: null`, and
+ * (DG-506) the grants it inherits and its General access. The
  * service bounds the set, so `cursor` and `limit` are refused (400) rather
  * than ignored. The ETag is the folder aggregate ETag, read before and after
  * the grant list: if the folder changed in between, the list may not match
@@ -157,10 +158,10 @@ const listFolderGrants = protectedRead(
   async ({ actor, params, reads, writes }) => {
     const folderId = params.folderId;
     const before = await reads.getFolder({ actor, folderId });
-    const items = await writes.listFolderGrants({ actor, folderId });
+    const page = await writes.listFolderGrants({ actor, folderId });
     const after = await reads.getFolder({ actor, folderId });
     if (!before.etag || before.etag !== after.etag) throw conflict();
-    return { body: { items, nextCursor: null }, etag: after.etag };
+    return { body: { ...page, nextCursor: null }, etag: after.etag };
   },
 );
 

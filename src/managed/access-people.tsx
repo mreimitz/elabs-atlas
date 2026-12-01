@@ -5,17 +5,18 @@
  *   open in a panel over the list below, and the role the people found are added with on the
  *   right (Co-owner only inside Public). The panel closes on Escape (the dialog stays open) and
  *   when focus leaves the search; Add keeps focus in the search.
- * - `PersonRow`: one listed person, group or Everyone signed in, with its role and Remove, or
- *   read-only. Inside Public a grant other than a person's Co-owner grant has no effect and the
+ * - `PersonRow`: one listed person, group or Everyone signed in, with its role menu (which also
+ *   holds Make owner and Remove access), or read-only. Inside Public a grant other than a person's Co-owner grant has no effect and the
  *   next save drops it (`access-model.ts`); its row says so. Each role option carries its
  *   one-line explanation (DG-197); removing a saved row or lowering its role asks first, on the
  *   row, and the diagram's owner is marked.
- * - `InheritedRows`: the access a folder above passes down, greyed, with its source and a
- *   Manage link to that folder's own dialog; never edited here (DG-197).
+ * - `InheritedRows`: the people who reach it through a folder above, one row per principal with
+ *   a "Through “folder”" line that opens that folder's own dialog; never edited here (DG-197,
+ *   DG-506).
  * - `LockedRows`: inside Public, who has access without being listed: everyone signed in reads
  *   it, and administrators manage it by role.
- * - `AddById` and `AddEveryone`: the directory-ID fallback, and Everyone signed in (outside
- *   Public only).
+ * - `AddById` and `AddEveryone`: the directory-ID fallback, and Everyone signed in inside
+ *   Catalog and Design; elsewhere outside Public that is General access (DG-506).
  */
 import {
   useId,
@@ -25,12 +26,24 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import { Folder, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import {
-  Alert,
-  AlertDescription,
-  Badge,
+  ChevronDown,
+  Folder,
+  ShieldCheck,
+  Trash2,
+  UserCog,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
   Label,
   Select,
@@ -40,13 +53,9 @@ import {
   SelectValue,
   Text,
 } from "@elabs-ai/components-ui";
-import {
-  addRoles,
-  rolesFor,
-  type AccessRow,
-  type InheritedSource,
-} from "./access-model";
-import type { FolderRole, PrincipalDisplay } from "./guards";
+import { addRoles, rolesFor, type AccessRow } from "./access-model";
+import { CHOICE_LABELS, throughLine, type InheritedRow } from "./access-choice";
+import type { FolderRole, ManagedFolder, PrincipalDisplay } from "./guards";
 import { EVERYONE_SIGNED_IN_NAME, everyoneSignedIn } from "./guards";
 import {
   colleagueOptions,
@@ -71,7 +80,6 @@ export const PEOPLE_LABELS = {
     "No co-owners listed. Add a colleague above to help manage this folder.",
   empty: "Only you have access. Add a colleague above.",
   owner: "Owner",
-  from: (name: string) => `From “${name}”`,
   manage: "Manage",
   manageLabel: (name: string) => `Manage access to “${name}”`,
   hiddenSource: (name: string) => `People with access to “${name}”`,
@@ -81,6 +89,8 @@ export const PEOPLE_LABELS = {
   demoteConfirm: (name: string, role: string) =>
     `Make ${name} a ${role}? They keep less access once you press Done.`,
   removeAction: "Remove",
+  removeAccess: "Remove access",
+  makeOwner: "Make owner",
   demoteAction: "Change role",
   keep: "Keep",
 } as const;
@@ -286,9 +296,7 @@ export function AddPeople({
               <span className="text-body font-medium leading-none">
                 {SHARE_LABELS.addRole}
               </span>
-              <Badge variant="outline" className="self-start">
-                {ROLE_LABELS[role]}
-              </Badge>
+              <span className="text-body">{ROLE_LABELS[role]}</span>
             </>
           )}
           <Text variant="meta" tone="muted" className="min-h-[2lh]">
@@ -310,9 +318,11 @@ export interface RowAsk {
 }
 
 /**
- * One listed principal; `onRole` and `onRemove` only when the list can be changed. Owner
- * 2026-10-22: no frame and no "You" chip (people know their own face), a larger picture.
- * `owner` marks the diagram's owner; `ask` shows the row's own confirmation under it.
+ * One listed principal. Owner 2026-10-22: no frame and no "You" chip (people know their own face),
+ * a larger picture. DG-506: its states are one muted line under the name (Owner, Group, New), and
+ * its role is a quiet menu that also holds Make owner and Remove access, where those are allowed;
+ * a row that cannot be changed shows its role as plain text. `owner` marks the diagram's owner;
+ * `ask` shows the row's own confirmation under it.
  */
 export function PersonRow({
   row,
@@ -321,6 +331,7 @@ export function PersonRow({
   owner = false,
   onRole,
   onRemove,
+  onMakeOwner,
   ask,
 }: {
   row: AccessRow;
@@ -330,10 +341,24 @@ export function PersonRow({
   owner?: boolean;
   onRole?: (role: FolderRole) => void;
   onRemove?: () => void;
+  /** DG-506: hand the diagram to this person, saved or just added (`makeOwnerOffered`). */
+  onMakeOwner?: () => void;
   ask?: RowAsk | null;
 }) {
   const name = row.principal.displayName;
   const roles = rolesFor(row.principal.type, inPublic, hidden);
+  // Inside Public the one role there is shows as text; outside it every row keeps its choice.
+  const choose = onRole && !row.inert && (roles.length > 1 || !inPublic);
+  const states = [
+    owner ? (
+      <span key="owner" data-slot="access-owner-mark">
+        {PEOPLE_LABELS.owner}
+      </span>
+    ) : null,
+    row.principal.type === "group" ? SHARE_LABELS.group : null,
+    row.saved ? null : CHOICE_LABELS.pending,
+    row.inert ? PEOPLE_LABELS.inert : null,
+  ].filter((state) => state !== null);
   return (
     <li
       data-slot="managed-grant"
@@ -341,7 +366,7 @@ export function PersonRow({
       data-asking={ask ? ask.kind : undefined}
       className="flex flex-col gap-2 py-1"
     >
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-3">
         {row.principal.type === "user" ? (
           <PersonAvatar
             subjectId={row.principal.subjectId}
@@ -355,183 +380,220 @@ export function PersonRow({
           <span className="truncate font-medium" title={name}>
             {name}
           </span>
-          <span className="flex flex-wrap gap-1">
-            {owner ? (
-              <Badge variant="secondary" data-slot="access-owner-mark">
-                {PEOPLE_LABELS.owner}
-              </Badge>
-            ) : null}
-            {row.principal.type === "group" ? (
-              <Badge variant="secondary">{SHARE_LABELS.group}</Badge>
-            ) : null}
-            {row.saved ? null : (
-              <Badge variant="info">{SHARE_LABELS.pending}</Badge>
-            )}
-          </span>
-          {row.inert ? (
-            <Text variant="meta" tone="muted">
-              {PEOPLE_LABELS.inert}
+          {states.length > 0 ? (
+            <Text variant="meta" tone="muted" data-slot="access-row-states">
+              {states.flatMap((state, index) =>
+                index === 0 ? [state] : [" · ", state],
+              )}
             </Text>
           ) : null}
         </div>
-        {/* Outside Public every row keeps its picker, Everyone signed in's Reader-only one
-            too; inside Public the one role there is shows as a label. */}
-        {onRole && !row.inert && (roles.length > 1 || !inPublic) ? (
-          <Select
-            value={row.role}
-            onValueChange={(value) => onRole(value as FolderRole)}
-          >
-            <SelectTrigger
-              aria-label={SHARE_LABELS.role(name)}
-              className="w-36"
-            >
-              <SelectValue>{ROLE_LABELS[row.role]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {roles.map((role) => (
-                <RoleOption
-                  key={role}
-                  role={role}
-                  inPublic={inPublic}
-                  hidden={hidden}
-                />
-              ))}
-            </SelectContent>
-          </Select>
+        {choose || onRemove || onMakeOwner ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-slot="access-role-menu"
+                // The visible role is part of the name (label in name).
+                aria-label={`${SHARE_LABELS.role(name)}: ${ROLE_LABELS[row.role]}`}
+              >
+                {ROLE_LABELS[row.role]}
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {choose ? (
+                <DropdownMenuRadioGroup
+                  value={row.role}
+                  onValueChange={(value) => onRole?.(value as FolderRole)}
+                >
+                  {roles.map((role) => (
+                    <DropdownMenuRadioItem
+                      key={role}
+                      value={role}
+                      textValue={ROLE_LABELS[role]}
+                    >
+                      <span className="flex flex-col">
+                        <span>{ROLE_LABELS[role]}</span>
+                        <span className="text-meta text-muted-foreground">
+                          {roleHint(role, inPublic, hidden)}
+                        </span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              ) : null}
+              {onMakeOwner ? (
+                <>
+                  {choose ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    data-slot="access-make-owner"
+                    onSelect={onMakeOwner}
+                  >
+                    <UserCog aria-hidden="true" />
+                    {PEOPLE_LABELS.makeOwner}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {onRemove ? (
+                <>
+                  {choose || onMakeOwner ? <DropdownMenuSeparator /> : null}
+                  {/* P4: library gap — DropdownMenuItem has no destructive variant; Remove
+                      relies on its icon and its word. */}
+                  <DropdownMenuItem
+                    data-slot="access-remove"
+                    onSelect={onRemove}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {PEOPLE_LABELS.removeAccess}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : (
-          <Badge variant="outline">{ROLE_LABELS[row.role]}</Badge>
+          <Text variant="meta" tone="muted" className="shrink-0">
+            {ROLE_LABELS[row.role]}
+          </Text>
         )}
-        {onRemove ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={SHARE_LABELS.remove(name)}
-            onClick={onRemove}
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
-        ) : null}
       </div>
       {ask ? (
-        <Alert variant="warning" role="alert" data-slot="access-row-confirm">
-          <AlertDescription className="flex flex-col items-start gap-2">
-            <span>{ask.message}</span>
-            <span className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={ask.onConfirm}>
-                {ask.kind === "remove"
-                  ? PEOPLE_LABELS.removeAction
-                  : PEOPLE_LABELS.demoteAction}
-              </Button>
-              {/* The safe answer takes focus: Enter right away keeps the row as it is. */}
-              <Button
-                size="sm"
-                variant="outline"
-                autoFocus
-                onClick={ask.onKeep}
-              >
-                {PEOPLE_LABELS.keep}
-              </Button>
-            </span>
-          </AlertDescription>
-        </Alert>
+        <div
+          role="alert"
+          data-slot="access-row-confirm"
+          className="flex flex-col items-start gap-2 pl-12"
+        >
+          <Text variant="meta">{ask.message}</Text>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={ask.onConfirm}>
+              {ask.kind === "remove"
+                ? PEOPLE_LABELS.removeAction
+                : PEOPLE_LABELS.demoteAction}
+            </Button>
+            {/* The safe answer takes focus: Enter right away keeps the row as it is. A
+                labelled control that is not the accent: the gray plate. */}
+            <Button
+              size="sm"
+              variant="secondary"
+              autoFocus
+              onClick={ask.onKeep}
+            >
+              {PEOPLE_LABELS.keep}
+            </Button>
+          </span>
+        </div>
       ) : null}
     </li>
   );
 }
 
 /**
- * The access folders above pass down (DG-197), greyed and never edited here: each source names
- * its folder and offers Manage, which opens that folder's own Access dialog. A folder whose
- * people the person may not read is one row saying so.
+ * The people who reach it through a folder above (DG-197, DG-506), after the people listed here:
+ * one row per principal, never edited here. The name, one muted line saying which folder it comes
+ * through (a link to that folder's own Access dialog when `onManage` is given and the folder is
+ * named), and the role as plain text; no role menu and no Remove. A folder whose people the
+ * person may not read is one row saying so.
  */
 export function InheritedRows({
-  sources,
+  rows,
+  unreadable = [],
   ownerSubjectId,
   onManage,
 }: {
-  sources: readonly InheritedSource[];
+  rows: readonly InheritedRow[];
+  unreadable?: readonly Pick<ManagedFolder, "id" | "name">[];
   ownerSubjectId?: string | null;
   onManage?: (folderId: string) => void;
 }) {
   return (
     <>
-      {sources.map(({ folder, rows }) => {
-        if (rows !== null && rows.length === 0) return null;
-        const manage = onManage ? (
-          <Button
-            variant="link"
-            size="sm"
-            className="h-auto p-0"
-            aria-label={PEOPLE_LABELS.manageLabel(folder.name)}
-            onClick={() => onManage(folder.id)}
-          >
-            {PEOPLE_LABELS.manage}
-          </Button>
-        ) : null;
-        if (rows === null)
-          return (
-            <li
-              key={folder.id}
-              data-slot="managed-grant-inherited"
-              data-source={folder.id}
-              className="flex items-center gap-3 py-1 text-muted-foreground"
-            >
-              <RowMark Icon={Folder} />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium">
-                  {PEOPLE_LABELS.hiddenSource(folder.name)}
-                </span>
-                <Text variant="meta" tone="muted">
-                  {PEOPLE_LABELS.hiddenHint}
-                </Text>
-              </div>
-              {manage}
-            </li>
-          );
-        return rows.map((row) => (
+      {rows.map((row) => {
+        const name = row.principal.displayName;
+        const through = throughLine(row.through);
+        const folderName = row.through.name;
+        return (
           <li
             key={row.key}
             data-slot="managed-grant-inherited"
-            data-source={folder.id}
-            className="flex items-center gap-3 py-1 text-muted-foreground"
+            data-source={row.through.folderId}
+            className="flex items-center gap-3 py-1"
           >
             {row.principal.type === "user" ? (
               <PersonAvatar
                 subjectId={row.principal.subjectId}
-                name={row.principal.displayName}
-                className="size-9 opacity-70"
+                name={name}
+                className="size-9"
               />
             ) : (
               <RowMark Icon={Users} />
             )}
             <div className="flex min-w-0 flex-1 flex-col">
-              <span
-                className="truncate font-medium"
-                title={row.principal.displayName}
-              >
-                {row.principal.displayName}
+              <span className="truncate font-medium" title={name}>
+                {name}
               </span>
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Text variant="meta" tone="muted">
-                  {PEOPLE_LABELS.from(folder.name)}
-                </Text>
+              <Text variant="meta" tone="muted" data-slot="access-through">
+                {onManage && folderName ? (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-meta font-normal text-muted-foreground"
+                    aria-label={`${through}. ${PEOPLE_LABELS.manageLabel(folderName)}`}
+                    onClick={() => onManage(row.through.folderId)}
+                  >
+                    {through}
+                  </Button>
+                ) : (
+                  through
+                )}
                 {ownerSubjectId &&
                 row.principal.subjectId === ownerSubjectId ? (
-                  <Badge variant="secondary" data-slot="access-owner-mark">
-                    {PEOPLE_LABELS.owner}
-                  </Badge>
+                  <>
+                    {" · "}
+                    <span data-slot="access-owner-mark">
+                      {PEOPLE_LABELS.owner}
+                    </span>
+                  </>
                 ) : null}
-                {manage}
-              </span>
+              </Text>
             </div>
-            <Badge variant="outline">
-              {/* Inside Public a row passed down is a Co-owner, or a hidden Public
-                  folder's Reader (`inheritedRows`). */}
+            <Text variant="meta" tone="muted" className="shrink-0">
+              {/* Inside Public a row passed down is a Co-owner, or a hidden Public folder's
+                  Reader (`inheritedRows`). */}
               {ROLE_LABELS[row.role]}
-            </Badge>
+            </Text>
           </li>
-        ));
+        );
       })}
+      {unreadable.map((folder) => (
+        <li
+          key={folder.id}
+          data-slot="managed-grant-inherited"
+          data-source={folder.id}
+          className="flex items-center gap-3 py-1"
+        >
+          <RowMark Icon={Folder} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-medium">
+              {PEOPLE_LABELS.hiddenSource(folder.name)}
+            </span>
+            <Text variant="meta" tone="muted">
+              {PEOPLE_LABELS.hiddenHint}
+            </Text>
+          </div>
+          {onManage ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              aria-label={PEOPLE_LABELS.manageLabel(folder.name)}
+              onClick={() => onManage(folder.id)}
+            >
+              {PEOPLE_LABELS.manage}
+            </Button>
+          ) : null}
+        </li>
+      ))}
     </>
   );
 }
@@ -576,7 +638,7 @@ export function LockedRows({ hidden = false }: { hidden?: boolean } = {}) {
         <li
           key={key}
           data-slot="managed-grant-locked"
-          className="flex items-center gap-3 py-1 text-muted-foreground"
+          className="flex items-center gap-3 py-1"
         >
           <RowMark Icon={Icon} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -585,14 +647,19 @@ export function LockedRows({ hidden = false }: { hidden?: boolean } = {}) {
               {why}
             </Text>
           </div>
-          <Badge variant="outline">{role}</Badge>
+          <Text variant="meta" tone="muted" className="shrink-0">
+            {role}
+          </Text>
         </li>
       ))}
     </>
   );
 }
 
-/** "Add everyone signed in to Atlas (Reader)", outside Public. */
+/**
+ * "Add everyone signed in to Atlas (Reader)", inside Catalog and Design only; elsewhere outside
+ * Public it is the General access choice (DG-506).
+ */
 export function AddEveryone({
   tenantId,
   rows,
@@ -605,8 +672,9 @@ export function AddEveryone({
   const everyone = everyoneSignedIn(tenantId);
   const already = listed(rows, everyone) !== undefined;
   return (
+    // A labelled control that is not the accent: the gray plate (no outline buttons).
     <Button
-      variant="outline"
+      variant="secondary"
       size="sm"
       className="self-start"
       data-slot="share-add-everyone"
@@ -680,7 +748,7 @@ export function AddById({
             onChange={(event) => setValue(event.target.value)}
           />
         </div>
-        <Button type="submit" variant="outline" disabled={!value.trim()}>
+        <Button type="submit" variant="secondary" disabled={!value.trim()}>
           {SHARE_LABELS.add}
         </Button>
       </div>

@@ -102,7 +102,15 @@ function fakeWrites(state) {
     },
     listFolderGrants: async (input) => {
       record("listFolderGrants", input);
-      return [{ id, role: "reader" }];
+      // DG-506: the service answers the page's inherited rows and General
+      // access with the folder's own grants.
+      return {
+        items: [{ id, role: "reader" }],
+        inherited: [
+          { role: "folder-owner", through: { folderId: id, name: null } },
+        ],
+        generalAccess: "parent",
+      };
     },
     previewFolderGrants: async (input) => {
       record("previewFolderGrants", input);
@@ -972,6 +980,10 @@ test("folder grants list carries the folder ETag only when it is stable", async 
   assert.equal(listed.status, 200, listed.body);
   assert.deepEqual(listed.json, {
     items: [{ id, role: "reader" }],
+    inherited: [
+      { role: "folder-owner", through: { folderId: id, name: null } },
+    ],
+    generalAccess: "parent",
     nextCursor: null,
   });
   assert.equal(listed.headers.etag, ETAG);

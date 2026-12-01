@@ -5266,7 +5266,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.23.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5340,9 +5340,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // the first administrator by email and password; DG-504 milestone 2's
   // 1.50.0 (the optional Idempotency-Key on the five creates) follows, and
   // DG-508's 1.51.0 (the sharing summary on listed folders and documents)
-  // follows, and DG-507's 1.52.0 (the people list carries the stored sign-in
-  // address) is the file's version.
-  assert.equal(contract.info.version, "1.52.0");
+  // follows, DG-507's 1.52.0 (the people list carries the stored sign-in
+  // address) follows, and DG-506's 1.53.0 (inherited grants and General
+  // access) is the file's version.
+  assert.equal(contract.info.version, "1.53.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5875,8 +5876,8 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
-  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.23.0");
+  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -5917,8 +5918,8 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   assert.ok(admin.operations.includes("inviteEmail"));
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
-  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.23.0");
+  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -5976,7 +5977,7 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
     "product-update",
   ]);
   const mcp = contract["x-managed-mcp"];
-  assert.equal(mcp.serverInfo.version, "4.23.0");
+  assert.equal(mcp.serverInfo.version, "4.24.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-2), ["listNeeds", "listSince"]);
   assert.match(inbox.authorization, /since never moves the Home mark/);
@@ -6012,4 +6013,75 @@ test("DG-504: the optional Idempotency-Key is declared on exactly the emails and
       operations.find((op) => op.operationId === name).responses[409],
       name,
     );
+});
+
+// DG-506 (contract 1.53.0): who reaches a folder or item through a folder
+// above it, and the one General access choice.
+test("DG-506: GrantPage lists inherited rows and General access, SetGrants takes generalAccess", () => {
+  const page = schemas.GrantPage;
+  assert.equal(page.required.includes("inherited"), false);
+  assert.equal(page.required.includes("generalAccess"), false);
+  assert.equal(
+    page.properties.inherited.items.$ref,
+    "#/components/schemas/InheritedGrant",
+  );
+  assert.ok(page.properties.inherited.maxItems > 0);
+  assert.deepEqual(page.properties.generalAccess.enum, [
+    "listed",
+    "everyone",
+    "parent",
+  ]);
+  for (const field of ["inherited", "generalAccess"])
+    assert.ok(page.properties[field].description, field);
+  const row = schemas.InheritedGrant;
+  assert.equal(row.additionalProperties, false);
+  assert.deepEqual([...row.required].sort(), ["principal", "role", "through"]);
+  assert.deepEqual([...row.properties.through.required].sort(), [
+    "folderId",
+    "name",
+  ]);
+  assert.equal(row.properties.through.additionalProperties, false);
+  const set = schemas.SetGrants;
+  assert.deepEqual(set.properties.generalAccess.enum, [
+    "listed",
+    "everyone",
+    "parent",
+  ]);
+  assert.ok(set.properties.generalAccess.description);
+  assert.equal(set.required.includes("accessMode"), false);
+  assert.ok(set.required.includes("grants"));
+  assert.ok(set.required.includes("owners"));
+  assert.match(set.description, /exactly one of accessMode and generalAccess/);
+  const principal = {
+    type: "user",
+    tenantId: "11111111-1111-4111-8111-111111111111",
+    objectId: "22222222-2222-4222-8222-222222222222",
+    displayName: "A",
+    subjectId: null,
+  };
+  const through = {
+    folderId: "00000000-0000-4000-8000-000000000001",
+    name: null,
+  };
+  assert.doesNotThrow(() =>
+    validateManagedModel("InheritedGrant", {
+      principal,
+      role: "reader",
+      through,
+    }),
+  );
+  assert.throws(() =>
+    validateManagedModel("InheritedGrant", {
+      principal,
+      role: "reader",
+      through: { ...through, extra: 1 },
+    }),
+  );
+  assert.throws(() =>
+    validateManagedModel("InheritedGrant", {
+      principal,
+      role: "admin",
+      through,
+    }),
+  );
 });

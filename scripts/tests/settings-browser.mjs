@@ -3286,8 +3286,11 @@ async function managedShareSearch(browser) {
     await expect(added).toBeVisible();
     check(
       `${label}: an added result joins the list unsaved, with the chosen role`,
-      (await added.getByText("Not saved yet").count()) === 1 &&
-        (await added.getByRole("combobox").innerText()).includes("Contributor"),
+      // DG-506: the state is one muted line; the role is the row's menu button.
+      (await added.getByText("New · not shared until Done").count()) === 1 &&
+        (
+          await added.locator('[data-slot="access-role-menu"]').innerText()
+        ).includes("Contributor"),
     );
     check(
       `${label}: adding says so and keeps focus in the search`,

@@ -454,6 +454,13 @@ export const ASSET_GRANTS_REFUSED = Object.freeze({
   design:
     "Designs are shared with everyone through the Design area, not one by one.",
 });
+/** DG-506: why a folder cannot take the General access a SetGrants named. */
+export const GENERAL_ACCESS_REFUSED = Object.freeze({
+  curated:
+    "Public, the Catalog and Design have no General access choice: send accessMode instead.",
+  "no-parent":
+    "This folder has no folder above it, so it cannot have the same access as a parent folder.",
+});
 /** DG-227: the generic create's refusal of a story (kind `story`). */
 export const STORY_CREATE_ELSEWHERE =
   'A story (kind "story") is created with POST /api/v1/stories (the MCP tool story, verb create), never with POST /api/v1/documents.';
@@ -540,6 +547,14 @@ export function writeError(error) {
         409,
         "conflict",
         ASSET_GRANTS_REFUSED[error.reason] ?? ASSET_GRANTS_REFUSED.public,
+      );
+    case "general-access-refused":
+      // DG-506: a SetGrants generalAccess the folder cannot take. Only a
+      // current manager of the folder gets this far (everyone else 404).
+      return new TransportError(
+        422,
+        "validation-failed",
+        GENERAL_ACCESS_REFUSED[error.reason] ?? GENERAL_ACCESS_REFUSED.curated,
       );
     case "dependency-unpublished":
       // DG-137 (D11), DG-315 (owner decision 2026-11-05): approval of a

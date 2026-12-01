@@ -124,7 +124,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
 * [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `planned`
-* [DG-506-access-dialog-inherited-and-general-access](DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `planned`
+* [DG-506-access-dialog-inherited-and-general-access](DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `active`
 * [DG-507-users-admin-settings-redesign](DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `active`
 * [DG-508-personal-shared-mark](DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `planned`
 * [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`

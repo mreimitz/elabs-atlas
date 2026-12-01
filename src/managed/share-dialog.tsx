@@ -25,7 +25,9 @@ import {
 } from "./client";
 import type {
   FolderRole,
+  GeneralAccessValue,
   Grant,
+  InheritedGrant,
   ManagedFolder,
   Page,
   PrincipalDisplay,
@@ -48,7 +50,6 @@ export const SHARE_LABELS = {
   you: "You",
   addEveryone: "Add everyone signed in to Atlas (Reader)",
   everyoneListed: "Everyone signed in to Atlas is in the list",
-  pending: "Not saved yet",
   role: (name: string) => `Role of ${name}`,
   remove: (name: string) => `Remove ${name}`,
   addTitle: "Add a colleague",
@@ -122,6 +123,10 @@ export interface SharingState {
   grants: Grant[];
   accessMode: ManagedFolder["accessMode"];
   etag: string;
+  /** DG-506: who reaches the folder through the folders above, from a server that says. */
+  inherited?: InheritedGrant[];
+  /** DG-506: General access, from a server that has it (never inside Public, Catalog, Design). */
+  generalAccess?: GeneralAccessValue;
 }
 
 /** How many times the grants/folder pair is re-read when another change lands in between. */
@@ -145,6 +150,12 @@ export async function loadSharing(
         grants: grants.value.items,
         accessMode: folder.value.accessMode,
         etag: grants.etag,
+        ...(grants.value.inherited
+          ? { inherited: grants.value.inherited }
+          : {}),
+        ...(grants.value.generalAccess
+          ? { generalAccess: grants.value.generalAccess }
+          : {}),
       };
   }
   throw new ManagedApiError(409, "conflict", SHARE_LABELS.stale);
@@ -153,31 +164,39 @@ export async function loadSharing(
 /**
  * Save a complete grant set under the state it was edited from. `acknowledgeLockout` (DG-132)
  * is sent once the person ticked "I understand" for a save that locks people out of diagrams.
+ * DG-506: with `generalAccess` the save sends it instead of the access mode.
  */
 export function saveSharing(
   client: Pick<ManagedClient, "setGrants">,
   folderId: string,
   state: Pick<SharingState, "accessMode" | "etag">,
   rows: readonly Row[],
-  { acknowledgeLockout = false }: { acknowledgeLockout?: boolean } = {},
+  {
+    acknowledgeLockout = false,
+    generalAccess,
+  }: { acknowledgeLockout?: boolean; generalAccess?: GeneralAccessValue } = {},
 ) {
   return client.setGrants(
     folderId,
     {
-      ...grantsInput(state.accessMode, rows),
+      ...grantsInput(state.accessMode, rows, generalAccess),
       ...(acknowledgeLockout ? { acknowledgeLockout: true } : {}),
     },
     state.etag,
   );
 }
 
-/** The `SetGrants` body for a complete set of rows. */
+/**
+ * The `SetGrants` body for a complete set of rows. DG-506: with `generalAccess` the body carries
+ * it in place of `accessMode` (the server derives the mode from it).
+ */
 export function grantsInput(
   accessMode: ManagedFolder["accessMode"],
   rows: readonly Row[],
+  generalAccess?: GeneralAccessValue,
 ): SetGrantsInput {
   return {
-    accessMode,
+    ...(generalAccess !== undefined ? { generalAccess } : { accessMode }),
     grants: rows.map((row) => ({
       principal: {
         type: row.principal.type,

@@ -84,7 +84,8 @@ import {
   parseReviewProposal,
   parseReviewProposalPage,
   type FolderRole,
-  type Grant,
+  type GrantPage,
+  type GeneralAccessValue,
   type ShareEmailResult,
   type MovePreview,
   type GrantsPreview,
@@ -1306,7 +1307,7 @@ export interface ManagedClient {
   listGrants(
     folderId: string,
     signal?: AbortSignal,
-  ): Promise<Tagged<Page<Grant>>>;
+  ): Promise<Tagged<GrantPage>>;
   setGrants(
     folderId: string,
     input: SetGrantsInput,
@@ -1741,9 +1742,14 @@ export interface GrantInput {
   role: FolderRole;
 }
 
-/** `SetGrants`: the complete explicit grant set; owners are the `folder-owner` users. */
+/**
+ * `SetGrants`: the complete explicit grant set; owners are the `folder-owner` users. DG-506:
+ * exactly one of `accessMode` and `generalAccess`; with `generalAccess` the server derives the
+ * access mode and the Everyone signed in grant (never inside Public, Catalog or Design).
+ */
 export interface SetGrantsInput {
-  accessMode: "inherited" | "restricted";
+  accessMode?: "inherited" | "restricted";
+  generalAccess?: GeneralAccessValue;
   grants: GrantInput[];
   owners: OwnerSelection[];
   /** DG-132: required (true) when the save locks people out of diagrams. */
@@ -1865,7 +1871,9 @@ function grantBody(grant: GrantInput): GrantInput {
 /** A `SetGrants` body; `acknowledgeLockout` only when given (DG-132). */
 function grantsBody(input: SetGrantsInput): SetGrantsInput {
   return {
-    accessMode: input.accessMode,
+    ...(input.generalAccess !== undefined
+      ? { generalAccess: input.generalAccess }
+      : { accessMode: input.accessMode }),
     grants: input.grants.map(grantBody),
     owners: input.owners.map(ownerBody),
     ...(input.acknowledgeLockout ? { acknowledgeLockout: true } : {}),

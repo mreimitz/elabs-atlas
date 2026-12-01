@@ -2168,7 +2168,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.50.0 (DG-504 milestone 2) the optional Idempotency-Key of the five creates.
   // 1.51.0 (DG-508) the sharing summary on listed folders and documents.
   // 1.52.0 (DG-507) the people list carries the stored sign-in address.
-  assert.equal(contract.info.version, "1.52.0");
+  // 1.53.0 (DG-506) inherited grants and General access.
+  assert.equal(contract.info.version, "1.53.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

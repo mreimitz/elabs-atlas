@@ -2360,12 +2360,12 @@ export function createManagedTools({
       name: "folder_access_get",
       whenNot: "one document's own grants; use asset_access_get.",
       errors: ["invalid-request", "not-found", "forbidden"],
-      result: "`{folder, etag, grants}`",
+      result: "`{folder, etag, grants, inherited, generalAccess}`",
       operation: "`listFolderGrants`",
       example: { folderId: "00000000-0000-4000-8000-000000000001" },
       title: "Folder access",
       description:
-        "Who has access to a folder: its explicit grants (principal directory identities and roles), the folder and its etag. Folder owners only (inside Public also administrators and the co-owners of a folder above it); anyone else gets not-found.",
+        'Who has access to a folder: its explicit grants (principal directory identities and roles), inherited (who reaches it through a folder above, with through {folderId, name}; name null when you cannot read that folder; change them there; absent when it could not be read), generalAccess ("listed", "everyone" or "parent"; absent in Public, Catalog, Design), the folder and its etag. Folder owners only (inside Public also administrators and the co-owners of a folder above it); anyone else gets not-found.',
       mapError: writeError,
       properties: { folderId: ids.folder },
       required: ["folderId"],
@@ -2375,10 +2375,18 @@ export function createManagedTools({
         // ETag is read before and after the grants; a change in between is
         // a conflict, never a mismatched pair.
         const before = await reads.getFolder({ actor, folderId });
-        const grants = await writes.listFolderGrants({ actor, folderId });
+        const page = await writes.listFolderGrants({ actor, folderId });
         const after = await reads.getFolder({ actor, folderId });
         if (!before.etag || before.etag !== after.etag) throw conflict();
-        return { folder: after.value, etag: after.etag, grants };
+        return {
+          folder: after.value,
+          etag: after.etag,
+          grants: page.items,
+          inherited: page.inherited,
+          ...(page.generalAccess === undefined
+            ? {}
+            : { generalAccess: page.generalAccess }),
+        };
       },
     }),
     tool({
@@ -2421,7 +2429,11 @@ export function createManagedTools({
         etag: etag("The folder's etag from folder_get or folder_access_get."),
         accessMode: contractField("SetGrants", "accessMode", {
           description:
-            '"inherited" keeps the parent\'s access as well; "restricted" makes the grants the only access.',
+            '"inherited" keeps the parent\'s access as well; "restricted" makes the grants the only access. Or send generalAccess.',
+        }),
+        generalAccess: contractField("SetGrants", "generalAccess", {
+          description:
+            'Instead of accessMode: "listed" (only the grants), "parent" (also the parent folder\'s access; not on a top folder) or "everyone" (adds Everyone signed in as reader, access mode kept). Not in Public, Catalog or Design.',
         }),
         grants: {
           type: "array",
@@ -2438,8 +2450,15 @@ export function createManagedTools({
             "true confirms that some people will no longer be able to open diagrams or documents that use what the folder holds (default false). Required when the change is refused for that reason.",
         },
       },
-      required: ["folderId", "etag", "accessMode", "grants"],
+      required: ["folderId", "etag", "grants"],
       run: async ({ actor, args, requestId }) => {
+        if (
+          (args.accessMode === undefined) ===
+          (args.generalAccess === undefined)
+        )
+          throw new ToolArgumentError([
+            "Give exactly one of accessMode and generalAccess.",
+          ]);
         const grants = args.grants.map(toGrantInput);
         const owners =
           args.owners ??
@@ -2457,7 +2476,9 @@ export function createManagedTools({
           actor,
           folderId: args.folderId,
           input: {
-            accessMode: args.accessMode,
+            ...(args.accessMode === undefined
+              ? { generalAccess: args.generalAccess }
+              : { accessMode: args.accessMode }),
             grants,
             owners,
             acknowledgeLockout: args.acknowledgeLockout ?? false,
@@ -2472,12 +2493,12 @@ export function createManagedTools({
       name: "asset_access_get",
       whenNot: "a folder's grants; use folder_access_get.",
       errors: ["invalid-request", "not-found", "forbidden"],
-      result: "`{grants, etag}`",
+      result: "`{grants, etag, inherited, generalAccess}`",
       operation: "`getDocumentAccess`",
       example: { documentId: "00000000-0000-4000-8000-000000000001" },
       title: "Item access",
       description:
-        'Who has access to one diagram or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, and the etag asset_access_set needs. Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
+        'Who has access to one diagram or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
       mapError: writeError,
       properties: { documentId: ids.document },
       required: ["documentId"],
@@ -2486,7 +2507,14 @@ export function createManagedTools({
           actor,
           documentId: args.documentId,
         });
-        return { grants: value.items, etag: tag };
+        return {
+          grants: value.items,
+          etag: tag,
+          inherited: value.inherited,
+          ...(value.generalAccess === undefined
+            ? {}
+            : { generalAccess: value.generalAccess }),
+        };
       },
     }),
     tool({

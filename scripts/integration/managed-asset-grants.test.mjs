@@ -163,13 +163,24 @@ test("single-asset sharing on PostgreSQL", async (t) => {
     frank = await employee("Frank"),
     erin = await employee("Erin", [adminGroup]);
 
+  // DG-506: one directory group (on a folder above, in the inherited rows);
+  // the directory answers nothing for any other.
+  const teamGroup = randomUUID();
   const directory = {
     operationTimeoutMs: 1000,
     async inspect(objectId) {
       return evidence.get(objectId);
     },
-    async inspectGroup() {
-      return undefined;
+    async inspectGroup(objectId) {
+      if (objectId !== teamGroup) return undefined;
+      return {
+        tenantId,
+        objectId,
+        displayName: "Team group",
+        complete: true,
+        verifiedAt: Date.now() - 1,
+        expiresAt: Date.now() + 600000,
+      };
     },
   };
   const administratorEvidence = createGroupAdministratorEvidence({
@@ -440,7 +451,26 @@ test("single-asset sharing on PostgreSQL", async (t) => {
       const empty = await readAccess(plan.id, alice);
       assert.equal(empty.status, 200, empty.body);
       validateManagedModel("GrantPage", empty.json);
-      assert.deepEqual(empty.json, { items: [], nextCursor: null });
+      // DG-506: the page also names who reaches the diagram through its
+      // folder (Alice, through Private) and its General access.
+      assert.deepEqual(empty.json, {
+        items: [],
+        nextCursor: null,
+        inherited: [
+          {
+            principal: {
+              type: "user",
+              tenantId,
+              objectId: alice.actor.objectId,
+              displayName: "Alice",
+              subjectId: alice.actor.id,
+            },
+            role: "folder-owner",
+            through: { folderId: privateFolder.id, name: "Private" },
+          },
+        ],
+        generalAccess: "parent",
+      });
       assert.ok(empty.headers.etag);
       // Unknown documents and malformed ids.
       assert.equal((await readAccess(randomUUID(), alice)).status, 404);
@@ -1009,4 +1039,303 @@ test("single-asset sharing on PostgreSQL", async (t) => {
       403,
     );
   });
+
+  await t.test(
+    "DG-506: who has access shows inherited people and one General access choice",
+    async () => {
+      const grantsPath = (id) => `/api/v1/folders/${id}/grants`;
+      const readGrants = async (id, who) => {
+        const res = await get(grantsPath(id), who);
+        assert.equal(res.status, 200, res.body);
+        validateManagedModel("GrantPage", res.json);
+        return res;
+      };
+      const putGrants = async (id, who, body) => {
+        const current = await readGrants(id, who);
+        return send("PUT", grantsPath(id), who, body, {
+          "If-Match": current.headers.etag,
+        });
+      };
+      const modeOf = async (id) =>
+        (await db.query("SELECT access_mode FROM folders WHERE id=$1", [id]))
+          .rows[0].access_mode;
+      const rows = (page) =>
+        page.json.inherited.map((row) => [
+          row.principal.objectId ?? row.principal.type,
+          row.role,
+          row.through.folderId,
+        ]);
+      const owners = [selection(alice)];
+      const aliceOwns = grant(alice, "folder-owner");
+
+      // Outer is restricted (General access "listed"): it inherits nothing.
+      const outer = await child(alice, aliceRoot.id, "Outer access");
+      const groupReads = {
+        principal: { type: "group", tenantId, objectId: teamGroup },
+        role: "reader",
+      };
+      const listed = await putGrants(outer.id, alice, {
+        generalAccess: "listed",
+        owners,
+        grants: [aliceOwns, grant(bob, "reader"), groupReads],
+      });
+      assert.equal(listed.status, 200, listed.body);
+      assert.equal(await modeOf(outer.id), "restricted");
+      const outerPage = await readGrants(outer.id, alice);
+      assert.equal(outerPage.json.generalAccess, "listed");
+      assert.deepEqual(outerPage.json.inherited, []);
+
+      // Inner inherits Outer's people and its group and stops there:
+      // nothing through Alice's Personal root above the restricted Outer.
+      const inner = await child(alice, outer.id, "Inner access");
+      const innerPage = await readGrants(inner.id, alice);
+      assert.equal(innerPage.json.generalAccess, "parent");
+      assert.deepEqual(
+        rows(innerPage).sort(),
+        [
+          [alice.actor.objectId, "folder-owner", outer.id],
+          [bob.actor.objectId, "reader", outer.id],
+          [teamGroup, "reader", outer.id],
+        ].sort(),
+      );
+      for (const row of innerPage.json.inherited)
+        assert.equal(row.through.name, "Outer access");
+      assert.deepEqual(
+        innerPage.json.inherited.find((row) => row.principal.type === "group")
+          .principal,
+        {
+          type: "group",
+          tenantId,
+          objectId: teamGroup,
+          displayName: "Team group",
+          subjectId: null,
+        },
+      );
+
+      // The round trip: everyone, listed, parent; the derived set is stored.
+      const everyone = await putGrants(inner.id, alice, {
+        generalAccess: "everyone",
+        owners,
+        grants: [aliceOwns],
+      });
+      assert.equal(everyone.status, 200, everyone.body);
+      assert.equal(await modeOf(inner.id), "inherited");
+      const open = await readGrants(inner.id, alice);
+      assert.equal(open.json.generalAccess, "everyone");
+      assert.ok(
+        open.json.items.some(
+          (g) =>
+            g.principal.type === "everyone-signed-in" && g.role === "reader",
+        ),
+      );
+      assert.equal(open.json.inherited.length, 3);
+      assert.equal(
+        (
+          await putGrants(inner.id, alice, {
+            generalAccess: "listed",
+            owners,
+            grants: open.json.items.map(({ principal, role }) => ({
+              principal: {
+                type: principal.type,
+                tenantId: principal.tenantId,
+                objectId: principal.objectId,
+              },
+              role,
+            })),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(await modeOf(inner.id), "restricted");
+      const closed = await readGrants(inner.id, alice);
+      assert.equal(closed.json.generalAccess, "listed");
+      assert.deepEqual(closed.json.inherited, []);
+      assert.equal(
+        closed.json.items.some(
+          (g) => g.principal.type === "everyone-signed-in",
+        ),
+        false,
+      );
+      assert.equal(
+        (
+          await putGrants(inner.id, alice, {
+            generalAccess: "parent",
+            owners,
+            grants: [aliceOwns],
+          })
+        ).status,
+        200,
+      );
+      assert.equal(await modeOf(inner.id), "inherited");
+      assert.equal(
+        (await readGrants(inner.id, alice)).json.generalAccess,
+        "parent",
+      );
+
+      // Exactly one of accessMode and generalAccess: both or neither is 400
+      // and changes nothing.
+      const before = await readGrants(inner.id, alice);
+      for (const body of [
+        {
+          accessMode: "inherited",
+          generalAccess: "parent",
+          owners,
+          grants: [aliceOwns],
+        },
+        { owners, grants: [aliceOwns] },
+      ]) {
+        const res = await send("PUT", grantsPath(inner.id), alice, body, {
+          "If-Match": before.headers.etag,
+        });
+        assert.equal(res.status, 400, res.body);
+        assert.equal(res.json.code, "invalid-request");
+      }
+      assert.equal(
+        (await readGrants(inner.id, alice)).headers.etag,
+        before.headers.etag,
+      );
+
+      // A folder with no folder above it cannot follow a parent: 422.
+      assert.equal(aliceRoot.parentId, null);
+      const rootRes = await putGrants(aliceRoot.id, alice, {
+        generalAccess: "parent",
+        owners,
+        grants: [aliceOwns],
+      });
+      assert.equal(rootRes.status, 422, rootRes.body);
+      assert.equal(rootRes.json.code, "validation-failed");
+      assert.equal(await modeOf(aliceRoot.id), "restricted");
+
+      // A manager who cannot read the folder above sees its id, not its name.
+      const hidden = await child(alice, aliceRoot.id, "Hidden above");
+      const below = await child(alice, hidden.id, "Carol manages");
+      assert.equal(
+        (
+          await putGrants(below.id, alice, {
+            accessMode: "inherited",
+            owners: [selection(alice), selection(carol)],
+            grants: [aliceOwns, grant(carol, "folder-owner")],
+          })
+        ).status,
+        200,
+      );
+      const carolSees = await readGrants(below.id, carol);
+      assert.ok(carolSees.json.inherited.length > 0);
+      for (const row of carolSees.json.inherited) {
+        assert.ok([hidden.id, aliceRoot.id].includes(row.through.folderId));
+        assert.equal(row.through.name, null);
+      }
+      const aliceSees = await readGrants(below.id, alice);
+      assert.ok(
+        aliceSees.json.inherited.some(
+          (row) => row.through.name === "Hidden above",
+        ),
+      );
+
+      // A document's dialog: its folder's own grants and what that folder
+      // inherits; General access "everyone" with an Everyone grant.
+      const doc = await create(alice, inner.id, "Inherited doc");
+      const access = await readAccess(doc.id, alice);
+      assert.equal(access.status, 200, access.body);
+      validateManagedModel("GrantPage", access.json);
+      assert.equal(access.json.generalAccess, "parent");
+      assert.deepEqual(
+        rows(access).sort(),
+        [
+          [alice.actor.objectId, "folder-owner", inner.id],
+          [bob.actor.objectId, "reader", outer.id],
+          [teamGroup, "reader", outer.id],
+        ].sort(),
+      );
+
+      // A Co-owner of one item who manages no folder reads the rows of the
+      // folders he cannot read with their ids only; the PUT answers the
+      // same rows.
+      const carolsDoc = await create(alice, below.id, "Carol's item");
+      const shared = await share(carolsDoc.id, alice, [
+        grant(bob, "folder-owner"),
+      ]);
+      assert.equal(shared.status, 200, shared.body);
+      validateManagedModel("GrantPage", shared.json);
+      const belowRows = [
+        [alice.actor.objectId, "folder-owner", below.id],
+        [carol.actor.objectId, "folder-owner", below.id],
+      ].sort();
+      assert.deepEqual(rows(shared).sort(), belowRows);
+      for (const row of shared.json.inherited)
+        assert.equal(row.through.name, "Carol manages");
+      assert.equal(shared.json.generalAccess, "parent");
+      assert.equal((await get(grantsPath(below.id), bob)).status, 404);
+      const bobSees = await readAccess(carolsDoc.id, bob);
+      assert.equal(bobSees.status, 200, bobSees.body);
+      validateManagedModel("GrantPage", bobSees.json);
+      assert.deepEqual(rows(bobSees).sort(), belowRows);
+      for (const row of bobSees.json.inherited)
+        assert.equal(row.through.name, null);
+
+      // Everyone signed in on a restricted folder keeps it restricted.
+      const outerNow = await readGrants(outer.id, alice);
+      const opened = await putGrants(outer.id, alice, {
+        generalAccess: "everyone",
+        owners,
+        grants: outerNow.json.items.map(({ principal, role }) => ({
+          principal: {
+            type: principal.type,
+            tenantId: principal.tenantId,
+            objectId: principal.objectId,
+          },
+          role,
+        })),
+      });
+      assert.equal(opened.status, 200, opened.body);
+      assert.equal(await modeOf(outer.id), "restricted");
+      const outerOpen = await readGrants(outer.id, alice);
+      assert.equal(outerOpen.json.generalAccess, "everyone");
+      assert.ok(
+        outerOpen.json.items.some(
+          (g) =>
+            g.principal.type === "everyone-signed-in" && g.role === "reader",
+        ),
+      );
+
+      // The preview refuses what the save refuses: no parent above a root.
+      const preview = await send(
+        "POST",
+        `${grantsPath(aliceRoot.id)}/preview`,
+        alice,
+        { generalAccess: "parent", owners, grants: [aliceOwns] },
+      );
+      assert.equal(preview.status, 422, preview.body);
+      assert.equal(preview.json.code, "validation-failed");
+      validateManagedModel("Error", preview.json);
+
+      // Public, the Catalog and Design: no inherited rows, no General
+      // access, and generalAccess is refused.
+      const area = await folders.ensurePublicArea({
+        actor: erin.actor,
+        requestId: randomUUID(),
+      });
+      const section = area.children["public-assets"];
+      const curated = await readGrants(section.id, erin);
+      assert.deepEqual(curated.json.inherited, []);
+      assert.equal(Object.hasOwn(curated.json, "generalAccess"), false);
+      const curatedRes = await send(
+        "PUT",
+        grantsPath(section.id),
+        erin,
+        {
+          generalAccess: "everyone",
+          owners: [selection(erin)],
+          grants: [grant(erin, "folder-owner")],
+        },
+        { "If-Match": curated.headers.etag },
+      );
+      assert.equal(curatedRes.status, 422, curatedRes.body);
+      assert.equal(curatedRes.json.code, "validation-failed");
+      assert.equal(
+        (await readGrants(section.id, erin)).headers.etag,
+        curated.headers.etag,
+      );
+    },
+  );
 });

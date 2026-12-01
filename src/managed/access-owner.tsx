@@ -1,21 +1,17 @@
 /**
  * Changing a shared diagram's owner inside its Access dialog (DG-56; DG-197, owner decision
  * 2026-10-24: one Cancel and one Done). A folder manager, or (DG-276, owner request
- * 2026-10-29) the diagram's own owner, finds the colleague with the Share dialog's search and
- * chooses them; the choice is only staged ("Not saved yet") and Done writes
+ * 2026-10-29) the diagram's own owner, picks Make owner in a listed person's role menu (DG-506)
+ * or, where the list cannot be edited, finds the colleague with the Share dialog's search; the
+ * choice is only staged ("New · not shared until Done") and Done writes
  * it (`PUT /documents/{id}/owner`) after any change to the people list. The panel has no Cancel
  * of its own: "Keep the current owner" backs out, and the dialog's Cancel discards everything.
  * The handover takes effect at once (no accept step) and the new owner gets an inbox entry.
  */
 import { useId, useState } from "react";
-import { UserCog } from "lucide-react";
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  Text,
-} from "@elabs-ai/components-ui";
+import { CircleAlert } from "lucide-react";
+import { Alert, AlertDescription, Button, Text } from "@elabs-ai/components-ui";
+import { CHOICE_LABELS } from "./access-choice";
 import {
   isManagedApiError,
   managedErrorMessage,
@@ -34,7 +30,6 @@ import {
 } from "./share-dialog";
 
 export const OWNER_LABELS = {
-  change: "Change owner…",
   title: "Change owner",
   searchLabel: "Find the new owner by name",
   choose: (name: string) => `Make ${name} owner`,
@@ -113,15 +108,17 @@ export async function changeDocumentOwner(
 }
 
 /**
- * "Change owner…" and, once pressed, the colleague search (`picking`, held by the dialog so it
- * can keep a single way out while it is open). Choosing a colleague stages them; nothing is
- * written here.
+ * The owner change inside the Access dialog. DG-506 (owner decision 2026-12-01: the Change owner
+ * button goes): where the people list can be edited, a new owner is chosen from a listed
+ * person's role menu (Make owner), a person just added too; this shows the staged choice and
+ * "Keep the current owner". Where it cannot be edited (DG-276: a diagram's own owner who only
+ * reads its folder), there is nobody to add, so the colleague search shows here as a field.
+ * Choosing stages the person; nothing is written here.
  */
 export function ChangeOwner({
   folderId,
   documentId,
-  picking,
-  onPicking,
+  search = false,
   staged,
   onStage,
   error,
@@ -129,8 +126,8 @@ export function ChangeOwner({
   folderId: string;
   /** DG-276: the diagram, so its own owner (not a folder manager) may search too. */
   documentId?: string;
-  picking: boolean;
-  onPicking: (picking: boolean) => void;
+  /** Show the colleague search (the people list cannot be edited, so no role menu offers it). */
+  search?: boolean;
   staged: PrincipalDisplay | null;
   onStage: (person: PrincipalDisplay | null) => void;
   /** Why Done could not write the owner (a refusal), shown in the panel. */
@@ -138,16 +135,15 @@ export function ChangeOwner({
 }) {
   const id = useId();
   const [text, setText] = useState("");
-  const { search, available } = useColleagueSearch(
+  const { search: found, available } = useColleagueSearch(
     folderId,
-    picking ? text : "",
+    search ? text : "",
     undefined,
     documentId,
   );
-  const results = search.kind === "results" ? search.items : [];
+  const results = found.kind === "results" ? found.items : [];
   const keep = () => {
     onStage(null);
-    onPicking(false);
     setText("");
   };
 
@@ -160,36 +156,51 @@ export function ChangeOwner({
             name={staged.displayName}
           />
           {OWNER_LABELS.staged(staged.displayName)}
-          <Badge variant="info">{SHARE_LABELS.pending}</Badge>
         </span>
+        {/* DG-506: one wording for everything staged, as on the rows. */}
+        <Text variant="meta" tone="muted">
+          {CHOICE_LABELS.pending}
+        </Text>
         <span>{OWNER_LABELS.confirm(staged.displayName)}</span>
       </AlertDescription>
     </Alert>
   ) : null;
+  // DG-506: a refusal is one quiet line, not a red box.
   const refusal = error ? (
-    <Alert variant="destructive" role="alert">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
+    <p
+      role="alert"
+      className="flex items-start gap-2 text-meta text-destructive"
+    >
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {error}
+    </p>
   ) : null;
-
-  if (!picking)
-    return (
-      <div className="flex flex-col items-start gap-2" data-slot="owner-change">
+  const choice =
+    confirm || refusal ? (
+      <div
+        className="flex flex-col items-start gap-2"
+        // The staged choice comes into view, as the rows' confirmations do.
+        ref={(element) =>
+          staged ? element?.scrollIntoView?.({ block: "nearest" }) : undefined
+        }
+      >
         {confirm}
         {refusal}
-        <span className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => onPicking(true)}>
-            <UserCog aria-hidden="true" />
-            {OWNER_LABELS.change}
+        {staged ? (
+          // A labelled control that is not the accent: the gray plate.
+          <Button variant="secondary" onClick={keep}>
+            {OWNER_LABELS.keep}
           </Button>
-          {staged ? (
-            <Button variant="ghost" onClick={keep}>
-              {OWNER_LABELS.keep}
-            </Button>
-          ) : null}
-        </span>
+        ) : null}
       </div>
-    );
+    ) : null;
+
+  if (!search)
+    return choice ? (
+      <div className="flex flex-col items-start gap-2" data-slot="owner-change">
+        {choice}
+      </div>
+    ) : null;
   return (
     <section
       aria-labelledby={`${id}-title`}
@@ -207,8 +218,6 @@ export function ChangeOwner({
           slot="owner-search"
           listSlot="share-search-results"
           optionSlot="share-search-result"
-          // "Change owner…" is gone once pressed: the search takes keyboard focus from it.
-          autoFocus
           maxLength={SEARCH_MAX_CHARACTERS}
           value={text}
           onValueChange={setText}
@@ -222,9 +231,9 @@ export function ChangeOwner({
             const item = results.find((result) => result.objectId === key);
             if (item) onStage(item);
           }}
-          status={colleagueStatus(search, null)}
+          status={colleagueStatus(found, null)}
           footer={
-            search.kind === "error" && search.signIn ? (
+            found.kind === "error" && found.signIn ? (
               <SignInAgainButton />
             ) : null
           }
@@ -234,19 +243,7 @@ export function ChangeOwner({
           {SHARE_LABELS.searchUnavailable}
         </Text>
       )}
-      <div
-        className="flex flex-col items-start gap-2"
-        // The staged choice comes into view, as the rows' confirmations do.
-        ref={(element) =>
-          staged ? element?.scrollIntoView?.({ block: "nearest" }) : undefined
-        }
-      >
-        {confirm}
-        {refusal}
-        <Button variant="ghost" onClick={keep}>
-          {OWNER_LABELS.keep}
-        </Button>
-      </div>
+      {choice}
     </section>
   );
 }

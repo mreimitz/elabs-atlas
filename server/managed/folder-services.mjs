@@ -19,7 +19,13 @@ import {
   authorizeOwnerChange,
   authorizeAssetSharing,
   effectiveDocumentAccess,
+  effectiveFolderAccess,
   principalReadsDocument,
+  inheritedFolderGrants,
+  curatedBoundary,
+  folderGeneralAccess,
+  documentGeneralAccess,
+  applyGeneralAccess,
 } from "./policy.mjs";
 
 /** Display name of the built-in grant principal (contract `PrincipalDisplay`). */
@@ -1503,13 +1509,22 @@ export function createFolderServices(config) {
       action = create ? "folder.create" : "folder.manage";
     const audit = commandAudit(actor, action, requestId);
     if (!create) preconditions.validateIfMatch(ifMatch);
+    // DG-506: SetGrants names exactly one of accessMode and generalAccess;
+    // `sent` keeps the request, `input` becomes what it stands for on the
+    // folder (resolveGeneralAccess), read again under the lock below.
+    const sent = input;
+    if (
+      !create &&
+      (input.accessMode === undefined) === (input.generalAccess === undefined)
+    )
+      throw new StoreError("invalid-input");
     if (!defaultOwners) validateSelections(input.owners, input.grants);
     // Only an authorized manager learns that an ETag is stale, and a stale
     // one costs no directory work. The locked check below stays decisive.
     // DG-344: the same check reads the selected users' invitations (unless
     // the owners are filled in below), after everything it refuses.
     const { leaverObjectId, invited } = await store.read(async (tx) => {
-      await manager(tx, actor, id);
+      const { facts } = await manager(tx, actor, id);
       if (defaultOwners) {
         // Only a manager of the parent learns whether owners may be
         // omitted there; anyone else already got the parent's 404.
@@ -1533,6 +1548,7 @@ export function createFolderServices(config) {
         id,
         lockedVersion: (await tx.folders.get(id)).version,
       });
+      input = resolveGeneralAccess(sent, facts.folders[id], facts);
       // The Personal area owner of a managed folder may be a leaver whom
       // co-owners keep listed (leaver rule); everyone else needs evidence.
       const areaOwner = await tx.readModels.folders.personalArea({
@@ -1574,7 +1590,7 @@ export function createFolderServices(config) {
         const earlier = await requestKeys.earlier(tx, retry, { lock: true });
         if (earlier) return { replayedFolderId: earlier.folderId };
         // Current authority precedes provisional mappings and aggregate preconditions.
-        await manager(tx, actor, id, state);
+        const authority = await manager(tx, actor, id, state);
         const locked = await tx.folders.get(id, { lock: true });
         await c.refresh(tx, actor, state);
         // DG-260: Public › Projects holds only project folders, which
@@ -1592,6 +1608,20 @@ export function createFolderServices(config) {
               id,
               lockedVersion: locked.version,
             });
+        // DG-506: General access resolved on the folder as locked (the
+        // If-Match held, so it is the folder the check above resolved on);
+        // only the Everyone signed in grant can differ from what was
+        // inspected, and it names nobody in the directory.
+        if (!create)
+          input = resolveGeneralAccess(
+            sent,
+            {
+              id,
+              accessMode: locked.accessMode,
+              parentId: locked.parentId,
+            },
+            authority.facts,
+          );
         // A grant replacement may keep a suspended person's existing
         // assignment; `locked` is the parent folder on creation.
         const current = create
@@ -2702,6 +2732,254 @@ export function createFolderServices(config) {
     return items;
   }
   /**
+   * DG-506: `inheritedFolderGrants` of `folderId` in `facts` (`includeOwn`
+   * for a document's folder), refused `unavailable` on malformed facts (the
+   * same facts the caller's access was just decided on). Past the 1000 rows
+   * a GrantPage carries, `inherited` is null: the page leaves the field out
+   * rather than refuse a request that worked before the rows were listed.
+   */
+  function inheritedOf(facts, folderId, includeOwn) {
+    const found = inheritedFolderGrants({ facts, folderId, includeOwn });
+    requireDecision(found);
+    return found.inherited.length > 1000
+      ? { ...found, inherited: null }
+      : found;
+  }
+  /** DG-506: the group rows of `rows` whose group `known` (grants) does not name. */
+  function groupsBeyond(rows, known) {
+    const named = new Set(
+      known
+        .filter((g) => g.principal.type === "group")
+        .map((g) => g.principal.objectId),
+    );
+    return rows.filter(
+      (r) => r.principal.type === "group" && !named.has(r.principal.objectId),
+    );
+  }
+  /**
+   * DG-506: directory evidence for the groups only a folder above names
+   * (`rows`, `inheritedOf`; those `known` names are inspected with the
+   * caller's own selections, unchanged). A display read that never refuses
+   * the request: a group the directory refuses or answers malformed, and
+   * every group past the first 100, is left out (no entry, so
+   * `inheritedField` drops its row); any other failure (an outage, the
+   * deadline) answers null and the page leaves `inherited` out.
+   */
+  async function inspectInheritedGroups(rows, known) {
+    const selections = new Map();
+    for (const r of rows === null ? [] : groupsBeyond(rows, known)) {
+      if (selections.size === 100) break;
+      selections.set(JSON.stringify(["group", r.principal.objectId]), {
+        ...r.principal,
+      });
+    }
+    if (!selections.size) return new Map();
+    let found;
+    try {
+      found = await boundedInspection(selections, async (p, budget) => {
+        let e;
+        try {
+          e = await directory.inspectGroup(p.objectId, budget);
+        } catch (error) {
+          if (
+            error instanceof IdentityError &&
+            error.code === "authentication-required"
+          )
+            return null;
+          throw error;
+        }
+        try {
+          fresh(e, p, settings.tenantId, clock());
+        } catch {
+          return null;
+        }
+        return e;
+      });
+    } catch {
+      return null;
+    }
+    for (const [key, e] of found) if (e === null) found.delete(key);
+    return found;
+  }
+  /**
+   * The `PrincipalDisplay` of a stored grant principal: a person's Atlas
+   * name and subject, a group's name from fresh directory `evidence`, or
+   * Everyone signed in.
+   */
+  async function principalDisplay(reads, state, principal, evidence) {
+    let displayName,
+      subjectId = null;
+    if (principal.type === "user") {
+      const subject = await reads.subjects.findByObject({
+        tenantId: settings.tenantId,
+        objectId: principal.objectId,
+      });
+      if (!subject) throw new StoreError("unavailable");
+      displayName = subject.displayName;
+      subjectId = subject.id;
+    } else if (principal.type === EVERYONE_SIGNED_IN) {
+      displayName = EVERYONE_SIGNED_IN_NAME;
+    } else {
+      const e = evidence.get(JSON.stringify(["group", principal.objectId]));
+      fresh(e, principal, settings.tenantId, state.now);
+      displayName = e.displayName;
+    }
+    return projectPrincipalDisplay({ ...principal, displayName, subjectId });
+  }
+  /**
+   * DG-506: the `inherited` field of a GrantPage, `{inherited}` or `{}`.
+   * `rows` (`inheritedOf`) are shown with names as for the own grants:
+   * `evidence` holds the groups the own grants name, `above` the groups
+   * only a folder above names (`inspectInheritedGroups`). A row that cannot
+   * be shown (a group without fresh evidence, a person without an Atlas
+   * subject) is left out; null `rows` or `above`, or a read past the
+   * request's budget, leave the field out. Display only: it never refuses
+   * the request. The folder a row comes through is named only when `actor`
+   * may read it (`effectiveFolderAccess` on the same facts).
+   */
+  async function inheritedField(
+    reads,
+    state,
+    actor,
+    facts,
+    rows,
+    evidence,
+    above,
+  ) {
+    if (rows === null || above === null) return {};
+    const names = new Map(),
+      items = [];
+    try {
+      for (const row of rows) {
+        let displayName,
+          subjectId = null;
+        if (row.principal.type === "user") {
+          const subject = await reads.subjects.findByObject({
+            tenantId: settings.tenantId,
+            objectId: row.principal.objectId,
+          });
+          if (!subject) continue;
+          displayName = subject.displayName;
+          subjectId = subject.id;
+        } else if (row.principal.type === EVERYONE_SIGNED_IN) {
+          displayName = EVERYONE_SIGNED_IN_NAME;
+        } else {
+          const key = JSON.stringify(["group", row.principal.objectId]),
+            e = evidence.get(key) ?? above.get(key);
+          try {
+            fresh(e, row.principal, settings.tenantId, state.now);
+          } catch {
+            continue;
+          }
+          displayName = e.displayName;
+        }
+        if (!names.has(row.throughId))
+          names.set(
+            row.throughId,
+            effectiveFolderAccess({
+              actor,
+              folderId: row.throughId,
+              facts,
+              now: state.now,
+            }).allowed
+              ? facts.folders[row.throughId].name
+              : null,
+          );
+        const dto = {
+          principal: projectPrincipalDisplay({
+            ...row.principal,
+            displayName,
+            subjectId,
+          }),
+          role: row.role,
+          through: { folderId: row.throughId, name: names.get(row.throughId) },
+        };
+        validateManagedModel("InheritedGrant", dto);
+        items.push(dto);
+      }
+    } catch (error) {
+      // The metadata budget is counted before and after its reads, in this
+      // process: past it the transaction is intact and only the field goes.
+      if (error?.code === "read-budget-exceeded") return {};
+      throw error;
+    }
+    return { inherited: items };
+  }
+  /**
+   * DG-506: the `inherited` and `generalAccess` of a document's GrantPage:
+   * its folder's own grants and the rows its folder inherits
+   * (`inheritedField`; `above` is the answer of `inspectInheritedGroups`), and
+   * "everyone" or "parent" from `grants` (its own); neither field is
+   * listed inside Public, the Catalog or Design.
+   */
+  async function assetInherited(
+    tx,
+    state,
+    actor,
+    facts,
+    documentId,
+    grants,
+    evidence,
+    above,
+  ) {
+    const found = inheritedOf(
+      facts,
+      facts.documents[documentId].folderId,
+      true,
+    );
+    const reads = tx.readModels.withMetadataBudget({
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    return {
+      ...(await inheritedField(
+        reads,
+        state,
+        actor,
+        facts,
+        found.inherited,
+        evidence,
+        above,
+      )),
+      ...(found.curated
+        ? {}
+        : { generalAccess: documentGeneralAccess(grants) }),
+    };
+  }
+  /**
+   * DG-506: the SetGrants `input` with `generalAccess` resolved into the
+   * `accessMode` and `grants` it stands for on `folder` (its current access
+   * mode and parent), or `input` as sent when it names `accessMode`.
+   * Exactly one of the two (else `invalid-input`); refused
+   * `general-access-refused` inside Public, the Catalog or Design
+   * (`facts`) and for "parent" on a folder without one.
+   */
+  function resolveGeneralAccess(input, folder, facts) {
+    if (
+      (input.accessMode === undefined) ===
+      (input.generalAccess === undefined)
+    )
+      throw new StoreError("invalid-input");
+    if (input.generalAccess === undefined) return input;
+    const refused = (reason) =>
+      Object.assign(new StoreError("general-access-refused"), { reason });
+    // DG-506: only whether the folder is curated, never the rows (however
+    // many grants the folders above carry).
+    const boundary = curatedBoundary({ facts, folderId: folder.id });
+    requireDecision(boundary);
+    if (boundary.curated) throw refused("curated");
+    const derived = applyGeneralAccess({
+      generalAccess: input.generalAccess,
+      accessMode: folder.accessMode,
+      parentId: folder.parentId,
+      tenantId: settings.tenantId,
+      grants: input.grants,
+    });
+    if (derived === null) throw refused("no-parent");
+    const resolved = { ...input, ...derived };
+    delete resolved.generalAccess;
+    return resolved;
+  }
+  /**
    * Maps inspected asset grant selections to Atlas subjects inside the
    * deciding transaction, as `mappings` does for a folder (a person
    * suspended in Atlas or refused by the directory is `not-found`, unless
@@ -3073,7 +3351,9 @@ export function createFolderServices(config) {
       requireUuid(folderId);
       validateRequest("SetGrants", input);
       return store.read(async (tx) => {
-        await manager(tx, actor, folderId);
+        const { facts } = await manager(tx, actor, folderId);
+        // DG-506: a General access choice previews what it stands for.
+        input = resolveGeneralAccess(input, facts.folders[folderId], facts);
         const value = {
           locksOutDiagramUsers: await computeLockout(tx, settings.tenantId, {
             kind: "access",
@@ -3086,6 +3366,14 @@ export function createFolderServices(config) {
         return { value };
       });
     },
+    /**
+     * GET /folders/{folderId}/grants for a current folder manager:
+     * `{items, inherited, generalAccess?}` (the GrantPage fields but its
+     * cursor). DG-506: `inherited` are the grants of the folders above it on
+     * the policy walk (`inheritedFolderGrants`); `generalAccess` is read
+     * from the stored access mode and grants. Inside Public, the Catalog and
+     * Design no row is inherited and there is no General access.
+     */
     async inspectGrants({ actor, folderId }) {
       requireUuid(folderId);
       const before = await precheck(actor, folderId),
@@ -3093,6 +3381,12 @@ export function createFolderServices(config) {
           (g) => g.principal.type === "group",
         );
       const evidence = await inspectSelections([], groups);
+      // DG-506: the groups only a folder above names, for display only
+      // (never refuses the request, `inspectInheritedGroups`).
+      const above = await inspectInheritedGroups(
+        inheritedOf(before.facts, folderId, false).inherited,
+        groups,
+      );
       return store.read(async (tx) => {
         const { facts, state } = await manager(tx, actor, folderId);
         if (facts.policyVersion !== before.facts.policyVersion)
@@ -3102,35 +3396,38 @@ export function createFolderServices(config) {
           }),
           items = [];
         for (const g of facts.grants[folderId]) {
-          let displayName,
-            subjectId = null;
-          if (g.principal.type === "user") {
-            const subject = await reads.subjects.findByObject({
-              tenantId: settings.tenantId,
-              objectId: g.principal.objectId,
-            });
-            if (!subject) throw new StoreError("unavailable");
-            displayName = subject.displayName;
-            subjectId = subject.id;
-          } else if (g.principal.type === EVERYONE_SIGNED_IN) {
-            displayName = EVERYONE_SIGNED_IN_NAME;
-          } else {
-            const e = evidence.get(
-              JSON.stringify(["group", g.principal.objectId]),
-            );
-            fresh(e, g.principal, settings.tenantId, state.now);
-            displayName = e.displayName;
-          }
-          const principal = projectPrincipalDisplay({
-              ...g.principal,
-              displayName,
-              subjectId,
-            }),
+          const principal = await principalDisplay(
+              reads,
+              state,
+              g.principal,
+              evidence,
+            ),
             dto = { id: g.id, role: g.role, principal };
           validateManagedModel("Grant", dto);
           items.push(dto);
         }
-        return items;
+        const found = inheritedOf(facts, folderId, false),
+          folder = facts.folders[folderId];
+        return {
+          items,
+          ...(await inheritedField(
+            reads,
+            state,
+            actor,
+            facts,
+            found.inherited,
+            evidence,
+            above,
+          )),
+          ...(found.curated
+            ? {}
+            : {
+                generalAccess: folderGeneralAccess({
+                  accessMode: folder.accessMode,
+                  grants: facts.grants[folderId],
+                }),
+              }),
+        };
       });
     },
     /**
@@ -3426,6 +3723,16 @@ export function createFolderServices(config) {
           (g) => g.principal.type === "group",
         );
       const evidence = await inspectSelections([], groups);
+      // DG-506: the groups only its folder or a folder above names, for
+      // display only (never refuses the request, `inspectInheritedGroups`).
+      const above = await inspectInheritedGroups(
+        inheritedOf(
+          before.facts,
+          before.facts.documents[documentId].folderId,
+          true,
+        ).inherited,
+        groups,
+      );
       return store.read(async (tx) => {
         const { facts, state } = await assetSharer(tx, actor, documentId);
         if (facts.policyVersion !== before.facts.policyVersion)
@@ -3439,6 +3746,16 @@ export function createFolderServices(config) {
         const value = validateManagedModel("GrantPage", {
           items,
           nextCursor: null,
+          ...(await assetInherited(
+            tx,
+            state,
+            actor,
+            facts,
+            documentId,
+            facts.assetGrants[documentId],
+            evidence,
+            above,
+          )),
         });
         return {
           value,
@@ -3472,8 +3789,14 @@ export function createFolderServices(config) {
         principal: { ...g.principal },
         role: ASSET_ROLE_IN[g.role],
       }));
-      await store.read(async (tx) => {
-        await assetSharer(tx, actor, documentId, undefined, grants);
+      const checked = await store.read(async (tx) => {
+        const { facts } = await assetSharer(
+          tx,
+          actor,
+          documentId,
+          undefined,
+          grants,
+        );
         preconditions.requireIfMatch({
           ifMatch,
           tenantId: settings.tenantId,
@@ -3481,8 +3804,18 @@ export function createFolderServices(config) {
           id: documentId,
           lockedVersion: await assetAccessVersion(tx, documentId),
         });
+        return facts;
       });
       const evidence = await inspectSelections([], grants, null, actor);
+      // DG-506: the answer lists the inherited rows too; their groups that
+      // the new grants do not name are inspected for display only, in a
+      // map of their own (`evidence` alone decides the change), and never
+      // refuse it (`inspectInheritedGroups`).
+      const above = await inspectInheritedGroups(
+        inheritedOf(checked, checked.documents[documentId].folderId, true)
+          .inherited,
+        grants,
+      );
       return store.transaction(
         async (tx) => {
           const state = await c.authenticate(tx, actor);
@@ -3538,6 +3871,16 @@ export function createFolderServices(config) {
             value: validateManagedModel("GrantPage", {
               items,
               nextCursor: null,
+              ...(await assetInherited(
+                tx,
+                state,
+                actor,
+                facts,
+                documentId,
+                changed.grants,
+                evidence,
+                above,
+              )),
             }),
             etag: assetAccessEtag(documentId, changed.version),
           };

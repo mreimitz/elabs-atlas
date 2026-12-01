@@ -45,7 +45,9 @@ import {
   parseGrantPage,
   parseShareEmailResult,
   type FolderRole,
+  type GeneralAccessValue,
   type Grant,
+  type InheritedGrant,
   type ManagedDocument,
   type Page,
   type SharedPlacement,
@@ -109,16 +111,24 @@ export type SharedDocument = ManagedDocument & {
   sharedPlacement?: SharedPlacement;
 };
 
+/**
+ * An item's own grants and their ETag. DG-506: a server that has them also says who reaches the
+ * item through its folder and the folders above (`inherited`), and its General access.
+ */
+export interface AssetAccess {
+  grants: Grant[];
+  etag: string;
+  inherited?: InheritedGrant[];
+  generalAccess?: GeneralAccessValue;
+}
+
 export interface AssetAccessClient {
-  getAccess(
-    documentId: string,
-    signal?: AbortSignal,
-  ): Promise<{ grants: Grant[]; etag: string }>;
+  getAccess(documentId: string, signal?: AbortSignal): Promise<AssetAccess>;
   setAccess(
     documentId: string,
     rows: readonly AssetGrantRow[],
     etag: string,
-  ): Promise<{ grants: Grant[]; etag: string }>;
+  ): Promise<AssetAccess>;
   unreadableParts(
     documentId: string,
     principals: readonly PrincipalRef[],
@@ -300,7 +310,10 @@ export function createAssetAccessClient(
     const etag = parseEtag(response.headers.get("ETag"));
     if (!etag) throw invalid();
     const page = await json(response, parseGrantPage);
-    return { grants: page.items, etag };
+    const access: AssetAccess = { grants: page.items, etag };
+    if (page.inherited) access.inherited = page.inherited;
+    if (page.generalAccess) access.generalAccess = page.generalAccess;
+    return access;
   }
 
   return {

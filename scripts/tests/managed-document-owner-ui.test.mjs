@@ -152,37 +152,41 @@ test("Refusals are plain and never say why", async () => {
   assert.doesNotMatch(readOnly.message, /That person/);
 });
 
-test("The owner panel starts with Change owner and shows nothing else", () => {
+// DG-506 (owner decision 2026-12-01): the Change owner… button is gone; a listed person's role
+// menu offers Make owner. Until someone is staged the owner panel shows nothing.
+test("The owner panel shows nothing until a new owner is staged, and has no Change owner… button", () => {
   const markup = renderToStaticMarkup(
     h(access.ChangeOwner, {
       folderId: "f",
-      picking: false,
-      onPicking: () => {},
       staged: null,
       onStage: () => {},
     }),
   );
-  assert.match(markup, /Change owner…/);
-  assert.doesNotMatch(markup, /Keep the current owner|Not saved yet/);
+  assert.equal(markup, "");
+  assert.doesNotMatch(markup, /Change owner…/);
+  assert.doesNotMatch(
+    markup,
+    /Keep the current owner|Not saved yet|not shared until Done/,
+  );
   assert.match(access.OWNER_LABELS.confirm("Bea"), /Bea will become/);
   assert.match(access.OWNER_LABELS.confirm("Bea"), /when you press Done/);
 });
 
 // DG-197 finding [60]: while changing the owner the dialog's footer Cancel is the only Cancel;
-// the panel backs out with "Keep the current owner" and writes nothing itself.
+// the panel backs out with "Keep the current owner" and writes nothing itself. DG-276: where the
+// list cannot be edited, the colleague search shows in the panel (`search`).
 test("Changing the owner stages the choice and brings no Cancel of its own", () => {
   const staged = { ...person, type: "user", subjectId: null };
-  for (const picking of [true, false]) {
+  for (const search of [true, false]) {
     const markup = renderToStaticMarkup(
       h(access.ChangeOwner, {
         folderId: "f",
-        picking,
-        onPicking: () => {},
+        search,
         staged,
         onStage: () => {},
       }),
     );
-    assert.doesNotMatch(markup, />Cancel</, `picking ${picking}`);
+    assert.doesNotMatch(markup, />Cancel</, `search ${search}`);
     assert.doesNotMatch(markup, /Confirm and save/);
     assert.match(markup, /New owner: Bea Author/);
     // DG-276: the person chosen shows with the shared avatar.
@@ -190,15 +194,19 @@ test("Changing the owner stages the choice and brings no Cancel of its own", () 
       markup,
       /data-slot="owner-confirm"[\s\S]*data-slot="person-avatar"[\s\S]*New owner: Bea Author/,
     );
-    assert.match(markup, /Not saved yet/);
+    // DG-506: one wording for everything staged, as on the rows.
+    assert.match(markup, /New · not shared until Done/);
+    assert.doesNotMatch(markup, /Not saved yet/);
     assert.match(markup, /Keep the current owner/);
     assert.match(markup, /data-slot="owner-confirm"/);
+    // DG-506: a state is a muted line, not a badge; no Change owner… button.
+    assert.doesNotMatch(markup, /data-slot="badge"/);
+    assert.doesNotMatch(markup, /Change owner…|owner-change-open/);
   }
   const searching = renderToStaticMarkup(
     h(access.ChangeOwner, {
       folderId: "f",
-      picking: true,
-      onPicking: () => {},
+      search: true,
       staged: null,
       onStage: () => {},
     }),
@@ -206,4 +214,5 @@ test("Changing the owner stages the choice and brings no Cancel of its own", () 
   assert.match(searching, /data-picking/);
   assert.match(searching, /Find the new owner by name/);
   assert.doesNotMatch(searching, />Cancel</);
+  assert.doesNotMatch(searching, /Change owner…/);
 });

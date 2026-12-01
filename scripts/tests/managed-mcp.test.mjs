@@ -776,7 +776,11 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         value: folder(ID(1), "Team"),
         etag: ETAG2,
       }),
-      listFolderGrants: method("listFolderGrants", []),
+      listFolderGrants: method("listFolderGrants", {
+        items: [],
+        inherited: [],
+        generalAccess: "parent",
+      }),
       // DG-301: one document's own sharing.
       getAssetGrants: method("getAssetGrants", {
         value: { items: [], nextCursor: null },
@@ -1825,7 +1829,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.23.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0
+    version: "4.24.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1918,7 +1922,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.23.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0
+    version: "4.24.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0
   },
 };
 
@@ -9357,4 +9361,94 @@ test("a read call authenticates and reads in the request's one read transaction"
     statements.map((text) => /^[A-Z]+(?: \w+)?/.exec(text)[0]),
     ["BEGIN", "SELECT epoch", "SELECT key", "SELECT folder", "ROLLBACK"],
   );
+});
+
+test("DG-506: the access tools list inherited rows and General access; folder_access_set takes one of accessMode and generalAccess", async (t) => {
+  const inherited = [
+    {
+      principal: {
+        type: "user",
+        tenantId: TENANT,
+        objectId: ID(9),
+        displayName: "Owner",
+        subjectId: ID(100),
+      },
+      role: "folder-owner",
+      through: { folderId: ID(7), name: null },
+    },
+  ];
+  const { mcp, calls } = build({
+    overrides: {
+      listFolderGrants: () => ({
+        items: [],
+        inherited,
+        generalAccess: "listed",
+      }),
+      getAssetGrants: () => ({
+        value: {
+          items: [],
+          nextCursor: null,
+          inherited,
+          generalAccess: "everyone",
+        },
+        etag: ETAG,
+      }),
+    },
+  });
+  const port = await serve(t, { mcp });
+  const got = await tool(port, "folder_access_get", { folderId: ID(1) });
+  assert.equal(got.isError, false);
+  assert.deepEqual(got.value.grants, []);
+  assert.deepEqual(got.value.inherited, inherited);
+  assert.equal(got.value.generalAccess, "listed");
+  const asset = await tool(port, "asset_access_get", { documentId: ID(2) });
+  assert.equal(asset.isError, false);
+  assert.deepEqual(asset.value.inherited, inherited);
+  assert.equal(asset.value.generalAccess, "everyone");
+
+  const sets = () => calls.filter(([n]) => n === "setFolderGrants");
+  const withoutMode = { ...VALID.folder_access_set };
+  delete withoutMode.accessMode;
+  await tool(port, "folder_access_set", {
+    ...withoutMode,
+    generalAccess: "everyone",
+  });
+  const input = sets().at(-1)[1].input;
+  assert.equal(input.generalAccess, "everyone");
+  assert.equal(Object.hasOwn(input, "accessMode"), false);
+  // Both or neither: invalid-request naming both, and nothing is sent.
+  const before = sets().length;
+  for (const args of [
+    withoutMode,
+    { ...VALID.folder_access_set, generalAccess: "listed" },
+  ]) {
+    const refused = await tool(port, "folder_access_set", args);
+    assert.equal(refused.isError, true);
+    assert.equal(refused.value.code, "invalid-request");
+    assert.ok(
+      refused.value.issues.some(
+        (issue) =>
+          issue.includes("accessMode") && issue.includes("generalAccess"),
+      ),
+      JSON.stringify(refused.value),
+    );
+  }
+  const unknown = await tool(port, "folder_access_set", {
+    ...withoutMode,
+    generalAccess: "restricted",
+  });
+  assert.equal(unknown.value.code, "invalid-request");
+  assert.equal(sets().length, before);
+  // Every argument of the tool keeps a description.
+  const listed = await listAll(port);
+  const schema = listed.json.result.tools.find(
+    (entry) => entry.name === "folder_access_set",
+  ).inputSchema;
+  assert.equal(schema.required.includes("accessMode"), false);
+  assert.ok(schema.properties.generalAccess.description);
+  assert.deepEqual(schema.properties.generalAccess.enum, [
+    "listed",
+    "everyone",
+    "parent",
+  ]);
 });

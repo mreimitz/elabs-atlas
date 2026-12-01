@@ -13,10 +13,23 @@
  *   who may.
  */
 import { useId } from "react";
-import { EyeOff, Globe, Lock } from "lucide-react";
-import { Button, Text } from "@elabs-ai/components-ui";
+import { EyeOff, Folder, Globe, Lock, Users } from "lucide-react";
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Text,
+} from "@elabs-ai/components-ui";
 import { isAbort, type ManagedClient } from "./client";
-import type { ManagedDocument, ManagedFolder } from "./guards";
+import type {
+  GeneralAccessValue,
+  ManagedDocument,
+  ManagedFolder,
+} from "./guards";
+import type { GeneralOption } from "./access-choice";
 import { AREA_LABELS, mayBePersonalRoot } from "./areas";
 import { publishToPublicOffered } from "./publish-to-public";
 import { offered, type managesFolder } from "./session";
@@ -213,22 +226,95 @@ export function hiddenPublicFolder(
   return null;
 }
 
-/** The section itself; `onPublish` opens the Publish to Public flow. */
+/**
+ * DG-506: outside Public, Catalog and Design the section is one choice (`access-choice.ts`):
+ * Only people listed (folders only), Everyone signed in to Atlas, or Same as the folder above.
+ * `onChange` absent: the person may not change it, and the choice only shows it.
+ */
+export interface GeneralChoice {
+  value: GeneralAccessValue;
+  options: readonly GeneralOption[];
+  onChange?: (value: GeneralAccessValue) => void;
+  /**
+   * The choice's own confirmation, while one is open: choosing away from a saved Everyone signed
+   * in removes that grant, so it asks first, as removing a saved row does (DG-197).
+   */
+  ask?: GeneralAsk | null;
+}
+
+/** A confirmation under the choice: its sentence, the confirming and the safe answer. */
+export interface GeneralAsk {
+  message: string;
+  confirm: string;
+  keep: string;
+  onConfirm: () => void;
+  onKeep: () => void;
+}
+
+const CHOICE_ICONS: Record<GeneralAccessValue, typeof Lock> = {
+  listed: Lock,
+  everyone: Users,
+  parent: Folder,
+};
+
+/** What the section says under its title when there is no choice to show. */
+function generalText(general: GeneralAccess): { title: string; hint: string } {
+  if (general.kind === "listed")
+    return { title: GENERAL_LABELS.listed, hint: GENERAL_LABELS.listedHint };
+  return {
+    title:
+      general.kind === "hidden"
+        ? GENERAL_LABELS.hiddenTitle
+        : GENERAL_LABELS.publicTitle,
+    hint: copyText(general),
+  };
+}
+
+/** Where its Public copy (or the item in Public) is, and who reads it there. */
+function copyText(general: Exclude<GeneralAccess, { kind: "listed" }>) {
+  if (general.kind === "hidden")
+    return general.via === "here"
+      ? GENERAL_LABELS.inHidden(general.location)
+      : GENERAL_LABELS.hiddenCopy(general.location);
+  if (general.location === null) return GENERAL_LABELS.publicCopyUnknown;
+  return general.via === "here"
+    ? GENERAL_LABELS.inPublic(general.location)
+    : GENERAL_LABELS.publicCopy(general.location);
+}
+
+/**
+ * The section itself; `onPublish` opens the Publish to Public flow. With a `choice` (outside
+ * Public, Catalog and Design) the section is that choice, labelled by its title; a Public copy is
+ * still named under it, and Publish to Public… stays where it was.
+ */
 export function GeneralAccessSection({
   general,
   onPublish,
+  choice,
 }: {
   general: GeneralAccess;
   onPublish: (request: PublishRequest) => void;
+  choice?: GeneralChoice;
 }) {
   const id = useId();
-  const isPublic = general.kind === "public";
-  const Icon = isPublic ? Globe : general.kind === "hidden" ? EyeOff : Lock;
+  const chosen =
+    choice && choice.options.length > 0
+      ? (choice.options.find((option) => option.value === choice.value) ?? null)
+      : null;
+  const Icon = chosen
+    ? CHOICE_ICONS[chosen.value]
+    : general.kind === "public"
+      ? Globe
+      : general.kind === "hidden"
+        ? EyeOff
+        : Lock;
+  const text = generalText(general);
   return (
     <section
       aria-labelledby={`${id}-title`}
       data-slot="access-general"
       data-general={general.kind}
+      data-choice={chosen?.value}
       className="flex flex-col gap-2 border-t border-rule pt-3"
     >
       <h3 id={`${id}-title`} className="font-medium">
@@ -239,29 +325,85 @@ export function GeneralAccessSection({
           <Icon aria-hidden="true" className="size-4" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="font-medium">
-            {isPublic
-              ? GENERAL_LABELS.publicTitle
-              : general.kind === "hidden"
-                ? GENERAL_LABELS.hiddenTitle
-                : GENERAL_LABELS.listed}
-          </span>
-          <Text variant="meta" tone="muted">
-            {general.kind === "listed"
-              ? GENERAL_LABELS.listedHint
-              : general.kind === "hidden"
-                ? general.via === "here"
-                  ? GENERAL_LABELS.inHidden(general.location)
-                  : GENERAL_LABELS.hiddenCopy(general.location)
-                : general.location === null
-                  ? GENERAL_LABELS.publicCopyUnknown
-                  : general.via === "here"
-                    ? GENERAL_LABELS.inPublic(general.location)
-                    : GENERAL_LABELS.publicCopy(general.location)}
-          </Text>
+          {chosen && choice ? (
+            <>
+              <Select
+                value={chosen.value}
+                disabled={!choice.onChange}
+                onValueChange={(next) =>
+                  choice.onChange?.(next as GeneralAccessValue)
+                }
+              >
+                <SelectTrigger
+                  aria-labelledby={`${id}-title ${id}-value`}
+                  aria-describedby={`${id}-hint`}
+                  data-slot="access-general-choice"
+                  className="w-full sm:w-72"
+                >
+                  <SelectValue>
+                    <span id={`${id}-value`}>{chosen.label}</span>
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {choice.options.map((option) => (
+                    <SelectItem
+                      key={option.value}
+                      value={option.value}
+                      textValue={option.label}
+                    >
+                      <span className="flex flex-col">
+                        <span>{option.label}</span>
+                        <span className="text-meta text-muted-foreground">
+                          {option.hint}
+                        </span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Text variant="meta" tone="muted" id={`${id}-hint`}>
+                {chosen.hint}
+              </Text>
+              {choice.ask ? (
+                <div
+                  role="alert"
+                  data-slot="access-row-confirm"
+                  className="flex flex-col items-start gap-2"
+                >
+                  <Text variant="meta">{choice.ask.message}</Text>
+                  <span className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={choice.ask.onConfirm}>
+                      {choice.ask.confirm}
+                    </Button>
+                    {/* The safe answer takes focus: Enter right away keeps it as it is. */}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      autoFocus
+                      onClick={choice.ask.onKeep}
+                    >
+                      {choice.ask.keep}
+                    </Button>
+                  </span>
+                </div>
+              ) : null}
+              {general.kind !== "listed" ? (
+                <Text variant="meta" tone="muted">
+                  {copyText(general)}
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span className="font-medium">{text.title}</span>
+              <Text variant="meta" tone="muted">
+                {text.hint}
+              </Text>
+            </>
+          )}
           {general.kind === "listed" && general.publish ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               className="self-start"
               data-slot="access-publish-to-public"

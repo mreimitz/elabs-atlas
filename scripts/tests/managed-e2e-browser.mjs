@@ -2130,6 +2130,18 @@ async function confirmOnRow(row, label) {
   await expect(ask).toHaveCount(0);
 }
 
+/**
+ * DG-506: Remove access sits in the row's role menu (no bin button). Opens the menu and picks
+ * it; the row then asks first as before (`confirmOnRow`) for a saved row.
+ */
+async function removeFromMenu(row) {
+  await row.locator('[data-slot="access-role-menu"]').click({ timeout: 30000 });
+  await row
+    .page()
+    .getByRole("menuitem", { name: "Remove access", exact: true })
+    .click();
+}
+
 /** Presses Tab until `target` has focus, at most `max` times; true when it got there. */
 async function tabTo(page, target, max = 30) {
   for (let step = 0; step < max && !(await hasFocus(target)); step++)
@@ -6343,6 +6355,21 @@ async function singleAssetShareWalk(
       await expect(
         access.locator('[data-slot="share-restricted"]'),
       ).toHaveCount(0);
+      // DG-506: one General access choice for the item (Everyone signed in, or Same as its
+      // folder), no Add everyone button; the folder's people follow, Through it, unchangeable.
+      await expect(
+        access.locator('[data-slot="access-general-choice"]'),
+      ).toBeVisible();
+      await expect(
+        access.locator('[data-slot="share-add-everyone"]'),
+      ).toHaveCount(0);
+      const through = access
+        .locator('[data-slot="managed-grant-inherited"]')
+        .first();
+      await expect(through).toContainText("Through “");
+      await expect(
+        through.locator('[data-slot="access-role-menu"]'),
+      ).toHaveCount(0);
     },
   );
   await access.locator('[data-slot="share-search"]').fill(who);
@@ -6352,7 +6379,9 @@ async function singleAssetShareWalk(
   const readerRow = access.locator('[data-slot="managed-grant"]', {
     hasText: readerName,
   });
-  await expect(readerRow).toContainText("Not saved yet", { timeout: 30000 });
+  await expect(readerRow).toContainText("New · not shared until Done", {
+    timeout: 30000,
+  });
 
   // Done asks which parts the reader cannot see before anything is saved.
   const asked = await responseTo(
@@ -6436,6 +6465,105 @@ async function singleAssetShareWalk(
   );
   await shot(reader, "single-asset-unavailable-part");
 
+  // DG-506: the item's General access round trips. "Everyone signed in to Atlas" saves as one
+  // Everyone signed in Reader grant in the item's own grants (an item has no access mode, so no
+  // generalAccess); "Same as “<folder>”" takes it away again.
+  const isDiagramAccess = answers(
+    "PUT",
+    (path) => path === `/api/v1/documents/${diagramId}/access`,
+  );
+  const openShare = async () => {
+    await owner
+      .getByRole("button", { name: `Actions for ${diagramTitle}` })
+      .first()
+      .click({ timeout: 30000 });
+    await owner.getByRole("menuitem", { name: "Access…" }).click();
+    await expect(access).toBeVisible({ timeout: 30000 });
+  };
+  const itemChoice = access.locator('[data-slot="access-general-choice"]');
+  const accessDone = access.getByRole("button", { name: "Done", exact: true });
+  const everyoneGrants = (body) =>
+    (body?.grants ?? []).filter(
+      (grant) => grant.principal?.type === "everyone-signed-in",
+    );
+  await openShare();
+  await itemChoice.click();
+  await owner
+    .getByRole("option", { name: "Everyone signed in to Atlas" })
+    .click();
+  await expect(itemChoice).toContainText("Everyone signed in to Atlas");
+  const everyonePut = owner.waitForResponse(isDiagramAccess, {
+    timeout: 60000,
+  });
+  await accessDone.click();
+  // Everyone signed in is someone new: Done may first list the part they cannot see; Share
+  // then saves the diagram alone.
+  const shareAnyway = access.getByRole("button", {
+    name: "Share",
+    exact: true,
+  });
+  await Promise.race([
+    everyonePut,
+    shareAnyway.waitFor({ state: "visible", timeout: 60000 }).catch(() => {}),
+  ]);
+  if (await shareAnyway.isVisible().catch(() => false))
+    await shareAnyway.click();
+  const toEveryone = await everyonePut;
+  const toEveryoneBody = toEveryone.request().postDataJSON();
+  check(
+    `${by}: Done saves "${diagramTitle}" for Everyone signed in (200): one Everyone signed in Reader grant, no generalAccess`,
+    toEveryone.status() === 200 &&
+      everyoneGrants(toEveryoneBody).length === 1 &&
+      everyoneGrants(toEveryoneBody)[0]?.role === "reader" &&
+      !("generalAccess" in (toEveryoneBody ?? {})),
+    `${toEveryone.status()} ${JSON.stringify(toEveryoneBody)}`,
+  );
+  await expect(access).toBeHidden({ timeout: 30000 });
+  await openShare();
+  await verify(
+    `${by}: opened again, "${diagramTitle}" reads General access “Everyone signed in to Atlas”, with no Everyone row`,
+    async () => {
+      await expect(itemChoice).toContainText("Everyone signed in to Atlas", {
+        timeout: 30000,
+      });
+      await expect(
+        access.locator('[data-slot="managed-grant"]', {
+          hasText: "Everyone signed in to Atlas",
+        }),
+      ).toHaveCount(0);
+    },
+  );
+  await itemChoice.click();
+  await owner.getByRole("option", { name: /^Same as “/ }).click();
+  // Choosing away from the saved Everyone signed in asks first, as removing its row did.
+  await verify(
+    `${by}: choosing Same as its folder asks first and keeps Everyone signed in until confirmed`,
+    async () => {
+      await expect(
+        access.locator(
+          '[data-slot="access-general"] [data-slot="access-row-confirm"]',
+        ),
+      ).toContainText("Remove Everyone signed in to Atlas?", {
+        timeout: 30000,
+      });
+      await expect(itemChoice).toContainText("Everyone signed in to Atlas");
+    },
+  );
+  await confirmOnRow(access.locator('[data-slot="access-general"]'), "Remove");
+  await expect(itemChoice).toContainText("Same as “");
+  const toFolder = await responseTo(owner, isDiagramAccess, () =>
+    accessDone.click(),
+  );
+  const toFolderBody = toFolder.request().postDataJSON();
+  check(
+    `${by}: Done with Same as its folder takes the Everyone signed in grant away (200), no generalAccess`,
+    toFolder.status() === 200 &&
+      everyoneGrants(toFolderBody).length === 0 &&
+      !("generalAccess" in (toFolderBody ?? {})),
+    `${toFolder.status()} ${JSON.stringify(toFolderBody)}`,
+  );
+  await expect(access).toBeHidden({ timeout: 30000 });
+
   // The owner makes the reader a Co-owner of this one diagram. The reader still cannot read
   // its folder (the owner's Personal root), yet Share opens editable and adds a person.
   const before = await api(
@@ -6500,7 +6628,7 @@ async function singleAssetShareWalk(
   await verify(
     `${who}: ${thirdName} is added, not saved yet, with an avatar`,
     async () => {
-      await expect(thirdRow).toContainText("Not saved yet", {
+      await expect(thirdRow).toContainText("New · not shared until Done", {
         timeout: 30000,
       });
       await expect(thirdRow.locator('[data-slot="person-avatar"]')).toHaveCount(
@@ -6884,36 +7012,52 @@ async function shareWithEveryone(
   const everyoneRow = (share) =>
     share.locator('[data-slot="managed-grant"]', { hasText: EVERYONE });
 
-  // Add the built-in reader and save.
+  // DG-506: General access is one choice; Everyone signed in is a choice, not a row.
+  const generalChoice = (share) =>
+    share.locator('[data-slot="access-general-choice"]');
   let share = await openShare();
-  await share
-    .getByRole("button", {
-      name: "Add everyone signed in to Atlas (Reader)",
-      exact: true,
-    })
-    .click();
   await verify(
-    `${by}: Share adds "${EVERYONE}" as Reader, not saved yet`,
+    `${by}: Share shows one General access choice, no Restricted toggle, no Add everyone button and no "${EVERYONE}" row`,
     async () => {
-      await expect(everyoneRow(share)).toContainText("Not saved yet", {
+      await expect(generalChoice(share)).toBeVisible({ timeout: 30000 });
+      await expect(
+        share.getByRole("combobox", { name: /^General access/ }),
+      ).toBeVisible();
+      await expect(
+        share.locator('[data-slot="share-add-everyone"]'),
+      ).toHaveCount(0);
+      await expect(share.locator('[data-slot="share-restricted"]')).toHaveCount(
+        0,
+      );
+      await expect(everyoneRow(share)).toHaveCount(0);
+    },
+  );
+  const generalBefore = (await generalChoice(share).innerText()).trim();
+  await generalChoice(share).click();
+  await owner.getByRole("option", { name: EVERYONE }).click();
+  await verify(
+    `${by}: General access reads "${EVERYONE}" before Done, still without a row`,
+    async () => {
+      await expect(generalChoice(share)).toContainText(EVERYONE, {
         timeout: 30000,
       });
-      await expect(
-        share.getByRole("combobox", { name: `Role of ${EVERYONE}` }),
-      ).toHaveText("Reader");
-      await expect(
-        share.getByRole("button", { name: `${EVERYONE} is in the list` }),
-      ).toBeDisabled();
+      await expect(everyoneRow(share)).toHaveCount(0);
     },
   );
   await shot(owner, "owner-share-add-everyone");
   const added = await responseTo(owner, isGrants, () =>
     share.getByRole("button", { name: "Done", exact: true }).click(),
   );
+  const addedBody = added.request().postDataJSON();
+  // A folder's save says General access as the value, as accessDialogWalk checks; the access
+  // mode it stands for is the server's to derive. (On a single item the same choice is one
+  // everyone-signed-in Reader grant and no generalAccess; this step shares a folder.)
   check(
-    `${by}: saving the share with everyone signed in is accepted (200)`,
-    added.status() === 200,
-    added.status(),
+    `${by}: saving the folder's General access "${EVERYONE}" is accepted (200), sending generalAccess "everyone" and no accessMode`,
+    added.status() === 200 &&
+      addedBody?.generalAccess === "everyone" &&
+      !("accessMode" in (addedBody ?? {})),
+    `${added.status()} ${JSON.stringify(addedBody)}`,
   );
   await expect(share).toBeHidden({ timeout: 30000 });
 
@@ -6964,20 +7108,43 @@ async function shareWithEveryone(
     `${other.toLowerCase()}-sees-folder-shared-with-everyone`,
   );
 
-  // Removing the grant hides it again.
+  // Choosing what it was before hides it again (the General access round trip).
   share = await openShare();
-  await expect(everyoneRow(share)).toBeVisible({ timeout: 30000 });
-  await share.getByRole("button", { name: `Remove ${EVERYONE}` }).click();
-  // DG-197: removing a saved row asks on the row first.
-  await confirmOnRow(everyoneRow(share), "Remove");
-  await expect(everyoneRow(share)).toHaveCount(0);
+  await verify(
+    `${by}: the saved share reads General access "${EVERYONE}"`,
+    () =>
+      expect(generalChoice(share)).toContainText(EVERYONE, { timeout: 30000 }),
+  );
+  await generalChoice(share).click();
+  await owner.getByRole("option", { name: generalBefore }).click();
+  // Choosing away from the saved Everyone signed in asks first, as removing its row did.
+  await verify(
+    `${by}: choosing "${generalBefore}" asks first and keeps "${EVERYONE}" until confirmed`,
+    async () => {
+      await expect(
+        share.locator(
+          '[data-slot="access-general"] [data-slot="access-row-confirm"]',
+        ),
+      ).toContainText(`Remove ${EVERYONE}?`, { timeout: 30000 });
+      await expect(generalChoice(share)).toContainText(EVERYONE);
+    },
+  );
+  await confirmOnRow(share.locator('[data-slot="access-general"]'), "Remove");
+  await expect(generalChoice(share)).toContainText(generalBefore);
   const removed = await responseTo(owner, isGrants, () =>
     share.getByRole("button", { name: "Done", exact: true }).click(),
   );
+  const removedBody = removed.request().postDataJSON();
   check(
-    `${by}: removing everyone signed in from the share is accepted (200)`,
-    removed.status() === 200,
-    removed.status(),
+    `${by}: removing everyone signed in from the share is accepted (200), sending the choice (generalAccess, or the access mode) and no Everyone signed in grant`,
+    removed.status() === 200 &&
+      (typeof removedBody?.generalAccess === "string"
+        ? removedBody.generalAccess !== "everyone"
+        : typeof removedBody?.accessMode === "string") &&
+      !(removedBody?.grants ?? []).some(
+        (g) => g.principal?.type === "everyone-signed-in",
+      ),
+    `${removed.status()} ${JSON.stringify(removedBody)}`,
   );
   await expect(share).toBeHidden({ timeout: 30000 });
   // The Shared list the reloaded sidebar draws from, so an absence is not a list still loading.
@@ -7055,7 +7222,7 @@ async function shareWithEveryone(
   const colleagueRow = share.locator('[data-slot="managed-grant"]', {
     hasText: colleagueName,
   });
-  await expect(colleagueRow).toContainText("Not saved yet", {
+  await expect(colleagueRow).toContainText("New · not shared until Done", {
     timeout: 30000,
   });
   const emailAnswer = owner.waitForResponse(
@@ -7103,9 +7270,7 @@ async function shareWithEveryone(
   await expect(share).toBeHidden({ timeout: 30000 });
   share = await openShare();
   await expect(colleagueRow).toBeVisible({ timeout: 30000 });
-  await share
-    .getByRole("button", { name: `Remove ${colleagueName}`, exact: true })
-    .click();
+  await removeFromMenu(colleagueRow);
   await confirmOnRow(colleagueRow, "Remove");
   await expect(colleagueRow).toHaveCount(0);
   const withoutColleague = await responseTo(owner, isGrants, () =>
@@ -9104,7 +9269,9 @@ async function publicCoOwnerWalk(
   const otherRow = access.locator('[data-slot="managed-grant"]', {
     hasText: colleagueName,
   });
-  await expect(otherRow).toContainText("Not saved yet", { timeout: 30000 });
+  await expect(otherRow).toContainText("New · not shared until Done", {
+    timeout: 30000,
+  });
   const withRow = await sizeOf();
   report.measurements.push({
     label: "Access dialog (Public) size",
@@ -9310,7 +9477,7 @@ async function publicCoOwnerWalk(
           phone.locator('[data-slot="managed-grant"]', {
             hasText: "Dana Reviewer",
           }),
-        ).toContainText("Not saved yet", { timeout: 30000 });
+        ).toContainText("New · not shared until Done", { timeout: 30000 });
         await expect(phoneSearch).toBeFocused();
       },
     );
@@ -15472,8 +15639,12 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   );
 
   const keyboardShare = admin.getByRole("dialog", { name: /^Share / });
+  // DG-506: a restricted folder reads General access "Only people listed".
+  const keyboardGeneral = keyboardShare.locator(
+    '[data-slot="access-general-choice"]',
+  );
   const shareLoaded = () =>
-    expect(keyboardShare.getByLabel("Restricted folder")).toBeChecked({
+    expect(keyboardGeneral).toContainText("Only people listed", {
       timeout: 30000,
     });
   const shareOpened = await fromTileMenu("Share…");
@@ -15517,20 +15688,21 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   await fromTileMenu("Share…");
   await shareLoaded();
   // DG-197: Done with nothing changed only closes, so the keyboard makes one change first.
-  const keyboardEveryone = keyboardShare.getByRole("button", {
-    name: "Add everyone signed in to Atlas (Reader)",
-    exact: true,
-  });
+  // DG-506: the change is General access, a labelled choice the keyboard opens and picks in.
   check(
-    "Share (keyboard): Tab reaches Add everyone signed in",
-    await tabTo(admin, keyboardEveryone),
+    "Share (keyboard): Tab reaches the General access choice",
+    await tabTo(admin, keyboardGeneral),
   );
   await admin.keyboard.press("Enter");
-  await expect(
-    keyboardShare.locator('[data-slot="managed-grant"]', {
-      hasText: "Not saved yet",
-    }),
-  ).toHaveCount(1, { timeout: 30000 });
+  const keyboardOption = admin.getByRole("option", { name: EVERYONE });
+  await expect(keyboardOption).toBeVisible({ timeout: 30000 });
+  await admin.keyboard.press("ArrowDown");
+  await expect(keyboardOption).toBeFocused();
+  await admin.keyboard.press("Enter");
+  await verify(
+    `Share (keyboard): Enter picks General access "${EVERYONE}"`,
+    () => expect(keyboardGeneral).toContainText(EVERYONE, { timeout: 30000 }),
+  );
   const shareSave = keyboardShare.getByRole("button", {
     name: "Done",
     exact: true,
@@ -15561,14 +15733,96 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   await preferTheme(admin, LIGHT);
   await freshHome(admin, origin, adminName);
 
-  // Share: the toggle shows the boundary; unrestricting asks first.
+  // Share: General access shows the boundary (DG-506: it replaced the Restricted folder
+  // toggle). State here: "DG56 Access" is a top folder (parentId null), restricted, and the
+  // keyboard step above saved Everyone signed in on it. A top folder has no folder above it,
+  // so it offers no Same as (lead reading 4).
+  const sharing = admin.getByRole("dialog", { name: /^Share / });
+  const sharingGeneral = sharing.locator('[data-slot="access-general-choice"]');
   await openSidebarFolderMenu(admin, teamId);
   await admin.getByRole("menuitem", { name: "Share…" }).click();
-  const sharing = admin.getByRole("dialog", { name: /^Share / });
-  await expect(sharing.getByLabel("Restricted folder")).toBeChecked({
+  await expect(sharingGeneral).toContainText(EVERYONE, { timeout: 30000 });
+  await expect(sharing.locator('[data-slot="share-restricted"]')).toHaveCount(
+    0,
+  );
+  await sharingGeneral.click();
+  await verify(
+    `Share: the top folder "DG56 Access" offers Only people listed and ${EVERYONE}, and no Same as`,
+    async () => {
+      await expect(
+        admin.getByRole("option", { name: "Only people listed" }),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(admin.getByRole("option", { name: EVERYONE })).toBeVisible();
+      await expect(
+        admin.getByRole("option", { name: /^Same as / }),
+      ).toHaveCount(0);
+    },
+  );
+  // Picking the value it already has closes the list and changes nothing.
+  await admin.getByRole("option", { name: EVERYONE }).click();
+  await expect(admin.getByRole("option")).toHaveCount(0, { timeout: 10000 });
+  await sharing.getByRole("button", { name: "Cancel" }).click();
+  await expect(sharing).toBeHidden({ timeout: 30000 });
+
+  // Unrestricting asks first, on a restricted subfolder of the team folder: its only grant is
+  // its owner's (no Everyone signed in), so General access reads Only people listed and
+  // choosing Same as asks nothing until Done.
+  const boundaryName = "DG56 restricted";
+  const boundary = await api(admin, "POST", "/api/v1/folders", {
+    parentId: teamId,
+    name: boundaryName,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [{ principal: self, role: "folder-owner" }],
+  });
+  const boundaryId = boundary.body?.id;
+  const boundaryGrants = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${boundaryId}/grants`,
+  );
+  check(
+    `Setup: a restricted subfolder "${boundaryName}" of "DG56 Access", ${who} its owner, without ${EVERYONE} (201, 200)`,
+    boundary.status === 201 &&
+      boundary.body?.accessMode === "restricted" &&
+      boundaryGrants.status === 200 &&
+      !(boundaryGrants.body?.items ?? []).some(
+        (g) => g.principal?.type === "everyone-signed-in",
+      ),
+    `${boundary.status} ${boundary.body?.code ?? boundary.body?.accessMode} ${boundaryGrants.status}`,
+  );
+  await freshHome(admin, origin, adminName);
+  await expandSidebar(admin);
+  const teamChevron = admin.locator(
+    `[data-sidebar="sidebar"] [data-managed-folder-toggle="${teamId}"]`,
+  );
+  await expect(teamChevron).toBeVisible({ timeout: 30000 });
+  if ((await teamChevron.getAttribute("aria-expanded")) !== "true")
+    await teamChevron.click();
+  // The row's "…" sits beside its name, in the row's own container.
+  const boundaryRow = folderRow(admin, boundaryId).locator("xpath=..");
+  await expect(boundaryRow).toBeVisible({ timeout: 30000 });
+  await boundaryRow.hover();
+  await boundaryRow
+    .getByRole("button", { name: `Actions for folder ${boundaryName}` })
+    .click({ timeout: 30000 });
+  await admin.getByRole("menuitem", { name: "Share…" }).click();
+  await expect(sharingGeneral).toContainText("Only people listed", {
     timeout: 30000,
   });
-  await sharing.getByLabel("Restricted folder").uncheck();
+  await sharingGeneral.click();
+  await admin.getByRole("option", { name: /^Same as / }).click();
+  await verify(
+    "Share: choosing Same as away from Only people listed asks nothing yet",
+    async () => {
+      await expect(sharingGeneral).toContainText("Same as", {
+        timeout: 30000,
+      });
+      await expect(sharing.locator('[data-slot="share-confirm"]')).toHaveCount(
+        0,
+      );
+    },
+  );
   await sharing.getByRole("button", { name: "Done", exact: true }).click();
   await verify("Share: unrestricting asks before it saves", async () => {
     await expect(sharing.locator('[data-slot="share-confirm"]')).toContainText(
@@ -15578,14 +15832,33 @@ async function folderAccessWalk(origin, { admin, adminName }) {
       sharing.getByRole("button", { name: "Confirm and save" }),
     ).toBeVisible();
   });
-  const unchanged = await api(admin, "GET", `/api/v1/folders/${teamId}`);
+  const boundaryUnchanged = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${boundaryId}`,
+  );
   check(
-    "Share: nothing was saved before the confirmation",
-    unchanged.body?.accessMode === "restricted",
-    unchanged.body?.accessMode,
+    `Share: nothing was saved on "${boundaryName}" before the confirmation`,
+    boundaryUnchanged.body?.accessMode === "restricted",
+    boundaryUnchanged.body?.accessMode,
   );
   await shot(admin, "share-confirm-boundary");
   await sharing.getByRole("button", { name: "Cancel" }).click();
+  await expect(sharing).toBeHidden({ timeout: 30000 });
+  // Leave no folder behind: later steps page through folder and document lists.
+  const boundaryDeleted = await api(
+    admin,
+    "DELETE",
+    `/api/v1/folders/${boundaryId}`,
+    undefined,
+    { "If-Match": boundaryUnchanged.etag },
+  );
+  check(
+    `Cleanup: "${boundaryName}" is deleted again (2xx)`,
+    boundaryDeleted.status >= 200 && boundaryDeleted.status < 300,
+    `${boundaryDeleted.status} ${boundaryDeleted.body?.code ?? ""}`,
+  );
+  const unchanged = await api(admin, "GET", `/api/v1/folders/${teamId}`);
 
   // Ownership hand-over: Dana becomes a co-owner, then the person removes themselves.
   const handed = await api(
@@ -15610,14 +15883,13 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   await openSidebarFolderMenu(admin, teamId);
   await admin.getByRole("menuitem", { name: "Share…" }).click();
   const leaving = admin.getByRole("dialog", { name: /^Share / });
-  await leaving
-    .getByRole("button", { name: new RegExp(`^Remove ${who}`) })
-    .click({ timeout: 30000 });
-  // DG-197: the row itself asks first, and Done then saves the hand-over.
+  // DG-197: the row itself asks first, and Done then saves the hand-over. DG-506: Remove
+  // access is in the row's role menu, named "Role of <name>: <role>".
   const ownRow = leaving.locator('[data-slot="managed-grant"]', {
     // A `has` locator is resolved inside each row, so it starts from the page.
-    has: admin.getByRole("button", { name: new RegExp(`^Remove ${who}`) }),
+    has: admin.getByRole("button", { name: new RegExp(`^Role of ${who}`) }),
   });
+  await removeFromMenu(ownRow);
   await verify(
     "Share: removing your own ownership is confirmed first",
     async () =>
@@ -15679,8 +15951,11 @@ async function folderAccessWalk(origin, { admin, adminName }) {
  * folder's people greyed, with their source and Manage, never editable. Adding Chris as a
  * Contributor writes nothing until Done, which then says "+1 contributor"; the server's list
  * holds him. Lowering his role asks on his row first and Done says "1 role changed". Adding
- * Dana and pressing Cancel leaves the server's list as it was. While Change owner… is open the dialog has exactly one Cancel and no Close. Manage opens the
- * parent folder's own dialog.
+ * Dana and pressing Cancel leaves the server's list as it was. DG-506: Make owner in a just-added
+ * person's role menu stages them as the new owner; while that is staged the dialog has exactly
+ * one Cancel and no Close. Manage opens the parent folder's own dialog, where General access
+ * makes the round trip: Everyone signed in is saved as `generalAccess` (no `accessMode`), reads
+ * back, and choosing Only people listed again asks first and removes it.
  */
 async function accessDialogWalk(origin, { admin, adminName }) {
   const root = await personalRootId(admin);
@@ -15709,9 +15984,10 @@ async function accessDialogWalk(origin, { admin, adminName }) {
       { principal: dana, role: "reader" },
     ],
   });
+  const childName = "DG197 Access child";
   const child = await apiAgain(admin, "POST", "/api/v1/folders", {
     parentId: parent.body?.id,
-    name: "DG197 Access child",
+    name: childName,
     accessMode: "inherited",
     owners: [self],
     grants: [{ principal: self, role: "folder-owner" }],
@@ -15805,15 +16081,30 @@ async function accessDialogWalk(origin, { admin, adminName }) {
     hasText: "Dana Reviewer",
   });
   await verify(
-    "Access: the parent folder's Reader shows as inherited, with its source, and is locked",
+    "Access: the parent folder's Reader shows as inherited, Through its folder, and is locked",
     async () => {
       await expect(inherited).toBeVisible({ timeout: 30000 });
-      await expect(inherited).toContainText(`From “${parentName}”`);
+      // DG-506: one muted line says which folder it comes through; no role menu, no Remove.
+      await expect(inherited).toContainText(`Through “${parentName}”`);
       await expect(inherited).toContainText("Reader");
       await expect(inherited.getByRole("combobox")).toHaveCount(0);
       await expect(
+        inherited.locator('[data-slot="access-role-menu"]'),
+      ).toHaveCount(0);
+      await expect(
         inherited.getByRole("button", { name: /^Remove / }),
       ).toHaveCount(0);
+      await expect(inherited.getByText("Remove access")).toHaveCount(0);
+      // The inherited people come after the people listed here.
+      await expect(
+        access.locator(
+          '[data-slot="managed-grant-inherited"] ~ [data-slot="managed-grant"]',
+        ),
+      ).toHaveCount(0);
+      // An item reads General access "Same as" its own folder (it has no restricted mode).
+      await expect(
+        access.locator('[data-slot="access-general-choice"]'),
+      ).toContainText(`Same as “${childName}”`);
       await expect(
         inherited.getByRole("button", {
           name: `Manage access to “${parentName}”`,
@@ -15841,13 +16132,16 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   const chrisRow = access.locator('[data-slot="managed-grant"]', {
     hasText: "Chris Colleague",
   });
-  const chrisRole = access.getByRole("combobox", {
+  // DG-506: the role is the row's menu button, "Role of <name>: <role>".
+  const chrisRole = access.getByRole("button", {
     name: "Role of Chris Colleague",
   });
   await verify(
     "Access: Chris is added as Contributor, not saved yet",
     async () => {
-      await expect(chrisRow).toContainText("Not saved yet", { timeout: 30000 });
+      await expect(chrisRow).toContainText("New · not shared until Done", {
+        timeout: 30000,
+      });
       await expect(chrisRole).toHaveText("Contributor");
     },
   );
@@ -15876,7 +16170,8 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   await openAccess();
   await expect(chrisRole).toHaveText("Contributor", { timeout: 30000 });
   await chrisRole.click();
-  await admin.getByRole("option", { name: /^Reader/ }).click();
+  // DG-506: the roles are radio items in the row's menu.
+  await admin.getByRole("menuitemradio", { name: /^Reader/ }).click();
   await verify("Access: lowering a role asks on the row first", async () => {
     await expect(
       chrisRow.locator('[data-slot="access-row-confirm"]'),
@@ -15919,7 +16214,7 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   await addDana.click();
   await expect(
     access.locator('[data-slot="managed-grant"]', { hasText: "Dana Reviewer" }),
-  ).toContainText("Not saved yet", { timeout: 30000 });
+  ).toContainText("New · not shared until Done", { timeout: 30000 });
   await access
     .locator('[data-slot="dialog-footer"]')
     .getByRole("button", { name: "Cancel", exact: true })
@@ -15934,29 +16229,72 @@ async function accessDialogWalk(origin, { admin, adminName }) {
     `before ${beforeCancel}; after ${afterCancel}`,
   );
 
-  // Change owner…: one way out while it is open (finding [60]).
+  // DG-506: no Change owner… button; a person just added is made owner from their role menu.
+  // While a new owner is staged the dialog has one way out (finding [60]).
   await openAccess();
-  await access.getByRole("button", { name: "Change owner…" }).click();
-  await expect(access.getByLabel("Find the new owner by name")).toBeVisible({
+  await verify("Access: the dialog has no Change owner… button", () =>
+    expect(access.getByRole("button", { name: "Change owner…" })).toHaveCount(
+      0,
+    ),
+  );
+  await access.locator('[data-slot="share-search"]').fill("Dana Reviewer");
+  const addDanaAgain = access.getByRole("option", {
+    name: "Add Dana Reviewer",
+    exact: true,
+  });
+  await expect(addDanaAgain).toBeEnabled({ timeout: 30000 });
+  await addDanaAgain.click();
+  const stagedDana = access.locator('[data-slot="managed-grant"]', {
+    hasText: "Dana Reviewer",
+  });
+  await expect(stagedDana).toContainText("New · not shared until Done", {
     timeout: 30000,
+  });
+  await stagedDana.locator('[data-slot="access-role-menu"]').click();
+  const makeDana = admin.getByRole("menuitem", {
+    name: "Make owner",
+    exact: true,
+  });
+  await verify(
+    "Access: the role menu of a person just added, not saved yet, offers Make owner",
+    () => expect(makeDana).toBeVisible({ timeout: 30000 }),
+  );
+  await makeDana.click();
+  const ownerConfirm = access.locator('[data-slot="owner-confirm"]');
+  await verify(
+    "Access: Make owner stages the person just added as the new owner until Done",
+    async () => {
+      await expect(ownerConfirm).toContainText(
+        "Dana Reviewer will become this diagram’s owner when you press Done",
+        { timeout: 30000 },
+      );
+      await expect(ownerConfirm).toContainText("New · not shared until Done");
+    },
+  );
+  // The role menu closes after Make owner; while it is open the dialog behind it is hidden from
+  // role queries, so count once it is gone.
+  await expect(admin.locator('[role="menu"]')).toHaveCount(0, {
+    timeout: 10000,
   });
   const cancels = await access
     .getByRole("button", { name: "Cancel", exact: true })
     .count();
-  // Role queries skip hidden elements: the corner X is hidden while the search is open.
+  // Role queries skip hidden elements: the corner X is hidden while a new owner is staged.
   const closes = await access
     .getByRole("button", { name: "Close", exact: true })
     .count();
   check(
-    "Change owner: while it is open the dialog has exactly one Cancel and no Close",
+    "Change owner: while a new owner is staged the dialog has exactly one Cancel and no Close",
     cancels === 1 && closes === 0,
     `${cancels} Cancel, ${closes} Close`,
   );
   await shot(admin, "access-dialog-change-owner");
   await access.getByRole("button", { name: "Keep the current owner" }).click();
-  await expect(
-    access.getByRole("button", { name: "Change owner…" }),
-  ).toBeVisible();
+  await expect(ownerConfirm).toHaveCount(0);
+  // The person just added goes again (a new row goes at once), so Dana shows as inherited.
+  await removeFromMenu(stagedDana);
+  await expect(stagedDana).toHaveCount(0, { timeout: 30000 });
+  await expect(inherited).toBeVisible({ timeout: 30000 });
 
   // Manage hands over to the parent folder's own dialog.
   await inherited
@@ -15978,10 +16316,112 @@ async function accessDialogWalk(origin, { admin, adminName }) {
     },
   );
   await shot(admin, "access-dialog-manage-parent");
-  await parentDialog
-    .getByRole("button", { name: "Cancel", exact: true })
+
+  // DG-506: General access round trip on the restricted parent folder. The save sends the
+  // choice as `generalAccess`, never the access mode beside it.
+  const parentId = parent.body?.id;
+  const isParentGrants = answers(
+    "PUT",
+    (path) => path === `/api/v1/folders/${parentId}/grants`,
+  );
+  const parentChoice = parentDialog.locator(
+    '[data-slot="access-general-choice"]',
+  );
+  const parentDone = parentDialog
+    .locator('[data-slot="dialog-footer"]')
+    .getByRole("button", { name: "Done", exact: true });
+  const openParent = async () => {
+    await openAccess();
+    await inherited
+      .getByRole("button", { name: `Manage access to “${parentName}”` })
+      .click();
+    await expect(parentDialog).toBeVisible({ timeout: 30000 });
+  };
+  await verify(
+    "Access: the restricted parent folder reads General access “Only people listed”",
+    () =>
+      expect(parentChoice).toContainText("Only people listed", {
+        timeout: 30000,
+      }),
+  );
+  await parentChoice.click();
+  await admin
+    .getByRole("option", { name: "Everyone signed in to Atlas" })
     .click();
+  await expect(parentChoice).toContainText("Everyone signed in to Atlas");
+  const toEveryone = await responseTo(admin, isParentGrants, () =>
+    parentDone.click(),
+  );
+  const toEveryoneBody = toEveryone.request().postDataJSON();
+  check(
+    "Access: Done saves the parent folder's General access “Everyone signed in” (200), sending generalAccess and no accessMode",
+    toEveryone.status() === 200 &&
+      toEveryoneBody?.generalAccess === "everyone" &&
+      !("accessMode" in (toEveryoneBody ?? {})),
+    `${toEveryone.status()} ${JSON.stringify(toEveryoneBody)}`,
+  );
   await expect(parentDialog).toBeHidden({ timeout: 30000 });
+  await openParent();
+  await verify(
+    "Access: opened again, the parent folder reads General access “Everyone signed in to Atlas”, with no Everyone row",
+    async () => {
+      await expect(parentChoice).toContainText("Everyone signed in to Atlas", {
+        timeout: 30000,
+      });
+      await expect(
+        parentDialog.locator('[data-slot="managed-grant"]', {
+          hasText: "Everyone signed in to Atlas",
+        }),
+      ).toHaveCount(0);
+    },
+  );
+  // Restore: choosing away from the saved Everyone signed in asks first (DG-197).
+  await parentChoice.click();
+  await admin.getByRole("option", { name: "Only people listed" }).click();
+  await verify(
+    "Access: choosing away from the saved Everyone signed in asks first and keeps it until confirmed",
+    async () => {
+      await expect(
+        parentDialog.locator(
+          '[data-slot="access-general"] [data-slot="access-row-confirm"]',
+        ),
+      ).toContainText("Remove Everyone signed in to Atlas?", {
+        timeout: 30000,
+      });
+      await expect(parentChoice).toContainText("Everyone signed in to Atlas");
+    },
+  );
+  await confirmOnRow(
+    parentDialog.locator('[data-slot="access-general"]'),
+    "Remove",
+  );
+  await expect(parentChoice).toContainText("Only people listed");
+  const toListed = await responseTo(admin, isParentGrants, () =>
+    parentDone.click(),
+  );
+  const toListedBody = toListed.request().postDataJSON();
+  check(
+    "Access: Done restores “Only people listed” (200), sending generalAccess and no accessMode",
+    toListed.status() === 200 &&
+      toListedBody?.generalAccess === "listed" &&
+      !("accessMode" in (toListedBody ?? {})),
+    `${toListed.status()} ${JSON.stringify(toListedBody)}`,
+  );
+  await expect(parentDialog).toBeHidden({ timeout: 30000 });
+  const parentAfter = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${parentId}/grants`,
+  );
+  check(
+    "Access: the server holds the parent folder as before: no Everyone signed in grant, General access “listed”",
+    parentAfter.status === 200 &&
+      !(parentAfter.body?.items ?? []).some(
+        (g) => g.principal?.type === "everyone-signed-in",
+      ) &&
+      parentAfter.body?.generalAccess === "listed",
+    `${parentAfter.status} ${JSON.stringify(parentAfter.body?.generalAccess)}`,
+  );
 }
 
 /**
@@ -21125,9 +21565,7 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
     `${who}: Share… shows no lockout warning before anything changes`,
     () => expect(share.locator('[data-slot="managed-lockout"]')).toHaveCount(0),
   );
-  await share
-    .getByRole("button", { name: "Remove Dana Reviewer", exact: true })
-    .click();
+  await removeFromMenu(danaRow);
   await confirmOnRow(danaRow, "Remove");
   const shareLockout = share.locator('[data-slot="managed-lockout"]');
   const shareDone = share
@@ -70765,37 +71203,78 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     return accessDialog(page);
   };
   const dialog = await openAccess(owner);
+  // DG-506 (owner decision 2026-12-01): no Change owner… button. The folder owner adds the
+  // person, then picks Make owner in their role menu, before Done, a person not saved yet too.
+  const isOwnerPut = answers(
+    "PUT",
+    (path) => path === `/api/v1/documents/${documentId}/owner`,
+  );
+  const listedRow = (shown, name) =>
+    shown.locator('[data-slot="managed-grant"]', { hasText: name });
+  const roleMenuOf = async (page, shown, name) => {
+    await listedRow(shown, name)
+      .locator('[data-slot="access-role-menu"]')
+      .click({ timeout: 30000 });
+    return page.getByRole("menuitem", { name: "Make owner", exact: true });
+  };
+  /** Done, through the parts question when a person just added cannot see a part. */
+  const doneUntil = async (page, shown, done, predicate) => {
+    const answer = page.waitForResponse(predicate, { timeout: 60000 });
+    await done.click();
+    const shareAnyway = shown.getByRole("button", {
+      name: "Share",
+      exact: true,
+    });
+    await Promise.race([
+      answer,
+      shareAnyway.waitFor({ state: "visible", timeout: 60000 }).catch(() => {}),
+    ]);
+    if (await shareAnyway.isVisible().catch(() => false))
+      await shareAnyway.click();
+    return answer;
+  };
   await verify(
-    "Owner: the diagram's Access dialog names Dana as its owner and offers Change owner… to the folder owner",
+    "Owner: the diagram's Access dialog names Dana as its owner and has no Change owner… button",
     async () => {
       await expect(
         dialog.getByText("This diagram’s owner is Dana Reviewer."),
       ).toBeVisible({ timeout: 30000 });
       await expect(
         dialog.getByRole("button", { name: "Change owner…" }),
-      ).toBeVisible();
+      ).toHaveCount(0);
     },
   );
   await shot(owner, "owner-transfer-access");
-  await dialog.getByRole("button", { name: "Change owner…" }).click();
-  await dialog.getByLabel("Find the new owner by name").fill("Chris Colleague");
-  const choose = dialog.getByRole("option", {
-    name: "Make Chris Colleague owner",
-  });
-  await verify("Owner: the colleague search finds Chris", () =>
-    expect(choose).toBeVisible({ timeout: 30000 }),
+  await dialog.locator('[data-slot="share-search"]').fill("Chris");
+  await dialog
+    .getByRole("option", { name: "Add Chris Colleague", exact: true })
+    .click({ timeout: 30000 });
+  await verify(
+    "Owner: Chris, just added, is listed as not shared until Done",
+    () =>
+      expect(listedRow(dialog, "Chris Colleague")).toContainText(
+        "New · not shared until Done",
+        { timeout: 30000 },
+      ),
   );
-  await choose.click();
+  const makeChris = await roleMenuOf(owner, dialog, "Chris Colleague");
+  await verify(
+    "Owner (may change the owner): the role menu of Chris, just added, offers Make owner",
+    () => expect(makeChris).toBeVisible({ timeout: 30000 }),
+  );
+  await makeChris.click();
   // DG-197: the choice is staged; the dialog's Done writes it.
   const ownerDone = dialog
     .locator('[data-slot="dialog-footer"]')
     .getByRole("button", { name: "Done", exact: true });
   await verify(
-    "Owner: choosing a person stages the change until Done",
+    "Owner: Make owner stages the change until Done, in the rows' wording",
     async () => {
-      await expect(dialog.locator('[data-slot="owner-confirm"]')).toContainText(
+      const staged = dialog.locator('[data-slot="owner-confirm"]');
+      await expect(staged).toContainText(
         "Chris Colleague will become this diagram’s owner when you press Done",
       );
+      await expect(staged).toContainText("New · not shared until Done");
       await expect(ownerDone).toBeVisible();
     },
   );
@@ -70806,11 +71285,8 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     untouched.body?.ownerId,
   );
   await shot(owner, "owner-transfer-confirm");
-  const refused = await responseTo(
-    owner,
-    answers("PUT", (path) => path === `/api/v1/documents/${documentId}/owner`),
-    () => ownerDone.click(),
-  );
+  // Done shares the diagram with Chris first, then asks for the owner change.
+  const refused = await doneUntil(owner, dialog, ownerDone, isOwnerPut);
   check(
     "Owner: a colleague who cannot open the folder is refused (404)",
     refused.status() === 404,
@@ -70823,9 +71299,26 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   );
   const stillDana = await api(owner, "GET", `/api/v1/documents/${documentId}`);
   check(
-    "Owner: the refused change wrote nothing",
+    "Owner: the refused owner change left Dana the diagram's owner",
     stillDana.body?.ownerId === danaId,
     stillDana.body?.ownerId,
+  );
+  // Done saved the people list before it asked for the owner: Chris, added in this edit, keeps
+  // the diagram's own Reader grant; only the owner change was refused.
+  const chrisShared = await api(
+    owner,
+    "GET",
+    `/api/v1/documents/${documentId}/access`,
+  );
+  const chrisGrants = (chrisShared.body?.items ?? []).filter(
+    (g) => g.principal?.objectId === chrisOwner?.objectId,
+  );
+  check(
+    "Owner: Done shared the diagram with Chris before the refused owner change (one Reader grant of its own)",
+    chrisShared.status === 200 &&
+      chrisGrants.length === 1 &&
+      chrisGrants[0].role === "reader",
+    `${chrisShared.status} ${JSON.stringify(chrisGrants.map((g) => g.role))}`,
   );
   await shot(owner, "owner-transfer-refused");
 
@@ -70855,16 +71348,15 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     granted.status === 200,
     `${granted.status} ${granted.body?.code ?? ""}`,
   );
-  // The refusal cleared the choice; back in the search, Chris is offered again.
-  await dialog.getByLabel("Find the new owner by name").click();
-  await dialog
-    .getByRole("option", { name: "Make Chris Colleague owner" })
-    .click();
-  const changed = await responseTo(
-    owner,
-    answers("PUT", (path) => path === `/api/v1/documents/${documentId}/owner`),
-    () => ownerDone.click(),
+  // The refusal cleared the choice; Chris is listed now (saved), and his role menu offers
+  // Make owner again.
+  const makeChrisAgain = await roleMenuOf(owner, dialog, "Chris Colleague");
+  await verify(
+    "Owner: after the refusal, Chris's role menu offers Make owner again",
+    () => expect(makeChrisAgain).toBeVisible({ timeout: 30000 }),
   );
+  await makeChrisAgain.click();
+  const changed = await doneUntil(owner, dialog, ownerDone, isOwnerPut);
   check(
     "Owner: a colleague who can read the folder is made owner (200)",
     changed.status() === 200,
@@ -70893,14 +71385,17 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   const chrisDialog = await openAccess(chris);
   await verify(
     // DG-276 (owner decision 2026-10-29): a shared diagram's own owner may hand it over too.
-    "Chris: his Access dialog says he is the owner and, as its owner, offers Change owner…",
+    "Chris: his Access dialog says he is the owner and, as its owner, offers the new owner search (no Change owner… button)",
     async () => {
       await expect(
         chrisDialog.getByText("You are this diagram’s owner."),
       ).toBeVisible({ timeout: 30000 });
       await expect(
-        chrisDialog.getByRole("button", { name: "Change owner…" }),
+        chrisDialog.getByLabel("Find the new owner by name"),
       ).toBeVisible();
+      await expect(
+        chrisDialog.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
     },
   );
   await shot(chris, "owner-transfer-new-owner");
@@ -70913,6 +71408,22 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
       ).toBeVisible({ timeout: 30000 });
       await expect(
         danaDialog.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
+      await expect(
+        danaDialog.getByLabel("Find the new owner by name"),
+      ).toHaveCount(0);
+    },
+  );
+  // A viewer who may not change the owner is offered no Make owner: her rows carry no role
+  // menu, and none of them opens one.
+  await verify(
+    "Dana (may not change the owner): no role menu and no Make owner in her Access dialog",
+    async () => {
+      await expect(
+        danaDialog.locator('[data-slot="access-role-menu"]'),
+      ).toHaveCount(0);
+      await expect(
+        dana.getByRole("menuitem", { name: "Make owner" }),
       ).toHaveCount(0);
     },
   );
@@ -70940,7 +71451,8 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   );
 
   // Step 5 (DG-56): the same dialog in Dark at phone width, by keyboard only. The folder
-  // owner hands the diagram on to Dana, a contributor of the folder.
+  // owner hands the diagram on to Dana, a contributor of the folder: adds her, then Make owner
+  // in her role menu (DG-506), and Done.
   await preferTheme(owner, DARK);
   await owner.setViewportSize(PHONE);
   await owner.goto(`${origin}/#m/doc/${documentId}`, {
@@ -70969,14 +71481,16 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   }).toPass({ timeout: 30000 });
   const accessOpened = await chooseByKeyboard(owner, "Access…");
   const keyboardAccess = accessDialog(owner);
-  const changeOwner = keyboardAccess.getByRole("button", {
-    name: "Change owner…",
-  });
+  // DG-506: no Change owner… button; the colleague search adds the person first.
+  const shareSearch = keyboardAccess.locator('[data-slot="share-search"]');
   await verify(
     "Access (keyboard): Enter on the File menu, the arrow keys and Enter open the diagram's Access dialog",
     async () => {
       expect(accessOpened, "the menu item took focus").toBe(true);
-      await expect(changeOwner).toBeVisible({ timeout: 30000 });
+      await expect(shareSearch).toBeVisible({ timeout: 30000 });
+      await expect(
+        keyboardAccess.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
     },
   );
   const accessSurface = await darkSurface(keyboardAccess);
@@ -70988,10 +71502,10 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   const accessOnScreen = await onPhoneScreen([
     keyboardAccess,
     keyboardAccess.locator('[data-slot="dialog-footer"]'),
-    changeOwner,
+    shareSearch,
   ]);
   check(
-    "Access (phone width): the dialog, Change owner… and its Cancel and Done buttons are fully on screen",
+    "Access (phone width): the dialog, its colleague search and its Cancel and Done buttons are fully on screen",
     accessOnScreen.ok,
     accessOnScreen.detail,
   );
@@ -71021,32 +71535,68 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     "Access (keyboard): the File menu opens Access… again",
     await chooseByKeyboard(owner, "Access…"),
   );
-  await expect(changeOwner).toBeVisible({ timeout: 30000 });
+  await expect(shareSearch).toBeVisible({ timeout: 30000 });
   check(
-    "Access (keyboard): Tab reaches Change owner…",
-    await tabTo(owner, changeOwner),
+    "Access (keyboard): Tab reaches the colleague search",
+    await tabTo(owner, shareSearch),
   );
-  await owner.keyboard.press("Enter");
-  await verify(
-    "Change owner (keyboard): Enter opens it with the cursor in the colleague search",
-    () =>
-      expect(
-        keyboardAccess.getByLabel("Find the new owner by name"),
-      ).toBeFocused({ timeout: 10000 }),
-  );
-  await owner.keyboard.type("Dana Reviewer");
-  const makeDana = keyboardAccess.getByRole("option", {
-    name: "Make Dana Reviewer owner",
+  await owner.keyboard.type("Dana");
+  const addDana = keyboardAccess.getByRole("option", {
+    name: "Add Dana Reviewer",
+    exact: true,
   });
-  await expect(makeDana).toBeVisible({ timeout: 30000 });
+  await expect(addDana).toBeVisible({ timeout: 30000 });
   await verify(
     "Change owner (keyboard): the found colleague is highlighted while the cursor stays in the search",
     async () => {
-      await expect(
-        keyboardAccess.getByLabel("Find the new owner by name"),
-      ).toBeFocused();
-      await expect(makeDana).toHaveAttribute("aria-selected", "true");
+      await expect(shareSearch).toBeFocused();
+      await expect(addDana).toHaveAttribute("aria-selected", "true");
     },
+  );
+  await owner.keyboard.press("Enter");
+  const danaRow = keyboardAccess.locator('[data-slot="managed-grant"]', {
+    hasText: "Dana Reviewer",
+  });
+  await verify(
+    "Change owner (keyboard): Enter adds Dana, listed as not shared until Done",
+    () =>
+      expect(danaRow).toContainText("New · not shared until Done", {
+        timeout: 30000,
+      }),
+  );
+  const danaMenu = danaRow.locator('[data-slot="access-role-menu"]');
+  check(
+    "Change owner (keyboard): Tab reaches Dana's role menu",
+    await tabTo(owner, danaMenu),
+  );
+  await owner.keyboard.press("Enter");
+  await expect(owner.getByRole("menu")).toBeVisible({ timeout: 10000 });
+  // The arrow keys walk the menu (its roles, then Make owner) until Make owner has focus.
+  let onMakeOwner = false;
+  for (let step = 0; step < 10 && !onMakeOwner; step += 1) {
+    onMakeOwner = await owner.evaluate(
+      () =>
+        document.activeElement?.getAttribute("role") === "menuitem" &&
+        document.activeElement.textContent?.trim() === "Make owner",
+    );
+    if (onMakeOwner) break;
+    const before = await owner.evaluate(
+      () => document.activeElement?.textContent ?? "",
+    );
+    await owner.keyboard.press("ArrowDown");
+    // The menu moves focus a moment after the key: wait for it before the next one, as a
+    // person's next key comes after the highlight moved (a key sent sooner is lost).
+    await owner
+      .waitForFunction(
+        (text) => (document.activeElement?.textContent ?? "") !== text,
+        before,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+  }
+  check(
+    "Change owner (keyboard): the arrow keys reach Make owner in Dana's role menu",
+    onMakeOwner,
   );
   await owner.keyboard.press("Enter");
   const keyboardConfirm = keyboardAccess
@@ -71055,6 +71605,7 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   await verify("Change owner (keyboard): Enter stages the choice", () =>
     expect(keyboardAccess.locator('[data-slot="owner-confirm"]')).toContainText(
       "Dana Reviewer will become this diagram’s owner when you press Done",
+      { timeout: 30000 },
     ),
   );
   const confirmOnScreen = await onPhoneScreen([
@@ -71073,11 +71624,23 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     "Change owner (keyboard): Tab reaches Done",
     await tabTo(owner, keyboardConfirm),
   );
-  const keyboardChanged = await responseTo(
-    owner,
-    answers("PUT", (path) => path === `/api/v1/documents/${documentId}/owner`),
-    () => owner.keyboard.press("Enter"),
-  );
+  // Done shares the diagram with Dana first; a part she cannot see is asked about first, and
+  // Share (reached by Tab) goes ahead.
+  const keyboardAnswer = owner.waitForResponse(isOwnerPut, { timeout: 60000 });
+  await owner.keyboard.press("Enter");
+  const keyboardShare = keyboardAccess.getByRole("button", {
+    name: "Share",
+    exact: true,
+  });
+  await Promise.race([
+    keyboardAnswer,
+    keyboardShare.waitFor({ state: "visible", timeout: 60000 }).catch(() => {}),
+  ]);
+  if (await keyboardShare.isVisible().catch(() => false)) {
+    await tabTo(owner, keyboardShare);
+    await owner.keyboard.press("Enter");
+  }
+  const keyboardChanged = await keyboardAnswer;
   check(
     "Change owner (keyboard): Enter on Done makes Dana the owner (200)",
     keyboardChanged.status() === 200,
@@ -71108,9 +71671,11 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
  * Step 22a (DG-276, owner decision 2026-10-29): the owner of a diagram in Public, who is only a
  * reader there, hands it over from its Access dialog. Setup through the API: the administrator
  * creates and publishes a diagram in Public/Diagrams and makes Dana its owner. Chris, a plain
- * reader of Public, is not offered Change owner…; Dana is (in Light), picks Chris and presses
- * Done (200, no accept step). Dana, a reader again, then sees that someone else owns it and no
- * Change owner… (a reader's publication read names no owner), and the owner read refuses her
+ * reader of Public, is not offered the new owner search; Dana is (in Light: her dialog only
+ * reads who has access, so the search is a field of its own, with no Change owner… button,
+ * DG-506), picks Chris and presses Done (200, no accept step). Dana, a reader again, then sees
+ * that someone else owns it and no new owner search (a reader's publication read names no
+ * owner), and the owner read refuses her
  * (404). Chris (in Dark) finds "Dana Reviewer made you the owner of
  * <title>" beside Dana's avatar in his inbox, opens the diagram from it, and his Access dialog
  * says he owns it; the inbox row is shot again in Light. Adds one diagram to Public/Diagrams.
@@ -71198,13 +71763,19 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   const chrisBefore = await openAccess(chris);
   await verify(
     // A reader sees the publication, which carries no owner name.
-    "Chris (a reader of Public): Access says someone else owns it and offers no Change owner…",
+    "Chris (a reader of Public): Access says someone else owns it and offers no new owner search",
     async () => {
       await expect(
         chrisBefore.getByText("This diagram is owned by someone else."),
       ).toBeVisible({ timeout: 30000 });
       await expect(
         chrisBefore.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
+      await expect(
+        chrisBefore.getByLabel("Find the new owner by name"),
+      ).toHaveCount(0);
+      await expect(
+        chris.getByRole("menuitem", { name: "Make owner" }),
       ).toHaveCount(0);
     },
   );
@@ -71214,16 +71785,19 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   // Dana, only a reader of Public, owns the diagram and hands it over.
   const dialog = await openAccess(dana);
   await verify(
-    "Dana (owner, a reader of Public): Access says she owns it, with her avatar, and offers Change owner…",
+    "Dana (owner, a reader of Public): Access says she owns it, with her avatar, and offers the new owner search (no Change owner… button)",
     async () => {
       const fact = dialog.locator('[data-slot="diagram-owner"]');
       await expect(fact).toContainText("You are this diagram’s owner.", {
         timeout: 30000,
       });
       await expect(fact.locator('[data-slot="person-avatar"]')).toHaveCount(1);
+      await expect(dialog.getByLabel("Find the new owner by name")).toBeVisible(
+        { timeout: 30000 },
+      );
       await expect(
         dialog.getByRole("button", { name: "Change owner…" }),
-      ).toBeVisible({ timeout: 30000 });
+      ).toHaveCount(0);
     },
   );
   check(
@@ -71232,7 +71806,6 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
     await appliedTheme(dana),
   );
   await shot(dana, "public-handover-access-light");
-  await dialog.getByRole("button", { name: "Change owner…" }).click();
   await dialog.getByLabel("Find the new owner by name").fill("Chris Colleague");
   const choose = dialog.getByRole("option", {
     name: "Make Chris Colleague owner",
@@ -71297,13 +71870,16 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   );
   const danaAfter = await openAccess(dana);
   await verify(
-    "Dana (previous owner): she still reads it; Access says someone else owns it and offers no Change owner…",
+    "Dana (previous owner): she still reads it; Access says someone else owns it and offers no new owner search",
     async () => {
       await expect(
         danaAfter.getByText("This diagram is owned by someone else."),
       ).toBeVisible({ timeout: 30000 });
       await expect(
         danaAfter.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
+      await expect(
+        danaAfter.getByLabel("Find the new owner by name"),
       ).toHaveCount(0);
     },
   );
@@ -71347,7 +71923,7 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   await fileMenu(chris, "Access…");
   const chrisAfter = accessDialog(chris);
   await verify(
-    "Chris (new owner): Access says he owns it, with his avatar, and offers Change owner…",
+    "Chris (new owner): Access says he owns it, with his avatar, and offers the new owner search (no Change owner… button)",
     async () => {
       const fact = chrisAfter.locator('[data-slot="diagram-owner"]');
       await expect(fact).toContainText("You are this diagram’s owner.", {
@@ -71355,8 +71931,11 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
       });
       await expect(fact.locator('[data-slot="person-avatar"]')).toHaveCount(1);
       await expect(
-        chrisAfter.getByRole("button", { name: "Change owner…" }),
+        chrisAfter.getByLabel("Find the new owner by name"),
       ).toBeVisible({ timeout: 30000 });
+      await expect(
+        chrisAfter.getByRole("button", { name: "Change owner…" }),
+      ).toHaveCount(0);
     },
   );
   await shot(chris, "public-handover-new-owner-dark");

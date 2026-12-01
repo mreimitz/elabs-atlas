@@ -61,6 +61,7 @@ const actions = await load("src/managed/folder-actions.ts");
 const dialog = await load("src/managed/access-dialog.tsx");
 const model = await load("src/managed/access-model.ts");
 const people = await load("src/managed/access-people.tsx");
+const choice = await load("src/managed/access-choice.ts");
 const share = await load("src/managed/share-dialog.tsx");
 const { createManagedClient } = await load("src/managed/client.ts");
 
@@ -255,12 +256,14 @@ test("In Public a hidden folder receives nothing and is the last folder above on
       "ul",
       null,
       h(people.InheritedRows, {
-        sources: [
-          {
-            folder: hidden,
-            rows: model.inheritedRows(hidden.id, [reader], true, true),
-          },
-        ],
+        rows: choice
+          .inheritedFromSources([
+            {
+              folder: hidden,
+              rows: model.inheritedRows(hidden.id, [reader], true, true),
+            },
+          ])
+          .rows.map((r) => ({ ...r, key: r.principal.objectId })),
       }),
     ),
   );
@@ -269,29 +272,33 @@ test("In Public a hidden folder receives nothing and is the last folder above on
   assert.doesNotMatch(markup, />Co-owner</);
 });
 
-test("Inherited rows are greyed, name their folder, cannot be changed and link to Manage", () => {
+test("Inherited rows are muted, say which folder they come through, cannot be changed and link to Manage", () => {
   const team = folder({ name: "Team" });
   const bea = grant({ role: "contributor" }, { displayName: "Bea Author" });
   const hidden = folder({ name: "Division" });
+  // DG-506: the walk becomes one list, one row per principal.
+  const flat = choice.inheritedFromSources([
+    { folder: team, rows: model.inheritedRows(team.id, [bea], false) },
+    { folder: hidden, rows: null },
+    { folder: folder({ name: "Empty" }), rows: [] },
+  ]);
   const markup = renderToStaticMarkup(
     h(
       "ul",
       null,
       h(people.InheritedRows, {
-        sources: [
-          { folder: team, rows: model.inheritedRows(team.id, [bea], false) },
-          { folder: hidden, rows: null },
-          { folder: folder({ name: "Empty" }), rows: [] },
-        ],
-        inPublic: false,
+        rows: choice.visibleInherited(flat.rows, []),
+        unreadable: flat.unreadable,
         onManage: () => {},
       }),
     ),
   );
   assert.match(markup, /Bea Author/);
-  assert.match(markup, /From “Team”/);
+  assert.match(markup, /Through “Team”/);
+  assert.doesNotMatch(markup, /From “Team”/);
   assert.match(markup, />Contributor</);
-  assert.match(markup, /aria-label="Manage access to “Team”"/);
+  // The Through line is the link to that folder's dialog; its name starts with what it shows.
+  assert.match(markup, /aria-label="Through “Team”\. Manage access to “Team”"/);
   assert.match(markup, /People with access to “Division”/);
   assert.match(markup, /Only that folder’s owners can see who they are/);
   assert.doesNotMatch(markup, /Empty/);
@@ -299,7 +306,68 @@ test("Inherited rows are greyed, name their folder, cannot be changed and link t
   // Nothing in an inherited row edits it.
   assert.doesNotMatch(markup, /role="combobox"/);
   assert.doesNotMatch(markup, /aria-label="Remove /);
+  assert.doesNotMatch(markup, /data-slot="access-role-menu"/);
+  assert.doesNotMatch(markup, /Remove access/);
   assert.equal(markup.match(/data-slot="managed-grant-inherited"/g).length, 2);
+  // A folder above the person may not read is not named, and offers no link.
+  const unnamed = renderToStaticMarkup(
+    h(
+      "ul",
+      null,
+      h(people.InheritedRows, {
+        rows: choice.visibleInherited(
+          [
+            {
+              principal: bea.principal,
+              role: "reader",
+              through: { folderId: hidden.id, name: null },
+            },
+          ],
+          [],
+        ),
+        onManage: () => {},
+      }),
+    ),
+  );
+  assert.match(unnamed, /Through a folder above/);
+  assert.doesNotMatch(unnamed, /Manage access/);
+});
+
+test("A listed row's role is a quiet menu, its states one muted line, and it has no bin button", () => {
+  const listed = (props) =>
+    renderToStaticMarkup(
+      h("ul", null, h(people.PersonRow, { inPublic: false, ...props })),
+    );
+  const editable = listed({
+    row: row("contributor", "Bea"),
+    owner: true,
+    onRole: () => {},
+    onRemove: () => {},
+    onMakeOwner: () => {},
+  });
+  // Menus open on demand: the trigger, named with its role (label in name).
+  assert.match(
+    editable,
+    /data-slot="access-role-menu"[^>]*aria-label="Role of Bea: Contributor"|aria-label="Role of Bea: Contributor"[^>]*data-slot="access-role-menu"/,
+  );
+  assert.match(editable, /aria-haspopup="menu"/);
+  assert.doesNotMatch(editable, /role="combobox"/);
+  assert.doesNotMatch(editable, /aria-label="Remove /);
+  assert.match(editable, /data-slot="access-owner-mark"/);
+  assert.doesNotMatch(editable, /data-slot="badge"/);
+  const added = listed({
+    row: {
+      ...row("reader", "Cal", false),
+      principal: { ...row("reader", "Cal").principal, type: "group" },
+    },
+    onRole: () => {},
+  });
+  assert.match(added, /Group · New · not shared until Done/);
+  assert.doesNotMatch(added, /Not saved yet/);
+  // Read-only: the role is plain text, no menu.
+  const readOnly = listed({ row: row("reader", "Dee") });
+  assert.doesNotMatch(readOnly, /access-role-menu/);
+  assert.match(readOnly, />Reader</);
 });
 
 test("Every role offered says in one line what it allows", () => {
@@ -335,11 +403,92 @@ test("A diagram's owner is marked in the list", () => {
   assert.match(ownerRow, /access-owner-mark/);
 });
 
+test("DG-506 Choosing away from a saved Everyone signed in asks first, as removing its row did", () => {
+  assert.equal(dialog.choiceAsksFirst("everyone", "listed", true), true);
+  assert.equal(dialog.choiceAsksFirst("everyone", "parent", true), true);
+  // Chosen in this edit, not saved: it only changes back.
+  assert.equal(dialog.choiceAsksFirst("everyone", "listed", false), false);
+  assert.equal(dialog.choiceAsksFirst("listed", "everyone", true), false);
+  assert.equal(dialog.choiceAsksFirst("listed", "parent", true), false);
+  const asking = renderToStaticMarkup(
+    h(dialog.GeneralAccessSection, {
+      general: { kind: "listed", publish: null },
+      onPublish: () => {},
+      choice: {
+        value: "everyone",
+        options: choice.generalOptions({
+          kind: "folder",
+          curated: false,
+          parent: "Team",
+          current: "everyone",
+        }),
+        onChange: () => {},
+        ask: {
+          message: people.PEOPLE_LABELS.removeConfirm(
+            "Everyone signed in to Atlas",
+          ),
+          confirm: "Remove",
+          keep: "Keep",
+          onConfirm: () => {},
+          onKeep: () => {},
+        },
+      },
+    }),
+  );
+  assert.match(asking, /data-slot="access-row-confirm"/);
+  assert.match(
+    asking,
+    /Remove Everyone signed in to Atlas\? They lose this access when you press Done\./,
+  );
+  assert.match(asking, />Remove</);
+  assert.match(asking, />Keep</);
+});
+
 /** The General access section's markup for a given state. */
 const renderGeneral = (general) =>
   renderToStaticMarkup(
     h(dialog.GeneralAccessSection, { general, onPublish: () => {} }),
   );
+
+test("General access outside Public, Catalog and Design is one labelled choice", () => {
+  const options = choice.generalOptions({
+    kind: "folder",
+    curated: false,
+    parent: { name: "Team" },
+  });
+  const markup = renderToStaticMarkup(
+    h(dialog.GeneralAccessSection, {
+      general: {
+        kind: "listed",
+        publish: { kind: "publish", document: documentBody() },
+      },
+      onPublish: () => {},
+      choice: { value: "parent", options, onChange: () => {} },
+    }),
+  );
+  assert.match(markup, /data-slot="access-general-choice"/);
+  assert.match(markup, /role="combobox"/);
+  // Labelled by the section title and the value shown.
+  const title = markup.match(/<h3 id="([^"]+)"[^>]*>General access</)?.[1];
+  assert.ok(title, "the title has an id");
+  assert.match(markup, new RegExp(`aria-labelledby="${title} `));
+  assert.match(markup, /Same as “Team”/);
+  assert.match(markup, /Who has access to “Team” has access here/);
+  assert.match(markup, /data-choice="parent"/);
+  // Publish to Public… stays where it was; the old wording is gone with the choice.
+  assert.match(markup, /data-slot="access-publish-to-public"/);
+  assert.doesNotMatch(markup, /Only people listed above/);
+  // Without onChange the choice only shows it.
+  const shown = renderToStaticMarkup(
+    h(dialog.GeneralAccessSection, {
+      general: { kind: "listed", publish: null },
+      onPublish: () => {},
+      choice: { value: "everyone", options },
+    }),
+  );
+  assert.match(shown, /Everyone signed in to Atlas/);
+  assert.match(shown, /disabled=""/);
+});
 
 test("General access: only the people listed, with Publish to Public… when offered; or everyone via Public", () => {
   const listed = renderGeneral({
@@ -442,6 +591,31 @@ test("The dialog reads the access folders above pass down, and General access", 
     { inherited: true, general: { inPersonal: false } },
   );
   assert.deepEqual(elsewhere.general, { kind: "listed", publish: null });
+  // DG-506, against a server that reports neither: General access is derived (an inherited
+  // folder is Same as its parent) and the walk becomes one list, the owner listed here hidden.
+  assert.deepEqual(read.choice, {
+    value: "parent",
+    reported: false,
+    kind: "folder",
+    parent: { name: "Team" },
+  });
+  assert.deepEqual(
+    read.through.rows.map((r) => [r.principal.displayName, r.through.name]),
+    [
+      ["Dana Example", "Team"],
+      ["Bea Author", "Team"],
+    ],
+  );
+  assert.deepEqual(
+    read.through.unreadable.map((f) => f.name),
+    ["Division"],
+  );
+  assert.deepEqual(
+    choice
+      .visibleInherited(read.through.rows, [me])
+      .map((r) => r.principal.displayName),
+    ["Bea Author"],
+  );
   // The explorer's card reads what it always did, and nothing more.
   const card = await dialog.readAccess(
     client,
@@ -453,6 +627,8 @@ test("The dialog reads the access folders above pass down, and General access", 
   );
   assert.equal("inherited" in card, false);
   assert.equal("general" in card, false);
+  assert.equal("choice" in card, false);
+  assert.equal("through" in card, false);
 });
 
 /** Public / Assets / Team (DG-298: Assets is a fixed section), owned by someone else, as the server answers them. */
@@ -730,11 +906,4 @@ test("Without the right to propose, General access offers no Publish to Public�
   );
   assert.deepEqual(denied.general, { kind: "listed", publish: null });
   assert.doesNotMatch(renderGeneral(denied.general), /Publish to Public/);
-});
-
-test("While the owner search is open the dialog hides its corner Close", () => {
-  // brand-ui draws the corner Close as a direct child of the dialog content.
-  assert.equal(dialog.NO_CORNER_CLOSE, "[&>[data-slot=dialog-close]]:hidden");
-  const source = readFileSync(`${root}/src/managed/access-dialog.tsx`, "utf8");
-  assert.match(source, /picking && NO_CORNER_CLOSE/);
 });

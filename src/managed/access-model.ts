@@ -17,7 +17,7 @@ export interface AccessRow {
   key: string;
   principal: Grant["principal"];
   role: FolderRole;
-  /** Read from the server; `false` for a row added in the dialog ("Not saved yet"). */
+  /** Read from the server; `false` for a row added in the dialog (`CHOICE_LABELS.pending`). */
   saved: boolean;
   /** Inside Public, a grant other than a person's Co-owner grant: no effect, dropped on save. */
   inert: boolean;

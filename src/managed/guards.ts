@@ -3185,7 +3185,79 @@ export function parsePublicationSnapshot(
   return out;
 }
 
-export const parseGrantPage = pageOf("GrantPage", parseGrant, 1000, 0);
+/**
+ * DG-506: General access as the server reads it for a folder or a document outside Public,
+ * Catalog and Design: only the people listed (a restricted folder), everyone signed in to Atlas
+ * (its Reader grant present), or the same as the folder above.
+ */
+export const GENERAL_ACCESS_VALUES = ["listed", "everyone", "parent"] as const;
+export type GeneralAccessValue = (typeof GENERAL_ACCESS_VALUES)[number];
+
+/**
+ * DG-506 `InheritedGrant`: one principal who reaches a folder or document through a folder
+ * above (for a document: its folder too), with the highest role met on the way. `through.name`
+ * is `null` when the caller may not read that folder ("Through a folder above").
+ */
+export interface InheritedGrant {
+  principal: PrincipalDisplay;
+  role: FolderRole;
+  through: { folderId: string; name: string | null };
+}
+
+/**
+ * `GrantPage`: a folder's or document's own grants. DG-506 adds `inherited` and `generalAccess`,
+ * both optional: a server before DG-506 sends neither, and in Public, Catalog and Design there
+ * is no `generalAccess`.
+ */
+export interface GrantPage extends Page<Grant> {
+  inherited?: InheritedGrant[];
+  generalAccess?: GeneralAccessValue;
+}
+
+function parseInheritedGrant(value: unknown, where: string): InheritedGrant {
+  const v = shape(value, where, ["principal", "role", "through"]);
+  const through = shape(v.through, `${where}.through`, ["folderId", "name"]);
+  return {
+    principal: parsePrincipalDisplay(v.principal, `${where}.principal`),
+    role: oneOf(v.role, `${where}.role`, FOLDER_ROLES),
+    through: {
+      folderId: uuid(through.folderId, `${where}.through.folderId`),
+      name: nullable(through.name, `${where}.through.name`, (x, w) =>
+        string(x, w, { min: 1 }),
+      ),
+    },
+  };
+}
+
+const parseGrantItems = pageOf("GrantPage", parseGrant, 1000, 0);
+
+export function parseGrantPage(value: unknown): GrantPage {
+  const where = "GrantPage";
+  const v = shape(
+    value,
+    where,
+    ["items", "nextCursor"],
+    ["inherited", "generalAccess"],
+  );
+  const page: GrantPage = parseGrantItems({
+    items: v.items,
+    nextCursor: v.nextCursor,
+  });
+  if (v.inherited !== undefined)
+    page.inherited = array(
+      v.inherited,
+      `${where}.inherited`,
+      1000,
+      parseInheritedGrant,
+    );
+  if (v.generalAccess !== undefined)
+    page.generalAccess = oneOf(
+      v.generalAccess,
+      `${where}.generalAccess`,
+      GENERAL_ACCESS_VALUES,
+    );
+  return page;
+}
 
 /** `ShareEmailResult` (DG-133): each recipient sent or not-sent, in request order. */
 export interface ShareEmailResult {

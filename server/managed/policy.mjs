@@ -267,6 +267,9 @@ function folderPrincipals(ctx, folderId) {
   // administrator who opened the area first) is the folder's owner of
   // record, never a design owner: opening the area names nobody.
   const designOwners = new Set();
+  // DG-506: each folder of the walk with its own checked grants, nearest
+  // first (`inheritedFolderGrants` reads who comes from which folder).
+  const walk = [];
   const seen = new Set();
   let boundaryId;
   for (let id = folderId; id !== null;) {
@@ -346,11 +349,12 @@ function folderPrincipals(ctx, folderId) {
             grant.principal.objectId === objectId,
         ),
       );
+    walk.push({ id, grants });
     boundaryId = id;
     if (folder.accessMode === "restricted") break;
     id = folder.parentId;
   }
-  return { principals, boundaryId, ordinaryOwners, designOwners };
+  return { principals, boundaryId, ordinaryOwners, designOwners, walk };
 }
 function folderRole(ctx, folderId) {
   const { principals, boundaryId, ordinaryOwners, designOwners } =
@@ -519,6 +523,131 @@ export function effectiveFolderAccess({ actor, folderId, facts, now } = {}) {
     boundaryId: decision.allowed ? authority.boundaryId : null,
     personalDrafts: decision.allowed ? personal : false,
   };
+}
+/**
+ * DG-506: who reaches `folderId` through the folders above it, from the policy walk itself
+ * (`folderPrincipals`: up to and including the first restricted folder). `includeOwn` also
+ * counts the folder's own grants (a document's access dialog: its folder's grants and the
+ * rows its folder inherits). One row per principal, `{principal, role, throughId}`: the
+ * highest role met on the walk, on a tie the nearest folder; rows ordered nearest folder
+ * first. `curated` is true inside Public, the Catalog or Design, where nothing is listed
+ * (`inherited: []`). A display read for someone the caller's service already authorized; it
+ * decides nothing. Malformed facts fail closed (`allowed: false`, no rows).
+ */
+export function inheritedFolderGrants({
+  facts,
+  folderId,
+  includeOwn = false,
+} = {}) {
+  let curated = false,
+    inherited = [];
+  const decision = guarded(facts, () => {
+    const ctx = context(facts, undefined, undefined, false);
+    const { walk, boundaryId } = folderPrincipals(ctx, folderId);
+    curated = publicArea(ctx, boundaryId);
+    if (curated) return;
+    const rows = new Map();
+    walk.slice(includeOwn ? 0 : 1).forEach(({ id, grants }, index) => {
+      for (const { principal, role } of grants) {
+        const key = principalKey(principal),
+          met = rows.get(key);
+        if (!met || roles.indexOf(role) > roles.indexOf(met.role))
+          rows.set(key, {
+            principal: {
+              tenantId: principal.tenantId,
+              type: principal.type,
+              objectId: principal.objectId,
+            },
+            role,
+            throughId: id,
+            index,
+          });
+      }
+    });
+    inherited = [...rows.values()]
+      .sort((a, b) => a.index - b.index)
+      .map(({ principal, role, throughId }) => ({
+        principal,
+        role,
+        throughId,
+      }));
+  });
+  return {
+    ...decision,
+    curated: decision.allowed ? curated : false,
+    inherited: decision.allowed ? inherited : [],
+  };
+}
+/**
+ * DG-506: whether `folderId` lies inside Public, the Catalog or Design (`curated`), read from
+ * the same policy walk as `inheritedFolderGrants` but without listing any row, so the answer
+ * holds however many grants the folders above carry. Malformed facts fail closed.
+ */
+export function curatedBoundary({ facts, folderId } = {}) {
+  let curated = false;
+  const decision = guarded(facts, () => {
+    const ctx = context(facts, undefined, undefined, false);
+    curated = publicArea(ctx, folderPrincipals(ctx, folderId).boundaryId);
+  });
+  return { ...decision, curated: decision.allowed ? curated : false };
+}
+/** DG-506: the General access choices of a folder's access dialog. */
+export const GENERAL_ACCESS = Object.freeze(["listed", "everyone", "parent"]);
+const everyoneGrant = (grant) => grant?.principal?.type === EVERYONE_SIGNED_IN;
+/**
+ * DG-506: a folder's General access, read from what is stored (no column of its own): the
+ * Everyone signed in grant wins ("everyone"), else a restricted folder is "listed" and an
+ * inherited one "parent". A document has no restricted mode: "everyone" or "parent".
+ */
+export function folderGeneralAccess({ accessMode, grants }) {
+  if (grants.some(everyoneGrant)) return "everyone";
+  return accessMode === "restricted" ? "listed" : "parent";
+}
+export function documentGeneralAccess(grants) {
+  return grants.some(everyoneGrant) ? "everyone" : "parent";
+}
+/**
+ * DG-506: the stored `{accessMode, grants}` a SetGrants `generalAccess` stands for, from the
+ * folder's current `accessMode` and `parentId` and the sent `grants` (GrantInput shape):
+ * "listed" restricted, "parent" inherited, both without the Everyone signed in grant;
+ * "everyone" keeps the access mode and adds that Reader grant when absent. null for "parent"
+ * on a folder with no parent. The caller decides with these exactly as if they were sent.
+ */
+export function applyGeneralAccess({
+  generalAccess,
+  accessMode,
+  parentId,
+  tenantId,
+  grants,
+}) {
+  const others = grants.filter((grant) => !everyoneGrant(grant));
+  switch (generalAccess) {
+    case "listed":
+      return { accessMode: "restricted", grants: others };
+    case "parent":
+      return parentId === null
+        ? null
+        : { accessMode: "inherited", grants: others };
+    case "everyone":
+      return {
+        accessMode,
+        grants: grants.some(everyoneGrant)
+          ? grants
+          : [
+              ...grants,
+              {
+                principal: {
+                  type: EVERYONE_SIGNED_IN,
+                  tenantId,
+                  objectId: tenantId,
+                },
+                role: "reader",
+              },
+            ],
+      };
+    default:
+      return null;
+  }
 }
 /**
  * DG-325 (RS-27 concept §2.3, H7): what the Design area offers the caller, for its page of

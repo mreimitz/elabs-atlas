@@ -1,0 +1,299 @@
+// DG-506: the Access dialog mounted as a person opens it, with the gate's session and a scripted
+// server. Lead reading 4 (Public, Catalog and Design unchanged): there an editing manager keeps
+// the "Find the new owner by name" field, and no row offers Make owner, since adding someone to
+// make them owner would grant them the whole folder first. Elsewhere Make owner in a row's role
+// menu stages the new owner, and while one is staged the dialog hides its corner Close.
+// A stylesheet a package imports (brand-ui's) loads as nothing, as under `pnpm test`.
+import "../register-css-test-loader.mjs";
+import assert from "node:assert/strict";
+import { after, afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { runnerImport } from "vite";
+import {
+  SUBJECT,
+  OTHER,
+  documentBody,
+  folder,
+  managedSession,
+  page,
+  respond,
+} from "./helpers/managed-ui-fixtures.mjs";
+import { grant } from "./helpers/managed-ui-collab-fixtures.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  pretendToBeVisual: true,
+  url: "http://localhost/#home",
+});
+const { window } = dom;
+globalThis.window = window;
+globalThis.document = window.document;
+// Every DOM class Node lacks (the role menus' select checks `HTMLFormElement`, the portals
+// make a `DocumentFragment`).
+for (const name of Object.getOwnPropertyNames(window))
+  if (/^[A-Z]/.test(name) && !(name in globalThis))
+    globalThis[name] = window[name];
+globalThis.Element = window.Element;
+globalThis.Node = window.Node;
+globalThis.MutationObserver = window.MutationObserver;
+globalThis.KeyboardEvent = window.KeyboardEvent;
+globalThis.Event = window.Event;
+globalThis.CustomEvent = window.CustomEvent;
+globalThis.localStorage = window.localStorage;
+globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.CSS = { escape: (value) => value };
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.ResizeObserver = globalThis.ResizeObserver;
+window.matchMedia = () => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+});
+window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {};
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Object.defineProperty(globalThis, "navigator", {
+  value: window.navigator,
+  configurable: true,
+});
+
+// One module graph: the dialog, the store whose client it uses and the gate's session context.
+const { dialog, store, gate, client, assets } = (
+  await runnerImport("virtual:access-dialog-mount-test", {
+    root,
+    configFile: false,
+    logLevel: "error",
+    plugins: [
+      {
+        name: "entry",
+        resolveId: (id) =>
+          id === "virtual:access-dialog-mount-test"
+            ? "\0access-dialog-mount-test"
+            : null,
+        load: (id) =>
+          id === "\0access-dialog-mount-test"
+            ? [
+                `export * as dialog from "${root}src/managed/access-dialog.tsx";`,
+                `export * as store from "${root}src/managed/store.ts";`,
+                `export * as gate from "${root}src/shell/sign-in-screen.tsx";`,
+                `export * as client from "${root}src/managed/client.ts";`,
+                `export * as assets from "${root}src/managed/asset-access.ts";`,
+              ].join("\n")
+            : null,
+      },
+    ],
+  })
+).module;
+const { createElement: h, act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+
+const ETAG = '"etag-1"';
+const me = grant(
+  { role: "folder-owner" },
+  { displayName: "Dana Example", subjectId: SUBJECT },
+);
+const bea = grant({ role: "reader" }, { displayName: "Bea Author" });
+
+/** The server: each folder, its grants (one ETag, as `loadSharing` checks), the documents. */
+function server(entries, documents) {
+  const table = {};
+  for (const { folder: f, grants } of entries) {
+    table[`GET /api/v1/folders/${f.id}`] = () =>
+      respond(200, f, { ETag: ETAG });
+    table[`GET /api/v1/folders/${f.id}/grants`] = () =>
+      respond(200, page(grants), { ETag: ETAG });
+  }
+  for (const d of documents) {
+    table[`GET /api/v1/documents/${d.id}`] = () =>
+      respond(200, d, { ETag: '"doc-etag"' });
+    table[`GET /api/v1/documents/${d.id}/owner`] = () =>
+      respond(
+        200,
+        { documentId: d.id, ownerId: d.ownerId },
+        { ETag: '"owner-etag"' },
+      );
+  }
+  const unexpected = [];
+  const fetcher = async (input, init = {}) => {
+    const key = `${init.method ?? "GET"} ${input}`;
+    if (table[key]) return table[key]();
+    unexpected.push(key);
+    return respond(404, { code: "not-found", error: "Not found." });
+  };
+  return { fetcher, unexpected };
+}
+
+const session = managedSession({
+  "folder.manage": { allowed: true, reason: "allowed" },
+  "document.owner.manage": { allowed: true, reason: "allowed" },
+});
+
+/** Every render still mounted: a failed assertion leaves its render (and its portal) behind. */
+const mounted = new Set();
+afterEach(async () => {
+  for (const shown of [...mounted]) await shown.unmount();
+  assets.configureAssetAccess(null);
+});
+after(() => window.close());
+
+async function open(fetcher, document) {
+  store.configureManaged({ client: client.createManagedClient(fetcher) });
+  // DG-301: no grants of its own here; the folder's list is what is edited.
+  assets.configureAssetAccess({
+    getAccess: () => Promise.reject(new Error("refused")),
+  });
+  const host = window.document.createElement("div");
+  window.document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(
+        gate.GateSessionProvider,
+        { value: session },
+        h(dialog.AccessDialog, {
+          target: { kind: "document", document },
+          onOpenChange: () => {},
+        }),
+      ),
+    ),
+  );
+  const shown = {
+    unmount: async () => {
+      if (!mounted.delete(shown)) return;
+      await act(async () => reactRoot.unmount());
+      host.remove();
+    },
+  };
+  mounted.add(shown);
+  // The reads settle: the list of people is drawn.
+  for (let tick = 0; tick < 50; tick += 1) {
+    if (window.document.querySelector("[data-slot=access-role-menu]")) break;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+  const content = window.document.querySelector("[data-slot=managed-access]");
+  assert.ok(content, "the Access dialog is open");
+  return content;
+}
+
+const key = (target, value) =>
+  act(async () => {
+    target.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: value, bubbles: true }),
+    );
+  });
+
+/** Opens a row's role menu from the keyboard; its items' texts, and the items themselves. */
+async function roleMenu(trigger) {
+  await key(trigger, "Enter");
+  const items = [...window.document.querySelectorAll("[role=menuitem]")];
+  return { texts: items.map((item) => item.textContent.trim()), items };
+}
+
+const hidesCornerClose = (content) =>
+  content.className.split(/\s+/).includes(dialog.NO_CORNER_CLOSE);
+
+test("DG-506 In Public an editing manager hands a diagram over through the owner search, and no row offers Make owner", async () => {
+  const publicRoot = folder({
+    name: "Public",
+    slot: "public-root",
+    ownerIds: [OTHER],
+  });
+  const area = folder({
+    name: "Assets",
+    parentId: publicRoot.id,
+    slot: "public-assets",
+    ownerIds: [OTHER],
+  });
+  const team = folder({
+    name: "Team",
+    parentId: area.id,
+    ownerIds: [SUBJECT],
+  });
+  const coOwner = grant(
+    { role: "folder-owner" },
+    { displayName: "Bea Author" },
+  );
+  const doc = documentBody({ folderId: team.id, ownerId: OTHER });
+  const { fetcher } = server(
+    [
+      { folder: publicRoot, grants: [] },
+      { folder: area, grants: [] },
+      { folder: team, grants: [me, coOwner] },
+    ],
+    [doc],
+  );
+  const content = await open(fetcher, doc);
+  const triggers = [
+    ...content.querySelectorAll("[data-slot=access-role-menu]"),
+  ];
+  assert.ok(triggers.length > 0, "the Co-owners can be edited");
+  // The owner search is there, as before DG-506: no Co-owner grant on the way.
+  assert.equal(
+    content.querySelector("[data-slot=owner-search]") !== null,
+    true,
+    "the owner search field is shown",
+  );
+  assert.match(content.textContent, /Find the new owner by name/);
+  // While the search is shown a new owner is being chosen: Cancel is the one way out.
+  assert.equal(hidesCornerClose(content), true, content.className);
+  // One entry per screen: no row's role menu offers Make owner.
+  for (const trigger of triggers) {
+    const menu = await roleMenu(trigger);
+    assert.ok(
+      menu.texts.includes("Remove access"),
+      `the role menu opened: ${menu.texts.join(", ")}`,
+    );
+    assert.equal(
+      menu.texts.includes("Make owner"),
+      false,
+      `menu: ${menu.texts.join(", ")}`,
+    );
+    await key(window.document.activeElement ?? window.document.body, "Escape");
+  }
+});
+
+test("DG-506 Outside Public, Make owner in a row's menu stages the owner and the dialog hides its corner Close", async () => {
+  const division = folder({ name: "Division", ownerIds: [] });
+  const team = folder({
+    name: "Team",
+    parentId: division.id,
+    accessMode: "restricted",
+    ownerIds: [SUBJECT],
+  });
+  const doc = documentBody({ folderId: team.id, ownerId: OTHER });
+  const { fetcher } = server(
+    [
+      { folder: division, grants: [] },
+      { folder: team, grants: [me, bea] },
+    ],
+    [doc],
+  );
+  const content = await open(fetcher, doc);
+  assert.equal(dialog.NO_CORNER_CLOSE, "[&>[data-slot=dialog-close]]:hidden");
+  // The list can be edited: no owner search, and the corner Close stays until one is staged.
+  assert.equal(
+    content.querySelector("[data-slot=owner-search]") !== null,
+    false,
+    "no owner search where the list can be edited",
+  );
+  assert.equal(hidesCornerClose(content), false, content.className);
+  const row = [...content.querySelectorAll("[data-slot=access-role-menu]")]
+    .map((trigger) => ({ trigger, li: trigger.closest("li") }))
+    .find(({ li }) => li?.textContent.includes("Bea Author"));
+  assert.ok(row, "Bea Author is listed with a role menu");
+  const menu = await roleMenu(row.trigger);
+  const make = menu.items.find(
+    (item) => item.textContent.trim() === "Make owner",
+  );
+  assert.ok(make, `menu: ${menu.texts.join(", ")}`);
+  await act(async () => make.click());
+  const staged = window.document.querySelector("[data-slot=managed-access]");
+  assert.match(staged.textContent, /New owner: Bea Author/);
+  assert.equal(hidesCornerClose(staged), true, staged.className);
+});

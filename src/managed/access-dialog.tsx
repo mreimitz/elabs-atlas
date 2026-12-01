@@ -19,7 +19,8 @@
  *   and rows come and go.
  * - Otherwise it is read-only: who has access when the person may see it, or who to ask.
  * - A manager of a shared diagram's folder can also change the diagram's owner here
- *   (`access-owner.tsx`); while the search is open the footer's Cancel is the one way out.
+ *   (`access-owner.tsx`): DG-506, Make owner in a listed person's role menu, a person just
+ *   added too; while a new owner is being chosen the footer's Cancel is the one way out.
  * - General access (`access-general.tsx`) says whether only the people listed can see it or
  *   everyone signed in can, via Public, and offers Publish to Public… where the person may.
  *
@@ -47,7 +48,7 @@
  * every box empty still shares the item.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { CircleAlert, Lock } from "lucide-react";
 import {
   Alert,
   AlertDescription,
@@ -70,11 +71,25 @@ import {
 } from "./client";
 import type {
   FolderRole,
+  GeneralAccessValue,
   Grant,
+  InheritedGrant,
   ManagedDocument,
   ManagedFolder,
   PrincipalDisplay,
 } from "./guards";
+import { everyoneSignedIn } from "./guards";
+import {
+  CHOICE_LABELS,
+  accessModeFor,
+  generalAccessOf,
+  generalOptions,
+  generalToSend,
+  inheritedFromSources,
+  rowsForChoice,
+  splitEveryone,
+  visibleInherited,
+} from "./access-choice";
 import { sharedFolderLabel } from "./areas";
 import {
   accessRows,
@@ -187,6 +202,14 @@ function inCatalogFolder(
   return slot !== undefined && slot.includes("catalog");
 }
 
+/** DG-506: whether a folder is in a Design tree (General access keeps its own rows there). */
+function inDesignFolder(
+  folderId: string,
+  folders: readonly ManagedFolder[],
+): boolean {
+  return nearestSlot(folderId, folders)?.startsWith("design") ?? false;
+}
+
 export const ACCESS_LABELS = {
   documentTitle: (title: string) => `Access to “${title}”`,
   folderTitle: (name: string) => `Access to “${name}”`,
@@ -244,6 +267,11 @@ export type AccessLoad =
       /** The folder is the Public root or below it. */
       inPublic: boolean;
       /**
+       * DG-506: the folder is in Public, Catalog or Design, which keep their access as it was:
+       * no General access choice, and the owner is handed over through the search field.
+       */
+      curated?: boolean;
+      /**
        * Inside Public, the folder is a hidden Public folder (owner request 2026-11-06: a folder
        * published for chosen people), or it is inside one.
        */
@@ -258,6 +286,28 @@ export type AccessLoad =
       inherited?: InheritedSource<ManagedFolder>[];
       /** DG-197: who else can see it, beyond the people listed. */
       general?: GeneralAccess;
+      /**
+       * DG-506: the people who reach it through a folder above, one row per principal (the
+       * server's list, else the client's own walk), and the folders above whose people the
+       * person may not read.
+       */
+      through?: {
+        rows: InheritedGrant[];
+        unreadable: Pick<ManagedFolder, "id" | "name">[];
+      };
+      /** DG-506: the folders known above it, so a Through line opens that folder's dialog. */
+      above?: ManagedFolder[];
+      /**
+       * DG-506: outside Public, Catalog and Design, General access as one choice: its value as
+       * read (`reported`: the server said it), what is edited (a folder's grants or an item's),
+       * and the folder above (`null`: none; `name` `null`: the person may not read it).
+       */
+      choice?: {
+        value: GeneralAccessValue;
+        reported: boolean;
+        kind: "folder" | "document";
+        parent: { name: string | null } | null;
+      };
       /**
        * DG-301: the diagram's own grants and their ETag, when the person may share it on its
        * own. Then `grants` are these, `sharing` is null and the folder's access is inherited.
@@ -397,6 +447,24 @@ async function readAssetOnly(
     coOwnsAbove: false,
     owner: null,
     ...(options.inherited ? { inherited: [] } : {}),
+    ...(options.inherited && asset.inherited
+      ? { through: { rows: asset.inherited, unreadable: [] } }
+      : {}),
+    ...(options.general
+      ? {
+          choice: {
+            value: generalAccessOf({
+              reported: asset.generalAccess,
+              kind: "document",
+              accessMode: "inherited",
+              grants: asset.grants,
+            }),
+            reported: asset.generalAccess !== undefined,
+            kind: "document",
+            parent: { name: seen?.name || null },
+          },
+        }
+      : {}),
     folderUnreadable: seen === undefined,
   };
 }
@@ -521,8 +589,21 @@ export async function readAccess(
             if (isAbort(caught)) throw caught;
             return null;
           });
-  const inherited =
-    asset !== null
+  // DG-506: outside Public, Catalog and Design a server from DG-506 on says who reaches it
+  // through a folder above; the client's own walk is for an older server and those areas.
+  const curated =
+    inPublic ||
+    inCatalogFolder(folder.id, folders) ||
+    inDesignFolder(folder.id, folders);
+  const reportedThrough = curated
+    ? undefined
+    : asset !== null
+      ? asset.inherited
+      : sharing?.inherited;
+  const walked = reportedThrough !== undefined;
+  const inherited = walked
+    ? undefined
+    : asset !== null
       ? // DG-301: the folder's own access comes first, then what the folders above pass down.
         [
           {
@@ -551,6 +632,36 @@ export async function readAccess(
           signal,
         })
       : undefined;
+  const through =
+    (options.inherited || asset !== null) && reportedThrough
+      ? { rows: reportedThrough, unreadable: [] }
+      : inherited
+        ? inheritedFromSources(inherited)
+        : undefined;
+  // DG-506: General access as one choice, where the person edits the grants it stands for.
+  const edited = asset ? asset.grants : (sharing?.grants ?? null);
+  const reportedGeneral = asset ? asset.generalAccess : sharing?.generalAccess;
+  const choice =
+    options.general && !curated && edited !== null
+      ? {
+          value: generalAccessOf({
+            reported: reportedGeneral,
+            kind: asset ? ("document" as const) : ("folder" as const),
+            accessMode: sharing?.accessMode ?? folder.accessMode,
+            grants: edited,
+          }),
+          reported: reportedGeneral !== undefined,
+          kind: asset ? ("document" as const) : ("folder" as const),
+          parent: asset
+            ? { name: folder.name || null }
+            : folder.parentId === null
+              ? null
+              : {
+                  name:
+                    folders.find((f) => f.id === folder.parentId)?.name || null,
+                },
+        }
+      : undefined;
   const self = session?.subject.id ?? null;
   return {
     kind: "ready",
@@ -558,6 +669,7 @@ export async function readAccess(
     grants: asset ? asset.grants : (sharing?.grants ?? null),
     editable,
     inPublic,
+    curated,
     ...(hidden ? { hidden } : {}),
     sharing:
       sharing && !asset
@@ -570,7 +682,10 @@ export async function readAccess(
       coOwnsPublicFolder(self, folder.parentId, folders),
     owner,
     ...(inherited ? { inherited } : {}),
+    ...(walked ? { inherited: [] } : {}),
+    ...(through ? { through, above: folders } : {}),
     ...(general ? { general } : {}),
+    ...(choice ? { choice } : {}),
   };
 }
 
@@ -650,8 +765,47 @@ function openHostAction(request: HandOver): void {
   void import("./action-host").then(({ openAction }) => openAction(request));
 }
 
-/** Hides brand-ui's corner Close while the owner search is open: one Cancel, no Close. */
+/** Hides brand-ui's corner Close while a new owner is being chosen: one Cancel, no Close. */
 export const NO_CORNER_CLOSE = "[&>[data-slot=dialog-close]]:hidden";
+
+/**
+ * DG-506: whether choosing `next` for General access asks first. Choosing away from Everyone
+ * signed in removes its saved Reader grant, and nothing a person had is lost without asking
+ * (DG-197, as removing a saved row asks); a value chosen in this edit only changes back.
+ */
+export function choiceAsksFirst(
+  current: GeneralAccessValue,
+  next: GeneralAccessValue,
+  everyoneSaved: boolean,
+): boolean {
+  return everyoneSaved && current === "everyone" && next !== "everyone";
+}
+
+/**
+ * DG-506: whether a listed row's role menu offers Make owner. Only where changing the diagram's
+ * owner is offered (`offered`: the server gave the owner read, `readAccess`), to a person (never
+ * a group or everyone), who is not its owner already nor the one already staged. A person just
+ * added, not saved yet, may be made owner too: Done saves the people list first, then the owner,
+ * and the server judges the owner change as it always has.
+ */
+export function makeOwnerOffered({
+  offered,
+  row,
+  ownerSubjectId,
+  staged,
+}: {
+  offered: boolean;
+  row: Pick<AccessRow, "principal">;
+  ownerSubjectId: string | null;
+  staged: Pick<PrincipalDisplay, "objectId"> | null;
+}): boolean {
+  return (
+    offered &&
+    row.principal.type === "user" &&
+    row.principal.subjectId !== ownerSubjectId &&
+    staged?.objectId !== row.principal.objectId
+  );
+}
 
 export function AccessDialog({
   target,
@@ -672,6 +826,10 @@ export function AccessDialog({
   const [attempt, setAttempt] = useState(0);
   const [rows, setRows] = useState<AccessRow[]>([]);
   const [mode, setMode] = useState<ManagedFolder["accessMode"]>("inherited");
+  // DG-506: General access, outside Public, Catalog and Design (`null`: not offered).
+  const [choice, setChoice] = useState<GeneralAccessValue | null>(null);
+  // Choosing away from a saved Everyone signed in asks first: the value waiting for the answer.
+  const [choiceAsk, setChoiceAsk] = useState<GeneralAccessValue | null>(null);
   const [addRole, setAddRole] = useState<FolderRole>("reader");
   const [ask, setAsk] = useState<RowConfirm | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -682,7 +840,6 @@ export function AccessDialog({
   // DG-132: the last preview said this save locks people out; and whether that is understood.
   const [lockout, setLockout] = useState(false);
   const [lockoutAcknowledged, setLockoutAcknowledged] = useState(false);
-  const [picking, setPicking] = useState(false);
   const [stagedOwner, setStagedOwner] = useState<PrincipalDisplay | null>(null);
   // DG-301: the parts the people added cannot see (`null`: not asked yet for this edit), and
   // the ones ticked to share too.
@@ -719,7 +876,7 @@ export function AccessDialog({
     // DG-301: other people are other parts; Done asks again.
     setParts(null);
     setPartsChosen(new Set());
-  }, [rows, mode]);
+  }, [rows, mode, choice]);
 
   useEffect(() => {
     if (!folderId) return;
@@ -730,7 +887,7 @@ export function AccessDialog({
     setError(null);
     setStale(false);
     setAsk(null);
-    setPicking(false);
+    setChoiceAsk(null);
     setStagedOwner(null);
     setOwnerError(null);
     (async () => {
@@ -758,7 +915,10 @@ export function AccessDialog({
       if (signal.aborted) return;
       const { folder, grants, inPublic } = ready;
       const hiddenHere = ready.hidden === "here";
-      setRows(grants ? accessRows(grants, inPublic, hiddenHere) : []);
+      const all = grants ? accessRows(grants, inPublic, hiddenHere) : [];
+      // DG-506: Everyone signed in is the General access choice there, not a row.
+      setRows(ready.choice ? splitEveryone(all).rows : all);
+      setChoice(ready.choice?.value ?? null);
       setMode(ready.sharing?.accessMode ?? folder.accessMode);
       setAddRole(inPublic && !hiddenHere ? "folder-owner" : "reader");
       setOwnerError(ownerNotice.current);
@@ -774,6 +934,7 @@ export function AccessDialog({
   const ready = load.kind === "ready" ? load : null;
   const editable = ready?.editable ?? false;
   const inPublic = ready?.inPublic ?? false;
+  const curated = ready?.curated ?? false;
   const hiddenHere = ready?.hidden === "here";
   // Before the list is read, the size and title follow what the loaded folders tell.
   const targetFolder = !target
@@ -833,14 +994,27 @@ export function AccessDialog({
 
   const self = session?.subject.id ?? null;
   const tenantId = session?.subject.tenantId ?? null;
-  const kept = rowsToSave(rows);
   const savedRows =
     ready?.grants && editable
       ? rowsToSave(accessRows(ready.grants, inPublic, hiddenHere))
       : [];
+  // DG-506: the rows a save sends carry Everyone signed in's Reader row when that is chosen.
+  const everyoneSaved = splitEveryone(savedRows).everyone !== null;
+  const everyoneRow =
+    splitEveryone(savedRows).everyone ??
+    (tenantId ? newRow(everyoneSignedIn(tenantId), "reader") : null);
+  const kept =
+    choice !== null && everyoneRow
+      ? rowsForChoice(rowsToSave(rows), choice, everyoneRow)
+      : rowsToSave(rows);
   const savedMode = ready?.sharing?.accessMode;
-  // The access mode changes only by the toggle, outside Public; an item has none (DG-301).
-  const nextMode = inPublic || assetMode ? savedMode : mode;
+  // The access mode changes only by the toggle (inside Catalog and Design) or the General
+  // access choice, outside Public; an item has none (DG-301).
+  const chosenMode =
+    choice !== null && ready?.choice?.kind === "folder"
+      ? accessModeFor(choice, savedMode ?? mode)
+      : mode;
+  const nextMode = inPublic || assetMode ? savedMode : chosenMode;
   const grantsSummary = editable
     ? changeSummary({
         before: savedRows,
@@ -856,7 +1030,8 @@ export function AccessDialog({
     modeAfter: editable ? nextMode : undefined,
     owner: stagedOwner?.displayName ?? null,
   });
-  const modeChanged = editable && !inPublic && !assetMode && mode !== savedMode;
+  const modeChanged =
+    editable && !inPublic && !assetMode && chosenMode !== savedMode;
   const ownerSubjectId =
     target?.kind === "document"
       ? (ready?.owner?.ownerId ?? target.document.ownerId)
@@ -892,8 +1067,18 @@ export function AccessDialog({
         ? current.map((r) => (r === existing ? row : r))
         : [...current, row];
     });
-  const dropRow = (key: string) =>
+  const dropRow = (key: string) => {
+    // A person staged as the new owner and then removed is no longer the choice.
+    const dropped = rows.find((r) => r.key === key);
+    if (
+      dropped &&
+      stagedOwner &&
+      dropped.principal.type === "user" &&
+      dropped.principal.objectId === stagedOwner.objectId
+    )
+      setStagedOwner(null);
     setRows((current) => current.filter((r) => r.key !== key));
+  };
   const setRole = (key: string, role: FolderRole) =>
     setRows((current) =>
       current.map((r) => (r.key === key ? { ...r, role } : r)),
@@ -931,11 +1116,13 @@ export function AccessDialog({
     openHostAction(request);
   };
   const manage = (id: string) => {
-    const above = ready?.inherited?.find((source) => source.folder.id === id);
+    const above =
+      ready?.inherited?.find((source) => source.folder.id === id)?.folder ??
+      ready?.above?.find((folder) => folder.id === id);
     if (above)
       handOver({
         kind: "access",
-        target: { kind: "folder", folder: above.folder },
+        target: { kind: "folder", folder: above },
       });
   };
 
@@ -946,7 +1133,18 @@ export function AccessDialog({
     hiddenNow: boolean,
   ) => {
     const fresh = await loadSharing(managedClient(), folder.id);
-    setRows(accessRows(fresh.grants, inPublicNow, hiddenNow));
+    const all = accessRows(fresh.grants, inPublicNow, hiddenNow);
+    const chosen = ready?.choice?.kind === "folder";
+    setRows(chosen ? splitEveryone(all).rows : all);
+    if (chosen)
+      setChoice(
+        generalAccessOf({
+          reported: fresh.generalAccess,
+          kind: "folder",
+          accessMode: fresh.accessMode,
+          grants: fresh.grants,
+        }),
+      );
     setMode(fresh.accessMode);
     setLoad((current) =>
       current.kind === "ready"
@@ -968,7 +1166,7 @@ export function AccessDialog({
     const sharing = grantsSummary !== null ? (ready.sharing ?? null) : null;
     if (sharing) {
       // At least one person stays co-owner (`SetGrants` `owners`), inside Public too.
-      if (grantsInput(mode, kept).owners.length === 0)
+      if (grantsInput(chosenMode, kept).owners.length === 0)
         return setError(SHARE_LABELS.needOwner);
       // Ask first when the save moves the access boundary.
       if (!confirming && modeChanged) {
@@ -983,7 +1181,16 @@ export function AccessDialog({
     const client = managedClient();
     if (sharing) {
       // The access mode read with this ETag (changed only by the toggle), never the sidebar's.
-      const accessMode = ready.inPublic ? sharing.accessMode : mode;
+      const accessMode = ready.inPublic ? sharing.accessMode : chosenMode;
+      // DG-506: a server that reported General access takes the choice in its place.
+      const generalAccess =
+        choice !== null && ready.choice?.kind === "folder"
+          ? generalToSend({
+              reported: ready.choice.reported,
+              choice,
+              hasParent: ready.folder.parentId !== null,
+            })
+          : undefined;
       try {
         // DG-132: ask once per edit whether this save locks people out of diagrams.
         if (!lockout) {
@@ -1002,7 +1209,7 @@ export function AccessDialog({
           ready.folder.id,
           { accessMode, etag: sharing.etag },
           kept,
-          { acknowledgeLockout: lockout && lockoutAcknowledged },
+          { acknowledgeLockout: lockout && lockoutAcknowledged, generalAccess },
         );
       } catch (caught) {
         setSaving(false);
@@ -1178,13 +1385,16 @@ export function AccessDialog({
           document: { ...target.document, ownerId: ready.owner.ownerId },
         }
       : target;
+  // DG-506: without an editable list no role menu offers Make owner; the search does. Public,
+  // Catalog and Design keep the search (lead reading 4): adding someone there to make them
+  // owner would grant them the whole folder first.
+  const ownerSearch = !editable || curated;
   const changeOwner =
     target?.kind === "document" && ready?.owner ? (
       <ChangeOwner
         folderId={ready.folder.id}
         documentId={target.document.id}
-        picking={picking}
-        onPicking={setPicking}
+        search={ownerSearch}
         staged={stagedOwner}
         onStage={(person) => {
           setStagedOwner(person);
@@ -1193,9 +1403,53 @@ export function AccessDialog({
         error={ownerError}
       />
     ) : null;
-  const general = ready?.general ? (
-    <GeneralAccessSection general={ready.general} onPublish={handOver} />
-  ) : null;
+  const generalChoice =
+    ready?.choice && choice !== null
+      ? {
+          value: choice,
+          options: generalOptions({
+            kind: ready.choice.kind,
+            curated: false,
+            parent: ready.choice.parent,
+            current: ready.choice.value,
+          }),
+          ...(editable
+            ? {
+                onChange: (next: GeneralAccessValue) => {
+                  // DG-197: nothing a person had is lost without asking; the saved Everyone
+                  // signed in grant goes only once that is confirmed.
+                  if (choiceAsksFirst(choice, next, everyoneSaved))
+                    return setChoiceAsk(next);
+                  setChoiceAsk(null);
+                  setChoice(next);
+                },
+                ask:
+                  choiceAsk === null
+                    ? null
+                    : {
+                        message: PEOPLE_LABELS.removeConfirm(
+                          CHOICE_LABELS.everyone,
+                        ),
+                        confirm: PEOPLE_LABELS.removeAction,
+                        keep: PEOPLE_LABELS.keep,
+                        onConfirm: () => {
+                          setChoice(choiceAsk);
+                          setChoiceAsk(null);
+                        },
+                        onKeep: () => setChoiceAsk(null),
+                      },
+              }
+            : {}),
+        }
+      : undefined;
+  const general =
+    ready?.general || generalChoice ? (
+      <GeneralAccessSection
+        general={ready?.general ?? { kind: "listed", publish: null }}
+        onPublish={handOver}
+        choice={generalChoice}
+      />
+    ) : null;
 
   const partsOffer =
     parts && parts.length > 0 ? (
@@ -1267,7 +1521,7 @@ export function AccessDialog({
           className="shrink-0"
         >
           <AlertDescription>
-            {mode === "restricted"
+            {chosenMode === "restricted"
               ? SHARE_LABELS.confirmRestrict
               : SHARE_LABELS.confirmInherit}
           </AlertDescription>
@@ -1282,22 +1536,32 @@ export function AccessDialog({
           />
         </div>
       ) : null}
+      {/* DG-506: an error is one quiet line, not a red box. */}
       {error ? (
-        <Alert variant="destructive" role="alert" className="shrink-0">
-          <AlertDescription className="flex flex-col items-start gap-2">
-            <span>{error}</span>
-            {signIn ? <SignInAgainButton /> : null}
-            {stale ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setAttempt((n) => n + 1)}
-              >
-                {SHARE_LABELS.reload}
-              </Button>
-            ) : null}
-          </AlertDescription>
-        </Alert>
+        <div
+          role="alert"
+          data-slot="access-error"
+          className="flex shrink-0 flex-col items-start gap-2"
+        >
+          <p className="flex items-start gap-2 text-meta text-destructive">
+            <CircleAlert
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0"
+            />
+            {error}
+          </p>
+          {signIn ? <SignInAgainButton /> : null}
+          {stale ? (
+            // A labelled control that is not the accent: the gray plate.
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              {SHARE_LABELS.reload}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </>
   );
@@ -1361,11 +1625,30 @@ export function AccessDialog({
                       ? setAsk({ key: row.key, kind: "remove" })
                       : dropRow(row.key)
                   }
+                  onMakeOwner={
+                    // DG-506: hand the diagram to a listed person from the row's menu, one
+                    // just added too.
+                    makeOwnerOffered({
+                      offered:
+                        shownTarget.kind === "document" &&
+                        Boolean(ready.owner) &&
+                        !curated,
+                      row,
+                      ownerSubjectId,
+                      staged: stagedOwner,
+                    })
+                      ? () => {
+                          setStagedOwner(row.principal);
+                          setOwnerError(null);
+                        }
+                      : undefined
+                  }
                 />
               ))}
-              {ready.inherited ? (
+              {ready.through ? (
                 <InheritedRows
-                  sources={ready.inherited}
+                  rows={visibleInherited(ready.through.rows, kept)}
+                  unreadable={ready.through.unreadable}
                   ownerSubjectId={ownerSubjectId}
                   onManage={manage}
                 />
@@ -1379,7 +1662,9 @@ export function AccessDialog({
               </Text>
             ) : null}
           </section>
-          {!ready.inPublic && !ready.asset ? (
+          {/* Inside Catalog and Design the folder keeps its Restricted toggle and the Add
+              everyone button; elsewhere outside Public they are General access (DG-506). */}
+          {!ready.inPublic && !ready.asset && !ready.choice ? (
             <div data-slot="share-restricted" className="flex flex-col gap-2">
               <span className="flex items-start gap-2">
                 <Checkbox
@@ -1404,7 +1689,7 @@ export function AccessDialog({
               </Text>
             </div>
           ) : null}
-          {!ready.inPublic && tenantId ? (
+          {!ready.inPublic && !ready.choice && tenantId ? (
             <AddEveryone
               tenantId={tenantId}
               rows={rows}
@@ -1450,10 +1735,13 @@ export function AccessDialog({
       </>
     );
 
+  const ownerChoosing =
+    Boolean(changeOwner) && (ownerSearch || stagedOwner !== null);
   const className = cn(
     // One size while results and rows come and go; capped by the viewport.
     editing && "h-[600px]",
-    picking && NO_CORNER_CLOSE,
+    // While a new owner is being chosen (the search shown, or a choice staged), one way out.
+    ownerChoosing && NO_CORNER_CLOSE,
   );
   const bodyClassName = editable
     ? "flex flex-col gap-4 overflow-hidden"
@@ -1603,13 +1891,17 @@ export function AccessBody({
     );
   const inPublic = load.inPublic === true;
   // The root and the fixed folders of Public list nobody: what they record counts for nothing.
-  const listedRows =
+  const allRows =
     load.grants !== null && !(inPublic && load.folder.slot !== undefined)
       ? accessRows(load.grants, inPublic, load.hidden === "here")
       : [];
-  const inherited = (load.inherited ?? []).filter(
-    (source) => source.rows === null || source.rows.length > 0,
-  );
+  // DG-506: Everyone signed in is the General access choice there, not a row.
+  const listedRows = load.choice ? splitEveryone(allRows).rows : allRows;
+  const through = {
+    rows: visibleInherited(load.through?.rows ?? [], allRows),
+    unreadable: load.through?.unreadable ?? [],
+  };
+  const inherited = [...through.rows, ...through.unreadable];
   const ownerSubjectId =
     target.kind === "document" ? target.document.ownerId : null;
   return (
@@ -1652,7 +1944,8 @@ export function AccessBody({
               ))}
               {inherited.length > 0 ? (
                 <InheritedRows
-                  sources={inherited}
+                  rows={through.rows}
+                  unreadable={through.unreadable}
                   ownerSubjectId={ownerSubjectId}
                   onManage={onManage}
                 />

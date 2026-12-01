@@ -20,7 +20,10 @@ import {
   domainWriteAdapter,
   identityAdapter,
 } from "../../server/managed/composition.mjs";
-import { STORY_CREATE_ELSEWHERE } from "../../server/managed/routes/domain.mjs";
+import {
+  STORY_CREATE_ELSEWHERE,
+  writeError,
+} from "../../server/managed/routes/domain.mjs";
 import {
   createCursorCodec,
   createCursorPagination,
@@ -726,6 +729,30 @@ test("the sharing emails pass an optional Idempotency-Key to the service and ref
         "invalid-request",
       );
     assert.equal(state.calls.length, 2, name);
+  }
+});
+
+// DG-504 milestone 1: the key's refusals are 409 on the email routes only.
+// writeError, which the MCP tools reuse, never answers them (the tools learn
+// these codes with their own contract bump).
+test("the sharing emails answer a key's refusals as 409; writeError does not", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const routes = [
+    { method: "POST", path: `/api/v1/folders/${id}/grants/email` },
+    { method: "POST", path: `/api/v1/documents/${id}/access/email` },
+  ];
+  for (const code of ["idempotency-conflict", "idempotency-in-progress"]) {
+    state.fail = new StoreError(code);
+    for (const route of routes)
+      assertError(
+        await write(port, route, {
+          headers: { "Idempotency-Key": randomUUID() },
+        }),
+        409,
+        code,
+      );
+    assert.notEqual(writeError(new StoreError(code)).code, code);
   }
 });
 

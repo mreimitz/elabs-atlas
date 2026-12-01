@@ -6,6 +6,7 @@ import { folderBlockedMessage } from "../folder-trash.mjs";
 import {
   conflict,
   invalid,
+  keyedWriteError,
   paginate,
   protectedDelete,
   protectedRead,
@@ -121,7 +122,7 @@ export const SHARE_EMAIL_BODY_BYTES = 16 * 1024;
  * 403, like the invitation email.
  */
 const sendShareEmail = protectedWrite(
-  { idempotency: "optional" },
+  { idempotency: "optional", mapError: keyedWriteError },
   async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.sendShareEmail({
       actor,
@@ -208,7 +209,7 @@ const unreadableParts = protectedWrite(
  * email naming the document, to people holding a direct grant on it.
  */
 const sendAssetShareEmail = protectedWrite(
-  { idempotency: "optional" },
+  { idempotency: "optional", mapError: keyedWriteError },
   async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.sendAssetShareEmail({
       actor,

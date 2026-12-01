@@ -17,6 +17,7 @@ import {
   paginate,
   parseQuery,
   queryValue,
+  idempotencyError,
   writeError,
 } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
@@ -231,6 +232,11 @@ export function adminError(error) {
   return writeError(error);
 }
 
+/** `adminError` plus the Idempotency-Key refusals (DG-504): HTTP only. */
+function keyedAdminError(error) {
+  return idempotencyError(error) ?? adminError(error);
+}
+
 function adminRoute(
   {
     unsafe = false,
@@ -243,6 +249,7 @@ function adminRoute(
   },
   run,
 ) {
+  const mapError = idempotency === "optional" ? keyedAdminError : adminError;
   if (!["required", "forbidden"].includes(ifMatch))
     throw new Error("Invalid administration precondition mode.");
   if (!["optional", "forbidden"].includes(idempotency))
@@ -324,7 +331,7 @@ function adminRoute(
       if (result.etag) res.setHeader("ETag", result.etag);
       json(req, res, result.status ?? status, result.body);
     } catch (error) {
-      const mapped = adminError(error);
+      const mapped = mapError(error);
       // As everywhere: clear cookies only after a definitive 401.
       if (publicError(mapped).status === 401)
         res.setHeader("Set-Cookie", clearedSessionCookies());

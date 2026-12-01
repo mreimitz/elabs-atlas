@@ -470,6 +470,36 @@ export function optionalKey(req, idempotency) {
   return key;
 }
 
+/**
+ * DG-504: the optional Idempotency-Key's refusals, for the HTTP routes that
+ * declare the key only. `writeError` (and every mapper an MCP tool uses)
+ * never answers these codes: the tools learn them with their own contract
+ * bump. Returns undefined for any other failure.
+ */
+export function idempotencyError(error) {
+  switch (error?.name === "StoreError" ? error.code : undefined) {
+    case "idempotency-conflict":
+      return new TransportError(
+        409,
+        "idempotency-conflict",
+        "This request key was already used for another request. Send a new key for a new request.",
+      );
+    case "idempotency-in-progress":
+      return new TransportError(
+        409,
+        "idempotency-in-progress",
+        "A request with this key is still being sent, or stopped before it finished. Wait for its answer; it is not sent again with this key.",
+      );
+    default:
+      return undefined;
+  }
+}
+
+/** `writeError` plus the Idempotency-Key refusals: HTTP routes only. */
+export function keyedWriteError(error) {
+  return idempotencyError(error) ?? writeError(error);
+}
+
 export function writeError(error) {
   switch (error?.name === "StoreError" ? error.code : undefined) {
     case "precondition-required":
@@ -487,19 +517,6 @@ export function writeError(error) {
     case "conflict":
     case "stale-base":
       return withRule(conflict(), error);
-    // DG-504: the optional Idempotency-Key of the email writes.
-    case "idempotency-conflict":
-      return new TransportError(
-        409,
-        "idempotency-conflict",
-        "This request key was already used for another request. Send a new key for a new request.",
-      );
-    case "idempotency-in-progress":
-      return new TransportError(
-        409,
-        "idempotency-in-progress",
-        "A request with this key is still being sent, or stopped before it finished. Wait for its answer; it is not sent again with this key.",
-      );
     case "document-in-use":
       return new TransportError(409, "conflict", DOCUMENT_IN_USE_MESSAGE);
     case "merge-conflict":

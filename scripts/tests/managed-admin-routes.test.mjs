@@ -16,6 +16,7 @@ import { compileRoutes } from "../../server/managed/routes/table.mjs";
 import {
   ADMIN_BODY_BYTES,
   adminAdapter,
+  adminError,
   adminRoutes,
 } from "../../server/managed/routes/admin.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -747,6 +748,28 @@ test("the invitation email passes an optional Idempotency-Key to the service; ot
       400,
       "invalid-request",
     );
+});
+
+// DG-504 milestone 1: the key's refusals are 409 on the invitation email
+// only; adminError, which the MCP administration tools reuse, never answers
+// them.
+test("the invitation email answers a key's refusals as 409; adminError does not", async (t) => {
+  const invitation = requests.find((r) => r.path.endsWith("/invitation/email"));
+  for (const code of ["idempotency-conflict", "idempotency-in-progress"]) {
+    const stub = services();
+    stub.admin.sendInvitationEmail = async () => {
+      throw new StoreError(code);
+    };
+    const port = await serve(t, dependencies(stub));
+    expectError(
+      await send(port, "admin", invitation, {
+        headers: { "Idempotency-Key": randomUUID() },
+      }),
+      409,
+      code,
+    );
+    assert.notEqual(adminError(new StoreError(code)).code, code);
+  }
 });
 
 test("administration errors: 409 for refused rules, 412/428 preconditions, 503 read-only grace", async (t) => {

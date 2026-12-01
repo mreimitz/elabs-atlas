@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-11-29T09:21:57Z"
+timestamp: "2026-12-01T15:55:51Z"
 status: "current"
 ---
 
@@ -258,3 +258,19 @@ Completed 2026-11-29. Roadmap item: [DG-460](/Roadmap/completed/DG-460-pack-rele
 
 - `server/organization-pack-plugin.mjs`
 - `src/settings/release-notes.ts`
+
+### DG-505 — The organization's name set at setup everywhere it is shown
+
+Completed 2026-12-01. Roadmap item: [DG-505](/Roadmap/completed/DG-505-organization-name-everywhere/item.md).
+
+**Shipped:** The organization's name set in the setup wizard takes effect as soon as setup finishes, without a restart: the entry page's two escaped meta tags, which the print view and cover logos read, the development sign-in banner, and the self-contained published page (two escaped meta tags; byte for byte as before without names). The environment still wins; a failed read-back logs a code only and never fails setup. pnpm dev passes the stored names to its server at start. Landed as 2ef8e79a.
+
+**Planned vs delivered:** The print view and cover logos needed no code change: they already read the entry page's meta tags, which the server now writes from the names in effect; they are proven through that meta tag, not by a print-specific check.
+
+**Known gaps:** Another running instance picks up the new names only at its next start (the pilot runs one instance).
+
+**Where the code lives:**
+
+- `server/managed/setup.mjs`
+- `src/viewer/html.ts`
+- `server/managed/dev-identity.mjs`

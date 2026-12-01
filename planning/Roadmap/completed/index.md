@@ -363,6 +363,7 @@
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.
+* [The organization's name set at setup everywhere it is shown](DG-505-organization-name-everywhere/) - Browse the organization's name set at setup everywhere it is shown.
 * [Who has access: inherited people shown, one General access choice](DG-506-access-dialog-inherited-and-general-access/) - Browse who has access: inherited people shown, one general access choice.
 * [Users administration in Settings: list, filters and detail panel](DG-507-users-admin-settings-redesign/) - Browse users administration in settings: list, filters and detail panel.
 * [Shared mark in Personal](DG-508-personal-shared-mark/) - Browse shared mark in personal.

@@ -48,6 +48,8 @@ const ITEM_ORDER = [
   "open-catalog",
   "copy-link",
   "copy-markdown",
+  // DG-493: Pin to Home / Unpin from Home.
+  "pin",
   // Edit
   "rename",
   "properties",
@@ -77,6 +79,8 @@ const FOLDER_ORDER = [
   "open",
   "show-in-explorer",
   "open-catalog",
+  // DG-493: Pin to Home / Unpin from Home.
+  "pin",
   "rename",
   "move",
   // New submenu
@@ -457,7 +461,7 @@ test("the New menu is the New submenu alone, with the folder's own New label", (
   assert.deepEqual(
     ids(groups[0].entries),
     // The explorer hides only Show in Explorer: it is already open.
-    ["open", "open-catalog", "rename", "move"],
+    ["open", "open-catalog", "pin", "rename", "move"],
   );
   assert.deepEqual(ids(groups[1].entries), [
     "new-diagram",
@@ -528,13 +532,16 @@ test("the tree's and the explorer's gated lists, built through the definitions, 
         assert.deepEqual(ui.menuOrderProblems("folder", built), [], label);
         // The gating decides the set, the definition the order; the explorer's own Open stays
         // off the sidebar, where Show in Explorer opens the folder.
+        // DG-493: Pin to Home is added to every folder but an area root, whatever the gating.
         assert.deepEqual(
-          [...built].sort(),
+          built.filter((id) => id !== "pin").sort(),
           items
             .filter((id) => !(surface === "sidebar" && id === "open"))
             .sort(),
           label,
         );
+        if (folder.parentId === null)
+          assert.ok(!built.includes("pin"), `${label} pin`);
       }
     }
     for (const doc of [fx.draft, fx.publishedDraft]) {
@@ -554,7 +561,13 @@ test("the tree's and the explorer's gated lists, built through the definitions, 
       );
       const label = `${name} ${doc.title}`;
       assert.deepEqual(ui.menuOrderProblems("item", built), [], label);
-      assert.deepEqual([...built].sort(), [...items].sort(), label);
+      // DG-493: every listed document may be pinned, whatever the gating.
+      assert.deepEqual(
+        built.filter((id) => id !== "pin").sort(),
+        [...items].sort(),
+        label,
+      );
+      assert.ok(built.includes("pin"), `${label} pin`);
     }
   }
   // The Personal root: never shared, renamed, moved or deleted.
@@ -598,7 +611,7 @@ test("the surface builders take their words and icons from the definitions", () 
   assert.deepEqual(ui.menuOrderProblems("folder", ids(entries)), []);
   // Nothing offered is dropped: the explorer hides none of what the folder offers.
   const sorted = (list) => [...list].sort();
-  assert.deepEqual(sorted(ids(entries)), sorted(items));
+  assert.deepEqual(sorted(ids(entries)), sorted([...items, "pin"]));
   for (const entry of entries) {
     const definition = ui.FOLDER_ACTIONS.find((d) => d.id === entry.id);
     assert.equal(entry.label, definition.label, entry.id);
@@ -614,7 +627,7 @@ test("the surface builders take their words and icons from the definitions", () 
     doc.items,
   );
   assert.deepEqual(ui.menuOrderProblems("item", ids(docEntries)), []);
-  assert.deepEqual(sorted(ids(docEntries)), sorted(doc.items));
+  assert.deepEqual(sorted(ids(docEntries)), sorted([...doc.items, "pin"]));
   for (const entry of docEntries) {
     const definition = ui.ITEM_ACTIONS.find((d) => d.id === entry.id);
     assert.equal(entry.label, definition.label, entry.id);

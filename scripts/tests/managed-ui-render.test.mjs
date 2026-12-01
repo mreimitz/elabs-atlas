@@ -266,7 +266,7 @@ test("actions the session does not grant are not offered", () => {
   // the explorer offers (Suggest changes…, History, Used in); nothing that writes is offered.
   assert.match(
     html,
-    /aria-label="Actions for Landscape" data-menu-items="show-in-explorer copy-link access submit history used-in"/,
+    /aria-label="Actions for Landscape" data-menu-items="show-in-explorer copy-link pin access submit history used-in"/,
   );
   // DG-300: a Shared with me item also offers its place in the person's own Shared tree, which
   // needs no grant (it changes nobody's access).
@@ -308,7 +308,7 @@ test("rows the session may move are draggable; folders are drop targets (the rem
   );
   assert.match(
     html,
-    /aria-label="Actions for Landscape" data-menu-items="show-in-explorer copy-link rename access submit move history used-in delete"/,
+    /aria-label="Actions for Landscape" data-menu-items="show-in-explorer copy-link pin rename access submit move history used-in delete"/,
   );
 });
 
@@ -651,7 +651,7 @@ test("Shared labels a colleague's Personal area by its owner", () => {
   );
   assert.match(
     noCreate,
-    /aria-label="Actions for folder Drafts" data-menu-items="show-in-explorer rename move new-folder new-project new-product new-product-from-catalog share publish-folder delete"/,
+    /aria-label="Actions for folder Drafts" data-menu-items="show-in-explorer pin rename move new-folder new-project new-product new-product-from-catalog share publish-folder delete"/,
   );
   // Its subfolder is not shown until the folder is opened.
   assert.doesNotMatch(html, new RegExp(`data-managed-folder="${nested.id}"`));
@@ -1048,7 +1048,7 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   // DG-297: Personal has no fixed children; folders named like the former fixed ones get the
   // owner's full menu, like any other Personal folder (before: only create and Access).
   const ownerMenu =
-    "rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete";
+    "pin rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete";
   const personalMenus = [
     ...html
       .slice(0, at(html, 'id="managed-area-shared"'))
@@ -1069,10 +1069,10 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
       html,
       new RegExp(`data-managed-folder="${child.id}"[^>]*draggable="true"`),
     );
-  assert.equal(menuOf(html, "Templates"), "access");
+  assert.equal(menuOf(html, "Templates"), "pin access");
   // DG-299: a Catalog folder nobody here owns reads like a Public one.
   assert.equal(menuOf(html, "Others"), "access");
-  assert.equal(menuOf(html, "Architecture"), "access");
+  assert.equal(menuOf(html, "Architecture"), "pin access");
   assert.doesNotMatch(
     html.slice(at(html, 'id="managed-area-public"')),
     /data-menu-items="[^"]*(?:new-|import-|share|rename|move|publish-|delete)/,
@@ -1082,11 +1082,11 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   const admin = render(h(ui.ManagedNavigation), administrator());
   assert.equal(
     menuOf(admin, "Templates"),
-    "new-diagram import-file import-folder new-folder access",
+    "pin new-diagram import-file import-folder new-folder access",
   );
   assert.equal(
     menuOf(admin, "Architecture"),
-    "rename move new-diagram import-file import-folder new-folder access delete",
+    "pin rename move new-diagram import-file import-folder new-folder access delete",
   );
   assert.match(
     admin,
@@ -1107,7 +1107,7 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   );
   assert.equal(
     menuOf(refused, "Templates"),
-    "new-diagram import-file import-folder access",
+    "pin new-diagram import-file import-folder access",
   );
 });
 
@@ -1115,16 +1115,16 @@ test("inside Public a co-owner manages their folder and below it, and reads ever
   const f = prepareAreas({ coOwner: true });
   const html = render(h(ui.ManagedNavigation), managedSession());
   const managed =
-    "rename move new-diagram import-file import-folder new-folder access delete";
+    "pin rename move new-diagram import-file import-folder new-folder access delete";
   assert.equal(menuOf(html, "Architecture"), managed);
   assert.equal(menuOf(html, "Deeper"), managed);
-  assert.equal(menuOf(html, "Integration"), "access");
+  assert.equal(menuOf(html, "Integration"), "pin access");
   // DG-299: the same holds in the Catalog area: its co-owned folder is theirs, the rest reads.
   assert.equal(menuOf(html, "Mine"), "rename move new-folder access delete");
   assert.equal(menuOf(html, "Others"), "access");
   // The owner recorded on the fixed Assets folder counts for nothing, there or below it.
-  assert.equal(menuOf(html, "Assets"), "access");
-  assert.equal(menuOf(html, "Templates"), "access");
+  assert.equal(menuOf(html, "Assets"), "pin access");
+  assert.equal(menuOf(html, "Templates"), "pin access");
   assert.equal(
     html.match(
       /aria-label="Actions for folder Diagrams" data-menu-items="([^"]*)"/g,
@@ -1133,7 +1133,7 @@ test("inside Public a co-owner manages their folder and below it, and reads ever
   );
   assert.match(
     html.slice(at(html, 'id="managed-area-public"')),
-    /aria-label="Actions for folder Diagrams" data-menu-items="show-in-explorer access"/,
+    /aria-label="Actions for folder Diagrams" data-menu-items="show-in-explorer pin access"/,
   );
   for (const [child, draggable] of [
     [f.architecture, true],

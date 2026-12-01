@@ -11,7 +11,7 @@
  * (`itemActionEntries`, `folderActionEntries`) only ever drop entries, never move or add one.
  * `menuOrderProblems` says whether a list of entry ids keeps to the definition.
  */
-import { Fragment, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, type KeyboardEvent, type ReactNode } from "react";
 import {
   Bell,
   BellOff,
@@ -33,6 +33,8 @@ import {
   Network,
   Package,
   PencilLine,
+  Pin,
+  PinOff,
   Plus,
   Replace,
   Send,
@@ -52,6 +54,9 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@elabs-ai/components-ui";
 import { MEDIA_LABELS } from "../explorer/explorer-media";
 import { openAction, type ActionRequest } from "./action-host";
@@ -73,6 +78,8 @@ import type {
 } from "./guards";
 import type { FolderListing } from "./library-collections";
 import { MARKDOWN_IMPORT_LABELS } from "./markdown-import";
+import { PIN_LABELS, type PinRef } from "./home/pins-model";
+import { pinEntryState, pinsActions, usePins } from "./home/pins-store";
 import { NAV_LABELS } from "./nav-labels";
 import type {
   DocumentMenuItem,
@@ -111,6 +118,11 @@ export interface MenuEntry {
   run: (trigger: HTMLElement | null) => void;
   /** The entry goes to this address: a surface that draws links (the detail card) links it. */
   href?: string;
+  /**
+   * DG-493: Pin to Home / Unpin from Home. What it says follows the person's pins when the menu
+   * opens (`MenuEntryItems`), so no surface rebuilds its entries when a pin changes.
+   */
+  pin?: PinRef;
 }
 
 /** What Open, History and Used in do where they are offered (the explorer). */
@@ -154,6 +166,7 @@ export type ItemActionId =
   | "open-catalog"
   | "copy-link"
   | "copy-markdown"
+  | "pin"
   | "rename"
   | "properties"
   | "copy"
@@ -228,6 +241,14 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     Icon: ClipboardCopy,
     dialog: false,
     kinds: ["doc"],
+  },
+  // DG-493: one entry for pinning and unpinning; its words follow the person's pins.
+  {
+    id: "pin",
+    group: "open",
+    label: PIN_LABELS.pin,
+    Icon: Pin,
+    dialog: false,
   },
   {
     id: "rename",
@@ -390,7 +411,8 @@ export const ITEM_SURFACE_HIDES: Readonly<
   "home-card": [...PAGE_ONLY, "show-in-explorer"],
   explorer: [...PAGE_ONLY, "show-in-explorer"],
   "tree-row": [...PAGE_ONLY, "open"],
-  title: ["open", "show-in-explorer", "open-catalog"],
+  // The File menu is the open page's own; pins are chosen where an item is listed (DG-493).
+  title: ["open", "show-in-explorer", "open-catalog", "pin"],
 };
 
 /** What a surface can run for one entry; an entry without an offer is not shown. */
@@ -403,6 +425,8 @@ export interface ActionOffer {
   href?: string;
   /** The words, where the offer makes something else ("New component…" for New diagram). */
   label?: string;
+  /** DG-493: the item the entry pins or unpins. */
+  pin?: PinRef;
 }
 
 export type ItemActionOffers = Partial<Record<ItemActionId, ActionOffer>>;
@@ -436,6 +460,7 @@ function offered<Id extends string, Group extends string>(
     dialog: offer.dialog ?? definition.dialog,
     run: offer.run,
     ...(offer.href === undefined ? {} : { href: offer.href }),
+    ...(offer.pin === undefined ? {} : { pin: offer.pin }),
     ...(offer.disabledReason === undefined
       ? {}
       : { disabledReason: offer.disabledReason }),
@@ -485,6 +510,7 @@ export type FolderActionId =
   | "open"
   | "show-in-explorer"
   | "open-catalog"
+  | "pin"
   | "rename"
   | "move"
   | "new-diagram"
@@ -535,6 +561,13 @@ export const FOLDER_ACTIONS: readonly FolderActionDefinition[] = [
     group: "own",
     label: NAV_LABELS.openOnCatalog,
     Icon: Library,
+    dialog: false,
+  },
+  {
+    id: "pin",
+    group: "own",
+    label: PIN_LABELS.pin,
+    Icon: Pin,
     dialog: false,
   },
   {
@@ -841,6 +874,11 @@ function folderOffer(
   }
 }
 
+/** DG-493: pin or unpin `ref`; the entry's words come from `MenuEntryItems`. */
+function pinOffer(ref: PinRef): ActionOffer {
+  return { run: () => void pinsActions.toggle(ref), pin: ref };
+}
+
 /**
  * The offers for `items` on `folder` (`folderMenuItems` decides the items, `actionsForFolder`
  * the actions), for `folderActionEntries`. `known`: the loaded folders. What the folder decides
@@ -865,6 +903,10 @@ export function folderOffers(
         ? { ...offer, label: actions.newLabel }
         : offer;
   }
+  // DG-493: every folder but an area root (the Public root, a Personal root) and a catalog
+  // folder may be pinned, whatever else the surface offers it.
+  if (folder.parentId !== null && !catalog)
+    offers.pin = pinOffer({ type: "folder", id: folder.id });
   return offers;
 }
 
@@ -1003,6 +1045,8 @@ export function documentOffers(
     }
     offers[id] = documentOffer(id, listing, draft, actions, handlers);
   }
+  // DG-493: every listed document may be pinned, whatever else the surface offers it.
+  offers.pin = pinOffer({ type: "document", id: listing.id });
   return offers;
 }
 
@@ -1077,6 +1121,62 @@ export function openMenuFromKeys(event: KeyboardEvent<HTMLElement>): void {
 }
 
 /**
+ * DG-493: Pin to Home as a menu item. Its words follow the person's pins, read once when the first
+ * menu with the entry opens: "Unpin from Home" for a pinned item, unavailable while the list is
+ * unknown and at eight pins (a disabled item takes no pointer events, so a wrapper carries the
+ * reason as a tooltip).
+ */
+function PinEntryItem({
+  entry,
+  pin,
+  Item,
+  trigger,
+  onDialog,
+  onChoose,
+}: {
+  /** The entry's id, as every drawn item carries it (what a test reading the tree looks for). */
+  "data-menu-entry": string;
+  entry: DrawnMenuEntry;
+  pin: PinRef;
+  Item: typeof DropdownMenuItem | typeof ContextMenuItem;
+  trigger: () => HTMLElement | null;
+  onDialog?: () => void;
+  onChoose?: () => void;
+}) {
+  const pins = usePins();
+  useEffect(() => {
+    void pinsActions.ensureLoaded();
+  }, []);
+  const state = pinEntryState(pins, pin);
+  const Icon = state.phase === "pinned" ? PinOff : entry.Icon;
+  const label = state.phase === "pinned" ? PIN_LABELS.unpin : entry.label;
+  const row = (
+    <Item
+      data-menu-entry={entry.id}
+      disabled={state.phase === "unknown" || state.phase === "full"}
+      onSelect={() => {
+        onChoose?.();
+        if (entry.dialog) onDialog?.();
+        entry.run(trigger());
+      }}
+    >
+      <Icon aria-hidden="true" />
+      {label}
+    </Item>
+  );
+  return state.phase === "full" ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div data-menu-entry-reason="pin-full">{row}</div>
+      </TooltipTrigger>
+      <TooltipContent side="right">{PIN_LABELS.full}</TooltipContent>
+    </Tooltip>
+  ) : (
+    row
+  );
+}
+
+/**
  * The entries as menu items, in a dropdown ("…") or a right-click menu. `trigger`: where focus
  * goes back after an entry's dialog; `onDialog` runs as a dialog entry is chosen, so the menu
  * can leave focus to the dialog; `onChoose` runs as any entry is chosen.
@@ -1095,20 +1195,32 @@ export function MenuEntryItems({
   onChoose?: () => void;
 }): ReactNode {
   const Item = as === "dropdown" ? DropdownMenuItem : ContextMenuItem;
-  const item = (entry: DrawnMenuEntry) => (
-    <Item
-      key={entry.id}
-      data-menu-entry={entry.id}
-      onSelect={() => {
-        onChoose?.();
-        if (entry.dialog) onDialog?.();
-        entry.run(trigger());
-      }}
-    >
-      <entry.Icon aria-hidden="true" />
-      {entry.label}
-    </Item>
-  );
+  const item = (entry: DrawnMenuEntry) =>
+    entry.pin ? (
+      <PinEntryItem
+        key={entry.id}
+        data-menu-entry={entry.id}
+        entry={entry}
+        pin={entry.pin}
+        Item={Item}
+        trigger={trigger}
+        onDialog={onDialog}
+        onChoose={onChoose}
+      />
+    ) : (
+      <Item
+        key={entry.id}
+        data-menu-entry={entry.id}
+        onSelect={() => {
+          onChoose?.();
+          if (entry.dialog) onDialog?.();
+          entry.run(trigger());
+        }}
+      >
+        <entry.Icon aria-hidden="true" />
+        {entry.label}
+      </Item>
+    );
   const parts = submenuParts(entries);
   if (parts.length === 1 && !parts[0]!.submenu)
     return parts[0]!.entries.map(item);

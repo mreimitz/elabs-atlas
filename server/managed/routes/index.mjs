@@ -47,6 +47,7 @@ import { announcementRoutes } from "./announcements.mjs";
 import { tagRoutes } from "./tags.mjs";
 import { themeArtworkRoutes } from "./theme-artwork.mjs";
 import { eventRoutes } from "./events.mjs";
+import { homePinRoutes } from "./home-pins.mjs";
 import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
 
 /** Reviewed session and sign-in protocol routes. */
@@ -156,6 +157,8 @@ const coreRoutes = defineRoutes([
  * `eventRoutes` (DG-338) stream `document.changed` events the caller may read as server-sent
  * events; 503 `events-disabled` until the composition provides `dependencies.events` (the
  * server setting `ATLAS_EVENT_STREAM_ENABLED`).
+ * `homePinRoutes` (DG-493) read and replace the signed-in person's pins on Home (browser
+ * session); 503 until the composition provides `dependencies.homePins`.
  */
 export const managedRouteFragments = Object.freeze([
   coreRoutes,
@@ -207,6 +210,7 @@ export const managedRouteFragments = Object.freeze([
   tagRoutes,
   themeArtworkRoutes,
   eventRoutes,
+  homePinRoutes,
 ]);
 const match = compileRoutes(managedRouteFragments);
 

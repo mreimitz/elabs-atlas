@@ -298,6 +298,9 @@ test("inbox follows the facade convention in group comments", () => {
     // DG-488: the Home reads.
     "needs",
     "since",
+    // DG-493: the person's own pins on Home.
+    "pins",
+    "set-pins",
   ]);
   for (const [verb, write, cost = 1] of [
     ["list", false],
@@ -310,6 +313,8 @@ test("inbox follows the facade convention in group comments", () => {
     ["set-settings", true],
     ["needs", false, 2],
     ["since", false, 2],
+    ["pins", false],
+    ["set-pins", true],
   ]) {
     assert.equal(inbox.writeFor({ verb }), write, verb);
     assert.equal(inbox.costFor({ verb }), cost, verb);

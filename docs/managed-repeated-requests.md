@@ -154,6 +154,7 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `markHomeSeen`: moves the mark to the repeat's own time, never backwards.
 - `setDocumentWatch`: sets the same choice.
 - `setNotificationSettings`: sets the same settings.
+- `setMyPins`: a repeat writes the same whole ordered list; a ninth pin is refused either way.
 - `visitDocument`: moves the visit mark; the repeat reports no changes.
 - `previewFolderPublication`: writes nothing.
 - `continueFolderPublication`: a finished or stopped publication is answered as it is.

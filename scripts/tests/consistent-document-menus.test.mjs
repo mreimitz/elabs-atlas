@@ -84,12 +84,14 @@ function entries(session, name, surface) {
 
 const LIBRARY_IN_PUBLIC = [
   "copy-link=Copy link",
+  "pin=Pin to Home",
   "copy=Copy to Personal",
   "submit=Suggest changes…",
   "used-in=Used in",
 ];
 const LIBRARY_ELSEWHERE = [
   "copy-link=Copy link",
+  "pin=Pin to Home",
   "copy=Copy to Personal",
   "used-in=Used in",
 ];
@@ -100,6 +102,7 @@ const TREE = {
     // Never published: Publish to Public…. Only its owner reads the folder: no Publish… in place.
     personalDraft: [
       "copy-link=Copy link",
+      "pin=Pin to Home",
       "rename=Rename…",
       "access=Access…",
       "publish=Publish to Public…",
@@ -111,6 +114,7 @@ const TREE = {
     // Inside Personal the copy stays "Make a copy".
     personalPublished: [
       "copy-link=Copy link",
+      "pin=Pin to Home",
       "rename=Rename…",
       "copy=Make a copy",
       "access=Access…",
@@ -123,6 +127,7 @@ const TREE = {
     // Their own Public item: Copy to Personal; saves there publish themselves, so no Publish….
     publicDraft: [
       "copy-link=Copy link",
+      "pin=Pin to Home",
       "copy=Copy to Personal",
       "access=Access…",
       "history=Saved versions",
@@ -135,6 +140,7 @@ const TREE = {
   reader: {
     publicDraft: [
       "copy-link=Copy link",
+      "pin=Pin to Home",
       "copy=Copy to Personal",
       "access=Access…",
       "submit=Suggest changes…",
@@ -148,6 +154,7 @@ const TREE = {
   admin: {
     publicDraft: [
       "copy-link=Copy link",
+      "pin=Pin to Home",
       "rename=Rename…",
       "copy=Copy to Personal",
       "access=Access…",

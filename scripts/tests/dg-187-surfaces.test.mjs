@@ -633,13 +633,16 @@ function drawn(as, entries) {
   const Content =
     as === "dropdown" ? ui.DropdownMenuSubContent : ui.ContextMenuSubContent;
   const Item = as === "dropdown" ? ui.DropdownMenuItem : ui.ContextMenuItem;
+  // DG-493: Pin to Home is drawn by its own component, which draws the Item once it knows the pins.
+  const isPinItem = (n) => Boolean(n.props?.entry?.pin);
   const out = { subs: [], flat: [], order: [] };
   const entryIds = (node) => {
     const found = [];
     const walk = (n) => {
       if (Array.isArray(n)) return n.forEach(walk);
       if (!n || typeof n !== "object") return;
-      if (n.type === Item) found.push(n.props["data-menu-entry"]);
+      if (n.type === Item || isPinItem(n))
+        found.push(n.props["data-menu-entry"]);
       else if (n.props?.children !== undefined) walk(n.props.children);
     };
     walk(node);
@@ -655,7 +658,7 @@ function drawn(as, entries) {
       const inside = entryIds(content.props.children);
       out.subs.push(inside);
       out.order.push(...inside);
-    } else if (n.type === Item) {
+    } else if (n.type === Item || isPinItem(n)) {
       out.flat.push(n.props["data-menu-entry"]);
       out.order.push(n.props["data-menu-entry"]);
     } else if (n.props?.children !== undefined) visit(n.props.children);

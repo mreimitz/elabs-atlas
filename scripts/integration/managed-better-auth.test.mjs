@@ -178,8 +178,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 116 adds the invitation link's token hash; 118 is DG-488's; 119 is
   // DG-504's (email_request_keys); 120 is DG-500's (search closures);
   // 121 is DG-499's (the audit export index); 122 is DG-502's (folder
-  // grant time and sharer).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 122);
+  // grant time and sharer); 123 is DG-493's (home pins).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 123);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -245,7 +245,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // below apply every migration): 110 (DG-397 B3) adds email_invitations;
   // 111 (DG-479) adds document_search_parts and search_lexicon; the DG-401
   // setup migration adds setup_state and deployment_settings; 118 (DG-488)
-  // adds home_visits; 119 (DG-504) adds email_request_keys.
+  // adds home_visits; 119 (DG-504) adds email_request_keys; the home-pins
+  // migration (DG-493) adds home_pins.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -254,6 +255,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "deployment_settings",
     "home_visits",
     "email_request_keys",
+    "home_pins",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

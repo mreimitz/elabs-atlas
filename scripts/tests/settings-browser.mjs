@@ -1080,6 +1080,25 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       const items = data.needs ?? homeNeeds(data);
       return route.fulfill(json(200, { items, total: items.length }));
     }
+    // DG-493: the caller's pins, read by Home's Pinned row and the menus' Pin to Home entry. A
+    // test may seed `data.pins` (rows as the route answers them); a PUT replaces them.
+    if (path === "/api/v1/me/pins" && (method === "GET" || method === "PUT")) {
+      if (method === "PUT") {
+        const body = JSON.parse(request.postData() ?? "{}");
+        const known = new Map((data.pins ?? []).map((pin) => [pin.id, pin]));
+        data.pins = (body.items ?? []).map(
+          (ref) =>
+            known.get(ref.id) ?? {
+              type: ref.type,
+              id: ref.id,
+              title: ref.type === "folder" ? "Folder" : "Document",
+              kind: ref.type === "folder" ? "folder" : "diagram",
+              place: "Personal",
+            },
+        );
+      }
+      return route.fulfill(json(200, { items: data.pins ?? [] }));
+    }
     if (method === "GET" && path === "/api/v1/me/since") {
       const items = data.since ?? homeSince(data);
       return route.fulfill(

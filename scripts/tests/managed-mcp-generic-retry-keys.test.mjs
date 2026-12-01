@@ -238,6 +238,7 @@ test("every write tool and facade write verb takes an optional idempotencyKey, a
     "design area idempotent",
     "inbox mark-all-read idempotent",
     "inbox mark-read idempotent",
+    "inbox set-pins idempotent",
     "inbox set-settings idempotent",
     "inbox set-watch idempotent",
     "thread mark-read idempotent",

@@ -20,8 +20,9 @@ import { inputObject } from "./schemas.mjs";
 // folder_access_set takes generalAccess) to 4.24.0,
 // DG-499 (admin_audit_list, the audit record export) to 4.25.0,
 // DG-502 (the inbox since read's folder-shared rows, a project-update's stage and
-// a product-update's headline; the needs read's template step) to 4.26.0.
-export const MCP_CONTRACT_VERSION = "4.26.0";
+// a product-update's headline; the needs read's template step) to 4.26.0,
+// DG-493 (inbox verbs pins and set-pins, the person's own pins on Home) to 4.27.0.
+export const MCP_CONTRACT_VERSION = "4.27.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

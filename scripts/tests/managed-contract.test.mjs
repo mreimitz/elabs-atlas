@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import {
+  PIN_AREA_MESSAGE,
+  PIN_LIMIT,
+  PIN_LIMIT_MESSAGE,
+  PIN_TYPES,
+} from "../../server/managed/home-pins-services.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { betterAuthRoutes } from "../../server/managed/identity-port/better-auth.mjs";
 import { adminRoutes } from "../../server/managed/routes/admin.mjs";
@@ -638,6 +644,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/me/inbox/unread",
     "GET /api/v1/me/needs",
     "GET /api/v1/me/notification-settings",
+    "GET /api/v1/me/pins",
     "GET /api/v1/me/recent",
     "GET /api/v1/me/since",
     "GET /api/v1/personal",
@@ -736,6 +743,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/documents/{documentId}/watch",
     "PUT /api/v1/folders/{folderId}/grants",
     "PUT /api/v1/me/notification-settings",
+    "PUT /api/v1/me/pins",
   ]);
   // Exactly the paths the Better Auth adapter answers other than 404.
   assert.deepEqual(
@@ -3429,6 +3437,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-488 (4.19.0): Home's two reads.
         "listNeeds",
         "listSince",
+        // DG-493 (4.27.0): the person's own pins on Home.
+        "getMyPins",
+        "setMyPins",
       ],
     ],
     // DG-335 E2a (4.1.0): the person's own watch and notification choices.
@@ -3447,6 +3458,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-488 (4.19.0): Home's two reads.
         "listNeeds",
         "listSince",
+        // DG-493 (4.27.0): the person's own pins on Home.
+        "getMyPins",
+        "setMyPins",
       ],
     ],
     [
@@ -5277,7 +5291,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.26.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.27.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5358,8 +5372,9 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // (the methods answer names password) follows, DG-499's 1.56.0 (the
   // audit record export) follows, DG-400 S0's 1.57.0 (the SCIM
   // provisioning token scheme and models, reserved for S1) follows, and
-  // DG-502's 1.58.0 (the Home row details) is the file's version.
-  assert.equal(contract.info.version, "1.58.0");
+  // DG-502's 1.58.0 (the Home row details) follows, and DG-493's 1.59.0
+  // (getMyPins and setMyPins) is the file's version.
+  assert.equal(contract.info.version, "1.59.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5962,8 +5977,8 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
-  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.26.0");
+  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.27.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6010,8 +6025,8 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   assert.ok(admin.operations.includes("inviteEmail"));
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
-  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.26.0");
+  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.27.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6100,14 +6115,92 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   assert.equal(since.additionalProperties, false);
   assert.equal(schemas.NeedsRow.additionalProperties, false);
   const mcp = contract["x-managed-mcp"];
-  assert.equal(mcp.serverInfo.version, "4.26.0");
+  // 4.19.0 was DG-488's; DG-502's row details (4.26.0) and DG-493's pins
+  // (4.27.0) follow the two reads.
+  assert.equal(mcp.serverInfo.version, "4.27.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
-  assert.deepEqual(inbox.operations.slice(-2), ["listNeeds", "listSince"]);
+  assert.deepEqual(inbox.operations.slice(-4), [
+    "listNeeds",
+    "listSince",
+    "getMyPins",
+    "setMyPins",
+  ]);
   assert.match(inbox.authorization, /since never moves the Home mark/);
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("markHomeSeen"));
   const mark = mcp.exclusions.excluded.find((e) => e.family === "home-mark");
   assert.deepEqual(mark.operations, ["markHomeSeen"]);
+});
+
+// DG-493 (contract 1.59.0, tool contract 4.27.0; the DG-401 test pins the
+// version): a person's own pins on Home.
+test("DG-493 pins: getMyPins and setMyPins are implemented, closed, bounded by the service's limit and reach the inbox facade", () => {
+  const read = contract.paths["/api/v1/me/pins"]?.get;
+  const write = contract.paths["/api/v1/me/pins"]?.put;
+  for (const [op, id] of [
+    [read, "getMyPins"],
+    [write, "setMyPins"],
+  ]) {
+    assert.equal(op?.operationId, id, id);
+    assert.equal(op["x-status"], "implemented", id);
+    assert.equal(op["x-work-item"], "DG-493", id);
+    assert.equal(op["x-authorization-action"], "session.read", id);
+    assert.deepEqual(op.security, [{ managedSession: [] }], id);
+    assert.equal(
+      op.responses["200"].content["application/json"].schema.$ref,
+      "#/components/schemas/PinList",
+      id,
+    );
+  }
+  assert.deepEqual(read.parameters, []);
+  assert.deepEqual(
+    write.parameters.map((p) => p.$ref),
+    ["#/components/parameters/Csrf", "#/components/parameters/Origin"],
+  );
+  assert.equal(
+    write.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/PinListInput",
+  );
+  assert.ok(write.responses["413"]);
+  // The refusals carry the service's own sentences; the read never writes.
+  assert.ok(write.description.includes(PIN_LIMIT_MESSAGE));
+  assert.ok(write.description.includes(PIN_AREA_MESSAGE));
+  assert.match(read.description, /The read never writes/);
+  assert.match(read.description, /restored before that write shows again/);
+  assert.match(read.description, /503 service-unavailable/);
+  assert.match(
+    read.description,
+    /Cost, not measured: at most two policy facts loads per pin/,
+  );
+  const { schemas } = contract.components;
+  assert.equal(schemas.PinListInput.properties.items.maxItems, PIN_LIMIT);
+  assert.equal(schemas.PinList.properties.items.maxItems, PIN_LIMIT);
+  assert.deepEqual(schemas.PinRef.properties.type.enum, [...PIN_TYPES]);
+  assert.deepEqual(schemas.PinItem.properties.type.enum, [...PIN_TYPES]);
+  // Closed models: owner only when someone else owns the target.
+  const item = {
+    type: "folder",
+    id: "8f14e45f-ceea-4e7a-9a5e-3b8f1c2d4e5f",
+    title: "Plans",
+    kind: "folder",
+    place: "Brand",
+  };
+  validateManagedModel("PinList", { items: [item] });
+  validateManagedModel("PinList", {
+    items: [{ ...item, owner: { id: "o", displayName: "Owner" } }],
+  });
+  assert.throws(() =>
+    validateManagedModel("PinList", { items: [{ ...item, extra: 1 }] }),
+  );
+  assert.throws(() =>
+    validateManagedModel("PinList", {
+      items: Array.from({ length: PIN_LIMIT + 1 }, () => item),
+    }),
+  );
+  const inbox = contract["x-managed-mcp"].tools.find((t) => t.name === "inbox");
+  assert.ok(inbox.operations.includes("getMyPins"));
+  assert.ok(inbox.operations.includes("setMyPins"));
+  assert.match(inbox.authorization, /pins never writes/);
 });
 
 // DG-504 milestones 1 and 2: exactly the three emails and the five creates

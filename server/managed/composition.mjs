@@ -50,6 +50,7 @@ import { createProjectServices } from "./project-services.mjs";
 import { homeAdapter, inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
 import { createHomeNeeds } from "./home-needs-services.mjs";
 import { createHomeSince } from "./home-since-services.mjs";
+import { createHomePins } from "./home-pins-services.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -2016,6 +2017,8 @@ function composeWith({
         }),
       };
       dependencies.home = homeAdapter(homeServices);
+      // DG-493: the caller's pins on Home (GET and PUT /api/v1/me/pins).
+      dependencies.homePins = createHomePins(catalogConfig);
       // DG-335: the inbox services for the hosted MCP inbox facade alone; this
       // adapter admits the personal API key as its own person (the routes
       // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
@@ -2025,6 +2028,8 @@ function composeWith({
         pagination: cursors.pagination,
         tenantId,
         home: homeServices,
+        // DG-493: and the caller's own pins (inbox verbs pins, set-pins).
+        pins: dependencies.homePins,
       });
       // DG-73 step 4 move preview and commit over one move service instance.
       dependencies.moves = moveAdapter({

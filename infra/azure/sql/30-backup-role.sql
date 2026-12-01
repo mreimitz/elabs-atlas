@@ -69,6 +69,11 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- per-person state; after a restore each person's next Home read starts
 -- again from 7 days back. The backup does not read it.
 
+-- public.home_pins (DG-493, the home-pins migration): no access. A person's
+-- pins on Home are per-person state that only points at folders and
+-- documents; after a restore each person's Home starts without pins. The
+-- backup does not read them.
+
 -- public.email_request_keys (schema 119, DG-504): no access. A claim of an
 -- email write's Idempotency-Key lives 24 hours; after a restore a repeat of
 -- a request sent before it is a new request. The backup does not read it.

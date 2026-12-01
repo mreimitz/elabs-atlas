@@ -46,6 +46,9 @@ import {
   parseRecentWork,
   parseNeedsList,
   parseSinceList,
+  parsePinList,
+  type PinList,
+  type PinType,
   type NeedsList,
   type SinceList,
   type RecentWorkItem,
@@ -847,6 +850,16 @@ export interface ManagedClient {
   }): Promise<SinceList>;
   /** `POST /me/home/seen` (DG-488, 204): moves the caller's mark to now. */
   markHomeSeen(): Promise<void>;
+  /** `GET /me/pins` (DG-493): the caller's pinned folders and documents, in their order. */
+  getMyPins(signal?: AbortSignal): Promise<PinList>;
+  /**
+   * `PUT /me/pins` (DG-493): replaces the whole ordered list (at most eight) and answers it as
+   * `getMyPins` does; a target the caller can no longer read is dropped from the answer.
+   */
+  setMyPins(
+    pins: readonly { type: PinType; id: string }[],
+    signal?: AbortSignal,
+  ): Promise<PinList>;
   getRevision(
     documentId: string,
     revisionId: string,
@@ -2320,6 +2333,15 @@ export function createManagedClient(
     markHomeSeen: async () => {
       await command("POST", `${V1}/me/home/seen`);
     },
+    getMyPins: async (signal) => get(`${V1}/me/pins`, parsePinList, signal),
+    setMyPins: async (pins, signal) =>
+      json(
+        await command("PUT", `${V1}/me/pins`, {
+          body: { items: pins.map(({ type, id }) => ({ type, id })) },
+          signal,
+        }),
+        parsePinList,
+      ),
     listRevisions: async (documentId, { cursor, limit, signal } = {}) =>
       get(
         `${V1}/documents/${id(documentId)}/revisions${query({ cursor, limit })}`,

@@ -137,8 +137,20 @@ export const MCP_NOTIFICATION_METHODS = Object.freeze([
  * /api/v1/me/home/seen from Home in the browser does). Without `home`, or
  * with a home lacking either read, the `inbox` verbs `needs` and `since`
  * answer service-unavailable.
+ *
+ * DG-493: with `pins` (the Home pins service, home-pins-services.mjs) it also
+ * carries `pins` and `setPins`, the same service calls as GET and PUT
+ * /api/v1/me/pins with `apiKey: true`; each reads or replaces only the
+ * caller's own list. Without `pins` the `inbox` verbs `pins` and `set-pins`
+ * answer service-unavailable.
  */
-export function mcpInboxAdapter({ inbox, pagination, tenantId, home } = {}) {
+export function mcpInboxAdapter({
+  inbox,
+  pagination,
+  tenantId,
+  home,
+  pins,
+} = {}) {
   if (
     MCP_INBOX_METHODS.some((name) => typeof inbox?.[name] !== "function") ||
     typeof pagination?.begin !== "function" ||
@@ -177,6 +189,14 @@ export function mcpInboxAdapter({ inbox, pagination, tenantId, home } = {}) {
           needs: ({ actor }) => home.needs.needs({ actor, apiKey: true }),
           since: ({ actor, limit }) =>
             home.since.since({ actor, limit, apiKey: true }),
+        }
+      : {}),
+    // DG-493: the person's own pins on Home, same admission.
+    ...(typeof pins?.pins === "function" && typeof pins?.setPins === "function"
+      ? {
+          pins: ({ actor }) => pins.pins({ actor, apiKey: true }),
+          setPins: ({ actor, items }) =>
+            pins.setPins({ actor, items, apiKey: true }),
         }
       : {}),
   });

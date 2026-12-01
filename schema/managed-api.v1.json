@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.58.0",
+    "version": "1.59.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -23479,6 +23479,152 @@
         "description": "Replaces the caller's switched-off kinds; each kind at most once. Body at most 1 KiB, exactly { offEvents }. Browser session only (managedSession), like every /api route; no personal API key. No query; no If-Match or Idempotency-Key (400). No audit row. 403 csrf-invalid for a missing or wrong Origin or X-CSRF-Token. Refused with 503 session-read-only during directory-outage grace."
       }
     },
+    "/api/v1/me/pins": {
+      "get": {
+        "operationId": "getMyPins",
+        "summary": "getMyPins",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-493",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The caller's pins they may still read, in their order.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-493: the caller's pins on Home (docs/managed-platform-contract.md, \"Pins on Home (DG-493)\"), in their order: at most eight folders or documents, each PinItem {type, id, title, kind, place, owner?}. Each stored pin is checked at read with the listings' rules: a folder the caller may folder.read, a document whose draft they may author (its title) or whose current publication they may read (its recorded display title). A pin whose target the caller can no longer read, or that is in the Trash or below a folder in the Trash, is left out silently and nothing counts it. The read never writes: such a pin stays in the stored list until the caller's next setMyPins, so a target trashed and restored before that write shows again. With no pins the answer is {items: []}. One stored pin whose access the policy cannot decide (inconsistent facts, a fail-closed decision) makes the whole read 503 service-unavailable rather than leaving it out. Cost, not measured: at most two policy facts loads per pin (a document read as a publication needs the second), bounded by the pin limit and the request's read budget (past it 503 capacity-exceeded). Browser session only (managedSession); the hosted MCP inbox verb pins is the same read for a personal API key's person. No query (400 invalid-request); If-Match and Idempotency-Key refused (400). Reads only: no CSRF, ETag or audit."
+      },
+      "put": {
+        "operationId": "setMyPins",
+        "summary": "setMyPins",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-493",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinListInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored list, as getMyPins answers it.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-493: replaces the caller's whole ordered list of pins, exactly { items: [{ type, id }] } with type folder or document and id a lowercase UUID, each target at most once; [] removes every pin. Body at most 2 KiB. Each target is checked as getMyPins checks it, in the same transaction; a target the caller may not read, an unknown id, or one in the Trash is dropped silently from the answer and from the stored list, so a pin that stopped being readable is gone after this write and a later restore does not bring it back. Answers the stored list as getMyPins answers it. More than eight entries is 400 invalid-request with the message 'You can pin up to eight folders or documents. Remove a pin, then add another.'; an area root (a folder without a parent: Public, a Personal root) is 400 invalid-request with the message 'An area cannot be pinned. Pin a folder or document inside it.'; a malformed body or entry, another key, or a duplicate target is 400 invalid-request; nothing is written then. Browser session only (managedSession); the hosted MCP inbox verb set-pins is the same write for a personal API key's person. No query; no If-Match or Idempotency-Key (400). 403 csrf-invalid for a missing or wrong Origin or X-CSRF-Token. Refused with 503 session-read-only during directory-outage grace. A whole replacement: a retry answers the same list; the last write wins. No audit row: the person's own preference, as the notification settings."
+      }
+    },
     "/api/v1/documents/{documentId}/activity": {
       "get": {
         "operationId": "getDocumentActivity",
@@ -46664,6 +46810,93 @@
         "required": ["id", "kind", "actor", "count", "createdAt", "excerpt"],
         "additionalProperties": false
       },
+      "PinListInput": {
+        "type": "object",
+        "description": "DG-493: the whole ordered list of pins setMyPins stores, first to last; each target at most once.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/PinRef"
+            }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "PinRef": {
+        "type": "object",
+        "description": "One pin as stored: a folder or a document by id.",
+        "properties": {
+          "type": {
+            "enum": ["folder", "document"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        "required": ["type", "id"],
+        "additionalProperties": false
+      },
+      "PinList": {
+        "type": "object",
+        "description": "DG-493: the caller's pins they may still read, in their order.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/PinItem"
+            }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "PinItem": {
+        "type": "object",
+        "description": "One pin as Home shows it. title is the folder's name, a document's draft title for a person who may author it, else its current publication's recorded display title. kind is folder for a folder, else the document's kind. place is the path of the folder the target sits in, root first, joined with /, as far up as the caller may read it (their own Personal root reads Personal; empty when they may not read that folder), as MCP find and the recent read show it. owner is present only when the caller is not an owner: a document's owner, or a folder's first owner. Titles, places and names are user data.",
+        "properties": {
+          "type": {
+            "enum": ["folder", "document"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "place": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "displayName": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "displayName"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["type", "id", "title", "kind", "place"],
+        "additionalProperties": false
+      },
       "SincePage": {
         "type": "object",
         "description": "DG-488: what changed around the caller after their Home mark.",
@@ -50313,7 +50546,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.26.0"
+      "version": "4.27.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -51233,10 +51466,12 @@
           "getNotificationSettings",
           "setNotificationSettings",
           "listNeeds",
-          "listSince"
+          "listSince",
+          "getMyPins",
+          "setMyPins"
         ],
         "actions": ["mcp.connect", "session.read", "document.read"],
-        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request. DG-488 (4.19.0) adds the person's own Home reads: needs (listNeeds) and since (listSince, limit 1 to 20, default 5), each the same service call as its route with apiKey: true through the MCP inbox adapter, each row checked at read as on the route; they answer the routes' bodies and map failures through domainError. since never moves the Home mark; no verb calls markHomeSeen (excluded, family home-mark)."
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request. DG-488 (4.19.0) adds the person's own Home reads: needs (listNeeds) and since (listSince, limit 1 to 20, default 5), each the same service call as its route with apiKey: true through the MCP inbox adapter, each row checked at read as on the route; they answer the routes' bodies and map failures through domainError. since never moves the Home mark; no verb calls markHomeSeen (excluded, family home-mark). DG-493 (4.27.0) adds the person's own pins on Home: pins (getMyPins) and set-pins (setMyPins, the whole ordered list, at most eight), each the same service call as its route with apiKey: true through the MCP inbox adapter, every target checked as on the route; they answer the routes' bodies ({items}) and map every failure through the route's pinsError, so the limit and area refusals carry the route's sentences. pins never writes; set-pins replaces only the key owner's own list, is idempotent and takes no idempotencyKey."
       },
       {
         "name": "history",

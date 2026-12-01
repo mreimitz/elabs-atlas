@@ -236,7 +236,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.56.0 (DG-499) the audit record export.
   // 1.57.0 (DG-400 S0) reserves the SCIM provisioning token scheme and models.
   // 1.58.0 (DG-502) the Home row details.
-  assert.equal(contract.info.version, "1.58.0");
+  // 1.59.0 (DG-493) getMyPins and setMyPins.
+  assert.equal(contract.info.version, "1.59.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

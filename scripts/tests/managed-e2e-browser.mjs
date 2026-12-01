@@ -55746,6 +55746,538 @@ async function homeFolderSharedWalk(origin, { admin, adminName }, chris) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 21x7: Pins on Home (DG-493). A person's own list of at most eight folders and documents,
+// stored on the server; added from an item's or folder's menu, shown in Home's Pinned row,
+// reordered in Edit pins.
+// ---------------------------------------------------------------------------
+
+/** The ninth pin's refusal, as `PIN_LIMIT_MESSAGE` words it (server/managed/home-pins-services.mjs). */
+const HOME_PIN_LIMIT_MESSAGE =
+  "You can pin up to eight folders or documents. Remove a pin, then add another.";
+/** The menu entry's tooltip once eight are pinned (`PIN_LABELS.full`). */
+const HOME_PIN_FULL_TOOLTIP =
+  "You can pin up to eight. Remove one in Edit pins.";
+
+/** Home's Pinned row, and one of its tiles by the folder's or document's ID. */
+const HOME_PINNED = '[data-slot="home-pinned"]';
+const homePinTile = (page, id) =>
+  page.locator(
+    `${HOME_PINNED} [data-slot="home-pin-tile"][data-resource-id="${id}"]`,
+  );
+
+/** The IDs of the Pinned row's tiles, in the order the page shows them. */
+const homePinRow = (page) =>
+  page
+    .locator(`${HOME_PINNED} [data-slot="home-pin-tile"]`)
+    .evaluateAll((tiles) =>
+      tiles.map((tile) => tile.getAttribute("data-resource-id")),
+    );
+
+/** A folder of the person's own in Personal; returns `{ id, name }`. */
+async function homePinFolder(page, label) {
+  const name = `E2E pin ${label} ${randomUUID().slice(0, 8)}`;
+  const made = await api(page, "POST", "/api/v1/folders", {
+    parentId: await personalRootId(page),
+    name,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(
+    `Setup: the folder "${label}" for the Pins checks`,
+    made.status === 201 && Boolean(made.body?.id),
+    `${made.status} ${made.body?.code ?? ""}`,
+  );
+  return { id: made.body.id, name };
+}
+
+/** Replaces the person's pins with these folders (the server's own PUT, as the page sends it). */
+const homePinsSet = (page, ids) =>
+  api(page, "PUT", "/api/v1/me/pins", {
+    items: ids.map((id) => ({ type: "folder", id })),
+  });
+
+/** The IDs of the pins the server answers for the person. */
+const homePinIds = async (page) =>
+  (await api(page, "GET", "/api/v1/me/pins")).body?.items?.map((i) => i.id);
+
+/**
+ * DG-493 (item step 6): a folder is pinned from the Explorer's item menu ("Pin to Home") and
+ * Home's Pinned row shows its tile with the folder's name; the menu then offers "Unpin from
+ * Home". The server holds the pin: it is on Home after a reload.
+ */
+async function homePinFromExplorerWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Pin to Home from the Explorer`;
+  const errorsBefore = admin.errors.length;
+  await freshHome(admin, origin, adminName);
+  const cleared = await homePinsSet(admin, []);
+  check(
+    `${who}: starts with no pins`,
+    cleared.status === 200,
+    `${cleared.status}`,
+  );
+  const folder = await homePinFolder(admin, "explorer");
+  try {
+    await freshHome(admin, origin, adminName);
+    await expect(admin.locator(HOME_PINNED)).toHaveCount(0);
+    await expandSidebar(admin);
+    await admin
+      .locator('[data-slot="sidebar-container"]')
+      .getByRole("button", { name: "Actions for your Personal area" })
+      .click();
+    await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+    await verify(`${who}: the Explorer opens on Personal`, () =>
+      showsFolder(admin, "Personal"),
+    );
+    const item = explorerItem(admin, folder.id);
+    await expect(item).toBeVisible({ timeout: 30000 });
+    await item.click({ button: "right" });
+    const entry = admin.locator('[role="menu"] [data-menu-entry="pin"]');
+    await verify(`${who}: the item menu offers "Pin to Home"`, () =>
+      expect(entry).toHaveText("Pin to Home", { timeout: 30000 }),
+    );
+    const written = admin.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/v1/me/pins" &&
+        response.request().method() === "PUT",
+    );
+    await entry.click();
+    const answer = await written;
+    const sent = answer.request().postDataJSON();
+    check(
+      `${who}: choosing it sends the whole list, this folder alone, and the server accepts it (200)`,
+      answer.status() === 200 &&
+        JSON.stringify(sent?.items) ===
+          JSON.stringify([{ type: "folder", id: folder.id }]),
+      `${answer.status()} ${JSON.stringify(sent)}`,
+    );
+    await explorerItem(admin, folder.id).click({ button: "right" });
+    await verify(`${who}: the same menu now offers "Unpin from Home"`, () =>
+      expect(admin.locator('[role="menu"] [data-menu-entry="pin"]')).toHaveText(
+        "Unpin from Home",
+        { timeout: 30000 },
+      ),
+    );
+    await admin.keyboard.press("Escape");
+    await expect(admin.getByRole("menu")).toHaveCount(0);
+    await closeExplorer(admin);
+    await freshHome(admin, origin, adminName);
+    const tile = homePinTile(admin, folder.id);
+    await verify(
+      `${who}: Home's Pinned row shows the folder's tile with its name, after a reload`,
+      async () => {
+        await expect(
+          admin.locator(HOME_PINNED).getByRole("heading", { name: "Pinned" }),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(tile).toBeVisible({ timeout: 60000 });
+        await expect(tile).toContainText(folder.name);
+      },
+    );
+    await shot(admin, "home-pin-from-explorer");
+  } finally {
+    await homePinsSet(admin, []);
+  }
+  check(
+    `${who}: no page error`,
+    admin.errors.length === errorsBefore,
+    admin.errors.slice(errorsBefore).join(" | "),
+  );
+}
+
+/**
+ * DG-493 (item step 6): Edit pins reorders by keyboard (Move down, from the button's own focus)
+ * and by drag; nothing is stored until Save, then Home's Pinned row and the server hold the new
+ * order, and a reload shows it.
+ */
+async function homePinReorderWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: reordering pins`;
+  const errorsBefore = admin.errors.length;
+  const [a, b, c] = [
+    await homePinFolder(admin, "first"),
+    await homePinFolder(admin, "second"),
+    await homePinFolder(admin, "third"),
+  ];
+  const ids = [a.id, b.id, c.id];
+  try {
+    const set = await homePinsSet(admin, ids);
+    check(
+      `${who}: three pins stored in order`,
+      set.status === 200 &&
+        JSON.stringify(set.body?.items?.map((i) => i.id)) ===
+          JSON.stringify(ids),
+      `${set.status} ${JSON.stringify(set.body?.items?.map((i) => i.id))}`,
+    );
+    await freshHome(admin, origin, adminName);
+    await expect(
+      admin.locator(`${HOME_PINNED} [data-slot="home-pin-tile"]`),
+    ).toHaveCount(3, { timeout: 60000 });
+    const start = await homePinRow(admin);
+    check(
+      `${who}: Home's Pinned row starts in the stored order`,
+      JSON.stringify(start) === JSON.stringify(ids),
+      start.join(", "),
+    );
+    await admin
+      .locator(HOME_PINNED)
+      .getByRole("button", { name: "Edit pins", exact: true })
+      .click();
+    const dialog = admin.getByRole("dialog", { name: "Edit pins" });
+    await expect(dialog).toBeVisible({ timeout: 30000 });
+    const rows = () =>
+      dialog
+        .locator("[data-pin-row]")
+        .evaluateAll((items) =>
+          items.map((item) => item.getAttribute("data-pin-row")),
+        );
+    const keys = (list) => list.map((id) => `folder:${id}`);
+    const listed = await rows();
+    check(
+      `${who}: the dialog lists the pins in Home's order`,
+      JSON.stringify(listed) === JSON.stringify(keys(ids)),
+      listed.join(", "),
+    );
+    // Keyboard: focus the first row's Move down and press Enter twice; focus follows the row.
+    const down = dialog.getByRole("button", {
+      name: `Move ${a.name} down`,
+      exact: true,
+    });
+    await down.focus();
+    await admin.keyboard.press("Enter");
+    await expect(down).toBeFocused({ timeout: 10000 });
+    await admin.keyboard.press("Enter");
+    const byKeyboard = [b.id, c.id, a.id];
+    await verify(
+      `${who}: Move down twice from the keyboard puts the first pin last`,
+      () =>
+        expect
+          .poll(async () => JSON.stringify(await rows()), { timeout: 10000 })
+          .toBe(JSON.stringify(keys(byKeyboard))),
+    );
+    // Drag: the second row's grip onto the last row takes the last row's place.
+    await dialog
+      .locator(`[data-pin-row="folder:${c.id}"] svg`)
+      .first()
+      .dragTo(dialog.locator(`[data-pin-row="folder:${a.id}"]`));
+    const final = [b.id, a.id, c.id];
+    await verify(
+      `${who}: dragging the second pin onto the last row swaps them`,
+      () =>
+        expect
+          .poll(async () => JSON.stringify(await rows()), { timeout: 10000 })
+          .toBe(JSON.stringify(keys(final))),
+    );
+    const untouched = await homePinIds(admin);
+    check(
+      `${who}: nothing is stored before Save`,
+      JSON.stringify(untouched) === JSON.stringify(ids),
+      JSON.stringify(untouched),
+    );
+    const written = admin.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/v1/me/pins" &&
+        response.request().method() === "PUT",
+    );
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const answer = await written;
+    const sent = answer
+      .request()
+      .postDataJSON()
+      ?.items?.map((i) => i.id);
+    check(
+      `${who}: Save sends the new order in one request and the server accepts it (200)`,
+      answer.status() === 200 && JSON.stringify(sent) === JSON.stringify(final),
+      `${answer.status()} ${JSON.stringify(sent)}`,
+    );
+    await expect(dialog).toBeHidden({ timeout: 30000 });
+    await verify(`${who}: Home's Pinned row follows the new order`, () =>
+      expect
+        .poll(async () => JSON.stringify(await homePinRow(admin)), {
+          timeout: 30000,
+        })
+        .toBe(JSON.stringify(final)),
+    );
+    await freshHome(admin, origin, adminName);
+    await verify(
+      `${who}: after a reload the order is the server's, not the page's`,
+      async () => {
+        await expect(
+          admin.locator(`${HOME_PINNED} [data-slot="home-pin-tile"]`),
+        ).toHaveCount(3, { timeout: 60000 });
+        await expect
+          .poll(async () => JSON.stringify(await homePinRow(admin)), {
+            timeout: 30000,
+          })
+          .toBe(JSON.stringify(final));
+      },
+    );
+    const stored = await homePinIds(admin);
+    check(
+      `${who}: GET /api/v1/me/pins answers the same order`,
+      JSON.stringify(stored) === JSON.stringify(final),
+      JSON.stringify(stored),
+    );
+  } finally {
+    await homePinsSet(admin, []);
+  }
+  check(
+    `${who}: no page error`,
+    admin.errors.length === errorsBefore,
+    admin.errors.slice(errorsBefore).join(" | "),
+  );
+}
+
+/**
+ * DG-493 (item step 6): pins drop silently when access ends. The reader pins a folder she reads
+ * through a grant on its parent; the administrator removes that grant; on reload her tile is
+ * gone, and so is the Pinned row, which has nothing left to show.
+ */
+async function homePinAccessLostWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${readerName}: a pinned folder whose access ends`;
+  const stamp = randomUUID().slice(0, 8);
+  const adminRoot = await personalRootId(admin);
+  const owner = await ownPrincipal(admin, adminRoot);
+  const colleague = await folderPrincipal(admin, adminRoot, readerName);
+  check(
+    `Setup: ${adminName} and ${readerName} are found as grant principals`,
+    Boolean(owner) && Boolean(colleague),
+    `${Boolean(owner)} ${Boolean(colleague)}`,
+  );
+  const parent = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `E2E pin access ${stamp}`,
+    accessMode: "restricted",
+    owners: [owner],
+    grants: [
+      { principal: owner, role: "folder-owner" },
+      { principal: colleague, role: "contributor" },
+    ],
+  });
+  const childName = `E2E pinned child ${stamp}`;
+  // Owners may be left out only below the caller's own Personal folder; here they are named.
+  const child = await api(admin, "POST", "/api/v1/folders", {
+    parentId: parent.body?.id,
+    name: childName,
+    accessMode: "inherited",
+    owners: [owner],
+    grants: [{ principal: owner, role: "folder-owner" }],
+  });
+  check(
+    `Setup: a shared folder with a folder below it (201, 201)`,
+    parent.status === 201 && child.status === 201,
+    `${parent.status} ${child.status}`,
+  );
+  // Home shows Pinned to an author or a reader, not to a new person (nothing owned, nothing
+  // read). She reads a document in a second folder whose grant stays, so she is a reader before
+  // and after the first folder's grant is removed, and the Pinned row's absence is the pin's.
+  const kept = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `E2E pin reading ${stamp}`,
+    accessMode: "restricted",
+    owners: [owner],
+    grants: [
+      { principal: owner, role: "folder-owner" },
+      // A contributor reads drafts; a reader sees only what is published.
+      { principal: colleague, role: "contributor" },
+    ],
+  });
+  const readTitle = `E2E pin reading ${stamp}`;
+  const read = await api(admin, "POST", "/api/v1/documents", {
+    folderId: kept.body?.id,
+    title: readTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${readTitle}\nnodes:\n  - { id: a, title: A }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: a second shared folder with a document ${readerName} reads (201, 201)`,
+    kept.status === 201 && read.status === 201,
+    `${kept.status} ${read.status} ${read.body?.code ?? ""}`,
+  );
+  await reader.goto(`${origin}/#m/doc/${read.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await reader.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: reading it puts it in her recent work`, () =>
+    expect
+      .poll(
+        async () =>
+          (await api(reader, "GET", "/api/v1/me/recent?limit=1")).body?.items
+            ?.length ?? 0,
+        { timeout: 30000 },
+      )
+      .toBeGreaterThan(0),
+  );
+  const id = child.body?.id;
+  try {
+    await freshHome(reader, origin, readerName);
+    const before = await api(reader, "GET", `/api/v1/folders/${id}`);
+    check(
+      `${who}: she reads the folder through the grant before it is removed (200)`,
+      before.status === 200,
+      `${before.status}`,
+    );
+    const pinned = await homePinsSet(reader, [id]);
+    check(
+      `${who}: she pins it (200, one pin)`,
+      pinned.status === 200 && pinned.body?.items?.length === 1,
+      `${pinned.status} ${pinned.body?.items?.length}`,
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(`${who}: its tile is on her Home`, async () => {
+      await expect(homePinTile(reader, id)).toBeVisible({ timeout: 60000 });
+      await expect(homePinTile(reader, id)).toContainText(childName);
+    });
+    const grants = await api(
+      admin,
+      "GET",
+      `/api/v1/folders/${parent.body.id}/grants`,
+    );
+    const removed = await api(
+      admin,
+      "PUT",
+      `/api/v1/folders/${parent.body.id}/grants`,
+      {
+        accessMode: "restricted",
+        owners: [owner],
+        grants: [{ principal: owner, role: "folder-owner" }],
+        acknowledgeLockout: true,
+      },
+      { "If-Match": grants.etag },
+    );
+    check(
+      `${adminName} removes ${readerName}'s grant (200)`,
+      removed.status === 200,
+      `${removed.status} ${removed.body?.code ?? ""}`,
+    );
+    const after = await api(reader, "GET", `/api/v1/folders/${id}`);
+    check(
+      `${who}: she can no longer read the folder (403 or 404)`,
+      after.status === 403 || after.status === 404,
+      `${after.status}`,
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(
+      `${who}: after a reload the tile is gone and the Pinned row with it`,
+      async () => {
+        await expect(homePinTile(reader, id)).toHaveCount(0, {
+          timeout: 30000,
+        });
+        await expect(reader.locator(HOME_PINNED)).toHaveCount(0, {
+          timeout: 30000,
+        });
+      },
+    );
+    const listed = await api(reader, "GET", "/api/v1/me/pins");
+    check(
+      `${who}: the server leaves the pin out of her list`,
+      listed.status === 200 &&
+        !(listed.body?.items ?? []).some((item) => item.id === id),
+      `${listed.status} ${JSON.stringify(listed.body?.items)}`,
+    );
+  } finally {
+    await homePinsSet(reader, []);
+  }
+}
+
+/**
+ * DG-493 (item step 6): with eight pins the menu's "Pin to Home" is disabled and says why on
+ * hover; a pinned folder's entry still offers "Unpin from Home"; a ninth PUT is refused by the
+ * server (400 `invalid-request`, the limit's sentence) and the eight stay as they were.
+ */
+async function homePinNinthRefusedWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the ninth pin`;
+  const errorsBefore = admin.errors.length;
+  const folders = [];
+  for (let n = 1; n <= 9; n++)
+    folders.push(await homePinFolder(admin, `limit ${n}`));
+  const eight = folders.slice(0, 8).map((folder) => folder.id);
+  const ninth = folders[8];
+  try {
+    const set = await homePinsSet(admin, eight);
+    check(
+      `${who}: eight pins are accepted (200)`,
+      set.status === 200 && set.body?.items?.length === 8,
+      `${set.status} ${set.body?.items?.length}`,
+    );
+    await freshHome(admin, origin, adminName);
+    await expect(
+      admin.locator(`${HOME_PINNED} [data-slot="home-pin-tile"]`),
+    ).toHaveCount(8, { timeout: 60000 });
+    await openSidebarFolderMenu(admin, ninth.id);
+    const entry = admin.locator('[role="menu"] [data-menu-entry="pin"]');
+    await verify(
+      `${who}: the unpinned ninth folder's "Pin to Home" is disabled`,
+      async () => {
+        await expect(entry).toHaveText("Pin to Home", { timeout: 30000 });
+        await expect(entry).toHaveAttribute("aria-disabled", "true");
+      },
+    );
+    await admin
+      .locator('[role="menu"] [data-menu-entry-reason="pin-full"]')
+      .hover();
+    await verify(
+      `${who}: hovering it shows the tooltip "${HOME_PIN_FULL_TOOLTIP}"`,
+      () =>
+        expect(admin.getByText(HOME_PIN_FULL_TOOLTIP).first()).toBeVisible({
+          timeout: 10000,
+        }),
+    );
+    await shot(admin, "home-pin-ninth-disabled");
+    // The tooltip is the top layer: the first Escape closes it, the next closes the menu.
+    await admin.keyboard.press("Escape");
+    await verify(
+      `${who}: Escape closes the tooltip first, then the menu`,
+      async () => {
+        await expect(admin.getByRole("tooltip")).toHaveCount(0, {
+          timeout: 10000,
+        });
+        await admin.keyboard.press("Escape");
+        await expect(admin.getByRole("menu")).toHaveCount(0, {
+          timeout: 10000,
+        });
+      },
+    );
+    await openSidebarFolderMenu(admin, eight[0]);
+    const pinnedEntry = admin.locator('[role="menu"] [data-menu-entry="pin"]');
+    await verify(
+      `${who}: a pinned folder's entry still offers "Unpin from Home", enabled`,
+      async () => {
+        await expect(pinnedEntry).toHaveText("Unpin from Home", {
+          timeout: 30000,
+        });
+        await expect(pinnedEntry).not.toHaveAttribute("aria-disabled", "true");
+      },
+    );
+    await admin.keyboard.press("Escape");
+    await expect(admin.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    const refused = await homePinsSet(admin, [...eight, ninth.id]);
+    check(
+      `${who}: a ninth PUT is refused with 400 invalid-request and the limit's sentence`,
+      refused.status === 400 &&
+        refused.body?.code === "invalid-request" &&
+        refused.body?.error === HOME_PIN_LIMIT_MESSAGE,
+      `${refused.status} ${JSON.stringify(refused.body)}`,
+    );
+    const kept = await homePinIds(admin);
+    check(
+      `${who}: the refusal wrote nothing, the eight stay in order`,
+      JSON.stringify(kept) === JSON.stringify(eight),
+      JSON.stringify(kept),
+    );
+  } finally {
+    await homePinsSet(admin, []);
+  }
+  check(
+    `${who}: no page error`,
+    admin.errors.length === errorsBefore,
+    admin.errors.slice(errorsBefore).join(" | "),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step 21x5: the Details panel from a Home card (DG-190, owner decision 2026-10-25).
 // ---------------------------------------------------------------------------
 
@@ -96856,6 +97388,11 @@ function walkSteps(origin) {
     step(homeFolderSharedWalk, async (w) =>
       homeFolderSharedWalk(origin, await w.admin(), await w.page("chris")),
     ),
+    // DG-493: Pins on Home (item step 6).
+    admin(homePinFromExplorerWalk),
+    admin(homePinReorderWalk),
+    adminAndReader(homePinAccessLostWalk),
+    admin(homePinNinthRefusedWalk),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

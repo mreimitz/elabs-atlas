@@ -159,6 +159,7 @@ const VALID_INPUT = Object.freeze({
   "PUT avatar-write": { body: { data: "AAAA" } },
   "PUT document-watch-set": { body: { state: "watching" } },
   "PUT me-notification-settings-set": { body: { offEvents: [] } },
+  "PUT me-pins-set": { body: { items: [] } },
   "POST image-assets-promote": { headers: ONE_TIME },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },

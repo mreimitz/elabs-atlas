@@ -73,6 +73,9 @@ function pendingWatch() {
           answers.push({ resolve, reject }),
         );
       },
+      // DG-493: the menus' Pin to Home entry reads the pins when a menu opens; this test is
+      // about Watch, so the read never answers.
+      getMyPins: () => new Promise(() => {}),
     },
   });
   return { asked, answers };

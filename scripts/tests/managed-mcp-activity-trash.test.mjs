@@ -172,13 +172,16 @@ test("activity and trash follow the convention in group documents", () => {
   assert.equal(all.trash.writeFor({ verb: "folder" }), false);
   assert.equal(all.trash.writeFor({ verb: "restore-folder" }), true);
   // DG-488 (4.19.0) appended Home's reads needs and since after them.
-  assert.deepEqual(Object.keys(all.inbox.facade.verbs).slice(-6), [
+  // DG-493 appended pins and set-pins.
+  assert.deepEqual(Object.keys(all.inbox.facade.verbs).slice(-8), [
     "watch",
     "set-watch",
     "settings",
     "set-settings",
     "needs",
     "since",
+    "pins",
+    "set-pins",
   ]);
   assert.equal(all.inbox.writeFor({ verb: "needs" }), false);
   assert.equal(all.inbox.writeFor({ verb: "since" }), false);
@@ -717,13 +720,16 @@ test("the contract lists activity, trash and the inbox choices with their operat
     "restoreDeletedFolder",
   ]);
   // DG-488 (4.19.0) appended Home's reads listNeeds and listSince.
-  assert.deepEqual(byName("inbox").operations.slice(-6), [
+  // DG-493 appended getMyPins and setMyPins.
+  assert.deepEqual(byName("inbox").operations.slice(-8), [
     "getDocumentWatch",
     "setDocumentWatch",
     "getNotificationSettings",
     "setNotificationSettings",
     "listNeeds",
     "listSince",
+    "getMyPins",
+    "setMyPins",
   ]);
   const covered = new Set(
     ["activity", "trash", "inbox"].flatMap((name) => byName(name).operations),

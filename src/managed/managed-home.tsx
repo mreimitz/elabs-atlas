@@ -7,7 +7,7 @@
  *
  * A later item adds its slot as one file there and one line in `SLOT_VIEWS`, and nothing else
  * here. Reserved and absent until their items land: the announcement and Featured (DG-494),
- * Pinned (DG-493), Your published work (DG-495), the new user's slots (DG-491) and the reader's
+ * Your published work (DG-495), the new user's slots (DG-491) and the reader's
  * (DG-492).
  *
  * The join under the hero is the rails' seam only (build specification section 5): no border,
@@ -49,6 +49,7 @@ import { ContinueReadingSlot } from "./home/continue-reading-slot";
 import { EarlierSlot } from "./home/earlier-slot";
 import { NewInPublicSlot } from "./home/new-in-public-slot";
 import { NeedsSlot } from "./home/needs-slot";
+import { PinnedSlot } from "./home/pinned-slot";
 import { ProductsSlot } from "./home/products-slot";
 import { SinceSlot } from "./home/since-slot";
 
@@ -66,6 +67,7 @@ export const MANAGED_HOME_LABELS = {
 const SLOT_VIEWS: Partial<Record<HomeSlot, ComponentType<HomeSlotProps>>> = {
   continue: ContinueSlot,
   continueReading: ContinueReadingSlot,
+  pinned: PinnedSlot,
   earlier: EarlierSlot,
   newInPublic: NewInPublicSlot,
   needs: NeedsSlot,

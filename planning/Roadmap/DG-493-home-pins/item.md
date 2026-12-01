@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Pins: a person's own shortcuts on Home"
 description: "A person pins folders and assets from any item menu; Home shows them as a row of tiles under Continue, in the order the person chose, and the list reaches MCP."
 tags: ["roadmap", "DG-493"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-12-01T21:00:00Z"
+status: "active"
 depends_on: ["DG-489"]
 release: "unscheduled"
 mcp: "in-item"
@@ -22,10 +22,10 @@ The Folders band is removed from Home; pins give back fast access to the few pla
 
 ## Milestones
 
-- [ ] Pin and Unpin in the item and folder menus; at most eight pins; reorder and remove in an Edit pins dialog
-- [ ] Pins are stored per person on the server and drop silently when access ends
-- [ ] Pinned row matches the prototype in layout, with crop marks from the hairline utility
-- [ ] MCP reads and sets pins; documented
+- [x] Pin and Unpin in the item and folder menus; at most eight pins; reorder and remove in an Edit pins dialog
+- [x] Pins are stored per person on the server and drop silently when access ends
+- [x] Pinned row matches the prototype in layout, with crop marks from the hairline utility
+- [x] MCP reads and sets pins; documented
 
 ## Linked research
 

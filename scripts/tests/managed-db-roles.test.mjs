@@ -1036,6 +1036,9 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "email_request_keys.state": "UPDATE",
     // DG-488: a person's Home mark moves forward in place (an upsert).
     "home_visits.seen_at": "UPDATE",
+    // DG-493: a person's pins are replaced in place (an upsert).
+    "home_pins.pins": "UPDATE",
+    "home_pins.updated_at": "UPDATE",
     "login_attempts.expires_at": "UPDATE",
     "move_previews.expires_at": "UPDATE",
     "notification_settings.off_events": "UPDATE",

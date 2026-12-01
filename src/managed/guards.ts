@@ -1416,6 +1416,60 @@ export function parseRecentWorkItem(
 
 export const parseRecentWork = pageOf("RecentPage", parseRecentWorkItem, 50, 1);
 
+/** DG-493: what a pin points at, and the most a person may pin (draft contract section 6). */
+export const PIN_TYPES = ["folder", "document"] as const;
+export type PinType = (typeof PIN_TYPES)[number];
+export const PIN_LIMIT = 8;
+
+/** One pinned folder or document as `GET /api/v1/me/pins` answers (the target's own name and place). */
+export interface PinRow {
+  type: PinType;
+  id: string;
+  title: string;
+  /** The document's kind, or `folder`. */
+  kind: DocumentKind | "folder";
+  /** The folder path the person may read, root first, joined with `/`; empty when none. */
+  place: string;
+  /** Left out when the person is the owner. */
+  owner?: SubjectDisplay;
+}
+
+export interface PinList {
+  items: PinRow[];
+}
+
+export function parsePinRow(value: unknown, where = "PinRow"): PinRow {
+  const v = shape(
+    value,
+    where,
+    ["type", "id", "title", "kind", "place"],
+    ["owner"],
+  );
+  const type = oneOf(v.type, `${where}.type`, PIN_TYPES);
+  const kind = oneOf(v.kind, `${where}.kind`, [...DOCUMENT_KINDS, "folder"]);
+  // A folder's kind is `folder` and a document's is one of the document kinds.
+  if ((type === "folder") !== (kind === "folder")) fail(`${where}.kind`);
+  return {
+    type,
+    id: uuid(v.id, `${where}.id`),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind,
+    place: string(v.place, `${where}.place`, { max: 1024 }),
+    ...("owner" in v
+      ? { owner: parseSubjectDisplay(v.owner, `${where}.owner`) }
+      : {}),
+  };
+}
+
+export function parsePinList(value: unknown): PinList {
+  const v = shape(value, "PinList", ["items"]);
+  return { items: array(v.items, "PinList.items", PIN_LIMIT, parsePinRow) };
+}
+
 /** The kinds of a "What needs you" row (DG-488, `GET /api/v1/me/needs`). */
 export const NEEDS_KINDS = [
   "review-request",

@@ -68,6 +68,12 @@ GRANT SELECT, INSERT, UPDATE ON public.email_invitations TO atlas_runtime;
 GRANT SELECT, INSERT ON public.home_visits TO atlas_runtime;
 GRANT UPDATE (seen_at) ON public.home_visits TO atlas_runtime;
 
+-- Home pins (DG-493, the home-pins migration): one row per person, inserted
+-- on their first PUT /api/v1/me/pins and replaced in place by every later
+-- one (an upsert of pins and updated_at); never deleted.
+GRANT SELECT, INSERT ON public.home_pins TO atlas_runtime;
+GRANT UPDATE (pins, updated_at) ON public.home_pins TO atlas_runtime;
+
 -- Email request keys (schema 119, DG-504): the optional Idempotency-Key of the
 -- three email writes. A claim is inserted before the send, finished in place
 -- (UPDATE of state and result) or given back (DELETE), and expired rows older

@@ -1143,6 +1143,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-212: the summary edit; gates with c.authenticate(tx).
     "history-services.mjs": 1,
     // DG-488: Home's mark-seen write; gates with c.authenticate(tx).
+    "home-pins-services.mjs": 1,
     "home-since-services.mjs": 1,
     "profile-services.mjs": 4,
     // DG-261: the stage move, its prepared save (gated by the content

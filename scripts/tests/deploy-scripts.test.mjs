@@ -625,6 +625,7 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     "lint.sh",
     "push-images.sh",
     "registry-context.sh",
+    "release-commit.sh",
     "render-release.sh",
     "rollout.sh",
     "start-admin-bootstrap.sh",
@@ -635,6 +636,105 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     assert.doesNotMatch(text, /set -x|PASSWORD|SECRET|DATABASE_URL/, name);
   }
 });
+
+// --- The tested commit (release-commit.sh, DG-61) ------------------------
+
+const hasGit = spawnSync("sh", ["-c", "command -v git"]).status === 0;
+
+/** A throwaway clone with one commit; returns its directory and SHA. */
+function clone() {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-release-commit-"));
+  const git = (...args) =>
+    spawnSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@example.invalid",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@example.invalid",
+      },
+    });
+  assert.equal(git("init", "-q").status, 0);
+  writeFileSync(join(dir, "file.txt"), "one\n");
+  assert.equal(git("add", "file.txt").status, 0);
+  assert.equal(git("commit", "-q", "-m", "one").status, 0);
+  const sha = git("rev-parse", "HEAD").stdout.trim();
+  return { dir, sha, git };
+}
+
+function releaseCommit(cwd, sha) {
+  const env = { PATH: process.env.PATH, HOME: cwd };
+  if (sha !== undefined) env.ATLAS_RELEASE_SHA = sha;
+  return spawnSync("bash", [join(root, "scripts/deploy/release-commit.sh")], {
+    cwd,
+    encoding: "utf8",
+    env,
+    timeout: 30_000,
+    killSignal: "SIGKILL",
+  });
+}
+
+test(
+  "release-commit.sh: the task builds only the commit /release tested",
+  { skip: !(hasTools && hasGit) },
+  () => {
+    const { dir, sha, git } = clone();
+    try {
+      const ok = releaseCommit(dir, sha);
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stderr, new RegExp(`Building the tested commit ${sha}`));
+      // main moved after the gate: the clone is at a newer commit.
+      writeFileSync(join(dir, "file.txt"), "two\n");
+      assert.equal(git("commit", "-q", "-am", "two").status, 0);
+      const moved = releaseCommit(dir, sha);
+      assert.equal(moved.status, 1);
+      assert.match(
+        moved.stderr,
+        new RegExp(`clone is at [0-9a-f]{40}, not the tested commit ${sha}`),
+      );
+      assert.match(moved.stderr, /Nothing was built\./);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "release-commit.sh: a run without a full SHA, or a clone without git metadata, is refused",
+  { skip: !(hasTools && hasGit) },
+  () => {
+    const { dir, sha } = clone();
+    const bare = mkdtempSync(join(tmpdir(), "atlas-release-commit-bare-"));
+    try {
+      // Not given, rendered empty or as Go's "<no value>", abbreviated,
+      // upper case, or with a trailing newline.
+      for (const value of [
+        undefined,
+        "",
+        "<no value>",
+        sha.slice(0, 12),
+        sha.toUpperCase(),
+        `${sha}\n`,
+        "main",
+      ]) {
+        const result = releaseCommit(dir, value);
+        assert.equal(result.status, 1, String(value));
+        assert.match(
+          result.stderr,
+          /needs the full SHA of the commit \/release tested/,
+          String(value),
+        );
+      }
+      const result = releaseCommit(bare, sha);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /clone has no readable git commit/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(bare, { recursive: true, force: true });
+    }
+  },
+);
 
 // --- Private service releases (render-release.sh, DG-382; convert-release.sh, DG-388)
 

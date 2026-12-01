@@ -103,12 +103,13 @@ when the release has new migrations, and only from a verified mapping or the own
    ```
 
    The revision at weight 100 is the live one. Stop if these queries do not identify one such
-   revision. A commit value `acr-run-<id>` means a run started without a commit, which is every
-   `/release` run today (the registry task has no commit trigger, DG-79). Then `<live>` below is
-   the head of `origin/main` that the previous release shipped: take that full SHA from the
-   previous `/release` report or its release notes, and check it with
-   `git rev-parse --verify <sha>^{commit}`. If it cannot be found or does not resolve, stop and
-   ask the owner which commit is live. Never guess a ref, and never use `acr-run-<id>` as one.
+   revision. Since DG-61 the commit value is the full SHA `/release` tested (step 3 passes it to
+   the task, which records it); check it with `git rev-parse --verify <sha>^{commit}` and use it
+   as `<live>`. A commit value `acr-run-<id>` means a release from before DG-61, started without
+   a commit. Then `<live>` below is the head of `origin/main` that the previous release shipped:
+   take that full SHA from the previous `/release` report or its release notes, and check it the
+   same way. If it cannot be found or does not resolve, stop and ask the owner which commit is
+   live. Never guess a ref, and never use `acr-run-<id>` as one.
 
 3. Show `git log --oneline <live>..origin/main` in plain words (what users will notice), and list
    any new files in `server/managed/migrations/` — they run against the live database before
@@ -170,11 +171,14 @@ steps below apply to it unchanged; the merged history newest first is what About
 
 ## 2. Gate
 
-GitHub Actions is not running (billing), so this is the only gate. In a throwaway checkout of
-exactly `origin/main`:
+GitHub Actions is not running (billing), so this is the only gate (owner decision 2026-11-06;
+on 2026-12-01 the owner kept the tests on this machine rather than in the registry task, DG-61).
+Write down the full SHA of `origin/main` first; the gate tests exactly that commit, and step 3
+releases only that commit:
 
 ```bash
-git worktree add --detach .claude/worktrees/release-check origin/main
+SHA="$(git rev-parse --verify 'origin/main^{commit}')"
+git worktree add --detach .claude/worktrees/release-check "$SHA"
 pnpm -C .claude/worktrees/release-check install --frozen-lockfile
 NODE_OPTIONS=--max-old-space-size=4096 pnpm -C .claude/worktrees/release-check check
 git worktree remove --force .claude/worktrees/release-check
@@ -233,8 +237,17 @@ a code fault is fixed forward instead.
 ## 3. Release
 
 ```bash
-az acr task run --subscription "$SUB" -r "$ACR" -n "$ACR_TASK" --no-logs -o tsv --query runId
+az acr task run --subscription "$SUB" -r "$ACR" -n "$ACR_TASK" \
+  --set commit="$SHA" --set subscription="$SUB" --set resourceGroup="$RG" \
+  --no-logs -o tsv --query runId
 ```
+
+`commit` is the SHA the gate tested (step 2). The task's first step compares it with the commit
+it cloned from GitHub main and stops before building anything if they differ, which means main
+moved after the gate: start again at step 1. Without `commit` the task refuses to run. The new
+revision records that SHA as `ATLAS_RELEASE_COMMIT`. Pass `subscription` and `resourceGroup` too,
+so the run does not depend on how a run-time value combines with the values the task was
+created with.
 
 Then poll `az acr task show-run --subscription "$SUB" -r "$ACR" --run-id <id> --query status -o tsv`
 every 30 s in the background until it is `Succeeded`, `Failed`, `Canceled`, `Error` or

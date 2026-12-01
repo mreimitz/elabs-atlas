@@ -1,5 +1,7 @@
-# Azure Container Registry task that releases the head of GitHub main when it
-# is run: `az acr task run -n <task>` (the pack's azure.registryTask) (the /release command,
+# Azure Container Registry task that releases the head of GitHub main, once
+# /release has tested it, when it is run:
+# `az acr task run -n <task> --set commit=<full SHA>` (the pack's
+# azure.registryTask) (the /release command,
 # docs/deploy-to-azure.md, "Releasing"). It has no commit trigger. It builds
 # the four images inside the registry (atlas, atlas-ops, the private
 # render service atlas-render, DG-382, and the private convert service
@@ -24,9 +26,17 @@
 # depend on whether the builder reads a Dockerfile's own ignore file; the
 # convert image's list (services/convert/Dockerfile.dockerignore) replaces it
 # in turn before the last build.
+# The first step, scripts/deploy/release-commit.sh (DG-61), refuses the run
+# unless the clone is exactly the commit /release tested, given as the run
+# value `commit` (`az acr task run --set commit=<full SHA>`); the release
+# step records that SHA on the revision. Never give `commit` to
+# `az acr task create`: a stored value would match only one commit.
 version: v1.1.0
 stepTimeout: 1800
 steps:
+  - id: commit
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 bash scripts/deploy/release-commit.sh
+    env: ["ATLAS_RELEASE_SHA={{.Values.commit}}"]
   - id: context
     cmd: mcr.microsoft.com/azure-cli:2.91.0 bash scripts/deploy/registry-context.sh
   - id: build-runtime
@@ -57,6 +67,6 @@ steps:
     env:
       - ATLAS_ACR_NAME={{.Run.RegistryName}}
       - ATLAS_RUN_ID={{.Run.ID}}
-      - ATLAS_RUN_COMMIT={{.Run.Commit}}
+      - ATLAS_RUN_COMMIT={{.Values.commit}}
       - ATLAS_SUBSCRIPTION={{.Values.subscription}}
       - ATLAS_RESOURCE_GROUP={{.Values.resourceGroup}}

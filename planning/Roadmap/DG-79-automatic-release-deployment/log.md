@@ -1,5 +1,9 @@
 # DG-79 log
 
+## 2026-12-01
+
+* **Gap closed in code (from DG-61, base e31ae319)**: `/release` passes `origin/main`'s full tested SHA as the run value `commit`; the task's first step (`scripts/deploy/release-commit.sh`) refuses the run unless its clone is exactly that commit, and the release step records it as `ATLAS_RUN_COMMIT`, so the revision's `ATLAS_RELEASE_COMMIT` is the real SHA and `/release` step 1 can use it as `<live>`. Releases made before this still show `acr-run-<id>`. Unit-tested in throwaway git repositories; the live registry run stays in pilot acceptance (DG-456).
+
 ## 2026-11-24
 
 * **Gap added (from DG-61)**: the release task does not record the real commit; every hand-started `/release` run records `acr-run-<id>`, which `/release` step 3 cannot use as a git ref. Wanted: `/release` passes `origin/main`'s SHA as a run value and the task checks its clone matches. Until then `/release` step 3 takes the previous release's commit from its report or notes, or asks the owner. The live proof is in pilot acceptance (DG-456).

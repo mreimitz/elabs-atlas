@@ -1672,3 +1672,25 @@ test("monitoring dashboard (DG-81): the workbook holds exactly the documented lo
   assert.match(workbook, /serializedData: string\(workbookContent\)/);
   assert.match(monitoring, /map\(workbookQueries, panel => \{/);
 });
+
+test("the release task refuses any commit but the one /release tested, and records it (DG-61)", () => {
+  // The first step compares the clone with the SHA /release passed, before
+  // the context is prepared or anything is built.
+  const steps = [...releaseTask.matchAll(/^ {2}- id: ([a-z-]+)\n/gm)].map(
+    (match) => match[1],
+  );
+  assert.equal(steps[0], "commit");
+  assert.ok(steps.indexOf("commit") < steps.indexOf("context"));
+  assert.match(
+    releaseTask,
+    /\n {2}- id: commit\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ bash scripts\/deploy\/release-commit\.sh\n {4}env: \["ATLAS_RELEASE_SHA=\{\{\.Values\.commit\}\}"\]\n/,
+  );
+  // The revision records the tested SHA, never the run's own commit value.
+  assert.match(
+    releaseTask,
+    /\n {6}- ATLAS_RUN_COMMIT=\{\{\.Values\.commit\}\}\n/,
+  );
+  assert.doesNotMatch(releaseTask, /\{\{\.Run\.Commit\}\}/);
+  const release = read(".claude/commands/release.md");
+  assert.match(release, /--set commit=/);
+});

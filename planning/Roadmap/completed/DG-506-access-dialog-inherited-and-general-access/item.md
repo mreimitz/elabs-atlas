@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Who has access: inherited people shown, one General access choice"
 description: "The access dialog for a folder or document lists people who reach it through a parent folder, marked Through '<folder>' and not removable there, and one General access choice (Only people listed / Everyone signed in / Same as parent folder) replaces the Restricted folder checkbox and the Add everyone button."
 tags: ["roadmap", "DG-506"]
-timestamp: "2026-12-01T11:23:00Z"
-status: "active"
+timestamp: "2026-12-01T15:21:12Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ Owner, 2026-11-30: the access modals are terrible; people cannot see who really 
 
 ## Milestones
 
-- [ ] Server read returns inherited grants with their source folder (one extra read), behind the existing policy checks
-- [ ] General access choice stored and enforced on the server, mapping today's restricted flag and everyone grant without data loss
-- [ ] Dialog UI: inherited rows marked and not removable, General access control; walk steps accessDialogWalk and singleAssetShareWalk updated
-- [ ] MCP: folder_access_get and asset_access_get return inherited rows; folder_access_set takes the General access value; docs/managed-mcp.md rows and contract version bumped
+- [x] Server read returns inherited grants with their source folder (one extra read), behind the existing policy checks
+- [x] General access choice stored and enforced on the server, mapping today's restricted flag and everyone grant without data loss
+- [x] Dialog UI: inherited rows marked and not removable, General access control; walk steps accessDialogWalk and singleAssetShareWalk updated
+- [x] MCP: folder_access_get and asset_access_get return inherited rows; folder_access_set takes the General access value; docs/managed-mcp.md rows and contract version bumped
 
 ## Linked research
 

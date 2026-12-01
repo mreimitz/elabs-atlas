@@ -12,3 +12,4 @@
   * Carry-overs, not blocking: in curated areas the corner Close is hidden from the start (raised with the supervisor); Make owner on an inherited row is a possible follow-up; reviewer finding 3 (narrow the catch around the inherited read) skipped because the outage stub throws a plain Error and narrowing would bring back the round-1 blocker.
 * **Started (lead, 2026-12-01)**: branch `wp/DG-506` on a7ae1fef. Owner decision on the visual restyle and the four lead readings recorded in the item.
 * **Initialization**: Created roadmap item [item.md](item.md).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 4 milestone(s) ticked. (task board waived)

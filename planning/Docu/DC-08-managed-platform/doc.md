@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T15:16:33Z"
+timestamp: "2026-12-01T15:21:12Z"
 status: "current"
 ---
 
@@ -2762,6 +2762,21 @@ Completed 2026-12-01. Roadmap item: [DG-507](/Roadmap/completed/DG-507-users-adm
 - `src/managed/admin/`
 - `server/managed/repositories/administration.mjs`
 - `server/managed/admin-services.mjs`
+
+### DG-506 — Who has access: inherited people shown, one General access choice
+
+Completed 2026-12-01. Roadmap item: [DG-506](/Roadmap/completed/DG-506-access-dialog-inherited-and-general-access/item.md).
+
+**Shipped:** The access dialog for a folder or document lists people who reach it through a folder above (Through "<folder>", or Through a folder above when the caller cannot read that folder), not removable there; one General access choice (Only people listed, Everyone signed in, Same as parent folder) replaces the Restricted checkbox and Add everyone; the role is a quiet menu holding Remove access and Make owner, and the Change owner button is gone (add the person, then Make owner). Folder and document access reads return inherited rows and General access, a folder save takes generalAccess or accessMode (exactly one), and MCP folder_access_get, asset_access_get and folder_access_set carry the same (API 1.53.0, MCP tool contract 4.24.0). No migration: General access is derived. Landed as ac1696a3 by the supervisor; checks before landing are in the item log (access unit tests, managed-asset-grants DB suite 14 of 14, eight walk steps green).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** In Public, Catalog and Design the corner Close of the access dialog is hidden from the start (raised with the supervisor, not yet decided); Make owner on an inherited row is not offered; a possible follow-up, no item yet.
+
+**Where the code lives:**
+
+- `server/managed`
+- `src`
 
 ### DG-56 — Folder access and ownership management UI
 

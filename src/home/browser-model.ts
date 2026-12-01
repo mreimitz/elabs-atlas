@@ -1,5 +1,5 @@
 /** Shared read model and selectors for Home's grid and table. No document writes. */
-import { useHostedSearch } from "../managed/full-text-search";
+import { SEARCH_MAX_PAGES, useFilterHits } from "../managed/full-text-search";
 import { hitMatch } from "../managed/library-collections";
 import type { SearchHit as ServerSearchHit } from "../managed/guards";
 import { useEffect, useMemo } from "react";
@@ -75,6 +75,8 @@ export interface WorkspaceBrowseItem extends BrowseBase {
   assetKind?: ItemAssetKind;
   /** DG-111 step 6: a hosted document's server full-text evidence for the current query. */
   serverMatch?: EntryMatch;
+  /** DG-482: its place in the search window's answer; Home lists the hits in that order. */
+  serverRank?: number;
   thumbnail?: string;
   file: WorkspaceFile;
 }
@@ -259,11 +261,11 @@ export function withServerHits(
   if (!hits) return [...items];
   const byPath = new Map(items.map((item) => [item.path, item]));
   const out: WorkspaceBrowseItem[] = [];
-  for (const hit of hits) {
+  for (const [serverRank, hit] of hits.entries()) {
     const path = managedPath(hit.id);
     const listed = byPath.get(path);
     if (listed) {
-      out.push({ ...listed, serverMatch: hitMatch(hit) });
+      out.push({ ...listed, serverMatch: hitMatch(hit), serverRank });
       continue;
     }
     const kind = hostedCollectionKind(
@@ -285,6 +287,7 @@ export function withServerHits(
         "",
       mtime: 0,
       serverMatch: hitMatch(hit),
+      serverRank,
       file: {
         path,
         title: hit.title,
@@ -456,6 +459,14 @@ export function searchBrowseItems(
       (a, b) =>
         (a.item.source === "workspace" ? 0 : 1) -
           (b.item.source === "workspace" ? 0 : 1) ||
+        // DG-482: the search window's order for its hits (only they carry a rank).
+        // An unranked item never ties the top hit.
+        (a.item.source === "workspace"
+          ? (a.item.serverRank ?? Number.MAX_SAFE_INTEGER)
+          : 0) -
+          (b.item.source === "workspace"
+            ? (b.item.serverRank ?? Number.MAX_SAFE_INTEGER)
+            : 0) ||
         score(b.item, query, b.match!) - score(a.item, query, a.match!) ||
         naturalCompare(a.item.title, b.item.title),
     );
@@ -661,6 +672,18 @@ const settled = (status: LoadStatus | undefined) =>
   status === "ready" || status === "error";
 
 /**
+ * DG-482 (owner decision 2026-12-01): the hits the Home library filter narrows by, the search
+ * window's answer read up to four pages of 50 (the tree filter reads one).
+ */
+export function useHomeSearchHits(
+  query: string,
+  enabled: boolean,
+  client?: NonNullable<Parameters<typeof useFilterHits>[2]>["client"],
+): readonly ServerSearchHit[] | null {
+  return useFilterHits(query, enabled, { pages: SEARCH_MAX_PAGES, client });
+}
+
+/**
  * DG-111 step 2: a hosted session's documents, from the managed server's folder listings (the
  * loaders the sidebar uses). A collection page loads the Personal and Shared areas, the folder
  * index, and the first page of every known folder (bounded, library folders first); the catalog
@@ -690,10 +713,9 @@ function useHostedDocuments(enabled: boolean): {
   }, [wanted, targets]);
   const rootId =
     personal.area?.status === "ready" ? personal.area.root.id : null;
-  // DG-111 step 6: Home search asks the server (the same request the sidebar search makes).
-  const server = useHostedSearch(query, enabled);
-  const serverHits =
-    server.query && !server.pending && !server.error ? server.hits : null;
+  // DG-482 (owner decision 2026-12-01): Home search reads the search window's answer, its
+  // hits in its order; loaded titles stand in while it is pending or failed.
+  const serverHits = useHomeSearchHits(query, enabled);
   const items = useMemo(
     () =>
       enabled

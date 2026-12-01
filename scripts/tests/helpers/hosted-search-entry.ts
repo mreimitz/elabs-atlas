@@ -12,8 +12,6 @@ export {
 export {
   searchHosted,
   searchText,
-  shareSearch,
-  resetHostedSearch,
   SEARCH_MAX_PAGES,
 } from "../../../src/managed/full-text-search";
 export { searchManaged } from "../../../src/managed/library-collections";

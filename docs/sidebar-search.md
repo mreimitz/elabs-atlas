@@ -18,14 +18,21 @@ assistive technology, and the full field value is available on hover.
 
 ## Hosted search
 
-In a hosted session the sidebar search, Home search and the command palette ask the server
-(`GET /api/v1/search`, see `docs/managed-platform-contract.md`). The server matches the same
-fields as local search except file names, paths and folders (a hosted document's name is its
-title), and returns only documents the person may read: the current text for documents they may
-author, the current publication for documents they may only read. Results render with the same
-title highlight and evidence lines as local rows. While the answer for a query is pending (or
-after a failure), the sidebar and Home match the titles of the documents already loaded; the
-browser never filters by access itself. At most four pages of 50 hits load per query.
+In a hosted session the search window (Cmd/Ctrl+K, which the sidebar field opens), the Home
+library filter and the explorer's tree filter ask the server (`GET /api/v1/search`, see
+`docs/managed-platform-contract.md`). The two filters narrow their list in place but ask the
+search window's own question (objective `find`) and list its hits in its order, so all three
+agree; folders and catalog entries the tree lists from loaded data follow the answer's hits.
+The filters take the answer at whatever stage it reached (the last word read as a prefix while
+typing, then `infix`, `corrected` or `any`) and show no notice of it, so a filter may narrow by a
+corrected word, or by only some of the words, without saying so; the search window names the
+stage. The server matches the same fields as local search except file names, paths and folders
+(a hosted document's name is its title), and returns only documents the person may read: the
+current text for documents they may author, the current publication for documents they may only
+read. Results render with the same title highlight and evidence lines as local rows. While the
+answer for a query is pending (or after a failure), the sidebar and Home match the titles of the
+documents already loaded; the browser never filters by access itself. Home reads at most four
+pages of 50 hits per query, the tree one page.
 
 A Markdown document is found by its body text, its headings and its heading ids (`{#id}`), each
 its own field, as well as its title. Front matter, link addresses and machine attributes of a
@@ -47,10 +54,13 @@ optional `folder` keeps the documents in that folder's tree, and each page is ra
 title or catalog name first, then a title, label or alias match, then a heading or other named
 part, then body text), with matching catalog entries on the first page. When the server could
 not use the index (for example before its backfill finished), the tool's result carries
-`indexed: false`. The web search gains no kind filter and no ranking: it keeps its order and,
-like the tool, finds Markdown documents by body, headings and heading ids.
+`indexed: false`. The web search window and the two filters read the server's ranked answer
+(objective `find`, DG-482) in its order and, like the tool, find Markdown documents by body,
+headings and heading ids.
 
 ## Browser regression check
 
 The local-mode browser check for this search was retired with that mode (2026-11-30). The hosted
-search is covered by `scripts/tests/hosted-full-text-search.test.mjs` and `scripts/tests/home-browser.test.mjs`.
+search is covered by `scripts/tests/hosted-full-text-search.test.mjs`,
+`scripts/tests/home-browser.test.mjs` and `scripts/tests/search-filter-answer.test.mjs` (the two
+filters ask the search window's question, keep its order and stay bounded).

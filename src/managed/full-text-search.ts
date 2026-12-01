@@ -2,9 +2,9 @@
  * DG-111 step 6: the hosted data source of full-text search. The server (`GET /api/v1/search`)
  * authorizes every result and matches the same fields local search does (titles, node ids,
  * references, icons, descriptions), so the browser never filters what the caller may read: it
- * shows what the server returned. Sidebar search and Home search share one
- * bounded request per query: at most `SEARCH_MAX_PAGES` pages of `SEARCH_PAGE_LIMIT`, debounced,
- * the previous query's request aborted, and recent answers cached for this page load.
+ * shows what the server returned. `searchHosted` reads a bounded number of pages of one query for
+ * the pickers. DG-482: the search window reads one ranked answer (`useFindAnswer`); the Home
+ * library filter and the explorer's tree filter read the same answer (`useFilterHits`).
  */
 import { useEffect, useRef, useState } from "react";
 import type { ManagedClient } from "./client";
@@ -19,8 +19,6 @@ export const SEARCH_PAGE_LIMIT = 50;
 export const SEARCH_MAX_PAGES = 4;
 /** DG-284 (RS-24 §"Global search layout and ranking"): 150 ms before a remote search starts. */
 export const SEARCH_DEBOUNCE_MS = 150;
-const CACHE_LIMIT = 20;
-const CACHE_MS = 30_000;
 
 export interface HostedSearchResult {
   hits: readonly SearchHit[];
@@ -32,21 +30,6 @@ export interface HostedSearchResult {
 
 /** DG-284: why a search has no answer. `unavailable`: the server said so (5xx). */
 export type HostedSearchFailure = "unavailable" | "failed";
-
-export interface HostedSearchState {
-  /** The trimmed query these hits answer; `""` when idle. */
-  query: string;
-  hits: readonly SearchHit[];
-  comments: readonly CommentSearchHit[];
-  /** A request for the current query is in flight. */
-  pending: boolean;
-  complete: boolean;
-  error: boolean;
-  /** DG-284: what failed, when `error`. */
-  failure?: HostedSearchFailure;
-  /** DG-284: ask again (a failure is never cached). */
-  retry: () => void;
-}
 
 /** The query as the server receives it, or `""` when there is nothing to search. */
 export function searchText(query: string): string {
@@ -81,188 +64,12 @@ export async function searchHosted(
   return { hits: [...hits.values()], comments, complete: false };
 }
 
-export { hitMatch } from "./library-collections";
-
-interface CachedSearch {
-  at: number;
-  result: Promise<HostedSearchResult>;
-  controller: AbortController;
-  /** Mounted searches waiting for this answer (sidebar, Home and palette share one). */
-  users: number;
-  settled: boolean;
-}
-
-const cache = new Map<string, CachedSearch>();
-
-type Run = (
-  client: Pick<ManagedClient, "searchDocuments">,
-  query: string,
-  signal: AbortSignal,
-) => Promise<HostedSearchResult>;
-
-function shareRun(
-  key: string,
-  query: string,
-  client: Pick<ManagedClient, "searchDocuments">,
-  run: Run,
-): { result: Promise<HostedSearchResult>; release: () => void } {
-  const now = Date.now();
-  let entry = cache.get(key);
-  if (!entry || now - entry.at >= CACHE_MS) {
-    const controller = new AbortController();
-    const created: CachedSearch = {
-      at: now,
-      controller,
-      users: 0,
-      settled: false,
-      result: run(client, query, controller.signal),
-    };
-    created.result.then(
-      () => {
-        created.settled = true;
-      },
-      () => {
-        created.settled = true;
-        // A failure is not remembered: the next search asks again.
-        if (cache.get(key) === created) cache.delete(key);
-      },
-    );
-    cache.set(key, created);
-    while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-    entry = created;
-  }
-  const shared = entry;
-  shared.users += 1;
-  let released = false;
-  return {
-    result: shared.result,
-    release() {
-      if (released) return;
-      released = true;
-      shared.users -= 1;
-      if (shared.users > 0 || shared.settled) return;
-      if (cache.get(key) === shared) cache.delete(key);
-      shared.controller.abort();
-    },
-  };
-}
-
-/**
- * One shared search for `query`: a recent answer, the request already in flight, or a new one.
- * `release` once the answer is no longer wanted: when no one else waits for an unsettled
- * request, it is aborted (a superseded keystroke stops paging) and forgotten.
- */
-export function shareSearch(
-  query: string,
-  client: Pick<ManagedClient, "searchDocuments"> = managedClient(),
-): { result: Promise<HostedSearchResult>; release: () => void } {
-  return shareRun(query, query, client, (c, q, signal) =>
-    searchHosted(c, q, signal),
-  );
-}
-
-/** Test seam: forget cached answers (also after a sign-in change). */
-export function resetHostedSearch(): void {
-  for (const entry of cache.values())
-    if (!entry.settled) entry.controller.abort();
-  cache.clear();
-}
-
 const NO_RETRY = () => {};
-
-const IDLE: HostedSearchState = {
-  query: "",
-  hits: [],
-  comments: [],
-  pending: false,
-  complete: true,
-  error: false,
-  retry: NO_RETRY,
-};
 
 /** DG-284: a 5xx (or a 503 the gateway sent) is "unavailable", anything else "failed". */
 function failureOf(error: unknown): HostedSearchFailure {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" && status >= 500 ? "unavailable" : "failed";
-}
-
-type Share = (query: string) => {
-  result: Promise<HostedSearchResult>;
-  release: () => void;
-};
-
-function useShared(
-  query: string,
-  enabled: boolean,
-  share: Share,
-): HostedSearchState {
-  const text = enabled ? searchText(query) : "";
-  const [state, setState] = useState<HostedSearchState>(IDLE);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!text) {
-      setState(IDLE);
-      return;
-    }
-    let live = true;
-    let release: (() => void) | undefined;
-    const retry = () => setAttempt((n) => n + 1);
-    setState((prev) => ({
-      ...prev,
-      pending: true,
-      error: false,
-      failure: undefined,
-      retry,
-    }));
-    const timer = window.setTimeout(() => {
-      const search = share(text);
-      release = search.release;
-      search.result.then(
-        (result) => {
-          if (live)
-            setState({
-              query: text,
-              hits: result.hits,
-              comments: result.comments,
-              complete: result.complete,
-              pending: false,
-              error: false,
-              retry,
-            });
-        },
-        (error: unknown) => {
-          if (live)
-            setState({
-              query: text,
-              hits: [],
-              comments: [],
-              complete: false,
-              pending: false,
-              error: true,
-              failure: failureOf(error),
-              retry,
-            });
-        },
-      );
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-      // A superseded query stops paging unless another view still waits for it.
-      release?.();
-    };
-    // `share` is a module function: stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, attempt]);
-  return text ? state : IDLE;
-}
-
-/** The server's hits for `query` while `enabled`; idle (no request) otherwise. */
-export function useHostedSearch(
-  query: string,
-  enabled: boolean,
-): HostedSearchState {
-  return useShared(query, enabled, shareSearch);
 }
 
 // ── DG-482: the search modal's one answer ─────────────────────────────────────────────────
@@ -443,4 +250,58 @@ export function useFindAnswer(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, titlesOnly, newestFirst, literal, attempt]);
   return text ? state : FIND_IDLE;
+}
+
+/**
+ * DG-482 (owner decision 2026-12-01, "Filter in place"): the hits the Home library filter and
+ * the explorer's tree filter narrow their list by. They ask the search window's own question (the
+ * same `useFindAnswer` request, objective find) and take its hits in its order, so the filters and
+ * the search window always agree. `null` while the answer for `query` is pending or failed, or
+ * when there is nothing to ask: the caller's loaded titles stand in then. `pages` follows the
+ * answer's next pages (Home lists up to four pages of 50, the tree one); a page that fails is
+ * counted, so a failure is never asked for without end.
+ */
+export function useFilterHits(
+  query: string,
+  enabled: boolean,
+  {
+    pages = 1,
+    client,
+  }: {
+    pages?: number;
+    client?: Pick<ManagedClient, "searchDocuments">;
+  } = {},
+): readonly SearchHit[] | null {
+  const text = enabled ? searchText(query) : "";
+  const find = useFindAnswer(
+    { text, titlesOnly: false, newestFirst: false, literal: false },
+    enabled,
+    client,
+  );
+  const asked = useRef({ text: "", more: 0 });
+  const { answer, pending, failure, hasMore, loadingMore, loadMore } = find;
+  useEffect(() => {
+    if (!answer || pending || failure) {
+      asked.current = { text: "", more: 0 };
+      return;
+    }
+    if (asked.current.text !== find.text)
+      asked.current = { text: find.text, more: 0 };
+    if (!hasMore || loadingMore || asked.current.more >= pages - 1) return;
+    asked.current.more += 1;
+    loadMore();
+  }, [
+    answer,
+    pending,
+    failure,
+    hasMore,
+    loadingMore,
+    loadMore,
+    find.text,
+    pages,
+  ]);
+  // The answer is for `find.text`: on the render a new query arrives it still holds the old one.
+  return text && find.text === text && answer && !pending && !failure
+    ? answer.items
+    : null;
 }

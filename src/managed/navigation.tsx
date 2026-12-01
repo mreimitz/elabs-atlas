@@ -113,7 +113,7 @@ import {
 import { tabChangeStream } from "./tab-change-stream";
 import { CollectionBranch } from "../shell/collection-branch";
 import { HighlightedText, MatchLine } from "../shell/search-evidence";
-import { useHostedSearch } from "./full-text-search";
+import { useFilterHits } from "./full-text-search";
 import {
   isFiltering,
   searchActions,
@@ -1800,11 +1800,9 @@ function ManagedLibrary({
   }, [filtering, known]);
 
   const catalog = useCatalog();
-  // DG-111 step 6: document results come from the server's full-text search; loaded titles
-  // stand in only while its answer for this query is pending (or after a failure).
-  const server = useHostedSearch(query, filtering);
-  const serverHits =
-    server.query && !server.pending && !server.error ? server.hits : undefined;
+  // DG-482 (owner decision 2026-12-01): document results are the search window's answer, its
+  // hits in its order; loaded titles stand in only while it is pending (or after a failure).
+  const serverHits = useFilterHits(query, filtering) ?? undefined;
   const hits = useMemo(
     () =>
       filtering

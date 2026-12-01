@@ -1,8 +1,8 @@
 /**
  * DG-111 step 6: the browser side of hosted full-text search. The server's hits (authorized per
- * result in the server) become the document results of sidebar search, Home search and the ⌘K
- * palette, rendered with local search's evidence rows; loaded titles stand in only while the
- * answer is pending. The shared matcher finds node ids, references and icons and bounds every
+ * result in the server) become the document results of the explorer's tree filter and Home
+ * search, rendered with local search's evidence rows and, since DG-482, in the search window's
+ * order; loaded titles stand in only while the answer is pending. The shared matcher finds node ids, references and icons and bounds every
  * snippet.
  */
 import assert from "node:assert/strict";
@@ -265,52 +265,6 @@ test("security review: snippets and titles stay inside the SearchHit schema", as
   );
 });
 
-test("a superseded search is aborted; a shared one only when its last view lets go", async () => {
-  ui.resetHostedSearch();
-  const signals = [];
-  const pending = {
-    searchDocuments({ signal }) {
-      signals.push(signal);
-      return new Promise((_, reject) =>
-        signal.addEventListener("abort", () => reject(signal.reason)),
-      );
-    },
-  };
-  // Sidebar and palette wait for the same query: one request.
-  const sidebar = ui.shareSearch("lake", pending);
-  const palette = ui.shareSearch("lake", pending);
-  assert.equal(signals.length, 1);
-  sidebar.release();
-  sidebar.release(); // idempotent
-  assert.equal(signals[0].aborted, false, "the palette still waits");
-  palette.release();
-  assert.equal(signals[0].aborted, true, "nobody waits: aborted");
-  await assert.rejects(sidebar.result);
-  // An aborted search is forgotten: the same query asks again.
-  const again = ui.shareSearch("lake", pending);
-  assert.equal(signals.length, 2);
-  again.release();
-  assert.equal(signals[1].aborted, true);
-  // A settled answer is cached and never aborted.
-  let calls = 0;
-  const answered = {
-    async searchDocuments({ signal }) {
-      calls++;
-      signals.push(signal);
-      return { items: [hit(1, "Lake")], nextCursor: null };
-    },
-  };
-  const first = ui.shareSearch("done", answered);
-  assert.equal((await first.result).hits.length, 1);
-  first.release();
-  assert.equal(signals.at(-1).aborted, false);
-  const cachedAnswer = ui.shareSearch("done", answered);
-  assert.equal((await cachedAnswer.result).hits.length, 1);
-  assert.equal(calls, 1);
-  cachedAnswer.release();
-  ui.resetHostedSearch();
-});
-
 test("searchHosted follows cursors with the same query, bounded, each hit once", async () => {
   const calls = [];
   const client = {
@@ -423,6 +377,40 @@ test("Home search: server hits replace the loaded items and keep their evidence"
   );
   const [result] = ui.searchBrowseItems(items, "databases");
   assert.deepEqual(result.match.reasons, evidence);
+});
+
+test("Home search lists the answer's hits in the answer's order (DG-482, filter in place)", () => {
+  // The search window ranks "Lake notes" above "Lake"; Home's own title score would put the
+  // exact title first. The answer's order holds, so Home and the search window agree.
+  const items = ui.withServerHits(
+    [],
+    [hit(2, "Lake notes"), hit(1, "Lake"), hit(3, "Old lake")],
+    [team],
+    null,
+  );
+  assert.deepEqual(
+    ui.searchBrowseItems(items, "lake").map((one) => one.item.title),
+    ["Lake notes", "Lake", "Old lake"],
+  );
+  // Without an answer (pending or failed) the loaded titles stand in, ranked as before.
+  const loaded = items.map((item) => ({
+    ...item,
+    serverMatch: undefined,
+    serverRank: undefined,
+  }));
+  assert.deepEqual(
+    ui.searchBrowseItems(loaded, "lake").map((one) => one.item.title),
+    ["Lake", "Lake notes", "Old lake"],
+  );
+  // A workspace item without a rank never ties the answer's top hit: it follows every hit,
+  // even when its own title would score higher.
+  const unranked = { ...loaded[1], id: "workspace:unranked" };
+  assert.deepEqual(
+    ui
+      .searchBrowseItems([unranked, ...items], "lake")
+      .map((one) => one.item.title),
+    ["Lake notes", "Lake", "Old lake", "Lake"],
+  );
 });
 
 const commentHit = (n, extra = {}) => ({

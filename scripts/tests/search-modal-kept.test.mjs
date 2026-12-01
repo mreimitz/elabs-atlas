@@ -1,7 +1,7 @@
 // DG-482: assertions moved here from the old palette's tests, for the code the search modal
 // keeps: opening a comment thread from a row (DG-216), the comment row's author words, the
-// folder trail of a row's path, a failed sidebar/Home search and its Try again (DG-284), and the
-// short date of a row. Synthetic client only.
+// folder trail of a row's path, and the short date of a row. The failed search and its Try again
+// (DG-284) are the search window's own test (`search-modal-find.test.mjs`).
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -35,9 +35,6 @@ const ui = (
     },
   )
 ).module;
-const { act, createElement: h, createRoot } = ui;
-
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const commentHit = (extra = {}) => ({
   threadId: id(201),
@@ -52,24 +49,6 @@ const commentHit = (extra = {}) => ({
   createdAt: "2026-10-26T10:00:00.000Z",
   ...extra,
 });
-const hit = (n, title) => ({
-  id: id(n),
-  title,
-  kind: "diagram",
-  folderId: null,
-  source: "head",
-  titleMatch: true,
-  titleRanges: [],
-  matches: [],
-});
-const noAreas = {
-  personal: async () => {
-    throw new Error("no area");
-  },
-  sharedFolders: async () => {
-    throw new Error("no area");
-  },
-};
 
 test("a comment row: author on asset, and 'Someone' when the thread has no author", () => {
   assert.equal(ui.commentTitle(commentHit()), "Eve on Lakehouse");
@@ -107,63 +86,4 @@ test("a row's date is short, with the year only when it is not this year", () =>
   assert.equal(ui.shortDate("2026-11-20T10:00:00Z", now), "20 Nov");
   assert.equal(ui.shortDate("2025-11-20T10:00:00Z", now), "20 Nov 2025");
   assert.equal(ui.shortDate("not a date", now), "not a date");
-});
-
-async function mount(hook, props) {
-  let seen = null;
-  function Probe({ value }) {
-    seen = hook(...value);
-    return null;
-  }
-  const host = document.createElement("div");
-  const view = createRoot(host);
-  await act(async () => view.render(h(Probe, { value: props })));
-  return {
-    get seen() {
-      return seen;
-    },
-    unmount: () => act(async () => view.unmount()),
-  };
-}
-
-test("a failed search says whether the server is unavailable, and Try again asks again", async () => {
-  ui.resetHostedSearch();
-  let answer = () =>
-    Promise.reject(Object.assign(new Error("down"), { status: 503 }));
-  const asked = [];
-  ui.configureManaged({
-    source: noAreas,
-    client: {
-      searchDocuments(options) {
-        asked.push(options.query);
-        return answer();
-      },
-    },
-  });
-  const probe = await mount(ui.useHostedSearch, ["lake", true]);
-  await act(() => wait(220));
-  assert.equal(probe.seen.error, true);
-  assert.equal(probe.seen.failure, "unavailable");
-  assert.equal(probe.seen.pending, false);
-  answer = () => Promise.reject(new Error("offline"));
-  await act(async () => probe.seen.retry());
-  assert.equal(probe.seen.pending, true, "asking again shows as pending");
-  await act(() => wait(220));
-  assert.equal(probe.seen.failure, "failed");
-  answer = async () => ({ items: [hit(1, "Lake")], nextCursor: null });
-  await act(async () => probe.seen.retry());
-  await act(() => wait(220));
-  assert.equal(probe.seen.error, false);
-  assert.equal(probe.seen.failure, undefined);
-  assert.deepEqual(
-    probe.seen.hits.map((x) => x.title),
-    ["Lake"],
-  );
-  assert.deepEqual(
-    asked,
-    ["lake", "lake", "lake"],
-    "a failure is never cached",
-  );
-  await probe.unmount();
-  ui.resetHostedSearch();
 });

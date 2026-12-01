@@ -83,8 +83,10 @@ const declaration = (text, symbol) => {
   return found[0];
 };
 
-// Built-in role definitions by ID. Only the first five may be assigned; the
-// others are named so that a failure says what was added.
+// Built-in role definitions by ID. Only the first four may be assigned; the
+// others are named so that a failure says what was added. Contributor is no
+// longer assigned: the release identities hold the custom release role
+// instead (DG-64).
 const ROLE_NAMES = {
   "4633458b-17de-408a-b874-0445c86b69e6": "Key Vault Secrets User",
   "b86a8fe4-44ce-4948-aee5-eccb2c155cd7": "Key Vault Secrets Officer",
@@ -99,7 +101,8 @@ const ROLE_NAMES = {
 };
 
 // Every role assignment in every Bicep file: the resource type of its scope,
-// its role and its principal expression.
+// its role and its principal expression. A custom role is named after the
+// role definition resource it refers to ("custom role <symbol>").
 const roleAssignments = () =>
   Object.entries(infra).flatMap(([file, text]) => {
     const decls = declarations(text);
@@ -113,8 +116,30 @@ const roleAssignments = () =>
         ),
       ].map((m) => [m[1], m[2]]),
     );
+    // A custom role: a `var` holding the ID made from the name of a role
+    // definition declared in the same file.
+    const definitions = decls.filter(
+      (d) => d.type === "Microsoft.Authorization/roleDefinitions",
+    );
+    const customRoles = new Map(
+      [
+        ...text.matchAll(
+          /^var (\w+) = subscriptionResourceId\('Microsoft\.Authorization\/roleDefinitions', (\w+)\)$/gm,
+        ),
+      ].map((m) => {
+        const definition = definitions.find((d) =>
+          d.body.includes(`\n  name: ${m[2]}\n`),
+        );
+        assert.ok(definition, `${file} ${m[1]}: no role definition ${m[2]}`);
+        return [m[1], `custom role ${definition.symbol}`];
+      }),
+    );
     // No role definition is referenced in any other form.
-    assert.equal(count(text, /roleDefinitions/g), roles.size, file);
+    assert.equal(
+      count(text, /roleDefinitions/g),
+      roles.size + customRoles.size + definitions.length,
+      file,
+    );
     const assignments = decls.filter(
       (d) => d.type === "Microsoft.Authorization/roleAssignments",
     );
@@ -125,12 +150,13 @@ const roleAssignments = () =>
     );
     return assignments.map((d) => {
       const scope = d.body.match(/^ +scope: (\w+)(?:\[\w+\])?$/m)?.[1];
-      const role = roles.get(d.body.match(/roleDefinitionId: (\w+)/)?.[1]);
+      const id = d.body.match(/roleDefinitionId: (\w+)/)?.[1];
+      const role = roles.get(id);
       return {
         file,
         symbol: d.symbol,
         scope: scope ? types.get(scope) : "resourceGroup",
-        role: ROLE_NAMES[role] ?? `unknown role ${role}`,
+        role: customRoles.get(id) ?? ROLE_NAMES[role] ?? `unknown role ${role}`,
         principal: d.body.match(/principalId: (\w+)/)?.[1],
       };
     });
@@ -666,10 +692,12 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
       )
       .sort(),
     [
-      "main.bicep deployerContributor: Contributor on resourceGroup to deploymentPrincipalId",
+      "main.bicep deployerRelease: custom role releaseRoleDefinition on resourceGroup to deploymentPrincipalId",
+      "main.bicep releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup to releaseTaskPrincipalId",
       "modules/keyvault.bicep officer: Key Vault Secrets Officer on Microsoft.KeyVault/vaults to vaultOfficerPrincipalId",
       "modules/registry.bicep pull: AcrPull on Microsoft.ContainerRegistry/registries to principalId",
       "modules/registry.bicep push: AcrPush on Microsoft.ContainerRegistry/registries to pushPrincipalId",
+      "modules/registry.bicep taskPull: AcrPull on Microsoft.ContainerRegistry/registries to taskPullPrincipalId",
       "modules/secret-access.bicep readers: Key Vault Secrets User on Microsoft.KeyVault/vaults/secrets to principalId",
     ],
   );
@@ -717,6 +745,307 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
       /if \(deployWorkloads(?: && (?:render|convert)Service)?\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
       workload,
     );
+});
+
+// The custom role of the two release identities (DG-64 milestone "Narrower
+// deployer role"): exactly what a release does, every `az` call of
+// scripts/deploy/ mapped below (AZ_COMMANDS). Not yet checked against Azure;
+// a full release under it is in pilot acceptance (DG-456). Changing it
+// changes this list on purpose.
+const RELEASE_ROLE_ACTIONS = [
+  "Microsoft.App/containerApps/read",
+  "Microsoft.App/containerApps/write",
+  "Microsoft.App/containerApps/revisions/*",
+  "Microsoft.App/jobs/read",
+  "Microsoft.App/jobs/write",
+  "Microsoft.App/jobs/start/action",
+  "Microsoft.App/jobs/stop/action",
+  "Microsoft.App/jobs/executions/read",
+  "Microsoft.App/managedEnvironments/read",
+  "Microsoft.App/managedEnvironments/join/action",
+  "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
+  "Microsoft.ContainerRegistry/registries/read",
+  "Microsoft.ContainerRegistry/registries/runs/read",
+  "Microsoft.ContainerRegistry/registries/tasks/read",
+];
+
+test("release role (DG-64): both release identities hold one custom role limited to a release, never Contributor", () => {
+  const assignments = roleAssignments();
+  // The release workflow's principal (in the registry module: the push
+  // principal) and the registry release task's identity (there: the task's
+  // pull principal).
+  const releasePrincipals = [
+    "deploymentPrincipalId",
+    "releaseTaskPrincipalId",
+    "pushPrincipalId",
+    "taskPullPrincipalId",
+  ];
+  for (const a of assignments)
+    if (releasePrincipals.includes(a.principal))
+      assert.ok(
+        !["Contributor", "Owner", "User Access Administrator"].includes(a.role),
+        `${a.file} ${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}; a release identity gets the custom release role, never ${a.role}`,
+      );
+  assert.match(infra["modules/registry.bicep"], /^param pushPrincipalId /m);
+  assert.match(main, /^ {4}pushPrincipalId: deploymentPrincipalId\n/m);
+  assert.deepEqual(
+    assignments
+      .filter((a) => a.file === "main.bicep")
+      .map((a) => `${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}`)
+      .sort(),
+    [
+      "deployerRelease: custom role releaseRoleDefinition on resourceGroup to deploymentPrincipalId",
+      "releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup to releaseTaskPrincipalId",
+    ],
+  );
+
+  // One custom role definition in all templates, scoped to the resource
+  // group, with a fixed name.
+  assert.deepEqual(
+    Object.entries(infra).flatMap(([file, text]) =>
+      declarations(text)
+        .filter((d) => d.type === "Microsoft.Authorization/roleDefinitions")
+        .map((d) => `${file} ${d.symbol}`),
+    ),
+    ["main.bicep releaseRoleDefinition"],
+  );
+  const definition = declaration(main, "releaseRoleDefinition").body;
+  assert.match(
+    definition,
+    /= if \(!empty\(deploymentPrincipalId\) \|\| !empty\(releaseTaskPrincipalId\)\) \{\n {2}name: releaseRoleName\n/,
+  );
+  assert.match(
+    main,
+    /^var releaseRoleName = guid\(resourceGroup\(\)\.id, 'atlas-release-role'\)$/m,
+  );
+  assert.match(
+    main,
+    /^var releaseRole = subscriptionResourceId\('Microsoft\.Authorization\/roleDefinitions', releaseRoleName\)$/m,
+  );
+  assert.match(definition, /^ {4}type: 'CustomRole'$/m);
+  assert.match(
+    definition,
+    /^ {4}assignableScopes: \[\n {6}resourceGroup\(\)\.id\n {4}\]$/m,
+  );
+
+  // Exactly the milestone's actions, no data action and no exclusion.
+  const permissions = arrayBlock(definition, "    permissions: [");
+  assert.equal(count(permissions, /^ {6}\{$/gm), 1, "one permission entry");
+  const actionsBlock = arrayBlock(permissions, "        actions: [");
+  const lines = actionsBlock.split("\n").slice(1);
+  const actions = lines.map((line) => line.match(/^ {10}'([^']+)'$/)?.[1]);
+  assert.ok(!actions.includes(undefined), actionsBlock);
+  assert.equal(new Set(actions).size, actions.length, "no repeated action");
+  assert.deepEqual(
+    [...actions].sort(),
+    [...RELEASE_ROLE_ACTIONS].sort(),
+    "the release role's actions",
+  );
+  for (const key of ["notActions", "dataActions", "notDataActions"])
+    assert.match(permissions, new RegExp(`^ {8}${key}: \\[\\]$`, "m"), key);
+  assert.equal(
+    count(permissions, /^ {8}\w+:/gm),
+    4,
+    "actions, notActions, dataActions, notDataActions only",
+  );
+
+  // Each assignment has a fixed name and waits for the definition.
+  for (const [symbol, principal] of [
+    ["deployerRelease", "deploymentPrincipalId"],
+    ["releaseTaskRelease", "releaseTaskPrincipalId"],
+  ])
+    assert.match(
+      declaration(main, symbol).body,
+      new RegExp(
+        `= if \\(!empty\\(${principal}\\)\\) \\{\\n {2}name: guid\\(resourceGroup\\(\\)\\.id, ${principal}, releaseRole\\)\\n {2}dependsOn: \\[\\n {4}releaseRoleDefinition\\n {2}\\]\\n`,
+      ),
+      symbol,
+    );
+});
+
+test("release task identity (DG-64): AcrPull on the registry and the release role, both only when releaseTaskPrincipalId is set", () => {
+  // The main template's parameter behind a module's parameter.
+  const passed = (file, name) => {
+    if (file === "main.bicep") return name;
+    const module = declarations(main).find(
+      (d) => d.kind === "module" && d.type === file,
+    );
+    return module?.body.match(new RegExp(`^ {4}${name}: (\\w+)$`, "m"))?.[1];
+  };
+  // The assignments that name the task's identity. Each one's
+  // `if (!empty(...))` condition must be that same parameter: that condition
+  // is the proof that an empty releaseTaskPrincipalId creates none of them.
+  const forTask = () =>
+    roleAssignments()
+      .filter((a) => passed(a.file, a.principal) === "releaseTaskPrincipalId")
+      .filter((a) => {
+        const condition = declaration(infra[a.file], a.symbol).body.match(
+          /^resource \w+ '[^']+' = if \(!empty\((\w+)\)\) \{\n/,
+        )?.[1];
+        assert.equal(
+          passed(a.file, condition),
+          "releaseTaskPrincipalId",
+          `${a.file} ${a.symbol}: exists only with releaseTaskPrincipalId`,
+        );
+        return true;
+      })
+      .map((a) => `${a.file} ${a.symbol}: ${a.role} on ${a.scope}`)
+      .sort();
+  const set = forTask();
+  assert.deepEqual(set, [
+    "main.bicep releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup",
+    "modules/registry.bicep taskPull: AcrPull on Microsoft.ContainerRegistry/registries",
+  ]);
+  assert.equal(
+    set.filter((a) =>
+      a.endsWith(": AcrPull on Microsoft.ContainerRegistry/registries"),
+    ).length,
+    1,
+  );
+  // The parameter reaches nothing else (no workload's pull list, no push):
+  // its declaration, the role's condition, the registry module and the
+  // assignment's condition, name and principal.
+  assert.equal(count(main, /releaseTaskPrincipalId/g), 6);
+  assert.match(
+    infra["modules/registry.bicep"],
+    /^param taskPullPrincipalId string = ''$/m,
+  );
+});
+
+// What each `az` command in scripts/deploy/ needs from Azure (DG-64).
+// `actions` must be in the release role; `other` says what else grants the
+// call, or why it needs no Azure role. A new `az` command fails the test
+// below until it is added here.
+const REGISTRY_READ = "Microsoft.ContainerRegistry/registries/read";
+const AZ_COMMANDS = {
+  login: { other: "signs in with the task's identity; no resource" },
+  "account set": { other: "a local CLI setting; no resource" },
+  "extension add": { other: "installs a CLI extension; no resource" },
+  "acr login": {
+    actions: [REGISTRY_READ],
+    other: "AcrPush (the registry's data plane)",
+  },
+  "acr show": { actions: [REGISTRY_READ] },
+  "acr repository show": {
+    actions: [REGISTRY_READ],
+    other: "AcrPull or AcrPush (the registry's data plane)",
+  },
+  "acr repository update": {
+    actions: [REGISTRY_READ],
+    other: "AcrPush (the registry's data plane); the release workflow only",
+  },
+  "acr task show-run": {
+    actions: ["Microsoft.ContainerRegistry/registries/runs/read"],
+  },
+  "acr task list-runs": {
+    actions: [
+      "Microsoft.ContainerRegistry/registries/runs/read",
+      "Microsoft.ContainerRegistry/registries/tasks/read",
+    ],
+  },
+  "containerapp list": { actions: ["Microsoft.App/containerApps/read"] },
+  "containerapp show": { actions: ["Microsoft.App/containerApps/read"] },
+  "containerapp update": {
+    actions: [
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+      "Microsoft.App/managedEnvironments/join/action",
+      "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
+    ],
+  },
+  "containerapp ingress traffic show": {
+    actions: ["Microsoft.App/containerApps/read"],
+  },
+  "containerapp ingress traffic set": {
+    actions: [
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+    ],
+  },
+  "containerapp revision show": {
+    actions: ["Microsoft.App/containerApps/revisions/read"],
+  },
+  "containerapp revision list": {
+    actions: ["Microsoft.App/containerApps/revisions/read"],
+  },
+  "containerapp revision deactivate": {
+    actions: ["Microsoft.App/containerApps/revisions/deactivate/action"],
+  },
+  "containerapp job show": { actions: ["Microsoft.App/jobs/read"] },
+  "containerapp job update": {
+    actions: [
+      "Microsoft.App/jobs/read",
+      "Microsoft.App/jobs/write",
+      "Microsoft.App/managedEnvironments/join/action",
+      "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
+    ],
+  },
+  "containerapp job start": { actions: ["Microsoft.App/jobs/start/action"] },
+  "containerapp job stop": { actions: ["Microsoft.App/jobs/stop/action"] },
+  "containerapp job execution show": {
+    actions: ["Microsoft.App/jobs/executions/read"],
+  },
+};
+
+test("release role (DG-64): every az command in scripts/deploy/ maps to a release role action or a named exclusion", () => {
+  const dir = new URL("../../scripts/deploy/", import.meta.url);
+  const scripts = readdirSync(dir).filter((name) => name.endsWith(".sh"));
+  const definition = declaration(main, "releaseRoleDefinition").body;
+  const granted = [
+    ...arrayBlock(definition, "        actions: [").matchAll(
+      /^ {10}'([^']+)'$/gm,
+    ),
+  ].map((m) => m[1]);
+  const grants = (action) =>
+    granted.some((g) =>
+      g.endsWith("/*") ? action.startsWith(g.slice(0, -1)) : g === action,
+    );
+  const used = new Set();
+  let calls = 0;
+  for (const name of scripts) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    // Whatever a script sources is in scripts/deploy/ too, so it is read here.
+    for (const m of text.matchAll(/^\s*(?:source|\.) "\$\{here\}\/([^"]+)"/gm))
+      assert.ok(scripts.includes(m[1]), `${name} sources ${m[1]}`);
+    text.split("\n").forEach((line, index) => {
+      const where = `scripts/deploy/${name}:${index + 1}`;
+      if (/^\s*#/.test(line)) return;
+      // The text of an error message is not a call: drop it before reading.
+      const code = line.replace(/\bfail "(?:[^"\\]|\\.)*"/g, "");
+      const commands = [
+        ...code.matchAll(
+          /(?:^|\$\(|\(|\|\|?|&&|;|!|\b(?:if|then|else|do|while|until|command|exec))\s*az((?: [a-z][a-z-]*)+)(?= |$)/g,
+        ),
+      ];
+      // Every other `az` is a call this test cannot read, and fails it.
+      assert.equal(
+        count(code, /\baz [a-z]/g),
+        commands.length,
+        `${where}: an az call this test cannot read`,
+      );
+      for (const m of commands) {
+        const command = m[1].trim();
+        const needs = AZ_COMMANDS[command];
+        assert.ok(
+          needs,
+          `${where}: az ${command} maps to no role action and no exclusion`,
+        );
+        used.add(command);
+        calls += 1;
+        for (const action of needs.actions ?? [])
+          assert.ok(
+            grants(action),
+            `${where}: az ${command} needs ${action}, which the release role does not grant`,
+          );
+      }
+    });
+  }
+  assert.ok(calls > 30, `${calls} az calls read`);
+  // No entry for a command no script runs any more.
+  assert.deepEqual(
+    Object.keys(AZ_COMMANDS).filter((command) => !used.has(command)),
+    [],
+  );
 });
 
 test("Key Vault access: each workload identity can read exactly the secrets its workload references", () => {

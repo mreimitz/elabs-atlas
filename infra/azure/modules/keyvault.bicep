@@ -36,10 +36,11 @@ resource vault 'Microsoft.KeyVault/vaults@2026-02-01' = {
     enableSoftDelete: true
     softDeleteRetentionInDays: 90
     enablePurgeProtection: true
-    // Off: no template deployment may read secrets from this vault (the
-    // deployer's Contributor role would otherwise reach every secret through
-    // a parameter-file reference). Operators read the administrator password
-    // with `az keyvault secret show` and pass it as a parameter.
+    // Off: no template deployment may read secrets from this vault (anyone
+    // who may deploy a template in the resource group could otherwise reach
+    // every secret through a parameter-file reference). Operators read the
+    // administrator password with `az keyvault secret show` and pass it as a
+    // parameter.
     enabledForTemplateDeployment: false
     enabledForDeployment: false
     enabledForDiskEncryption: false

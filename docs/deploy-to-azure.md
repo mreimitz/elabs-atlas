@@ -95,7 +95,7 @@ az ad app federated-credential create --id "$DEPLOY_APP_ID" --parameters "{
 ME_ID=$(az ad signed-in-user show --query id -o tsv)
 ```
 
-`DEPLOY_SP_ID` gets the AcrPush and Contributor roles in Step 3; `ME_ID` gets permission to write Key Vault secrets.
+`DEPLOY_SP_ID` gets AcrPush on the registry and the custom release role on the resource group in Step 3 ([The release role](managed-deployment.md#the-release-role)); `ME_ID` gets permission to write Key Vault secrets.
 
 ## Step 3 — Create the foundation (network, database server, registry, Key Vault)
 
@@ -548,13 +548,16 @@ az acr task create --registry "$ACR" --name atlas-release \
   --git-access-token "$(az keyvault secret show --vault-name "$KV" --name github-release-token --query value -o tsv)" \
   --commit-trigger-enabled false --pull-request-trigger-enabled false --base-image-trigger-enabled false \
   --assign-identity --timeout 7200 --set subscription="$SUB" --set resourceGroup="$RG" --output none
-az role assignment create --role Contributor --scope "$(az group show -n "$RG" --query id -o tsv)" \
-  --assignee-principal-type ServicePrincipal \
-  --assignee-object-id "$(az acr task show -r "$ACR" -n atlas-release --query identity.principalId -o tsv)"
+az acr task show -r "$ACR" -n atlas-release --query identity.principalId -o tsv   # the task's identity
+```
+
+Put that ID into `releaseTaskPrincipalId` in your parameter file and run the template again as in Step 9, with the live image digests and release copied in first (see below). It gives the task's identity the custom release role on the resource group and AcrPull on the registry, nothing more ([The release role](managed-deployment.md#the-release-role)); creating that role takes Owner or User Access Administrator. Then release:
+
+```sh
 az acr task run -r "$ACR" -n atlas-release      # a release, from the head of main
 ```
 
-The task's identity is a Contributor on the resource group, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`, and `-n atlas-render` for `renderImage`), or the template run puts an older version back.
+The task's identity can update the app and the jobs, and so change what they run, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`, and `-n atlas-render` for `renderImage`), or the template run puts an older version back.
 
 **From GitHub (when Actions is available).** The release workflow below does the same from a published GitHub release:
 
@@ -664,5 +667,5 @@ These are known and not yet built or not yet verified:
 - Alerts and a budget are in the template but off by default: set `alertEmails` (and `budgetAmount` with `budgetStartDate` for the budget) and deploy again ([Monitoring and alerts](managed-deployment.md#monitoring-and-alerts)). They have not yet been deployed or seen to deliver an email.
 - The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.
 - The security sign-off for AI assistant access (G-HOSTED-MCP) and the live check of colleague search in your tenant (G-IDENTITY) are not recorded, although both are on by default.
-- The deployment identity has Contributor on the resource group; a narrower custom role is a follow-up. Until then, whoever controls that identity could change a job or the app and so read its secrets.
+- The two release identities (GitHub's deployment identity and the release task's) get a custom release role instead of Contributor, but its action list has not yet been checked against Azure; a full release under it is in pilot acceptance. A deployment set up with Contributor keeps it until the template is run again with both identity IDs and the old Contributor assignments are removed by hand. Even with the narrower role, whoever controls a release identity could change a job or the app and so read its secrets.
 - Retention of the database backups (35 days) and of the backup repository is a placeholder until the retention decision (G-RETENTION).

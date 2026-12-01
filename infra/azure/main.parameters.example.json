@@ -20,6 +20,7 @@
     "registrySku": { "value": "Standard" },
     "logRetentionDays": { "value": 30 },
     "deploymentPrincipalId": { "value": "" },
+    "releaseTaskPrincipalId": { "value": "" },
     "keyVaultOfficerPrincipalId": { "value": "" },
     "appName": { "value": "atlas" },
     "appImage": {

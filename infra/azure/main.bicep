@@ -125,8 +125,11 @@ param registrySku string = 'Standard'
 @description('Log Analytics retention in days.')
 param logRetentionDays int = 30
 
-@description('Optional object ID of the release workflow\'s service principal (GitHub OIDC). Grants AcrPush on the registry and Contributor on this resource group. Empty: assign them yourself.')
+@description('Optional object ID of the release workflow\'s service principal (GitHub OIDC). Grants AcrPush on the registry and the custom release role on this resource group. Empty: assign them yourself.')
 param deploymentPrincipalId string = ''
+
+@description('Optional object ID of the registry release task\'s managed identity (`az acr task show --query identity.principalId`). Grants the custom release role on this resource group and AcrPull on the registry. Empty: assign them yourself.')
+param releaseTaskPrincipalId string = ''
 
 @description('Optional object ID of the person or group maintaining the Key Vault secrets (Key Vault Secrets Officer). Empty: assign it yourself.')
 param keyVaultOfficerPrincipalId string = ''
@@ -343,7 +346,10 @@ var existingNetwork = !empty(existingAppsSubnetId)
 // Public endpoints of the database and the vault: only without any network,
 // or during the move into an existing one.
 var dataPublicAccess = !privateNetwork && (!existingNetwork || keepPublicDataAccess)
-var contributorRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6180-42a0-ab88-20f7382dd24c')
+// The custom release role (below): a fixed name, so a repeated run updates the
+// one definition and its assignments instead of adding new ones.
+var releaseRoleName = guid(resourceGroup().id, 'atlas-release-role')
+var releaseRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', releaseRoleName)
 
 func kvSecret(name string, secretName string, vaultUri string, identity string) object => {
   name: name
@@ -453,6 +459,7 @@ module registry 'modules/registry.bicep' = {
       convertIdentity.properties.principalId
     ]
     pushPrincipalId: deploymentPrincipalId
+    taskPullPrincipalId: releaseTaskPrincipalId
   }
 }
 
@@ -493,14 +500,75 @@ module environment 'modules/environment.bicep' = {
   }
 }
 
-// Optional: the release workflow's service principal manages the app and the
-// jobs in this resource group (az containerapp update, ingress traffic, job
-// start/update). A narrower custom role is an open follow-up.
-resource deployerContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(deploymentPrincipalId)) {
-  name: guid(resourceGroup().id, deploymentPrincipalId, contributorRole)
+// The release identities (DG-64): the release workflow's service principal
+// and the registry release task's managed identity. Each gets one custom
+// role, limited to what a release does, instead of Contributor on the
+// resource group: read and update the Container Apps and their revisions and
+// traffic (az containerapp update, ingress traffic, revision deactivate),
+// read, update, start and stop the jobs and read their executions, join the
+// environment, assign the user-assigned identities the app and the jobs run
+// as, and read the registry, its tasks and its runs (azure-release.sh waits
+// for older runs and reads the login server). No data action and no
+// exclusion; image reads go through AcrPull or AcrPush on the registry.
+// scripts/tests/deploy-infra.test.mjs maps every `az` call of
+// scripts/deploy/ to one of these actions. The list is not yet checked
+// against Azure; a full release under it is in pilot acceptance (DG-456).
+// Creating a custom role takes Owner or User Access Administrator.
+resource releaseRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
+  name: releaseRoleName
   properties: {
-    roleDefinitionId: contributorRole
+    roleName: 'Atlas release (${resourceGroup().name}, ${suffix})'
+    description: 'Releases Atlas in one resource group: updates the Container Apps and their revisions and traffic, updates, starts and stops the jobs, joins the environment, assigns the workload identities and reads the registry, its tasks and runs.'
+    type: 'CustomRole'
+    assignableScopes: [
+      resourceGroup().id
+    ]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/containerApps/read'
+          'Microsoft.App/containerApps/write'
+          'Microsoft.App/containerApps/revisions/*'
+          'Microsoft.App/jobs/read'
+          'Microsoft.App/jobs/write'
+          'Microsoft.App/jobs/start/action'
+          'Microsoft.App/jobs/stop/action'
+          'Microsoft.App/jobs/executions/read'
+          'Microsoft.App/managedEnvironments/read'
+          'Microsoft.App/managedEnvironments/join/action'
+          'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action'
+          'Microsoft.ContainerRegistry/registries/read'
+          'Microsoft.ContainerRegistry/registries/runs/read'
+          'Microsoft.ContainerRegistry/registries/tasks/read'
+        ]
+        notActions: []
+        dataActions: []
+        notDataActions: []
+      }
+    ]
+  }
+}
+
+resource deployerRelease 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(deploymentPrincipalId)) {
+  name: guid(resourceGroup().id, deploymentPrincipalId, releaseRole)
+  dependsOn: [
+    releaseRoleDefinition
+  ]
+  properties: {
+    roleDefinitionId: releaseRole
     principalId: deploymentPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource releaseTaskRelease 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(releaseTaskPrincipalId)) {
+  name: guid(resourceGroup().id, releaseTaskPrincipalId, releaseRole)
+  dependsOn: [
+    releaseRoleDefinition
+  ]
+  properties: {
+    roleDefinitionId: releaseRole
+    principalId: releaseTaskPrincipalId
     principalType: 'ServicePrincipal'
   }
 }

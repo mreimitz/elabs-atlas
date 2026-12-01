@@ -195,7 +195,7 @@ DG-80. Four recovery paths exist; pick by what was lost. The restore inventory b
 
 Azure Database for PostgreSQL keeps automatic backups for `postgresBackupRetentionDays` (35 by default, a placeholder until G-RETENTION) and restores them only into a **new** server; the damaged server is never changed by a restore ([managed-deployment.md](managed-deployment.md#azure-resources)). Images live in the database (`asset_bytes`), so this path covers them; there is no Blob Storage.
 
-**Preconditions.** Contributor rights on the resource group (the release workflow's deployer has them), Key Vault Secrets Officer on the vault, the PostgreSQL administrator login (`atlas-db-admin-password`), and the moment `T` just before the damage, in UTC.
+**Preconditions.** Contributor rights on the resource group, held by an operator (the release identities' custom release role is not enough: it cannot create a server), Key Vault Secrets Officer on the vault, the PostgreSQL administrator login (`atlas-db-admin-password`), and the moment `T` just before the damage, in UTC.
 
 **Steps.**
 
@@ -244,7 +244,7 @@ What each path brings back. "As of `T`" means the state at the restore point, in
 | Container images                                                  | In the container registry; rebuild from the release commit if lost.                                                          | Not applicable.                                                                                                                           |
 | Render and convert services                                       | Hold no data; nothing to restore.                                                                                            | Not applicable.                                                                                                                           |
 
-**Who can delete a recovery copy.** The app's credential (`atlas_runtime`) and the backup role cannot reach the automatic database backups; deleting them takes Azure rights on the server, which the deployer's Contributor role has ([managed-deployment.md](managed-deployment.md#open-items), "Narrower deployer role"). The nightly backup pushes without force, but its deploy key has write access to the backup repository; branch protection against a forced push is not set up by this repository. Neither has been checked on a live deployment.
+**Who can delete a recovery copy.** The app's credential (`atlas_runtime`) and the backup role cannot reach the automatic database backups; deleting them takes Azure rights on the server, which a Contributor on the resource group has; the release identities' custom role has none, once it has replaced their Contributor role ([managed-deployment.md](managed-deployment.md#the-release-role)). The nightly backup pushes without force, but its deploy key has write access to the backup repository; branch protection against a forced push is not set up by this repository. Neither has been checked on a live deployment.
 
 **Not verified live.** The whole inventory is read from the code and templates of this repository, not from a restored deployment.
 

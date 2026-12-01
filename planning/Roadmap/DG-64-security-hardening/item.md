@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Managed threat model and cross-surface security hardening"
 description: "Managed threat model and cross-surface security hardening"
 tags: ["roadmap","DG-64","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-30T23:00:00Z"
+timestamp: "2026-12-01T18:00:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -43,7 +43,7 @@ The localhost guard and existing export defenses are useful delivered behavior, 
 
 ## Milestones
 
-- [ ] Narrower deployer role (moved from DG-78, 2026-11-30): the release identity and the registry release task's identity hold **Contributor** on the whole resource group today (`infra/azure/main.bicep:469`, `deployerContributor`; `docs/managed-deployment.md`, "Open items"), so either can change any workload's image or identity and so reach every secret a workload can read. Replace it with a custom role limited to what a release does: read and update the `atlas` Container App and its revisions and traffic (`Microsoft.App/containerApps/read`, `write`, `revisions/*`), read, update and start the jobs and read their executions (`Microsoft.App/jobs/read`, `write`, `start/action`, `executions/read`), join the environment (`Microsoft.App/managedEnvironments/read`, `join/action`), and assign the user-assigned identities (`Microsoft.ManagedIdentity/userAssignedIdentities/assign/action`); AcrPush on the registry stays as it is. The list is the intended one, not yet checked against Azure: a static test of the template's action list proves it here, and its live proof (a full `/release` under the narrower role) is in pilot acceptance (DG-456).
+- [ ] Narrower deployer role (moved from DG-78, 2026-11-30): the release identity and the registry release task's identity hold **Contributor** on the whole resource group today (`infra/azure/main.bicep:469`, `deployerContributor`; `docs/managed-deployment.md`, "Open items"), so either can change any workload's image or identity and so reach every secret a workload can read. Replace it with a custom role limited to what a release does: read and update the `atlas` Container App and its revisions and traffic (`Microsoft.App/containerApps/read`, `write`, `revisions/*`), read, update, start and stop the jobs and read their executions (`Microsoft.App/jobs/read`, `write`, `start/action`, `stop/action`, `executions/read`), join the environment (`Microsoft.App/managedEnvironments/read`, `join/action`), assign the user-assigned identities (`Microsoft.ManagedIdentity/userAssignedIdentities/assign/action`), and read the registry, its tasks and its runs (`Microsoft.ContainerRegistry/registries/read`, `registries/runs/read`, `registries/tasks/read`); AcrPush on the registry stays as it is for the release workflow, and the registry release task's identity gets AcrPull on the registry (2026-12-01, supervisor decision: a role that fails the next release does not ship). The list is the intended one, not yet checked against Azure: a static test of the template's action list proves it here, and its live proof (a full `/release` under the narrower role) is in pilot acceptance (DG-456).
 
 ## Validation and evidence
 

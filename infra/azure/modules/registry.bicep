@@ -1,6 +1,7 @@
 // Private Azure Container Registry for the atlas and atlas-ops images.
 // Pull by managed identity only (AcrPull for the app and job identities);
-// the admin user is disabled. Push by the release workflow's identity.
+// the admin user is disabled. Push by the release workflow's identity; the
+// registry release task's identity reads the images it built (AcrPull).
 
 @description('Azure region.')
 param location string
@@ -24,6 +25,9 @@ param pullPrincipalIds array
 
 @description('Optional principal ID of the release workflow (GitHub OIDC service principal) that pushes images. Empty: no assignment.')
 param pushPrincipalId string
+
+@description('Optional principal ID of the registry release task\'s managed identity, which reads the digests of the images it built. Empty: no assignment.')
+param taskPullPrincipalId string = ''
 
 var acrPullRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 var acrPushRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8311e382-0749-4cb8-b61a-304f252e45ec')
@@ -62,6 +66,16 @@ resource push 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(
   properties: {
     roleDefinitionId: acrPushRole
     principalId: pushPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource taskPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(taskPullPrincipalId)) {
+  scope: registry
+  name: guid(registry.id, taskPullPrincipalId, acrPullRole)
+  properties: {
+    roleDefinitionId: acrPullRole
+    principalId: taskPullPrincipalId
     principalType: 'ServicePrincipal'
   }
 }

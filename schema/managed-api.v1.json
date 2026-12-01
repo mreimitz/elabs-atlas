@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.56.0",
+    "version": "1.57.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -25245,6 +25245,11 @@
         "scheme": "bearer",
         "description": "DG-403: the deployment's job token (ATLAS_SCHEDULER_TOKEN, a secret of 32 to 512 visible ASCII characters) as 'Authorization: Bearer <token>', for runDueJobs only, with ATLAS_SCHEDULER=external. It identifies the platform's timer, never a person, and no other route accepts it."
       },
+      "scimProvisioningToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0); no operation uses it until DG-400 S1 mounts SCIM. A provisioning token (CreatedProvisioningToken.secret, 'atlas-scim-' and 43 base64url characters) as 'Authorization: Bearer <secret>', for the SCIM 2.0 routes under /api/identity/better-auth/scim/v2/ only. It identifies the deployment's identity provider, never a person: a request carrying a Cookie header or a personal API key ('atlas_') is refused, it is compared in constant time against stored SHA-256 hashes, and no other route accepts it."
+      },
       "personalApiKey": {
         "type": "http",
         "scheme": "bearer",
@@ -29970,6 +29975,161 @@
           }
         },
         "required": ["settings", "restart", "changed"],
+        "additionalProperties": false
+      },
+      "ProvisioningToken": {
+        "type": "object",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): one of the deployment's SCIM provisioning tokens, without its secret, as listProvisioningTokens and createProvisioningToken will answer it (mounted by DG-400 S1; until then no operation uses it). Revoked and expired tokens are never listed.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "description": "The administrator's label, for example the identity provider's application name. One line of plain text, not only whitespace."
+          },
+          "prefix": {
+            "type": "string",
+            "pattern": "^atlas-scim-[A-Za-z0-9_-]{6}$",
+            "minLength": 17,
+            "maxLength": 17,
+            "description": "The first 17 characters of the secret, to recognize the token in the identity provider. Not secret."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The administrator (subject) who created it."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "Every provisioning token expires (lead recommendation, pending owner)."
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last accepted SCIM request, recorded at most once a minute; null: never used."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "createdAt",
+          "createdBy",
+          "expiresAt",
+          "lastUsedAt"
+        ],
+        "additionalProperties": false
+      },
+      "ProvisioningTokenList": {
+        "type": "object",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): the answer of listProvisioningTokens (DG-400 S1), the deployment's active provisioning tokens, newest first. At most five are active at once.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningToken"
+            }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "CreateProvisioningTokenRequest": {
+        "type": "object",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): the body of createProvisioningToken (DG-400 S1).",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "description": "Trimmed; one line of plain text, not only whitespace."
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 730,
+            "description": "Omitted: 365 (lead recommendation, pending owner)."
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "CreatedProvisioningToken": {
+        "type": "object",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): the answer of createProvisioningToken (DG-400 S1), the only time the secret is shown.",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/ProvisioningToken"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^atlas-scim-[A-Za-z0-9_-]{43}$",
+            "minLength": 54,
+            "maxLength": 54,
+            "description": "The identity provider presents it as 'Authorization: Bearer <secret>' (security scheme scimProvisioningToken). Returned only in this response; the server keeps its SHA-256 and can never show it again."
+          }
+        },
+        "required": ["token", "secret"],
+        "additionalProperties": false
+      },
+      "ScimError": {
+        "type": "object",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): the RFC 7644 section 3.12 error body (Content-Type application/scim+json) of every SCIM route under /api/identity/better-auth/scim/v2/ (DG-400 S1). It never carries a token, a requestId or an Atlas error code.",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+            }
+          },
+          "status": {
+            "type": "string",
+            "pattern": "^[45][0-9]{2}$",
+            "description": "The HTTP status as a string, as RFC 7644 requires."
+          },
+          "scimType": {
+            "enum": [
+              "invalidFilter",
+              "invalidPath",
+              "invalidSyntax",
+              "invalidValue",
+              "mutability",
+              "noTarget",
+              "uniqueness"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["schemas", "status"],
         "additionalProperties": false
       },
       "SetupTokenRequest": {

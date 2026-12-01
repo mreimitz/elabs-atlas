@@ -5354,9 +5354,11 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // address) follows, DG-506's 1.53.0 (inherited grants and General
   // access) follows, DG-399's 1.54.0 (the administrator's sign-in settings
   // routes; the methods answer names the protocol) follows, DG-509's 1.55.0
-  // (the methods answer names password) follows, and DG-499's 1.56.0 (the
-  // audit record export) is the file's version.
-  assert.equal(contract.info.version, "1.56.0");
+  // (the methods answer names password) follows, DG-499's 1.56.0 (the
+  // audit record export) follows, and DG-400 S0's 1.57.0 (the SCIM
+  // provisioning token scheme and models, reserved for S1) is the file's
+  // version.
+  assert.equal(contract.info.version, "1.57.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6172,5 +6174,138 @@ test("DG-506: GrantPage lists inherited rows and General access, SetGrants takes
       role: "admin",
       through,
     }),
+  );
+});
+
+// DG-400 S0 (contract 1.57.0): the SCIM provisioning token scheme and the
+// token and error models are reserved; S1 mounts the routes that use them.
+test("DG-400 SCIM provisioning: the token scheme is SCIM's alone, its models closed and the secret shown once", () => {
+  assert.deepEqual(contract.components.securitySchemes.scimProvisioningToken, {
+    type: "http",
+    scheme: "bearer",
+    description:
+      contract.components.securitySchemes.scimProvisioningToken.description,
+  });
+  // Only SCIM routes may accept the provisioning token, and none accepts it
+  // together with another credential. The root default never names it, so
+  // an operation without its own security cannot inherit it.
+  assert.ok(
+    !JSON.stringify(contract.security).includes("scimProvisioningToken"),
+  );
+  for (const op of operations.filter((o) =>
+    JSON.stringify(o.security ?? null).includes("scimProvisioningToken"),
+  )) {
+    assert.ok(
+      op.path.startsWith("/api/identity/better-auth/scim/v2/"),
+      op.operationId,
+    );
+    assert.deepEqual(op.security, [{ scimProvisioningToken: [] }]);
+  }
+  // The five models are closed and require every field they name.
+  const required = {
+    ProvisioningToken: [
+      "id",
+      "name",
+      "prefix",
+      "createdAt",
+      "createdBy",
+      "expiresAt",
+      "lastUsedAt",
+    ],
+    ProvisioningTokenList: ["items"],
+    CreateProvisioningTokenRequest: ["name"],
+    CreatedProvisioningToken: ["token", "secret"],
+    ScimError: ["schemas", "status"],
+  };
+  for (const [name, fields] of Object.entries(required)) {
+    assert.equal(schemas[name].additionalProperties, false, name);
+    assert.deepEqual(schemas[name].required, fields, name);
+  }
+  assert.deepEqual(
+    Object.keys(schemas.CreateProvisioningTokenRequest.properties).sort(),
+    ["expiresInDays", "name"],
+  );
+  assert.deepEqual(Object.keys(schemas.ProvisioningToken.properties).sort(), [
+    "createdAt",
+    "createdBy",
+    "expiresAt",
+    "id",
+    "lastUsedAt",
+    "name",
+    "prefix",
+  ]);
+  assert.deepEqual(Object.keys(schemas.ScimError.properties).sort(), [
+    "detail",
+    "schemas",
+    "scimType",
+    "status",
+  ]);
+  assert.equal(
+    schemas.ProvisioningToken.properties.prefix.pattern,
+    "^atlas-scim-[A-Za-z0-9_-]{6}$",
+  );
+  assert.equal(
+    schemas.CreatedProvisioningToken.properties.secret.pattern,
+    "^atlas-scim-[A-Za-z0-9_-]{43}$",
+  );
+  // Exactly the scimType values the pinned plugin emits.
+  assert.deepEqual(schemas.ScimError.properties.scimType.enum, [
+    "invalidFilter",
+    "invalidPath",
+    "invalidSyntax",
+    "invalidValue",
+    "mutability",
+    "noTarget",
+    "uniqueness",
+  ]);
+  const secret = `atlas-scim-${"A".repeat(43)}`;
+  const token = {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "Directory",
+    prefix: secret.slice(0, 17),
+    createdAt: "2026-12-01T00:00:00Z",
+    createdBy: "00000000-0000-4000-8000-000000000002",
+    expiresAt: "2027-12-01T00:00:00Z",
+    lastUsedAt: null,
+  };
+  validateManagedModel("CreatedProvisioningToken", { token, secret });
+  // A personal API key is never a provisioning token.
+  assert.throws(() =>
+    validateManagedModel("CreatedProvisioningToken", {
+      token,
+      secret: `atlas_${"A".repeat(64)}`,
+    }),
+  );
+  assert.throws(() =>
+    validateManagedModel("ProvisioningToken", { ...token, secret }),
+  );
+  validateManagedModel("ProvisioningTokenList", { items: [token] });
+  assert.throws(() =>
+    validateManagedModel("ProvisioningTokenList", {
+      items: Array(6).fill(token),
+    }),
+  );
+  validateManagedModel("CreateProvisioningTokenRequest", { name: "Directory" });
+  assert.throws(() =>
+    validateManagedModel("CreateProvisioningTokenRequest", {
+      name: "Directory",
+      expiresInDays: 731,
+    }),
+  );
+  assert.throws(() =>
+    validateManagedModel("CreateProvisioningTokenRequest", { name: " " }),
+  );
+  const error = {
+    schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+    status: "409",
+    scimType: "uniqueness",
+    detail: "User already exists",
+  };
+  validateManagedModel("ScimError", error);
+  assert.throws(() =>
+    validateManagedModel("ScimError", { ...error, requestId: "r" }),
+  );
+  assert.throws(() =>
+    validateManagedModel("ScimError", { ...error, status: 409 }),
   );
 });

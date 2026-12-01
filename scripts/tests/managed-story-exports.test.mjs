@@ -2173,7 +2173,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.55.0 (DG-509) the methods answer says whether email and password are
   // offered to everyone.
   // 1.56.0 (DG-499) the audit record export.
-  assert.equal(contract.info.version, "1.56.0");
+  // 1.57.0 (DG-400 S0) reserves the SCIM provisioning token scheme and models.
+  assert.equal(contract.info.version, "1.57.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

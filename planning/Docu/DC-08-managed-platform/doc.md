@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T09:02:05Z"
+timestamp: "2026-12-01T09:28:51Z"
 status: "current"
 ---
 
@@ -2648,6 +2648,22 @@ Completed 2026-11-30. Roadmap item: [DG-478](/Roadmap/completed/DG-478-search-in
 
 - `src/spec/`
 - `server/managed/migrations/`
+
+### DG-480 — Search: ranked query and the search answer
+
+Completed 2026-12-01. Roadmap item: [DG-480](/Roadmap/completed/DG-480-search-ranked-query/item.md).
+
+**Shipped:** The hosted search answers from the part index, ranked in tiers over the stages all, infix, corrected and any (none when nothing matches), with the matched parts as evidence, counts per kind, a timeline and tag counts in one facets statement, a cursor, and contract 1.45.0; it never counts a document the caller cannot open (main a5bc66c1 in 6792cc7d; fast gate green, 9 steps, 930 unit files, 983 s; DB suites managed-search 25, managed-search-index 8, managed-search-part-index 1, managed-search-ranked 11, managed-store 10, managed-mcp-call-cost 3, managed-read-routes 4, managed-statement-budget 1, all 0 fail)
+
+**Planned vs delivered:** Timing milestone not met (owner 2026-12-01, Land now, speed up later): the search statements meet 20 ms (one word median 15.2 ms, p95 18.3 ms) but the whole search is about 52 ms median because the policy page costs about 37 ms, measured on one small database with scripts/search-timing.mjs, not at 20,000 documents; DG-503 makes the permission check fast enough; Counts, timeline and tag counts are taken only from rows with no pins, no catalog sources and no copy origin (owner 2026-11-30, Safe now, exact later), so they may read low; a first page the policy step empties answers stage none (lead decision 2026-12-01); DG-500 makes both exact
+
+**Known gaps:** Exact counts from stored closure targets and removal of the stage-none rule: DG-500; A faster permission check for a results page: DG-503; MCP find with evidence: DG-481 (mcp follow-up); Not verified: the browser walk (until tonight's whole walk), the palette in pnpm dev, a real Azure PostgreSQL
+
+**Where the code lives:**
+
+- `server/managed/search-query.mjs`
+- `server/managed/read-services.mjs`
+- `server/managed/postgres.mjs`
 
 ### DG-496 — Rollback through the release workflow after an add-only migration
 

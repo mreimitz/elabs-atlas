@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T09:28:35Z"
+timestamp: "2026-12-01T09:32:41Z"
 status: "active"
 ---
 
@@ -108,7 +108,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `active`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
-* [DG-480-search-ranked-query](DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `active`
 * [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
 * [DG-482-search-modal-frame](DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `planned`
 * [DG-483-search-modal-filters](DG-483-search-modal-filters/item.md) — Search modal: tags, time range and scope filters · `planned`
@@ -490,6 +489,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-477-folder-listings-in-alphabetical](completed/DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `done`
 * [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`
 * [DG-479-search-part-index](completed/DG-479-search-part-index/item.md) — Search: part index and word lexicon · `done`
+* [DG-480-search-ranked-query](completed/DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `done`
 * [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
 * [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`

@@ -8,6 +8,7 @@
 * **Owner decision 2026-12-01, "Land now, speed up later"**: the timing milestone is not met. The search statements alone meet 20 ms (one word median 15.2, p95 18.3 ms); the whole search with the policy page is median 51.8, p95 56.7 ms, because the policy page costs 36.8 ms. The item lands with these numbers (Timing section); DG-503 speeds up the policy step.
 * **Red proof**: item 10 counts case (`counts.all 1 !== 0`), the catalog source case with only the old filter restored (`counts.all: the pond alone 2 !== 1`, lead run), the unit tests with the fixes reverted, and the seam test (`one connection 1 vs 2`).
 * **Not verified**: the palette in `pnpm dev`, any browser check, a real Azure PostgreSQL, and the whole-request statement count (the cap of 8 covers the search's own statements; the contract names what it leaves out).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-30
 

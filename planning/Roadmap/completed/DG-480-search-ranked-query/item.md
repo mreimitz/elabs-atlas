@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search: ranked query and the search answer"
 description: "GET /api/v1/search answers from the part index with tiers, the stage ladder, evidence parts, counts, the timeline and tag counts, with scope enforced in SQL, as contracts 2 and 3 of RS-38 define."
 tags: ["roadmap", "DG-480"]
-timestamp: "2026-12-01T08:46:31Z"
-status: "active"
+timestamp: "2026-12-01T09:28:51Z"
+status: "done"
 depends_on: ["DG-479"]
-release: "unscheduled"
 mcp: "follow-up DG-481"
+release: "unscheduled"
 ---
 
 # Search: ranked query and the search answer
@@ -22,10 +22,10 @@ This is the step that makes search fast, ordered by relevance and honest about w
 
 ## Milestones
 
-- [ ] All 25 fixture cases pass through the HTTP route
-- [ ] Authorization rules A1 to A6 hold in the managed DB suite
+- [x] All 25 fixture cases pass through the HTTP route
+- [x] Authorization rules A1 to A6 hold in the managed DB suite
 - [ ] Timing: p95 within contract 2 numbers at 20,000 documents
-- [ ] Old answer fields stay for one contract version
+- [x] Old answer fields stay for one contract version
 
 ## Linked research
 
@@ -35,7 +35,7 @@ This is the step that makes search fast, ordered by relevance and honest about w
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run.
 
-1. **Read first.** [Contract 2](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-ranking-and-query.md) whole and sections 1 to 4 and 6 of [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md); the [ranking proof](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-ranking-proof.md) (what was measured and the cost drivers found); `scripts/spikes/rs38/search-reference.mjs` (`queryWords`, `search`, `searchParts`, the constants); today's reader: `server/managed/read-services.mjs` (`search(input)`), `server/managed/repositories/read-models.mjs` (`searchScope`), the route `GET /api/v1/search` in `server/managed/routes/proposals.mjs`, `schema/managed-api.v1.json` (`SearchHit`), `src/managed/client.ts` (`searchDocuments`), `src/managed/guards.ts` (`SearchHit`, `parseSearchHit`, `PLANNED_OPTIONAL.SearchHit`).
+1. **Read first.** [Contract 2](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-ranking-and-query.md) whole and sections 1 to 4 and 6 of [contract 3](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md); the [ranking proof](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-ranking-proof.md) (what was measured and the cost drivers found); `scripts/spikes/rs38/search-reference.mjs` (`queryWords`, `search`, `searchParts`, the constants); today's reader: `server/managed/read-services.mjs` (`search(input)`), `server/managed/repositories/read-models.mjs` (`searchScope`), the route `GET /api/v1/search` in `server/managed/routes/proposals.mjs`, `schema/managed-api.v1.json` (`SearchHit`), `src/managed/client.ts` (`searchDocuments`), `src/managed/guards.ts` (`SearchHit`, `parseSearchHit`, `PLANNED_OPTIONAL.SearchHit`).
 2. **Port the fixture runner first.** New DB suite `scripts/integration/managed-search-ranked.test.mjs`: load `tests/fixtures/search/corpus.json` as real documents through the services, then for each case of `tests/fixtures/search/cases.json` call the service and compare first hit, `stage`, `corrected` and first part. All 25 fail now. This suite is the item's main check.
 3. **Query module.** New `server/managed/search-query.mjs` holding the SQL of the spike's `search` and `searchParts`, with the constants exported from one place. Keep the shape that made it fast (contract 2 "Cost"): the tsquery as a direct parameter, the materialized candidate CTE, the newest-1,000 bound per stage, the infix stage only when no lexical hit, at most 8 statements, a 250 ms statement timeout.
 4. **Scope in SQL, policy on the page.** The candidate statement joins the caller's scope (as `searchScope` builds it today) so no row outside it is ranked; the policy check then runs only for the hits of the returned page (rules A1 to A6). Never load policy for candidates.
@@ -63,7 +63,7 @@ The policy page alone: 36.8 ms median, 51.2 ms p95 over 105 runs. The same datab
 
 The first table of this round (one word 118.7 ms median, 529.7 ms p95) was not a 4x regression of the code. It summed the policy page into each case where the first measurement had timed the ladder alone; its p95 of 15 runs was one run under a load burst (load average 12 to 15, at times 40 to 60); and the timing script built a new policy fixture (a folder and 25 documents) on every run, so a reused database grew a folder per run and the policy page rose from 38 to 53 ms over 11 folders (fixed: one fixture per database, reused; the two- and three-word title and the common word are now picked the same way on every load). Measured per statement, the ranked ladder for one word costs 1 to 2 ms more than at 71e14a7f: the facets statement's safe-row checks (two index probes per candidate up to the 1,000-row bound, about 1.5 ms, owner decision 2026-11-30) and the savepoint seam (4 round trips per leg against the old transaction's 5). Sequential scans stay off inside the savepoint; no leg waits on a lock.
 
-What the policy page costs: about 36 ms for 25 hits, the same policy step as the legacy search plus the ranked ladder and its seam (on one small database, the same 25 hits: legacy 26.1 ms, ranked 33.9 ms median). Per set, not per hit: the role map (two statements per folder unless another request of the epoch already read the tree), the dependency closure walk (8 to 10 ms, a sequential scan of `documents` because the planner expects 1,000 pairs), prefetch (4 ms), and about 10 ms of JavaScript (facts copied with `structuredClone`, model validation, projection). A 20 ms p95 for one to three words would need that page under about 5 ms: an indexed closure walk, a warm role map, no per-search copies of cached facts, and the seam's round trips merged. None of it is in this item. Deviation (owner, 2026-12-01, "Land now, speed up later"): the timing milestone is not met; the p95 of one, two and three words stays above twice the target (stop condition 2), the measured numbers above stand, and [DG-503](../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
+What the policy page costs: about 36 ms for 25 hits, the same policy step as the legacy search plus the ranked ladder and its seam (on one small database, the same 25 hits: legacy 26.1 ms, ranked 33.9 ms median). Per set, not per hit: the role map (two statements per folder unless another request of the epoch already read the tree), the dependency closure walk (8 to 10 ms, a sequential scan of `documents` because the planner expects 1,000 pairs), prefetch (4 ms), and about 10 ms of JavaScript (facts copied with `structuredClone`, model validation, projection). A 20 ms p95 for one to three words would need that page under about 5 ms: an indexed closure walk, a warm role map, no per-search copies of cached facts, and the seam's round trips merged. None of it is in this item. Deviation (owner, 2026-12-01, "Land now, speed up later"): the timing milestone is not met; the p95 of one, two and three words stays above twice the target (stop condition 2), the measured numbers above stand, and [DG-503](../../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
 
 The first measurement (2026-11-30, 40 and 100 rounds, before the cost rules) gave a title word 26.4 ms median, 40.7 ms p95; a common body word 89.3 and 107.7 ms; a three-word question 25.0 and 34.9 ms. Two cost rules came out of it (title word 246 ms, common word 319 ms p95 before them):
 
@@ -72,8 +72,8 @@ The first measurement (2026-11-30, 40 and 100 rounds, before the cost rules) gav
 
 ## Inputs
 
-- [Contract 2](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-ranking-and-query.md) and [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (binding).
-- [Ranking proof](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-ranking-proof.md); `scripts/spikes/rs38/search-reference.mjs`, `scripts/spikes/rs38/ranking-proof.mjs`.
+- [Contract 2](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-ranking-and-query.md) and [contract 3](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (binding).
+- [Ranking proof](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-ranking-proof.md); `scripts/spikes/rs38/search-reference.mjs`, `scripts/spikes/rs38/ranking-proof.mjs`.
 - `tests/fixtures/search/corpus.json`, `tests/fixtures/search/cases.json`.
 
 ## Decisions already taken
@@ -83,7 +83,7 @@ The first measurement (2026-11-30, 40 and 100 rounds, before the cost rules) gav
 - A stage ranks the newest 1,000 matches (O6), fragments are a fallback only (O7), and the kinds `catalog-entry`, `theme`, `document-design` and `story-template` stay out of content results unless asked for by kind (O8). Defaults taken, not yet confirmed.
 - Owner, 2026-11-30: kind tabs with counts, catalog entries after assets, the "Your copy" label, the timeline with the Updated/Created switch, owner avatars on rows, the tags chip and tags on the preview, Open and Open tab.
 - Owner, 2026-11-30, "Safe now, exact later": counts, the timeline and tag counts take only the rows the scope alone decides, those without pinned parts, catalog sources or a copy origin (the policy's own closure checks of the indexed revision), so they never count a document the caller cannot open; they may undercount until DG-500 makes them exact.
-- Owner, 2026-12-01, "Land now, speed up later": the item lands with the timing measured below; the timing milestone is not met and stays unticked (a recorded deviation), and [DG-503](../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
+- Owner, 2026-12-01, "Land now, speed up later": the item lands with the timing measured below; the timing milestone is not met and stays unticked (a recorded deviation), and [DG-503](../../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
 
 ## Boundaries
 
@@ -99,4 +99,4 @@ The first measurement (2026-11-30, 40 and 100 rounds, before the cost rules) gav
 
 ## Delivery track
 
-[Search: order and how one orchestrator runs it](../plans/2026-11-30-search-plan.md).
+[Search: order and how one orchestrator runs it](../../plans/2026-11-30-search-plan.md).

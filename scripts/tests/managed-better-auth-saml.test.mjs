@@ -854,9 +854,12 @@ test("saml: GET methods names saml in SAML mode and oidc in OIDC mode; the named
   const f = await setup(t);
   const answer = await f.call("GET", `${PREFIX}/methods`);
   assert.equal(answer.status, 200, answer.body);
+  // DG-509: `password` is false only without single sign-on; under SAML the break-glass
+  // section speaks for the owner, as under OIDC.
   assert.deepEqual(JSON.parse(answer.body), {
     google: false,
     passkey: true,
+    password: true,
     passwordReset: false,
     sso: "saml",
   });

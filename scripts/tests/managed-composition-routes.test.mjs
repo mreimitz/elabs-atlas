@@ -590,6 +590,9 @@ test("administration shares one administrator group seam and one credential revo
     // DG-403: the mail port (contract E1) the invitation email goes through.
     "mail",
     "onCatalogChange",
+    // DG-509: whether email and password are everyone's; off without single
+    // sign-on, an email invitation carries no link.
+    "passwordSignIn",
     "principalSearchLimiter",
     "roleMaps",
     "store",

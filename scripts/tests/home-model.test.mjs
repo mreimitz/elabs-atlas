@@ -239,3 +239,25 @@ test("a card names a colleague's Personal root as theirs, and reads every other 
     "Personal › Sketches",
   );
 });
+
+// ── DG-492: the reader page's order (state image 03) ────────────────────────────────────
+
+test("the reader's page is New in Public, Continue reading, Pinned, Products; Needs you and Since beside", () => {
+  const wide = ui.slotsFor("reader", false);
+  assert.deepEqual(wide.main, [
+    "announcement",
+    "newInPublic",
+    "continueReading",
+    "pinned",
+    "products",
+  ]);
+  assert.deepEqual(wide.side.slice(0, 2), ["needs", "since"]);
+  const narrow = ui.slotsFor("reader", true);
+  assert.deepEqual(narrow.main.slice(0, 4), [
+    "announcement",
+    "needs",
+    "newInPublic",
+    "continueReading",
+  ]);
+  assert.ok(narrow.main.includes("products"));
+});

@@ -45,9 +45,11 @@ import { createHomeSlots } from "./home/slot-loader";
 import type { HomeContext, HomeSlotProps } from "./home/home-context";
 import { HomeSearch } from "./home/hero-search";
 import { ContinueSlot } from "./home/continue-slot";
+import { ContinueReadingSlot } from "./home/continue-reading-slot";
 import { EarlierSlot } from "./home/earlier-slot";
 import { NewInPublicSlot } from "./home/new-in-public-slot";
 import { NeedsSlot } from "./home/needs-slot";
+import { ProductsSlot } from "./home/products-slot";
 import { SinceSlot } from "./home/since-slot";
 
 /** The shared Create dialog, loaded when first opened (2026-10-06). */
@@ -63,9 +65,11 @@ export const MANAGED_HOME_LABELS = {
 /** One line per slot this item draws; the ids of later items stay absent until they land. */
 const SLOT_VIEWS: Partial<Record<HomeSlot, ComponentType<HomeSlotProps>>> = {
   continue: ContinueSlot,
+  continueReading: ContinueReadingSlot,
   earlier: EarlierSlot,
   newInPublic: NewInPublicSlot,
   needs: NeedsSlot,
+  products: ProductsSlot,
   since: SinceSlot,
 };
 

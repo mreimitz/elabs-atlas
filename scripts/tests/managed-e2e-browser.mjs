@@ -93626,6 +93626,209 @@ async function personalSharedMarkWalk(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Step 21x7: the reader's Home (DG-492).
+// ---------------------------------------------------------------------------
+
+/**
+ * A diagram of the owner's, published and readable by the named reader. `openAsReader` opens it
+ * as the reader; `republish()` publishes a second version through the owner's own approval.
+ * The reader's Home lists it under Continue reading.
+ */
+async function homeReaderDocument(
+  origin,
+  { owner, ownerName, reader, readerName },
+) {
+  const suffix = randomUUID().slice(0, 8);
+  const title = `E2E reader ${suffix}`;
+  const session = (await sessionStatus(owner)).body;
+  const rootId = await personalRootId(owner);
+  const self = await folderPrincipal(
+    owner,
+    rootId,
+    session?.subject?.displayName ?? ownerName,
+  );
+  const second = await folderPrincipal(owner, rootId, readerName);
+  const folder = await api(owner, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `E2E reader ${suffix}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: second, role: "reader" },
+    ],
+  });
+  const text = (note) =>
+    `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n  - { id: db }\nedges:\n  - { from: api, to: db }\n# ${note}\n`;
+  const source = await api(owner, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "diagram",
+    yaml: text("first"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const documentId = source.body?.id;
+  const publish = async (revisionId, expected) => {
+    const proposal = await api(owner, "POST", "/api/v1/proposals", {
+      targetDocumentId: documentId,
+      submittedDocumentId: documentId,
+      submittedRevisionId: revisionId,
+      expectedPublicationId: expected,
+      summary: "A document for the reader's Home proof.",
+    });
+    const review = await api(
+      owner,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    return api(
+      owner,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: expected,
+        submittedRevisionId: revisionId,
+        comment: "Approved by its author (reader Home proof).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+  };
+  const first = await publish(source.body?.headRevisionId, null);
+  const firstPublication = (
+    await api(owner, "GET", `/api/v1/documents/${documentId}`)
+  ).body?.publicationId;
+  check(
+    `Setup: ${ownerName.split(" ")[0]} published a diagram that ${readerName.split(" ")[0]} may read`,
+    folder.status === 201 && source.status === 201 && first.status === 201,
+    [folder, source, first].map((answer) => answer.status).join(", "),
+  );
+  // The page records its visit after it renders; leaving before that answer
+  // arrives would leave the previous visit as the reader's newest.
+  const openAsReader = async () => {
+    const visited = reader.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname ===
+          `/api/v1/documents/${documentId}/visit`,
+      { timeout: 60000 },
+    );
+    await reader.goto(`${origin}/#m/doc/${documentId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(
+      reader.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible({ timeout: 60000 });
+    const answer = await visited;
+    check(
+      `${readerName}: opening the publication records the visit`,
+      answer.ok(),
+      String(answer.status()),
+    );
+  };
+  const recentRow = async () =>
+    (
+      await apiAgain(reader, "GET", "/api/v1/me/recent?limit=50")
+    ).body?.items?.find((item) => item.documentId === documentId);
+  const republish = async () => {
+    const now = await api(owner, "GET", `/api/v1/documents/${documentId}`);
+    const saved = await api(
+      owner,
+      "POST",
+      `/api/v1/documents/${documentId}/revisions`,
+      {
+        expectedRevisionId: now.body?.headRevisionId,
+        yaml: text("second"),
+        schemaVersion: "1",
+        summary: "Second version for the reader's Home proof.",
+        reviewBasePublicationId: firstPublication,
+      },
+      { "If-Match": now.etag },
+    );
+    return publish(saved.body?.id, firstPublication);
+  };
+  return { documentId, title, openAsReader, recentRow, republish };
+}
+
+/** The reader's Continue reading row for a document, on Home. */
+const homeReadingRow = (page, id) =>
+  page.locator(
+    `[data-slot="home-continue-reading"] [data-resource-id="${id}"]`,
+  );
+
+/**
+ * DG-492: a publication republished after the reader opened it shows "Updated since you read
+ * it" in the reader's Continue reading, from the recent read's `changedSinceVisit`; opening it
+ * again takes the mark away. The reader owns no document, so Home is the reader page.
+ */
+async function homeReaderUpdatedSinceWalk(origin, people) {
+  const { reader, readerName } = people;
+  const who = `${readerName}: Continue reading after a republication`;
+  const doc = await homeReaderDocument(origin, {
+    owner: people.admin,
+    ownerName: people.adminName,
+    reader,
+    readerName,
+  });
+  await doc.openAsReader();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const republished = await doc.republish();
+  check(
+    `${who}: the owner publishes a second version`,
+    republished.status === 201,
+    `${republished.status} ${republished.body?.code ?? ""}`,
+  );
+  check(
+    `${who}: the recent read marks the row changed since the visit`,
+    (await doc.recentRow())?.changedSinceVisit === true,
+    JSON.stringify(await doc.recentRow()),
+  );
+  await freshHome(reader, origin, readerName);
+  const row = homeReadingRow(reader, doc.documentId);
+  await verify(`${who}: the row says "Updated since you read it"`, () =>
+    expect(row).toContainText("Updated since you read it", {
+      timeout: 60000,
+    }),
+  );
+  await doc.openAsReader();
+  await freshHome(reader, origin, readerName);
+  await verify(
+    `${who}: the mark is gone after the reader opens it again`,
+    async () => {
+      await expect(row).toBeVisible({ timeout: 60000 });
+      await expect(row).not.toContainText("Updated since you read it");
+      await expect(row).toContainText("Read ");
+    },
+  );
+}
+
+/**
+ * DG-492: a reading-only account sees Continue reading and no Continue cards (and no Earlier).
+ */
+async function homeReaderNoContinueWalk(origin, people) {
+  const { reader, readerName } = people;
+  const who = `${readerName}: the reader's Home`;
+  const doc = await homeReaderDocument(origin, {
+    owner: people.admin,
+    ownerName: people.adminName,
+    reader,
+    readerName,
+  });
+  await doc.openAsReader();
+  await freshHome(reader, origin, readerName);
+  await verify(`${who}: Continue reading lists the document`, () =>
+    expect(homeReadingRow(reader, doc.documentId)).toBeVisible({
+      timeout: 60000,
+    }),
+  );
+  check(
+    `${who}: no Continue cards and no Earlier`,
+    (await reader.locator('[data-slot="home-continue"]').count()) === 0 &&
+      (await reader.locator('[data-slot="home-earlier"]').count()) === 0,
+  );
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -94115,6 +94318,16 @@ function walkSteps(origin) {
     admin(homeNeedsRetryWalk),
     admin(homeNoHorizontalScrollWalk),
     admin(homeOneAccentWalk),
+    // DG-492: the reader's Home (a named reader who owns no document).
+    ...[homeReaderUpdatedSinceWalk, homeReaderNoContinueWalk].map((fn) =>
+      step(fn, async (w) =>
+        fn(origin, {
+          ...(await w.admin()),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+        }),
+      ),
+    ),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

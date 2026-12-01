@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Home for a reader: featured lead, continue reading, products"
 description: "A person who reads and does not author gets New in Public first with the featured item as a wide card, Continue reading with a mark on what changed since they read it, and product tiles."
 tags: ["roadmap", "DG-492"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-12-01T13:10:30Z"
+status: "active"
 depends_on: ["DG-487", "DG-489"]
 release: "unscheduled"
 mcp: "n/a: browser surface; the change mark is part of the recent read"

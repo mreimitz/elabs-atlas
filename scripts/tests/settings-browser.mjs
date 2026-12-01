@@ -1062,13 +1062,18 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
           at: new Date(Date.UTC(2026, 9, 6, 9) - n * 3600000).toISOString(),
           unseen: false,
           unpublishedChanges: false,
-          changedSinceVisit: false,
+          // DG-492: a test may seed `data.changedSince` (ids republished since the read).
+          changedSinceVisit: (data.changedSince ?? []).includes(d.id),
           ...(d.ownerId && d.ownerId !== SUBJECT
             ? { owner: { id: d.ownerId, displayName: ownerName(data, d) } }
             : {}),
         }));
       return route.fulfill(json(200, pageOf(items)));
     }
+    // DG-492: the product listing read by the reader's Products row. A test may seed
+    // `data.products` (the tree); a server without products answers an empty tree.
+    if (method === "GET" && path === "/api/v1/products")
+      return route.fulfill(json(200, { tree: data.products ?? [] }));
     // DG-488: what still waits on the caller and what changed since their mark, read by Home's
     // Needs you and Since your last visit (DG-489). A test may seed `data.needs` and `data.since`.
     if (method === "GET" && path === "/api/v1/me/needs") {
@@ -2489,6 +2494,7 @@ async function managedHomeLanding(browser) {
   await homeSlotActions(browser, "desktop", LIGHT_THEME);
   await homeSlotActions(browser, "phone", DARK_THEME);
   await homeQuietDay(browser);
+  await homeReader(browser);
 }
 
 /** The Needs you rows `homeNeeds` gives, three times over: a phone shows two and links the rest. */
@@ -2701,6 +2707,64 @@ async function homeQuietDay(browser) {
         .count()) === 1,
   );
   await shot(page, label);
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  await page.context().close();
+}
+
+/**
+ * DG-492: the reader's page. An account that owns no document and read a colleague's: Continue
+ * reading lists the row with "Updated since you read it" (and the date when unchanged), no
+ * Continue cards and no Earlier; Products shows a tile per product, and nothing without products.
+ */
+async function homeReader(browser) {
+  const label = "managed-home-reader";
+  const page = await newPage(browser, "desktop", LIGHT_THEME);
+  const data = fixtures();
+  const sketch = data.docs.find((d) => d.ownerId === OTHER);
+  data.docs = [sketch];
+  data.recent = [sketch.id];
+  data.changedSince = [sketch.id];
+  data.products = [
+    {
+      folderId: "00000000-0000-4000-8000-0000000000a1",
+      documentId: "00000000-0000-4000-8000-0000000000b1",
+      name: "Cloud platform",
+      slug: null,
+      summary: null,
+      iconDocumentId: null,
+      iconCatalog: null,
+      catalog: null,
+      childCount: 0,
+      children: [],
+      icon: null,
+    },
+  ];
+  await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  const home = page.locator('[data-slot="managed-home"]');
+  const reading = home.locator('[data-slot="home-continue-reading"]');
+  await expect(
+    reading.getByText("Updated since you read it", { exact: true }),
+  ).toBeVisible();
+  check(
+    `${label}: one Continue reading row, no Continue cards, no Earlier`,
+    (await reading
+      .locator('[data-slot="home-continue-reading-row"]')
+      .count()) === 1 &&
+      (await home.locator('[data-slot="home-continue"]').count()) === 0 &&
+      (await home.locator('[data-slot="home-earlier"]').count()) === 0,
+  );
+  await expect(home.locator('[data-slot="home-product-tile"]')).toHaveCount(1);
+  check(
+    `${label}: the product tile opens the product page`,
+    (await home
+      .locator('[data-slot="home-product-tile"]')
+      .getAttribute("href")) === "#m/doc/00000000-0000-4000-8000-0000000000b1",
+  );
   check(
     `${label}: no page errors`,
     page.errors.length === 0,

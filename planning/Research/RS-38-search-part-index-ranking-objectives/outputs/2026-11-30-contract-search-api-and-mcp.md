@@ -38,7 +38,8 @@ gains:
 | `mode` | `all` (default), `any` | contract 2, section 6 |
 | `literal` | `true` | stop the ladder after the fragment stage |
 | `typing` | `true` | the last word is a prefix |
-| `partTypes` | 1 to 8 of `element`, `flow`, `step`, `section`, `slide`, `scene`, `route`, `card`, `asset` | objective `reference` only; `asset` asks for whole documents |
+| `partTypes` | 1 to 8 of `element`, `flow`, `step`, `section`, `slide`, `scene`, `route`, `card`, `asset` | objective `reference` only; `asset` asks for whole documents of the kinds a reference may point at (`diagram`, `component`, `doc`, `project`, `product`, `story`) and images, each one item without `part`, matched on its named text (amended by DG-515) |
+| `target` | a document id | objective `reference` only, any other objective is `invalid-input` (DG-515): the document the found part is written into. The answer never holds the target's own parts or whole row, nor a document that already includes the target through `reference_edges` (a head's or current publication's pins), directly or through other documents. A target the caller cannot read (missing, deleted or denied, decided as a search candidate is) answers as if no document matched |
 | `area` | `public`, `shared`, `personal` | narrows the scope to that area's folders |
 | `tags` | 1 to 8 tags | documents that carry every tag, compared ignoring case; the same as `tag:` terms in `query`, and counted together with them towards the 8 |
 | `dateField` | `updated` (default), `created` | which date `from` and `to` narrow, and which date `sort: "updated"` orders by |
@@ -110,6 +111,17 @@ one item per part, or per whole document when it has no `part`. `directive` is t
 picker writes, built by the existing `directiveLine`; `usedIn` is the count of reference edges
 pointing at the document.
 
+Amended by DG-515: `directive` inserts the part itself, in the bytes the reference picker's
+`directiveLine(directiveFor(…))` writes for the same choice. An `element` writes `::element` with
+`node` (an id without a dot: a dot reads as a path into an embedded component); a diagram story
+`step` writes `::story` with `step`; a doc's `section` writes `::include` with `section`, a story's
+`::section` with `section`; a `scene` writes `::scene` with `scene`. A `flow`, `card`, `route` and
+`slide` have no form of their own and write the document's line, as a whole document does: a
+diagram or component `::diagram`, a doc `::include`, a story `::section`, a project `::project`, a
+product `::product`, an image its Markdown image. A part whose own line cannot be written (no id, or
+a value the grammar refuses) carries no `directive`. The MCP `find` builds the same line with the
+same function.
+
 ## 4. Where a hit opens
 
 `link` of a part is the app route to it, built by the server from routes that exist:
@@ -169,7 +181,8 @@ month"). Its answer:
 - Catalog entries keep their own stream and their share of the page (DG-331). They are ranked
   after a document of the same tier, never before it.
 - Verb `search` with `partTypes` is objective `reference`: items are parts with their
-  `directive`.
+  `directive`. It takes `target` (amended by DG-515), only together with `partTypes`, with the
+  meaning of section 2; with `kind` any, the reference search also covers stories.
 - The tool contract version rises by a minor step (new optional arguments and fields); the
   guide's `find` step and the skill reference describe `mode`, `parts` and `hint`.
 

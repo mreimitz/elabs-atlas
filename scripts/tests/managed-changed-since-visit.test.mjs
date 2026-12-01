@@ -188,7 +188,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.57.0 (DG-400 S0) reserves the SCIM provisioning token scheme and models.
   // 1.58.0 (DG-502) the Home row details.
   // 1.59.0 (DG-493) getMyPins and setMyPins.
-  assert.equal(managedContract.info.version, "1.59.0");
+  // 1.60.0 (DG-515) the reference search's target.
+  assert.equal(managedContract.info.version, "1.60.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );
@@ -356,9 +357,9 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const mcp = read("docs/managed-mcp.md");
   // DG-165 moved the current contract to 3.11.0, DG-415 to 3.12.0, DG-411 to 3.13.0
-  // DG-429 to 3.14.0, DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0 and DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 (story template schema, fit=region, render budget) to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0; 3.10.0 stays in the history.
+  // DG-429 to 3.14.0, DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0 and DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 (story template schema, fit=region, render budget) to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0; 3.10.0 stays in the history.
   assert.ok(
-    mcp.includes("The hosted tool contract is now `4.27.0`; `4.27.0` (DG-493"),
+    mcp.includes("The hosted tool contract is now `4.28.0`; `4.28.0` (DG-515"),
   );
   assert.ok(mcp.includes("`4.25.0` (DG-499"));
   assert.ok(mcp.includes("`4.21.0` (DG-504"));

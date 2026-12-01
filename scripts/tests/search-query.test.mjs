@@ -108,6 +108,12 @@ test("every ranked statement names each of its parameters", () => {
         referenceStatement({ q, scope, filters, partTypes, page }),
         `reference ${partTypes} ${label}`,
       );
+    // DG-515: the target's walk names its own parameter too.
+    for (const partTypes of [["section"], ["asset"], ["element", "asset"]])
+      assertParameters(
+        referenceStatement({ q, scope, filters, partTypes, page, target: DOC }),
+        `reference ${partTypes} target ${label}`,
+      );
   }
   assertParameters(compileStatement(["a", "b"], true), "compile");
   assertParameters(correctionStatement(["clowd", "x"]), "correction");
@@ -762,4 +768,53 @@ test("a word marks its substring and a stem marks the whole token it starts", ()
   // Accents fold both ways, on original indices.
   assert.deepEqual(searchRangesOf(text, ["cafe"]), [{ start: 25, end: 29 }]);
   assert.deepEqual(searchRangesOf("", ["x"]), []);
+});
+
+test("DG-515: a reference target leaves out itself and every document that includes it", () => {
+  const without = referenceStatement({
+    q,
+    scope,
+    filters: {},
+    partTypes: ["element", "asset"],
+    page,
+  });
+  assert.doesNotMatch(without[0], /reference_edges|reach/);
+  const [sql, values] = referenceStatement({
+    q,
+    scope,
+    filters: {},
+    partTypes: ["element", "asset"],
+    page,
+    target: DOC,
+  });
+  // One recursive walk up the reverse edges from the target, skipping a
+  // deleted includer; UNION ends it on a cycle.
+  assert.match(sql, /^WITH RECURSIVE reach\(id\) AS \(/);
+  const walk =
+    /SELECT \$(\d+)::uuid\s+UNION\s+SELECT e\.source_document_id FROM reach r\s+JOIN reference_edges e ON e\.target_document_id=r\.id\s+JOIN documents s ON s\.id=e\.source_document_id AND s\.deleted_at IS NULL\)/.exec(
+      sql,
+    );
+  assert.ok(walk, "the walk from the target");
+  assert.equal(values[Number(walk[1]) - 1], DOC);
+  // Both part rows and whole documents are left out.
+  assert.match(sql, /x\.document_id NOT IN \(SELECT id FROM reach\)/);
+  assert.match(sql, /t\.document_id NOT IN \(SELECT id FROM reach\)/);
+  // `asset` answers whole documents of every pickable kind and images.
+  assert.deepEqual(searchQuery.ASSET_KINDS, [
+    "diagram",
+    "component",
+    "doc",
+    "project",
+    "product",
+    "story",
+    "image",
+  ]);
+  assert.ok(
+    values.some(
+      (value) =>
+        Array.isArray(value) && value.join() === searchQuery.ASSET_KINDS.join(),
+    ),
+    "the asset kinds are a parameter",
+  );
+  assert.doesNotMatch(sql, /d\.kind='image'/);
 });

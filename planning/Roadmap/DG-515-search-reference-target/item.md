@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: reference lookup knows its target, answers whole documents, and writes the part's line"
 description: "A reference search names the document being written into: the server leaves out that document's own parts and whole row and any document that already includes it, answers whole documents of the kinds a reference may point at, and returns for each part the line that inserts that part, as contract 3 of RS-38 defines once amended."
 tags: ["roadmap", "DG-515"]
-timestamp: "2026-12-01T20:01:37Z"
-status: "planned"
+timestamp: "2026-12-01T20:08:31Z"
+status: "active"
 depends_on: ["DG-480"]
 release: "unscheduled"
 mcp: "in-item"

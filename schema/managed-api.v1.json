@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -14838,7 +14838,7 @@
       "get": {
         "operationId": "searchDocuments",
         "summary": "searchDocuments",
-        "description": "DG-111 step 6: full-text search over every document the caller may read. Candidates are the tenant's non-deleted documents; each is authorized in the server before any of its text is loaded or matched, first from metadata (a document whose folder the caller cannot reach is skipped with no text loaded): the current head revision when the caller may author the document (document.read and the authoring rule of listDocuments: a contributor or folder owner, a private draft only for its author; an author's unreadable head skips the document), otherwise the current publication when the caller may read it (publication.read, as listLibrary); every other document is skipped silently and never counted. A hit matches every query word (case- and accent-insensitive) in the title, node ids, references (ref and component), icons, node titles, subtitles or descriptions of the authorized text, the fields local sidebar search covers; matches name the field and carry a bounded snippet of that authorized text only. Candidates are never pre-filtered by their text, so a page's continuation depends on the documents the caller may read and the read budget, never on the content of a hidden document. A continuation cursor is bound to the query: repeat the same query. A page may hold fewer items than the limit with a continuation (the read budget, or the match budget of 2,000,000 UTF-16 units of authorized text per page); follow it to search further. A repeated query word counts once; each match keeps at most 64 ranges; control characters in returned titles and snippets are replaced one for one. DG-319: `tag:word` and `tag:\"two words\"` terms (at most 8, each a Tag after normalisation; a malformed one is 400 invalid-input) keep only the documents holding every such tag (a project file also through its folder's tags), selected by the tag key indexes before any policy check; the rest of the query is matched as text. A query of tag terms alone matches no text: every readable document holding the tags is a hit, with no title ranges or matches. A query with tag terms searches no comments. Each hit carries its tags (SearchHit.tags). DG-480 (RS-38 contract 3): this route answers with the ranked search over the weighted search index once its part index is built: candidates are the newest 1,000 matching rows of a stage in the caller's scope (selected in SQL before any policy check), ordered by tier, rank and recency; only the rows of the returned page are authorized one by one, and a row whose indexed revision is not the revision the policy allows is skipped, never shown. A stage answers in turn: all, infix (only when nothing matched lexically), corrected (unless literal), any (three or more words, unless literal); the answer names it. A page holds at most 50 hits whatever limit asks; at most 250 hits are reachable (capped). The first page adds counts, timeline and tagCounts over the candidates before authorization. While the part index is not built, the old search answers with indexed false and no stage. The cursor is bound to every argument.",
+        "description": "DG-111 step 6: full-text search over every document the caller may read. Candidates are the tenant's non-deleted documents; each is authorized in the server before any of its text is loaded or matched, first from metadata (a document whose folder the caller cannot reach is skipped with no text loaded): the current head revision when the caller may author the document (document.read and the authoring rule of listDocuments: a contributor or folder owner, a private draft only for its author; an author's unreadable head skips the document), otherwise the current publication when the caller may read it (publication.read, as listLibrary); every other document is skipped silently and never counted. A hit matches every query word (case- and accent-insensitive) in the title, node ids, references (ref and component), icons, node titles, subtitles or descriptions of the authorized text, the fields local sidebar search covers; matches name the field and carry a bounded snippet of that authorized text only. Candidates are never pre-filtered by their text, so a page's continuation depends on the documents the caller may read and the read budget, never on the content of a hidden document. A continuation cursor is bound to the query: repeat the same query. A page may hold fewer items than the limit with a continuation (the read budget, or the match budget of 2,000,000 UTF-16 units of authorized text per page); follow it to search further. A repeated query word counts once; each match keeps at most 64 ranges; control characters in returned titles and snippets are replaced one for one. DG-319: `tag:word` and `tag:\"two words\"` terms (at most 8, each a Tag after normalisation; a malformed one is 400 invalid-input) keep only the documents holding every such tag (a project file also through its folder's tags), selected by the tag key indexes before any policy check; the rest of the query is matched as text. A query of tag terms alone matches no text: every readable document holding the tags is a hit, with no title ranges or matches. A query with tag terms searches no comments. Each hit carries its tags (SearchHit.tags). DG-480 (RS-38 contract 3): this route answers with the ranked search over the weighted search index once its part index is built: candidates are the newest 1,000 matching rows of a stage in the caller's scope (selected in SQL before any policy check), ordered by tier, rank and recency; only the rows of the returned page are authorized one by one, and a row whose indexed revision is not the revision the policy allows is skipped, never shown. A stage answers in turn: all, infix (only when nothing matched lexically), corrected (unless literal), any (three or more words, unless literal); the answer names it. A page holds at most 50 hits whatever limit asks; at most 250 hits are reachable (capped). The first page adds counts, timeline and tagCounts over the candidates before authorization. DG-515: objective reference takes target, the document written into (its parts, its row and the documents that already include it are left out; an unreadable target finds nothing). While the part index is not built, the old search answers with indexed false and no stage. The cursor is bound to every argument.",
         "security": [{ "managedSession": [] }],
         "x-status": "implemented",
         "x-authorization-action": "document.read",
@@ -14912,12 +14912,19 @@
             "name": "partTypes",
             "in": "query",
             "required": false,
-            "description": "DG-480: with objective reference only, a comma list of the part types to find (element, flow, step, section, slide, scene, route, card, asset); default all.",
+            "description": "DG-480: with objective reference only, a comma list of the part types to find (element, flow, step, section, slide, scene, route, card, asset); default all. DG-515: asset finds whole documents of the kinds a reference may point at (diagram, component, doc, project, product, story) and Image assets, each one item without part, matched on its named text.",
             "schema": {
               "type": "string",
               "minLength": 1,
               "maxLength": 256
             }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "description": "DG-515 (contract 1.60.0): with objective reference only (any other objective is invalid-input), the document the found part is written into. The answer never holds the target's own parts or whole row, nor a document that already includes the target through reference edges (a head's or current publication's pins), directly or through other documents: the include cycle a save would refuse. A target the caller cannot read (missing, deleted or denied, decided as a search candidate is) answers as if no document matched; nothing tells whether it exists.",
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
           },
           {
             "name": "area",
@@ -38827,7 +38834,7 @@
       },
       "SearchReference": {
         "type": "object",
-        "description": "DG-480 (RS-38 contract 3): one item of objective reference, a part by name to insert: the document, the part that matched, the reference and the directive that insert it (absent when the grammar cannot carry it) and how many documents in the caller's scope already reference it.",
+        "description": "DG-480 (RS-38 contract 3): one item of objective reference, a part by name to insert: the document, the part that matched, the reference and the directive that insert it (absent when the grammar cannot carry it) and how many documents in the caller's scope already reference it. DG-515 (contract 1.60.0): the directive is the line the reference picker writes for the same choice, byte for byte: an element ::element with node (an id without a dot), a diagram story step ::story with step, a doc's section ::include with section, a story's section ::section with section, a scene ::scene with scene; a part type with no form of its own (flow, card, route, slide) and a whole document write the document's line (a diagram or component ::diagram, a doc ::include, a story ::section, a project ::project, a product ::product, an Image asset its Markdown image); a part whose own line cannot be written (no id, or one the grammar refuses) carries none.",
         "properties": {
           "id": { "type": "string", "format": "uuid", "maxLength": 36 },
           "title": {
@@ -50546,7 +50553,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.27.0"
+      "version": "4.28.0"
     },
     "limits": {
       "bodyBytes": 4259840,

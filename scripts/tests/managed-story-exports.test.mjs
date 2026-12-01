@@ -2176,7 +2176,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.57.0 (DG-400 S0) reserves the SCIM provisioning token scheme and models.
   // 1.58.0 (DG-502) the Home row details.
   // 1.59.0 (DG-493) getMyPins and setMyPins.
-  assert.equal(contract.info.version, "1.59.0");
+  // 1.60.0 (DG-515) the reference search's target.
+  assert.equal(contract.info.version, "1.60.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

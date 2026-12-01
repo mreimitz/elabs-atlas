@@ -100,6 +100,10 @@ returned, on its own line.
 A search item says how it matched (`match`) and carries at most two `parts` as evidence: the
 heading, box or step that matched, with a short snippet and, where one inserts it, its directive.
 `partTypes` (for example `["section"]`) lists the matching parts themselves, one item per part.
+When you search for something to insert into a document, also give `target` (that document's id): the
+answer then leaves out the document itself and every document that already includes it, so the
+directive you get never makes an include cycle. `partTypes: ["asset"]` finds whole documents and
+images to insert, one item each.
 When the answer has a `hint`, the search fell back (a corrected spelling, most of the words): read it
 before searching again.
 

@@ -9,18 +9,7 @@ import {
   singleHeader,
 } from "./transport.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
-import {
-  directiveFits,
-  directiveLine,
-  imageMarkdown,
-  plainLabel,
-} from "../mcp/document-tools.mjs";
-import {
-  DOCUMENT_KIND,
-  IMAGE_KIND,
-  PROJECT_KIND,
-  PRODUCT_KIND,
-} from "../mcp/documents.mjs";
+import { referenceItemDirective } from "../mcp/document-tools.mjs";
 import {
   UUID,
   invalid,
@@ -303,6 +292,7 @@ const RANKED_FILTERS = Object.freeze([
   "literal",
   "typing",
   "partTypes",
+  "target",
   "area",
   "tags",
   "dateField",
@@ -842,8 +832,8 @@ const searchQuery = (value) => {
  * past the pages it reads of the whole search.
  *
  * DG-480 (RS-38 contract 3): the route asks for the ranked search. Its
- * arguments (objective, mode, literal, typing, partTypes, area, tags,
- * dateField, from, to, sort, kinds, withinFolderId) are bound into the
+ * arguments (objective, mode, literal, typing, partTypes, target, area,
+ * tags, dateField, from, to, sort, kinds, withinFolderId) are bound into the
  * cursor with the query; a page holds at most 50 hits whatever `limit`
  * asks for. The answer adds the stage that answered, the correction, the
  * bounds reached and, on a first page, the counts, the timeline and the tag
@@ -872,23 +862,13 @@ const searchFlag = queryValue.oneOf("true", "false");
 
 /**
  * DG-480: the directive that inserts a reference item, as the MCP find
- * writes it (`itemDirective` of mcp/document-tools.mjs): a story part
- * inserts the story, any other part its document.
+ * writes it. DG-515 (RS-38 contract 3, section 3): the part's own line (an
+ * element's `::element` with `node`, a section's `::include` or story
+ * `::section` with `section`, a step's `::story` with `step`, a scene's
+ * `::scene`), else its document's (`referenceItemDirective`), in the bytes
+ * the reference picker writes for the same choice.
  */
-function referenceDirective(item) {
-  const label = plainLabel(item.title);
-  const fits = (name) => {
-    const line = directiveLine(name, { ref: `ws/${item.id}` });
-    return directiveFits(line) ? line : undefined;
-  };
-  if (item.kind === IMAGE_KIND) return imageMarkdown(item.id, label);
-  if (item.kind === PROJECT_KIND) return fits("project");
-  if (item.kind === PRODUCT_KIND) return fits("product");
-  if (item.kind === DOCUMENT_KIND) return fits("include");
-  if (item.part?.type === "story" || item.kind === "story")
-    return fits("story");
-  return fits("diagram");
-}
+const referenceDirective = (item) => referenceItemDirective(item);
 
 /** DG-480: the answer fields a ranked search adds to the page. */
 const SEARCH_EXTRAS = Object.freeze([
@@ -924,6 +904,8 @@ const searchDocuments = withProposals(
         partTypes: commaList(16, (type) => /^[a-z]{1,32}$/.test(type)),
         tags: commaList(8, (tag) => [...tag].length <= 160),
         withinFolderId: queryValue.uuid,
+        // DG-515: the document a reference goes into (objective reference).
+        target: queryValue.uuid,
       },
     },
     async ({ actor, query, reads: proposals }) => {
@@ -944,6 +926,7 @@ const searchDocuments = withProposals(
         "partTypes",
         "tags",
         "withinFolderId",
+        "target",
       ])
         if (query[key] !== undefined) filters[key] = query[key];
       // DG-216 and DG-480: the fields the service adds beside the page.

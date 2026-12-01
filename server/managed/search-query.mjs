@@ -776,40 +776,84 @@ export function evidenceStatement(hits, query) {
 }
 
 /**
- * Objective `reference` (contract 3, section 1): parts by name, in the
- * caller's scope and filters, of `partTypes` (`asset`: whole image
- * documents by their named text). A part whose label holds every word first,
- * then its identifiers, then its text; the current publication before a
- * draft, newer before older. One row per part (its first row), one page.
+ * DG-515 (contract 3, section 3): the kinds a whole-document item of part
+ * type `asset` may have: the kinds a reference may point at (the picker's
+ * `PICKABLE`, src/managed/reference-picker/model.ts) and Image assets.
  */
-export function referenceStatement({ q, scope, filters, partTypes, page }) {
+export const ASSET_KINDS = Object.freeze([
+  "diagram",
+  "component",
+  "doc",
+  "project",
+  "product",
+  "story",
+  "image",
+]);
+
+/**
+ * DG-515 (contract 3, section 2): with `target`, the documents a reference
+ * search never answers: the target itself and every live document that
+ * already reaches it through reference edges (a head's or a current
+ * publication's pins), directly or through other documents, the include
+ * cycle a save would refuse. One recursive walk up the reverse index
+ * (`reference_edges_target`), each document once, so a cycle in the edges
+ * ends it. `target` is the placed parameter.
+ */
+const reachingTargetSql = (target) => `reach(id) AS (
+       SELECT ${target}::uuid
+       UNION
+       SELECT e.source_document_id FROM reach r
+       JOIN reference_edges e ON e.target_document_id=r.id
+       JOIN documents s ON s.id=e.source_document_id AND s.deleted_at IS NULL)`;
+
+/**
+ * Objective `reference` (contract 3, section 1): parts by name, in the
+ * caller's scope and filters, of `partTypes` (`asset`: whole documents of
+ * ASSET_KINDS by their named text). A part whose label holds every word
+ * first, then its identifiers, then its text; the current publication
+ * before a draft, newer before older. One row per part (its first row), one
+ * page. DG-515: with `target` (a document id) nothing of the target and of
+ * a document that already includes it (`reachingTargetSql`).
+ */
+export function referenceStatement({
+  q,
+  scope,
+  filters,
+  partTypes,
+  page,
+  target,
+}) {
   const p = parameters([q.all]);
   const scoped = scopeSql(p.at, scope);
   const filterClause = filterSql(p.at, filters, scope.actorId);
   const types = partTypes.filter((type) => type !== "asset");
   const typeList = p.at(types.length ? types : PART_TYPES);
   const assets = partTypes.includes("asset");
+  const assetKinds = assets ? p.at(ASSET_KINDS) : null;
   const offset = p.at(page.offset),
     limit = p.at(page.limit);
+  const reach = target ? reachingTargetSql(p.at(target)) : null;
+  const outside = (column) =>
+    reach ? ` AND ${column} NOT IN (SELECT id FROM reach)` : "";
   const assetRows = assets
     ? `UNION ALL
        SELECT t.document_id, t.source, NULL::text AS part_type, NULL::text AS part_id, NULL::text AS label, NULL::text AS body, -1 AS ordinal,
          CASE WHEN ts_filter(t.head_tsv, '{a}') @@ $1::tsquery THEN 0 ELSE 1 END AS tier, t.updated_at, t.revision_id
        FROM document_search_text t JOIN documents d ON d.id=t.document_id
-       WHERE t.head_tsv @@ $1::tsquery AND d.kind='image' AND ${scoped.clause} AND ${filterClause}`
+       WHERE t.head_tsv @@ $1::tsquery AND d.kind=ANY(${assetKinds}::text[])${outside("t.document_id")} AND ${scoped.clause} AND ${filterClause}`
     : "";
   // The rows the scope is applied to, for the closure checks
   // (`closure_bad`): each matched part's text row, and with assets each
-  // image's row its named text matches.
+  // whole document's row its named text matches.
   const closedAssets = assets
     ? `UNION ALL
        SELECT ${HIT_COLUMNS} FROM document_search_text t JOIN documents d ON d.id=t.document_id
-       WHERE t.head_tsv @@ $1::tsquery AND d.kind='image'`
+       WHERE t.head_tsv @@ $1::tsquery AND d.kind=ANY(${assetKinds}::text[])${outside("t.document_id")}`
     : "";
   return [
-    `WITH hit AS MATERIALIZED (
+    `WITH ${reach ? `RECURSIVE ${reach},\n     ` : ""}hit AS MATERIALIZED (
        SELECT x.document_id, x.source, x.ordinal FROM document_search_parts x
-       WHERE x.tsv @@ $1::tsquery AND x.part_type=ANY(${typeList}::text[])),
+       WHERE x.tsv @@ $1::tsquery AND x.part_type=ANY(${typeList}::text[])${outside("x.document_id")}),
      closed AS MATERIALIZED (
        SELECT ${HIT_COLUMNS} FROM document_search_text t
        WHERE (t.document_id, t.source) IN (SELECT document_id, source FROM hit)

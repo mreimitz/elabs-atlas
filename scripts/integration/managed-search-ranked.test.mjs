@@ -541,7 +541,11 @@ test("the ranked search answers every fixture case through the HTTP route and ke
       mode,
       partTypes,
       objective: partTypes ? "reference" : undefined,
-      kinds: documentKindsFor(want),
+      // DG-515: find's reference search (partTypes, kind any) covers stories.
+      kinds:
+        partTypes && want === "any"
+          ? [...documentKindsFor(want), "story"]
+          : documentKindsFor(want),
     });
     const found = await find({
       query,
@@ -1244,6 +1248,146 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     assert.deepEqual(await setting(tx), own, "restored after ROLLBACK TO");
     assert.equal((await tx.query("SELECT 1 AS one")).rows[0].one, 1);
   });
+
+  // DG-515, step 2: a reference search's `target` leaves out the target and
+  // every document that already includes it, directly or through another
+  // document (a published chain outer -> includer -> target, beside a free
+  // diagram), so no answered line makes an include cycle.
+  async function sedgeDiagram(title, node, pin) {
+    const bytes = Buffer.from(
+      `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: ${node}\n    title: ${title} node\n`,
+    );
+    const created = await store.transaction((tx) =>
+      tx.documents.createWithRevision({
+        folderId: folders.public.id,
+        ownerId: olivia.actor.id,
+        title,
+        kind: "diagram",
+        visibility: "shared",
+        revision: {
+          sourceBytes: bytes,
+          actorId: olivia.actor.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+          ...(pin
+            ? {
+                dependencies: [
+                  {
+                    kind: "diagram",
+                    reference: `ws/parts/${pin.node}.yaml`,
+                    documentId: pin.id,
+                    revisionId: pin.revision,
+                    contentHash: `sha256:${sha(pin.bytes)}`,
+                    authority: { type: "direct" },
+                  },
+                ],
+              }
+            : {}),
+        },
+        audit: {
+          actorId: olivia.actor.id,
+          action: "search-ranked.fixture",
+          requestId: randomUUID(),
+        },
+      }),
+    );
+    const id = created.document?.id ?? created.id;
+    const { head_revision_id: revision } = await row(id);
+    await publishDirectly(id, title);
+    return { id, revision, bytes, node };
+  }
+  const sedgeTarget = await sedgeDiagram("Sedgewren target", "sedge-target");
+  const sedgeIncluder = await sedgeDiagram(
+    "Sedgewren includer",
+    "sedge-includer",
+    sedgeTarget,
+  );
+  const sedgeOuter = await sedgeDiagram(
+    "Sedgewren outer",
+    "sedge-outer",
+    sedgeIncluder,
+  );
+  const sedgeFree = await sedgeDiagram("Sedgewren free", "sedge-free");
+  const edges = await db.query(
+    "SELECT source_document_id AS source,target_document_id AS target FROM reference_edges WHERE source_document_id=ANY($1::uuid[]) AND role='publication'",
+    [[sedgeIncluder.id, sedgeOuter.id]],
+  );
+  assert.deepEqual(
+    edges.rows.map((edge) => `${edge.source}>${edge.target}`).toSorted(),
+    [
+      `${sedgeIncluder.id}>${sedgeTarget.id}`,
+      `${sedgeOuter.id}>${sedgeIncluder.id}`,
+    ].toSorted(),
+    "the fixture's chain is in the reference index",
+  );
+  const sedge = (target, who = pat) =>
+    search(
+      {
+        query: "sedgewren",
+        objective: "reference",
+        partTypes: ["asset", "element"],
+        target,
+      },
+      who,
+    );
+  const documentsOf = (page) => new Set(page.items.map((item) => item.id));
+  const everySedge = documentsOf(await sedge(undefined));
+  for (const doc of [sedgeTarget, sedgeIncluder, sedgeOuter, sedgeFree])
+    assert.ok(everySedge.has(doc.id), "without a target every one is found");
+  const intoTarget = documentsOf(await sedge(sedgeTarget.id));
+  assert.ok(intoTarget.has(sedgeFree.id), "the free diagram stays");
+  assert.ok(!intoTarget.has(sedgeTarget.id), "the target itself is left out");
+  assert.ok(!intoTarget.has(sedgeIncluder.id), "a direct includer is left out");
+  assert.ok(
+    !intoTarget.has(sedgeOuter.id),
+    "an includer through another document is left out",
+  );
+  const intoIncluder = documentsOf(await sedge(sedgeIncluder.id));
+  assert.ok(intoIncluder.has(sedgeTarget.id), "what it includes stays");
+  assert.ok(intoIncluder.has(sedgeFree.id));
+  assert.ok(!intoIncluder.has(sedgeIncluder.id));
+  assert.ok(!intoIncluder.has(sedgeOuter.id));
+  // A target Pat cannot read (the secret part Dave reads) answers as a
+  // missing one does: nothing found, nothing told.
+  const unreadable = await sedge(hiddenId);
+  assert.deepEqual(unreadable.items, []);
+  assert.equal(unreadable.stage, "none");
+  assert.deepEqual(unreadable, await sedge(randomUUID()));
+  assert.ok(
+    documentsOf(await sedge(hiddenId, dave)).has(sedgeFree.id),
+    "a reader of the target finds the rest",
+  );
+  // `target` belongs to objective reference alone.
+  const targetOnFind = await call(
+    port,
+    `/api/v1/search?${new URLSearchParams({ query: "sedgewren", target: sedgeTarget.id })}`,
+    { Cookie: `__Host-atlas_session=${pat.token}` },
+  );
+  assert.equal(targetOnFind.status, 400, targetOnFind.body);
+
+  // DG-515, step 3: `asset` answers whole documents of every pickable
+  // kind, one item each without `part`, with the line the picker writes.
+  for (const [query, corpusKey, line] of [
+    ["lakehouse", "d03", "diagram"],
+    ["deployment tiers", "d02", "include"],
+    ["answers assistant", "d10", "product"],
+    ["sovereign", "d04", "section"],
+  ]) {
+    const id = ids.get(corpusKey);
+    const page = await search({
+      query,
+      objective: "reference",
+      partTypes: "asset",
+    });
+    // `asset` alone also answers every other part type (typeList, base
+    // behaviour): d10's card matches too, as a part of its own.
+    const whole = page.items.filter(
+      (item) => item.id === id && item.part === undefined,
+    );
+    assert.equal(whole.length, 1, `${corpusKey}: one whole-document item`);
+    assert.equal(whole[0].directive, `::${line}{ref="ws/${id}"}`, corpusKey);
+  }
 
   // A5: while the part index is not built, the old path answers with
   // `indexed: false` and no stage.

@@ -153,6 +153,7 @@ const RANKED_SEARCH_KEYS = Object.freeze([
   "literal",
   "typing",
   "partTypes",
+  "target",
   "area",
   "tags",
   "dateField",
@@ -201,6 +202,10 @@ function rankedArguments(input) {
     PART_TYPES.includes(t),
   );
   if (partTypes && objective !== "reference") factFailure("invalid-input");
+  // DG-515: the document a reference is written into, objective
+  // `reference` only, as `partTypes`.
+  if (input.target !== undefined && objective !== "reference")
+    factFailure("invalid-input");
   // A date-only `to` keeps its whole day (`toBefore`, contract 3).
   const range = searchDateRange(input.from, input.to);
   if (!range) factFailure("invalid-input");
@@ -211,6 +216,7 @@ function rankedArguments(input) {
     typing: flag(input.typing),
     titleOnly: flag(input.titleOnly),
     partTypes,
+    target: input.target === undefined ? undefined : requireUuid(input.target),
     area: oneOf(input.area, AREAS),
     tags:
       distinctList(input.tags, SEARCH_TAG_TERMS, (t) => t.length <= 160) ?? [],
@@ -2803,7 +2809,16 @@ export function createManagedReadServices(config) {
     const leg = boundedLeg(tx);
     let answer =
       args.objective === "reference"
-        ? await referenceStage({ leg, words, args, scope, filters, at, size })
+        ? await referenceStage({
+            leg,
+            words,
+            args,
+            scope,
+            filters,
+            at,
+            size,
+            targetReadable: () => targetReadable(tx, actor, now, args.target),
+          })
         : await rankedStages({
             leg,
             words,
@@ -3106,6 +3121,7 @@ export function createManagedReadServices(config) {
     filters,
     at,
     size,
+    targetReadable,
   }) {
     const offset = at?.o ?? 0;
     const answer = {
@@ -3122,6 +3138,9 @@ export function createManagedReadServices(config) {
       limit: Math.max(0, Math.min(size + OVERFETCH, MAX_HITS - offset)),
     };
     if (!page.limit) return answer;
+    // DG-515: a target the caller cannot read answers as if no document
+    // matched, before any statement, so nothing tells whether it exists.
+    if (args.target !== undefined && !(await targetReadable())) return answer;
     const finished = await leg(STATEMENT_MS, async (send) => {
       const [sql, values] = compileStatement(words, args.typing);
       const q = compiledQuery(words, (await send(sql, values)).rows);
@@ -3135,6 +3154,7 @@ export function createManagedReadServices(config) {
             filters,
             partTypes: args.partTypes ?? PART_TYPES,
             page,
+            target: args.target,
           }),
         )
       ).rows;
@@ -3147,6 +3167,37 @@ export function createManagedReadServices(config) {
     if (!finished) answer.partial = true;
     if (!answer.q) answer.q = compiledQuery(words, []);
     return answer;
+  }
+  /**
+   * DG-515: whether the caller may read document `id`, decided as a search
+   * candidate is (`searchCandidateLoad`: its head for an author, else its
+   * current publication). A missing, deleted or denied document is not; an
+   * unknown or unavailable policy state fails closed (`policyScan`).
+   */
+  async function targetReadable(tx, actor, now, id) {
+    const ledger = scanLedger(tx);
+    const scanned = await policyScan(tx, {
+      ledger,
+      limit: 1,
+      position: null,
+      fetch: async (reads) => {
+        const found = await reads.documents.listCandidates({
+          tenantId: settings.tenantId,
+          ids: [id],
+          after: null,
+          limit: 1,
+          prefetch: { budget: prefetchBudget(ledger.remaining), sets: true },
+        });
+        return {
+          items: found.items.filter((c) => c.id === id),
+          exhausted: true,
+        };
+      },
+      load: searchCandidateLoad(tx, actor, now, ledger),
+      decide: (facts) => facts.decision,
+      toItem: (c) => c.id,
+    });
+    return scanned.items.includes(id);
   }
   /**
    * The search of DG-111 to DG-337 (see `search`): candidates in id order,

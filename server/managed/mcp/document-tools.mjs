@@ -19,6 +19,7 @@ import {
   IMAGE_KIND,
   PROJECT_KIND,
   PRODUCT_KIND,
+  STORY_KIND,
   storyAsset,
 } from "./documents.mjs";
 import { documentWriteTools } from "./document-write-tools.mjs";
@@ -166,6 +167,76 @@ export function imageMarkdown(documentId, label) {
   return `![${text}](ws/${documentId})`;
 }
 
+/**
+ * DG-515 (RS-38 contract 3, section 3): the line that inserts a whole
+ * document of `kind`, the bytes the reference picker writes for its first
+ * form (`directiveLine(directiveFor(pick, defaultForm(pick)))` in
+ * src/managed/reference-picker/model.ts): a diagram's technical figure, a
+ * document's include, a story's default route (`::section`), a project's or
+ * a product's card; an Image asset its Markdown image. None for any other
+ * kind.
+ */
+export function documentDirective(kind, documentId, title) {
+  if (kind === IMAGE_KIND) return imageMarkdown(documentId, plainLabel(title));
+  if (kind === PROJECT_KIND) return wsDirective("project", documentId);
+  if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
+  if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
+  if (kind === STORY_KIND) return wsDirective("section", documentId);
+  if (kind === "diagram" || kind === "component")
+    return wsDirective("diagram", documentId);
+  return undefined;
+}
+
+/**
+ * DG-515: the line that inserts part `{type, id}` of document `documentId`
+ * (of `kind`) by a form of its own, the picker's bytes for the same choice:
+ * an element `::element` with `node` (an id without a dot: a dot reads as a
+ * path into an embedded component, nodeProblem), a story step `::story`
+ * with `step`, a document's section `::include` with `section`, a story's
+ * section `::section` with `section`, a scene `::scene` with `scene`.
+ * `null` for a part type with no form of its own (flow, card, route, slide,
+ * lead, root); undefined for a part whose own line cannot be written (no
+ * id, or one the grammar refuses).
+ */
+export function partOwnDirective(type, documentId, id, kind) {
+  const part = typeof id === "string" ? id : "";
+  switch (type) {
+    case "element":
+      return part && !part.includes(".")
+        ? wsDirective("element", documentId, { node: part })
+        : undefined;
+    case "step":
+      return STEP_ID.test(part)
+        ? wsDirective("story", documentId, { step: part })
+        : undefined;
+    case "section":
+      if (!part) return undefined;
+      if (kind === STORY_KIND)
+        return wsDirective("section", documentId, { section: part });
+      return wsDirective("include", documentId, { section: part });
+    case "scene":
+      return part
+        ? wsDirective("scene", documentId, { scene: part })
+        : undefined;
+    default:
+      return null;
+  }
+}
+
+/**
+ * DG-515 (RS-38 contract 3, section 3): the `directive` of a reference
+ * item `{id, kind, title, part?}`: a part's own line (`partOwnDirective`),
+ * else its document's line (`documentDirective`). The search route and the
+ * MCP find both write it.
+ */
+export function referenceItemDirective({ id, kind, title, part }) {
+  const own =
+    part && typeof part.type === "string"
+      ? partOwnDirective(part.type, id, part.id, kind)
+      : null;
+  return own === null ? documentDirective(kind, id, title) : own;
+}
+
 /** The directive a search or list item inserts for `want` (none for an element: it needs a node). */
 function itemDirective(kind, documentId, want, title) {
   if (kind === IMAGE_KIND) return imageMarkdown(documentId, title);
@@ -303,7 +374,7 @@ const PART_ID_MAX = 64;
 /** The shortest snippet worth its keys. */
 const SNIPPET_MIN = 24;
 const PARTS_KEY = ',"parts":'.length;
-export function evidenceParts(documentId, parts) {
+export function evidenceParts(documentId, parts, kind) {
   const out = [];
   let used = PARTS_KEY + 2;
   const size = (value) => JSON.stringify(value).length;
@@ -343,27 +414,15 @@ export function evidenceParts(documentId, parts) {
       }
       room = FIND_EVIDENCE_CHARS - used - comma - size(part);
     }
-    const directive = id ? partDirective(type, documentId, id) : undefined;
+    const directive = id
+      ? (partOwnDirective(type, documentId, id, kind) ?? undefined)
+      : undefined;
     if (directive && ',"directive":'.length + size(directive) <= room)
       part.directive = directive;
     used += comma + size(part);
     out.push(part);
   }
   return out;
-}
-/** The directive that inserts one evidence part, as verb `parts` writes it. */
-function partDirective(type, documentId, id) {
-  if (type === "step")
-    return STEP_ID.test(id)
-      ? wsDirective("story", documentId, { step: id })
-      : undefined;
-  if (type === "element")
-    return id.includes(".")
-      ? undefined
-      : wsDirective("element", documentId, { node: id });
-  if (type === "section")
-    return wsDirective("include", documentId, { section: id });
-  return undefined;
 }
 
 /**
@@ -373,6 +432,8 @@ function partDirective(type, documentId, id) {
 export const RANKED_ARGUMENTS = Object.freeze([
   "mode",
   "partTypes",
+  // DG-515: the document the reference is written into (with partTypes).
+  "target",
   "dateField",
   // One string: the word from in quotes right before a quote reads as an import to the packaging
   // scanner (scripts/build-managed.mjs importSpecifiers), as in svg-contract.mjs.
@@ -383,6 +444,7 @@ export const RANKED_ARGUMENTS = Object.freeze([
 /** The arguments that narrow documents only: with any, no catalog entry comes. */
 const DOCUMENT_FILTERS = Object.freeze([
   "partTypes",
+  "target",
   "dateField",
   ..."from to".split(" "),
   "area",
@@ -1165,7 +1227,9 @@ function readTools({
           .filter(Boolean)
           .slice(0, QUERY_MAX_WORDS)
       : [];
-    const parts = snippets ? evidenceParts(listed.id, hit.parts) : [];
+    const parts = snippets
+      ? evidenceParts(listed.id, hit.parts, listed.kind)
+      : [];
     return {
       tier,
       item: {
@@ -1189,8 +1253,17 @@ function readTools({
     if (!listed) return null;
     const parts =
       snippets && isRecord(hit.part)
-        ? evidenceParts(listed.id, [hit.part])
+        ? evidenceParts(listed.id, [hit.part], listed.kind)
         : [];
+    // DG-515: the item's directive inserts its part, as the route writes it.
+    const directive = referenceItemDirective({
+      id: listed.id,
+      kind: listed.kind,
+      title: listed.title,
+      part: isRecord(hit.part) ? hit.part : undefined,
+    });
+    if (directive) listed.directive = directive;
+    else delete listed.directive;
     return {
       tier: 0,
       item: {
@@ -1263,7 +1336,18 @@ function readTools({
             `${key}: catalog entries are not ranked documents; leave ${key} out with kind catalog.`,
         ),
       );
-    const kinds = documentKindsFor(want);
+    // DG-515: `target` names the document a reference goes into; only a
+    // reference search (`partTypes`) takes it.
+    if (args.target !== undefined && args.partTypes === undefined)
+      throw new ToolArgumentError([
+        "target: give partTypes too; target is the document the found part goes into.",
+      ]);
+    // DG-515: a reference search also finds stories, whose scenes and
+    // sections a reference may insert (the picker's PICKABLE).
+    const kinds =
+      args.partTypes !== undefined && want === "any"
+        ? [...documentKindsFor(want), STORY_KIND]
+        : documentKindsFor(want);
     const withCatalog =
       (want === "any" || want === "catalog") &&
       folderId === undefined &&
@@ -1524,7 +1608,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    'Directive to write; default "any". diagram, story, element: diagrams and components; include, section: Markdown; image, project, product: those files; catalog: catalog only.',
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; image, project, product: those; catalog: catalog only.",
 };
 const FIND_LIMIT = {
   type: "integer",
@@ -1555,13 +1639,13 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
     title: "Find documents, parts and catalog entries",
     group: "core",
     summary:
-      "Find anything you may read (diagrams, Markdown documents, stories, Image assets, project and product files, catalog entries) by title, heading or body words, best first, each with its folder, reference and ready directive. Start here to find a named diagram or document.",
+      "Find anything you may read (diagrams, documents, stories, images, project and product files, catalog) by title, heading or body words, best first, each with its folder, reference and ready directive. Start here to find a named diagram or document.",
     mapError: searchError,
     maxBodyBytes,
     verbs: {
       search: {
         hint: "read",
-        summary: `Items: {source (ws, catalog), id, kind, title, folderId, folderPath, reference (ws/<id> or catalog/<name>), directive (alone on a Markdown line; an element needs parts first), match}; a document adds state, updatedAt, createdAt, owner, tags, missing and parts (at most ${FIND_PARTS} {type, id, title, snippet, directive}). hint: what to change. Follow nextCursor, same arguments. Without query: yours, then the library, then the catalog.`,
+        summary: `Items: {source, id, kind, title, folderId, folderPath, reference (ws/<id> or catalog/<name>), directive (alone on a Markdown line; an element needs parts first), match}; a document adds state, updatedAt, createdAt, owner, tags, missing and parts (at most ${FIND_PARTS} {type, id, title, snippet, directive}). hint: what to change. Follow nextCursor, same arguments. Without query: yours, then the library, then the catalog.`,
         properties: {
           query: FIND_QUERY,
           kind: FIND_KIND,
@@ -1589,6 +1673,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
             uniqueItems: true,
             items: { type: "string", enum: PART_TYPES },
           },
+          target: uuid("Omit this document and its includers."),
           dateField: {
             description: "For from, to.",
             type: "string",
@@ -1651,7 +1736,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
       },
       parts: {
         hint: "read",
-        summary: `The parts of document documentId a reference names, in the version a reference pins (its current publication you may read, else its head): a diagram's or component's story steps and elements, a Markdown document's sections (headings with {#id}) and attached images, a project or product file's own card, a story's slides, scenes, sections and routes (kind any; ids only, no directive). Each part is {type, id, title, directive or note}. kind narrows the parts as in search; query keeps the parts whose title or id contains it. At most ${PARTS_LIMIT}, truncated true beyond.`,
+        summary: `The parts of document documentId a reference names, in the version a reference pins (its current publication you may read, else its head): a diagram's or component's story steps and elements, a Markdown document's sections (headings with {#id}) and attached images, a project or product file's card, a story's slides, scenes, sections and routes (kind any; ids only, no directive). kind narrows the parts as in search; query keeps the parts whose title or id contains it. At most ${PARTS_LIMIT}, truncated true beyond.`,
         properties: {
           documentId: uuid("The document whose parts to list."),
           kind: FIND_KIND,
@@ -1693,7 +1778,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
       catalog: {
         hint: "read",
         summary:
-          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from your catalog view (Public, shared with you, your Personal files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry (narrow it with vendor or usableIn). usableIn (a diagram kind) keeps the entries placeable in that kind plus those naming no kinds. vendor keeps one vendor. Design pieces (vendor \"design\": streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
+          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from your catalog view (Public, shared with you, your Personal files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry. usableIn keeps the entries placeable in that kind plus those naming no kinds. vendor keeps one vendor. Design pieces (vendor design: streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
         properties: {
           query: FIND_QUERY,
           vendor: VENDOR,

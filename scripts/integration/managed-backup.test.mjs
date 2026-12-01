@@ -2324,7 +2324,7 @@ test("schema 11 is additive: a schema 10 runtime refuses it, the schema 11 runti
   const db = `atlas_backup_schema_${randomUUID().replaceAll("-", "")}`,
     connection = new URL(url);
   connection.pathname = `/${db}`;
-  let temp, current, old, backupStore;
+  let temp, current, old, live, backupStore;
   try {
     await admin.query(`CREATE DATABASE ${db}`);
     temp = await realpath(await mkdtemp(join(tmpdir(), "atlas-schema10-")));
@@ -2379,7 +2379,7 @@ test("schema 11 is additive: a schema 10 runtime refuses it, the schema 11 runti
     // refuses the schema 11 database.
     const source = await readFile("server/managed/postgres.mjs", "utf8"),
       pinned =
-        'import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";';
+        'import {\n  SUPPORTED_SCHEMA_VERSION,\n  schemaServable,\n  schemaStateColumns,\n} from "./schema-version.mjs";';
     assert.equal(source.split(pinned).length, 2);
     assert.match(
       await readFile("server/managed/schema-version.mjs", "utf8"),
@@ -2389,23 +2389,40 @@ test("schema 11 is additive: a schema 10 runtime refuses it, the schema 11 runti
     );
     const absolute = (p) =>
       JSON.stringify(pathToFileURL(join(process.cwd(), p)).href);
-    await writeFile(
-      join(temp, "schema10-runtime.mjs"),
-      source
-        .replace(pinned, "const SUPPORTED_SCHEMA_VERSION = 10;")
-        // Every remaining relative import points at the real module, so the
-        // copy cannot go stale when the store gains or moves an import.
-        .replace(
-          /from "(\.\/[^"]+)"/g,
-          (_, rel) => `from ${absolute(`server/managed/${rel.slice(2)}`)}`,
-        )
-        .replace('"pg"', JSON.stringify(import.meta.resolve("pg"))),
-    );
-    old = (
-      await import(pathToFileURL(join(temp, "schema10-runtime.mjs")).href)
-    ).createPostgresStore({ connectionString: connection.href, ssl: false });
+    // The real store with only its pinned version replaced.
+    const runtime = async (version) => {
+      const file = join(temp, `schema${version}-runtime.mjs`);
+      await writeFile(
+        file,
+        source
+          .replace(
+            pinned,
+            `import { schemaServable, schemaStateColumns } from "./schema-version.mjs";\nconst SUPPORTED_SCHEMA_VERSION = ${version};`,
+          )
+          // Every remaining relative import points at the real module, so
+          // the copy cannot go stale when the store gains or moves an import.
+          .replace(
+            /from "(\.\/[^"]+)"/g,
+            (_, rel) => `from ${absolute(`server/managed/${rel.slice(2)}`)}`,
+          )
+          .replace('"pg"', JSON.stringify(import.meta.resolve("pg"))),
+      );
+      return (await import(pathToFileURL(file).href)).createPostgresStore({
+        connectionString: connection.href,
+        ssl: false,
+      });
+    };
+    // The copy is live: pinned to the shipped version it serves this
+    // database, so the schema 10 copy below differs from a working store in
+    // its pinned version alone. (Its readiness probes need tables from later
+    // migrations, so a schema 10 database cannot prove this, and the
+    // migration records are immutable.)
+    live = await runtime(SUPPORTED_SCHEMA_VERSION);
+    assert.equal(await live.ready(), true);
+    old = await runtime(10);
     assert.equal(await old.ready(), false);
   } finally {
+    await live?.close();
     await old?.close();
     await current?.close();
     await backupStore?.close();

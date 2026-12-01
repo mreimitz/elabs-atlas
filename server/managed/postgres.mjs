@@ -624,15 +624,17 @@ export function createPostgresStore(options = {}) {
         );
         if (coverage.rows[0]?.missing) return false;
         // DG-457: exactly this build's schema, or a newer one whose every
-        // newer migration is marked add-only (schemaServable). The mark is
+        // newer migration is marked add-only (schemaServable). The version is
+        // passed explicitly, never left to the helpers' default, so this
+        // module's own binding is the one that decides (DG-496). The mark is
         // read through to_jsonb so a table the migrator has not yet given
         // the rollback column still answers (every newer row then counts as
         // unmarked).
         const result = await probe(
-          `SELECT ${schemaStateColumns()},(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence`,
+          `SELECT ${schemaStateColumns(SUPPORTED_SCHEMA_VERSION)},(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence`,
         );
         return (
-          schemaServable(result.rows[0] ?? {}) &&
+          schemaServable(result.rows[0] ?? {}, SUPPORTED_SCHEMA_VERSION) &&
           result.rows[0]?.epoch != null &&
           result.rows[0]?.sequence != null
         );

@@ -133,4 +133,4 @@ Footer:
 - Screens and stand-in data: `src/managed/setup/` (`setup-fixtures.ts`, `setup-model.ts`, `setup-wizard.tsx`), `scripts/tests/setup-wizard-model.test.mjs`.
 - Contract D, criterion 8 and D3/D5: [contract draft D](2026-11-21-contract-d-identity-port.md).
 - Contract E1 (mail adapters): [contract draft E](2026-11-21-contract-e-platform-ports.md).
-- Item: `planning/Roadmap/DG-401-setup-wizard-on-an/item.md`.
+- Item: `planning/Roadmap/completed/DG-401-setup-wizard-on-an/item.md`.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Enterprise single sign-on over OIDC or SAML"
 description: "An organization signs in through its own identity provider over OIDC or SAML, with passwords switched off, a break-glass administrator, and groups or claims mapped to admission and roles."
 tags: ["roadmap", "DG-399"]
-timestamp: "2026-12-01T14:01:12Z"
-status: "active"
+timestamp: "2026-12-01T16:56:57Z"
+status: "done"
 depends_on: ["DG-397"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
 ---
@@ -21,11 +21,11 @@ Organizations other than Microsoft Entra customers need single sign-on, and they
 
 ## Milestones
 
-- [ ] OIDC provider form with test sign-in
-- [ ] SAML provider form with test sign-in
-- [ ] Passwords off for everyone except the break-glass administrator, whose use is recorded
-- [ ] Group or claim mapping to admission (the directory-groups form) and to the administrator role
-- [ ] An administrator settings page for single sign-on after setup (owner 2026-12-01)
+- [x] OIDC provider form with test sign-in
+- [x] SAML provider form with test sign-in
+- [x] Passwords off for everyone except the break-glass administrator, whose use is recorded
+- [x] Group or claim mapping to admission (the directory-groups form) and to the administrator role
+- [x] An administrator settings page for single sign-on after setup (owner 2026-12-01)
 
 ## Acceptance
 

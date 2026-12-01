@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T16:56:36Z"
+timestamp: "2026-12-01T16:57:05Z"
 status: "current"
 ---
 
@@ -2257,6 +2257,37 @@ Completed 2026-12-01. Roadmap item: [DG-398](/Roadmap/completed/DG-398-team-sign
 - `src/managed/sign-in/`
 - `src/managed/admin/`
 - `server/managed/migrations/116-email-invitation-link.sql`
+
+### DG-399 — Enterprise single sign-on over OIDC or SAML
+
+Completed 2026-12-01. Roadmap item: [DG-399](/Roadmap/completed/DG-399-enterprise-single-sign-on/item.md).
+
+**Shipped:** An organization signs in through its own identity provider over OIDC or SAML (service-provider initiated), set up in the setup wizard with a test sign-in before saving and changed afterwards on Administration > Sign-in; passwords are off for everyone except the break-glass owner, whose every password or passkey sign-in writes auth.break-glass.sign-in; admission and administrator groups come from the signed token claim or assertion attribute; an environment key wins key by key. API contract 1.54.0; MCP excluded (owner 2026-11-08). Evidence: identity-port-conformance (better-auth sso, better-auth sso saml), DB managed-better-auth (single sign-on as the runtime role; stored single sign-on applies, an environment key wins), walk steps ssoSignInWalk (oidc and saml), ssoSignInSettingsWalk, setupEnterpriseSsoWalk; image proof on fb90439a.
+
+**Planned vs delivered:** The administrator settings page after setup was added to scope by owner decision 2026-12-01 (Q3); stored settings and the wizard form, first planned for DG-401, shipped here.; Break-glass is the owner account from the owner claim (lead decision 2026-11-30); passkey sign-in follows the same rule and is audited the same way.; Directory groups are read from the signed token or assertion at sign-in and recorded in auth.atlasSsoMember (migration 113), because a generic provider cannot be asked again at the recheck.
+
+**Known gaps:** SAML identity-provider initiated sign-in (unsolicited responses) is not built.; Stored sign-in settings apply at the next server start, not live.; The domain and open admission forms are not built (owner 2026-11-21, DG-398).; Follow-up: the setup wizard's test sign-in can stay pending in the browser (src/managed/setup/setup-api.ts).
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/setup/`
+- `src/settings/`
+
+### DG-401 — Setup wizard on an empty database
+
+Completed 2026-12-01. Roadmap item: [DG-401](/Roadmap/completed/DG-401-setup-wizard-on-an/item.md).
+
+**Shipped:** On an empty database the server prints a one-time setup address; only that token opens the setup wizard, and every setup route is one uniform 404 without it or once setup is closed. The wizard sets the organization, how people sign in (with a test sign-in), email (with a test message) and the first administrator, including an email-and-password administrator; a setting fixed by an environment key is shown as fixed and cannot be typed in; the Enterprise single sign-on form is offered after DG-399. Evidence: managed-setup.test.mjs (token printed once, uniform 404, environment key wins), setup-wizard-model.test.mjs, managed-setup-apply.test.mjs, walk steps setupWizardWalk (incl. 'the address set by the environment is shown as fixed'), setupPasswordWalk, setupEnterpriseSsoWalk; DB managed-db-roles.
+
+**Planned vs delivered:** The stored email-and-password setting applied at server start moved to DG-509.; The enterprise single sign-on form and stored sign-in settings shipped under DG-399 (owner 2026-12-01).
+
+**Known gaps:** Stored settings apply at the next server start; the walk harness cannot restart onto the same database, so the stored-to-sign-in chain is covered by the DB suite managed-better-auth and the walk ssoSignInWalk, not one walked flow.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/setup/`
 
 ### DG-403 — Mail, scheduler and storage ports
 

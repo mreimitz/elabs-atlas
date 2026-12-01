@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Setup wizard on an empty database"
 description: "A new deployment is configured in the browser: organization and branding, the way people sign in with a test sign-in, email with a test message, and the first administrator, protected by a one-time token printed in the server log."
 tags: ["roadmap", "DG-401"]
-timestamp: "2026-11-29T21:22:53Z"
-status: "active"
+timestamp: "2026-12-01T16:57:05Z"
+status: "done"
 depends_on: ["DG-397", "DG-403"]
 mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0) startSetupSignInTest, putSetupSignIn, testSetupMail and putSetupMail (1.41.0) and completeSetup (1.43.0; its administrator body 1.49.0), family setup, run before any person or API key exists (owner 2026-11-30)"
 ---
@@ -21,11 +21,11 @@ Without it a first start needs a list of environment keys and a database command
 
 ## Milestones
 
-- [ ] The wizard appears only on an empty database and only with the one-time token from the server log
-- [ ] Steps: organization and branding; identity mode with provider form and test sign-in; email with test message; first administrator
-- [ ] A setting fixed by an environment key is shown as fixed
-- [ ] After completion the wizard is gone and cannot be reopened
-- [ ] Setup can create the first administrator from an email address and a password: whoever holds the one-time setup link becomes the administrator (owner decision 2026-12-01; a slice after C2 with a contract version of its own)
+- [x] The wizard appears only on an empty database and only with the one-time token from the server log
+- [x] Steps: organization and branding; identity mode with provider form and test sign-in; email with test message; first administrator
+- [x] A setting fixed by an environment key is shown as fixed
+- [x] After completion the wizard is gone and cannot be reopened
+- [x] Setup can create the first administrator from an email address and a password: whoever holds the one-time setup link becomes the administrator (owner decision 2026-12-01; a slice after C2 with a contract version of its own)
 
 ## Acceptance
 

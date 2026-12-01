@@ -289,6 +289,8 @@
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
 * [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
 * [Team sign-in: invite anyone by email](DG-398-team-sign-in-invite/) - Browse team sign-in: invite anyone by email.
+* [Enterprise single sign-on over OIDC or SAML](DG-399-enterprise-single-sign-on/) - Browse enterprise single sign-on over oidc or saml.
+* [Setup wizard on an empty database](DG-401-setup-wizard-on-an/) - Browse setup wizard on an empty database.
 * [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.

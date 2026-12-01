@@ -13,6 +13,9 @@ function transaction(store, state, { readOnly = true } = {}) {
   const sent = [];
   const tx = {
     [STORE_SCHEMA]: store,
+    canWrite() {
+      return !readOnly;
+    },
     write() {
       if (readOnly) throw new StoreError("read-only-transaction");
     },

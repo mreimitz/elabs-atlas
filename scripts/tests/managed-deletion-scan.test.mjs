@@ -71,6 +71,9 @@ function world({ tombstones = 3, folderLoader } = {}) {
   };
   const tx = {
     policyEpoch: EPOCH,
+    canWrite() {
+      return false;
+    },
     write() {
       throw new StoreError("read-only-transaction");
     },

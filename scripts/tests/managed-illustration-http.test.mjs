@@ -48,6 +48,9 @@ async function fixture(t) {
     reads = 0,
     writes = 0;
   const tx = {
+    canWrite() {
+      return false;
+    },
     write() {
       throw Object.assign(Error(), { code: "read-only-transaction" });
     },

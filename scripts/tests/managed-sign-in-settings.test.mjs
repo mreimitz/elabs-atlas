@@ -87,6 +87,9 @@ function fakeStore({ completed = true } = {}) {
     };
     return {
       policyEpoch: 1,
+      canWrite() {
+        return true;
+      },
       write() {},
       subjects: { get: subjectOf },
       readModels: {

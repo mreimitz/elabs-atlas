@@ -2661,8 +2661,9 @@ test("the read-only grace refusal is published as 503 session-read-only", async 
     await import("../../server/managed/identity-errors.mjs");
   const { requireSessionAccess } =
     await import("../../server/managed/service-context.mjs");
-  const writeTx = { write: () => {} };
+  const writeTx = { canWrite: () => true, write: () => {} };
   const readTx = {
+    canWrite: () => false,
     write: () => {
       throw Object.assign(new Error(), { code: "read-only-transaction" });
     },

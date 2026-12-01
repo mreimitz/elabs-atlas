@@ -627,12 +627,18 @@ const sizedAnswer = (r, max) =>
 /**
  * DG-503: the copy `structuredClone(v)` makes, built directly for the plain
  * values a read holds (plain objects, dense arrays, dates and primitives),
- * several times faster than the serializing clone; any other value (bytes,
- * maps, sets, class instances, functions) is handed to `structuredClone`
- * itself, so the result, and every error, is the one it gives. Shared
- * references and cycles stay shared, as there. A shared read is handed out
- * as such a copy, so no reader can change what the next one is answered
- * with.
+ * several times faster than the serializing clone; any other value (maps,
+ * sets, class instances, other typed arrays, functions) is handed to
+ * `structuredClone` itself, so the result, and every error, is the one it
+ * gives. Bytes (a Buffer or a Uint8Array) are copied as a Uint8Array of
+ * their own view only, as `structuredClone` types them but without the rest
+ * of their backing buffer (a small Buffer is a slice of an 8 KB pool);
+ * `withBuffers` wraps them as a Buffer again. Shared references and cycles
+ * stay shared within plain data (and bytes); an object reached both
+ * through a value handed to `structuredClone` and directly is copied twice,
+ * where one whole `structuredClone` would keep it once. A shared read is
+ * handed out as such a copy, so no reader can change what the next one is
+ * answered with.
  */
 export function copyData(v, seen) {
   if (v === null || typeof v !== "object")
@@ -647,6 +653,11 @@ export function copyData(v, seen) {
     return out;
   };
   const proto = Object.getPrototypeOf(v);
+  if (proto === Uint8Array.prototype || Buffer.isBuffer(v)) {
+    const out = new Uint8Array(v);
+    (seen ??= new Map()).set(v, out);
+    return out;
+  }
   if (proto === Date.prototype) {
     const out = new Date(v.getTime());
     (seen ??= new Map()).set(v, out);
@@ -903,6 +914,22 @@ export const writeGeneration = (tx) =>
 // null past its bounds), so a second call sends nothing; dropped with the
 // shared reads when the transaction writes.
 const transactionTreeIds = new WeakMap();
+/**
+ * DG-503: whether `tx` may write: `tx.canWrite()`, which answers without an
+ * exception; a transaction without it (a test double) is probed with
+ * `tx.write()`, which refuses a read with `read-only-transaction`. A closed
+ * transaction throws `transaction-closed` either way.
+ */
+export function canWrite(tx) {
+  if (typeof tx.canWrite === "function") return tx.canWrite();
+  try {
+    tx.write();
+    return true;
+  } catch (e) {
+    if (e?.code === "read-only-transaction") return false;
+    throw e;
+  }
+}
 function sharedSeen(tx) {
   // A read transaction shares: nothing can be written between two of its
   // loads, and its policy lock (FOR SHARE) holds off every folder, owner and
@@ -912,10 +939,7 @@ function sharedSeen(tx) {
   // too, and drops what it shared whenever it writes (`observeWrites`). One
   // whose writes cannot be observed gets a map of its own, shared with no
   // other instance.
-  try {
-    tx.write();
-  } catch (e) {
-    if (e?.code !== "read-only-transaction") throw e;
+  if (!canWrite(tx)) {
     let seen = transactionReads.get(tx);
     if (!seen) transactionReads.set(tx, (seen = new Map()));
     return seen;
@@ -1324,10 +1348,10 @@ export function readModelRepositories(
     seen = null;
     if (typeof tx.write !== "function") return seen;
     try {
-      tx.write();
-      if (observeWrites(tx)) seen = transactionReads.get(tx);
-    } catch (e) {
-      if (e?.code === "read-only-transaction") seen = sharedSeen(tx);
+      if (!canWrite(tx)) seen = sharedSeen(tx);
+      else if (observeWrites(tx)) seen = transactionReads.get(tx);
+    } catch {
+      // A closed transaction shares nothing, as before.
     }
     return seen;
   }
@@ -3609,12 +3633,7 @@ export function readModelRepositories(
         // before any read model observed its queries (`observeWrites`), so
         // the tree it reads need not be its epoch's committed tree, and the
         // epoch's tree need not be what it sees.
-        try {
-          tx.write();
-          return null;
-        } catch (e) {
-          if (e?.code !== "read-only-transaction") throw e;
-        }
+        if (canWrite(tx)) return null;
         let snapshot = cache.tree(v.tenantId, epoch);
         if (snapshot === undefined) {
           snapshot = await readAccessTree(v.tenantId, v.maxFolders);

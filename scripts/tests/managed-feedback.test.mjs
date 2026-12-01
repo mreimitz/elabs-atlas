@@ -959,6 +959,9 @@ function fixStore(rows) {
   const events = [];
   const tx = {
     policyEpoch: 1,
+    canWrite() {
+      return true;
+    },
     write() {},
     query: async (text, values) => {
       queries.push({ text, values });

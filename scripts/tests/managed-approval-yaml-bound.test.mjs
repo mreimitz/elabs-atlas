@@ -92,6 +92,7 @@ function double(path, impl, calls) {
 /** What an approval may do before it reads the submitted text: authenticate, lock, look up. */
 const BEFORE_TEXT = new Set([
   // The write-transaction probe (service-context.mjs `operationMutates`): it writes nothing.
+  "canWrite",
   "write",
   "sessions.getValid",
   "readModels.withMetadataBudget",
@@ -144,6 +145,7 @@ function world(kind, yaml) {
     {
       policyEpoch: 9,
       // A write transaction: its probe answers (a read transaction's throws).
+      canWrite: () => true,
       write: () => {},
       sessions: { getValid: async ({ id }) => ({ id, subjectId: dana.id }) },
       readModels: {

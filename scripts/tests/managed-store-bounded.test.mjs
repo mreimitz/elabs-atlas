@@ -19,10 +19,13 @@ import { openCallScope } from "../../server/managed/call-scope.mjs";
 
 const SESSION = { statement_timeout: "30s", enable_seqscan: "on" };
 
-function fakeStore(t) {
+function fakeStore(t, session = SESSION) {
   const statements = [];
+  // DG-503: every round trip, as sent (a simple-protocol string may carry
+  // several statements, separated by `;`, as PostgreSQL runs them).
+  const trips = [];
   const connections = { opened: 0 };
-  let settings = { ...SESSION };
+  let settings = { ...session };
   const savepoints = [];
   let aborted = false;
   t.mock.method(
@@ -35,72 +38,87 @@ function fakeStore(t) {
         off() {},
         release() {},
         async query(sql) {
-          const text = typeof sql === "string" ? sql : sql.text;
-          const values = typeof sql === "string" ? [] : (sql.values ?? []);
-          statements.push(text);
-          if (/^ROLLBACK TO SAVEPOINT (\w+)$/.test(text)) {
-            settings = { ...savepoints.at(-1) };
-            aborted = false;
-            return { rows: [] };
+          trips.push(sql);
+          // pg answers a simple-protocol string of several statements with
+          // one result per statement; one that fails ends the rest.
+          if (typeof sql === "string" && sql.includes(";")) {
+            const results = [];
+            for (const part of sql.split(";")) results.push(await one(part));
+            return results;
           }
-          if (aborted && text !== "ROLLBACK")
-            throw Object.assign(Error("current transaction is aborted"), {
-              code: "25P02",
-            });
-          if (text === "BEGIN" || text === "ROLLBACK" || text === "COMMIT") {
-            settings = { ...SESSION };
-            return { rows: [] };
-          }
-          if (/^SAVEPOINT \w+$/.test(text)) {
-            savepoints.push({ ...settings });
-            return { rows: [] };
-          }
-          if (/^RELEASE SAVEPOINT \w+$/.test(text)) {
-            savepoints.pop();
-            return { rows: [] };
-          }
-          if (/FROM policy_state/.test(text))
-            return { rows: [{ epoch: "1" }], rowCount: 1 };
-          if (/set_config/.test(text)) {
-            const before = { ...settings };
-            const set = [
-              ...text.matchAll(
-                /set_config\('(\w+)',(?:\$(\d)|'(\w+)'),true\)/g,
-              ),
-            ];
-            for (const [, name, at, literal] of set)
-              settings[name] = at ? values[Number(at) - 1] : literal;
-            return {
-              rows: [
-                {
-                  statement_timeout: before.statement_timeout,
-                  enable_seqscan: before.enable_seqscan,
-                },
-              ],
-            };
-          }
-          if (/current_setting/.test(text)) return { rows: [{ ...settings }] };
-          if (/pg_sleep/.test(text)) {
-            aborted = true;
-            throw Object.assign(Error("canceling statement due to timeout"), {
-              code: "57014",
-            });
-          }
-          if (/FAIL/.test(text)) {
-            aborted = true;
-            throw Object.assign(Error("division by zero"), { code: "22012" });
-          }
-          return { rows: [{ seen: { ...settings } }], rowCount: 1 };
+          return one(sql);
         },
       }
     ),
   );
+  async function one(sql) {
+    const text = typeof sql === "string" ? sql : sql.text;
+    const values = typeof sql === "string" ? [] : (sql.values ?? []);
+    statements.push(text);
+    if (/^ROLLBACK TO SAVEPOINT (\w+)$/.test(text)) {
+      settings = { ...savepoints.at(-1) };
+      aborted = false;
+      return { rows: [] };
+    }
+    if (aborted && text !== "ROLLBACK")
+      throw Object.assign(Error("current transaction is aborted"), {
+        code: "25P02",
+      });
+    if (text === "BEGIN" || text === "ROLLBACK" || text === "COMMIT") {
+      settings = { ...session };
+      return { rows: [] };
+    }
+    if (/^SAVEPOINT \w+$/.test(text)) {
+      savepoints.push({ ...settings });
+      return { rows: [] };
+    }
+    if (/^RELEASE SAVEPOINT \w+$/.test(text)) {
+      savepoints.pop();
+      return { rows: [] };
+    }
+    if (/FROM policy_state/.test(text))
+      return { rows: [{ epoch: "1" }], rowCount: 1 };
+    if (/set_config/.test(text)) {
+      const before = { ...settings };
+      const set = [
+        ...text.matchAll(/set_config\('(\w+)',(?:\$(\d)|'([^']*)'),true\)/g),
+      ];
+      for (const [, name, at, literal] of set)
+        settings[name] = at ? values[Number(at) - 1] : literal;
+      return {
+        rows: [
+          {
+            statement_timeout: before.statement_timeout,
+            enable_seqscan: before.enable_seqscan,
+          },
+        ],
+      };
+    }
+    if (/current_setting/.test(text)) return { rows: [{ ...settings }] };
+    if (/pg_sleep/.test(text)) {
+      aborted = true;
+      throw Object.assign(Error("canceling statement due to timeout"), {
+        code: "57014",
+      });
+    }
+    if (/FAIL/.test(text)) {
+      aborted = true;
+      throw Object.assign(Error("division by zero"), { code: "22012" });
+    }
+    return { rows: [{ seen: { ...settings } }], rowCount: 1 };
+  }
   const store = createPostgresStore({
     connectionString: "postgres://atlas@127.0.0.1:1/atlas",
     ssl: false,
   });
   t.after(() => store.close?.());
-  return { store, statements, connections, settings: () => settings };
+  return {
+    store,
+    statements,
+    trips,
+    connections,
+    settings: () => settings,
+  };
 }
 
 const current = (tx) =>
@@ -209,4 +227,109 @@ test("a timeout the savepoint absorbed leaves the call's shared read session ope
   });
   assert.equal(connections.opened, 1, "one connection for both reads");
   assert.equal(statements.filter((s) => s === "BEGIN").length, 1);
+});
+
+test("DG-503: a finished bounded step takes two round trips and restores both settings", async (t) => {
+  const { store, trips } = fakeStore(t);
+  const steps = [];
+  await store.read(async (tx) => {
+    for (const ms of [250, 40]) {
+      const sent = trips.length;
+      const done = await tx.bounded(ms, () => tx.query("SELECT 1 AS one"));
+      steps.push({
+        ms,
+        seen: done.value.rows[0].seen,
+        trips: trips.slice(sent),
+        after: await current(tx),
+      });
+    }
+  });
+  for (const step of steps) {
+    assert.deepEqual(step.seen, {
+      statement_timeout: `${step.ms}ms`,
+      enable_seqscan: "off",
+    });
+    // The savepoint with its settings, the step's own statement, and the
+    // release with the restore.
+    assert.equal(step.trips.length, 3, step.trips.join("\n"));
+    assert.match(step.trips[0], /^SAVEPOINT \w+;SELECT /);
+    assert.equal(step.trips[1].text, "SELECT 1 AS one");
+    assert.match(step.trips[2], /^RELEASE SAVEPOINT \w+;SELECT set_config/);
+    assert.deepEqual(step.after, SESSION);
+  }
+});
+
+test("DG-503: a setting the transaction holds is inlined only when it is a plain value", async (t) => {
+  for (const [session, bad] of [
+    [
+      { statement_timeout: "30s',true),set_config('x", enable_seqscan: "on" },
+      "30s'",
+    ],
+    [{ statement_timeout: "30s", enable_seqscan: "on'--" }, "on'"],
+    [{ statement_timeout: "30 s", enable_seqscan: "on" }, "30 s"],
+    [{ statement_timeout: "30s", enable_seqscan: "yes" }, "'yes'"],
+    [{ statement_timeout: "-1", enable_seqscan: "on" }, "'-1'"],
+  ]) {
+    const { store, trips } = fakeStore(t, session);
+    await store.read(async (tx) => {
+      const done = await tx.bounded(250, async () => "ok");
+      assert.deepEqual(done, { finished: true, value: "ok" });
+      assert.deepEqual(await current(tx), session);
+    });
+    for (const trip of trips)
+      if (typeof trip === "string") assert.ok(!trip.includes(bad), trip);
+    // The restore went as parameters, after the release (then the read of
+    // the settings and the ROLLBACK).
+    const restore = trips.at(-3);
+    assert.match(restore.text, /set_config\('enable_seqscan',\$2,true\)/);
+    assert.deepEqual(restore.values, [
+      session.statement_timeout,
+      session.enable_seqscan,
+    ]);
+    assert.match(trips.at(-4), /^RELEASE SAVEPOINT \w+$/);
+  }
+});
+
+test("DG-503: the transaction's own settings in every allowed form are inlined", async (t) => {
+  for (const [statement_timeout, enable_seqscan] of [
+    ["0", "off"],
+    ["5000", "on"],
+    ["250ms", "on"],
+    ["2min", "off"],
+    ["1h", "on"],
+    ["1d", "on"],
+  ]) {
+    const session = { statement_timeout, enable_seqscan };
+    const { store, trips } = fakeStore(t, session);
+    await store.read(async (tx) => {
+      await tx.bounded(250, async () => {});
+      assert.deepEqual(await current(tx), session);
+    });
+    assert.equal(
+      trips.at(-3),
+      `RELEASE SAVEPOINT atlas_bounded;SELECT set_config('statement_timeout','${statement_timeout}',true),set_config('enable_seqscan','${enable_seqscan}',true)`,
+    );
+  }
+});
+
+test("DG-503: tx.canWrite answers the transaction's mode without an exception, and a closed one throws", async (t) => {
+  const { store, trips } = fakeStore(t);
+  let kept;
+  const read = await store.read(async (tx) => {
+    kept = tx;
+    const sent = trips.length;
+    const answer = tx.canWrite();
+    assert.equal(trips.length, sent, "no statement");
+    return answer;
+  });
+  assert.equal(read, false);
+  assert.throws(() => kept.canWrite(), { code: "transaction-closed" });
+  const write = await store.transaction(async (tx) => {
+    kept = tx;
+    return tx.canWrite();
+  });
+  assert.equal(write, true);
+  assert.throws(() => kept.canWrite(), { code: "transaction-closed" });
+  // As `tx.write` does: refused or allowed alike.
+  assert.throws(() => kept.write(), { code: "transaction-closed" });
 });

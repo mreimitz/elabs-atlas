@@ -1058,11 +1058,10 @@ test("conformance: per caller and limits, the scope SQL keeps no row the policy 
     return { readable, drafts, unsettled };
   }
   /** The rows the scope SQL keeps for `who`, as `name:source`. */
-  const sqlRows = (who, limits) =>
+  const sqlRows = (who, limits, words = ["marshwort"]) =>
     store.read(async (tx) => {
       const now = Date.now();
       const roles = await rolesOf(tx, who.actor, now, limits);
-      const words = ["marshwort"];
       const [compile, compileValues] = compileStatement(words, false);
       const q = compiledQuery(
         words,
@@ -1085,7 +1084,7 @@ test("conformance: per caller and limits, the scope SQL keeps no row the policy 
    * folder, then the head for an author, else the current publication;
    * `name:source` when allowed, else `{name, code}`.
    */
-  const policyRows = (who, limits) =>
+  const policyRows = (who, limits, list = ids) =>
     store.read(async (tx) => {
       const now = Date.now();
       const actor = who.actor;
@@ -1099,9 +1098,9 @@ test("conformance: per caller and limits, the scope SQL keeps no row the policy 
         });
       const found = await tx.readModels.documents.listCandidates({
         tenantId,
-        ids,
+        ids: list,
         after: null,
-        limit: ids.length,
+        limit: list.length,
       });
       const allowed = [],
         denied = {};
@@ -1307,6 +1306,87 @@ test("conformance: per caller and limits, the scope SQL keeps no row the policy 
       assert.ok(!r.sql.some((s) => s.startsWith(`${key}:`)), `${key} ${r.who}`);
       assert.ok(r.denied[key], `the policy denies ${key} for ${r.who}`);
     }
+
+  // DG-503 round 2: the publication bound past its fast path, at a real
+  // threshold. A part published 7 times is pinned by a host published 6
+  // times and by one published twice (each time the same revision). A head
+  // row names the host and the part; a publication row also names its own
+  // document as the publication's target (`closure_targets`), so `most` is
+  // 3 and under a node limit of 12 the threshold is 4: the part (7) and the
+  // first host (6) are past it, and every row names the part, so all are
+  // summed. The first host's rows sum 6 + 7 = 13 and 6 + 7 + 6 = 19 and it
+  // is left out; the second's 2 + 7 = 9 and 2 + 7 + 2 = 11 and it is kept.
+  // The policy agrees for a reader of published versions (Pat): reading the
+  // pinned part's publication (`publishedFor`) loads every publication of
+  // the host's and the part's revisions, 6 + 7 = 13 past 12, and 2 + 7 = 9
+  // within it. It charges no publications to an author reading heads (Dave,
+  // Olivia), so their first host is left out by the scope's bound only,
+  // stricter than the policy, never laxer. Their own word keeps them out of
+  // the rows compared above.
+  const fen = [];
+  const seven = await publish(await part("seven", "public"));
+  for (const number of [2, 3, 4, 5, 6, 7]) await publish(seven, { number });
+  for (const [key, times] of [
+    ["seven-past", 6],
+    ["seven-under", 2],
+  ]) {
+    let doc = named(
+      key,
+      await create({
+        folder: "public",
+        title: `Fenwort ${key}`,
+        words: "fenwort",
+        dependencies: [pin(seven)],
+      }),
+    );
+    for (let number = 1; number <= times; number++)
+      doc = await publish(doc, { number });
+    fen.push(doc.id);
+  }
+  await f.built();
+  const rowsNamed = (
+    await db.query(
+      "SELECT 1+max(cardinality(closure_documents)+cardinality(closure_targets)+cardinality(closure_sources)) AS most FROM document_search_text WHERE document_id=ANY($1::uuid[])",
+      [fen],
+    )
+  ).rows[0];
+  const limit = 12;
+  // Past the fast path (7 times the most exceeds the limit), at threshold
+  // 4: the part and the first host past it, the second host not.
+  assert.equal(rowsNamed.most, 3);
+  assert.ok(7 * rowsNamed.most > limit);
+  assert.equal(Math.floor(limit / rowsNamed.most), 4);
+  const limits = { ...FACTS_LIMITS, maxClosureNodes: limit };
+  for (const who of [pat, dave, olivia]) {
+    const source = who === pat ? "publication" : "head";
+    const sql = await sqlRows(who, limits, ["fenwort"]);
+    const policy = await policyRows(who, limits, fen);
+    // The first host is left out, the second kept.
+    assert.deepEqual(sql, [`seven-under:${source}`], who.name);
+    // Never laxer than the policy: every kept row is one it allows.
+    assert.deepEqual(
+      sql.filter((r) => !policy.allowed.includes(r)),
+      [],
+      who.name,
+    );
+    if (who === pat) {
+      // Exact for a reader: the policy denies the first host too, so the
+      // scope leaves out nothing the policy allows.
+      assert.ok(policy.denied["seven-past"], who.name);
+      assert.deepEqual(
+        policy.allowed.filter((r) => !sql.includes(r)),
+        [],
+        who.name,
+      );
+    } else {
+      // For an author only the bound's own row is stricter.
+      assert.deepEqual(
+        policy.allowed.filter((r) => !sql.includes(r)),
+        policy.allowed.includes("seven-past:head") ? ["seven-past:head"] : [],
+        who.name,
+      );
+    }
+  }
 });
 
 // DG-503: a search after a policy change (a grant revoked, a folder moved,

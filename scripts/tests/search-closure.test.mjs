@@ -96,6 +96,9 @@ function closureStore({ stale, closures = true }) {
   const sql = [];
   let left = stale;
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(text, values = []) {
       sql.push({ text, values });

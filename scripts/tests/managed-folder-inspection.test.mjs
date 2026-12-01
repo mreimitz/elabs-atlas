@@ -14,6 +14,9 @@ const tokens = (result) => ({ sessionToken: result.cookies[0].value });
 // `invited`) for the tests that need them.
 function serviceStore(store, extra = {}) {
   const wrap = (tx, writable) => ({
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable) throw new StoreError("read-only-transaction");
     },

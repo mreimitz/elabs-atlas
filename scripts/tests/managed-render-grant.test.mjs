@@ -106,6 +106,7 @@ function fakeStore(actor) {
   };
   const tx = {
     // A read transaction, as the managed store opens it.
+    canWrite: () => false,
     write: () => {
       throw Object.assign(new Error("read only"), {
         code: "read-only-transaction",

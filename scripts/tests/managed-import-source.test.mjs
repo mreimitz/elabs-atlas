@@ -48,6 +48,9 @@ test("the download is an attachment named as uploaded, its ASCII name safe insid
 test("the source row is refused before any statement when the migration would refuse it", async () => {
   const sent = [];
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(sql, values) {
       sent.push([sql, values]);

@@ -117,3 +117,19 @@ test("anything but plain data is structuredClone's own copy, errors included", (
       (e) => e?.name === "DataCloneError",
     );
 });
+
+test("DG-503 round 2: a pooled small Buffer is copied as its view, not its whole pool", () => {
+  // A small Buffer (a pg bytea under 4 KB) is a slice of the shared pool.
+  const pooled = Buffer.from("revision bytes");
+  assert.ok(pooled.buffer.byteLength > pooled.byteLength, "a pooled slice");
+  for (const view of [pooled, new Uint8Array(pooled.buffer, 3, 5)]) {
+    const copy = copyData({ bytes: view }).bytes;
+    assert.equal(Object.getPrototypeOf(copy), Uint8Array.prototype);
+    assert.equal(copy.byteLength, view.byteLength);
+    assert.equal(copy.buffer.byteLength, view.byteLength, "only the view");
+    assert.deepStrictEqual([...copy], [...view]);
+    assert.deepStrictEqual(copy, structuredClone(view));
+    copy[0] ^= 0xff;
+    assert.notEqual(copy[0], view[0], "independent of the pool");
+  }
+});

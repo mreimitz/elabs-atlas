@@ -122,6 +122,7 @@ function world({ who = "dana", members = {}, edit = () => {} } = {}) {
     "",
     {
       policyEpoch: 9,
+      canWrite: () => true,
       write: () => {},
       sessions: { getValid: async ({ id }) => ({ id, subjectId: actor.id }) },
       readModels: {

@@ -26,6 +26,9 @@ function modelStore() {
   let down = false;
   const tx = (readOnly) => {
     const t = {
+      canWrite() {
+        return !readOnly;
+      },
       write() {
         if (readOnly) throw new StoreError("read-only-transaction");
       },

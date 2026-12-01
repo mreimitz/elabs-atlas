@@ -51,6 +51,9 @@ const outage = (h, on = true) => {
 function serviceStore(store) {
   const touched = [];
   const wrap = (tx, writable) => ({
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable) throw new StoreError("read-only-transaction");
     },

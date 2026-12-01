@@ -183,6 +183,9 @@ test("the release catalog, merged as the managed server merges it, shows the fol
 test("a fresh tenant's seed stores the folder's file and the root", async () => {
   const inserted = [];
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(sql, params) {
       if (sql.startsWith("INSERT INTO hosted_catalog_versions"))
@@ -305,6 +308,9 @@ function tablesStandIn() {
     events: [],
   };
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     outbox: { enqueue: (event) => state.events.push(event) },
     async query(sql, p) {

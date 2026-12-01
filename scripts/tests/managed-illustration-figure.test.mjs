@@ -340,6 +340,9 @@ test(
     let writes = 0;
     const tx = {
       // The key check's own bookkeeping write is refused here, as in the HTTP fixture.
+      canWrite() {
+        return false;
+      },
       write() {
         throw Object.assign(Error(), { code: "read-only-transaction" });
       },

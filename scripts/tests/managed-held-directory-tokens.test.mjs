@@ -270,6 +270,9 @@ test("without a vault a restart holds nothing; a failing vault is an outage, not
 // wires it: principalInspection) and the harness storage.
 function serviceStore(store) {
   const wrap = (tx, writable) => ({
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable) throw new StoreError("read-only-transaction");
     },

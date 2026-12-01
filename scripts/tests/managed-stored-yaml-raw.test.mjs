@@ -548,6 +548,9 @@ function seededTenant(stored) {
     return found ? { role, vendor, ...found } : null;
   };
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     outbox: { enqueue() {} },
     async query(sql, p) {

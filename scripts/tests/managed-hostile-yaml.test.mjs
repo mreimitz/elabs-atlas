@@ -350,6 +350,9 @@ function world() {
   const bob = { ...base.actors.bob, sessionId: randomUUID() };
   const tx = {
     policyEpoch: 9,
+    canWrite() {
+      return false;
+    },
     write() {
       throw new StoreError("read-only-transaction");
     },
@@ -1092,6 +1095,9 @@ function importWorld() {
   });
   const tx = {
     policyEpoch: 9,
+    canWrite() {
+      return false;
+    },
     write() {
       throw new StoreError("read-only-transaction");
     },

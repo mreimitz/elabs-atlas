@@ -130,6 +130,9 @@ function memoryStore({ people = 0, extra = [] } = {}) {
   const iso = (d) => new Date(d).toISOString();
   const tx = {
     policyEpoch: 1,
+    canWrite() {
+      return true;
+    },
     write() {},
     audit: { append: async (entry) => audit.push(entry) },
     subjects: { get: async (id) => subjects.get(id) ?? null },

@@ -96,6 +96,9 @@ function fakeTx(db, { readOnly = false } = {}) {
   const tx = {
     policyEpoch: db.epoch,
     statements,
+    canWrite() {
+      return !readOnly;
+    },
     write() {
       if (readOnly)
         throw Object.assign(new Error(), { code: "read-only-transaction" });
@@ -395,6 +398,9 @@ function publicationTx({ rowBytes, joinedBytes, failJoined = false }) {
     proposalId = randomUUID(),
     joined = [];
   const tx = {
+    canWrite() {
+      return false;
+    },
     write() {
       throw Object.assign(new Error("read only"), {
         code: "read-only-transaction",
@@ -525,6 +531,9 @@ test("a set prefetch answers the exact-revision authority read of each prefetche
     rev = randomUUID(),
     sent = [];
   const tx = {
+    canWrite() {
+      return false;
+    },
     write() {
       throw Object.assign(new Error("read only"), {
         code: "read-only-transaction",
@@ -1068,6 +1077,7 @@ test("DG-337: without a tree, or in a write transaction, a folder is read on its
   }
   // A write transaction gets no tree from the cache, so it seeds nothing.
   const write = accessTreeTx(database());
+  write.canWrite = () => true;
   write.write = () => {};
   assert.equal(
     await shared(write).folders.accessTree({

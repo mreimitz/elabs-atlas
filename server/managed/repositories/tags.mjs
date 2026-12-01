@@ -1,6 +1,7 @@
 import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
 import { STORE_SCHEMA } from "./common.mjs";
+import { canWrite } from "./read-models.mjs";
 import { TAG_MAX_COUNT, TAG_SUGGESTION_LIMIT } from "../tag-text.mjs";
 
 /**
@@ -48,13 +49,7 @@ const storeOf = (tx) => {
 };
 function readOnly(tx) {
   if (typeof tx.write !== "function") return false;
-  try {
-    tx.write();
-    return false;
-  } catch (error) {
-    if (error?.code === "read-only-transaction") return true;
-    throw error;
-  }
+  return !canWrite(tx);
 }
 // A `LIKE` pattern matching `text` anywhere.
 const contains = (text) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;

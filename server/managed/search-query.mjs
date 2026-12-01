@@ -290,6 +290,13 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
   // publication numbered past the node limit divided by it (`publications_number`).
   // A row past the limit names one of them: of its at most `most` documents
   // one has the highest number, at least the limit divided by `most`.
+  // It assumes one row of `from` per (document_id, source), as the text
+  // rows are keyed: the sum is grouped by that pair. `referenceStatement`'s
+  // `closed` is a UNION ALL of the part hits' text rows and, with assets,
+  // the images' rows; an image row in both would be summed twice by a
+  // whole-`from` sum and once here, so this clause would then leave out
+  // less than such a sum (a spurious exclusion), never more than the
+  // policy allows.
   const most = `(SELECT 1+coalesce(max(cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)), 0) FROM closure_rows s)`;
   const big = `ARRAY(SELECT DISTINCT p.document_id FROM publications p WHERE p.number > ${nodes}::int / ${most})`;
   const ids = (column) =>

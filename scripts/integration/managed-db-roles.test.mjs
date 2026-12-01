@@ -1453,6 +1453,9 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         await appSu.query("SET LOCAL session_replication_role = origin");
         const repository = setupRepositories({
           query: (...args) => appSu.query(...args),
+          canWrite() {
+            return true;
+          },
           write() {},
         }).setup;
         assert.equal(
@@ -1553,6 +1556,9 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       await rt.connect();
       const repository = setupRepositories({
         query: (...args) => rt.query(...args),
+        canWrite() {
+          return true;
+        },
         write() {},
       }).setup;
       try {
@@ -1625,6 +1631,9 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         await assert.rejects(
           setupRepositories({
             query: (...args) => appSu.query(...args),
+            canWrite() {
+              return true;
+            },
             write() {},
           }).setup.complete(new Date()),
           (error) => {
@@ -1636,6 +1645,9 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         await appSu.query("ROLLBACK TO SAVEPOINT cleared");
         await setupRepositories({
           query: (...args) => appSu.query(...args),
+          canWrite() {
+            return true;
+          },
           write() {},
         }).setup.createGoogleOwner({
           subject: "google-subject-2",
@@ -1646,6 +1658,9 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         assert.equal(
           await setupRepositories({
             query: (...args) => appSu.query(...args),
+            canWrite() {
+              return true;
+            },
             write() {},
           }).setup.complete(new Date()),
           true,

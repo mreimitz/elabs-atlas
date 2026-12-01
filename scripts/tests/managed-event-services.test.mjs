@@ -123,6 +123,9 @@ function world(
   };
   const tx = {
     policyEpoch: epoch,
+    canWrite() {
+      return false;
+    },
     write() {
       throw new StoreError("read-only-transaction");
     },

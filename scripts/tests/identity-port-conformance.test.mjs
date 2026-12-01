@@ -609,6 +609,9 @@ const subjectOf = (f, objectId = f.person) =>
 function serviceContext(f) {
   const touched = [];
   const wrap = (tx, writable) => ({
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable) throw new StoreError("read-only-transaction");
     },

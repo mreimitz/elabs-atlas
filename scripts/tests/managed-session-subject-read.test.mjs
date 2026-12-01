@@ -115,6 +115,9 @@ function fakeTx(db, { writable = false } = {}) {
   const tx = {
     policyEpoch: "1",
     statements,
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable)
         throw Object.assign(new Error(), { code: "read-only-transaction" });
@@ -328,6 +331,9 @@ function capturingTx() {
   const sent = [];
   return {
     sent,
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(text, values) {
       sent.push({ text, values });

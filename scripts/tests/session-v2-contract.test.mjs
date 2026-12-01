@@ -78,6 +78,9 @@ function sessionReadStore(store) {
     read: (fn) =>
       store.read((tx) =>
         fn({
+          canWrite() {
+            return false;
+          },
           write() {
             throw new StoreError("read-only-transaction");
           },

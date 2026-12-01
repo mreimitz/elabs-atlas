@@ -16,7 +16,7 @@ import {
 } from "./facts.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { actorDigest, createRoleMapCache } from "./role-map-cache.mjs";
-import { writeGeneration } from "./repositories/read-models.mjs";
+import { canWrite, writeGeneration } from "./repositories/read-models.mjs";
 // DG-337: the Public-area administrator evidence of one transaction, by
 // actor and time, while the transaction has not written since it was read.
 const administratorReads = new WeakMap();
@@ -56,13 +56,7 @@ export function operationMutates(tx, effect) {
   if (effect === "mutation") return true;
   if (effect !== undefined) throw new StoreError("invalid-input");
   if (typeof tx?.write !== "function") return true;
-  try {
-    tx.write();
-    return true;
-  } catch (error) {
-    if (error?.code === "read-only-transaction") return false;
-    throw error;
-  }
+  return canWrite(tx);
 }
 /**
  * G-REVOCATION: during directory-outage grace the session is read-only. The
@@ -490,11 +484,7 @@ export function requireDecision(decision, { tombstone = false } = {}) {
  * writes (read-models `sharedSeen`). A closed transaction still fails here.
  */
 function sharedReads(tx) {
-  try {
-    tx.write();
-  } catch (e) {
-    if (e?.code !== "read-only-transaction") throw e;
-  }
+  canWrite(tx);
   return true;
 }
 /**

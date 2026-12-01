@@ -48,6 +48,9 @@ function fakeTx({ from = [], held = [], live = [], views = [] } = {}) {
   const audits = [];
   let version = 1;
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     audit: {
       async append(row) {

@@ -93,6 +93,9 @@ function world({ rootGroups = [], teamGroups = [], inspectGroup }) {
   const audit = [];
   const tx = (writable) => ({
     policyEpoch: 1,
+    canWrite() {
+      return Boolean(writable);
+    },
     write() {
       if (!writable) throw new StoreError("read-only-transaction");
     },

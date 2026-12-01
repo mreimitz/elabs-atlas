@@ -102,6 +102,9 @@ function fakeTx(db, { readOnly = false } = {}) {
   const tx = {
     policyEpoch: db.epoch,
     statements,
+    canWrite() {
+      return !readOnly;
+    },
     write() {
       if (readOnly)
         throw Object.assign(new Error(), { code: "read-only-transaction" });

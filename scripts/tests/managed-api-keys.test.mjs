@@ -388,6 +388,9 @@ function recheckTx({
   return {
     calls,
     tx: {
+      canWrite() {
+        return !readOnly;
+      },
       write() {
         if (readOnly) throw new StoreError("read-only-transaction");
       },
@@ -1306,6 +1309,9 @@ test("a remembered key row answers exactly what getValid answers, its stored gro
       .split(/,(?![^(]*\))/)
       .map((column) => column.split(/ AS |\./).at(-1));
   const { apiKeys } = apiKeyRepositories({
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(sql) {
       return {
@@ -1344,6 +1350,9 @@ test("a fresh key's admission rechecks it without reading the key row again", as
     read((tx) =>
       fn(
         Object.assign(tx, {
+          canWrite() {
+            return false;
+          },
           write() {
             throw new StoreError("read-only-transaction");
           },

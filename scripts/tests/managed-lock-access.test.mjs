@@ -53,6 +53,9 @@ function lockServices(
   const tx = {
     [STORE_SCHEMA]: storeSchema,
     // A read-write transaction (the lock read records presence).
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(sql, values) {
       statements.push(sql);

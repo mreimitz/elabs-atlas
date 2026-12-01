@@ -49,6 +49,19 @@ const statementTimedOut = (error) =>
   error?.code === "57014" || error?.cause?.code === "57014";
 /** DG-480: the savepoint of `tx.bounded`. */
 const BOUNDED_SAVEPOINT = "atlas_bounded";
+/**
+ * DG-503: a setting `tx.bounded` read from the transaction, inlined into
+ * the restore that rides with its RELEASE only in these plain forms (a
+ * timeout as PostgreSQL shows it, a switch as on or off); any other value
+ * is restored as a parameter, in a statement of its own.
+ */
+const PLAIN_TIMEOUT = /^\d{1,10}(?:ms|s|min|h|d)?$/;
+const PLAIN_SWITCH = /^(?:on|off)$/;
+const plainSettings = (s) =>
+  typeof s?.statement_timeout === "string" &&
+  typeof s?.enable_seqscan === "string" &&
+  PLAIN_TIMEOUT.test(s.statement_timeout) &&
+  PLAIN_SWITCH.test(s.enable_seqscan);
 function boundMs(value) {
   if (!Number.isSafeInteger(value) || value < 1 || value > 60000)
     throw new StoreError("invalid-input");
@@ -178,7 +191,8 @@ export function createPostgresStore(options = {}) {
     // one on a row inside the callback.
     let stage = "connect";
     // Every statement of this transaction, counted for the request's log line
-    // (DG-336). Waiting for a pool connection is no statement.
+    // (DG-336). Waiting for a pool connection is no statement. `dbStatements`
+    // counts round trips: a multi-statement string (`bounded`) counts once.
     const send = (...statement) =>
       scope?.signal.aborted && statement[0] !== "ROLLBACK"
         ? Promise.reject(new StoreError("transaction-closed"))
@@ -238,6 +252,15 @@ export function createPostgresStore(options = {}) {
         [STORE_SCHEMA]: storeSchema,
         write() {
           write();
+        },
+        /**
+         * DG-503: whether this transaction may write, without an exception
+         * (`write` refuses a read with `read-only-transaction`). A closed
+         * transaction throws `transaction-closed`, as `write` does.
+         */
+        canWrite() {
+          guard();
+          return !readOnly;
         },
         policyWrite() {
           this.write();
@@ -312,6 +335,12 @@ export function createPostgresStore(options = {}) {
          * again afterwards: a rollback restores them, and after a release
          * (where SET LOCAL survives until the transaction ends) they are
          * set back. One step at a time; no connection of its own.
+         * DG-503: two round trips when `fn` finishes: the savepoint with the
+         * read of both settings and their change, then the release with
+         * the restore, each one simple-protocol string. Only the validated
+         * bound and the settings just read in their plain forms
+         * (`plainSettings`) are inlined; any other read value is restored
+         * as a parameter, in a third round trip.
          */
         async bounded(ms, fn) {
           guard();
@@ -331,14 +360,12 @@ export function createPostgresStore(options = {}) {
             }
           };
           try {
-            await own(`SAVEPOINT ${BOUNDED_SAVEPOINT}`);
-            // The settings before, read ahead of the change (OFFSET 0).
-            const before = (
-              await own({
-                text: "SELECT o.statement_timeout,o.enable_seqscan,set_config('statement_timeout',$1,true),set_config('enable_seqscan','off',true) FROM (SELECT current_setting('statement_timeout') AS statement_timeout,current_setting('enable_seqscan') AS enable_seqscan OFFSET 0) o",
-                values: [limit],
-              })
-            ).rows[0];
+            // The settings before, read ahead of the change (OFFSET 0), in
+            // the savepoint's round trip. `limit` is `boundMs`'s integer.
+            const opened = await own(
+              `SAVEPOINT ${BOUNDED_SAVEPOINT};SELECT o.statement_timeout,o.enable_seqscan,set_config('statement_timeout','${limit}',true),set_config('enable_seqscan','off',true) FROM (SELECT current_setting('statement_timeout') AS statement_timeout,current_setting('enable_seqscan') AS enable_seqscan OFFSET 0) o`,
+            );
+            const before = opened[1].rows[0];
             let value;
             try {
               value = await fn(tx);
@@ -355,11 +382,17 @@ export function createPostgresStore(options = {}) {
               }
               throw error;
             }
-            await own(`RELEASE SAVEPOINT ${BOUNDED_SAVEPOINT}`);
-            await own({
-              text: "SELECT set_config('statement_timeout',$1,true),set_config('enable_seqscan',$2,true)",
-              values: [before.statement_timeout, before.enable_seqscan],
-            });
+            if (plainSettings(before))
+              await own(
+                `RELEASE SAVEPOINT ${BOUNDED_SAVEPOINT};SELECT set_config('statement_timeout','${before.statement_timeout}',true),set_config('enable_seqscan','${before.enable_seqscan}',true)`,
+              );
+            else {
+              await own(`RELEASE SAVEPOINT ${BOUNDED_SAVEPOINT}`);
+              await own({
+                text: "SELECT set_config('statement_timeout',$1,true),set_config('enable_seqscan',$2,true)",
+                values: [before.statement_timeout, before.enable_seqscan],
+              });
+            }
             return { finished: true, value };
           } finally {
             bounding = false;

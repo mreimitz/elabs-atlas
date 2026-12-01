@@ -451,6 +451,9 @@ test("the HTTP routes answer the rule in the error body", () => {
 test("the store's bounded idempotency calls accept the content and submit operations", async () => {
   const queries = [];
   const tx = {
+    canWrite() {
+      return true;
+    },
     write() {},
     async query(sql, values) {
       queries.push(sql);

@@ -525,6 +525,9 @@ function layoutWorld(yaml) {
   let current = null;
   const tx = {
     policyEpoch: 9,
+    canWrite() {
+      return false;
+    },
     write() {
       throw new StoreError("read-only-transaction");
     },

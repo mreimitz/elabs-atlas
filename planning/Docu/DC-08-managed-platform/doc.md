@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T18:32:55Z"
+timestamp: "2026-12-01T18:33:04Z"
 status: "current"
 ---
 
@@ -2906,6 +2906,21 @@ Completed 2026-12-01. Roadmap item: [DG-511](/Roadmap/completed/DG-511-access-di
 
 **Where the code lives:**
 
+- `src/managed/access-dialog.tsx`
+
+### DG-512 — Access dialog: Make owner on an inherited person's row
+
+Completed 2026-12-01. Roadmap item: [DG-512](/Roadmap/completed/DG-512-make-owner-inherited-row/item.md).
+
+**Shipped:** Outside Public, Catalog and Design, where the viewer may change a diagram's owner, the access dialog's inherited row for a person (someone who reaches the diagram through a folder above) has a quiet role menu holding Make owner alone, under the same rule as a listed row: a person, never a group or everyone signed in, not the owner and not already staged. The row stays not removable; staging writes no grant, and Done writes only the owner change, which the server judges as before (document.owner.manage, unchanged). UI only; MCP n/a. Landed as 64746a77 by the supervisor: fast gate green, accessDialogWalk and ownerTransferWalk green; a mount test with revert proof, and the owner-transfer walk step makes a contributor of the folder above owner from his inherited row with no grant written.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/access-people.tsx`
 - `src/managed/access-dialog.tsx`
 
 ### DG-56 — Folder access and ownership management UI

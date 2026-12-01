@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T13:05:05Z"
+timestamp: "2026-12-01T15:15:22Z"
 status: "current"
 ---
 
@@ -583,6 +583,20 @@ Completed 2026-11-30. Roadmap item: [DG-490](/Roadmap/completed/DG-490-home-cove
 
 - `src/home/asset-cover.tsx`
 - `src/home/asset-cover-model.ts`
+
+### DG-492 — Home for a reader: featured lead, continue reading, products
+
+Completed 2026-12-01. Roadmap item: [DG-492](/Roadmap/completed/DG-492-home-reader/item.md).
+
+**Shipped:** A person who owns no document but has read something gets the reader's Home: New in Public first, Continue reading (at most four rows of kind, title and owner, ending in "Updated since you read it" when the publication changed since their last read, else the date of that read, with All recent), and Products (the first five products in sidebar order as hairline-corner tiles, icon inline with the name, with All products opening Public, Products; absent on a server with no product). The change mark comes from the one recent read. Landed as 784d558f (land/stack33 over DG-508, DG-503 and DG-507).
+
+**Planned vs delivered:** Against state image 03: no announcement row and no wide featured lead card yet; the readers' wide featured card moved into DG-494, which owns the featured data (lead ruling 2026-12-01). The "All ..." links are text-foreground (shared slot link). Long names truncate in product tiles.
+
+**Known gaps:** The "Updated since you read it" mark is proven by the walk step homeReaderUpdatedSinceWalk, not shown in the dev-check screenshots (the seeded reader had re-read it). The whole browser walk on merged main is the supervisor's proof run; the supervisor ran DG-492's gate, DB suite and both reader walk steps on the landing tree 784d558f.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-68 — Shell polish
 

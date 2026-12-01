@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T13:10:57Z"
+timestamp: "2026-12-01T15:15:23Z"
 status: "active"
 ---
 
@@ -114,7 +114,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
-* [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
@@ -122,11 +121,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
 * [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `planned`
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
-* [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `planned`
+* [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
 * [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `planned`
 * [DG-506-access-dialog-inherited-and-general-access](DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `planned`
-* [DG-507-users-admin-settings-redesign](DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `planned`
+* [DG-507-users-admin-settings-redesign](DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `active`
 * [DG-508-personal-shared-mark](DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `planned`
 * [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
@@ -497,6 +496,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
 * [DG-489-home-page-frame](completed/DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
+* [DG-492-home-reader](completed/DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-500-search-exact-counts-from](completed/DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`

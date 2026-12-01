@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Home page: resume, respond, discover"
 description: "Replace the current hosted Home (hero, recent cards, nine library links, folder tiles) with a page that shows what the sidebar and search cannot: the work a person or their assistant touched last, what is waiting on them, what changed around them, and how to start, from one layout whose slots fill by what the person has (new user, returning author, reader)."
 tags: ["research", "RS-39"]
-timestamp: "2026-12-01T13:05:05Z"
+timestamp: "2026-12-01T15:15:22Z"
 status: "active"
 ---
 
@@ -50,7 +50,7 @@ Allocated on 2026-11-30 at the owner's request; creation is planning authorizati
 - [DG-489](../../Roadmap/completed/DG-489-home-page-frame/item.md) Home page: hero, slots and hairline seams.
 - [DG-490](../../Roadmap/completed/DG-490-home-covers/item.md) Covers for documents and stories.
 - [DG-491](../../Roadmap/DG-491-home-new-user/item.md) Home for a new user: start here, examples and setup.
-- [DG-492](../../Roadmap/DG-492-home-reader/item.md) Home for a reader: featured lead, continue reading, products.
+- [DG-492](../../Roadmap/completed/DG-492-home-reader/item.md) Home for a reader: featured lead, continue reading, products.
 - [DG-493](../../Roadmap/DG-493-home-pins/item.md) Pins: a person's own shortcuts on Home.
 - [DG-494](../../Roadmap/DG-494-home-featured-and-announcement/item.md) Featured publications and the announcement line on Home.
 - [DG-495](../../Roadmap/DG-495-home-published-work/item.md) Your published work on Home.

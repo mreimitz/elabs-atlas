@@ -1,5 +1,9 @@
 # Home for a reader: featured lead, continue reading, products Update Log
 
+## 2026-12-01
+
+* **Completion**: Reader's Home: New in Public, Continue reading with the change mark, Products.
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -26,3 +30,7 @@ Lead checks on the item branch:
 - Dev check (`pnpm dev --ephemeral`, 1440x900, Dana Reviewer, light and dark) against state image 03: Continue reading rows with owner and "Read …", "All recent"; Products tiles with hairline corners, icon inline, "Product" or "In <parent>" sub-line, "All products"; no page errors, no sideways scroll.
 
 Differences from state image 03, by design: no announcement row and no wide featured card (both DG-494); the "Updated since you read it" mark is proven by the walk, not shown in the screenshot (the seeded reader had already re-read it); "All …" links are text-foreground (shared slot link, lead ruling).
+
+## 2026-12-01 — landed and retired
+
+Landed by the supervisor as 784d558f in land/stack33, re-stacked onto DG-508 and DG-503 after DG-507's first landing gate failed (DG-507 landed with it). The supervisor ran DG-492's gate, its DB suite and both reader walk steps (homeReaderUpdatedSinceWalk, homeReaderNoContinueWalk) on the landing tree, all green. Retired into DC-04 with `complete-roadmap --no-task-board`. The readers' wide featured card is delivered by DG-494; the whole walk on merged main stays the supervisor's proof run.

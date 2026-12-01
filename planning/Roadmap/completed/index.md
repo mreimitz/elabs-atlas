@@ -359,6 +359,7 @@
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
+* [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Home for a reader: featured lead, continue reading, products"
 description: "A person who reads and does not author gets New in Public first with the featured item as a wide card, Continue reading with a mark on what changed since they read it, and product tiles."
 tags: ["roadmap", "DG-492"]
-timestamp: "2026-12-01T13:10:30Z"
-status: "active"
+timestamp: "2026-12-01T15:15:22Z"
+status: "done"
 depends_on: ["DG-487", "DG-489"]
-release: "unscheduled"
 mcp: "n/a: browser surface; the change mark is part of the recent read"
+release: "unscheduled"
 ---
 
 # Home for a reader: featured lead, continue reading, products
@@ -22,10 +22,10 @@ Most people in a rollout never author; for them today's Home is an empty recent 
 
 ## Milestones
 
-- [ ] Reader page matches state image 03 in layout, order and wording
-- [ ] Updated since you read it comes from the recent read, one request for the list
-- [ ] Product tiles open the product page; the row is absent on a server without products
-- [ ] Colours, type and lines from the theme
+- [x] Reader page matches state image 03 in layout, order and wording
+- [x] Updated since you read it comes from the recent read, one request for the list
+- [x] Product tiles open the product page; the row is absent on a server without products
+- [x] Colours, type and lines from the theme
 
 ## Linked research
 
@@ -35,7 +35,7 @@ Most people in a rollout never author; for them today's Home is an empty recent 
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first.** The [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); the [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 3 and 4; the [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) state `#reader` and state image `03`; `src/managed/home/` as DG-489 left it; the product listing and page (`src/managed/product*`, DG-256 to DG-259).
+1. **Read first.** The [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); the [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 3 and 4; the [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) state `#reader` and state image `03`; `src/managed/home/` as DG-489 left it; the product listing and page (`src/managed/product*`, DG-256 to DG-259).
 2. **State and order.** `personState` picks this page for a person who owns no document and has recent entries; `slotsFor` puts New in Public first. Unit tests.
 3. **Lead card.** With a featured publication (DG-494) the first is a wide card: cover at the start, kind, title, the publication's summary if it has one, owner, date and views. Without DG-494 or without a featured publication: four ordinary cards, no wide card.
 4. **Continue reading.** The recent read as rows: kind, title, owner, and at the end either "Updated since you read it" in `text-primary-text` when `changedSinceVisit` is true, or the relative date of the last read.
@@ -44,8 +44,8 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md).
-- [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) state `#reader`; `scripts/spikes/rs39/states/03-reader-light.png` (layout and wording only).
+- [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md).
+- [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) state `#reader`; `scripts/spikes/rs39/states/03-reader-light.png` (layout and wording only).
 
 ## Decisions already taken
 
@@ -66,4 +66,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Home: order and how one orchestrator runs it](../plans/2026-11-30-home-plan.md).
+[Home: order and how one orchestrator runs it](../../plans/2026-11-30-home-plan.md).

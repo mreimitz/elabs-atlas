@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Stored email-and-password setting applied at server start"
 description: "The email-and-password sign-in choice saved by the setup wizard takes effect when the server starts, not only through the environment."
 tags: ["roadmap", "DG-509"]
-timestamp: "2026-12-01T18:00:00Z"
-status: "active"
+timestamp: "2026-12-01T16:55:59Z"
+status: "done"
 mcp: "n/a: start-up configuration, no new hosted capability"
 ---
 
@@ -20,11 +20,11 @@ Gap found by the DG-401 review on 2026-12-01: the wizard stores the setting but 
 
 ## Milestones
 
-- [ ] Start-up reads the stored setting and turns email-and-password sign-in on or off accordingly, with a DB integration test and fail-without-fix proof
-- [ ] An environment value (`ATLAS_AUTH_EMAIL_PASSWORD`, `true`, `false` or unset; unset means true) wins over the stored one; `false` without Google and without single sign-on stops the start in plain words; with single sign-on the setting changes nothing
-- [ ] Off and no single sign-on: the owner still signs in with a password through the existing break-glass gate (`localSignInGate`, audited `auth.break-glass.sign-in`), anyone else's password sign-in is refused, and a passkey stays everyone's
-- [ ] The sign-in page, when the server says email and password are the owner's alone (`GET methods` `password: false`, contract 1.55.0): Google first as the one accent, the form under "Owner sign-in" and "Email and password are for this Atlas's owner only.", naming nobody; "Forgot password?" stays; no new control; a walk step proves it
-- [ ] Off: a reset request answers the same for every address but mails only the owner; invitations carry no link (the accept route is not mounted, a new email invitation is `not-sent` or Google only)
+- [x] Start-up reads the stored setting and turns email-and-password sign-in on or off accordingly, with a DB integration test and fail-without-fix proof
+- [x] An environment value (`ATLAS_AUTH_EMAIL_PASSWORD`, `true`, `false` or unset; unset means true) wins over the stored one; `false` without Google and without single sign-on stops the start in plain words; with single sign-on the setting changes nothing
+- [x] Off and no single sign-on: the owner still signs in with a password through the existing break-glass gate (`localSignInGate`, audited `auth.break-glass.sign-in`), anyone else's password sign-in is refused, and a passkey stays everyone's
+- [x] The sign-in page, when the server says email and password are the owner's alone (`GET methods` `password: false`, contract 1.55.0): Google first as the one accent, the form under "Owner sign-in" and "Email and password are for this Atlas's owner only.", naming nobody; "Forgot password?" stays; no new control; a walk step proves it
+- [x] Off: a reset request answers the same for every address but mails only the owner; invitations carry no link (the accept route is not mounted, a new email invitation is `not-sent` or Google only)
 
 ## Log
 

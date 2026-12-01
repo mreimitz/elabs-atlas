@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T15:21:54Z"
+timestamp: "2026-12-01T16:56:36Z"
 status: "current"
 ---
 
@@ -2793,6 +2793,40 @@ Completed 2026-12-01. Roadmap item: [DG-508](/Roadmap/completed/DG-508-personal-
 - `server/managed/`
 - `server/managed/mcp/`
 - `src/managed/`
+
+### DG-509 — Stored email-and-password setting applied at server start
+
+Completed 2026-12-01. Roadmap item: [DG-509](/Roadmap/completed/DG-509-email-password-setting-at-start/item.md).
+
+**Shipped:** The setup wizard's stored email-and-password choice applies at server start; ATLAS_AUTH_EMAIL_PASSWORD (true, false or unset, unset true) wins over it. Off without single sign-on: only the owner signs in with a password (break-glass gate, audited auth.break-glass.sign-in), a passkey stays everyone's, a reset is mailed only to the owner, invitations carry no link; GET methods names password (API 1.55.0) and the sign-in page puts Google first and words the form for the owner. Landed as ca4306ca (stack expectations 4053de79); unit, DB managed-better-auth 22/22 with the documented query run, walk ownerOnlyPasswordWalk and ssoSignInWalk green after the restack onto DG-399; stack land/482 full gate green, main f02c1d19 (supervisor).
+
+**Planned vs delivered:** The needs-Google-or-single-sign-on start check runs after the stored setup is applied (review finding), so Google saved only in the wizard satisfies it. The break-glass gate was narrowed to the password method without single sign-on rather than a second rule, so a passkey stays everyone's. Existing non-owner password users lose password sign-in when it is turned off: owner 2026-12-01 accepted this with a pilot note in DG-456 and a check query in the identity docs, run by the DB suite.
+
+**Known gaps:** No migration path for non-owner password users when the setting is turned off (owner 2026-12-01: accept, pilot note).
+
+**Where the code lives:**
+
+- `server/managed/identity-port/better-auth.mjs`
+- `server/managed/config.mjs`
+- `server/managed/setup-apply.mjs`
+- `server/managed/start.mjs`
+- `src/managed/sign-in/`
+
+### DG-510 — Sharing names on large pages
+
+Completed 2026-12-01. Roadmap item: [DG-510](/Roadmap/completed/DG-510-sharing-names-on-large/item.md).
+
+**Shipped:** Sharing summaries keep their names on large listing pages: the people lookup runs in batches of at most 200 ids (a Personal page, root plus 100 children, picks 202), so Personal, the explorer and the five MCP listing tools show up to two names per shared item. A failed batch leaves its summaries with counts only and logs sharing-names-failed (error code and number of people, never an id or a name). Landed as d0b83fea; unit managed-sharing-summary 10/10 with revert proof, DB managed-personal-areas 14/14; stack land/482 full gate green, main f02c1d19 (supervisor).
+
+**Planned vs delivered:** Batched rather than capped, so every shared item keeps its names. MCP is in-item by pass-through: the listing tools copy the sharing summary whole, so no tool, argument or contract version changed; the MCP and platform-contract docs say how names are read and when they are missing. If one summary's picks fall into two batches and one fails, that summary shows the names from the other batch (supervisor review: accepted).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/sharing-summary.mjs`
+- `server/managed/read-services.mjs`
+- `server/managed/composition.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T16:00:20Z"
+timestamp: "2026-12-01T16:56:38Z"
 status: "active"
 ---
 
@@ -123,8 +123,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
-* [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`
-* [DG-510-sharing-names-on-large](DG-510-sharing-names-on-large/item.md) — Sharing names on large pages · `planned`
 * [DG-511-access-dialog-the-corner](DG-511-access-dialog-the-corner/item.md) — Access dialog: the corner Close stays until a new owner is staged · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -502,6 +500,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-506-access-dialog-inherited-and-general-access](completed/DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `done`
 * [DG-507-users-admin-settings-redesign](completed/DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `done`
 * [DG-508-personal-shared-mark](completed/DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `done`
+* [DG-509-email-password-setting-at-start](completed/DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `done`
+* [DG-510-sharing-names-on-large](completed/DG-510-sharing-names-on-large/item.md) — Sharing names on large pages · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

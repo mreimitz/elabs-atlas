@@ -90,8 +90,6 @@
 * [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
-* [Stored email-and-password setting applied at server start](DG-509-email-password-setting-at-start/) - Browse stored email-and-password setting applied at server start.
-* [Sharing names on large pages](DG-510-sharing-names-on-large/) - Browse sharing names on large pages.
 * [Access dialog: the corner Close stays until a new owner is staged](DG-511-access-dialog-the-corner/) - Browse access dialog: the corner close stays until a new owner is staged.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

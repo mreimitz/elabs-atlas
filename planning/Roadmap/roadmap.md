@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T20:01:46Z"
+timestamp: "2026-12-01T20:15:13Z"
 status: "active"
 ---
 
@@ -120,7 +120,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-514-search-timeline-and-tag](DG-514-search-timeline-and-tag/item.md) — Search: timeline and tag facets counted before the date range and per kind · `planned`
 * [DG-515-search-reference-target](DG-515-search-reference-target/item.md) — Search: reference lookup knows its target, answers whole documents, and writes the part's line · `planned`
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
-* [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`
@@ -511,6 +510,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
+* [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`

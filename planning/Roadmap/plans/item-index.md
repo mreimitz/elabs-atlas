@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Atlas roadmap — organization internal platform first"
 description: "Release membership, scope and dependencies of every open roadmap item."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-30T21:24:53Z"
+timestamp: "2026-12-01T20:09:09Z"
 status: "active"
 ---
 
@@ -22,7 +22,7 @@ Internal V1 means the upcoming professional organization employee service; V2 is
 | [DG-58](../completed/DG-58-hosted-publishing/item.md)               | Authenticated published diagrams and ungoverned downloads          | DG-76, DG-73                                                                       | planned     |
 | DG-59 (in the source repository)   | Deployment asset inventory and served third-party notices          | DG-71                                                                              | planned     |
 | [DG-60](../completed/DG-60-dialect-compatibility/item.md)           | YAML and API compatibility, migrations, and frozen corpus          | DG-71                                                                              | in-progress |
-| [DG-61](../DG-61-product-ci/item.md)                      | Managed contract, corpus, browser, and migration CI gates          | DG-57, DG-60                                                                       | planned     |
+| [DG-61](../completed/DG-61-product-ci/item.md)                      | Managed contract, corpus, browser, and migration CI gates          | DG-57, DG-60                                                                       | planned     |
 | [DG-62](../DG-62-performance-harness/item.md)             | Managed workload capacity and browser performance budgets          | DG-74, DG-75, DG-76, DG-58                                                         | planned     |
 | [DG-64](../DG-64-security-hardening/item.md)              | Managed threat model and cross-surface security hardening          | DG-72, DG-73, DG-75, DG-76, DG-58                                                  | planned     |
 | [DG-65](../completed/DG-65-data-classification-retention/item.md)   | Data lifecycle, deletion recovery, and approved retention          | DG-71, DG-74, DG-73                                                                | planned     |

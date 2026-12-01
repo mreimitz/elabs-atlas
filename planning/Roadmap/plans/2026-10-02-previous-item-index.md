@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "apps/diagram — roadmap"
 description: "Superseded roadmap index from before the 2026-10-02 replan."
 tags: ["roadmap", "plan"]
-timestamp: "2026-10-27T11:01:18Z"
+timestamp: "2026-12-01T20:09:09Z"
 status: "archived"
 ---
 
@@ -114,7 +114,7 @@ v1 (DG-01 … DG-19) is done. Track 2 turns the MVP into **Atlas**. Same rules: 
 | [DG-43](../completed/DG-43-publish-interactive-html/item.md) | 3    | **Publish**: self-contained interactive HTML (viewer bundle) + folder → static site + embed — R1's closing item | DG-38, DG-31 | gap review G1; N12 | done (R1 single-file scope, fbcb4df5) |
 | DG-59 (in the source repository) | 4 | Brand & third-party terms review with the deployment lens; served notices; font policy; product-name check | DG-24 | N1, N6 | planned |
 | [DG-60](../completed/DG-60-dialect-compatibility/item.md) | 4 | Dialect compatibility: additive-only within a major, deprecations, upgraders, corpus tests | DG-26 | N3 | planned |
-| [DG-61](../DG-61-product-ci/item.md) | 4 | Product CI: separate workflow for the app (later server) — contract, corpus, local-mode smoke, browser tests; library gates untouched | DG-21, DG-60 | N9, N2 | planned |
+| [DG-61](../completed/DG-61-product-ci/item.md) | 4 | Product CI: separate workflow for the app (later server) — contract, corpus, local-mode smoke, browser tests; library gates untouched | DG-21, DG-60 | N9, N2 | planned |
 | [DG-62](../DG-62-performance-harness/item.md) | 4 | Performance budgets + harness (N4) in the app's CI | DG-30, DG-38, DG-23 | N4 | planned |
 | [DG-63](../DG-63-first-library-harvest/item.md) | 4 | First library harvest track (P4) proposed from the inventory; app re-pointed at library versions as they land | DG-27, DG-28, DG-19 | N10 | planned |
 | [DG-64](../DG-64-security-hardening/item.md) | 4 | Security hardening: markdown without raw HTML, SVG sanitising, limits, CSP, MCP 'text is data' | DG-25, DG-35, DG-43 | N5 | planned |

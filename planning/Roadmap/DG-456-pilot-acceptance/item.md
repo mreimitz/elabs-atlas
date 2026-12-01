@@ -72,7 +72,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A what-if of the infrastructure template against the live resource group reports no changes (from DG-78)
 - [ ] A full `/release` runs under the narrower deployer role instead of Contributor on the resource group (from DG-64, moved from DG-78)
 - [ ] A deliberately failing check is seen to stop a release on the live release path (from DG-61)
-- [ ] A release records the real commit, and `/release` step 3's migration diff and previous-version check resolve it (from DG-79, DG-61)
+- [ ] A release records the real commit, and `/release` step 3's migration diff and previous-version check resolve it (from DG-79, DG-61; the same run answers what DG-61 could not check locally: whether the registry's clone keeps `.git`, whether the `azure-cli` step image has `git`, and how a run-time `--set` combines with values given at task creation. The commit step fails closed if either of the first two is missing)
 - [ ] When the owner re-enables the GitHub workflows, a run uses the release workflow's SHA-pinned actions without a resolution error (from DG-61)
 - [ ] A deliberately broken release without a database change returns traffic to the previous version with no saved work lost (from DG-79)
 - [ ] The ingress rate limit in front of `/mcp` is set and checked on the deployed server (from DG-82, DG-64)

@@ -2,25 +2,24 @@
 type: "Roadmap Item"
 title: "Managed contract, corpus, browser, and migration CI gates"
 description: "Managed contract, corpus, browser, and migration CI gates"
-tags: ["roadmap","DG-61","internal-v1","azure-internal","M1","P0"]
-timestamp: "2026-11-24T12:00:00Z"
-status: "active"
+tags: ["roadmap", "DG-61", "internal-v1", "azure-internal", "M1", "P0"]
+timestamp: "2026-12-01T20:09:08Z"
+status: "done"
+depends_on: ["DG-57", "DG-60"]
+effort: "M (estimate; revalidate before implementation)"
+mcp: "n/a: CI gates, no hosted capability"
+milestone: "M1"
 priority: "P0"
 release: "internal-v1"
-milestone: "M1"
-track: "azure-internal"
-effort: "M (estimate; revalidate before implementation)"
-depends_on: ["DG-57","DG-60"]
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
-mcp: "n/a: CI gates, no hosted capability"
+track: "azure-internal"
 ---
-
 
 # DG-61 — Managed contract, corpus, browser, and migration CI gates
 
 **Internal V1 priority: professional organization employee platform.** No deferred V2 item is a release prerequisite.
 
-Planning only. Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. This item is not implementation or deployment authorization.
+Planning only. Read [CURRENT.md](../../plans/current.md), the [deployment concept](../../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. This item is not implementation or deployment authorization.
 
 ## Finding and scope
 

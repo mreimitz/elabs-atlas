@@ -249,6 +249,10 @@ revision records that SHA as `ATLAS_RELEASE_COMMIT`. Pass `subscription` and `re
 so the run does not depend on how a run-time value combines with the values the task was
 created with.
 
+Run this with your own `az login`: starting and polling the task needs
+`Microsoft.ContainerRegistry/registries/scheduleRun/action` and `.../runs/read` on the registry.
+The release role does not grant them and must not; a release identity never starts its own task.
+
 Then poll `az acr task show-run --subscription "$SUB" -r "$ACR" --run-id <id> --query status -o tsv`
 every 30 s in the background until it is `Succeeded`, `Failed`, `Canceled`, `Error` or
 `Timeout` (a release takes about 10–15 minutes). Do not stream `az acr task logs` while it runs;

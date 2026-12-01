@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T19:08:46Z"
+timestamp: "2026-12-01T20:09:08Z"
 status: "current"
 ---
 
@@ -2999,6 +2999,22 @@ Completed 2026-10-10. Roadmap item: [DG-60](/Roadmap/completed/DG-60-dialect-com
 
 - `server/managed/content-compatibility.mjs`
 - `scripts/compat-corpus.mjs`
+
+### DG-61 — Managed contract, corpus, browser, and migration CI gates
+
+Completed 2026-12-01. Roadmap item: [DG-61](/Roadmap/completed/DG-61-product-ci/item.md).
+
+**Shipped:** /release gates the exact origin/main SHA on the operator's machine and passes it to the registry task, whose first step (scripts/deploy/release-commit.sh) refuses any other clone before building; the revision records that SHA as ATLAS_RELEASE_COMMIT instead of acr-run-<id>. Release workflow actions are pinned by commit SHA; pnpm compat:corpus --previous <git ref> replays the corpus against the live commit's engine in /release. Evidence: d0c28209, supervisor fast gate green (179 unit files), deploy-infra and deploy-scripts tests with revert proof.
+
+**Planned vs delivered:** CI stays disabled (owner decision 2026-11-06, billing): the gates run in /release on the operator's machine, not in GitHub Actions or in the registry task (owner decision 2026-12-01; the owner may switch to in-task tests later).; The previous-release replay builds the live commit's engine from git (pnpm compat:corpus --previous <git ref>) instead of keeping an engine bundle as a release artifact.
+
+**Known gaps:** Live proofs moved to pilot acceptance DG-456 (rows 74-76): a failing check seen to stop a live release, a live run recording the real commit (with the registry clone, step-image git and --set questions), and SHA-pinned workflow actions once the owner re-enables GitHub workflows.
+
+**Where the code lives:**
+
+- `scripts/deploy/release-commit.sh`
+- `infra/azure/release-task.yaml`
+- `.claude/commands/release.md`
 
 ### DG-65 — Data lifecycle, deletion recovery, and approved retention
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Search modal: reference lookup (insert mode)"
 description: "The reference picker and the editors' insert commands open the search modal in insert mode: part types as tabs, parts as rows, the directive shown before it is written, as contract 4 section 7 of RS-38 defines."
 tags: ["roadmap", "DG-485"]
-timestamp: "2026-12-01T20:01:37Z"
+timestamp: "2026-12-01T21:00:00Z"
 status: "planned"
 depends_on: ["DG-482", "DG-515"]
 release: "unscheduled"

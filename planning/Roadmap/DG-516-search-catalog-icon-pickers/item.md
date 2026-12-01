@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Search modal: catalog and icon pickers search through the modal"
 description: "The catalog entry picker and the icon picker find what they offer through the search modal, so the reference picker keeps no search of its own, as contract 4 section 1 of RS-38 (one surface) asks."
 tags: ["roadmap", "DG-516"]
-timestamp: "2026-12-01T20:01:46Z"
+timestamp: "2026-12-01T21:00:00Z"
 status: "planned"
 depends_on: ["DG-485"]
 release: "unscheduled"

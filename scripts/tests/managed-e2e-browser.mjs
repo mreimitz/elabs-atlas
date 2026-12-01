@@ -66161,11 +66161,31 @@ async function statsWalk(browser, origin, { ownerName }) {
       `${home}: ${batches.join(" ")}`,
     );
 
+    // The Explorer first opens on the owner's Personal folder. In a whole walk earlier steps
+    // leave documents there, and their counts are that screen's own request: wait until its
+    // rows are drawn (a fixed pause lost that race under load, night proof 2026-12-01) before
+    // counting the requests of the folder this check opens.
+    const rootLists = await Promise.all([
+      api(
+        owner,
+        "GET",
+        `/api/v1/documents?view=mine&folderId=${root}&limit=50`,
+      ),
+      api(owner, "GET", `/api/v1/library?folderId=${root}&limit=100`),
+    ]);
+    const rootDocument = rootLists
+      .flatMap((answer) => answer.body?.items ?? [])
+      .map((item) => item?.id)
+      .find((documentId) => typeof documentId === "string");
     await owner.keyboard.press("ControlOrMeta+Shift+E");
     const tree = owner.locator(
       `${EXPLORER_TREE} [data-managed-folder="${folderId}"]`,
     );
     await expect(tree).toBeVisible({ timeout: 30000 });
+    if (rootDocument)
+      await expect(explorerItem(owner, rootDocument)).toBeAttached({
+        timeout: 30000,
+      });
     await owner.waitForTimeout(1500);
     batches.length = 0;
     await tree.click();

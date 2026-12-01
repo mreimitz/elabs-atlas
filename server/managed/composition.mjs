@@ -2009,7 +2009,11 @@ function composeWith({
               : undefined,
           },
         }),
-        since: createHomeSince(catalogConfig),
+        // DG-502: a product-update row's headline is its release note's title.
+        since: createHomeSince({
+          ...catalogConfig,
+          releases: announcementReleases,
+        }),
       };
       dependencies.home = homeAdapter(homeServices);
       // DG-335: the inbox services for the hosted MCP inbox facade alone; this

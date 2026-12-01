@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Home row details the reads do not carry yet"
 description: "The Home rows say what the state images show where today's reads lack the fact: the minor version of a template update, who shared a folder and when, a project's move to Released, and the second line of a product update."
 tags: ["roadmap", "DG-502"]
-timestamp: "2026-12-01T08:45:08Z"
-status: "planned"
+timestamp: "2026-12-01T18:43:00Z"
+status: "active"
 mcp: "in-item"
 ---
 

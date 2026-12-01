@@ -158,6 +158,12 @@ export function platformRepositories(tx) {
    * folder's owner of record that names no design owner; null marks none.
    * A kept grant keeps its row and so its mark (the upsert below changes
    * only the role); a grant removed and added again is unmarked.
+   *
+   * `grantedBy` (DG-502, migration 122) is the subject whose request writes
+   * the grants, recorded as `granted_by` on each newly inserted grant; null
+   * records none. Every new grant takes `created_at` from the column's
+   * default. A kept grant keeps both (the upsert changes only the role): a
+   * role change is not a new share.
    */
   async function replaceGrants(
     id,
@@ -165,7 +171,9 @@ export function platformRepositories(tx) {
     grants,
     tenantId,
     provisioned = null,
+    grantedBy = null,
   ) {
+    if (grantedBy !== null) requireUuid(grantedBy);
     if (
       !Array.isArray(ownerIds) ||
       !ownerIds.length ||
@@ -231,8 +239,13 @@ export function platformRepositories(tx) {
       const column = mark ? ",provisioned" : "",
         value = mark ? ",g.provisioned" : "",
         list = mark ? ",$7::boolean[]" : "";
+      // DG-502: the sharer's column, likewise named only when one is known,
+      // so the writes without one run unchanged before migration 122. One
+      // value for every inserted row.
+      const by = grantedBy === null ? "" : ",granted_by",
+        byValue = grantedBy === null ? "" : `,$${mark ? 8 : 7}::uuid`;
       await tx.query(
-        `INSERT INTO folder_grants(id,folder_id,tenant_id,principal_type,object_id,role${column}) SELECT g.id,$2::uuid,$3::uuid,g.principal_type,g.object_id,g.role${value} FROM unnest($1::uuid[],$4::text[],$5::uuid[],$6::text[]${list}) WITH ORDINALITY AS g(id,principal_type,object_id,role${column},n) ORDER BY g.n ON CONFLICT(folder_id,tenant_id,principal_type,object_id) DO UPDATE SET role=EXCLUDED.role`,
+        `INSERT INTO folder_grants(id,folder_id,tenant_id,principal_type,object_id,role${column}${by}) SELECT g.id,$2::uuid,$3::uuid,g.principal_type,g.object_id,g.role${value}${byValue} FROM unnest($1::uuid[],$4::text[],$5::uuid[],$6::text[]${list}) WITH ORDINALITY AS g(id,principal_type,object_id,role${column},n) ORDER BY g.n ON CONFLICT(folder_id,tenant_id,principal_type,object_id) DO UPDATE SET role=EXCLUDED.role`,
         [
           set.map((g) => g.id),
           id,
@@ -241,6 +254,7 @@ export function platformRepositories(tx) {
           set.map((g) => g.objectId),
           set.map((g) => g.role),
           ...(mark ? [set.map((g) => g.mark)] : []),
+          ...(grantedBy === null ? [] : [grantedBy]),
         ],
       );
     }
@@ -308,6 +322,7 @@ export function platformRepositories(tx) {
         grants,
         tenantId,
         audit,
+        grantedBy = null,
       }) {
         tx.policyWrite();
         // A folder publication (DG-181) allocates its Public folder ids up
@@ -329,7 +344,7 @@ export function platformRepositories(tx) {
             [id, owner],
           );
         if (grants !== undefined)
-          await replaceGrants(id, ownerIds, grants, tenantId);
+          await replaceGrants(id, ownerIds, grants, tenantId, null, grantedBy);
         return auditedFolder(await tx.folders.get(id), audit);
       },
       /** The subject's Personal root, or null before provisioning. */
@@ -590,11 +605,12 @@ export function platformRepositories(tx) {
         grants,
         tenantId,
         audit,
+        grantedBy = null,
       }) {
         tx.policyWrite();
         const current = await tx.folders.get(id, { lock: true });
         precondition(current, expectedVersion);
-        await replaceGrants(id, ownerIds, grants, tenantId);
+        await replaceGrants(id, ownerIds, grants, tenantId, null, grantedBy);
         // An owner change counts as an edit of the folder, a grant change
         // does not; migration 031's trigger reads this before the update.
         const ownersChanged =

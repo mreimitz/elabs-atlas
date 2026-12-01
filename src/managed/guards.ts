@@ -1449,8 +1449,20 @@ export interface NeedsRow {
     title: string;
     version: string;
     publicationId: string;
+    /** DG-502: how this version differs from the template's previous publication (`TEMPLATE_STEPS`). */
+    step?: TemplateStep;
   };
   folderPublication?: { id: string; name: string };
+}
+
+/** DG-502: an optional enumerated fact; a value this client does not know is dropped, not refused. */
+function knownOrNone<T extends string>(
+  value: unknown,
+  values: readonly T[],
+): T | undefined {
+  return typeof value === "string" && values.includes(value as T)
+    ? (value as T)
+    : undefined;
 }
 
 export interface NeedsList {
@@ -1499,12 +1511,13 @@ export function parseNeedsRow(value: unknown, where = "NeedsRow"): NeedsRow {
     ...("template" in v
       ? {
           template: (() => {
-            const t = shape(v.template, `${where}.template`, [
-              "documentId",
-              "title",
-              "version",
-              "publicationId",
-            ]);
+            const t = shape(
+              v.template,
+              `${where}.template`,
+              ["documentId", "title", "version", "publicationId"],
+              ["step"],
+            );
+            const step = knownOrNone(t.step, TEMPLATE_STEPS);
             return {
               documentId: uuid(t.documentId, `${where}.template.documentId`),
               title: string(t.title, `${where}.template.title`, { max: 1024 }),
@@ -1516,6 +1529,7 @@ export function parseNeedsRow(value: unknown, where = "NeedsRow"): NeedsRow {
                 t.publicationId,
                 `${where}.template.publicationId`,
               ),
+              ...(step ? { step } : {}),
             };
           })(),
         }
@@ -1550,6 +1564,7 @@ export function parseNeedsList(value: unknown): NeedsList {
 /** The kinds of a "Changed since your last visit" row (DG-488, `GET /api/v1/me/since`). */
 export const SINCE_KINDS = [
   "document-shared",
+  "folder-shared",
   "folder-changes",
   "project-update",
   "watched-publication",
@@ -1566,14 +1581,21 @@ export type SinceTargetType = (typeof SINCE_TARGET_TYPES)[number];
 
 export interface SinceRow {
   kind: SinceKind;
-  /** A share records no sharer and a release no person: `null`. */
+  /** A document share records no sharer and a release no person: `null`. */
   actor: SubjectDisplay | null;
   /** A release's `id` and `title` are its version. */
   target: { type: SinceTargetType; id: string; title: string };
   count: number;
   /** The newest change of the row. */
   at: string;
+  /** DG-502: the stage a `project-update` moved the project to. */
+  stage?: ProjectStage;
+  /** DG-502: a `product-update`'s release note title, plain text. */
+  headline?: string;
 }
+
+/** DG-502: the longest `SinceRow.headline` (the server cuts the note title to it). */
+export const SINCE_HEADLINE_MAX = 120;
 
 export interface SinceList {
   items: SinceRow[];
@@ -1583,8 +1605,20 @@ export interface SinceList {
 }
 
 export function parseSinceRow(value: unknown, where = "SinceRow"): SinceRow {
-  const v = shape(value, where, ["kind", "actor", "target", "count", "at"]);
+  const v = shape(
+    value,
+    where,
+    ["kind", "actor", "target", "count", "at"],
+    ["stage", "headline"],
+  );
   const t = shape(v.target, `${where}.target`, ["type", "id", "title"]);
+  const stage = knownOrNone(v.stage, PROJECT_STAGES);
+  const headline =
+    typeof v.headline === "string" &&
+    v.headline.trim() &&
+    [...v.headline].length <= SINCE_HEADLINE_MAX
+      ? v.headline
+      : undefined;
   return {
     kind: oneOf(v.kind, `${where}.kind`, SINCE_KINDS),
     actor: nullable(v.actor, `${where}.actor`, parseSubjectDisplay),
@@ -1595,6 +1629,8 @@ export function parseSinceRow(value: unknown, where = "SinceRow"): SinceRow {
     },
     count: integer(v.count, `${where}.count`, 1, Number.MAX_SAFE_INTEGER),
     at: dateTime(v.at, `${where}.at`, 64),
+    ...(stage ? { stage } : {}),
+    ...(headline !== undefined ? { headline } : {}),
   };
 }
 

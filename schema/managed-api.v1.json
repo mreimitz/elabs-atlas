@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.57.0",
+    "version": "1.58.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -46542,7 +46542,7 @@
       },
       "NeedsRow": {
         "type": "object",
-        "description": "One open cause. id is the cause key (<kind>:<id of the thing>, or starter-content and orphaned-folders), stable while the cause is open. actor is the one person who caused it, else null. count is 1 except template-update (stories still waiting) and orphaned-folders (folders, at most 100). createdAt is when the cause opened (the read's time for the administrator rows). excerpt is the mentioning or newest replying entry's text, one line of at most 200 characters, for mention and reply, else null. Exactly one subject field is present, except on the administrator rows, which have none. Titles, names and excerpts are user data.",
+        "description": "One open cause. id is the cause key (<kind>:<id of the thing>, or starter-content and orphaned-folders), stable while the cause is open. A template-update row's template carries step (DG-502) when the publication before it names the same template. actor is the one person who caused it, else null. count is 1 except template-update (stories still waiting) and orphaned-folders (folders, at most 100). createdAt is when the cause opened (the read's time for the administrator rows). excerpt is the mentioning or newest replying entry's text, one line of at most 200 characters, for mention and reply, else null. Exactly one subject field is present, except on the administrator rows, which have none. Titles, names and excerpts are user data.",
         "properties": {
           "id": {
             "type": "string",
@@ -46637,6 +46637,10 @@
               "publicationId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "step": {
+                "description": "DG-502: how version differs from the template document's previous publication, when that one names the same template at a lower version; absent otherwise.",
+                "enum": ["major", "minor", "patch"]
               }
             },
             "required": ["documentId", "title", "version", "publicationId"],
@@ -46686,11 +46690,12 @@
       },
       "SinceRow": {
         "type": "object",
-        "description": "One change group. actor is the person behind it, else null (a share records no sharer, a release no person). target names what changed: a document, a folder, a project or a release (a release's id and title are its version). count is how many changes the row groups; at is the newest of them. Titles and names are user data.",
+        "description": "One change group. actor is the person behind it, else null (a document share records no sharer, a release no person; a folder share names the person who gave the grant). target names what changed: a document, a folder, a project or a release (a release's id and title are its version). count is how many changes the row groups; at is the newest of them. stage (DG-502, project-update from a stage move) is the stage the project moved to; headline (DG-502, product-update) is that version's release note title, plain text, at most 120 characters. Titles, names and headlines are user data.",
         "properties": {
           "kind": {
             "enum": [
               "document-shared",
+              "folder-shared",
               "folder-changes",
               "project-update",
               "watched-publication",
@@ -46742,6 +46747,14 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "stage": {
+            "enum": ["planning", "building", "testing", "released", "archived"]
+          },
+          "headline": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           }
         },
         "required": ["kind", "actor", "target", "count", "at"],
@@ -50300,7 +50313,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.25.0"
+      "version": "4.26.0"
     },
     "limits": {
       "bodyBytes": 4259840,

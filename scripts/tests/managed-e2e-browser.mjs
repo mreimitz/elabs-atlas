@@ -55660,6 +55660,91 @@ async function homeOneAccentWalk(origin, { admin, adminName }) {
   }
 }
 
+/**
+ * DG-502: a folder shared with someone shows in their Home "Since your last visit" with the
+ * sharer's name. The administrator makes a folder in their Personal area and gives Chris read
+ * access through the API (the access dialog's own request); Chris's Home then lists "<the
+ * administrator> shared the folder <title> with you", and the server's since read names the
+ * sharer and the folder.
+ */
+async function homeFolderSharedWalk(origin, { admin, adminName }, chris) {
+  const who = "Chris Colleague: a folder shared with him on Home";
+  const title = `E2E shared folder ${randomUUID().slice(0, 8)}`;
+  const root = await personalRootId(admin);
+  const principal = async (name) => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const found = await principalSearch(admin, root, name);
+      const hit = found.body?.items?.find((item) => item.displayName === name);
+      if (hit)
+        return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
+      await admin.waitForTimeout(500);
+    }
+    return null;
+  };
+  const sharer =
+    (await sessionStatus(admin)).body?.subject?.displayName ?? adminName;
+  const self = await principal(sharer);
+  const colleague = await principal("Chris Colleague");
+  check(
+    `Setup: ${who}: the administrator and Chris are found`,
+    self !== null && colleague !== null,
+    JSON.stringify({ self, colleague }),
+  );
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: root,
+    name: title,
+    accessMode: "inherited",
+    owners: [self],
+    grants: [{ principal: self, role: "folder-owner" }],
+  });
+  check(
+    `Setup: ${who}: the folder is made (201)`,
+    folder.status === 201,
+    `${folder.status} ${folder.body?.code ?? ""}`,
+  );
+  const folderId = folder.body?.id;
+  const current = await api(admin, "GET", `/api/v1/folders/${folderId}`);
+  const shared = await api(
+    admin,
+    "PUT",
+    `/api/v1/folders/${folderId}/grants`,
+    {
+      accessMode: "inherited",
+      owners: [self],
+      grants: [
+        { principal: self, role: "folder-owner" },
+        { principal: colleague, role: "reader" },
+      ],
+    },
+    { "If-Match": current.etag },
+  );
+  check(
+    `Setup: ${who}: the administrator gives Chris read access (200)`,
+    shared.status === 200,
+    `${shared.status} ${shared.body?.code ?? ""}`,
+  );
+  const read = await api(chris, "GET", "/api/v1/me/since?limit=20");
+  const row = (read.body?.items ?? []).find(
+    (item) => item.kind === "folder-shared" && item.target?.id === folderId,
+  );
+  check(
+    `${who}: the since read lists the share with its sharer and the folder's name`,
+    read.status === 200 &&
+      row?.actor?.displayName === sharer &&
+      row?.target?.title === title &&
+      row?.count === 1,
+    `${read.status} ${JSON.stringify(row ?? null)}`,
+  );
+  await freshHome(chris, origin, "Chris Colleague");
+  const line = `${sharer} shared the folder ${title} with you`;
+  await verify(`${who}: Since your last visit says "${line}"`, () =>
+    expect(
+      chris.locator('[data-slot="home-since-row"]').filter({ hasText: line }),
+    ).toBeVisible({ timeout: 60000 }),
+  );
+  await shot(chris, "home-folder-shared");
+}
+
 // ---------------------------------------------------------------------------
 // Step 21x5: the Details panel from a Home card (DG-190, owner decision 2026-10-25).
 // ---------------------------------------------------------------------------
@@ -96356,6 +96441,10 @@ function walkSteps(origin) {
     admin(homeNeedsRetryWalk),
     admin(homeNoHorizontalScrollWalk),
     admin(homeOneAccentWalk),
+    // DG-502: a folder the administrator shares with Chris shows on his Home with the sharer.
+    step(homeFolderSharedWalk, async (w) =>
+      homeFolderSharedWalk(origin, await w.admin(), await w.page("chris")),
+    ),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

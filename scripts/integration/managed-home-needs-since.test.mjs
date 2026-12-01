@@ -13,6 +13,7 @@ import { createLockServices } from "../../server/managed/lock-services.mjs";
 import { createNotifier } from "../../server/managed/notification-services.mjs";
 import { createHomeSince } from "../../server/managed/home-since-services.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 /**
@@ -29,6 +30,13 @@ import { tenantId } from "../tests/helpers/identity-harness.mjs";
  * Since: changes older than the mark are absent; seen moves the mark to the
  * request time; an empty answer carries `since`; the read the MCP adapter
  * will use (`since` with `apiKey: true`) never writes the mark.
+ *
+ * DG-502 row details: a template update names its version step; a folder
+ * shared with the caller shows with its sharer and grant time (never a grant
+ * from before migration 122, one the caller gave themselves, one with no
+ * recorded sharer, or one on a trashed folder; a role change keeps the
+ * time); a project stage move names the stage; a product update carries its
+ * release note title.
  */
 const DIAGRAM =
   'diagram: "1"\ntitle: Shop\nkind: architecture\nnodes:\n  - id: a\n  - id: b\nflows:\n  - a -> b\n';
@@ -135,6 +143,8 @@ test("Home reads: what needs you and what changed since your last visit", async 
       assert.equal(rows.length, 1);
       assert.equal(rows[0].id, `template-update:${minor.json.id}`);
       assert.equal(rows[0].count, 6);
+      // DG-502: 1.0.0 to 1.1.0 of the same template is a minor step.
+      assert.equal(rows[0].template.step, "minor");
       // Reading the inbox removes nothing.
       assert.equal(
         (await w.post(author, "/api/v1/me/inbox/read-all")).status,
@@ -816,4 +826,239 @@ test("Home reads: what needs you and what changed since your last visit", async 
     ]);
     assert.deepEqual(await updates(stranger), []);
   });
+
+  // ── DG-502 ─────────────────────────────────────────────────────────────────
+
+  await t.test(
+    "since: a folder shared with the caller names its sharer and the grant time",
+    async () => {
+      const folders = createFolderServices({
+        ...settings,
+        directory: w.directory,
+      });
+      const sharer = await w.employee("Sharer"),
+        receiver = await w.employee("Receiver");
+      const selection = (who) => ({
+        type: "user",
+        tenantId,
+        objectId: who.actor.objectId,
+      });
+      const ownedBy = (who, extra = []) => ({
+        accessMode: "inherited",
+        owners: [selection(who)],
+        grants: [{ principal: selection(who), role: "folder-owner" }, ...extra],
+      });
+      const folderIn = async (who, name) => {
+        const area = await folders.ensurePersonalArea({
+          actor: who.actor,
+          requestId: randomUUID(),
+        });
+        return folders.create({
+          actor: who.actor,
+          input: { parentId: area.value.id, name, ...ownedBy(who) },
+          requestId: randomUUID(),
+        });
+      };
+      const share = (folder, role) =>
+        folders.setGrants({
+          actor: sharer.actor,
+          folderId: folder.value.id,
+          input: ownedBy(sharer, [{ principal: selection(receiver), role }]),
+          ifMatch: folder.etag,
+          requestId: randomUUID(),
+        });
+      const stored = async (folderId) =>
+        (
+          await w.db.query(
+            "SELECT created_at, granted_by FROM folder_grants WHERE folder_id = $1 AND object_id = $2",
+            [folderId, receiver.actor.objectId],
+          )
+        ).rows[0];
+      const shares = async (who) =>
+        (await since(who, "?limit=20")).items.filter(
+          (r) => r.kind === "folder-shared",
+        );
+
+      const plans = await folderIn(sharer, "Shared plans");
+      const older = await folderIn(sharer, "Older share");
+      const binned = await folderIn(sharer, "Binned share");
+      assert.equal((await seen(receiver)).status, 204);
+      const before = await dbNow();
+      const given = await share(plans, "reader");
+      const after = await dbNow();
+      const grant = await stored(plans.value.id);
+      assert.equal(grant.granted_by, sharer.actor.id);
+      assert.ok(grant.created_at >= before && grant.created_at <= after);
+      const row = {
+        kind: "folder-shared",
+        actor: { id: sharer.actor.id, displayName: "Sharer" },
+        target: {
+          type: "folder",
+          id: plans.value.id,
+          title: "Shared plans",
+        },
+        count: 1,
+        at: grant.created_at.toISOString(),
+      };
+      assert.deepEqual(await shares(receiver), [row]);
+      // The MCP read (apiKey: true) answers the same row.
+      const mcp = await createHomeSince(settings).since({
+        actor: receiver.actor,
+        limit: 20,
+        apiKey: true,
+      });
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(mcp.items)).filter(
+          (r) => r.kind === "folder-shared",
+        ),
+        [row],
+      );
+
+      // A role change keeps the grant's time and sharer: still one row, at
+      // the first share's time.
+      const raised = await folders.setGrants({
+        actor: sharer.actor,
+        folderId: plans.value.id,
+        input: ownedBy(sharer, [
+          { principal: selection(receiver), role: "contributor" },
+        ]),
+        ifMatch: given.etag,
+        requestId: randomUUID(),
+      });
+      assert.ok(raised.etag);
+      const kept = await stored(plans.value.id);
+      assert.deepEqual(kept, grant);
+      assert.deepEqual(await shares(receiver), [row]);
+
+      // A grant from before migration 122 has no time: never a row.
+      await share(older, "reader");
+      await w.db.query(
+        "UPDATE folder_grants SET created_at = NULL WHERE folder_id = $1",
+        [older.value.id],
+      );
+      // A grant with no recorded sharer (the fixture's direct grant) and the
+      // caller's own grants on a folder they create make no row either.
+      await w.grant(brand, receiver, "reader");
+      const own = await folderIn(receiver, "Mine");
+      // The receiver's own grant is recorded as theirs, with a time.
+      const ownGrant = await stored(own.value.id);
+      assert.equal(ownGrant.granted_by, receiver.actor.id);
+      assert.ok(ownGrant.created_at instanceof Date);
+      // The sharer's own folder-owner grants are the sharer's own doing.
+      assert.deepEqual(await shares(sharer), []);
+      assert.deepEqual(
+        (await shares(receiver)).map((r) => r.target.id),
+        [plans.value.id],
+      );
+
+      // A share of a folder that then goes to the trash names nothing.
+      const shared = await share(binned, "reader");
+      assert.deepEqual(
+        (await shares(receiver)).map((r) => r.target.id).sort(),
+        [plans.value.id, binned.value.id].sort(),
+      );
+      await folders.deleteFolder({
+        actor: sharer.actor,
+        folderId: binned.value.id,
+        ifMatch: shared.etag,
+        requestId: randomUUID(),
+      });
+      const after2 = await since(receiver, "?limit=20");
+      assert.deepEqual(
+        after2.items
+          .filter((r) => r.kind === "folder-shared")
+          .map((r) => r.target.id),
+        [plans.value.id],
+      );
+      assert.ok(!JSON.stringify(after2).includes(binned.value.id));
+      assert.ok(!JSON.stringify(after2).includes(older.value.id));
+    },
+  );
+
+  await t.test(
+    "since: a project moved to Released says so, and a product update carries its note title",
+    async () => {
+      const stager = await w.employee("Stager", [w.adminGroup]);
+      const area = await createFolderServices(settings).ensurePublicArea({
+        actor: stager.actor,
+        requestId: randomUUID(),
+      });
+      const created = await w.post(stager, "/api/v1/projects", {
+        parentFolderId: area.children["public-projects"].id,
+        name: "Ledger",
+        slug: "ledger-dg502",
+        type: "software",
+      });
+      assert.equal(created.status, 201, created.body);
+      const id = created.json.document.id;
+      const { version } = (
+        await w.db.query("SELECT version FROM documents WHERE id = $1", [id])
+      ).rows[0];
+      const moved = await call(w.port, `/api/v1/projects/${id}/stage`, {
+        method: "PUT",
+        headers: w.headers(stager, {
+          "Content-Type": "application/json",
+          "If-Match": aggregateEtag({
+            tenantId,
+            kind: "document",
+            id,
+            version,
+          }),
+        }),
+        body: JSON.stringify({ stage: "released" }),
+      });
+      assert.equal(moved.status, 200, moved.body);
+      const publicationId = moved.json.publicationId;
+      assert.ok(publicationId, moved.body);
+      // The Owner follows through an entry of that move (the members'
+      // delivery is the projects suite's); a second entry names a
+      // publication of another document, which is refused: no row.
+      for (const pub of [
+        publicationId,
+        (await w.record(reviewed.id)).publicationId,
+      ])
+        await w.db.query(
+          "INSERT INTO notification_entries (id, recipient_id, document_id, event, publication_id, actor_id) VALUES ($1, $2, $3, 'project-stage', $4, $5)",
+          [randomUUID(), owner.actor.id, id, pub, stager.actor.id],
+        );
+      const rows = (await since(owner, "?limit=20")).items.filter(
+        (r) => r.kind === "project-update" && r.target.id === id,
+      );
+      assert.deepEqual(
+        rows.map((r) => [r.target.title, r.actor?.displayName, r.stage]),
+        [["Ledger", "Stager", "released"]],
+      );
+
+      // A product update carries the title of its release note, cut to 120
+      // characters, and none when the notes cannot be read.
+      await w.db.query(
+        "INSERT INTO release_announcements (version) VALUES ('9.9.9-dg502')",
+      );
+      const long = `Folder shares on Home ${"x".repeat(200)}`;
+      const noted = await createHomeSince({
+        ...settings,
+        // 9.9.9-dg488 (announced above) has no note: no headline.
+        releases: async () => [
+          { version: "9.9.9-dg502", title: `  ${long}\n` },
+        ],
+      }).since({ actor: owner.actor, limit: 20 });
+      const products = noted.items.filter((r) => r.kind === "product-update");
+      assert.deepEqual(
+        products.map((r) => [r.target.id, r.headline ?? null]),
+        [
+          ["9.9.9-dg502", long.slice(0, 120)],
+          ["9.9.9-dg488", null],
+        ],
+      );
+      const broken = await createHomeSince({
+        ...settings,
+        releases: async () => {
+          throw new Error("notes unreadable");
+        },
+      }).since({ actor: owner.actor, limit: 20 });
+      const plain = broken.items.find((r) => r.kind === "product-update");
+      assert.equal(plain.target.id, "9.9.9-dg502");
+      assert.equal("headline" in plain, false);
+    },
+  );
 });

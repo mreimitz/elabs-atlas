@@ -15,6 +15,7 @@ import type {
   SinceRow,
 } from "../guards";
 import { inPublicTree } from "../library-collections";
+import { PROJECT_STAGE_LABELS } from "../project/project-descriptor";
 import { whenLabel } from "./model";
 
 /** The words of the page's slots, in one place (`conventions/i18n-strings`). */
@@ -45,6 +46,14 @@ export const HOME_PAGE_LABELS = {
   nothingSince: (when: string) => `Nothing changed since ${when}.`,
   someone: "Someone",
   lastVisit: "your last visit",
+  // DG-502: the row details the reads now carry.
+  templateStep: (step: string) => ` · ${step} version`,
+  folderShared: (who: string, title: string) =>
+    `${who} shared the folder ${title} with you`,
+  folderSharedBySomeone: (title: string) =>
+    `The folder ${title} was shared with you`,
+  projectMoved: (who: string, title: string, stage: string) =>
+    `${who} moved ${title} to ${stage}`,
 } as const;
 
 // ── Owns a document (concept section 3) ─────────────────────────────────────────────────
@@ -221,9 +230,10 @@ export function needsRowText(row: NeedsRow): NeedsRowText {
         title:
           `${template?.title ?? ""} ${template?.version ?? ""} is available`.trim(),
         detail:
-          row.count === 1
+          (row.count === 1
             ? "1 of your stories follows this template"
-            : `${row.count} of your stories follow this template`,
+            : `${row.count} of your stories follow this template`) +
+          (template?.step ? HOME_PAGE_LABELS.templateStep(template.step) : ""),
         action: {
           label: "See what changes",
           href: template
@@ -314,6 +324,14 @@ export function sinceRowText(
         detail: when,
         target: targetOf(),
       };
+    case "folder-shared":
+      return {
+        title: row.actor
+          ? HOME_PAGE_LABELS.folderShared(who, title)
+          : HOME_PAGE_LABELS.folderSharedBySomeone(title),
+        detail: when,
+        target: targetOf(),
+      };
     case "folder-changes":
       return {
         title:
@@ -325,7 +343,13 @@ export function sinceRowText(
       };
     case "project-update":
       return {
-        title: `${who} updated ${title}`,
+        title: row.stage
+          ? HOME_PAGE_LABELS.projectMoved(
+              who,
+              title,
+              PROJECT_STAGE_LABELS[row.stage],
+            )
+          : `${who} updated ${title}`,
         detail: `Project you follow · ${when}`,
         target: targetOf(),
       };
@@ -338,7 +362,7 @@ export function sinceRowText(
     case "product-update":
       return {
         title: `${productName} was updated. See what is new`,
-        detail: when,
+        detail: row.headline ?? when,
         target: targetOf(),
       };
   }

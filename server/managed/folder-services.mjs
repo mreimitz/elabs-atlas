@@ -1668,6 +1668,7 @@ export function createFolderServices(config) {
           }))
         )
           throw new StoreError("lockout-unacknowledged");
+        // DG-502: the caller is the sharer of every grant this writes new.
         const value = create
           ? await tx.folders.create({
               parentId: id,
@@ -1676,6 +1677,7 @@ export function createFolderServices(config) {
               tenantId: settings.tenantId,
               ...selected,
               audit,
+              grantedBy: actor.id,
             })
           : await tx.folders.replacePolicy({
               id,
@@ -1684,6 +1686,7 @@ export function createFolderServices(config) {
               tenantId: settings.tenantId,
               ...selected,
               audit,
+              grantedBy: actor.id,
             });
         if (create)
           await requestKeys.keep(tx, retry, {
@@ -1794,6 +1797,7 @@ export function createFolderServices(config) {
             ...audit,
             details: { authority: administrator.source },
           },
+          grantedBy: actor.id,
         });
         await requestKeys.keep(tx, retry, { version: 1, folderId: value.id });
         return {

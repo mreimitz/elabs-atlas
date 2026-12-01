@@ -507,7 +507,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // offered to everyone.
   // 1.56.0 (DG-499) the audit record export.
   // 1.57.0 (DG-400 S0) reserves the SCIM provisioning token scheme and models.
-  assert.equal(contract.info.version, "1.57.0");
+  // 1.58.0 (DG-502) the Home row details.
+  assert.equal(contract.info.version, "1.58.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

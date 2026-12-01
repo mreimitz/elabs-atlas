@@ -1007,6 +1007,10 @@ Grants: none new (the trigger sets only `NEW`). The backup role has no access: t
 
 Migration `121-audit-export.sql` (DG-499, rollback mark `add-only`) adds the index `audit_created` on `audit(created_at, id)`, the order the administrators' audit export (`GET /api/v1/admin/audit`, [managed-platform-contract.md](managed-platform-contract.md)) pages in. It is built inside the migration's transaction, without `CONCURRENTLY`, so audited writes wait while it builds: seconds at pilot size. Grants: none new. Rollback: deploy the previous release; the index can stay, or the migrator drops it.
 
+### Folder grant time (schema 122)
+
+Migration `122-folder-grant-time.sql` (DG-502, rollback mark `add-only`) adds two nullable columns to `folder_grants`: `created_at timestamptz` and `granted_by uuid` (referencing `subjects`). `created_at` is added without a default first, so every grant written before the migration keeps NULL and never reads as a new share; only then does it get the default `now()`, which every later insert takes, an older release's too. `granted_by` is the person whose request wrote the grant when the service knows one (giving access to a folder, creating a folder with its access, an administrator creating a top-level folder), else NULL. The runtime's upsert changes only `role`, so a role change keeps both. The partial index `folder_grants_principal_created` on `(tenant_id, principal_type, object_id, created_at) WHERE created_at IS NOT NULL` serves Home's `folder-shared` read ([managed-platform-contract.md](managed-platform-contract.md)); it is built inside the migration's transaction and starts empty. Grants: none new (the runtime's table-level `INSERT` covers the new columns; its `UPDATE` stays on `role`). Rollback: deploy the previous release; its inserts do not name the columns and take the default.
+
 ## Projects (schemas 47 and 48)
 
 Migrations `047-projects-slot.sql` and `048-project-kind.sql` (DG-260, RS-23 contract §11) are additive. Checksums 001-046 are unchanged. The product rules they serve are in [managed-platform-contract.md](managed-platform-contract.md#projects-dg-260).

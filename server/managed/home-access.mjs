@@ -6,6 +6,8 @@ import {
   evaluatePolicy,
 } from "./policy.mjs";
 import { commentAccess, threadVisible } from "./comment-policy.mjs";
+import { inspectProfileDescriptor } from "./profile-descriptor.mjs";
+import { PROJECT_STAGES } from "./project-text.mjs";
 
 /**
  * DG-488: the read-time access checks Home's two reads share
@@ -129,6 +131,32 @@ export function homeAccess(c, sources) {
     return p?.documentId === documentId ? p : null;
   }
   /**
+   * DG-502: the project stage publication `id` of document `documentId`
+   * records (the inbox's `projectPublication` reading), when the caller may
+   * read it as `publication.read`: `{ stage }`, `stage` one of
+   * PROJECT_STAGES or null when its revision names none; null when refused.
+   */
+  async function projectPublication(tx, actor, state, documentId, id) {
+    const resource = { kind: "publication", id },
+      facts = await factsOrNull(tx, actor, state, "publication.read", resource);
+    if (!facts || !decide(facts, actor, state, "publication.read", resource))
+      return null;
+    const p = facts.publications[id];
+    if (p?.documentId !== documentId) return null;
+    const text = facts.revisions?.[p.revisionId]?.yaml;
+    const stage =
+      typeof text === "string"
+        ? inspectProfileDescriptor("project", text).profile?.stage
+        : undefined;
+    return { stage: PROJECT_STAGES.includes(stage) ? stage : null };
+  }
+  /** DG-502: whether the caller may read live folder `id` (`folder.read`). */
+  async function folderReadable(tx, actor, state, id) {
+    const resource = { kind: "folder", id },
+      facts = await factsOrNull(tx, actor, state, "folder.read", resource);
+    return !!facts && decide(facts, actor, state, "folder.read", resource);
+  }
+  /**
    * A live document as the caller may see it: `{ title, authors }` with the
    * head's title for its author, else its current publication's; or null.
    */
@@ -170,6 +198,8 @@ export function homeAccess(c, sources) {
     decide,
     authored,
     publication,
+    projectPublication,
+    folderReadable,
     documentView,
     threadTitle,
   });

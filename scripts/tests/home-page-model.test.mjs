@@ -303,6 +303,103 @@ test("a Since row says who changed what, with the product's own name on an updat
   assert.deepEqual(release.target, { href: "#settings&release=2.4.0" });
 });
 
+test("DG-502: a template update names its version step; without one the detail is unchanged", () => {
+  const row = (step) => ({
+    id: `template-update:${PUB}`,
+    kind: "template-update",
+    actor: null,
+    count: 6,
+    createdAt: ago(HOUR),
+    excerpt: null,
+    template: {
+      documentId: DOC,
+      title: "corporate",
+      version: "1.4.0",
+      publicationId: PUB,
+      ...(step ? { step } : {}),
+    },
+  });
+  assert.equal(
+    ui.needsRowText(row("minor")).detail,
+    "6 of your stories follow this template · minor version",
+  );
+  assert.equal(
+    ui.needsRowText(row("patch")).detail,
+    "6 of your stories follow this template · patch version",
+  );
+  assert.equal(
+    ui.needsRowText(row()).detail,
+    "6 of your stories follow this template",
+  );
+  assert.equal(
+    ui.needsRowText({ ...row("major"), count: 1 }).detail,
+    "1 of your stories follows this template · major version",
+  );
+});
+
+test("DG-502: a folder share names the sharer, a stage move the stage, a product update its headline", () => {
+  const folder = ui.sinceRowText(
+    {
+      kind: "folder-shared",
+      actor: { id: "u4", displayName: "Lena Fischer" },
+      target: { type: "folder", id: "f1", title: "Runbooks" },
+      count: 1,
+      at: new Date(2026, 10, 24, 10).toISOString(),
+    },
+    "Atlas",
+    NOW,
+  );
+  assert.equal(
+    folder.title,
+    "Lena Fischer shared the folder Runbooks with you",
+  );
+  assert.equal(folder.detail, "Tuesday");
+  assert.deepEqual(folder.target, { folderId: "f1" });
+  const someone = ui.sinceRowText(
+    {
+      kind: "folder-shared",
+      actor: null,
+      target: { type: "folder", id: "f1", title: "Runbooks" },
+      count: 1,
+      at: ago(2 * HOUR),
+    },
+    "Atlas",
+    NOW,
+  );
+  assert.equal(someone.title, "The folder Runbooks was shared with you");
+  assert.equal(someone.detail, "2 hours ago");
+  const moved = ui.sinceRowText(
+    {
+      kind: "project-update",
+      actor: { id: "u6", displayName: "Wes Duarte" },
+      target: { type: "project", id: DOC, title: "Ledger" },
+      count: 1,
+      at: new Date(2026, 10, 7, 10).toISOString(),
+      stage: "released",
+    },
+    "Atlas",
+    NOW,
+  );
+  assert.equal(moved.title, "Wes Duarte moved Ledger to Released");
+  assert.equal(moved.detail, "Project you follow · Nov 7");
+  assert.deepEqual(moved.target, { href: `#m/doc/${DOC}` });
+  const release = ui.sinceRowText(
+    {
+      kind: "product-update",
+      actor: null,
+      target: { type: "release", id: "2.4.0", title: "2.4.0" },
+      count: 1,
+      at: ago(HOUR),
+      headline: "Folder shares on Home",
+    },
+    "Orbit",
+    NOW,
+  );
+  assert.equal(release.title, "Orbit was updated. See what is new");
+  assert.equal(release.detail, "Folder shares on Home");
+  assert.deepEqual(release.target, { href: "#settings&release=2.4.0" });
+});
+
 test("a quiet day names the day the mark was set", () => {
   assert.equal(
     ui.nothingChangedSince(new Date(2026, 10, 27, 9).toISOString()),

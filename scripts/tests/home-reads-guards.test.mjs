@@ -196,7 +196,7 @@ test("a Since row reads its actor (or null), its target and its newest time", ()
   for (const r of rows) assert.deepEqual(ui.parseSinceRow(r), r, r.kind);
   const bad = [
     { ...since(), extra: 1 },
-    since({ kind: "folder-shared" }),
+    since({ kind: "folder-renamed" }),
     since({ target: { type: "story", id: "x", title: "t" } }),
     since({ target: { type: "document", id: "x" } }),
     since({ target: { type: "document", id: "x", title: "t", more: 1 } }),
@@ -207,6 +207,106 @@ test("a Since row reads its actor (or null), its target and its newest time", ()
   ];
   for (const value of bad)
     assert.throws(() => ui.parseSinceRow(value), JSON.stringify(value));
+});
+
+// ── DG-502 row details ──────────────────────────────────────────────────────────────────
+
+const templateRow = (template) =>
+  needs({
+    id: "template-update:p",
+    kind: "template-update",
+    actor: null,
+    count: 6,
+    excerpt: null,
+    document: undefined,
+    template: {
+      documentId: uuid(),
+      title: "Quarterly",
+      version: "1.3.0",
+      publicationId: uuid(),
+      ...template,
+    },
+  });
+
+test("DG-502: a template-update row keeps a known step and drops one this client does not know", () => {
+  assert.deepEqual([...ui.TEMPLATE_STEPS], ["major", "minor", "patch"]);
+  for (const step of ui.TEMPLATE_STEPS) {
+    const row = JSON.parse(JSON.stringify(templateRow({ step })));
+    assert.deepEqual(ui.parseNeedsRow(row), row, step);
+  }
+  for (const step of ["prerelease", "MINOR", 2, null, ""]) {
+    const row = JSON.parse(JSON.stringify(templateRow({ step })));
+    const read = ui.parseNeedsRow(row);
+    assert.equal("step" in read.template, false, JSON.stringify(step));
+    const { step: _dropped, ...rest } = row.template;
+    assert.deepEqual(read.template, rest);
+  }
+  // A key the contract does not name is still refused.
+  assert.throws(() =>
+    ui.parseNeedsRow(
+      JSON.parse(JSON.stringify(templateRow({ stepFrom: "1.2.0" }))),
+    ),
+  );
+});
+
+test("DG-502: a folder-shared row reads with or without its sharer", () => {
+  const rows = [
+    since({
+      kind: "folder-shared",
+      actor: person(),
+      target: { type: "folder", id: uuid(), title: "Architecture" },
+    }),
+    since({
+      kind: "folder-shared",
+      actor: null,
+      target: { type: "folder", id: uuid(), title: "Architecture" },
+    }),
+  ];
+  for (const r of rows) assert.deepEqual(ui.parseSinceRow(r), r);
+});
+
+test("DG-502: a project-update keeps a known stage and a product-update a headline; bad values are dropped", () => {
+  for (const stage of [
+    "planning",
+    "building",
+    "testing",
+    "released",
+    "archived",
+  ]) {
+    const row = since({
+      kind: "project-update",
+      actor: person(),
+      target: { type: "project", id: uuid(), title: "Launch" },
+      stage,
+    });
+    assert.deepEqual(ui.parseSinceRow(row), row, stage);
+  }
+  const longest = "é".repeat(ui.SINCE_HEADLINE_MAX);
+  for (const headline of ["Faster search and folder shares", longest]) {
+    const row = since({
+      kind: "product-update",
+      target: { type: "release", id: "1.9.0", title: "1.9.0" },
+      headline,
+    });
+    assert.deepEqual(ui.parseSinceRow(row), row, headline);
+  }
+  const plain = since({
+    kind: "product-update",
+    target: { type: "release", id: "1.9.0", title: "1.9.0" },
+  });
+  for (const extra of [
+    { stage: "shipped" },
+    { stage: 3 },
+    { headline: "" },
+    { headline: "   " },
+    { headline: 7 },
+    { headline: `${longest}x` },
+  ])
+    assert.deepEqual(
+      ui.parseSinceRow({ ...plain, ...extra }),
+      plain,
+      JSON.stringify(extra),
+    );
 });
 
 test("a Since list is {items, since, total}; a quiet day has no items and keeps the mark", () => {

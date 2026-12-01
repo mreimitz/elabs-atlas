@@ -1,6 +1,6 @@
 import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
-import { presentationFront } from "./story-templates.mjs";
+import { presentationFront, versionStep } from "./story-templates.mjs";
 import { compareVersions, parseTemplate } from "./story-template.mjs";
 import {
   capacity,
@@ -24,7 +24,10 @@ import {
  *   still live (index editing_locks_takeover_holder, schema 114).
  * - `template-update`: the caller's `template-published` entries of a story
  *   template whose story's head still names the template and pins a lower
- *   version; one row per template publication.
+ *   version; one row per template publication. `template.step` (DG-502) is
+ *   how that publication's version differs from the template document's
+ *   previous publication (the inbox's `step`), when that one has the same
+ *   template name and a lower version.
  * - `project-application`: open applications on live projects the caller
  *   may decide, confirmed through the project services' own listing.
  * - `review-request`: the reviewable proposal listing and the reviewer
@@ -42,6 +45,17 @@ import {
  * MCP adapter (DG-488 step 5).
  */
 export const NEEDS_LIMIT = 20;
+
+/**
+ * DG-502: `{ step }` when manifest `before` (the template document's previous
+ * publication) names the same template as `next` at a lower version, `step`
+ * `major`, `minor` or `patch` (versionStep); else `{}`.
+ */
+export function templateStep(next, before) {
+  if (!next || !before || before.template !== next.template) return {};
+  const step = versionStep(before.version, next.version);
+  return step ? { step } : {};
+}
 const PARTICIPATIONS = 200;
 const LOCKS = 50;
 const APPLICATIONS = 50;
@@ -198,12 +212,14 @@ export function createHomeNeeds(config) {
   }
 
   async function templates(tx, actor, state) {
-    // One statement: the entries and, once each, the texts they need.
+    // One statement: the entries, once per template publication the one
+    // before it (DG-502, publications' UNIQUE (document_id, number)), and
+    // once each the texts they need.
     const { rows } = await tx.query(
       `WITH e AS (
          SELECT n.publication_id, n.part_document_id, n.document_id,
                 n.created_at, d.head_revision_id AS story_revision,
-                p.revision_id AS template_revision
+                p.revision_id AS template_revision, p.number
            FROM public.notification_entries n
            JOIN public.documents d
              ON d.id = n.document_id AND d.deleted_at IS NULL
@@ -215,16 +231,28 @@ export function createHomeNeeds(config) {
              ON p.id = n.publication_id AND p.document_id = n.part_document_id
           WHERE n.recipient_id = $1 AND n.event = 'template-published'
           ORDER BY n.created_at DESC, n.id DESC
-          LIMIT ${TEMPLATE_ENTRIES})
+          LIMIT ${TEMPLATE_ENTRIES}),
+       prev AS (
+         SELECT u.publication_id,
+                (SELECT b.revision_id FROM public.publications b
+                  WHERE b.document_id = u.part_document_id
+                    AND b.number < u.number
+                  ORDER BY b.number DESC LIMIT 1) AS revision_id
+           FROM (SELECT DISTINCT publication_id, part_document_id, number
+                   FROM e) u)
        SELECT (SELECT coalesce(json_agg(e), '[]'::json) FROM e) AS entries,
+              (SELECT coalesce(json_object_agg(prev.publication_id,
+                        prev.revision_id), '{}'::json)
+                 FROM prev WHERE prev.revision_id IS NOT NULL) AS previous,
               (SELECT coalesce(json_object_agg(r.id,
                         convert_from(r.source_bytes, 'UTF8')), '{}'::json)
                  FROM public.revisions r
                 WHERE r.id IN (SELECT story_revision FROM e
-                               UNION SELECT template_revision FROM e)) AS texts`,
+                               UNION SELECT template_revision FROM e
+                               UNION SELECT revision_id FROM prev)) AS texts`,
       [actor.id],
     );
-    const { entries, texts } = rows[0];
+    const { entries, previous, texts } = rows[0];
     const manifests = new Map(),
       stories = new Map(),
       readable = new Map(),
@@ -282,6 +310,12 @@ export function createHomeNeeds(config) {
           title: displayTitle(p),
           version: m.version,
           publicationId: e.publication_id,
+          ...templateStep(
+            m,
+            previous[e.publication_id]
+              ? manifestOf(previous[e.publication_id])
+              : null,
+          ),
         },
         storyIds: new Set(),
       };

@@ -595,7 +595,7 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       needs: {
         hint: "read",
         cost: 2,
-        summary: `What still waits on you, as Home shows it: at most ${NEEDS_LIMIT} rows, one per open cause (review-request, mention, reply, takeover-request, project-application, template-update; starter-content and orphaned-folders for administrators), rows naming a person first, newest first; total counts every row. A row leaves when its cause is dealt with, never because an inbox entry was read. Each row is {id, kind, actor, count, createdAt, excerpt} plus its subject (document, project, template or folderPublication). Returns {items, total}.`,
+        summary: `What still waits on you, as Home shows it: at most ${NEEDS_LIMIT} rows, one per open cause (review-request, mention, reply, takeover-request, project-application, template-update; starter-content and orphaned-folders for administrators), rows naming a person first, newest first; total counts every row. A row leaves when its cause is dealt with, never because an inbox entry was read. Each row is {id, kind, actor, count, createdAt, excerpt} plus its subject (document, project, template or folderPublication); a template-update's template carries step (major, minor or patch) when the publication before it names the same template. Returns {items, total}.`,
         properties: {},
         example: {},
         errors: INBOX_READ_ERRORS,
@@ -606,7 +606,7 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       since: {
         hint: "read",
         cost: 2,
-        summary: `What changed around you since your last visit to Home (document-shared, folder-changes, project-update, watched-publication, product-update), newest first, at most limit rows (1 to ${SINCE_MAX}, default ${SINCE_DEFAULT}); total counts every row (at most 100) and since is the mark the answer starts at (7 days back without one). Reading here never moves your mark: only opening Home in the browser does. Each row is {kind, actor, target, count, at}. Returns {items, since, total}.`,
+        summary: `What changed around you since your last visit to Home (document-shared, folder-shared, folder-changes, project-update, watched-publication, product-update), newest first, at most limit rows (1 to ${SINCE_MAX}, default ${SINCE_DEFAULT}); total counts every row (at most 100) and since is the mark the answer starts at (7 days back without one). Reading here never moves your mark: only opening Home in the browser does. Each row is {kind, actor, target, count, at}; a folder-shared row's actor is the person who shared the folder with you, a project-update from a stage move carries stage (planning, building, testing, released or archived), and a product-update carries headline, the release note title. Returns {items, since, total}.`,
         properties: { limit },
         bounds: { limit: { type: "integer", maximum: SINCE_MAX } },
         example: { limit: SINCE_DEFAULT },

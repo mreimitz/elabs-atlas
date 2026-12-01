@@ -16,11 +16,19 @@ import { capacity, homeAccess, homeActor, people } from "./home-access.mjs";
  *   mark to the database time of the request, never backwards. Browser
  *   session only; refused during directory-outage grace by `authenticate`
  *   in a write transaction (503 `session-read-only`). No audit row.
+ *
+ * `config.releases` (optional, DG-502): an async function answering the
+ * release notes as `[{ version, title }]` (composition's
+ * `announcementReleases`); a `product-update` row carries its version's
+ * note title as `headline`. Without it, or when it fails, rows carry none.
  */
 export const SINCE_DEFAULT = 5;
 export const SINCE_MAX = 20;
+/** DG-502: the longest `headline` a product-update row carries, in characters. */
+export const HEADLINE_MAX = 120;
 const TOTAL = 100;
 const SHARES = 50;
+const FOLDER_SHARES = 50;
 const FOLDER_DOCUMENTS = 200;
 const PROJECT_ENTRIES = 50;
 const WATCHES = 50;
@@ -29,6 +37,36 @@ const RELEASES = 5;
 export const FIRST_VISIT_MS = 7 * 24 * 3600 * 1000;
 
 const iso = (value) => new Date(value).toISOString();
+// A headline is one line of plain text: control characters become spaces.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
+
+/**
+ * DG-502: a release note title as a product-update row's `headline`: one
+ * line, whitespace collapsed, at most HEADLINE_MAX characters (code points);
+ * null when nothing is left.
+ */
+export function releaseHeadline(title) {
+  if (typeof title !== "string") return null;
+  const flat = title.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
+  const cut = [...flat].slice(0, HEADLINE_MAX).join("").trim();
+  return cut || null;
+}
+
+/**
+ * DG-502: the headline of each release version, from the release notes
+ * (`[{ version, title }]`); the first note of a version wins.
+ */
+export function releaseHeadlines(notes) {
+  const out = new Map();
+  if (!Array.isArray(notes)) return out;
+  for (const note of notes) {
+    if (typeof note?.version !== "string" || out.has(note.version)) continue;
+    const headline = releaseHeadline(note.title);
+    if (headline !== null) out.set(note.version, headline);
+  }
+  return out;
+}
 
 export function createHomeSince(config) {
   const c = config.context ?? createServiceContext(config),
@@ -59,6 +97,46 @@ export function createHomeSince(config) {
         kind: "document-shared",
         actorId: null,
         target: { type: "document", id: r.document_id, title: view.title },
+        count: 1,
+        at: iso(r.at),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * DG-502: folders shared with the caller since the mark. The rule of
+   * `document-shared`: a user grant naming the caller (tenant, object id);
+   * a group or Everyone signed in names no one. Only grants written with a
+   * time (migration 122: every grant before it has none) by another person
+   * through a request that recorded them as sharer (`granted_by`): a grant
+   * written without one is provisioning, a starter, a profile save or a
+   * recovery, never someone sharing. Never the Design area's provisioning
+   * grant; never a folder in the Trash or one the caller may no longer read.
+   * A grant is unique per folder and person, so one row per folder.
+   */
+  async function folderShares(tx, actor, state, since) {
+    if (typeof actor.objectId !== "string") return [];
+    const { rows } = await tx.query(
+      `SELECT g.folder_id, f.name, g.granted_by, g.created_at AS at
+         FROM public.folder_grants g
+         JOIN public.folders f ON f.id = g.folder_id AND f.deleted_at IS NULL
+        WHERE g.tenant_id = $1 AND g.principal_type = 'user'
+          AND g.object_id = $2 AND g.created_at IS NOT NULL
+          AND g.created_at > $3 AND NOT g.provisioned
+          AND g.granted_by IS NOT NULL AND g.granted_by <> $4
+        ORDER BY g.created_at DESC, g.folder_id
+        LIMIT ${FOLDER_SHARES}`,
+      [c.settings.tenantId, actor.objectId, since, actor.id],
+    );
+    const out = [];
+    for (const r of rows) {
+      if (!(await access.folderReadable(tx, actor, state, r.folder_id)))
+        continue;
+      out.push({
+        kind: "folder-shared",
+        actorId: r.granted_by,
+        target: { type: "folder", id: r.folder_id, title: r.name },
         count: 1,
         at: iso(r.at),
       });
@@ -161,10 +239,31 @@ export function createHomeSince(config) {
     const out = [];
     for (const r of rows) {
       if (!r.publication_id) continue;
-      const of =
-        r.event === "project-release" ? r.part_document_id : r.document_id;
-      if (!(await access.publication(tx, actor, state, of, r.publication_id)))
-        continue;
+      // DG-502: a stage entry's publication records the stage the project
+      // moved to (the inbox's reading); a release entry's is the part's.
+      let stage = null;
+      if (r.event === "project-release") {
+        if (
+          !(await access.publication(
+            tx,
+            actor,
+            state,
+            r.part_document_id,
+            r.publication_id,
+          ))
+        )
+          continue;
+      } else {
+        const p = await access.projectPublication(
+          tx,
+          actor,
+          state,
+          r.document_id,
+          r.publication_id,
+        );
+        if (!p) continue;
+        stage = p.stage;
+      }
       const view = await access.documentView(tx, actor, state, r.document_id);
       if (!view || view.kind !== "project") continue;
       out.push({
@@ -173,6 +272,7 @@ export function createHomeSince(config) {
         target: { type: "project", id: r.document_id, title: view.title },
         count: Number(r.burst_count) || 1,
         at: iso(r.created_at),
+        ...(stage === null ? {} : { stage }),
       });
     }
     return out;
@@ -211,6 +311,16 @@ export function createHomeSince(config) {
     return out;
   }
 
+  /** DG-502: the release notes' headlines; none when they cannot be read. */
+  async function headlines() {
+    if (typeof config.releases !== "function") return new Map();
+    try {
+      return releaseHeadlines(await config.releases());
+    } catch {
+      return new Map();
+    }
+  }
+
   async function releases(tx, since) {
     const { rows } = await tx.query(
       `SELECT version, announced_at FROM public.release_announcements
@@ -219,12 +329,14 @@ export function createHomeSince(config) {
         LIMIT ${RELEASES}`,
       [since],
     );
+    const notes = rows.length ? await headlines() : new Map();
     return rows.map((r) => ({
       kind: "product-update",
       actorId: null,
       target: { type: "release", id: r.version, title: r.version },
       count: 1,
       at: iso(r.announced_at),
+      ...(notes.has(r.version) ? { headline: notes.get(r.version) } : {}),
     }));
   }
 
@@ -246,6 +358,7 @@ export function createHomeSince(config) {
             : new Date(Number(state.now) - FIRST_VISIT_MS);
           const rows = [
             ...(await shares(tx, actor, state, since)),
+            ...(await folderShares(tx, actor, state, since)),
             ...(await folderChanges(tx, actor, state, since)),
             ...(await projectUpdates(tx, actor, state, since)),
             ...(await watched(tx, actor, state, since)),
@@ -275,6 +388,8 @@ export function createHomeSince(config) {
               target: row.target,
               count: row.count,
               at: row.at,
+              ...("stage" in row ? { stage: row.stage } : {}),
+              ...("headline" in row ? { headline: row.headline } : {}),
             })),
             since: since.toISOString(),
             total: rows.length,

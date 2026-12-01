@@ -584,6 +584,37 @@ test("DG-500: every statement's scope leaves out a row whose stored closure the 
     assert.ok(heavy, `${label}: publications`);
     assert.equal(values[Number(heavy[1]) - 1], FACTS_LIMITS.maxClosureNodes);
     assert.match(sql, /t\.document_id=ANY\(\(SELECT heavy FROM closure_bad\)/);
+    // DG-503: past the index lookup, only the rows naming a document with
+    // a publication numbered past the limit divided by the most documents a
+    // row names are summed (the index again), each document's highest
+    // number read by its key, never every row of the scope.
+    const most =
+      "(SELECT 1+coalesce(max(cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)), 0) FROM closure_rows s)";
+    const big = new RegExp(
+      `\\(SELECT ARRAY\\(SELECT DISTINCT p\\.document_id FROM publications p WHERE p\\.number > \\$(\\d+)::int / ${most.replace(/[()+.*]/g, "\\$&")}\\) AS ids\\) b\\b`,
+      "g",
+    );
+    const summed = sql.slice(
+      sql.lastIndexOf("ARRAY(SELECT c.document_id", heavy.index),
+      heavy.index,
+    );
+    const bigs = [...summed.matchAll(big)];
+    assert.equal(bigs.length, 1, `${label}: the documents past the bound`);
+    assert.equal(values[Number(bigs[0][1]) - 1], FACTS_LIMITS.maxClosureNodes);
+    assert.equal(
+      summed.split(
+        "AND (s.document_id=ANY(b.ids) OR s.closure_documents && b.ids OR s.closure_targets && b.ids OR s.closure_sources && b.ids)",
+      ).length,
+      2,
+      `${label}: only the rows naming one are summed`,
+    );
+    assert.equal(
+      summed.split(
+        "CROSS JOIN LATERAL (SELECT max(p.number) AS n FROM publications p WHERE p.document_id=u.id) m",
+      ).length,
+      2,
+      `${label}: each named document's highest number, by its key`,
+    );
     // A folder whose decision failed counts as denied: no row of it.
     const unsettled =
       /d\.deleted_at IS NULL AND NOT d\.folder_id=ANY\(\$(\d+)::uuid\[\]\)/.exec(

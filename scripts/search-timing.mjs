@@ -25,7 +25,10 @@
  * (`session_replication_role = replica`), times, and drops the database.
  * Environment: ATLAS_TIMING_DOCS (default 20000), ATLAS_TIMING_ROUNDS
  * (default 15), ATLAS_TIMING_KEEP=1 (keep the database and print its name),
- * ATLAS_TIMING_DB=<that name> (time a kept database again, without loading).
+ * ATLAS_TIMING_DB=<that name> (time a kept database again, without loading),
+ * ATLAS_TIMING_HEAVY=1 (DG-503: pinned parts and one part published
+ * HEAVY_PUBLICATIONS times, so the scope's publication bound takes its slow
+ * path; it changes the database for good, so time a copy of a kept one).
  */
 import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
@@ -52,6 +55,14 @@ const PAGE = 20;
 const TARGETS = { words: 20, broad: 80, ladder: 120 };
 // The policy fixture's word: in no synthetic document (they hold syllables).
 const POLICY_WORD = "quillmarsh";
+// DG-503: the heavy fixture's pinned parts, one row in PIN_EVERY pinning
+// one, and the publications of the first part: past the closure's node limit
+// (1000) times two, so `closureSql`'s publication bound cannot take its
+// index lookup and reads every row of the scope.
+const HEAVY_PARTS = 20;
+const PIN_EVERY = 10;
+const HEAVY_PUBLICATIONS = 600;
+const HEAVY = process.env.ATLAS_TIMING_HEAVY === "1";
 
 const given = process.argv[2] ?? "";
 let base;
@@ -140,6 +151,7 @@ try {
     );
   }
   if (keep) console.log(`database ${name} kept`);
+  if (HEAVY) await heavy(db, folders);
   const words = await pick(db);
   for (const [label, found] of Object.entries(words))
     console.log(
@@ -245,10 +257,13 @@ async function load(client, folders, owner) {
         docs.map((d) => d.at),
       ],
     );
-    // The vectors as the index writes them: title A, labels B, identifiers C, bodies D.
+    // The vectors as the index writes them: title A, labels B, identifiers C,
+    // bodies D. DG-503: with the closure the trigger (off here) gives a row
+    // of no pins, computed for its revision; without it DG-500's scope
+    // leaves every row out as not yet computed.
     await client.query(
-      `INSERT INTO document_search_text(document_id,source,revision_id,publication_id,title_text,body_text,extracted,head_tsv,tsv,truncated,updated_at)
-       SELECT d.id,'publication',d.revision,d.publication,d.title,d.body,true,v.head,v.head||v.bodies,false,d.at
+      `INSERT INTO document_search_text(document_id,source,revision_id,closure_revision_id,publication_id,title_text,body_text,extracted,head_tsv,tsv,truncated,updated_at)
+       SELECT d.id,'publication',d.revision,d.revision,d.publication,d.title,d.body,true,v.head,v.head||v.bodies,false,d.at
        FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::text[],$6::text[],$7::text[],$8::timestamptz[])
          AS d(id,revision,publication,title,labels,ids,body,at)
        CROSS JOIN LATERAL (SELECT
@@ -294,6 +309,76 @@ async function load(client, folders, owner) {
   );
   await client.query("SET session_replication_role = origin");
   await client.query("ANALYZE");
+}
+
+/**
+ * DG-503: the publication bound's slow path (search-query.mjs, `closureSql`).
+ * The first HEAVY_PARTS documents of the readable folders become parts,
+ * each with a publication of its revision (so a pin of it is that
+ * revision's own publication): one row in PIN_EVERY of the others pins one
+ * of them (its closure, as the trigger would store it), and the first part
+ * has HEAVY_PUBLICATIONS publications. No row's parts add up past the limit, so no row is left
+ * out; only the bound's cost is timed. Once per database, with triggers and
+ * keys off as the load is.
+ */
+async function heavy(client, folders) {
+  const most = (
+    await client.query(
+      "SELECT coalesce(max(number),0)::int AS n FROM publications",
+    )
+  ).rows[0].n;
+  if (most >= HEAVY_PUBLICATIONS) {
+    console.log("heavy fixture: already in this database");
+    return;
+  }
+  const readable = folders.filter((_, i) => i % 2 === 0);
+  const parts = (
+    await client.query(
+      "SELECT id, head_revision_id AS revision FROM documents WHERE folder_id=ANY($1::uuid[]) ORDER BY created_at, id LIMIT $2",
+      [readable, HEAVY_PARTS],
+    )
+  ).rows;
+  const author = (
+    await client.query("SELECT id FROM subjects ORDER BY id LIMIT 1")
+  ).rows[0].id;
+  await client.query("SET session_replication_role = replica");
+  await client.query("BEGIN");
+  await client.query(
+    `INSERT INTO publications(id,document_id,number,revision_document_id,revision_id,proposal_id,author_id,approver_id,renderer_version)
+     SELECT gen_random_uuid(),p.id,n,p.id,p.revision,gen_random_uuid(),$3::uuid,$3::uuid,'timing'
+     FROM unnest($1::uuid[],$2::uuid[]) WITH ORDINALITY AS p(id,revision,k)
+     CROSS JOIN LATERAL generate_series(1,CASE WHEN p.k=1 THEN $4::int ELSE 1 END) n`,
+    [
+      parts.map((p) => p.id),
+      parts.map((p) => p.revision),
+      author,
+      HEAVY_PUBLICATIONS,
+    ],
+  );
+  const pinned = await client.query(
+    `WITH r AS (SELECT t.document_id, t.source, row_number() OVER (ORDER BY t.document_id) AS i
+       FROM document_search_text t JOIN documents d ON d.id=t.document_id
+       WHERE d.folder_id=ANY($1::uuid[]) AND NOT t.document_id=ANY($2::uuid[]))
+     UPDATE document_search_text t
+     SET closure_documents=ARRAY[p.id], closure_revisions=ARRAY[p.revision],
+       closure_depth=1, closure_nodes=2
+     FROM r, unnest($2::uuid[],$3::uuid[]) WITH ORDINALITY AS p(id,revision,k)
+     WHERE t.document_id=r.document_id AND t.source=r.source
+       AND r.i % $4 = 0 AND p.k = (r.i / $4) % $5 + 1`,
+    [
+      folders,
+      parts.map((p) => p.id),
+      parts.map((p) => p.revision),
+      PIN_EVERY,
+      parts.length,
+    ],
+  );
+  await client.query("COMMIT");
+  await client.query("SET session_replication_role = origin");
+  await client.query("ANALYZE");
+  console.log(
+    `heavy fixture: ${pinned.rowCount} rows pin ${parts.length} parts, one part published ${HEAVY_PUBLICATIONS} times`,
+  );
 }
 
 /** The words timed: one in some titles, and a rare, medium and common one. */

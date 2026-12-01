@@ -624,6 +624,64 @@ const sizedAnswer = (r, max) =>
         batch_found: true,
       }
     : { batch_bytes: r.batch_bytes };
+/**
+ * DG-503: the copy `structuredClone(v)` makes, built directly for the plain
+ * values a read holds (plain objects, dense arrays, dates and primitives),
+ * several times faster than the serializing clone; any other value (bytes,
+ * maps, sets, class instances, functions) is handed to `structuredClone`
+ * itself, so the result, and every error, is the one it gives. Shared
+ * references and cycles stay shared, as there. A shared read is handed out
+ * as such a copy, so no reader can change what the next one is answered
+ * with.
+ */
+export function copyData(v, seen) {
+  if (v === null || typeof v !== "object")
+    return typeof v === "function" || typeof v === "symbol"
+      ? structuredClone(v)
+      : v;
+  const known = seen?.get(v);
+  if (known !== undefined) return known;
+  const cloned = () => {
+    const out = structuredClone(v);
+    (seen ??= new Map()).set(v, out);
+    return out;
+  };
+  const proto = Object.getPrototypeOf(v);
+  if (proto === Date.prototype) {
+    const out = new Date(v.getTime());
+    (seen ??= new Map()).set(v, out);
+    return out;
+  }
+  if (proto === Array.prototype && Array.isArray(v)) {
+    // Dense, with no other key: its keys are exactly 0 to length - 1.
+    const keys = Object.keys(v);
+    if (
+      keys.length !== v.length ||
+      (v.length > 0 && keys[v.length - 1] !== String(v.length - 1))
+    )
+      return cloned();
+    const out = new Array(v.length);
+    (seen ??= new Map()).set(v, out);
+    for (let i = 0; i < v.length; i++) out[i] = copyData(v[i], seen);
+    return out;
+  }
+  if (proto !== Object.prototype && proto !== null) return cloned();
+  const out = {};
+  (seen ??= new Map()).set(v, out);
+  for (const k of Object.keys(v)) {
+    const value = copyData(v[k], seen);
+    // An own `__proto__` key (JSON may hold one) stays an own key.
+    if (k === "__proto__")
+      Object.defineProperty(out, k, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    else out[k] = value;
+  }
+  return out;
+}
 // A prefetched row is handed out as a copy, so no reader can change what the
 // next one is answered with (bytea values are never changed in place).
 const copyRow = (r) =>
@@ -634,7 +692,7 @@ const copyRow = (r) =>
       typeof v === "object" &&
       !(v instanceof Date) &&
       !Buffer.isBuffer(v)
-        ? structuredClone(v)
+        ? copyData(v)
         : v,
     ]),
   );
@@ -911,13 +969,16 @@ const SET_DOCUMENT_KEYS = [
  * exact-revision authorities (at most 101), and (DG-337) every existing
  * revision its child measures and content size (`overrideBases`: the
  * schema has override bases), as the one-by-one `measureChildren` reads.
+ * DG-503: each document of the closure is read by its key (a lateral
+ * lookup per distinct document), never by a scan of `documents`: the
+ * planner expects `$2` pairs and otherwise hashes the whole table.
  */
 export const setSql = (grants, overrideBases) => `WITH RECURSIVE c(doc,rev) AS (
   SELECT d.id,d.head_revision_id FROM documents d WHERE d.id=ANY($1::uuid[])
   UNION
   SELECT p.document_id,p.revision_id FROM c CROSS JOIN LATERAL (SELECT document_id,dependency_revision_id AS revision_id FROM revision_dependencies WHERE revision_id=c.rev UNION ALL SELECT document_id,source_revision_id FROM revision_catalog_sources WHERE revision_id=c.rev) p
 ), pairs AS (SELECT doc,rev FROM c LIMIT $2),
-docs AS (SELECT t.id,z.batch_bytes,sum(z.batch_bytes) OVER (ORDER BY t.id) AS batch_running FROM documents t CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(t)")}::bigint AS batch_bytes) z WHERE t.id IN (SELECT doc FROM pairs)),
+docs AS (SELECT z.id,z.batch_bytes,sum(z.batch_bytes) OVER (ORDER BY z.id) AS batch_running FROM (SELECT DISTINCT doc FROM pairs) q CROSS JOIN LATERAL (SELECT t.id,${canonicalBytes("to_jsonb(t)")}::bigint AS batch_bytes FROM documents t WHERE t.id=q.doc OFFSET 0) z),
 ranked AS (SELECT p.doc,p.rev,row_number() OVER (PARTITION BY p.doc ORDER BY p.rev NULLS FIRST)=1 AS batch_first FROM pairs p)
 SELECT k.doc AS batch_document,k.rev AS batch_revision,k.batch_first,s.batch_bytes,x.*,y.*,m.*,a.batch_authority,ch.*
 FROM ranked k JOIN docs s ON s.id=k.doc
@@ -1291,7 +1352,7 @@ export function readModelRepositories(
   async function prefetchedOr(method, id, read) {
     const key = keyOf(method, [id]);
     return prefetched?.values.has(key)
-      ? structuredClone(prefetched.values.get(key))
+      ? copyData(prefetched.values.get(key))
       : read(id);
   }
   // A catalog descriptor is written only in its document's creation
@@ -1317,7 +1378,7 @@ export function readModelRepositories(
     const hit = shared.get(key);
     if (hit) {
       reserveMetadata(hit.bytes);
-      return structuredClone(hit.value);
+      return copyData(hit.value);
     }
     const before = measuredHeaders,
       at = generation(tx);
@@ -1326,7 +1387,7 @@ export function readModelRepositories(
     if (generation(tx) === at)
       shared.set(key, {
         bytes: measuredHeaders - before,
-        value: structuredClone(value),
+        value: copyData(value),
       });
     return value;
   }
@@ -1541,7 +1602,7 @@ export function readModelRepositories(
       hit = shared?.get(key);
     if (hit) {
       reserveMetadata(hit.bytes);
-      return structuredClone(hit.value);
+      return copyData(hit.value);
     }
     const before = measuredHeaders,
       at = generation(tx);
@@ -1549,7 +1610,7 @@ export function readModelRepositories(
     if (shared && p.status !== "submitted" && generation(tx) === at)
       shared.set(key, {
         bytes: measuredHeaders - before,
-        value: structuredClone(p),
+        value: copyData(p),
       });
     return p;
   }
@@ -2205,7 +2266,7 @@ export function readModelRepositories(
       const f = row(withoutBatchColumns(r));
       f.owners = m.owners.map((id) => {
         bytes += people.get(id);
-        return structuredClone(seen.get(`s:${tenantId}:${id}`).value);
+        return copyData(seen.get(`s:${tenantId}:${id}`).value);
       });
       f.grants = m.grants.map((g) => {
         bytes += BigInt(g.batch_bytes);
@@ -2742,7 +2803,7 @@ export function readModelRepositories(
           throw new StoreError("read-budget-exceeded");
       reserveMetadata(hit.immutable, true);
       reserveMetadata(hit.bytes);
-      return withBuffers(structuredClone(hit.value));
+      return withBuffers(copyData(hit.value));
     }
     const before = measuredHeaders,
       at = generation(tx);
@@ -2752,7 +2813,7 @@ export function readModelRepositories(
       shared.set(key, {
         bytes: measuredHeaders - before,
         immutable: BigInt(value.consumption.metadataBytes),
-        value: structuredClone(value),
+        value: copyData(value),
       });
     return value;
   }
@@ -2980,7 +3041,7 @@ export function readModelRepositories(
             if (shared && generation(tx) === at && !shared.has(key))
               shared.set(key, {
                 bytes: measuredHeaders - before,
-                value: structuredClone(s),
+                value: copyData(s),
               });
             return s;
           },

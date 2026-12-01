@@ -1308,3 +1308,216 @@ test("conformance: per caller and limits, the scope SQL keeps no row the policy 
       assert.ok(r.denied[key], `the policy denies ${key} for ${r.who}`);
     }
 });
+
+// DG-503: a search after a policy change (a grant revoked, a folder moved,
+// an owner removed) answers from the new policy, though every cache of the
+// warm server (the role map across requests, a transaction's shared reads
+// and prefetch) held the old one: no stale allow, and nothing denied that
+// the change did not deny.
+test("a grant revoked, a folder moved and an owner removed are seen by the next search, with no stale allow", async (t) => {
+  const f = await fixture(t);
+  const { pin, create, publish, store, db, folders, olivia, dave, pat } = f;
+  const policyChange = (work) =>
+    store.transaction(
+      async (tx) => {
+        tx.policyWrite();
+        await work(tx);
+      },
+      { policyMutation: true },
+    );
+  // An inherited folder under `public`: Pat reads it through public's grant.
+  // Its owners hold their folder-owner grants, as the policy requires of
+  // every owner (else the folder is unsettled and its rows left out).
+  await policyChange(async (tx) => {
+    folders.moving = await tx.folders.create({
+      parentId: folders.public.id,
+      name: "moving",
+      ownerIds: [olivia.actor.id, dave.actor.id],
+      accessMode: "inherited",
+      audit: {
+        actorId: olivia.actor.id,
+        action: "fixture",
+        requestId: randomUUID(),
+      },
+    });
+    for (const who of [olivia, dave])
+      await tx.grants.add({
+        folderId: folders.moving.id,
+        tenantId,
+        principalType: "user",
+        objectId: who.actor.objectId,
+        role: "folder-owner",
+      });
+  });
+  const part = await publish(
+    await create({ folder: "public", title: "Open part", words: "open" }),
+  );
+  const docs = {
+    public: await publish(
+      await create({
+        folder: "public",
+        title: "Cattail public",
+        words: "cattail",
+      }),
+    ),
+    pinning: await publish(
+      await create({
+        folder: "team",
+        title: "Cattail pinning",
+        words: "cattail",
+        dependencies: [pin(part)],
+      }),
+    ),
+    moving: await publish(
+      await create({
+        folder: "moving",
+        title: "Cattail moving",
+        words: "cattail",
+      }),
+    ),
+    personal: await publish(
+      await create({
+        folder: "personal",
+        title: "Cattail personal",
+        words: "cattail",
+      }),
+    ),
+  };
+  await f.built();
+  const search = await f.serve();
+  const found = async (who) => {
+    const page = await search({ query: "cattail" }, who);
+    const ids = page.items.map((hit) => hit.id).sort();
+    if (!ids.length) {
+      // Nothing in scope: the stage reveals no match and nothing is
+      // counted (as in managed-search-ranked's Pat case).
+      assert.equal(page.stage, "none");
+      assert.equal(page.counts, undefined, "no counts");
+      return ids;
+    }
+    assert.equal(page.stage, "all");
+    assert.equal(page.counts.all, ids.length, "counted as found");
+    return ids;
+  };
+  const expect = async (keys, label) => {
+    const want = keys.map((k) => docs[k].id).sort();
+    // Twice: the first search after the change, then a warm one.
+    for (const round of ["first", "warm"])
+      assert.deepEqual(await found(pat), want, `${label}, ${round} search`);
+    assert.equal(
+      (await found(dave)).length,
+      4,
+      `${label}: Dave, who owns every folder, still finds all four`,
+    );
+  };
+  await expect(["public", "pinning", "moving", "personal"], "before");
+  // A folder moved: `moving` now inherits from `secret`, which Pat misses.
+  await policyChange(async (tx) => {
+    const current = await tx.folders.get(folders.moving.id);
+    await tx.folders.move({
+      id: folders.moving.id,
+      expectedVersion: current.version,
+      parentId: folders.secret.id,
+      audit: {
+        actorId: olivia.actor.id,
+        action: "folder.move",
+        requestId: randomUUID(),
+      },
+    });
+  });
+  await expect(["public", "pinning", "personal"], "after the folder move");
+  // A grant revoked: Pat no longer reads `public`, so neither its document
+  // nor the one in `team` that pins a part there.
+  await policyChange((tx) =>
+    tx.query("DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2", [
+      folders.public.id,
+      pat.actor.objectId,
+    ]),
+  );
+  await expect(["personal"], "after the grant is revoked");
+  // An owner removed: Pat no longer owns `personal`.
+  await policyChange(async (tx) => {
+    await tx.query(
+      "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+      [folders.personal.id, pat.actor.objectId],
+    );
+    await tx.query(
+      "DELETE FROM folder_owners WHERE folder_id=$1 AND subject_id=$2",
+      [folders.personal.id, pat.actor.id],
+    );
+  });
+  await expect([], "after the owner is removed");
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM folder_owners WHERE subject_id=$1",
+        [pat.actor.id],
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
+// DG-503: the policy step's set prefetch (`setSql`) walks the page's
+// closure and reads each document of it by its key. On 20,000 documents the
+// planner hashed the whole `documents` table for 25 candidates (about 8 ms
+// of the 37 ms policy page, DG-480's timing).
+test("the closure walk of the set prefetch reads documents by key, never by a scan", async (t) => {
+  const f = await fixture(t);
+  const { pin, create, publish, db } = f;
+  const part = await publish(
+    await create({ folder: "public", title: "Open part", words: "open" }),
+  );
+  const page = [];
+  for (let i = 0; i < 5; i += 1)
+    page.push(
+      (
+        await publish(
+          await create({
+            folder: "public",
+            title: `Reed ${i}`,
+            words: "reed",
+            dependencies: [pin(part)],
+          }),
+        )
+      ).id,
+    );
+  // Synthetic documents as the timing loads them (keys skipped for this
+  // session only), so `documents` is the size the plan was measured at.
+  await db.query("BEGIN");
+  await db.query("SET LOCAL session_replication_role = replica");
+  await db.query(
+    `INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id,created_at,updated_at)
+     SELECT gen_random_uuid(),$1::uuid,$2::uuid,'synthetic '||g,'diagram','shared',gen_random_uuid(),now(),now()
+     FROM generate_series(1,20000) g`,
+    [f.folders.public.id, f.olivia.actor.id],
+  );
+  await db.query("COMMIT");
+  await db.query("ANALYZE");
+  const { setSql } =
+    await import("../../server/managed/repositories/read-models.mjs");
+  const plan = (
+    await db.query(
+      `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${setSql(true, true)}`,
+      [page, 1000, "2000000", String(4 * 1024 * 1024)],
+    )
+  ).rows
+    .map((r) => r["QUERY PLAN"])
+    .join("\n");
+  t.diagnostic(`EXPLAIN set prefetch:\n${plan}`);
+  assert.doesNotMatch(plan, /Seq Scan on documents/);
+  assert.match(plan, /Index Scan using documents_pkey on documents t\b/);
+  // The walk reached the part: six documents, each read once by key.
+  const rows = (
+    await db.query(setSql(true, true), [
+      page,
+      1000,
+      "2000000",
+      String(4 * 1024 * 1024),
+    ])
+  ).rows;
+  assert.deepEqual(
+    [...new Set(rows.map((r) => r.batch_document))].sort(),
+    [...page, part.id].sort(),
+  );
+});

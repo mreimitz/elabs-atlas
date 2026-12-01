@@ -260,7 +260,11 @@ function scopeSql(at, scope) {
  *   numbers add up past the limit is left out. When the highest number of
  *   all, times the most documents a row names, stays within the limit (an
  *   index lookup, `publications_number`), no row can pass it and nothing
- *   more is read.
+ *   more is read. DG-503: otherwise only the rows naming a document with a
+ *   publication numbered past the limit divided by that most are summed
+ *   (the index again), each document's highest number read by its key: a
+ *   row past the limit names one, so the same rows are left out, without
+ *   building or summing every row of `from`.
  *
  * The facts that can change are decided once per statement, for the
  * distinct documents the rows of `from` name (`closure_bad`, arrays of
@@ -282,6 +286,12 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
     `${x}.folder_id=ANY(${readable}::uuid[]) AND NOT ${x}.folder_id=ANY(${unsettled}::uuid[])`;
   const named = (s) =>
     `ARRAY[${s}.document_id] || ${s}.closure_documents || ${s}.closure_targets || ${s}.closure_sources`;
+  // DG-503: the most documents a row names, and the documents with a
+  // publication numbered past the node limit divided by it (`publications_number`).
+  // A row past the limit names one of them: of its at most `most` documents
+  // one has the highest number, at least the limit divided by `most`.
+  const most = `(SELECT 1+coalesce(max(cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)), 0) FROM closure_rows s)`;
+  const big = `ARRAY(SELECT DISTINCT p.document_id FROM publications p WHERE p.number > ${nodes}::int / ${most})`;
   const ids = (column) =>
     `SELECT DISTINCT u.id FROM closure_rows s CROSS JOIN LATERAL unnest(s.${column}) u(id)`;
   const cte = (from) => `closure_rows AS MATERIALIZED (
@@ -307,14 +317,14 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
          ARRAY(SELECT n.id FROM (${ids("closure_sources")}) n
            LEFT JOIN documents x ON x.id=n.id
            WHERE x.id IS NULL OR x.deleted_at IS NOT NULL) AS sources,
-         ARRAY(SELECT s.document_id FROM ${from} s
-           CROSS JOIN LATERAL unnest(${named("s")}) u(id)
-           JOIN (SELECT p.document_id AS id, max(p.number) AS n FROM publications p
-                 WHERE p.document_id=ANY(ARRAY(SELECT DISTINCT w.id FROM ${from} s CROSS JOIN LATERAL unnest(${named("s")}) w(id)))
-                 GROUP BY p.document_id) m ON m.id=u.id
-           WHERE (SELECT max(p.number) FROM publications p)
-                 * (SELECT 1+coalesce(max(cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)), 0) FROM closure_rows s) > ${nodes}::int
-           GROUP BY s.document_id, s.source HAVING sum(m.n) > ${nodes}::int) AS heavy)`;
+         ARRAY(SELECT c.document_id FROM (
+             SELECT s.document_id, s.source, ${named("s")} AS names FROM ${from} s, (SELECT ${big} AS ids) b
+             WHERE (SELECT max(p.number) FROM publications p) * ${most} > ${nodes}::int
+               AND (s.document_id=ANY(b.ids) OR s.closure_documents && b.ids OR s.closure_targets && b.ids OR s.closure_sources && b.ids)
+             OFFSET 0) c
+           CROSS JOIN LATERAL unnest(c.names) u(id)
+           CROSS JOIN LATERAL (SELECT max(p.number) AS n FROM publications p WHERE p.document_id=u.id) m
+           GROUP BY c.document_id, c.source HAVING sum(m.n) > ${nodes}::int) AS heavy)`;
   const bad = (column) => `(SELECT ${column} FROM closure_bad)`;
   return {
     clause: `t.closure_revision_id=t.revision_id AND NOT t.closure_denied

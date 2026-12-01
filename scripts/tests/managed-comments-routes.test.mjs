@@ -40,6 +40,7 @@ const METHODS = [
   "createThread",
   "getThread",
   "reply",
+  "earlierReply",
   "updateThread",
   "acceptSuggestion",
   "rejectSuggestion",

@@ -305,6 +305,12 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
   // composition adds them (the engine over the composed catalog services).
   // DG-117: the layout adapter over the same content query services, as
   // composition passes it.
+  // DG-343 (D4c): the generic retry key's store; DG-504 writes a
+  // milestone 2 row through it directly.
+  const retries = createMcpRetries({
+    ...settings,
+    administratorEvidence: groupSeam,
+  });
   const contentQueryServices = createContentQueryServices({
     ...settings,
     ...compatibility,
@@ -332,10 +338,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     validation,
     layout,
     // DG-343 (D4c): the generic retry key's store, as composition passes it.
-    retries: createMcpRetries({
-      ...settings,
-      administratorEvidence: groupSeam,
-    }),
+    retries,
     // DG-313: image_create over the image asset adapter, as composition passes it.
     images: composed.dependencies.imageAssets,
     // DG-137 D6a: composition's story step id writer. The nested-direction conversion
@@ -1925,9 +1928,10 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         { ...createArgs, title: "Other title" },
         "conflict",
       );
-      // folder_create (the generic key, D4c): one folder for two calls, the
-      // repeat answers the first folder's id and says it is a replay; the
-      // kept answer holds ids and flags, never the name.
+      // folder_create (DG-504 milestone 3: the folder service's own key, as
+      // the HTTP Idempotency-Key): one folder for two calls, the repeat
+      // answers the first folder read as the person now; the kept answer
+      // holds ids, never the name.
       const parentId = (await ok(alex, "personal_get")).root.id;
       const folderKey = randomUUID();
       const folderArgs = {
@@ -1941,32 +1945,22 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       const foldersBefore = await folderCount();
       const auditBefore = (await counts()).audit;
       const replay = await ok(alex, "folder_create", folderArgs);
-      assert.equal(replay.replayed, true);
+      assert.equal(replay.replayed, undefined);
+      assert.equal(replay.folder.name, "Retried folder");
       assert.equal(replay.idempotencyKey, folderKey);
       assert.equal(replay.folder.id, made.folder.id);
       assert.equal(await folderCount(), foldersBefore);
       assert.equal((await counts()).audit, auditBefore);
       const rows = await keyRows(folderKey);
       assert.equal(rows.length, 1);
-      assert.equal(rows[0].operation, "mcp.write");
-      assert.equal(rows[0].result.tool, "folder_create");
+      assert.equal(rows[0].operation, "folder.create");
       assert.doesNotMatch(JSON.stringify(rows[0].result), /Retried folder/);
-      // The same key with other arguments, or on another tool: conflict.
+      // The same key with other arguments: conflict (the service's
+      // idempotency-conflict, as MCP names it).
       await refused(
         alex,
         "folder_create",
         { ...folderArgs, name: "Other folder" },
-        "conflict",
-      );
-      await refused(
-        alex,
-        "tags_set",
-        {
-          kind: "folder",
-          id: made.folder.id,
-          tags: [],
-          idempotencyKey: folderKey,
-        },
         "conflict",
       );
       assert.equal(await folderCount(), foldersBefore);
@@ -2011,6 +2005,25 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       assert.equal(own.folder.parentId, danaRoot);
       assert.equal(await folderCount(), danaFolders + 1);
       assert.equal((await keyRows(folderKey)).length, 2);
+      // A key folder_create kept generically before milestone 3 (operation
+      // mcp.write, the arguments without the key) still replays its pins.
+      const legacyKey = randomUUID();
+      const legacyArgs = { parentId, name: "Legacy folder" };
+      await retries.record({
+        actor: alex.actor,
+        key: legacyKey,
+        request: { version: 1, tool: "folder_create", arguments: legacyArgs },
+        tool: "folder_create",
+        value: { folder: made.folder },
+      });
+      const legacyBefore = await folderCount();
+      const legacy = await ok(alex, "folder_create", {
+        ...legacyArgs,
+        idempotencyKey: legacyKey,
+      });
+      assert.equal(legacy.replayed, true);
+      assert.equal(legacy.folder.id, made.folder.id);
+      assert.equal(await folderCount(), legacyBefore);
     },
   );
 

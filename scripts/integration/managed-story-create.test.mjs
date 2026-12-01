@@ -1532,4 +1532,73 @@ The first slide.
       );
     },
   );
+
+  // DG-504 milestone 3: the story verb create passes its key to the same
+  // content create, fingerprinted over the verb's arguments.
+  await t.test(
+    "DG-504: a keyed MCP story create answers a repeat with the first story; another request, or the REST create's key, is conflict",
+    async () => {
+      const key = randomUUID();
+      const args = {
+        verb: "create",
+        folderId: team.id,
+        title: "Keyed over MCP",
+        text: HOST,
+        idempotencyKey: key,
+      };
+      const first = await tool(editor, "story", args);
+      assert.equal(first.ok, true, JSON.stringify(first.value).slice(0, 2000));
+      assert.equal(first.value.idempotencyKey, key);
+      created.push(first.value.document.id);
+      const audits = async () =>
+        (await query("SELECT count(*)::int AS n FROM audit"))[0].n;
+      const before = { stories: await storyCount(), audit: await audits() };
+      const again = await tool(editor, "story", args);
+      assert.equal(again.ok, true, JSON.stringify(again.value).slice(0, 2000));
+      assert.equal(again.value.document.id, first.value.document.id);
+      assert.equal(again.value.idempotencyKey, key);
+      const other = await tool(editor, "story", {
+        ...args,
+        title: "Another keyed story over MCP",
+      });
+      assert.equal(other.ok, false);
+      assert.equal(other.value.code, "conflict");
+      assert.equal(other.value.idempotencyKey, key);
+      // The content service keeps the key (no generic MCP row).
+      const rows = await query(
+        "SELECT operation FROM idempotency_results WHERE key=$1",
+        [key],
+      );
+      assert.deepEqual(
+        rows.map((row) => row.operation),
+        ["content.create"],
+      );
+      // A key the REST create used: the MCP call is another request.
+      const restKey = randomUUID();
+      const rest = await post(
+        editor,
+        "/api/v1/stories",
+        { folderId: team.id, title: "Keyed over REST", yaml: HOST },
+        { "Idempotency-Key": restKey },
+      );
+      assert.equal(rest.status, 201, rest.body);
+      created.push(rest.json.id);
+      const afterRest = {
+        stories: await storyCount(),
+        audit: await audits(),
+      };
+      const crossed = await tool(editor, "story", {
+        ...args,
+        title: "Keyed over REST",
+        idempotencyKey: restKey,
+      });
+      assert.equal(crossed.ok, false);
+      assert.equal(crossed.value.code, "conflict");
+      assert.deepEqual(
+        { stories: await storyCount(), audit: await audits() },
+        afterRest,
+      );
+      assert.equal((await storyCount()) - before.stories, 1);
+    },
+  );
 });

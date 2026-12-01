@@ -2911,7 +2911,7 @@ export function createFolderServices(config) {
       },
     },
     /**
-     * CreateFolder. `idempotencyKey` (DG-504, HTTP only): the same key with
+     * CreateFolder. `idempotencyKey` (DG-504; HTTP and MCP): the same key with
      * the same request answers `{ replayedFolderId }` instead of creating a
      * second folder, looked up before any directory work and again behind
      * the key's lock in the writing transaction; the caller reads that

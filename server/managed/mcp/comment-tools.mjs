@@ -10,6 +10,10 @@ import { uuid } from "./schemas.mjs";
  * every call, never here. Every write passes `via: "mcp"`, which the service
  * stores for statistics only; nothing returns or shows it (owner decision 9).
  *
+ * DG-504 milestone 3: comment_create and comment_reply pass their
+ * `idempotencyKey` (protocol.mjs, `retry: "service"`) to the services the
+ * HTTP routes key, so a key sent over HTTP replays here and the other way.
+ *
  * Failures are mapped like the comment routes (`commentError`): an asset or
  * thread the person cannot read is the same `not-found` as `diagram_read`,
  * one they can read but not change is `forbidden`, bad input `invalid-request`.
@@ -154,6 +158,7 @@ export function commentTools({ tool, envelope, comments }) {
         pictureId: PICTURE,
       },
       required: ["assetId", "anchor", "body"],
+      retry: "service",
       run: ({ actor, args, requestId }) =>
         comments.createThread({
           actor,
@@ -161,7 +166,13 @@ export function commentTools({ tool, envelope, comments }) {
           documentId: args.assetId,
           anchor: args.anchor,
           body: args.body,
-          ...present(args, ["anchorLabel", "mode", "mentions", "pictureId"]),
+          ...present(args, [
+            "anchorLabel",
+            "mode",
+            "mentions",
+            "pictureId",
+            "idempotencyKey",
+          ]),
           via: "mcp",
         }),
     }),
@@ -178,14 +189,15 @@ export function commentTools({ tool, envelope, comments }) {
         "session-read-only",
       ],
       result: "`{entry, thread?}`",
-      operation: "`replyToCommentThread`, `updateCommentThread`",
+      operation:
+        "`replyToCommentThread`, `updateCommentThread`, `getCommentThread` (a keyed repeat with resolve)",
       example: {
         threadId: "00000000-0000-4000-8000-000000000040",
         body: "Fixed.",
       },
       title: "Reply to a comment thread",
       description:
-        "Add a reply to a thread the person can see (any reader may reply). With resolve: true the thread is also resolved, which needs the right to resolve (its author, an owner, a co-owner or a folder editor); the resolve is checked first, so a refusal saves no reply. Returns {entry} and, when resolved, {thread}.",
+        "Add a reply to a thread the person can see (any reader may reply). With resolve: true the thread is also resolved, which needs the right to resolve (its author, an owner, a co-owner or a folder editor); the resolve is checked first, so a refusal saves no reply, and a repeat with the same idempotencyKey answers the first reply without resolving again. Returns {entry} and, when resolved, {thread}.",
       properties: {
         threadId: THREAD,
         body: BODY,
@@ -198,6 +210,7 @@ export function commentTools({ tool, envelope, comments }) {
         pictureId: PICTURE,
       },
       required: ["threadId", "body"],
+      retry: "service",
       errorExtra: (state) =>
         state.resolved
           ? {
@@ -205,7 +218,29 @@ export function commentTools({ tool, envelope, comments }) {
             }
           : {},
       run: async ({ actor, args, requestId, state }) => {
+        const asked = {
+          threadId: args.threadId,
+          body: args.body,
+          ...present(args, ["mentions", "pictureId"]),
+        };
         let thread;
+        // DG-504: a repeat of a keyed reply that also resolved answers the
+        // first reply and resolves nothing again (the key is checked first).
+        if (args.resolve === true && args.idempotencyKey !== undefined) {
+          const entry = await comments.earlierReply({
+            actor,
+            ...asked,
+            idempotencyKey: args.idempotencyKey,
+          });
+          if (entry)
+            return {
+              entry,
+              thread: await comments.getThread({
+                actor,
+                threadId: args.threadId,
+              }),
+            };
+        }
         if (args.resolve === true) {
           // Same text rule as the service, so a bad body fails before the
           // thread is touched.
@@ -221,9 +256,8 @@ export function commentTools({ tool, envelope, comments }) {
         const entry = await comments.reply({
           actor,
           requestId,
-          threadId: args.threadId,
-          body: args.body,
-          ...present(args, ["mentions", "pictureId"]),
+          ...asked,
+          ...present(args, ["idempotencyKey"]),
           via: "mcp",
         });
         return thread ? { entry, thread } : { entry };

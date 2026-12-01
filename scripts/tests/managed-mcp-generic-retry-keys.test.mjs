@@ -13,6 +13,10 @@ import { IdentityError } from "../../server/managed/identity-errors.mjs";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const actor = { id: randomUUID() };
 const parentId = randomUUID();
+// folder_rename stands in for the generic key's plain write tool: DG-504
+// milestone 3 gave folder_create the folder service's own key.
+const folderId = randomUUID();
+const target = { folderId, etag: '"f1"' };
 const entryId = randomUUID();
 
 const ADAPTER_NAMES = [
@@ -50,9 +54,10 @@ const ADAPTER_NAMES = [
 ];
 
 /** The tools over recording fakes; `calls` lists the writes that ran. */
-function build({ createFolder, markRead } = {}) {
+function build({ createFolder, renameFolder, markRead } = {}) {
   const calls = {
     createFolder: [],
+    renameFolder: [],
     markRead: [],
     promoteImage: [],
     release: [],
@@ -76,6 +81,19 @@ function build({ createFolder, markRead } = {}) {
           name: args.input.name,
           version: "1",
         },
+      };
+    },
+    async renameFolder(args) {
+      calls.renameFolder.push(args);
+      if (renameFolder) return renameFolder(args);
+      return {
+        value: {
+          id: args.folderId,
+          parentId,
+          name: args.input.name,
+          version: "2",
+        },
+        etag: '"f2"',
       };
     },
   };
@@ -264,41 +282,39 @@ test("every write tool and facade write verb takes an optional idempotencyKey, a
   assert.equal(enable.annotations.idempotentHint, true);
 });
 
-test("a repeated folder_create with one key creates once and answers the first folder's ids; other arguments are conflict; the kept answer holds no name", async () => {
+test("a repeated folder_rename with one key renames once and answers the first folder's pins; other arguments are conflict; the kept answer holds no name", async () => {
   const { tools, calls } = build();
   const retries = memoryRetries();
   const protocol = createMcpProtocol({ tools, retries: retries.adapter });
   const key = randomUUID();
-  const args = { parentId, name: "Secret plans", idempotencyKey: key };
-  const first = await call(protocol, "folder_create", args);
+  const args = { ...target, name: "Secret plans", idempotencyKey: key };
+  const first = await call(protocol, "folder_rename", args);
   assert.equal(first.isError, false, JSON.stringify(first.value));
   assert.equal(first.value.idempotencyKey, key);
   assert.equal(first.value.folder.name, "Secret plans");
   // The tool never sees the key.
-  assert.equal(JSON.stringify(calls.createFolder[0]).includes(key), false);
-  const again = await call(protocol, "folder_create", args);
+  assert.equal(JSON.stringify(calls.renameFolder[0]).includes(key), false);
+  const again = await call(protocol, "folder_rename", args);
   assert.equal(again.isError, false, JSON.stringify(again.value));
-  assert.equal(calls.createFolder.length, 1);
+  assert.equal(calls.renameFolder.length, 1);
   assert.deepEqual(again.value, {
-    folder: { id: first.value.folder.id, parentId, version: "1" },
+    folder: { id: folderId, parentId, version: "2" },
+    etag: '"f2"',
     idempotencyKey: key,
     replayed: true,
   });
-  // The replay read the parent and the created folder again as the person.
-  assert.deepEqual(
-    retries.reads.folders.sort(),
-    [first.value.folder.id, parentId].sort(),
-  );
+  // The replay read the renamed folder again as the person.
+  assert.deepEqual(retries.reads.folders, [folderId]);
   const [row] = retries.rows.values();
   assert.doesNotMatch(JSON.stringify(row.binding), /Secret plans/);
-  const other = await call(protocol, "folder_create", {
+  const other = await call(protocol, "folder_rename", {
     ...args,
     name: "Other",
   });
   assert.equal(other.isError, true);
   assert.equal(other.value.code, "conflict");
   assert.equal(other.value.idempotencyKey, key);
-  assert.equal(calls.createFolder.length, 1);
+  assert.equal(calls.renameFolder.length, 1);
 });
 
 test("a replay the person may no longer read answers that refusal, never the kept ids", async () => {
@@ -310,11 +326,11 @@ test("a replay the person may no longer read answers that refusal, never the kep
     },
   });
   const protocol = createMcpProtocol({ tools, retries: retries.adapter });
-  const args = { parentId, name: "Plans", idempotencyKey: randomUUID() };
-  const first = await call(protocol, "folder_create", args);
+  const args = { ...target, name: "Plans", idempotencyKey: randomUUID() };
+  const first = await call(protocol, "folder_rename", args);
   assert.equal(first.isError, false);
   lost = true;
-  const replay = await call(protocol, "folder_create", args);
+  const replay = await call(protocol, "folder_rename", args);
   assert.equal(replay.isError, true);
   assert.equal(replay.value.code, "not-found");
   assert.doesNotMatch(
@@ -332,42 +348,48 @@ test("a refused replay (the store's gate, for example the read-only grace) answe
   });
   const protocol = createMcpProtocol({ tools, retries: retries.adapter });
   const key = randomUUID();
-  const refused = await call(protocol, "folder_create", {
-    parentId,
+  const refused = await call(protocol, "folder_rename", {
+    ...target,
     name: "Plans",
     idempotencyKey: key,
   });
   assert.equal(refused.isError, true);
   assert.equal(refused.value.code, "session-read-only");
   assert.equal(refused.value.idempotencyKey, key);
-  assert.equal(calls.createFolder.length, 0);
+  assert.equal(calls.renameFolder.length, 0);
 });
 
 test("without a key one is made and answered; a failed write keeps nothing and answers its key", async () => {
   let fail = true;
   const { tools, calls } = build({
-    createFolder: (args) => {
+    renameFolder: (args) => {
       if (fail) throw new StoreError("unavailable");
-      return { value: { id: randomUUID(), parentId, name: args.input.name } };
+      return {
+        value: { id: args.folderId, parentId, name: args.input.name },
+        etag: '"f2"',
+      };
     },
   });
   const retries = memoryRetries();
   const protocol = createMcpProtocol({ tools, retries: retries.adapter });
-  const failed = await call(protocol, "folder_create", { parentId, name: "A" });
+  const failed = await call(protocol, "folder_rename", {
+    ...target,
+    name: "A",
+  });
   assert.equal(failed.isError, true);
   assert.match(failed.value.idempotencyKey, UUID);
   assert.equal(retries.rows.size, 0);
   fail = false;
   // The failed key runs again, once.
-  const retried = await call(protocol, "folder_create", {
-    parentId,
+  const retried = await call(protocol, "folder_rename", {
+    ...target,
     name: "A",
     idempotencyKey: failed.value.idempotencyKey,
   });
   assert.equal(retried.isError, false, JSON.stringify(retried.value));
   assert.equal(retried.value.replayed, undefined);
-  assert.equal(calls.createFolder.length, 2);
-  const made = await call(protocol, "folder_create", { parentId, name: "B" });
+  assert.equal(calls.renameFolder.length, 2);
+  const made = await call(protocol, "folder_rename", { ...target, name: "B" });
   assert.match(made.value.idempotencyKey, UUID);
   assert.notEqual(made.value.idempotencyKey, failed.value.idempotencyKey);
 });
@@ -376,20 +398,20 @@ test("a key the server made is kept but never looked up; a sent key is looked up
   const { tools, calls } = build();
   const retries = memoryRetries();
   const protocol = createMcpProtocol({ tools, retries: retries.adapter });
-  const made = await call(protocol, "folder_create", { parentId, name: "A" });
+  const made = await call(protocol, "folder_rename", { ...target, name: "A" });
   assert.equal(made.isError, false, JSON.stringify(made.value));
   assert.match(made.value.idempotencyKey, UUID);
   assert.equal(retries.reads.finds, 0);
   assert.equal(retries.rows.size, 1);
   // Its retry with that key replays the kept answer.
-  const again = await call(protocol, "folder_create", {
-    parentId,
+  const again = await call(protocol, "folder_rename", {
+    ...target,
     name: "A",
     idempotencyKey: made.value.idempotencyKey,
   });
   assert.equal(again.value.replayed, true, JSON.stringify(again.value));
   assert.equal(retries.reads.finds, 1);
-  assert.equal(calls.createFolder.length, 1);
+  assert.equal(calls.renameFolder.length, 1);
 });
 
 test("media promote keeps its own key: the caller's key reaches the image service on every call", async () => {
@@ -425,14 +447,14 @@ test("media promote keeps its own key: the caller's key reaches the image servic
 test("without the retry store a sent key is unavailable and nothing runs", async () => {
   const { tools, calls } = build();
   const protocol = createMcpProtocol({ tools });
-  const keyed = await call(protocol, "folder_create", {
-    parentId,
+  const keyed = await call(protocol, "folder_rename", {
+    ...target,
     name: "A",
     idempotencyKey: randomUUID(),
   });
   assert.equal(keyed.isError, true);
   assert.equal(keyed.value.code, "service-unavailable");
-  assert.equal(calls.createFolder.length, 0);
+  assert.equal(calls.renameFolder.length, 0);
 });
 
 test("a facade write verb answers its key, and its replay names the verb and matches the output schema", async () => {
@@ -533,4 +555,159 @@ test("the kept answer is pins only: ids, etags, versions and flags; a binding wi
     { version: 1, tool: "folder_create", answer: {}, extra: true },
   ])
     assert.throws(() => validateMcpWriteBinding(bad), { code: "unavailable" });
+});
+
+// DG-504 milestone 3: folder_create (and comment_create, comment_reply and the
+// story verbs create and from-document) pass the call's key to the service
+// their HTTP route uses, so a key sent over HTTP replays over MCP.
+test("DG-504: the service-keyed tools are marked, and serviceRetryFor picks them and the story verbs", async () => {
+  const { serviceRetryFor, genericRetryFor } =
+    await import("../../server/managed/mcp/retry-keys.mjs");
+  const { facadeProblems } =
+    await import("../../server/managed/mcp/facades.mjs");
+  const { tools } = build();
+  const byName = new Map(tools.map((entry) => [entry.name, entry]));
+  for (const name of ["folder_create", "comment_create", "comment_reply"]) {
+    assert.equal(byName.get(name).retry, "service", name);
+    assert.equal(serviceRetryFor(byName.get(name), {}), true, name);
+    assert.equal(genericRetryFor(byName.get(name), {}), false, name);
+  }
+  assert.equal(byName.get("folder_rename").retry, "generic");
+  assert.equal(serviceRetryFor(byName.get("folder_rename"), {}), false);
+  const story = byName.get("story");
+  assert.deepEqual([...story.serviceVerbs], ["create", "from-document"]);
+  for (const verb of ["create", "from-document"]) {
+    assert.equal(serviceRetryFor(story, { verb }), true, verb);
+    assert.equal(genericRetryFor(story, { verb }), false, verb);
+  }
+  assert.equal(serviceRetryFor(story, { verb: "write" }), false);
+  assert.equal(genericRetryFor(story, { verb: "write" }), true);
+  // Only a plain write verb may pass its key to its service.
+  assert.deepEqual(facadeProblems(story), []);
+  const marked = {
+    ...story,
+    facade: {
+      ...story.facade,
+      verbs: {
+        ...story.facade.verbs,
+        contract: { ...story.facade.verbs.contract, retry: "service" },
+      },
+    },
+  };
+  assert.ok(
+    facadeProblems(marked).some((text) =>
+      /contract.*retry "service" on a verb that is not a plain write/.test(
+        text,
+      ),
+    ),
+    JSON.stringify(facadeProblems(marked)),
+  );
+});
+
+test("DG-504: folder_create passes the caller's key to the folder service and answers it; the generic store keeps nothing", async () => {
+  const { tools, calls } = build();
+  const retries = memoryRetries();
+  const protocol = createMcpProtocol({ tools, retries: retries.adapter });
+  const key = randomUUID();
+  for (let round = 0; round < 2; round += 1) {
+    const answer = await call(protocol, "folder_create", {
+      parentId,
+      name: "Plans",
+      idempotencyKey: key,
+    });
+    assert.equal(answer.isError, false, JSON.stringify(answer.value));
+    assert.equal(answer.value.idempotencyKey, key);
+    assert.equal(answer.value.replayed, undefined);
+  }
+  // The service decides the replay: it sees the key on every call.
+  assert.deepEqual(
+    calls.createFolder.map((args) => args.idempotencyKey),
+    [key, key],
+  );
+  assert.equal(retries.rows.size, 0);
+  // A sent key is looked up once per call where milestone 2 kept it.
+  assert.equal(retries.reads.finds, 2);
+  // Without a key one is made, passed on and answered, and never looked up.
+  const made = await call(protocol, "folder_create", { parentId, name: "B" });
+  assert.equal(made.isError, false, JSON.stringify(made.value));
+  assert.match(made.value.idempotencyKey, UUID);
+  assert.equal(calls.createFolder[2].idempotencyKey, made.value.idempotencyKey);
+  assert.equal(retries.reads.finds, 2);
+});
+
+test("DG-504: without the retry store folder_create still passes a sent key to its service", async () => {
+  const { tools, calls } = build();
+  const protocol = createMcpProtocol({ tools });
+  const key = randomUUID();
+  const answer = await call(protocol, "folder_create", {
+    parentId,
+    name: "A",
+    idempotencyKey: key,
+  });
+  assert.equal(answer.isError, false, JSON.stringify(answer.value));
+  assert.equal(answer.value.idempotencyKey, key);
+  assert.equal(calls.createFolder[0].idempotencyKey, key);
+});
+
+test("DG-504: a key folder_create kept generically before milestone 3 replays its pins and creates nothing", async () => {
+  const { tools, calls } = build();
+  const retries = memoryRetries();
+  const protocol = createMcpProtocol({ tools, retries: retries.adapter });
+  const key = randomUUID();
+  const kept = randomUUID();
+  // The row milestone 2's generic path wrote: the request is the call's
+  // arguments without the key.
+  await retries.adapter.record({
+    actor,
+    key,
+    request: {
+      version: 1,
+      tool: "folder_create",
+      arguments: { parentId, name: "Plans" },
+    },
+    tool: "folder_create",
+    value: { folder: { id: kept, parentId, name: "Plans", version: "1" } },
+  });
+  const replay = await call(protocol, "folder_create", {
+    parentId,
+    name: "Plans",
+    idempotencyKey: key,
+  });
+  assert.equal(replay.isError, false, JSON.stringify(replay.value));
+  assert.deepEqual(replay.value, {
+    folder: { id: kept, parentId, version: "1" },
+    idempotencyKey: key,
+    replayed: true,
+  });
+  assert.equal(calls.createFolder.length, 0);
+  assert.deepEqual(retries.reads.folders.sort(), [kept, parentId].sort());
+  // Other arguments under that old key are conflict, as before.
+  const other = await call(protocol, "folder_create", {
+    parentId,
+    name: "Other",
+    idempotencyKey: key,
+  });
+  assert.equal(other.isError, true);
+  assert.equal(other.value.code, "conflict");
+  assert.equal(calls.createFolder.length, 0);
+});
+
+test("DG-504: the folder service's refusal of a reused key is MCP conflict with the key", async () => {
+  const { tools, calls } = build({
+    createFolder: () => {
+      throw new StoreError("idempotency-conflict");
+    },
+  });
+  const retries = memoryRetries();
+  const protocol = createMcpProtocol({ tools, retries: retries.adapter });
+  const key = randomUUID();
+  const answer = await call(protocol, "folder_create", {
+    parentId,
+    name: "Plans",
+    idempotencyKey: key,
+  });
+  assert.equal(answer.isError, true);
+  assert.equal(answer.value.code, "conflict");
+  assert.equal(answer.value.idempotencyKey, key);
+  assert.equal(calls.createFolder.length, 1);
 });

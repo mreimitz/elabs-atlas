@@ -28,7 +28,8 @@ import { TOOL_GROUPS } from "./groups.mjs";
  * takes no generic retry key (retry-keys.mjs): `idempotent: true` when a
  * repeat with the same arguments changes nothing more ("write, idempotent"),
  * `retry: false` when a repeat is harmless but still counts ("write, no
- * retry key").
+ * retry key"). DG-504: `retry: "service"` takes the key and passes it to the
+ * verb's service (retry-keys.mjs).
  */
 
 /** Error codes a tool can answer (docs/managed-mcp.md, Errors). */
@@ -284,6 +285,7 @@ export function facade({
             hint: verbs[verb].hint,
             ...(verbs[verb].idempotent === true ? { idempotent: true } : {}),
             ...(verbs[verb].retry === false ? { retry: false } : {}),
+            ...(verbs[verb].retry === "service" ? { retry: "service" } : {}),
             summary: verbs[verb].summary,
             example: verbs[verb].example,
             errors: [...verbs[verb].errors],
@@ -353,7 +355,11 @@ export function facadeProblems(definition) {
     if (!Object.hasOwn(VERB_HINTS, spec.hint))
       say(`${at}: no read/write/destructive hint`);
     // DG-343: only a plain write may be keyless; idempotent implies it.
-    if (
+    // DG-504: retry "service" passes the key to the verb's service.
+    if (spec.retry === "service") {
+      if (spec.hint !== "write" || spec.idempotent !== undefined)
+        say(`${at}: retry "service" on a verb that is not a plain write`);
+    } else if (
       (spec.idempotent !== undefined || spec.retry !== undefined) &&
       (spec.hint !== "write" ||
         ![undefined, true].includes(spec.idempotent) ||

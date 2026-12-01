@@ -14,6 +14,15 @@
  * neither does a facade verb that only records state or creates what is
  * missing (`idempotent: true` or `retry: false`, facades.mjs): its repeat is
  * harmless, and a kept row per call would only grow the store.
+ *
+ * DG-504 milestone 3: a tool (or facade verb) marked `retry: "service"`
+ * takes the same `idempotencyKey` argument but passes it to the service its
+ * HTTP route uses (a folder, a comment thread or reply, a story), so the
+ * key's answer is kept in the service's own transaction and a key sent over
+ * HTTP replays over MCP. Such a tool is marked `retry: "service"` (a facade
+ * keeps `retry: "generic"` and lists the verbs in `serviceVerbs`). A key
+ * these tools kept generically before milestone 3 still replays: protocol.mjs
+ * looks it up first (`serviceKeyedWrite`).
  */
 import { idempotencyKeyProperty } from "./schemas.mjs";
 
@@ -61,6 +70,9 @@ function facadeWithRetryKey(entry) {
         spec.retry !== false,
     )
     .map(([verb]) => verb);
+  const serviceVerbs = writes.filter(
+    (verb) => entry.facade.verbs[verb].retry === "service",
+  );
   // A verb whose own arguments include idempotencyKey keeps its own handling.
   const ownVerbs = own
     ? input.allOf
@@ -111,6 +123,7 @@ function facadeWithRetryKey(entry) {
     ...(own ? {} : { reference: referenceWithKey(entry.reference) }),
     retry: "generic",
     retryVerbs: Object.freeze(retryVerbs),
+    serviceVerbs: Object.freeze(serviceVerbs),
   };
 }
 
@@ -130,13 +143,24 @@ export function withRetryKey(entry) {
       },
     },
     reference: referenceWithKey(entry.reference),
-    retry: "generic",
+    retry: entry.retry === "service" ? "service" : "generic",
   };
+}
+
+/** Whether `args` of `tool` pass their key to the service (DG-504 milestone 3). */
+export function serviceRetryFor(tool, args) {
+  if (tool.retry === "service") return true;
+  return (
+    tool.retry === "generic" &&
+    tool.facade !== undefined &&
+    (tool.serviceVerbs ?? []).includes(args.verb)
+  );
 }
 
 /** Whether `args` of `tool` run keyed by protocol.mjs (a write, no dry run). */
 export function genericRetryFor(tool, args) {
   if (tool.retry !== "generic") return false;
+  if (serviceRetryFor(tool, args)) return false;
   if (tool.facade) return tool.retryVerbs.includes(args.verb);
   return true;
 }

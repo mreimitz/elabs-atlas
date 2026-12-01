@@ -51,6 +51,8 @@ const ADAPTER_METHODS = Object.freeze([
   "createThread",
   "getThread",
   "reply",
+  // DG-504 milestone 3: the MCP comment_reply's key check before a resolve.
+  "earlierReply",
   "updateThread",
   "markRead",
   "setMute",

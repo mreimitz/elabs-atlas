@@ -19,9 +19,14 @@ function build(overrides = {}) {
     return { ok: name };
   };
   const comments = Object.fromEntries(
-    ["listThreads", "getThread", "createThread", "reply", "updateThread"].map(
-      (name) => [name, method(name)],
-    ),
+    [
+      "listThreads",
+      "getThread",
+      "createThread",
+      "reply",
+      "updateThread",
+      "earlierReply",
+    ].map((name) => [name, method(name)]),
   );
   const stub = {};
   const tools = new Map(
@@ -173,4 +178,78 @@ test("write comment tools allow the comment routes' body plus the envelope", () 
     "comment_reattach",
   ])
     assert.equal(tools.get(name).maxBodyBytes, limit, name);
+});
+
+// DG-504 milestone 3: comment_create and comment_reply pass the call's key to
+// the comment service (protocol.mjs puts it in the arguments), and a keyed
+// reply with resolve asks for the earlier reply before it resolves.
+test("DG-504: comment_create and comment_reply pass the key to the comment service", async () => {
+  const { calls, run } = build();
+  const anchor = { kind: "element", elementId: "api" };
+  await run("comment_create", {
+    assetId: ASSET,
+    anchor,
+    body: "Why?",
+    idempotencyKey: "key-1",
+  });
+  await run("comment_reply", {
+    threadId: THREAD,
+    body: "Because.",
+    idempotencyKey: "key-2",
+  });
+  const byName = Object.fromEntries(calls.map(([n, i]) => [n, i]));
+  assert.equal(byName.createThread.idempotencyKey, "key-1");
+  assert.equal(byName.reply.idempotencyKey, "key-2");
+  // Without resolve the earlier reply is the service's own lookup.
+  assert.equal(byName.earlierReply, undefined);
+});
+
+test("DG-504: a keyed reply with resolve whose key saved a reply answers it and resolves nothing again", async () => {
+  const entry = { id: "entry-1", body: "Fixed." };
+  const thread = { thread: { id: THREAD, status: "resolved" }, entries: [] };
+  const { calls, run } = build({
+    earlierReply: () => entry,
+    getThread: () => thread,
+  });
+  const answer = await run("comment_reply", {
+    threadId: THREAD,
+    body: "Fixed.",
+    mentions: [],
+    resolve: true,
+    idempotencyKey: "key-3",
+  });
+  assert.deepEqual(answer, { entry, thread });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["earlierReply", "getThread"],
+  );
+  assert.deepEqual(calls[0][1], {
+    actor,
+    threadId: THREAD,
+    body: "Fixed.",
+    mentions: [],
+    idempotencyKey: "key-3",
+  });
+});
+
+test("DG-504: a keyed reply with resolve and no earlier reply resolves, then replies with the key", async () => {
+  const { calls, run } = build({ earlierReply: () => null });
+  await run("comment_reply", {
+    threadId: THREAD,
+    body: "Fixed.",
+    resolve: true,
+    idempotencyKey: "key-4",
+  });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["earlierReply", "updateThread", "reply"],
+  );
+  assert.equal(calls[2][1].idempotencyKey, "key-4");
+  // An unkeyed reply with resolve never asks for an earlier reply.
+  calls.length = 0;
+  await run("comment_reply", { threadId: THREAD, body: "x", resolve: true });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["updateThread", "reply"],
+  );
 });

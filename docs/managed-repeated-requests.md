@@ -24,8 +24,9 @@ listed below exactly once, so a new write cannot be added without saying what it
 - **MCP.** Every hosted MCP write tool takes an optional `idempotencyKey` argument (DG-343,
   `server/managed/mcp/retry-keys.mjs`), except a tool or facade verb whose repeat is harmless
   (`retry: false` or `idempotent: true`); a repeat with the same key and arguments answers the first
-  result again with `replayed: true`. A tool call without a key is as unprotected as the HTTP
-  operation it reaches. `docs/managed-mcp.md` lists the argument per tool.
+  result again (with `replayed: true` for a generic key). The creates whose HTTP route takes a key
+  pass theirs to the same service (see below). A tool call without a key is as unprotected as the
+  HTTP operation it reaches. `docs/managed-mcp.md` lists the argument per tool.
 
 ### The optional key on the email writes (DG-504)
 
@@ -74,10 +75,28 @@ before. With it:
   folder in the Trash).
 - The same key with another request is 409 `idempotency-conflict`.
 
-**HTTP and MCP keys are separate for now.** A hosted MCP tool's `idempotencyKey` is kept in its own
-key space (`mcp.write`, or for a document and story create the MCP tool's own arguments under
-`content.create`), so an HTTP key never replays an MCP call, and the reverse. DG-504 milestone 3
-moves the matching MCP tools onto these service keys.
+**The same key over HTTP and MCP (DG-504 milestone 3, tool contract 4.21.0).** The hosted MCP
+`folder_create`, `comment_create` and `comment_reply` pass their `idempotencyKey` to the same
+services, under the same operations. A key sent with the HTTP header and repeated by the tool with
+the same request (or the other way) answers the first folder, thread or reply, and creates nothing
+more. The request is what reaches the service: for a folder, the tool's input completed as the New
+folder dialog completes it (`accessMode` and the owners' `folder-owner` grants), for a comment the
+document or thread, the anchor and the text. Whether the request came by HTTP or MCP is not part of
+it; the first call's origin is the one stored. Over MCP, another request under the key answers
+`conflict`, as every reused MCP key does.
+
+`comment_reply` with `resolve: true` checks its key before it resolves the thread, so a repeat of
+an answered reply neither resolves again nor is refused for a thread resolved since.
+
+A document and a story stay keyed by the tool's own arguments under `content.create`
+(`diagram_create`, `document_create`, and `story` verbs `create` and `from-document`, which move
+there from the generic key in 4.21.0): a retry whose derived text would differ still replays. So
+an HTTP key reused by one of these tools, or the reverse, is `conflict` (409
+`idempotency-conflict` over HTTP), never a second item.
+
+A key one of these tools kept before 4.21.0 (in `mcp.write`) still replays: the MCP layer looks a
+caller's key up there first and answers the kept pins with `replayed: true`. A replay through the
+services answers the full first answer, read as the person now, without `replayed`.
 
 ## Safe to repeat
 

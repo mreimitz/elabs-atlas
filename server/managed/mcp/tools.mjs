@@ -2301,6 +2301,9 @@ export function createManagedTools({
         },
       },
       required: ["parentId", "name"],
+      // DG-504 milestone 3: the key is CreateFolder's own (the HTTP
+      // Idempotency-Key's), passed on by protocol.mjs.
+      retry: "service",
       errorExtra: (state) =>
         state.issues?.length
           ? {
@@ -2335,6 +2338,9 @@ export function createManagedTools({
             actor,
             input,
             requestId,
+            ...(args.idempotencyKey === undefined
+              ? {}
+              : { idempotencyKey: args.idempotencyKey }),
           });
           return { folder: value };
         } catch (error) {

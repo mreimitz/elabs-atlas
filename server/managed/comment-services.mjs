@@ -234,9 +234,24 @@ export function createCommentServices(config) {
     limits = { ...COMMENT_LIMITS, ...(config.commentLimits ?? {}) },
     notifier = config.notifier ?? null,
     content = config.contentServices ?? null,
-    // DG-504 milestone 2: the optional Idempotency-Key of a new thread and
-    // a reply (HTTP only).
+    // DG-504: the optional Idempotency-Key of a new thread and a reply
+    // (HTTP from milestone 2, MCP from milestone 3).
     keys = createRequestKeys(c);
+
+  /** A reply's retry identity: the thread and the body, never `via`. */
+  function replyRetry(idempotencyKey, input) {
+    const { actor, requestId: _r, via: _v, ...request } = input;
+    return keys.retry(actor, COMMENT_REPLY_OPERATION, idempotencyKey, request);
+  }
+
+  /** The reply a key kept (`{threadId, entryId}`), read as `actor` now. */
+  async function earlierEntry(tx, actor, state, earlier) {
+    await visibleThread(tx, actor, state, earlier.threadId);
+    const [e] = await tx.comments.entriesById([earlier.entryId]);
+    if (!e || e.threadId !== earlier.threadId)
+      throw new StoreError("not-found");
+    return entryDto(e, await authorMap(tx, [e.authorId]));
+  }
 
   /**
    * One write transaction whose `fn(tx, notify)` may name the event to
@@ -431,7 +446,7 @@ export function createCommentServices(config) {
 
     /**
      * POST /api/v1/documents/{documentId}/comments. `idempotencyKey`
-     * (DG-504, HTTP only): the same key with the same request answers the
+     * (DG-504; the HTTP header and the MCP comment_create): the same key with the same request answers the
      * first thread again, read as the caller now (a thread they can no
      * longer see is `not-found`), with no second thread, notice or audit
      * row; with another request `idempotency-conflict`.
@@ -452,7 +467,10 @@ export function createCommentServices(config) {
         ],
       );
       const { actor, documentId, requestId } = input;
-      const { actor: _a, requestId: _r, ...request } = input;
+      // `via` (statistics only) stays out of the fingerprint: the same
+      // request over HTTP and over MCP is one request (DG-504 milestone 3),
+      // and the first call's `via` is the one kept.
+      const { actor: _a, requestId: _r, via: _v, ...request } = input;
       const retry = keys.retry(
         actor,
         COMMENT_THREAD_CREATE_OPERATION,
@@ -557,8 +575,8 @@ export function createCommentServices(config) {
     },
 
     /**
-     * POST /api/v1/comments/{threadId}/entries. `idempotencyKey` (DG-504,
-     * HTTP only) as createThread's: a repeat answers the first reply again,
+     * POST /api/v1/comments/{threadId}/entries. `idempotencyKey` (DG-504;
+     * the HTTP header and the MCP comment_reply) as createThread's: a repeat answers the first reply again,
      * read as the caller now.
      */
     async reply({ idempotencyKey, ...input }) {
@@ -569,23 +587,11 @@ export function createCommentServices(config) {
       );
       commandAudit(input.actor, COMMENT_AUDIT_ACTIONS.create, input.requestId);
       const via = viaOf(input.via);
-      const { actor: _a, requestId: _r, ...request } = input;
-      const retry = keys.retry(
-        input.actor,
-        COMMENT_REPLY_OPERATION,
-        idempotencyKey,
-        request,
-      );
+      const retry = replyRetry(idempotencyKey, input);
       return notifying(async (tx, notify) => {
         const state = await c.authenticate(tx, input.actor);
         const earlier = await keys.earlier(tx, retry, { lock: true });
-        if (earlier) {
-          await visibleThread(tx, input.actor, state, earlier.threadId);
-          const [e] = await tx.comments.entriesById([earlier.entryId]);
-          if (!e || e.threadId !== earlier.threadId)
-            throw new StoreError("not-found");
-          return entryDto(e, await authorMap(tx, [e.authorId]));
-        }
+        if (earlier) return earlierEntry(tx, input.actor, state, earlier);
         const { a, t } = await visibleThread(
           tx,
           input.actor,
@@ -606,6 +612,29 @@ export function createCommentServices(config) {
           entryId: e.id,
         });
         return entryDto(e, await authorMap(tx, [e.authorId]));
+      });
+    },
+
+    /**
+     * DG-504 milestone 3: the reply a keyed `reply` with the same key and
+     * request already made, read as the caller now, or null when the key is
+     * new; another request under the key is `idempotency-conflict`. The MCP
+     * comment_reply asks first when it also resolves, so a repeat neither
+     * resolves again nor learns a refusal the first call did not get. Reads
+     * only; the keyed `reply` still decides under the key's lock.
+     */
+    async earlierReply({ idempotencyKey, ...input }) {
+      exactInput(
+        input,
+        ["actor", "threadId", "body"],
+        ["mentions", "mentionGroups", "pictureId", "via"],
+      );
+      const retry = replyRetry(idempotencyKey, input);
+      if (!retry) return null;
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, input.actor);
+        const earlier = await keys.earlier(tx, retry, { lock: false });
+        return earlier ? earlierEntry(tx, input.actor, state, earlier) : null;
       });
     },
 

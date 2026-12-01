@@ -29,7 +29,7 @@ import {
   DocumentStoryError,
   buildDocumentStory,
 } from "../../../src/spec/story-starters/document-story.mjs";
-import { DOCUMENT_KIND, STORY_KIND } from "./documents.mjs";
+import { DOCUMENT_KIND, STORY_KIND, keyedOptions } from "./documents.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
 import { IMAGE_DATA_MAX_BYTES, IMAGE_DATA_MAX_CHARS } from "./image-tools.mjs";
@@ -573,7 +573,13 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
   /** An output field that may be null (strict schemas take no union type). */
   const nullable = (type) => ({ anyOf: [{ type }, { type: "null" }] });
 
-  /** A create as POST /api/v1/stories makes it, with the compiler's own diagnostics first. */
+  /**
+   * A create as POST /api/v1/stories makes it, with the compiler's own
+   * diagnostics first. DG-504 milestone 3: the call's `idempotencyKey`
+   * (protocol.mjs passes it on, `retry: "service"`) is the content create's
+   * key, fingerprinted over the verb's arguments as diagram_create's is, so
+   * a repeat answers the first story even when the built text would differ.
+   */
   async function createStory({ actor, args, requestId, state, yaml, name }) {
     checkSize(yaml);
     const result = await validated(actor, yaml);
@@ -588,6 +594,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
         },
         requestId: requestId ?? randomUUID(),
         ...(args.dryRun === true ? { dryRun: true } : {}),
+        ...keyedOptions("story", args, args.idempotencyKey),
       });
       if (created?.dryRun === true) {
         const { all: _all, ...merged } = mergedWith(
@@ -750,6 +757,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
       },
       create: {
         hint: "write",
+        retry: "service",
         summary: `Create a story in a folder from your own text. The front matter names the template (verb contract reads it). Placement, permission and validation are the app's, as POST /api/v1/stories: the story compiler checks the text, and an invalid story is refused with validation-failed and its diagnostics; every story and asset the envelope names is pinned as a save pins it. Returns {document, valid, diagnosticCount, diagnostics} (warnings only on success). dryRun: true checks the whole create and writes nothing.${PUBLIC_CREATE}`,
         properties: { folderId, title, text, dryRun, editLive: editLiveAll },
         required: ["title", "text"],
@@ -782,6 +790,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
       },
       "from-document": {
         hint: "write",
+        retry: "service",
         summary: `Create a story from a Markdown document (kind "doc") you may read, once: the document's title and subtitle make the cover, each top-level (#) section a slide (with a section divider when it has ## subsections, then one slide per ##), each slide its section's first paragraph, up to ${DOCUMENT_STORY_LIST_ITEMS} list items and the figures it embeds (::diagram, ::image, ::story, ::element stay live references); code, tables, guidance and footnotes stay out, long text is shortened at a word, and the end slide's required texts are left as {{placeholders}} for you to fill with verb write. The design (template, default the tenant's default) must have the slide kind from-document; the story names the document as its source but does not follow later changes. headings chooses some top-level sections. At most ${DOCUMENT_STORY_SLIDES_MAX} slides. The create is verb create's. Returns {document, valid, diagnosticCount, diagnostics, slides: [{id, layout}], placeholders, sourceDocumentId} (dryRun: and text, the story that would be created).${PUBLIC_CREATE}`,
         properties: {
           documentId,

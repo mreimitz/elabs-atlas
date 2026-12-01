@@ -525,14 +525,21 @@ test("hosted MCP comment tools on PostgreSQL: the person's own permissions", asy
         ["comment_reattach", { threadId, anchor: element("root") }],
       ];
       const before = (await entryRows(threadId)).length;
-      for (const [toolName, args] of calls)
-        assert.deepEqual(
-          withoutRequestId(
-            await refused(outsider, toolName, args, "not-found"),
-          ),
-          expected,
+      // DG-504 milestone 3: comment_create and comment_reply are keyed
+      // writes, so their refusal also answers the key (a generated one here),
+      // like every keyed write; the rest of the answer is the same.
+      const keyed = new Set(["comment_create", "comment_reply"]);
+      for (const [toolName, args] of calls) {
+        const { idempotencyKey, ...answer } = withoutRequestId(
+          await refused(outsider, toolName, args, "not-found"),
+        );
+        assert.equal(
+          typeof idempotencyKey === "string",
+          keyed.has(toolName),
           toolName,
         );
+        assert.deepEqual(answer, expected, toolName);
+      }
       // An unknown id is the same answer.
       assert.deepEqual(
         withoutRequestId(

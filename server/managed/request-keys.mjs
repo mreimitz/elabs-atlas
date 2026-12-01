@@ -12,8 +12,12 @@ import { requireUuid } from "./facts.mjs";
  * its exact shape). A document's and a story's key is DG-343's
  * `content.create` (content-services.mjs).
  *
- * These keys are HTTP only: the hosted MCP tools keep their own key space
- * (`mcp.write`, mcp-retries.mjs), so an HTTP key and an MCP key never match.
+ * From milestone 3 the hosted MCP folder_create, comment_create and
+ * comment_reply pass their `idempotencyKey` to the same services, so a key
+ * sent over HTTP and repeated over MCP (or the other way) answers the first
+ * item. A key those tools kept before milestone 3 lives in the generic MCP
+ * key space (`mcp.write`, mcp-retries.mjs); protocol.mjs looks there first,
+ * so it still replays.
  */
 export const COMMENT_THREAD_CREATE_OPERATION = "comment.thread.create";
 export const COMMENT_REPLY_OPERATION = "comment.reply";

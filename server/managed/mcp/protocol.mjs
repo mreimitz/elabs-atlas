@@ -15,7 +15,11 @@ import {
   storedSelection,
 } from "./groups.mjs";
 import { facadeProblems } from "./facades.mjs";
-import { genericRetryFor, replaySubjects } from "./retry-keys.mjs";
+import {
+  genericRetryFor,
+  replaySubjects,
+  serviceRetryFor,
+} from "./retry-keys.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { currentCallScope, openCallScope } from "../call-scope.mjs";
 import {
@@ -662,19 +666,7 @@ export function createMcpProtocol({
       const earlier = fresh
         ? null
         : await retries.find({ actor, key, request });
-      if (earlier) {
-        const subjects = replaySubjects(tool, args, earlier.answer);
-        for (const documentId of subjects.documents)
-          await retries.readDocument({ actor, documentId });
-        for (const folderId of subjects.folders)
-          await retries.readFolder({ actor, folderId });
-        return {
-          ...(earlier.verb === undefined ? {} : { verb: earlier.verb }),
-          ...earlier.answer,
-          idempotencyKey: key,
-          replayed: true,
-        };
-      }
+      if (earlier) return replayOf(tool, { actor, args, key, earlier });
       const value = await run();
       try {
         await retries.record({
@@ -693,6 +685,58 @@ export function createMcpProtocol({
           tool: tool.name,
           code: error?.code,
         });
+      }
+      return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+        ? { ...value, idempotencyKey: key }
+        : value;
+    });
+  }
+
+  /** A kept generic answer's pins again, after the reads its replay checks as the person. */
+  async function replayOf(tool, { actor, args, key, earlier }) {
+    const subjects = replaySubjects(tool, args, earlier.answer);
+    for (const documentId of subjects.documents)
+      await retries.readDocument({ actor, documentId });
+    for (const folderId of subjects.folders)
+      await retries.readFolder({ actor, folderId });
+    return {
+      ...(earlier.verb === undefined ? {} : { verb: earlier.verb }),
+      ...earlier.answer,
+      idempotencyKey: key,
+      replayed: true,
+    };
+  }
+
+  /**
+   * DG-504 milestone 3: runs a write whose key its service keeps
+   * (serviceRetryFor): `run` passes the key on, so the same key and request
+   * over HTTP or MCP answers the first item, read as the person now, and
+   * another request under the key is `conflict`. A caller's key is first
+   * looked up where the generic key kept it before milestone 3 (`mcp.write`,
+   * `args` without the key): a match replays that answer's pins
+   * (`replayed: true`), so a retry across the deploy writes nothing twice.
+   */
+  async function serviceKeyedWrite(tool, { actor, args, key, fresh, run }) {
+    return oneAtATime(`${actor?.id} ${key}`, async () => {
+      if (!fresh && retries) {
+        const request = { version: 1, tool: tool.name, arguments: args };
+        const earlier = await retries.find({ actor, key, request });
+        if (earlier) return replayOf(tool, { actor, args, key, earlier });
+      }
+      let value;
+      try {
+        value = await run();
+      } catch (error) {
+        // The service's own refusal of a reused key (request-keys.mjs) is
+        // the MCP `conflict` every other reused key answers.
+        if (
+          error?.name === "StoreError" &&
+          error.code === "idempotency-conflict"
+        )
+          throw new StoreError("conflict", { cause: error });
+        throw error;
       }
       return value !== null &&
         typeof value === "object" &&
@@ -750,16 +794,29 @@ export function createMcpProtocol({
       // the tool itself never sees the key. Only a generically keyed call
       // loses it: a facade verb with its own key (media promote) gets it.
       const generic = write === true && genericRetryFor(tool, args);
+      // DG-504 milestone 3: a tool whose service keeps the key gets it,
+      // generated when the call has none, so its answer can be retried.
+      const service = write === true && serviceRetryFor(tool, args);
       const { idempotencyKey: genericKey, ...unkeyed } = args;
-      const runArgs = generic ? unkeyed : args;
-      if (generic && args.dryRun === true && genericKey !== undefined)
+      if (
+        (generic || service) &&
+        args.dryRun === true &&
+        genericKey !== undefined
+      )
         throw new ToolArgumentError([
           "idempotencyKey: not with dryRun: true (a dry run writes nothing to repeat).",
         ]);
       const keyed = generic && args.dryRun !== true;
+      const serviceKeyed = service && args.dryRun !== true;
       if (keyed && !retries && genericKey !== undefined)
         throw new StoreError("unavailable");
-      if (keyed && retries) state.genericKey = genericKey ?? randomUUID();
+      if ((keyed && retries) || serviceKeyed)
+        state.genericKey = genericKey ?? randomUUID();
+      const runArgs = generic
+        ? unkeyed
+        : serviceKeyed
+          ? { ...unkeyed, idempotencyKey: state.genericKey }
+          : args;
       // A key the server made has never been used: nothing to look up.
       const fresh = genericKey === undefined;
       const runTool = () =>
@@ -782,7 +839,16 @@ export function createMcpProtocol({
                 logger,
                 requestId,
               })
-          : runTool;
+          : serviceKeyed
+            ? () =>
+                serviceKeyedWrite(tool, {
+                  actor,
+                  args: unkeyed,
+                  key: state.genericKey,
+                  fresh,
+                  run: runTool,
+                })
+            : runTool;
       // The audit entry is part of the work, so a write that ends after its
       // call was answered `timed-out` is still logged with its request ID.
       const work = Promise.resolve()

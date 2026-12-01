@@ -83,6 +83,7 @@ import {
 import type { OpeningTab } from "./explore-session";
 import type { ExploreOpeningProps } from "./opening";
 import { ScenePreview, type ScenePicture } from "./scene-preview";
+import { boardSelectionEscape } from "./story-escape";
 import {
   BOARD_EDIT_LABELS as E,
   BOARD_LABELS as L,
@@ -494,13 +495,12 @@ export function StoryBoard({
     return () => document.removeEventListener("keydown", onKey);
   }, [playRoute, onStart, editing]);
 
-  // Escape lets go of the selected scene (editing rule 4), unless a field or menu used it.
+  // Escape lets go of the selected scene (editing rule 4), unless a field or menu used it; the
+  // key is used then, so an app layer beneath (a search's marks) waits for the next Escape.
   useEffect(() => {
     if (!editing || !selection) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (typing(event.target)) return;
-      setSelection(null);
+      if (boardSelectionEscape(event, typing(event.target))) setSelection(null);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

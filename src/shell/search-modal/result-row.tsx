@@ -5,7 +5,7 @@
  * the answer's ranges. The row is a cmdk item: the list owns the selection, the selected row
  * carries `data-selected`.
  */
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, PanelTop } from "lucide-react";
 import { CommandItem, CommandShortcut } from "@elabs-ai/components-ui";
 import { kindListIcon } from "../../managed/asset-kinds";
 import type { CommentSearchHit, SearchHit } from "../../managed/guards";
@@ -72,10 +72,13 @@ function Side({
   path,
   date,
   owner,
+  tabbed,
 }: {
   path?: string;
   date?: string;
   owner?: SearchHit["owner"];
+  /** DG-484: the asset has a tab (contract 4 section 6a). */
+  tabbed?: boolean;
 }) {
   return (
     <span
@@ -93,8 +96,24 @@ function Side({
       {date ? (
         <span className="shrink-0 text-foreground-3 tabular-nums">{date}</span>
       ) : null}
+      {tabbed ? <TabMark /> : null}
       <Owner owner={owner} />
     </span>
+  );
+}
+
+/** DG-484: the asset already has a tab (build spec section 3, "Open in a tab"). */
+function TabMark() {
+  return (
+    <WithTooltip label={SEARCH_LABELS.tabMark} side="top">
+      <span
+        className="inline-flex size-[18px] shrink-0 items-center justify-center text-primary-text"
+        data-search-tab-mark=""
+        role="img"
+      >
+        <PanelTop aria-hidden="true" className="size-[14px]" />
+      </span>
+    </WithTooltip>
   );
 }
 
@@ -175,6 +194,7 @@ export function HitRow({
   onSelect,
   value,
   dateField = "updated",
+  tabbed,
 }: {
   /** DG-483: which date the row shows (the time chip's Updated or Created). */
   dateField?: DateField;
@@ -185,6 +205,8 @@ export function HitRow({
   path: string;
   value: string;
   onSelect: () => void;
+  /** DG-484: the asset has a tab; the row carries the tab mark. */
+  tabbed?: boolean;
 }) {
   const Icon = kindListIcon(hit.kind);
   return (
@@ -219,6 +241,7 @@ export function HitRow({
             : undefined
         }
         owner={hit.owner}
+        tabbed={tabbed}
       />
       <Evidence hit={hit} part={part} />
       <Missing words={hit.missing} />
@@ -293,11 +316,14 @@ export function LocalRow({
   path,
   value,
   onSelect,
+  tabbed,
 }: {
   row: Extract<ModalRow, { type: "recent" | "action" }>;
   path?: string;
   value: string;
   onSelect: () => void;
+  /** DG-484: a recent asset that has a tab carries the tab mark. */
+  tabbed?: boolean;
 }) {
   if (row.type === "recent") {
     const Icon = kindListIcon(row.item.kind);
@@ -308,6 +334,7 @@ export function LocalRow({
         className={ROW}
         data-search-row="recent"
         data-search-hit="document"
+        data-search-id={row.item.id}
       >
         <Icon
           aria-hidden="true"
@@ -319,7 +346,7 @@ export function LocalRow({
         >
           {row.item.title}
         </span>
-        <Side path={path} owner={row.item.owner} />
+        <Side path={path} owner={row.item.owner} tabbed={tabbed} />
       </CommandItem>
     );
   }

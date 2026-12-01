@@ -58,6 +58,7 @@ import { SidebarEdge, useSidebarWidth } from "./sidebar-sash"; // DG-153
 import { useLibraryAutoRail } from "./use-workspace-layout"; // DG-284
 import { BrandMark } from "./brand-mark";
 import { WithTooltip } from "./with-tooltip";
+import { FindLayer } from "./find-marks/find-bar"; // DG-484
 import { DialogShell } from "./dialog-shell";
 import { SettingsDialog } from "./settings-dialog";
 import { useGateSession } from "./sign-in-screen";
@@ -313,6 +314,8 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
               {...tabpanel}
             >
               {children}
+              {/* DG-484: the find bar and the marks of the shown tab's finding. */}
+              <FindLayer />
             </div>
           </div>
         </div>

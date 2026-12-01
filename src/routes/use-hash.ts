@@ -28,6 +28,7 @@ import {
   managedDocumentId,
   managedPath,
 } from "../state/managed-path";
+import { FIND_PARAM, readFind, writeFind } from "./find-param";
 
 /**
  * The live `location.hash`, as it is. `useHash()` below is what the galleries read.
@@ -152,6 +153,11 @@ export type Route =
       section?: string;
       /** DG-214: `&compare=<from>..<to>` opens the compare review on these two versions. */
       compare?: ComparePair;
+      /**
+       * DG-484 (RS-38 contract 3 section 4): `&find=<words>`, the search question's folded
+       * words; the destination marks them and shows the find bar (`shell/find-marks/`).
+       */
+      find?: readonly string[];
       /** DG-213: `&history=<revisionId>` opens Versions on that version (an entry's Copy link). */
       history?: string;
       /** DG-251: `&figure=<id>` opens the Web presentation's lightbox on that figure. */
@@ -236,6 +242,8 @@ export type Route =
       render?: boolean;
       draft?: boolean;
       scene?: string;
+      /** DG-484: `&find=<words>`, as on a document's address. */
+      find?: readonly string[];
     };
 
 /** DG-289: the story player's hash prefix (navigation.ts `DEEP_LINK_PREFIX` without the `#`). */
@@ -300,6 +308,10 @@ export function parseRoute(hash: string): Route {
   const focusPart = parts.find((part) => part.startsWith("focus="));
   const focus = focusPart ? decodeSegment(focusPart.slice(6)) : "";
   const lensVisual = parts.some((part) => part === `${LENS_PARAM}=visual`);
+  const findPart = parts.find((part) => part.startsWith(`${FIND_PARAM}=`));
+  const find = findPart
+    ? readFind(findPart.slice(FIND_PARAM.length + 1))
+    : null;
   const intoPart = parts.find((part) => part.startsWith("into="));
   const into = intoPart ? decodeSegment(intoPart.slice(5)).split(".") : [];
   // DG-93 D4b: up to MAX_DRILL_HOPS (16) hops; a chain may name a document twice (drill-ins
@@ -315,6 +327,7 @@ export function parseRoute(hash: string): Route {
     ...(Number.isInteger(step) && step >= 0 ? { step } : {}),
     ...(focus !== "" && focus.length <= 200 ? { focus } : {}),
     ...(lensVisual ? { lens: "visual" as const } : {}),
+    ...(find ? { find } : {}),
   };
   const head =
     parts.find((part) => !part.includes("=") && part !== PRESENT_PARAM) ?? "";
@@ -473,6 +486,7 @@ export function parseRoute(hash: string): Route {
           : {}),
         ...(print && parts.includes(STORY_DRAFT_PARAM) ? { draft: true } : {}),
         ...(scene && STORY_SCENE_KEY.test(scene) ? { scene } : {}),
+        ...(find ? { find } : {}),
       };
     }
   }
@@ -522,6 +536,12 @@ function blockRouteOf(
     : null;
 }
 
+/** DG-484: a story address's `&find=` part, or nothing. */
+function storyFind(words: readonly string[] | undefined): string {
+  const value = words ? writeFind(words) : null;
+  return value === null ? "" : `&${FIND_PARAM}=${value}`;
+}
+
 /** The canonical hash of a route (`parseRoute(toHash(r))` equals `r`). */
 export function toHash(route: Route): string {
   switch (route.kind) {
@@ -562,6 +582,8 @@ export function toHash(route: Route): string {
         FIGURE_ID.test(route.figure)
       )
         params.push(`figure=${route.figure}`);
+      const findValue = route.find ? writeFind(route.find) : null;
+      if (findValue !== null) params.push(`${FIND_PARAM}=${findValue}`);
       const head =
         managedId !== null
           ? `${MANAGED_DOC_PREFIX}${managedId}`
@@ -593,7 +615,7 @@ export function toHash(route: Route): string {
     case "dev":
       return `#${DEV_PREFIX}${route.name}`;
     case "story":
-      return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}`;
+      return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}${storyFind(route.find)}`;
     case "managed":
       switch (route.view) {
         case "trash":

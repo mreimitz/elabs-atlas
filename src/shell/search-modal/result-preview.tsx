@@ -62,6 +62,11 @@ export interface PreviewActions {
   showInFolder: () => void;
   /** Copy `text` to the clipboard; the label of the button flips to "Copied" for a moment. */
   copy: (text: string) => void;
+  /**
+   * DG-484 (contract 4 section 6a): add the asset's tab behind the modal; `tabbed` when the asset
+   * already has one.
+   */
+  openTab?: { run: () => void; tabbed: boolean };
 }
 
 function StateDot({ state }: { state: SearchHit["state"] }) {
@@ -217,6 +222,27 @@ function ActionRow({
           {SEARCH_LABELS.buttons.open}
         </Button>
       </WithTooltip>
+      {actions.openTab ? (
+        <WithTooltip
+          label={
+            actions.openTab.tabbed
+              ? SEARCH_LABELS.openTab.alreadyTip
+              : SEARCH_LABELS.openTab.tip
+          }
+          shortcut={shortcutText(["Shift", "↵"])}
+          side="top"
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            className="ms-2.5"
+            onClick={actions.openTab.run}
+            data-search-open-tab=""
+          >
+            {SEARCH_LABELS.openTab.button}
+          </Button>
+        </WithTooltip>
+      ) : null}
       {hit && canEdit(hit) ? (
         <IconButton
           icon={<Pencil aria-hidden="true" />}

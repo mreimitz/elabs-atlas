@@ -91,6 +91,23 @@ import { useTimeFilter } from "./use-time-filter";
 import type { ModalRow, ModalSection, SearchAction } from "./types";
 import { useSearchActions } from "./use-search-actions";
 import { referenceLine } from "./model";
+// DG-484: Open lands on the finding (`&find=`); Open tab adds the asset's tab behind the modal.
+import {
+  afterOpenTab,
+  findLinkOf,
+  findQuestionWords,
+  openPlanOf,
+  openTabStatus,
+  openWithPlan,
+  withOpenTabHint,
+  type OpenDeps,
+} from "./model";
+import { findActions } from "../find-marks/find-store";
+import { pendingFindings } from "../pending-finding";
+import {
+  updateExternalDocument,
+  type ExternalDocument,
+} from "../../state/external-documents";
 
 const RETRY = "search:retry";
 /** After this long without an answer a 2 px progress line shows under the question row. */
@@ -134,6 +151,15 @@ export function SearchModal({
   const [listEl, setListEl] = useState<HTMLElement | null>(null);
   // The selection follows the first row until the person moves it (rows arrive after opening).
   const moved = useRef(false);
+  // DG-484: the assets this modal session opened in a tab, and the status text after Open tab.
+  const openPaths = useMode((s) => s.openPaths);
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  const [tabNote, setTabNote] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    setOpened([]);
+    setTabNote(null);
+  }, [open]);
 
   const typed = query.trim();
   const actionWords = actionQuery(query);
@@ -276,6 +302,57 @@ export function SearchModal({
   }, [listEl]);
   const current = rows.find((r) => r.key === selected);
   const part = parts[selected] ?? 0;
+  // DG-484: the words the destination marks; a new question or tab ends the Open tab note.
+  const findWords = useMemo(
+    () => findQuestionWords(typed, answer),
+    [typed, answer],
+  );
+  useEffect(() => setTabNote(null), [typed, shownTab]);
+  const hasTab = (id: string) => openPaths.includes(managedPath(id));
+
+  /**
+   * DG-484: Open tab. The asset's tab is added behind the modal (as `tabs-persistence.ts`
+   * restores one) and keeps its first finding until it is first shown; the modal keeps its
+   * question, filters, tab, scroll and selection, and focus returns to the field.
+   */
+  const openInTab = (row: ModalRow | undefined) => {
+    if (row?.type !== "hit" && row?.type !== "recent") return;
+    const asset =
+      row.type === "hit"
+        ? {
+            id: row.hit.id,
+            title: row.hit.title,
+            kind: row.hit.kind,
+            folderId: row.hit.folderId,
+          }
+        : row.item;
+    const path = managedPath(asset.id);
+    const hadTab = modeStore.get().openPaths.includes(path);
+    if (!hadTab) {
+      modeActions.addTab(path);
+      updateExternalDocument(path, {
+        title: asset.title,
+        kind: asset.kind as ExternalDocument["kind"],
+        ...(asset.folderId ? { folderId: asset.folderId } : {}),
+      });
+    }
+    if (row.type === "hit") {
+      const link = findLinkOf(row.hit, parts[row.key] ?? 0, findWords);
+      if (link !== linkOf(row.hit, parts[row.key] ?? 0))
+        pendingFindings.set(path, { link, words: findWords });
+    }
+    const next = afterOpenTab({ opened }, asset, hadTab);
+    setOpened(next.opened);
+    setTabNote(openTabStatus(next.opened.length, hadTab));
+    field.current?.focus();
+  };
+  /** Cmd/Ctrl+click or a middle click on a row: the row under the pointer, in a tab. */
+  const rowAt = (target: EventTarget | null): ModalRow | undefined => {
+    const item =
+      target instanceof Element ? target.closest("[cmdk-item]") : null;
+    const value = item?.getAttribute("data-value");
+    return value ? rows.find((r) => r.key === value) : undefined;
+  };
 
   const pathOf = (folderId: string | null | undefined) =>
     folderTrail(folderId, folders).join(" / ");
@@ -288,25 +365,43 @@ export function SearchModal({
           ? row.item.place
           : "";
 
-  const openHit = (hit: SearchHit, at: number, edit = false) => {
-    const path = managedPath(hit.id);
-    if (edit) return runOpen(path, "edit");
-    const link = linkOf(hit, at);
-    if (link === `#m/doc/${hit.id}`) return runOpen(path);
-    run(
-      () => {
-        if (flushAuthoring()) window.location.hash = link;
-      },
-      () => focusDocTab(path),
-    );
+  // DG-484: an Open that goes drops the asset's pending Open tab finding (`openWithPlan`).
+  const openDeps: OpenDeps = {
+    forgetPending: (path) => void pendingFindings.take(path),
+    openDocument: (path, mode) => {
+      runOpen(path, mode);
+      return modeStore.get().pendingOpen === null;
+    },
+    goTo: (path, link, find) => {
+      let went = false;
+      run(
+        () => {
+          if (!flushAuthoring()) return;
+          went = true;
+          // The finding lands where the link goes, even when the route is redirected.
+          if (find) findActions.start(path, find);
+          window.location.hash = link;
+        },
+        () => focusDocTab(path),
+      );
+      return went;
+    },
   };
+  const openHit = (hit: SearchHit, at: number, edit = false) =>
+    openWithPlan(
+      openPlanOf(managedPath(hit.id), hit, at, findWords, edit),
+      openDeps,
+    );
   const openRow = (row: ModalRow | undefined, edit = false) => {
     if (!row) return;
     switch (row.type) {
       case "hit":
         return openHit(row.hit, parts[row.key] ?? 0, edit);
       case "recent":
-        return runOpen(managedPath(row.item.id), edit ? "edit" : undefined);
+        return openWithPlan(
+          openPlanOf(managedPath(row.item.id), null, 0, findWords, edit),
+          openDeps,
+        );
       case "comment":
         return run(
           () => openCommentThread(row.comment.documentId, row.comment.threadId),
@@ -322,7 +417,7 @@ export function SearchModal({
     const text =
       what === "reference"
         ? referenceLine(current.hit)
-        : `${window.location.origin}${window.location.pathname}${linkOf(current.hit, part)}`;
+        : `${window.location.origin}${window.location.pathname}${findLinkOf(current.hit, part, findWords)}`;
     if (!text) return;
     const show = (value: string) => {
       setCopied(value);
@@ -344,6 +439,16 @@ export function SearchModal({
       if (id) handOff(() => explorerActions.open(id));
     },
     copy,
+    ...(current?.type === "hit" || current?.type === "recent"
+      ? {
+          openTab: {
+            run: () => openInTab(current),
+            tabbed: hasTab(
+              current.type === "hit" ? current.hit.id : current.item.id,
+            ),
+          },
+        }
+      : {}),
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -357,6 +462,12 @@ export function SearchModal({
     if (event.key === "Enter" && mod) {
       event.preventDefault();
       openRow(current, true);
+      return;
+    }
+    // DG-484: Shift+Enter is Open tab; the modal stays.
+    if (event.key === "Enter" && event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      openInTab(current);
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -379,11 +490,15 @@ export function SearchModal({
     }
   };
 
-  const hints = keyHints({
-    list: actionWords !== null ? "actions" : typed === "" ? "recent" : "answer",
-    row: current,
-    rows: rows.length,
-  });
+  const hints = withOpenTabHint(
+    keyHints({
+      list:
+        actionWords !== null ? "actions" : typed === "" ? "recent" : "answer",
+      row: current,
+      rows: rows.length,
+    }),
+    current,
+  );
   const progress = useAfter(find.pending, PROGRESS_AFTER_MS);
   const empty =
     asking && !find.pending && answer
@@ -611,6 +726,26 @@ export function SearchModal({
               className="max-h-none min-h-0 overflow-y-auto pb-3 pt-1"
               data-search-list=""
               ref={setListEl}
+              // DG-484: Cmd/Ctrl+click and a middle click on a row are Open tab.
+              onClickCapture={(event) => {
+                if (!(event.metaKey || event.ctrlKey)) return;
+                const row = rowAt(event.target);
+                if (row?.type !== "hit" && row?.type !== "recent") return;
+                event.preventDefault();
+                event.stopPropagation();
+                openInTab(row);
+              }}
+              onMouseDown={(event) => {
+                if (event.button === 1 && rowAt(event.target))
+                  event.preventDefault();
+              }}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                const row = rowAt(event.target);
+                if (row?.type !== "hit" && row?.type !== "recent") return;
+                event.preventDefault();
+                openInTab(row);
+              }}
             >
               {notice ? (
                 <div
@@ -711,6 +846,7 @@ export function SearchModal({
                           dateField={dateField}
                           path={pathOf(row.hit.folderId)}
                           onSelect={select}
+                          tabbed={hasTab(row.hit.id)}
                         />
                       );
                     if (row.type === "comment")
@@ -729,6 +865,7 @@ export function SearchModal({
                         row={row}
                         path={rowPath(row)}
                         onSelect={select}
+                        tabbed={row.type === "recent" && hasTab(row.item.id)}
                       />
                     );
                   })}
@@ -810,7 +947,7 @@ export function SearchModal({
               data-search-status=""
               className="ms-auto tabular-nums"
             >
-              {status}
+              {tabNote ?? status}
             </p>
           </div>
         </Command>

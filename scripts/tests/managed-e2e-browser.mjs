@@ -62942,6 +62942,477 @@ async function searchTagsWalk(browser, origin, { name }) {
 }
 
 /**
+ * DG-484 (RS-38 contract 4 section 6a): what the shown asset marks after Open. Read from the
+ * page's highlight registry: how many findings are marked, the current one's text, whether it
+ * is wholly in view inside the pane, and the find bar's count.
+ */
+async function findingShown(page) {
+  return page.evaluate(() => {
+    const registry = globalThis.CSS?.highlights;
+    const all = registry?.get("atlas-find");
+    const current = registry?.get("atlas-find-current");
+    const range = current ? [...current][0] : null;
+    const pane = document.getElementById("diagram-workspace");
+    const box = pane?.getBoundingClientRect();
+    const rect = range?.getBoundingClientRect();
+    return {
+      supported: Boolean(registry),
+      others: all ? all.size : 0,
+      current: current ? current.size : 0,
+      text: range ? range.toString() : "",
+      inView: Boolean(
+        rect &&
+        box &&
+        rect.height > 0 &&
+        rect.top >= box.top &&
+        rect.bottom <= Math.min(box.bottom, window.innerHeight),
+      ),
+      bar:
+        document
+          .querySelector('[data-slot="find-bar"] [data-find-count]')
+          ?.textContent?.trim() ?? "",
+    };
+  });
+}
+
+/** A Markdown document whose matched section is below the fold, after long filler sections. */
+function findDocument(title, sentence) {
+  const filler = Array.from(
+    { length: 6 },
+    (_, at) =>
+      `## Background ${at + 1}\n\n${"The platform keeps its parts apart and documents each one. ".repeat(12)}\n`,
+  ).join("\n");
+  return `# ${title}\n\n${filler}\n## Recovery drill\n\n${sentence}\n`;
+}
+
+/** Letters only: the server's search matches inside words, so a digit would widen a query. */
+function letterStamp() {
+  return randomUUID()
+    .slice(0, 8)
+    .replace(/\d/g, (digit) => "ghijklmnop"[digit]);
+}
+
+/**
+ * Step 24c (DG-484, RS-38 contract 4 section 6a): Open on a content hit. Enter closes the
+ * search; the asset shows in its tab at the first finding, which is in view and marked with the
+ * amber, the other finding with the yellow; the find bar reads "1 of 2"; F3 and Shift+F3 step;
+ * Escape removes the marks and the address's `&find=`. The document's source and head revision
+ * are the same before and after (the marks are never written). In the light and the dark theme.
+ */
+async function searchOpenFindingWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-open-finding");
+  await signIn(page, origin, name);
+  const who = `${name.split(" ")[0]}: Open at the finding`;
+  const root = await personalRootId(page);
+  const stamp = letterStamp();
+  const word = `Quokka${stamp}`;
+  const made = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: root,
+    title: `Runbook ${stamp}`,
+    kind: "doc",
+    yaml: findDocument(
+      `Runbook ${stamp}`,
+      `The ${word} drill runs every quarter. Each ${word} result is logged.`,
+    ),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} — a document whose matched section is below the fold`,
+    made.status === 201,
+    outcome(made),
+  );
+  const id = made.body.id;
+  const before = await headOf(page, id);
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  const input = search.locator("[cmdk-input]");
+  const bar = page.locator('[data-slot="find-bar"]');
+  const lower = word.toLowerCase();
+
+  for (const theme of [LIGHT, DARK]) {
+    const tag = `(${theme})`;
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await input.fill(word);
+    await expect(
+      search.locator(`[data-search-row][data-search-id="${id}"]`),
+    ).toHaveCount(1, { timeout: 30000 });
+    await page.keyboard.press("Enter");
+    await verify(
+      `${who}: Enter closes the search and shows the asset in its tab, its address carrying the words ${tag}`,
+      async () => {
+        await expect(search).toBeHidden();
+        await expect(page).toHaveURL(
+          new RegExp(`#m/doc/${id}.*find=${lower}`),
+          { timeout: 30000 },
+        );
+        await expect(
+          page.locator(
+            '[data-slot="doc-tabs"] [role="tab"][aria-selected="true"]',
+            { hasText: `Runbook ${stamp}` },
+          ),
+        ).toBeVisible();
+      },
+    );
+    await verify(`${who}: the find bar reads "1 of 2" ${tag}`, () =>
+      expect(bar.locator("[data-find-count]")).toHaveText("1 of 2", {
+        timeout: 30000,
+      }),
+    );
+    const shown = await findingShown(page);
+    check(
+      `${who}: the first finding is in view and marked as the current one, the other marked as a hit ${tag}`,
+      shown.supported &&
+        shown.current === 1 &&
+        shown.others === 1 &&
+        shown.text.toLowerCase() === lower &&
+        shown.inView,
+      JSON.stringify(shown),
+    );
+    await shot(page, `search-open-finding-${theme}`);
+    await page.keyboard.press("F3");
+    await verify(`${who}: F3 steps to the next finding ${tag}`, () =>
+      expect(bar.locator("[data-find-count]")).toHaveText("2 of 2"),
+    );
+    await page.keyboard.press("Shift+F3");
+    await verify(`${who}: Shift+F3 steps back ${tag}`, () =>
+      expect(bar.locator("[data-find-count]")).toHaveText("1 of 2"),
+    );
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Escape");
+    await verify(
+      `${who}: Escape removes the marks, the find bar and the address's words ${tag}`,
+      async () => {
+        await expect(bar).toHaveCount(0);
+        await expect(page).not.toHaveURL(/find=/);
+        await expect(page).toHaveURL(new RegExp(`#m/doc/${id}`));
+        const after = await findingShown(page);
+        if (after.current + after.others !== 0)
+          throw new Error(`still marked: ${JSON.stringify(after)}`);
+      },
+    );
+  }
+  const after = await headOf(page, id);
+  check(
+    `${who}: the document's source and head revision are byte-equal before and after`,
+    before.yaml !== null &&
+      after.yaml === before.yaml &&
+      after.document?.headRevisionId === before.document?.headRevisionId,
+    `${before.statuses} ${after.statuses}`,
+  );
+  return page;
+}
+
+/**
+ * Step 24d (DG-484, RS-38 contract 4 section 6a): Open tab. In a short window, with eight rows,
+ * the list scrolled to its end and the sixth row selected, Shift+Enter on three rows leaves the
+ * search open with the same question, the selection where it was and the list at the same
+ * (non-zero) scroll position; three tabs are added behind it without showing one; the three
+ * rows carry the tab mark; the status reads "Opened in a tab · 3 open", then "Already open in a
+ * tab · 3 open" for a row that has one.
+ * Cmd/Ctrl+click on a fourth row, the preview's Open tab button on a fifth and a middle click
+ * on a sixth open them in tabs too, and with the question cleared Shift+Enter on a Recent row
+ * does the same; the search stays and the address does not move. Showing one of those tabs
+ * lands on its finding, marked, with the find bar. In the light and the dark theme.
+ */
+async function searchOpenTabWalk(browser, origin, { name }) {
+  let page;
+  for (const theme of [LIGHT, DARK]) {
+    // A fresh session per theme: the light pass's seven tabs would overflow the tab strip, and
+    // the dark pass's tabs would not be tabs in it.
+    ({ page } = await person(browser, `search-open-tab-${theme}`));
+    await signIn(page, origin, name);
+    const root = await personalRootId(page);
+    const tag = `(${theme})`;
+    const who = `${name.split(" ")[0]}: Open tab ${tag}`;
+    const stamp = letterStamp();
+    const word = `Wombat${stamp}`;
+    const TITLES = [
+      "One",
+      "Two",
+      "Three",
+      "Four",
+      "Five",
+      "Six",
+      "Seven",
+      "Eight",
+    ].map((suffix) => `Tabbed ${stamp} ${suffix}`);
+    const made = [];
+    for (const title of TITLES)
+      made.push(
+        await apiAgain(page, "POST", "/api/v1/documents", {
+          folderId: root,
+          title,
+          kind: "doc",
+          yaml: findDocument(title, `The ${word} check is part of the drill.`),
+          schemaVersion: "1",
+          dependencySelections: [],
+        }),
+      );
+    check(
+      `Setup: ${who} — eight documents sharing a word below the fold`,
+      made.every((one) => one.status === 201),
+      made.map(outcome).join(", "),
+    );
+    const titleOf = (id) => made.find((one) => one.body.id === id).body.title;
+    await preferTheme(page, theme);
+    // A short window: the eight rows do not fit, so the list scrolls.
+    await page.setViewportSize({ width: VIEWPORT.width, height: 560 });
+    await freshHome(page, origin, name);
+    const search = page.getByRole("dialog", { name: "Search Atlas" });
+    const input = search.locator("[cmdk-input]");
+    const status = search.locator("[data-search-status]");
+    const list = search.locator("[data-search-list]");
+    const selected = search.locator('[data-search-row][aria-selected="true"]');
+    const rowOf = (id) =>
+      search.locator(`[data-search-row="hit"][data-search-id="${id}"]`);
+    const tabOf = (title) =>
+      page.locator('[data-slot="doc-tabs"] [role="tab"]', { hasText: title });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await input.fill(word);
+    await expect(
+      search.locator("[data-search-row]", { hasText: `Tabbed ${stamp}` }),
+    ).toHaveCount(8, { timeout: 30000 });
+    const homeUrl = page.url();
+    // The list scrolled to its end, the pointer on the sixth row selects it.
+    await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await search.locator("[data-search-row]").nth(5).hover();
+    const scrolled = await list.evaluate((el) => el.scrollTop);
+    check(
+      `Setup: ${who} — the list is scrolled down before Open tab`,
+      scrolled > 0,
+      `scrollTop ${scrolled}`,
+    );
+    const opened = [];
+    let drift = "";
+    for (let at = 0; at < 3; at++) {
+      if (at > 0) await page.keyboard.press("ArrowDown");
+      const id = await selected.getAttribute("data-search-id");
+      const scroll = await list.evaluate((el) => el.scrollTop);
+      await page.keyboard.press("Shift+Enter");
+      await expect(status).toHaveText(`Opened in a tab · ${at + 1} open`, {
+        timeout: 30000,
+      });
+      const now = await selected.getAttribute("data-search-id");
+      const scrollNow = await list.evaluate((el) => el.scrollTop);
+      if (
+        now !== id ||
+        scroll === 0 ||
+        scrollNow !== scroll ||
+        (await input.inputValue()) !== word
+      )
+        drift += `${id} -> ${now}, scroll ${scroll} -> ${scrollNow}; `;
+      opened.push(id);
+    }
+    await verify(
+      `${who}: after Shift+Enter on three rows the search stays, with the same question, selection and non-zero scroll position, and the field focused`,
+      async () => {
+        if (drift) throw new Error(drift);
+        await expect(search).toBeVisible();
+        await expect(input).toHaveValue(word);
+        await expect(input).toBeFocused();
+        await expect(status).toHaveText("Opened in a tab · 3 open");
+        await expect(status).toHaveAttribute("aria-live", "polite");
+      },
+    );
+    await verify(
+      `${who}: three tabs are added behind the search, none of them shown, and their rows carry the tab mark`,
+      async () => {
+        if (page.url() !== homeUrl)
+          throw new Error(`the address moved to ${page.url()}`);
+        for (const id of opened) {
+          await expect(rowOf(id).locator("[data-search-tab-mark]")).toHaveCount(
+            1,
+          );
+          await expect(tabOf(titleOf(id))).toHaveCount(1);
+          await expect(tabOf(titleOf(id))).toHaveAttribute(
+            "aria-selected",
+            "false",
+          );
+        }
+      },
+    );
+    await shot(page, `search-open-tab-${theme}`);
+    await page.keyboard.press("Shift+Enter");
+    await verify(
+      `${who}: Shift+Enter on a row whose asset has a tab says so`,
+      () => expect(status).toHaveText("Already open in a tab · 3 open"),
+    );
+    const untabbed = () =>
+      made.map((one) => one.body).filter((one) => !opened.includes(one.id));
+    /** The search stays, the address does not move, and `doc` has a tab behind it. */
+    const addedBehind = async (doc, count) => {
+      await expect(status).toHaveText(`Opened in a tab · ${count} open`);
+      await expect(search).toBeVisible();
+      await expect(tabOf(doc.title)).toHaveCount(1);
+      await expect(tabOf(doc.title)).toHaveAttribute("aria-selected", "false");
+      if (page.url() !== homeUrl)
+        throw new Error(`the address moved to ${page.url()}`);
+    };
+    const fourth = untabbed()[0];
+    await rowOf(fourth.id).click({ modifiers: ["ControlOrMeta"] });
+    await verify(
+      `${who}: Cmd/Ctrl+click on a fourth row opens it in a tab and the search stays`,
+      async () => {
+        await addedBehind(fourth, 4);
+        await expect(
+          rowOf(fourth.id).locator("[data-search-tab-mark]"),
+        ).toHaveCount(1);
+      },
+    );
+    opened.push(fourth.id);
+    const fifth = untabbed()[0];
+    await rowOf(fifth.id).hover();
+    await expect(rowOf(fifth.id)).toHaveAttribute("aria-selected", "true");
+    await search.locator("[data-search-open-tab]").click();
+    await verify(
+      `${who}: the preview's Open tab button opens the selected fifth row in a tab and the search stays`,
+      () => addedBehind(fifth, 5),
+    );
+    opened.push(fifth.id);
+    const sixth = untabbed()[0];
+    await rowOf(sixth.id).click({ button: "middle" });
+    await verify(
+      `${who}: a middle click on a sixth row opens it in a tab and the search stays`,
+      () => addedBehind(sixth, 6),
+    );
+    opened.push(sixth.id);
+    // With the question cleared the search lists Recent: the documents just made are there.
+    const seventh = untabbed()[0];
+    await input.fill("");
+    const recentRow = search.locator(
+      `[data-search-row="recent"][data-search-id="${seventh.id}"]`,
+    );
+    await expect(recentRow).toHaveCount(1, { timeout: 30000 });
+    await recentRow.hover();
+    await expect(recentRow).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Shift+Enter");
+    await verify(
+      `${who}: Shift+Enter on a Recent row opens it in a tab and the search stays`,
+      async () => {
+        await addedBehind(seventh, 7);
+        await expect(recentRow.locator("[data-search-tab-mark]")).toHaveCount(
+          1,
+        );
+      },
+    );
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await page.setViewportSize(VIEWPORT);
+    await tabOf(titleOf(opened[0])).click();
+    await verify(
+      `${who}: showing a tab opened behind the search lands on its finding, marked, with the find bar`,
+      async () => {
+        await expect(page).toHaveURL(
+          new RegExp(`#m/doc/${opened[0]}.*find=${word.toLowerCase()}`),
+          { timeout: 30000 },
+        );
+        await expect(
+          page.locator('[data-slot="find-bar"] [data-find-count]'),
+        ).toHaveText("1 of 1", { timeout: 30000 });
+        const shown = await findingShown(page);
+        if (!(shown.current === 1 && shown.inView))
+          throw new Error(JSON.stringify(shown));
+      },
+    );
+  }
+  return page;
+}
+
+/**
+ * Step 24e (DG-484, RS-38 contract 4 section 6a): "Copy link to this match" copies the link Open
+ * goes to, with the words; opened in a fresh session it lands on the same finding, marked, with
+ * the find bar. In the light and the dark theme.
+ */
+async function searchFindLinkWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-find-link");
+  await signIn(page, origin, name);
+  await page
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  const who = `${name.split(" ")[0]}: a copied match link`;
+  const root = await personalRootId(page);
+  const stamp = letterStamp();
+  const word = `Numbat${stamp}`;
+  const lower = word.toLowerCase();
+  const made = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: root,
+    title: `Linked ${stamp}`,
+    kind: "doc",
+    yaml: findDocument(
+      `Linked ${stamp}`,
+      `The ${word} line is the one to share.`,
+    ),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} — a document to link to`,
+    made.status === 201,
+    outcome(made),
+  );
+  const id = made.body.id;
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  let fresh = page;
+  for (const theme of [LIGHT, DARK]) {
+    const tag = `(${theme})`;
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await search.locator("[cmdk-input]").fill(word);
+    await expect(
+      search.locator(`[data-search-row][data-search-id="${id}"]`),
+    ).toHaveCount(1, { timeout: 30000 });
+    await page.evaluate(() => navigator.clipboard.writeText(""));
+    await search
+      .getByRole("button", { name: "Copy link to this match" })
+      .click();
+    let link = "";
+    await verify(
+      `${who}: the copied link goes to the matched section with the words ${tag}`,
+      async () => {
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()), {
+            timeout: 10000,
+          })
+          .toMatch(new RegExp(`#m/doc/${id}.*section=.*find=${lower}`));
+        link = await page.evaluate(() => navigator.clipboard.readText());
+      },
+    );
+    ({ page: fresh } = await person(
+      browser,
+      `search-find-link-fresh-${theme}`,
+    ));
+    await signIn(fresh, origin, name);
+    await preferTheme(fresh, theme);
+    // The theme is read as the page loads.
+    await fresh.reload({ waitUntil: "domcontentloaded" });
+    await fresh.goto(link, { waitUntil: "domcontentloaded" });
+    await verify(
+      `${who}: opened in a fresh session, the link lands on the finding, marked, with the find bar ${tag}`,
+      async () => {
+        await expect(
+          fresh.locator('[data-slot="find-bar"] [data-find-count]'),
+        ).toHaveText("1 of 1", { timeout: 60000 });
+        const shown = await findingShown(fresh);
+        if (!(
+          shown.current === 1 &&
+          shown.inView &&
+          shown.text.toLowerCase() === lower
+        ))
+          throw new Error(JSON.stringify(shown));
+      },
+    );
+    await shot(fresh, `search-find-link-${theme}`);
+  }
+  return fresh;
+}
+
+/**
  * Step 24b (DG-278, owner decision 2026-10-29 "Bring them back"): a session that ends while a
  * person edits. Chris types into his own diagram, his session ends on the server (the browser
  * keeps its now dead cookie, as after a timeout), and he types again: the page shows the
@@ -97467,6 +97938,30 @@ function walkSteps(origin) {
     step(searchTagsWalk, async () =>
       pages.push(
         await searchTagsWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24c (DG-484): Open lands on the first finding, marked, with the find bar.
+    step(searchOpenFindingWalk, async () =>
+      pages.push(
+        await searchOpenFindingWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24d (DG-484): Open tab adds tabs behind the search, which stays.
+    step(searchOpenTabWalk, async () =>
+      pages.push(
+        await searchOpenTabWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24e (DG-484): a copied match link lands and marks in a fresh session.
+    step(searchFindLinkWalk, async () =>
+      pages.push(
+        await searchFindLinkWalk(browser, origin, {
           name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
         }),
       ),

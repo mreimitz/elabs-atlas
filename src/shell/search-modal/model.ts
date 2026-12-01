@@ -18,6 +18,7 @@ import type {
 } from "../../managed/guards";
 import { directiveLine } from "../../managed/reference-picker/model";
 import { SEARCH_LABELS } from "./labels";
+import { findWordsOf, withFind } from "../../routes/find-param";
 
 /** The answer the modal draws (the `SearchPage` of contract 3, its comments included). */
 export type Answer = Pick<SearchPageWithComments, "items"> &
@@ -829,4 +830,141 @@ export function presetText(preset: Preset): string {
   return preset === "year"
     ? SEARCH_LABELS.time.thisYear
     : SEARCH_LABELS.time.in(Number(preset));
+}
+
+// ── DG-484: Open and Open tab (contract 4 section 6a) ────────────────────────────────────
+
+/** Typed filters (`kind:`, `in:`, `tag:`) narrow the search; they are not words of the text. */
+const TYPED_FILTER = /^(?:kind|in|tag):/i;
+
+/**
+ * The words the destination marks: the question's, or the corrected question's when the answer
+ * searched that instead (stage `corrected`), folded and bounded as `&find=` carries them.
+ */
+export function findQuestionWords(
+  typed: string,
+  answer: Pick<Answer, "stage" | "corrected"> | null,
+): string[] {
+  const question =
+    answer?.stage === "corrected" && answer.corrected
+      ? answer.corrected
+      : typed;
+  return findWordsOf(
+    question
+      .split(/\s+/)
+      .filter((word) => !TYPED_FILTER.test(word))
+      .join(" "),
+  );
+}
+
+/**
+ * Where Open goes and what "Copy link to this match" copies: the shown part's link (`linkOf`)
+ * with the question's words for tiers 2 to 5; the document alone for tiers 0 and 1 (the title
+ * matched, nothing to land on).
+ */
+export function findLinkOf(
+  hit: SearchHit,
+  part: number,
+  words: readonly string[],
+): string {
+  const link = linkOf(hit, part);
+  return (hit.tier ?? 3) < 2 ? link : withFind(link, words);
+}
+
+/** What the modal keeps across Open tab: everything, and the assets this session opened. */
+export interface OpenTabState {
+  /** Ids of the assets this modal session added a tab for, in order. */
+  opened: readonly string[];
+}
+
+/**
+ * The modal's state after Open tab on `hit`: unchanged but for the opened list, which gains the
+ * asset when this added its tab (`hadTab` false) and it is not counted yet.
+ */
+export function afterOpenTab<S extends OpenTabState>(
+  state: S,
+  hit: Pick<SearchHit, "id">,
+  hadTab: boolean,
+): S {
+  if (hadTab || state.opened.includes(hit.id)) return { ...state };
+  return { ...state, opened: [...state.opened, hit.id] };
+}
+
+/** The status text after Open tab; `n` counts the tabs this modal session opened. */
+export function openTabStatus(n: number, hadTab: boolean): string {
+  return hadTab
+    ? SEARCH_LABELS.openTab.already(n)
+    : SEARCH_LABELS.openTab.opened(n);
+}
+
+/**
+ * The key row with "⇧ ↵ open tab" after the Enter entry when the selected row is an asset (a
+ * hit or a recent asset); other rows, and the key row without an Enter entry, are unchanged.
+ */
+export function withOpenTabHint(
+  hints: readonly KeyHint[],
+  row: HintState["row"],
+): KeyHint[] {
+  const out = [...hints];
+  if (row?.type !== "hit" && row?.type !== "recent") return out;
+  const enter = out.findIndex(
+    (hint) => hint.keys.length === 1 && hint.keys[0] === "↵",
+  );
+  if (enter < 0) return out;
+  out.splice(enter + 1, 0, {
+    keys: ["Shift", "↵"],
+    label: SEARCH_LABELS.openTab.hint,
+  });
+  return out;
+}
+
+/**
+ * What Open does for a row: open the document's tab (a title hit, a recent row, editing), or go
+ * to the shown part's link, with the question's words when the link carries them (`find`).
+ */
+export type OpenPlan =
+  | { path: string; link: null; mode?: "edit" }
+  | { path: string; link: string; find: readonly string[] | null };
+
+/** The Open plan of `hit`'s part `at` (or of a recent row, `hit` null) at tab `path`. */
+export function openPlanOf(
+  path: string,
+  hit: SearchHit | null,
+  at: number,
+  words: readonly string[],
+  edit: boolean,
+): OpenPlan {
+  if (edit) return { path, link: null, mode: "edit" };
+  if (!hit) return { path, link: null };
+  const link = findLinkOf(hit, at, words);
+  if (link === `#m/doc/${hit.id}`) return { path, link: null };
+  return { path, link, find: link === linkOf(hit, at) ? null : [...words] };
+}
+
+/** What carrying out an Open plan needs from the modal. */
+export interface OpenDeps {
+  /** Drop the asset's pending Open tab finding: this Open decides where it lands. */
+  forgetPending(path: string): void;
+  /**
+   * Open the document's tab; false while "Replace your edits?" is still asked, so the tab has
+   * not opened.
+   */
+  openDocument(path: string, mode?: "edit"): boolean;
+  /**
+   * Go to `link`, marking `find` in the tab at `path` when given; false when unsaved edits
+   * refused the move.
+   */
+  goTo(path: string, link: string, find: readonly string[] | null): boolean;
+}
+
+/**
+ * Carry out `plan`. An Open that went drops the asset's pending Open tab finding; one that did
+ * not go leaves the asset as it was.
+ */
+export function openWithPlan(plan: OpenPlan, deps: OpenDeps): void {
+  const went =
+    plan.link === null
+      ? deps.openDocument(plan.path, plan.mode)
+      : deps.goTo(plan.path, plan.link, plan.find);
+  if (went) deps.forgetPending(plan.path);
 }

@@ -39,7 +39,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
 import { ArrowDown, EllipsisVertical, Workflow } from "lucide-react";
-import { escapeOwnedByOverlay } from "../../shell/layer-stack";
+import { readerEscape } from "./story-escape";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
 import type { PresenterStructure } from "../page/scene-sources";
@@ -194,25 +194,21 @@ export function ExploreSceneView({
           session.setMap(!snap.mapOpen);
           return;
         case "close-map":
-          if (event.key === "Escape" && escapeOwnedByOverlay(event))
-            return false;
-          // The focus was in the flow: it goes back to the flow's button, not to the page.
-          rootRef.current
-            ?.querySelector<HTMLElement>("[data-explore='flow']")
-            ?.focus();
-          session.setMap(false);
-          return;
-        case "overview":
-          // `Esc` (owner ruling 2026-11-22) belongs to an open menu, popover or dialog first.
-          if (event.key === "Escape" && escapeOwnedByOverlay(event))
-            return false;
-          // DG-413: then to the open flow, before it goes back to the story.
-          if (snap.mapOpen) {
+        case "overview": {
+          // An open menu, popover or dialog, then the open flow, then an app layer (a search's
+          // marks, DG-484), and only then back to the story (`story-escape.ts`).
+          const step = readerEscape(op, event, snap.mapOpen);
+          if (step === "overlay") return false;
+          if (step === "map") {
+            // The focus was in the flow: it goes back to the flow's button, not to the page.
+            if (op === "close-map")
+              rootRef.current
+                ?.querySelector<HTMLElement>("[data-explore='flow']")
+                ?.focus();
             session.setMap(false);
-            return;
-          }
-          session.openOpening();
+          } else if (step === "leave") session.openOpening();
           return;
+        }
         case "leave-frame":
           rootRef.current
             ?.querySelector<HTMLElement>("[data-pad='next']")

@@ -165,6 +165,15 @@ export const SEARCH_LABELS = {
     close: "close",
   },
   tabMark: "Open in a tab",
+  // DG-484 (contract 4 section 6a): Open tab and its status text.
+  openTab: {
+    button: "Open tab",
+    tip: "Open tab, keep choosing",
+    alreadyTip: "Already open in a tab",
+    hint: "open tab",
+    opened: (n: number) => `Opened in a tab · ${n} open`,
+    already: (n: number) => `Already open in a tab · ${n} open`,
+  },
   commentOn: (author: string, asset: string) => `${author} on ${asset}`,
   commentAuthorUnknown: "Someone",
   thread: { open: "Open", resolved: "Resolved" },

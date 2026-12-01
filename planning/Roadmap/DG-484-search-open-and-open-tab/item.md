@@ -4,7 +4,7 @@ title: "Search modal: Open and Open tab, landing on the first finding"
 description: "A result opens two ways: Open shows the asset in a tab, closes the search and lands on the first finding with the findings marked; Open tab adds the asset as a tab behind the search, which stays open so several assets can be opened, as contract 4 section 6a of RS-38 defines."
 tags: ["roadmap", "DG-484"]
 timestamp: "2026-11-30T12:43:23Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-482"]
 release: "unscheduled"
 mcp: "n/a: browser navigation; a hit's link and part id already reach agents through find"
@@ -22,9 +22,9 @@ Owner request of 2026-11-30. Finding the passage is only useful when opening the
 
 ## Milestones
 
-- [ ] Open lands on the first finding with marks and the find bar; the saved source is unchanged
-- [ ] Open tab keeps question, selection and scroll; tab mark and status text
-- [ ] Links carry find= and land the same way
+- [x] Open lands on the first finding with marks and the find bar; the saved source is unchanged
+- [x] Open tab keeps question, selection and scroll; tab mark and status text
+- [x] Links carry find= and land the same way
 
 ## Linked research
 

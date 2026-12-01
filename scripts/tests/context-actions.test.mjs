@@ -152,6 +152,74 @@ test("&focus=<elementId> is read from and written to a diagram's address", () =>
   assert.equal(hash.parseRoute(`#m/doc/${id}`).focus, undefined);
 });
 
+// DG-484 (RS-38 contract 3 section 4): `&find=<words>` beside `focus` and `section`.
+test("&find=<words> round-trips on a document and a story address", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  hash.setManagedRoutes(true);
+  const doc = hash.parseRoute(
+    `#m/doc/${id}&section=overview&find=disaster+recovery`,
+  );
+  assert.deepEqual(doc.find, ["disaster", "recovery"]);
+  assert.equal(doc.section, "overview");
+  assert.deepEqual(hash.parseRoute(hash.toHash(doc)), doc);
+  const focus = hash.parseRoute(`#m/doc/${id}&focus=api&find=gate%2Bway`);
+  assert.deepEqual(focus.find, ["gate+way"]);
+  assert.match(hash.toHash(focus), /&find=gate%2Bway$/);
+  const story = hash.parseRoute(`#story/${id}/intro&find=sovereign`);
+  assert.equal(story.kind, "story");
+  assert.deepEqual(story.find, ["sovereign"]);
+  assert.equal(hash.toHash(story), `#story/${id}/intro&find=sovereign`);
+  // Folded as the search folds: case and accents go.
+  assert.deepEqual(hash.parseRoute(`#m/doc/${id}&find=Caf%C3%A9`).find, [
+    "cafe",
+  ]);
+});
+
+test("&find= keeps its bounds: 16 words, 200 characters; malformed is dropped, the link opens", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  hash.setManagedRoutes(true);
+  const sixteen = Array.from({ length: 16 }, (_, i) => `w${i}`).join("+");
+  assert.equal(hash.parseRoute(`#m/doc/${id}&find=${sixteen}`).find.length, 16);
+  for (const bad of [
+    `${sixteen}+w16`, // 17 words
+    "a".repeat(201), // over 200 characters
+    "%E0%A4%A", // not decodable
+    "a++b", // an empty word
+    "", // nothing
+  ]) {
+    const route = hash.parseRoute(`#m/doc/${id}&focus=api&find=${bad}`);
+    assert.equal(route.kind, "doc", bad);
+    assert.equal(route.path, `atlas:managed:${id}`, bad);
+    assert.equal(route.focus, "api", bad);
+    assert.equal(route.find, undefined, bad);
+  }
+  assert.equal(
+    hash.parseRoute(`#m/doc/${id}&find=${"a".repeat(200)}`).find[0].length,
+    200,
+  );
+  // A route whose words break a bound writes no `find` at all.
+  const many = Array.from({ length: 17 }, (_, i) => `w${i}`);
+  assert.equal(
+    hash.toHash({ kind: "doc", path: `atlas:managed:${id}`, find: many }),
+    `#m/doc/${id}`,
+  );
+});
+
+test("a link without &find= is unchanged and carries no words", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  hash.setManagedRoutes(true);
+  for (const link of [
+    `#m/doc/${id}`,
+    `#m/doc/${id}&focus=api%20gw`,
+    `#m/doc/${id}&section=overview`,
+    `#story/${id}/intro`,
+  ]) {
+    const route = hash.parseRoute(link);
+    assert.equal(route.find, undefined, link);
+    assert.equal(hash.toHash(route), link);
+  }
+});
+
 // A link's selection and frame are reset again after the first apply (document navigation, a
 // layout re-run): the focus settler re-applies until both held for two frames in a row.
 const focusOnOpen = await load("src/interaction/use-focus-on-open.ts");

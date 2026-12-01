@@ -1333,3 +1333,16 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
     transition-property: none;
   }
 }
+
+/* DG-484 (RS-38 contract 4 section 6a): the marks of a search's finding at its destination,
+   drawn by the CSS Custom Highlight API (src/shell/find-marks/use-find-marks.ts), never written
+   into the page or the source. Every occurrence has the search-hit yellow, the current one the
+   amber. */
+::highlight(atlas-find) {
+  background-color: var(--highlight);
+  color: var(--highlight-foreground);
+}
+::highlight(atlas-find-current) {
+  background-color: var(--highlight-active);
+  color: var(--highlight-active-foreground);
+}

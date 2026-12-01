@@ -986,6 +986,25 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("setup wizard before any person exists");
         continue;
       }
+      // DG-399: the return from an administrator's test sign-in. The
+      // provider's return (a SAML provider's cross-site POST) carries no
+      // Atlas session, since the session cookie is SameSite=Lax, so there is
+      // no actor to gate. Both sites are bound to the hash of the one-use
+      // binding cookie and the state the gated start stored: the first spends
+      // the pending probe in one compare-and-swap, the second seals the
+      // test's result. They grant and apply nothing (saving the settings
+      // stays gated), and the tested identity becomes no person. Matched by
+      // their exact openings.
+      if (
+        file === "sign-in-settings.mjs" &&
+        (/^\s*async\s*\(tx\)\s*=>\s*\{\s*const pending = await held\(tx, SIGN_IN_TEST_KEYS\.probe\);/.test(
+          args,
+        ) ||
+          /^\s*\(tx\)\s*=>\s*recordResult\(\s*tx,\s*result,/.test(args))
+      ) {
+        exempted.push("test sign-in return without a session");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1186,6 +1205,11 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // the sign-in and mail saves. Slice C1 added one: completion, which
     // grants the first administrator.
     "setup.mjs": 12,
+    // DG-399 sign-in settings: the test sign-in's start (its failure record
+    // and pending probe) and the save (each gates through c.authenticate(tx,
+    // actor) in the administrator check); the return's probe spend and
+    // result record (reviewed exemption above).
+    "sign-in-settings.mjs": 5,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1329,7 +1353,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // engine transaction (user, password account, then the Atlas admission)
   // and the password reset's sign-out everywhere.
   // DG-401 slice C1 one more: completion and the first administrator.
-  assert.equal(exempted.length, 53);
+  // DG-399 sign-in settings two more: the test sign-in return's probe spend
+  // and result record, which no session reaches.
+  assert.equal(exempted.length, 55);
 });
 
 test("evidence time is taken before the first directory request", async () => {

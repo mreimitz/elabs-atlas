@@ -123,6 +123,10 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `putSetupSignIn`: stores the same value.
 - `putSetupMail`: stores the same value.
 - `startSetupSignInTest`: starts the test sign-in again; nothing is stored.
+- `putSignInSettings`: stores the same values; a save that changes nothing writes nothing and is
+  not audited.
+- `startSignInSettingsTest`: starts the test sign-in again; the new pending test replaces the
+  earlier one and clears the last result.
 - `setDesignDefault`: sets the same default.
 - `moveSharedItem`: the same body gives the same placement.
 - `previewFolderGrants`: writes nothing.

@@ -149,24 +149,45 @@ export function operatorEnvironment(setup, storedKeys = []) {
   return { environment, secrets };
 }
 
-/** The administration decision, as design-default-services.mjs makes it. */
-function administratorDecision(config) {
+/**
+ * `config`: `store`, `tenantId`, `clock`, the administrator seams the other
+ * administration services take, plus `setup` (config.services.setup),
+ * `storedSetupKeys` (config.services.storedSetupKeys), `keys` (the cursor
+ * keyring, or null), `probes`, `random`, `allowLoopbackIssuer`.
+ * `context` replaces the service context (a test seam, as the other
+ * services take it); the administration decision itself is not replaceable.
+ */
+export function createSignInSettingsServices(config) {
   const {
-    administratorEvidence = createGroupAdministratorEvidence({
-      tenantId: config.tenantId,
-    }),
-    ...serviceConfig
-  } = config;
-  const c = createServiceContext({ ...serviceConfig, administratorEvidence });
-  const tenantId = c.settings.tenantId;
-  const authority = createAdministratorAuthority({
+    store,
     tenantId,
+    setup,
+    storedSetupKeys = [],
+    keys = null,
+    clock = () => new Date(),
+    random = randomBytes,
+    probes = createSetupProbes(),
+    allowLoopbackIssuer = false,
+  } = config;
+  const {
+    administratorEvidence = createGroupAdministratorEvidence({ tenantId }),
+  } = config;
+  const c =
+    config.context ??
+    createServiceContext({ ...config, administratorEvidence });
+  const authority = createAdministratorAuthority({
+    tenantId: c.settings.tenantId,
     groupEvidence: administratorEvidence,
   });
-  return async (tx, actor) => {
+
+  /**
+   * Current administrator evidence for `admin.sign-in.manage`, else
+   * not-found (as design-default-services.mjs decides it).
+   */
+  async function administrator(tx, actor) {
     const state = await c.authenticate(tx, actor);
     const facts = await loadAdministrationFacts(tx, {
-      tenantId,
+      tenantId: c.settings.tenantId,
       actor,
       now: state.now,
       action: SIGN_IN_SETTINGS_ACTION,
@@ -189,30 +210,8 @@ function administratorDecision(config) {
             ? "unavailable"
             : "not-found",
       );
-  };
-}
-
-/**
- * `config`: `store`, `tenantId`, `clock`, the administrator seams the other
- * administration services take, plus `setup` (config.services.setup),
- * `storedSetupKeys` (config.services.storedSetupKeys), `keys` (the cursor
- * keyring, or null), `probes`, `random`, `allowLoopbackIssuer`.
- * `authorize(tx, actor)` replaces the administration decision (a test
- * seam).
- */
-export function createSignInSettingsServices(config) {
-  const {
-    store,
-    tenantId,
-    setup,
-    storedSetupKeys = [],
-    keys = null,
-    clock = () => new Date(),
-    random = randomBytes,
-    probes = createSetupProbes(),
-    allowLoopbackIssuer = false,
-    authorize = administratorDecision(config),
-  } = config;
+    return state;
+  }
   const { environment, secrets } = operatorEnvironment(setup, storedSetupKeys);
   const publicOrigin = setup?.publicOrigin ?? null;
   const seal = keys ? createDeploymentSettingSeal(keys) : null;
@@ -358,7 +357,7 @@ export function createSignInSettingsServices(config) {
     /** GET: the page's view. */
     read({ actor }) {
       return store.read(async (tx) => {
-        await authorize(tx, actor);
+        await administrator(tx, actor);
         return view(tx);
       });
     },
@@ -370,7 +369,7 @@ export function createSignInSettingsServices(config) {
     async beginTest({ actor, input }) {
       const draft = ssoOf(input);
       const resolved = await store.read(async (tx) => {
-        await authorize(tx, actor);
+        await administrator(tx, actor);
         const sources = await editable(tx);
         return asValidation(() => signInOf({ sso: draft }, sources));
       });
@@ -388,7 +387,7 @@ export function createSignInSettingsServices(config) {
       const begun = await probes.beginSignIn(connection, redirectUri);
       if (begun.result) {
         await store.transaction(async (tx) => {
-          await authorize(tx, actor);
+          await administrator(tx, actor);
           await tx.setup.putSetting(SIGN_IN_TEST_KEYS.probe, "", false, now());
           await recordResult(tx, begun.result, null, actor.id);
         });
@@ -422,7 +421,7 @@ export function createSignInSettingsServices(config) {
           "These sign-in settings are too large to test. Check the certificate and the other values.",
         );
       await store.transaction(async (tx) => {
-        await authorize(tx, actor);
+        await administrator(tx, actor);
         // One pending test: a new one replaces it and clears the last result.
         await tx.setup.putSetting(
           SIGN_IN_TEST_KEYS.probe,
@@ -513,7 +512,7 @@ export function createSignInSettingsServices(config) {
         requestId,
       );
       return store.transaction(async (tx) => {
-        await authorize(tx, actor);
+        await administrator(tx, actor);
         const sources = await editable(tx);
         const { digest, entries } = asValidation(() =>
           signInOf({ sso: draft }, sources, true),

@@ -34,8 +34,43 @@ import {
 
 const ORIGIN = "https://atlas.example.test";
 const TENANT = "00000000-0000-4000-8000-000000000001";
-const ADMIN = { id: "00000000-0000-4000-8000-0000000000a1" };
-const EMPLOYEE = { id: "00000000-0000-4000-8000-0000000000a2" };
+// The administration decision is the real one (as every administrator
+// service takes it); only the session check is a seam. Its time is fixed,
+// apart from the service's own clock.
+const NOW = Date.parse("2026-12-01T09:00:00Z");
+const actorOf = (id, objectId) => ({
+  id,
+  tenantId: TENANT,
+  objectId,
+  eligible: true,
+  complete: true,
+  identityVersion: "1",
+  sessionVersion: "1",
+  groupIds: [],
+  verifiedAt: NOW - 1000,
+  expiresAt: NOW + 3_600_000,
+});
+const ADMIN = actorOf(
+  "00000000-0000-4000-8000-0000000000a1",
+  "00000000-0000-4000-8000-0000000000b1",
+);
+const EMPLOYEE = actorOf(
+  "00000000-0000-4000-8000-0000000000a2",
+  "00000000-0000-4000-8000-0000000000b2",
+);
+const SUBJECTS = new Map(
+  [ADMIN, EMPLOYEE].map((actor) => [
+    actor.id,
+    {
+      id: actor.id,
+      tenantId: TENANT,
+      objectId: actor.objectId,
+      suspendedAt: null,
+      atlasAdministrator: actor === ADMIN,
+    },
+  ]),
+);
+const subjectOf = async (id) => SUBJECTS.get(id) ?? null;
 const SECRET = "stored-client-secret-1";
 const ROTATED = "rotated-client-secret-2";
 const TESTED_EMAIL = "tested.person@example.test";
@@ -51,6 +86,15 @@ function fakeStore({ completed = true } = {}) {
       db.writes += 1;
     };
     return {
+      policyEpoch: 1,
+      write() {},
+      subjects: { get: subjectOf },
+      readModels: {
+        subjects: { get: async ({ id }) => subjectOf(id) },
+        withMetadataBudget: () => ({
+          subjects: { get: async ({ id }) => subjectOf(id) },
+        }),
+      },
       setup: {
         async state() {
           return { completed_at: db.completed ? new Date(0) : null };
@@ -173,9 +217,14 @@ function harness({
     keys,
     probes,
     ...(clock ? { clock } : {}),
-    authorize: async (_tx, actor) => {
-      authorized.push(actor.id);
-      if (actor.id !== ADMIN.id) throw new StoreError("not-found");
+    context: {
+      store,
+      settings: { tenantId: TENANT },
+      clock: () => NOW,
+      authenticate: async (_tx, actor) => {
+        authorized.push(actor.id);
+        return { now: NOW, readBudget: { metadataBytes: 1_000_000 } };
+      },
     },
   });
   const opened = (key) => {

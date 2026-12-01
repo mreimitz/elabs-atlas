@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T09:28:51Z"
+timestamp: "2026-12-01T09:45:41Z"
 status: "current"
 ---
 
@@ -2240,6 +2240,23 @@ Completed 2026-11-30. Roadmap item: [DG-397](/Roadmap/completed/DG-397-personal-
 - `src/managed/admin/`
 - `src/settings/personal-tab.tsx`
 - `scripts/dev-managed.mjs`
+
+### DG-398 — Team sign-in: invite anyone by email
+
+Completed 2026-12-01. Roadmap item: [DG-398](/Roadmap/completed/DG-398-team-sign-in-invite/item.md).
+
+**Shipped:** A Better Auth deployment admits people by invitation only: an administrator invites an address, the invitation goes through the mail port in the Atlas email design or, without mail, the dialog shows a one-time link to copy; the invited person sets a name and password from the sign-in page; anyone not invited is refused; Forgot password sends a 30-minute single-use reset link with the same answer and a 500 ms floor for every address, and a reset and its Atlas sign-out everywhere commit as one unit (0e5d5a81, d431d705; supervisor fast gate green 868 s, DB managed-better-auth 19/19, managed-personal-sign-in-browser 30/30 on d431d705)
+
+**Planned vs delivered:** Milestone 1 narrowed by owner decision 2026-11-21: invitation is the only admission form; the domain and open forms of contract D3 were not built; Milestone 4 met by construction (supervisor decision 2026-12-01): an unset ATLAS_ADMISSION_POLICY resolves to the one form the sign-in method enforces and any other value stops the start; a test named after the milestone proves it; The reset's Atlas sign-out runs in a verification delete hook inside Better Auth's reset transaction instead of after the commit, so a failed sign-out keeps the old password and answers 503
+
+**Known gaps:** The domain and open admission forms (owner decision 2026-11-21); Carried to DG-399 deliverable B2: a single sign-on flag in the sign-in methods answer for the invite dialog wording, an error when the dialog closes before a copy-link answer, a shown-only-once line, a reset-screen finishReset test
+
+**Where the code lives:**
+
+- `server/managed/identity-port/`
+- `src/managed/sign-in/`
+- `src/managed/admin/`
+- `server/managed/migrations/116-email-invitation-link.sql`
 
 ### DG-403 — Mail, scheduler and storage ports
 

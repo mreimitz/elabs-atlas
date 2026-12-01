@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Team sign-in: invite anyone by email"
 description: "A deployment on Better Auth admits more people than its owner: an administrator invites a person by email address, and the deployment states which form of admission it uses."
 tags: ["roadmap", "DG-398"]
-timestamp: "2026-11-30T22:10:00Z"
-status: "active"
+timestamp: "2026-12-01T09:45:41Z"
+status: "done"
 depends_on: ["DG-397", "DG-403"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
 ---
@@ -21,10 +21,10 @@ A small team without a corporate directory needs a way in for colleagues. Admiss
 
 ## Milestones
 
-- [ ] Admission forms of contract D3: invitation, domain, open (directory groups stays with Entra and Enterprise sign-in)
-- [ ] Invitation by email address through the mail port, with the copy-link path when no mail is configured
-- [ ] Verification and password-reset messages through the mail port, in the Atlas email design
-- [ ] A deployment refuses to start without an admission form
+- [x] Admission forms of contract D3: invitation, domain, open (directory groups stays with Entra and Enterprise sign-in)
+- [x] Invitation by email address through the mail port, with the copy-link path when no mail is configured
+- [x] Verification and password-reset messages through the mail port, in the Atlas email design
+- [x] A deployment refuses to start without an admission form
 
 ## Acceptance
 

@@ -67,11 +67,13 @@ const MAX_STATEMENTS = {
   diagram_read: 22,
   diagram_render: 25,
   workspace_tree: 125,
-  // DG-331: one ranked find search page for a query (the title pass, the
-  // full-text search with kinds in its candidate query, and the catalog on
-  // page one). The find milestone's criterion: under 60 statements.
-  // Measured 2026-11-12 with DG-332's shared read: 25, and 27 for words that
-  // are only in documents' bodies (held to the same bound).
+  // DG-331: one ranked find search page for a query (the full-text search
+  // with kinds in its candidate query, and the catalog on page one). The
+  // find milestone's criterion: under 60 statements. Measured 2026-11-12
+  // with DG-332's shared read: 25, and 27 for words that are only in
+  // documents' bodies (held to the same bound). DG-481 answers find from the
+  // ranked search (no title pass): measured 2026-12-01, 32 and 31, the
+  // search's own queries held apart below (FIND_SEARCH_QUERIES).
   find: 34,
   // DG-331: find's catalog verb, the former catalog_search (measured 13 with
   // DG-332).
@@ -127,8 +129,58 @@ const MAX_VIEW_WRITE_STATEMENTS = {
   document_read_flattened: 30,
 };
 const AUDIT_BIND = /^SELECT set_config\('atlas\.api_key_id'/;
+// DG-481: the search research's contract 2, section 9 ("Cost"): a search
+// that stage `all` answers sends at most 8 statements of its own: the role
+// map, the word compiler, named, body, evidence, the hits' tags, and on a
+// first page that asks for them the timeline and the tag counts. The rest of
+// a find search call is held apart: the frame every MCP call has (its
+// transaction, the policy epoch, the key and the person), the shared read's
+// folder scope, the catalog stream, the part index's ready check, the policy
+// step over the hits (contract 2, section 8) and the bookkeeping of the
+// search's statement timeout (section 9, third point). Measured 2026-12-01:
+// 5 frame, 2 shared read, 5 catalog, 1 ready check, 7 search queries,
+// 4 policy reads and 8 timeout statements, 32 in all. A statement no group
+// names counts as one of the search's own queries.
+const FIND_SEARCH_QUERIES = 8;
+const FIND_GROUPS = [
+  [
+    "callFrame",
+    /^(BEGIN|COMMIT|ROLLBACK)$|FROM policy_state |FROM api_keys k JOIN subjects s|FROM subjects s CROSS JOIN LATERAL/,
+  ],
+  ["sharedRead", /^WITH RECURSIVE (area|mine)\b/],
+  [
+    "catalog",
+    /FROM hosted_catalog_versions |slot='public-products'|FROM catalog_registrations |FROM design_artwork_folds |FROM hosted_design_pieces /,
+  ],
+  ["readyCheck", /FROM search_index_state /],
+  [
+    "timeout",
+    /^(RELEASE )?SAVEPOINT atlas_bounded$|set_config\('statement_timeout'/,
+  ],
+  [
+    "policy",
+    /^SELECT id FROM documents WHERE |^WITH RECURSIVE c\(doc,rev\)|^SELECT NULL::text AS batch_kind|^WITH RECURSIVE c\(id,n\)/,
+  ],
+];
+
+/** A find search call's statements by group (FIND_GROUPS). */
+function findGroups(statements) {
+  const groups = Object.fromEntries(
+    [...FIND_GROUPS.map(([name]) => name), "searchQueries"].map((name) => [
+      name,
+      0,
+    ]),
+  );
+  for (const { text } of statements)
+    groups[
+      FIND_GROUPS.find(([, pattern]) => pattern.test(text))?.[0] ??
+        "searchQueries"
+    ]++;
+  return groups;
+}
 // The read transactions of a measured answer: one, shared by all its reads
-// (DG-332). find searches no comments (DG-331), so it has one as well.
+// (DG-332). find searches no comments (DG-331; DG-481 asks the ranked
+// search for none), so it has one as well.
 // component_list reads its components' summaries in one worker (DG-343), so
 // it has one read transaction and one person read like every other tool.
 
@@ -554,7 +606,17 @@ test("an MCP call reads each row it needs about once", async (t) => {
         : {}),
     };
     breakdown[toolName].viewWritten = viewWrite.length > 0;
+    if (toolName === "find" && args.verb === "search")
+      breakdown[toolName].groups = findGroups(answer);
     return answer.length;
+  };
+  // DG-481: contract 2, section 9: the ranked search's own queries.
+  const checkSearchQueries = (label) => {
+    const { groups } = breakdown.find;
+    assert.ok(
+      groups.searchQueries <= FIND_SEARCH_QUERIES,
+      `${label}: the search sent ${groups.searchQueries} queries of its own (contract 2, section 9: at most ${FIND_SEARCH_QUERIES}): ${JSON.stringify(groups)}`,
+    );
   };
   // Asserted once every tool is measured, so one run shows them all.
   const checkOnce = (toolName) => {
@@ -592,6 +654,7 @@ test("an MCP call reads each row it needs about once", async (t) => {
     measured[toolName] = await cost(toolName, args);
   console.log(JSON.stringify({ statementsPerCall: measured, breakdown }));
   for (const toolName of Object.keys(measured)) checkOnce(toolName);
+  checkSearchQueries("find (verb search)");
   // component_list lists the three components.
   assert.equal((await tool("component_list", {})).items.length, 3);
   for (const [toolName, n] of Object.entries(measured))
@@ -626,14 +689,14 @@ test("an MCP call reads each row it needs about once", async (t) => {
     `find (verb catalog) sent ${catalogCost} statements (at most ${MAX_STATEMENTS.findCatalog})`,
   );
   // DG-331 (review): find for words that are only in documents' bodies,
-  // never in a title. The title pass finds no title hit and the whole
-  // search fills the same page, so this is the path that could load and
-  // authorize every candidate twice in one call. Three documents hold
-  // the word (measured 2026-11-12: 49 statements with three documents and
-  // with ten; each pass reads its candidates as one set, so the count does
-  // not grow with them). Ten saves here run this API key into the MCP
-  // request limit (429). Saved after every call above, so their counts
-  // are unchanged.
+  // never in a title. Before DG-481 a title pass found no title hit and the
+  // whole search filled the same page, so this was the path that could load
+  // and authorize every candidate twice in one call (measured 2026-11-12:
+  // 49 statements with three documents and with ten). DG-481's ranked
+  // search has no title pass: the body query finds them (measured
+  // 2026-12-01: 31). Three documents hold the word. Ten saves here run this
+  // API key into the MCP request limit (429). Saved after every call above,
+  // so their counts are unchanged.
   const bodyOnly = [];
   for (let n = 1; n <= 3; n++)
     bodyOnly.push(
@@ -658,6 +721,7 @@ test("an MCP call reads each row it needs about once", async (t) => {
     }),
   );
   checkOnce("find");
+  checkSearchQueries("find (body words only)");
   assert.ok(
     bodyCost <= MAX_STATEMENTS.find,
     `find (body words only) sent ${bodyCost} statements (at most ${MAX_STATEMENTS.find})`,

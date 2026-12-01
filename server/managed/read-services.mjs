@@ -182,17 +182,15 @@ function distinctList(value, max, ok) {
 }
 /**
  * DG-480: a ranked search's arguments, validated (contract 3, section 2).
- * The old find's second pass (`withoutTitleHits`, `excludeIds`), its
- * `withoutComments` and `folderPaths` belong to the old search only.
+ * The old find's second pass (`withoutTitleHits`, `excludeIds`) belongs to
+ * the old search only. DG-481: the MCP find's `withoutComments` (it returns
+ * no comment threads) and `folderPaths` (contract 3 section 2, "stays")
+ * come with a ranked search too.
  */
 function rankedArguments(input) {
-  for (const key of [
-    "withoutTitleHits",
-    "withoutComments",
-    "excludeIds",
-    "folderPaths",
-  ])
+  for (const key of ["withoutTitleHits", "excludeIds"])
     if (input[key] !== undefined) factFailure("invalid-input");
+  for (const key of ["withoutComments", "folderPaths"]) flag(input[key]);
   const objective = oneOf(input.objective, ["find", "jump", "reference"]);
   const partTypes = distinctList(input.partTypes, 8, (t) =>
     PART_TYPES.includes(t),
@@ -224,7 +222,8 @@ function rankedArguments(input) {
 /**
  * DG-480 (A5): the old search's input of a ranked search's arguments. Its
  * `tags` reach it as `tag:` terms (`legacySearch`); `area`, `dateField`,
- * `from`, `to`, `sort` and `mode` it ignores (contract 1.45.0).
+ * `from`, `to`, `sort` and `mode` it ignores (contract 1.45.0). DG-481: the
+ * MCP find's `folderPaths` and `withoutComments` reach it as given.
  */
 function legacyInput(input) {
   const out = {};
@@ -234,6 +233,8 @@ function legacyInput(input) {
     "titleOnly",
     "kinds",
     "withinFolderId",
+    "folderPaths",
+    "withoutComments",
     "position",
     "limit",
   ])
@@ -2420,6 +2421,9 @@ export function createManagedReadServices(config) {
      * itself, so the second pass does not load them again only to drop
      * them; it narrows and never authorizes, and a document matched by its
      * title but not named here is still left out after its match.
+     * DG-481: a ranked search takes `folderPaths` and `withoutComments` as
+     * well (the MCP find's search); `withoutTitleHits` and `excludeIds`
+     * stay the old search's.
      *
      * DG-331: the candidates are read in sets with the closure each head
      * pins (`prefetch.sets`, as `documents.prefetchRecords`), so a diagram
@@ -2723,6 +2727,7 @@ export function createManagedReadServices(config) {
     // DG-216: a first page also finds comment threads, as before.
     const commentsAside =
       at === null &&
+      input.withoutComments !== true &&
       args.objective !== "reference" &&
       !args.titleOnly &&
       tagLabels.length === 0 &&
@@ -2859,6 +2864,8 @@ export function createManagedReadServices(config) {
     };
     // The page's documents as their authorized text names them.
     const hitFolders = new Map();
+    // DG-481: `folderPaths: true`, each shown folder's display path.
+    const paths = input.folderPaths === true ? {} : null;
     const shown = taken.map(({ row, c, view }) => {
       const { facts } = view;
       let title, kind, folderId;
@@ -2872,13 +2879,16 @@ export function createManagedReadServices(config) {
         ));
       }
       hitFolders.set(c.id, c.folderId);
+      const visible = visibleFolderId(facts, actor, now, folderId);
+      if (paths && visible !== null && !Object.hasOwn(paths, visible))
+        paths[visible] = visibleFolderPath(facts, actor, now, visible);
       return {
         row,
         fields: {
           id: c.id,
           title: display(title),
           kind,
-          folderId: visibleFolderId(facts, actor, now, folderId),
+          folderId: visible,
           state: hitState(row),
           updatedAt: new Date(row.updated_at).toISOString(),
           createdAt: new Date(row.created_at).toISOString(),
@@ -3022,6 +3032,7 @@ export function createManagedReadServices(config) {
       ...(partial ? { partial: true } : {}),
       ...facets,
       ...(commentsAside ? { comments: await commentsAside.take() } : {}),
+      ...(paths ? { folderPaths: paths } : {}),
     };
   }
   /**

@@ -11,8 +11,9 @@ import { inputObject } from "./schemas.mjs";
 // folder's document_list and library_list pages A to Z by title) to 4.16.0, DG-472
 // (illustration_build, _validate and _preview take an atlas-figure/1 model) to 4.17.0, DG-487
 // (activity verb recent with kind and by) to 4.18.0, DG-488 (inbox verbs needs and since, the
-// Home reads) to 4.19.0.
-export const MCP_CONTRACT_VERSION = "4.19.0";
+// Home reads) to 4.19.0, DG-481 (find search ranked, with each item's match, facts and
+// evidence, a stage and a hint) to 4.20.0.
+export const MCP_CONTRACT_VERSION = "4.20.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

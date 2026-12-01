@@ -42,6 +42,12 @@ import {
   backfillSearchText,
   indexPublication,
 } from "../../server/managed/search-text.mjs";
+import {
+  classifyMessage,
+  createMcpProtocol,
+} from "../../server/managed/mcp/protocol.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { documentKindsFor } from "../../server/managed/mcp/document-tools.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
@@ -476,6 +482,132 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     [],
     `${failures.length} of ${cases.length} fixture cases fail`,
   );
+
+  // DG-481: the same cases through MCP find (contract 3, section 5), over
+  // the same read services as the route. Asked the way find asks (no
+  // `typing`, the document kinds of its `kind`), the route and find agree
+  // on the first document, the stage, the correction and the first part;
+  // find adds a hint exactly when the stage is not all (or the page is
+  // empty, capped or partial). The catalog is empty here: its entries are
+  // find's own and the route has none.
+  const stub = {};
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: composed.dependencies.reads,
+      proposals: composed.dependencies.proposals,
+      writes: stub,
+      history: stub,
+      deletions: stub,
+      personal: stub,
+      moves: stub,
+      catalog: { readAll: async () => ({ entries: [], problems: [] }) },
+      references: {
+        revisionReferences: async () => ({}),
+        publicationReferences: async () => ({}),
+      },
+    }),
+  });
+  let rpc = 1;
+  const find = async (args) => {
+    const body = {
+      jsonrpc: "2.0",
+      id: rpc++,
+      method: "tools/call",
+      params: { name: "find", arguments: { verb: "search", ...args } },
+    };
+    const response = await protocol.request(classifyMessage(body), {
+      actor: pat.actor,
+      requestId: randomUUID(),
+      logger: () => {},
+      bodyBytes: Buffer.byteLength(JSON.stringify(body)),
+      era: "legacy",
+    });
+    assert.ok(response.result, JSON.stringify(response));
+    const value = JSON.parse(response.result.content[0].text);
+    assert.notEqual(response.result.isError, true, JSON.stringify(value));
+    return value;
+  };
+  // find's `kind` for a case's kinds (find has no kind for story files).
+  const WANT_OF = { diagram: "diagram", doc: "include" };
+  const mcpFailures = [];
+  let compared = 0,
+    hints = 0;
+  for (const c of cases) {
+    const { query, mode, kinds, partTypes } = c.input;
+    const want = kinds ? WANT_OF[kinds.join(",")] : "any";
+    if (!want) continue;
+    const route = await search({
+      query,
+      mode,
+      partTypes,
+      objective: partTypes ? "reference" : undefined,
+      kinds: documentKindsFor(want),
+    });
+    const found = await find({
+      query,
+      ...(mode ? { mode } : {}),
+      ...(want === "any" ? {} : { kind: want }),
+      ...(partTypes ? { partTypes } : {}),
+    });
+    compared++;
+    const problems = [];
+    const documents = found.items.filter((item) => item.source !== "catalog");
+    const routeFirst = route.items[0],
+      mcpFirst = documents[0];
+    const label = (hit, part) =>
+      hit ? `${corpusId(hit.id)}#${part?.id ?? "-"}` : "(none)";
+    const routeKey = label(
+        routeFirst,
+        routeFirst?.part ?? routeFirst?.parts?.[0],
+      ),
+      mcpKey = label(mcpFirst, mcpFirst?.parts?.[0]);
+    if (routeKey !== mcpKey)
+      problems.push(`first ${mcpKey}, the route's ${routeKey}`);
+    if (found.stage !== route.stage)
+      problems.push(`stage ${found.stage}, the route's ${route.stage}`);
+    if ((found.corrected ?? null) !== (route.corrected ?? null))
+      problems.push(
+        `corrected ${found.corrected}, the route's ${route.corrected}`,
+      );
+    if (typeof found.hint === "string") hints++;
+    const hinted =
+      found.stage !== "all" ||
+      found.items.length === 0 ||
+      found.capped === true ||
+      found.partial === true;
+    if ((typeof found.hint === "string") !== hinted)
+      problems.push(
+        `hint ${JSON.stringify(found.hint)} at stage ${found.stage}`,
+      );
+    if (problems.length) mcpFailures.push(`${c.name}: ${problems.join("; ")}`);
+  }
+  assert.deepEqual(
+    mcpFailures,
+    [],
+    `${mcpFailures.length} of ${compared} fixture cases differ through MCP find`,
+  );
+  assert.ok(compared >= cases.length - 1, `${compared} cases compared`);
+  assert.ok(hints > 0, "some case reaches a stage other than all");
+  // DG-481: find's folder path for a document is the one the old search
+  // gives for it (`folderPaths` on the ranked search, read services).
+  const pathed = await find({ query: "hybrid architecture" });
+  const legacy = await composed.dependencies.proposals.searchDocuments({
+    actor: pat.actor,
+    filters: { query: "hybrid architecture", folderPaths: true },
+    position: null,
+    limit: 20,
+  });
+  const inBoth = pathed.items.filter(
+    (item) =>
+      item.source === "ws" && legacy.items.some((hit) => hit.id === item.id),
+  );
+  assert.ok(inBoth.length > 0, "a document both searches find");
+  for (const item of inBoth) {
+    const hit = legacy.items.find((h) => h.id === item.id);
+    assert.equal(item.folderId, hit.folderId, item.title);
+    assert.equal(typeof legacy.folderPaths[hit.folderId], "string", item.title);
+    assert.equal(item.folderPath, legacy.folderPaths[hit.folderId], item.title);
+  }
 
   // The answer: tiers, the matched source's date, the creation date, the
   // owner, the state, ranges and the links of the evidence parts; the old

@@ -263,9 +263,10 @@ export function proposalAdapter({
         actor,
         query: filters.query,
         ...(filters.titleOnly === true ? { titleOnly: true } : {}),
-        // DG-331: the MCP find's kinds, folder scope, folder paths, second
-        // pass (and the title hits it leaves out) and no comment search
-        // (never set by the route).
+        // The MCP find's kinds, folder scope, folder paths and no comment
+        // search (never set by the route; since DG-481 find sends them with
+        // a ranked search). The old search's second pass
+        // (`withoutTitleHits`, `excludeIds`) has no caller since DG-481.
         ...(Array.isArray(filters.kinds) ? { kinds: filters.kinds } : {}),
         ...(typeof filters.withinFolderId === "string"
           ? { withinFolderId: filters.withinFolderId }
@@ -274,7 +275,6 @@ export function proposalAdapter({
         ...(filters.withoutTitleHits === true
           ? { withoutTitleHits: true }
           : {}),
-        // DG-331: the title hits the find already returned.
         ...(Array.isArray(filters.excludeIds)
           ? { excludeIds: filters.excludeIds }
           : {}),

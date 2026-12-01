@@ -33,6 +33,7 @@ import { uuid } from "./schemas.mjs";
 import { facade } from "./facades.mjs";
 import { catalogSearch, VENDOR } from "./authoring-tools.mjs";
 import { DIAGRAM_KINDS } from "../../catalog-core.mjs";
+import { PART_TYPES } from "../search-query.mjs";
 
 /**
  * DG-144: the hosted MCP tools for Markdown documents (kind `doc`). Like
@@ -209,35 +210,13 @@ function catalogMatches(entry, needle) {
 }
 
 /**
- * DG-331: the rank of one find search hit, best first. 0 the whole
- * query is the title (a document) or the name, its last segment or the
- * label (a catalog entry); 1 the title alone holds every word, or the
- * catalog entry's name, label or an alias holds the query; 2 a named part
- * explains the words (a heading or heading id of a Markdown document, a
- * box's title, subtitle, id, reference or icon), or only a catalog tag
- * holds the query; 3 body text (a paragraph, a description) was needed.
- * A page is sorted by rank, stably: within a rank documents keep their
- * search order (by id) ahead of catalog entries (by name).
+ * DG-481: the tier of a catalog entry in a find search, on the documents'
+ * scale (contract 2): 0 the query is the name, its last segment or the
+ * label; 1 the name, the label or an alias holds it; 2 only a tag holds it.
+ * A page puts an entry after every document of its tier or a better one
+ * (contract 3 section 5).
  */
-export const RANK = Object.freeze({ exact: 0, name: 1, heading: 2, body: 3 });
-const folded = (text) =>
-  String(text)
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-export function documentRank(hit, query) {
-  if (typeof hit?.title === "string" && folded(hit.title) === folded(query))
-    return RANK.exact;
-  if (hit?.titleMatch === true) return RANK.name;
-  const fields = Array.isArray(hit?.matches)
-    ? hit.matches.map((m) => m?.field)
-    : [];
-  if (fields.length === 0 || fields.includes("description")) return RANK.body;
-  return RANK.heading;
-}
-export function catalogRank(entry, needle) {
+export function catalogTier(entry, needle) {
   const lower = (text) => (typeof text === "string" ? text.toLowerCase() : "");
   const name = lower(entry?.name);
   const label = lower(entry?.label);
@@ -246,14 +225,200 @@ export function catalogRank(entry, needle) {
     needle === name.slice(name.lastIndexOf("/") + 1) ||
     needle === label
   )
-    return RANK.exact;
+    return 0;
   const aliases = Array.isArray(entry?.aliases) ? entry.aliases : [];
   if ([name, label, ...aliases.map(lower)].some((t) => t.includes(needle)))
-    return RANK.name;
-  return RANK.heading;
+    return 1;
+  return 2;
 }
 
-function catalogItem(entry) {
+/**
+ * DG-481: a find item's `match` (contract 3 section 5) by its tier: 0 and
+ * 1 the title, 2 a named part (a heading, a box, a slide title), 3 body
+ * text, 4 most of the words (stage `any`), 5 a fragment of a word (stage
+ * `infix`).
+ */
+export const MATCH_OF_TIER = Object.freeze([
+  "title",
+  "title",
+  "named",
+  "text",
+  "partial",
+  "fragment",
+]);
+
+/**
+ * DG-481: the hints a find search page carries (contract 3 section 5):
+ * fixed sentences chosen by the stage that answered, joined; none holds a
+ * word the caller did not send except the corrected spelling.
+ */
+export const FIND_HINTS = Object.freeze({
+  none: 'No document matches. Tried a corrected spelling (none found). Use fewer or different words, or `mode: "any"`.',
+  noneAny: "No document matches even one of the words. Use different words.",
+  any: "No document holds every word; these hold most of them.",
+  infix:
+    "No document holds every word whole; these hold the words inside longer words.",
+  corrected: (spelling) =>
+    `No document holds these words; these match the corrected spelling "${spelling}".`,
+  empty: "Nothing matches. Use fewer or different words.",
+  emptyMore: "Nothing on this page; follow nextCursor for more.",
+  capped:
+    "The result is the best of the newest 1,000 matches; narrow with `kind`, `folder` or a date range (`from`, `to`).",
+  partial: "The search ran out of time; these are the matches it found so far.",
+});
+export function findHint({
+  stage,
+  corrected,
+  capped,
+  partial,
+  empty,
+  more,
+  mode,
+}) {
+  const said = [];
+  if (stage === "none")
+    said.push(mode === "any" ? FIND_HINTS.noneAny : FIND_HINTS.none);
+  else if (stage === "any" || stage === "infix") said.push(FIND_HINTS[stage]);
+  else if (stage === "corrected")
+    said.push(FIND_HINTS.corrected(plainLabel(corrected, "", QUERY_MAX)));
+  else if (empty) said.push(more ? FIND_HINTS.emptyMore : FIND_HINTS.empty);
+  if (capped) said.push(FIND_HINTS.capped);
+  if (partial) said.push(FIND_HINTS.partial);
+  return said.length ? said.join(" ") : undefined;
+}
+
+/**
+ * DG-481: a find item's evidence, at most FIND_PARTS parts. The owner's
+ * budget (2026-12-01): the parts add at most FIND_EVIDENCE_CHARS characters
+ * of JSON to an item (120 tokens at four characters each), a snippet at
+ * most FIND_SNIPPET_MAX. A part takes its type, id and title first, then
+ * its snippet cut to the room left, then its directive only where it still
+ * fits; a second part that has no room is left out.
+ */
+export const FIND_PARTS = 2;
+export const FIND_SNIPPET_MAX = 160;
+export const FIND_EVIDENCE_CHARS = 480;
+const PART_TITLE_MAX = 60;
+const PART_ID_MAX = 64;
+/** The shortest snippet worth its keys. */
+const SNIPPET_MIN = 24;
+const PARTS_KEY = ',"parts":'.length;
+export function evidenceParts(documentId, parts) {
+  const out = [];
+  let used = PARTS_KEY + 2;
+  const size = (value) => JSON.stringify(value).length;
+  for (const p of Array.isArray(parts) ? parts : []) {
+    if (out.length === FIND_PARTS) break;
+    if (!isRecord(p) || typeof p.type !== "string") continue;
+    const type = plainLabel(p.type, "", 32);
+    if (!type) continue;
+    const id =
+      typeof p.id === "string" && plainLabel(p.id, "", PART_ID_MAX) === p.id
+        ? p.id
+        : undefined;
+    const title = plainLabel(p.label, "", PART_TITLE_MAX);
+    const part = {
+      type,
+      ...(id ? { id } : {}),
+      ...(title ? { title } : {}),
+    };
+    const comma = out.length ? 1 : 0;
+    let room = FIND_EVIDENCE_CHARS - used - comma - size(part);
+    if (room < 0) break;
+    const text =
+      typeof p.snippet?.text === "string" ? p.snippet.text : undefined;
+    if (text) {
+      // `,"snippet":""` and JSON escapes are paid before the text itself.
+      const keys = ',"snippet":""'.length;
+      for (
+        let max = Math.min(FIND_SNIPPET_MAX, room - keys);
+        max >= SNIPPET_MIN;
+        max--
+      ) {
+        const snippet = plainLabel(text, "", max);
+        if (snippet && keys + size(snippet) - 2 <= room) {
+          part.snippet = snippet;
+          break;
+        }
+      }
+      room = FIND_EVIDENCE_CHARS - used - comma - size(part);
+    }
+    const directive = id ? partDirective(type, documentId, id) : undefined;
+    if (directive && ',"directive":'.length + size(directive) <= room)
+      part.directive = directive;
+    used += comma + size(part);
+    out.push(part);
+  }
+  return out;
+}
+/** The directive that inserts one evidence part, as verb `parts` writes it. */
+function partDirective(type, documentId, id) {
+  if (type === "step")
+    return STEP_ID.test(id)
+      ? wsDirective("story", documentId, { step: id })
+      : undefined;
+  if (type === "element")
+    return id.includes(".")
+      ? undefined
+      : wsDirective("element", documentId, { node: id });
+  if (type === "section")
+    return wsDirective("include", documentId, { section: id });
+  return undefined;
+}
+
+/**
+ * DG-481: the ranked search's arguments verb `search` passes on as given
+ * (contract 3 section 5); `partTypes` makes it objective `reference`.
+ */
+export const RANKED_ARGUMENTS = Object.freeze([
+  "mode",
+  "partTypes",
+  "dateField",
+  // One string: the word from in quotes right before a quote reads as an import to the packaging
+  // scanner (scripts/build-managed.mjs importSpecifiers), as in svg-contract.mjs.
+  ..."from to".split(" "),
+  "area",
+  "tags",
+]);
+/** The arguments that narrow documents only: with any, no catalog entry comes. */
+const DOCUMENT_FILTERS = Object.freeze([
+  "partTypes",
+  "dateField",
+  ..."from to".split(" "),
+  "area",
+  "tags",
+]);
+export function rankedOptions(args) {
+  const options = {};
+  for (const key of RANKED_ARGUMENTS)
+    if (args?.[key] !== undefined) options[key] = args[key];
+  if (options.partTypes !== undefined) options.objective = "reference";
+  return options;
+}
+const HIT_STATES = Object.freeze(["published", "draft", "copy"]);
+/** DG-481: a ranked hit's state, dates, owner (a display name) and tags. */
+function hitFacts(hit) {
+  const date = (value) =>
+    typeof value === "string" && !Number.isNaN(Date.parse(value))
+      ? value
+      : undefined;
+  const owner = plainLabel(hit?.owner?.displayName, "", 256);
+  const tags = Array.isArray(hit?.tags)
+    ? hit.tags.map((tag) => plainLabel(tag, "", 40)).filter(Boolean)
+    : [];
+  const updatedAt = date(hit?.updatedAt);
+  const createdAt = date(hit?.createdAt);
+  return {
+    ...(HIT_STATES.includes(hit?.state) ? { state: hit.state } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(owner ? { owner } : {}),
+    ...(tags.length ? { tags } : {}),
+  };
+}
+
+/** A catalog entry as a find item; from a search, with its `match` (DG-481). */
+function catalogItem(entry, tier) {
   const reference = `catalog/${entry.name}`;
   const line = directiveLine("catalog", { ref: reference });
   return {
@@ -263,6 +428,7 @@ function catalogItem(entry) {
     title: plainLabel(entry.label, plainLabel(entry.name)),
     reference,
     ...(directiveFits(line) ? { directive: line } : {}),
+    ...(tier !== undefined ? { match: MATCH_OF_TIER[tier] } : {}),
   };
 }
 
@@ -278,17 +444,17 @@ const DONE = "-";
 /** DG-331: how many more times an empty document page is followed at once. */
 export const FOLLOW_EMPTY = 3;
 /**
- * DG-331: how many title hits the cursor carries into the whole search,
- * which leaves them out in its candidate query (read-models
- * EXCLUDE_IDS_MAX); past it, the whole search leaves them out after their
- * match, as before.
+ * The cursor's binding: the verb's `want`, query and folder and, DG-481,
+ * the ranked search's arguments (`rankedOptions`), so a cursor continues
+ * only the search it came from.
  */
-export const TITLE_HITS_CARRIED = 20;
-/** The carried title hits once there were more than TITLE_HITS_CARRIED. */
-const CARRIED_OVERFLOW = "*";
-const bindingOf = (want, query, folderId) =>
+const bindingOf = (want, query, folderId, options = "") =>
   createHash("sha256")
-    .update(`${want}\u0000${query ?? ""}\u0000${folderId ?? ""}`)
+    .update(
+      `${want}\u0000${query ?? ""}\u0000${folderId ?? ""}${
+        options ? `\u0000${options}` : ""
+      }`,
+    )
     .digest("hex")
     .slice(0, 16);
 const encodeCursor = (phase, binding, payload = "") =>
@@ -759,45 +925,29 @@ function readTools({
     });
 
   /**
-   * DG-331: a find search page for a query. Two streams feed every page:
-   * the documents (the app's full-text search, the kinds `want` takes and
-   * the `folderId` tree selected in its candidate query) and the matching
-   * catalog entries (in memory, by name; none with a folder). While both
-   * run, the catalog takes up to half of a page (at most as many as
-   * match), the documents the rest, so page one holds catalog entries
-   * whenever any match and `limit` is at least 2; room the documents leave
-   * is filled from the catalog. The page is sorted by rank (`documentRank`,
-   * `catalogRank`).
+   * DG-481: a find search page for a query (contract 3 section 5). Two
+   * streams feed every page: the documents (the ranked search, best first:
+   * the kinds `want` takes, the `folderId` tree and the ranked arguments
+   * `rankedOptions` selected in the search itself) and the matching catalog
+   * entries (in memory, by name; none with a folder or a document-only
+   * filter). While both run, the catalog takes up to half of a page (at
+   * most as many as match), the documents the rest (DG-331), so page one
+   * holds catalog entries whenever any match and `limit` is at least 2;
+   * room the documents leave is filled from the catalog. The documents keep
+   * the search's order; a catalog entry goes after every document of its
+   * tier or a better one (`catalogTier`). The search returns no comment
+   * threads (`withoutComments`). A document page that comes back empty
+   * while more may follow (its scan stopped at a read budget) is followed
+   * at once, at most FOLLOW_EMPTY more times per page.
    *
-   * The document stream has two phases, as the web app's search (DG-284,
-   * Q7): first the title pass (`titleOnly`: every document whose title
-   * holds every word), then the whole search without those
-   * (`withoutTitleHits`, left out in the search itself, so its pages are
-   * not spent on them), so a title hit always comes before every body hit
-   * and no document comes twice. Neither searches comments
-   * (`withoutComments`): find returns no comment threads. When the title
-   * pass ends on a page that holds title hits, the page ends there and its
-   * cursor continues into the whole search (which would otherwise load
-   * those documents again in the same call only to leave them out); when
-   * it ends on a page without any, the whole search fills that page in
-   * the same call. A document page that
-   * comes back empty while more may follow (its scan stopped at a read
-   * budget) is followed at once, at most FOLLOW_EMPTY more times per page,
-   * so a page is empty with a cursor only after that many empty scans.
-   * `indexed` is false when a document search on this page ran without the
-   * search index (the full-scan fallback).
+   * The answer carries the search's `stage` (and `corrected`, `capped`,
+   * `partial`), a `hint` (`findHint`), with `timeline` the first page's
+   * timeline, and `indexed: false` when the search ran without its index
+   * (the old search: no stage, a document's match from its title only).
    *
-   * The cursor is `search.<binding>.<limit>~<documents>~<catalog>~<hits>`:
-   * `<documents>` the phase (`t` title, `f` whole) and the search route's
-   * sealed cursor (empty: that phase's first page), or `-` (done),
-   * `<catalog>` `<revision>-<offset>` as catalog_read pages it or `-`, and
-   * `<hits>` the title hits returned so far (comma-separated IDs, at most
-   * TITLE_HITS_CARRIED, `*` past it, empty for none): the whole search
-   * leaves them out in its candidate query (`excludeIds`), so it does not
-   * load them again only to drop them. Leaving out by the IDs returned (not
-   * by a title predicate) never drops a document the title pass did not
-   * return, such as one whose readable published title differs from its
-   * head title.
+   * The cursor is `search.<binding>.<limit>~<documents>~<catalog>`:
+   * `<documents>` `d` and the search route's sealed cursor, or `-` (done);
+   * `<catalog>` `<revision>-<offset>` as catalog_read pages it, or `-`.
    */
   async function rankedPage(
     actor,
@@ -808,21 +958,26 @@ function readTools({
     withCatalog,
     folderId,
   ) {
-    const binding = bindingOf(want, query, folderId);
+    const options = rankedOptions(args);
+    const binding = bindingOf(
+      want,
+      query,
+      folderId,
+      Object.keys(options).length ? JSON.stringify(options) : "",
+    );
+    const reference = options.objective === "reference";
+    const snippets = args.snippets !== false;
     let limit = args.limit ?? SEARCH_LIMIT;
-    let docState = kinds.length ? "t" : DONE;
+    let docState = kinds.length ? "d" : DONE;
     let catState = withCatalog ? "" : DONE;
-    // The title hits returned so far; null past TITLE_HITS_CARRIED.
-    let carried = [];
     if (args.cursor) {
       const { payload } = decodeCursor(args.cursor, binding, ["search"]);
       const parts = payload.split("~");
       if (
-        parts.length !== 4 ||
+        parts.length !== 3 ||
         !/^[1-9][0-9]?$/.test(parts[0]) ||
         Number(parts[0]) > SEARCH_MAX_LIMIT ||
-        !(parts[1] === DONE || /^[tf]/.test(parts[1])) ||
-        (parts[1] !== DONE && !kinds.length) ||
+        !(parts[1] === DONE || (kinds.length && /^d./.test(parts[1]))) ||
         !(
           parts[2] === DONE ||
           (withCatalog && /^[a-f0-9]{64}-\d{1,8}$/.test(parts[2]))
@@ -830,17 +985,6 @@ function readTools({
         (parts[1] === DONE && parts[2] === DONE)
       )
         throw new CursorError();
-      if (parts[1] === DONE && parts[3] !== "") throw new CursorError();
-      if (parts[3] === CARRIED_OVERFLOW) carried = null;
-      else if (parts[3]) {
-        carried = parts[3].split(",");
-        if (
-          carried.length > TITLE_HITS_CARRIED ||
-          new Set(carried).size !== carried.length ||
-          carried.some((id) => !UUID.test(id))
-        )
-          throw new CursorError();
-      }
       // A continuation keeps the page size its cursor was issued with.
       if (args.limit !== undefined && args.limit !== Number(parts[0]))
         throw new CursorError();
@@ -874,11 +1018,14 @@ function readTools({
           matches.push({
             at,
             entry: entries[at],
-            rank: catalogRank(entries[at], needle),
+            tier: catalogTier(entries[at], needle),
           });
     }
-    const ranked = [];
+    // The documents of this page, in the search's order, with their tier.
+    const documents = [];
     const seen = new Set();
+    // What the search said about this page (its last document page).
+    const said = {};
     let indexed;
     if (docState !== DONE) {
       if (typeof proposals.searchDocuments !== "function")
@@ -888,109 +1035,172 @@ function readTools({
         1,
         limit - Math.min(matches.length, Math.floor(limit / 2)),
       );
-      let phase = docState[0];
+      const filters = {
+        query,
+        ranked: true,
+        kinds,
+        ...options,
+        ...(folderId ? { withinFolderId: folderId } : {}),
+        folderPaths: true,
+        withoutComments: true,
+      };
       let cursor = docState.slice(1) || undefined;
       for (let follows = 0; ;) {
-        const titlePass = phase === "t";
-        const filters = {
-          query,
-          kinds,
-          ...(titlePass
-            ? { titleOnly: true }
-            : {
-                withoutTitleHits: true,
-                ...(carried?.length ? { excludeIds: [...carried] } : {}),
-              }),
-          ...(folderId ? { withinFolderId: folderId } : {}),
-          folderPaths: true,
-          withoutComments: true,
-        };
-        const paths = {};
+        let found = {};
         const page = await sealedPage(
           actor,
           "documents.search",
           filters,
           cursor,
-          // A continuation keeps its sealed size; a phase's first page
-          // takes the documents' room on this page.
-          cursor ? undefined : Math.max(1, share - ranked.length),
+          // A continuation keeps its sealed size; a first page takes the
+          // documents' room on this page.
+          cursor ? undefined : Math.max(1, share - documents.length),
           async ({ position, limit: n }) => {
-            const found = await proposals.searchDocuments({
-              actor,
-              filters,
-              position,
-              limit: n,
-            });
-            if (found?.indexed === false) indexed = false;
-            else if (found?.indexed === true && indexed === undefined)
-              indexed = true;
-            if (found?.folderPaths && typeof found.folderPaths === "object")
-              Object.assign(paths, found.folderPaths);
+            found =
+              (await proposals.searchDocuments({
+                actor,
+                filters,
+                position,
+                limit: n,
+              })) ?? {};
             return found;
           },
         );
+        if (found.indexed === false) indexed = false;
+        else if (found.indexed === true && indexed === undefined)
+          indexed = true;
+        if (typeof found.stage === "string") said.stage = found.stage;
+        if (typeof found.corrected === "string")
+          said.corrected = found.corrected;
+        if (found.capped === true) said.capped = true;
+        if (found.partial === true) said.partial = true;
+        if (args.timeline === true && isRecord(found.timeline))
+          said.timeline = found.timeline;
+        const paths = isRecord(found.folderPaths) ? found.folderPaths : {};
         for (const hit of page.items ?? []) {
-          // The title pass keeps the title hits; the whole search leaves
-          // them out (in the search itself), as the title pass returned them.
-          if ((hit?.titleMatch === true) !== titlePass) continue;
-          const item = documentItem(hit, want, kinds, seen, paths);
-          if (!item) continue;
-          ranked.push({ item, rank: documentRank(hit, query) });
-          if (titlePass && carried)
-            carried =
-              carried.length < TITLE_HITS_CARRIED
-                ? [...carried, item.id]
-                : null;
+          const item = reference
+            ? referenceItem(hit, want, kinds, paths, snippets)
+            : foundItem(hit, want, kinds, seen, paths, snippets);
+          if (item) documents.push(item);
         }
         cursor = page.nextCursor ?? undefined;
-        if (!cursor && titlePass) {
-          // The title pass is done. A page that holds title hits ends here,
-          // its cursor continuing into the whole search: that search would
-          // load those same documents again only to leave them out. A page
-          // without any starts the whole search in the same call.
-          phase = "f";
-          if (ranked.length > 0) break;
-          continue;
-        }
         if (!cursor) {
-          phase = DONE;
+          docState = DONE;
           break;
         }
-        if (ranked.length > 0 || matches.length > 0 || follows >= FOLLOW_EMPTY)
+        docState = `d${cursor}`;
+        if (
+          documents.length > 0 ||
+          matches.length > 0 ||
+          follows >= FOLLOW_EMPTY
+        )
           break;
         follows++;
       }
-      docState = phase === DONE ? DONE : `${phase}${cursor ?? ""}`;
     }
+    let taken = [];
     if (catState !== DONE) {
-      const room = Math.max(0, limit - ranked.length);
-      const taken = matches.slice(0, room);
-      for (const { entry, rank } of taken)
-        ranked.push({ item: catalogItem(entry), rank });
+      taken = matches.slice(0, Math.max(0, limit - documents.length));
       const rest = matches.slice(taken.length);
       catState = rest.length ? `${revision}-${rest[0].at}` : DONE;
     }
-    // Stable: equal ranks keep documents (title pass first, then by id)
-    // before catalog entries (by name).
-    ranked.sort((a, b) => a.rank - b.rank);
+    // Each catalog entry after every document of its tier or a better one;
+    // entries of one tier by name, documents in the search's order.
+    const entries = taken
+      .map(({ entry, tier }) => ({ item: catalogItem(entry, tier), tier }))
+      .sort((a, b) => a.tier - b.tier);
+    const items = [];
+    let next = 0;
+    for (const { item, tier } of documents) {
+      while (next < entries.length && entries[next].tier < tier)
+        items.push(entries[next++].item);
+      items.push(item);
+    }
+    while (next < entries.length) items.push(entries[next++].item);
     const nextCursor =
       docState === DONE && catState === DONE
         ? null
-        : encodeCursor(
-            "search",
-            binding,
-            `${limit}~${docState}~${catState}~${
-              docState === DONE
-                ? ""
-                : carried === null
-                  ? CARRIED_OVERFLOW
-                  : carried.join(",")
-            }`,
-          );
+        : encodeCursor("search", binding, `${limit}~${docState}~${catState}`);
+    const legacy = indexed === false;
+    const hint = findHint({
+      ...(legacy ? {} : said),
+      empty: items.length === 0,
+      more: nextCursor !== null,
+      mode: options.mode,
+    });
     return {
-      items: ranked.map(({ item }) => item),
+      ...(!legacy && said.stage ? { stage: said.stage } : {}),
+      ...(!legacy && said.stage === "corrected" && said.corrected
+        ? { corrected: plainLabel(said.corrected, "", QUERY_MAX) }
+        : {}),
+      ...(said.capped ? { capped: true } : {}),
+      ...(said.partial ? { partial: true } : {}),
+      items,
+      ...(hint ? { hint } : {}),
       nextCursor,
-      ...(indexed === false ? { indexed: false } : {}),
+      ...(said.timeline ? { timeline: said.timeline } : {}),
+      ...(legacy ? { indexed: false } : {}),
+    };
+  }
+
+  /**
+   * DG-481: a ranked search hit as a find item, once per id: the listed
+   * item (`documentItem`) with the hit's state, dates, owner (a display
+   * name), tags, `match` (by tier; the old search's hit by its title only),
+   * the words it lacks (stage `any`) and, unless `snippets` is false, its
+   * evidence (`evidenceParts`). `tier` orders the catalog entries in.
+   */
+  function foundItem(hit, want, kinds, seen, paths, snippets) {
+    const listed = documentItem(hit, want, kinds, seen, paths);
+    if (!listed) return null;
+    const tier =
+      Number.isInteger(hit.tier) && MATCH_OF_TIER[hit.tier]
+        ? hit.tier
+        : hit.titleMatch === true
+          ? 1
+          : 3;
+    const missing = Array.isArray(hit.missing)
+      ? hit.missing
+          .map((word) => plainLabel(word, "", 64))
+          .filter(Boolean)
+          .slice(0, QUERY_MAX_WORDS)
+      : [];
+    const parts = snippets ? evidenceParts(listed.id, hit.parts) : [];
+    return {
+      tier,
+      item: {
+        ...listed,
+        ...hitFacts(hit),
+        match: MATCH_OF_TIER[tier],
+        ...(missing.length ? { missing } : {}),
+        ...(parts.length ? { parts } : {}),
+      },
+    };
+  }
+
+  /**
+   * DG-481: a hit of objective `reference` (`partTypes`) as a find item:
+   * one item per part, so a document may come more than once, each with
+   * its part as its one evidence part (and the part's directive where it
+   * is short); a whole document has none.
+   */
+  function referenceItem(hit, want, kinds, paths, snippets) {
+    const listed = documentItem(hit, want, kinds, new Set(), paths);
+    if (!listed) return null;
+    const parts =
+      snippets && isRecord(hit.part)
+        ? evidenceParts(listed.id, [hit.part])
+        : [];
+    return {
+      tier: 0,
+      item: {
+        ...listed,
+        ...hitFacts(hit),
+        ...(parts.length ? { parts } : {}),
+        ...(Number.isSafeInteger(hit.usedIn) && hit.usedIn >= 0
+          ? { usedIn: hit.usedIn }
+          : {}),
+      },
     };
   }
 
@@ -1037,10 +1247,27 @@ function readTools({
           ? "folder: catalog entries are not in folders; leave folder out with kind catalog."
           : "folder: give a query too; document_list lists one folder's documents.",
       ]);
+    // DG-481: the ranked search's arguments, `snippets` and `timeline`
+    // need a query, and concern documents only.
+    const given = [...RANKED_ARGUMENTS, "snippets", "timeline"].filter(
+      (key) => args[key] !== undefined,
+    );
+    if (query === undefined && given.length)
+      throw new ToolArgumentError(
+        given.map((key) => `${key}: give a query too.`),
+      );
+    if (want === "catalog" && given.length)
+      throw new ToolArgumentError(
+        given.map(
+          (key) =>
+            `${key}: catalog entries are not ranked documents; leave ${key} out with kind catalog.`,
+        ),
+      );
     const kinds = documentKindsFor(want);
     const withCatalog =
       (want === "any" || want === "catalog") &&
       folderId === undefined &&
+      !DOCUMENT_FILTERS.some((key) => args[key] !== undefined) &&
       catalog;
     if (folderId !== undefined)
       // An unknown folder or one the person may not read: not-found, as
@@ -1268,6 +1495,9 @@ const FIND_ITEM = {
     folderPath: { type: "string" },
     reference: { type: "string" },
     directive: { type: "string" },
+    // DG-481: a ranked hit's facts and evidence (state, match, parts, ...)
+    // are described in the summary, not here: the default tools/list is at
+    // its 60 KB budget, and an item may carry more than it declares.
   },
   required: ["source", "id", "kind", "title", "reference"],
 };
@@ -1288,19 +1518,19 @@ const FIND_QUERY = {
   minLength: 1,
   maxLength: QUERY_MAX,
   pattern: "\\S",
-  description: `Words to find (at most ${QUERY_MAX_WORDS}): search matches titles, headings, element names and body text; parts keeps the parts whose title or id contains it; catalog matches a product name, alias or tag.`,
+  description: `Words to find (at most ${QUERY_MAX_WORDS}).`,
 };
 const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    'What to find, by the directive you want to write; default "any". diagram, story, element: diagrams and components; include, section: Markdown documents; image: Image assets; project, product: their files; catalog: catalog entries only.',
+    'Directive to write; default "any". diagram, story, element: diagrams and components; include, section: Markdown; image, project, product: those files; catalog: catalog only.',
 };
 const FIND_LIMIT = {
   type: "integer",
   minimum: 1,
   maximum: SEARCH_MAX_LIMIT,
-  description: `Items per page (search) or results (catalog), default ${SEARCH_LIMIT}, at most ${SEARCH_MAX_LIMIT}.`,
+  description: `Default ${SEARCH_LIMIT}.`,
 };
 const SAMPLE_ID = "8f14e45f-ceea-4e7a-9a5e-3b8f1c2d4e5f";
 
@@ -1319,32 +1549,82 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
     name: "find",
     whenNot: "listing one folder; use document_list.",
     result:
-      "`search`: `{verb, items, nextCursor, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
+      "`search`: `{verb, stage?, corrected?, capped?, partial?, items, hint?, nextCursor, timeline?, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
     operation:
       "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the catalog search, over `GET /api/catalog/all?scope=mine`",
     title: "Find documents, parts and catalog entries",
     group: "core",
     summary:
-      "Find anything you may read (diagrams, Markdown documents, stories, Image assets, project and product files, catalog entries) by title, heading or body words, ranked best first, each with its folder, its reference and the ready directive to write. Start here to find a named diagram or document.",
+      "Find anything you may read (diagrams, Markdown documents, stories, Image assets, project and product files, catalog entries) by title, heading or body words, best first, each with its folder, reference and ready directive. Start here to find a named diagram or document.",
     mapError: searchError,
     maxBodyBytes,
     verbs: {
       search: {
         hint: "read",
-        summary: `Ranked results for query: the documents whose current text you may read and the catalog entries of your catalog view (name, label, aliases, tags), both on page one: first every document whose title holds every word (the title pass), then an exact title or name, a title, label or alias, a heading or other named part, body text. Items are {source ("ws" or "catalog"), id (a document id or a catalog name), kind, title, folderId and folderPath (a document's folder as you see it), reference (ws/<id> or catalog/<name>), directive (a line to put alone in a Markdown document; an element needs parts first; an Image asset's is its Markdown image)}. kind narrows the result in the search itself; folder (a folder id) keeps the documents in that folder or below it and leaves the catalog out. Follow nextCursor with the same query, kind and folder; indexed false: the search ran without its index (slower, same matches). Without query: your own documents, then the library, then the catalog. Titles are plain text, at most ${LABEL_MAX} characters.`,
+        summary: `Items: {source (ws, catalog), id, kind, title, folderId, folderPath, reference (ws/<id> or catalog/<name>), directive (alone on a Markdown line; an element needs parts first), match}; a document adds state, updatedAt, createdAt, owner, tags, missing and parts (at most ${FIND_PARTS} {type, id, title, snippet, directive}). hint: what to change. Follow nextCursor, same arguments. Without query: yours, then the library, then the catalog.`,
         properties: {
           query: FIND_QUERY,
           kind: FIND_KIND,
           folder: uuid(
-            "A folder id (workspace_tree, document_list or a find result's folderId): only documents in it or in a folder below it. Needs query.",
+            "Folder id: documents in it or below only. Needs query.",
           ),
           limit: FIND_LIMIT,
           cursor: {
             type: "string",
             minLength: 1,
             maxLength: 4400,
-            description:
-              "nextCursor of the previous page, with the same query, kind and folder.",
+            description: "nextCursor of the previous page.",
+          },
+          // DG-481: the ranked search's arguments (contract 3 section 5).
+          mode: {
+            description: "Default all.",
+            type: "string",
+            enum: ["all", "any"],
+          },
+          partTypes: {
+            description: "Parts as items (usedIn).",
+            type: "array",
+            minItems: 1,
+            maxItems: 8,
+            uniqueItems: true,
+            items: { type: "string", enum: PART_TYPES },
+          },
+          dateField: {
+            description: "For from, to.",
+            type: "string",
+            enum: ["updated", "created"],
+          },
+          from: {
+            description: "A date.",
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+          },
+          to: {
+            description: "A date.",
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+          },
+          area: {
+            description: "Documents only.",
+            type: "string",
+            enum: ["public", "shared", "personal"],
+          },
+          tags: {
+            description: "Documents only.",
+            type: "array",
+            minItems: 1,
+            maxItems: 8,
+            items: { type: "string", minLength: 1, maxLength: 40 },
+          },
+          snippets: {
+            description: "false: no parts.",
+            type: "boolean",
+          },
+          timeline: {
+            description: "Add a timeline.",
+            type: "boolean",
           },
         },
         example: { query: "payments flow", kind: "diagram" },
@@ -1413,15 +1693,14 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
       catalog: {
         hint: "read",
         summary:
-          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from the catalog as you see it (the Public catalog, the catalog files shared with you, your own Personal catalog files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry (narrow it with vendor or usableIn). usableIn (a diagram kind) keeps the entries placeable in that kind plus those naming no kinds. vendor keeps one vendor. Design pieces (vendor \"design\": streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
+          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from your catalog view (Public, shared with you, your Personal files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry (narrow it with vendor or usableIn). usableIn (a diagram kind) keeps the entries placeable in that kind plus those naming no kinds. vendor keeps one vendor. Design pieces (vendor \"design\": streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
         properties: {
           query: FIND_QUERY,
           vendor: VENDOR,
           usableIn: {
             type: "string",
             enum: DIAGRAM_KINDS,
-            description:
-              "A diagram kind. Keeps entries usable in that kind, plus entries that declare no usableIn (usable in every kind).",
+            description: "A diagram kind.",
           },
           limit: FIND_LIMIT,
         },

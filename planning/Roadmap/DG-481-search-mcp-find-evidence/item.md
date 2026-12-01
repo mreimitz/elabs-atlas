@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: MCP find with evidence"
 description: "The MCP tool find returns ranked items with their evidence parts, stage, corrected word and a hint, and takes mode, partTypes, tags, dates and area, as the MCP half of contract 3 of RS-38 defines."
 tags: ["roadmap", "DG-481"]
-timestamp: "2026-11-30T12:42:55Z"
-status: "planned"
+timestamp: "2026-12-01T10:03:22Z"
+status: "active"
 depends_on: ["DG-480"]
 release: "unscheduled"
 mcp: "in-item"

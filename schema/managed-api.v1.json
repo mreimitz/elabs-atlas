@@ -49167,7 +49167,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.19.0"
+      "version": "4.20.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -49853,7 +49853,7 @@
           "folder.read",
           "history.read"
         ],
-        "authorization": "DG-331, a facade (verbs search, parts, catalog) replacing reference_search and catalog_search in contract 2.0.0. search: searchDocuments (the same visibility as GET /api/v1/search; a title-only pass first, then the full pass) and the catalog's readAll in its mine scope (DG-129); folder narrows the documents to that folder and the folders below it in the same query after getFolder confirms the person may read it (an unknown or unreadable folder is not-found); folderPath names only the folders the person may read. Without a query lists listDocuments, then listLibrary, then the catalog. parts: the version a reference pins, the current publication the person may read (getPublishedDocument), else the head they may author (getDocument, getRevision); an unknown and an unreadable document give the same not-found. catalog: the catalog services' readAll in the mine scope, as GET /api/catalog/all?scope=mine. Authenticates and rechecks the actor in its own read transaction; returns titles, ids, folder paths and directives only. Writes nothing."
+        "authorization": "DG-331, a facade (verbs search, parts, catalog) replacing reference_search and catalog_search in contract 2.0.0. search: searchDocuments (the same visibility as GET /api/v1/search; DG-481: one ranked search, ranked:true with the arguments mode, partTypes (objective reference), dateField, from, to, area and tags as given, withoutComments and folderPaths; its stage, corrected spelling, capped and partial flags and, when asked, its timeline) and the catalog's readAll in its mine scope (DG-129); folder narrows the documents to that folder and the folders below it in the same query after getFolder confirms the person may read it (an unknown or unreadable folder is not-found); folderPath names only the folders the person may read. Without a query lists listDocuments, then listLibrary, then the catalog. parts: the version a reference pins, the current publication the person may read (getPublishedDocument), else the head they may author (getDocument, getRevision); an unknown and an unreadable document give the same not-found. catalog: the catalog services' readAll in the mine scope, as GET /api/catalog/all?scope=mine. Authenticates and rechecks the actor in its own read transaction; returns titles, ids, folder paths and directives and, from a search, each document's state, dates, owner display name, tags, match and at most two evidence parts (a snippet of at most 160 characters each, inside the owner's budget of 2026-12-01). Writes nothing."
       },
       {
         "name": "document_read_flattened",

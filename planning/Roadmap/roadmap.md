@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T11:19:44Z"
+timestamp: "2026-12-01T11:29:37Z"
 status: "active"
 ---
 
@@ -107,7 +107,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `active`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
-* [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
+* [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `active`
 * [DG-482-search-modal-frame](DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `planned`
 * [DG-483-search-modal-filters](DG-483-search-modal-filters/item.md) — Search modal: tags, time range and scope filters · `planned`
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`

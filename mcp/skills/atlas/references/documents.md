@@ -97,6 +97,12 @@ documents, each with a ready directive; verb `parts` with `kind: "section"` and 
 `documentId` lists each of its headings with its `{#id}` and directive. Write the directive exactly as
 returned, on its own line.
 
+A search item says how it matched (`match`) and carries at most two `parts` as evidence: the
+heading, box or step that matched, with a short snippet and, where one inserts it, its directive.
+`partTypes` (for example `["section"]`) lists the matching parts themselves, one item per part.
+When the answer has a `hint`, the search fell back (a corrected spelling, most of the words): read it
+before searching again.
+
 | Include          | Directive                                                | What the reader sees                                                                                                                                         |
 | ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Whole document   | `::include{ref=ws/<document id>}`                        | A chapter on a new page, under a title heading one level below the heading the include sits under; the document's own headings shift one level further down. |

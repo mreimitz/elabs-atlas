@@ -371,6 +371,7 @@ const START_STEPS = [
 const FIND = {
   common: [
     "find (when listed) searches by kind and query, optionally in one folder. Without it, enumerate: workspace_tree (folders and their documents; bounded, follow every cursor), document_list (views mine and shared-drafts) and library_list (published documents, documents group).",
+    "Each search item says how it matched (match: title, named, text, partial, fragment) and shows at most two parts as evidence, each with the directive that inserts it where there is one. A hint says when the search fell back (a corrected spelling, most of the words, words inside longer words): read it before searching again. mode any finds documents holding most of the words; partTypes lists the matching parts themselves.",
     "A failed, unavailable or incomplete lookup is not proof that nothing matches: report it. Never guess an id.",
     "For a read-only review (reconciliation) avoid workspace_tree and personal_get: their first use can create the Personal area; enumerate document_list and library_list instead.",
   ],

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: exact counts from stored closure targets"
 description: "The part index stores, for each indexed revision and publication, the documents its closure reaches (direct pins, publication-authority targets, the copy's source), so the search scope SQL leaves out every row the page policy would deny; counts, timeline and tag counts are exact again and pages no longer come back short."
 tags: ["roadmap", "DG-500"]
-timestamp: "2026-12-01T08:46:31Z"
-status: "planned"
+timestamp: "2026-12-01T13:05:02Z"
+status: "done"
 depends_on: ["DG-480"]
 mcp: "n/a: makes existing search counts exact; adds no capability"
 ---
@@ -21,11 +21,11 @@ Owner decision 2026-11-30 (Safe now, exact later): DG-480 counts only rows witho
 
 ## Milestones
 
-- [ ] The index writer stores closure targets at save, publish and backfill
-- [ ] The scope SQL leaves out rows whose closure reaches a folder the caller cannot read, a deleted document or someone else's private draft
-- [ ] A conformance test runs the policy engine and the SQL over the same closures and they agree
-- [ ] Counts, timeline and tag counts include documents with parts again; the DG-480 safe-row rule is removed
-- [ ] The search timing of DG-480 holds
+- [x] The index writer stores closure targets at save, publish and backfill
+- [x] The scope SQL leaves out rows whose closure reaches a folder the caller cannot read, a deleted document or someone else's private draft
+- [x] A conformance test runs the policy engine and the SQL over the same closures and they agree
+- [x] Counts, timeline and tag counts include documents with parts again; the DG-480 safe-row rule is removed
+- [x] The search timing of DG-480 holds
 
 ## Linked research
 
@@ -46,4 +46,3 @@ Owner decision 2026-11-30 (Safe now, exact later): DG-480 counts only rows witho
 ## Boundaries
 
 - No UI change and no MCP change. The policy engine stays the authority for the page (A2).
-

@@ -29,6 +29,7 @@
 * **Review (PASS on `eaf8ff73`, non-blocking findings) and fix round**: the scope unit test now also pins the unsettled exclusion of the closure's parts and targets (not only the row's folder). Red proofs, each with only that clause of `search-query.mjs` reverted and then restored byte-identically: the parts and targets clause (`named: documents in an unsettled folder`, line 606) and the row's publication-bound clause (`t.document_id=ANY((SELECT heavy ...` no longer matches, line 586); both pass restored. No `::bigint` cast is needed: `publications.number` is bigint and the sum is numeric (reviewer). No DB run in this round.
 * **Not mirrored, by review**: the read-budget and integrity stops (`read-budget-exceeded`, a fact failure) are stops, not denials: the same for every caller and nearly unreachable, so the scope does not mirror them and such a page stops as before.
 * **Carried on**: the publication bound's slow path (a row with pinned parts next to a document published many times) is untimed; it goes to DG-503. The closure backfill is untimed on a large database: a note for the release notes.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 5 milestone(s) ticked. (task board waived)
 
 ## 2026-11-30
 

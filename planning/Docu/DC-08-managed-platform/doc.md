@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T09:45:41Z"
+timestamp: "2026-12-01T13:05:02Z"
 status: "current"
 ---
 
@@ -2714,6 +2714,22 @@ Completed 2026-11-30. Roadmap item: [DG-479](/Roadmap/completed/DG-479-search-pa
 - `server/managed/search-text.mjs`
 - `server/managed/migrations/`
 - `src/spec/search-parts.ts`
+
+### DG-500 — Search: exact counts from stored closure targets
+
+Completed 2026-12-01. Roadmap item: [DG-500](/Roadmap/completed/DG-500-search-exact-counts-from/item.md).
+
+**Shipped:** Search counts, the timeline and tag counts are exact again and never include a document the caller cannot open: migration 120 stores each search row's closure (documents, revisions, publications, targets) through a trigger and a batched start-up repair, and the ranked scope SQL leaves out every row whose closure the caller cannot fully read, mirroring the policy walk (folders, deletions, private drafts, readers without drafts, publication targets, copy lineage, unsettled folders, depth/node/byte limits, publication cap). The DG-480 safe-row rule and stage-none rule are gone. Landed in main d0a8d931 (DG-500 commit 17f8087b); proof on that tree: fast gate --base 041012ee green (words, format, lint, typecheck, planning, 1248 unit tests, 1464 s); DB 8/8 green (managed-search, managed-search-closure 4/4 incl. scope SQL vs policy conformance, managed-search-ranked with the 25 fixture cases via HTTP, managed-mcp, managed-mcp-comments, managed-mcp-request-keys, managed-story-create, managed-better-auth); walk green (beaWalk, keysWalk, parityWalk, readerOpenWalk, home walks). Reviewer PASS; unit red proofs reproduced.
+
+**Planned vs delivered:** Timing was met against the lead's measurable target on the builder's 20,050-row synthetic fixture (every case: after statements median <= before statements p95, after whole-search median <= before whole-search p95, same answer stages), after a closure_rows MATERIALIZED rewrite; the slow path of the publication bound (pinned parts plus a document published many times) was not timed here and went to DG-503.; The read-budget stop (a part with more than 100 authorities) and the integrity stops are not mirrored in the scope SQL: they are stops, not denials, the same for every caller, so the page stops instead (reviewer judgement 2026-12-01). Rows in an unsettled folder are now left out silently instead of failing their page.; Migration number 119 went to DG-504, which landed first; this item's migration is 120.
+
+**Known gaps:** Not verified: a browser check of the search palette counts, Azure PostgreSQL, and the closure backfill's duration on a large database (a release-notes line).; No DB red run of the closure conformance suite; its red rests on unit red proofs and the reviewer's reading.
+
+**Where the code lives:**
+
+- `server/managed/search-query.mjs`
+- `server/managed/search-text.mjs`
+- `server/managed/migrations/120-search-closure.sql`
 
 ### DG-501 — Search: rows without vectors are rebuilt without a restart
 

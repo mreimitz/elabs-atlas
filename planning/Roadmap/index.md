@@ -88,7 +88,6 @@
 * [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.
 * [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
 * [Audit record export route for administrators](DG-499-audit-export-route/) - Browse audit record export route for administrators.
-* [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
 * [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.

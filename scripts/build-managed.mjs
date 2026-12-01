@@ -199,6 +199,9 @@ export const RUNTIME_DEPENDENCIES = Object.freeze([
   // stack brings two versions of @xmldom/xmldom and xpath, staged nested
   // (RUNTIME_NESTED_PACKAGES).
   "@better-auth/sso",
+  // DG-400: the Better Auth SCIM plugin (inbound directory provisioning,
+  // identity-port/scim.mjs), MIT, pinned exactly to the engine's version.
+  "@better-auth/scim",
   "ajv",
   "ajv-formats",
   // DG-397: the Better Auth identity adapter (identity-port/better-auth.mjs),
@@ -1389,6 +1392,8 @@ const IDENTITY_ENGINE_PACKAGES = Object.freeze([
   "@better-auth/passkey",
   // DG-399: the single sign-on plugin.
   "@better-auth/sso",
+  // DG-400: the SCIM plugin.
+  "@better-auth/scim",
 ]);
 export const OPS_DEPENDENCIES = Object.freeze(
   RUNTIME_DEPENDENCIES.filter(

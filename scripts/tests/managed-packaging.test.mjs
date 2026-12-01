@@ -199,6 +199,9 @@ test("runtime dependency allowlist matches the managed server imports and is pro
     assert.ok(manifest.dependencies[name], name);
     assert.equal(manifest.devDependencies?.[name], undefined, name);
   }
+  // DG-400: the SCIM plugin moves only with the better-auth engine, at
+  // exactly this version (no range).
+  assert.equal(manifest.dependencies["@better-auth/scim"], "1.7.29");
 });
 
 test("development-only modules exist, are never staged and no runtime module reaches them", async () => {
@@ -572,12 +575,15 @@ test("staged runtime contains only the allowlist and the runtime package closure
       ),
       // DG-399: its single sign-on plugin.
       "node_modules/@better-auth/sso/package.json": pkg("@better-auth/sso"),
+      // DG-400: its SCIM plugin.
+      "node_modules/@better-auth/scim/package.json": pkg("@better-auth/scim"),
     });
     const result = await stageManagedRuntime({ outDir: output, from: source });
     assert.deepEqual(
       [...result.packages].sort(),
       [
         "@better-auth/passkey@1.0.0",
+        "@better-auth/scim@1.0.0",
         "@better-auth/sso@1.0.0",
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
@@ -596,6 +602,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "dist/icons/design/swoosh.svg",
       "dist/index.html",
       "node_modules/@better-auth/passkey/package.json",
+      "node_modules/@better-auth/scim/package.json",
       "node_modules/@better-auth/sso/package.json",
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
@@ -1442,6 +1449,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@better-auth/mongo-adapter",
       "@better-auth/passkey",
       "@better-auth/prisma-adapter",
+      "@better-auth/scim",
       "@better-auth/sso",
       "@better-auth/telemetry",
       "@better-auth/utils",
@@ -1595,6 +1603,7 @@ test("the single sign-on plugin's closure stages both @xmldom/xmldom and xpath v
   );
   // The operations image never carries the identity engine or its plugins.
   assert.ok(!OPS_DEPENDENCIES.includes("@better-auth/sso"));
+  assert.ok(!OPS_DEPENDENCIES.includes("@better-auth/scim"));
 });
 
 // DG-397 B2: the passkey plugin declares @simplewebauthn/browser as a

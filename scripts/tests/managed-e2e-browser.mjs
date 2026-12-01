@@ -94915,7 +94915,7 @@ async function ssoSignInWalk(browser) {
  */
 async function homeReaderDocument(
   origin,
-  { owner, ownerName, reader, readerName },
+  { owner, ownerName, coOwnerName, reader, readerName },
 ) {
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E reader ${suffix}`;
@@ -94927,13 +94927,18 @@ async function homeReaderDocument(
     session?.subject?.displayName ?? ownerName,
   );
   const second = await folderPrincipal(owner, rootId, readerName);
+  const coOwner =
+    coOwnerName && coOwnerName !== ownerName
+      ? await folderPrincipal(owner, rootId, coOwnerName)
+      : null;
+  const owners = coOwner ? [self, coOwner] : [self];
   const folder = await api(owner, "POST", "/api/v1/folders", {
     parentId: null,
     name: `E2E reader ${suffix}`,
     accessMode: "restricted",
-    owners: [self],
+    owners,
     grants: [
-      { principal: self, role: "folder-owner" },
+      ...owners.map((principal) => ({ principal, role: "folder-owner" })),
       { principal: second, role: "reader" },
     ],
   });
@@ -95029,6 +95034,37 @@ async function homeReaderDocument(
   return { documentId, title, openAsReader, recentRow, republish };
 }
 
+/**
+ * Setup for the reader's Home: the reader owns no document, or Home is (rightly) the author's
+ * page. A failure here is the walk's order, not the product: some earlier step gave the reader a
+ * document of their own (a co-owner grant, an administrator's catalog conversion).
+ */
+async function readerOwnsNothing(reader, readerName) {
+  const mine = await apiAgain(
+    reader,
+    "GET",
+    "/api/v1/documents?view=mine&limit=1",
+  );
+  const recent = await apiAgain(reader, "GET", "/api/v1/me/recent?limit=50");
+  const own = (recent.body?.items ?? []).filter(
+    (item) => item.owner === undefined,
+  );
+  const ok =
+    mine.status === 200 &&
+    (mine.body?.items ?? []).length === 0 &&
+    recent.status === 200 &&
+    own.length === 0;
+  check(
+    `Setup: ${readerName} owns no document (the reader steps run before any step that gives the reader one)`,
+    ok,
+    `${mine.status} mine ${(mine.body?.items ?? []).map((item) => item.title).join(", ") || "none"}; recent without owner ${own.map((item) => item.title).join(", ") || "none"}`,
+  );
+  if (!ok)
+    throw new Error(
+      `setup: ${readerName} owns a document, so Home is the author's page; run the reader steps before the step that gave it`,
+    );
+}
+
 /** The reader's Continue reading row for a document, on Home. */
 const homeReadingRow = (page, id) =>
   page.locator(
@@ -95042,10 +95078,12 @@ const homeReadingRow = (page, id) =>
  */
 async function homeReaderUpdatedSinceWalk(origin, people) {
   const { reader, readerName } = people;
+  await readerOwnsNothing(reader, readerName);
   const who = `${readerName}: Continue reading after a republication`;
   const doc = await homeReaderDocument(origin, {
-    owner: people.admin,
-    ownerName: people.adminName,
+    owner: people.owner,
+    ownerName: people.ownerName,
+    coOwnerName: people.coOwnerName,
     reader,
     readerName,
   });
@@ -95086,10 +95124,12 @@ async function homeReaderUpdatedSinceWalk(origin, people) {
  */
 async function homeReaderNoContinueWalk(origin, people) {
   const { reader, readerName } = people;
+  await readerOwnsNothing(reader, readerName);
   const who = `${readerName}: the reader's Home`;
   const doc = await homeReaderDocument(origin, {
-    owner: people.admin,
-    ownerName: people.adminName,
+    owner: people.owner,
+    ownerName: people.ownerName,
+    coOwnerName: people.coOwnerName,
     reader,
     readerName,
   });
@@ -95516,6 +95556,24 @@ function walkSteps(origin) {
         bea: await w.page("bea"),
         alex: await w.page("alex"),
         settings: await w.alexSettings(),
+      }),
+    ),
+    // DG-492: the reader's Home. Home is the reader page only for a person who owns no document,
+    // so these run before handoverWalk: once Dana is an administrator, an administrator's read
+    // converts catalog files into Public documents owned by Dana (DG-129), and folderAccessWalk
+    // later makes Dana a co-owner; either rightly turns Dana's Home into the author's page.
+    // Alex (the administrator until handoverWalk) creates the top-level folder, which needs that
+    // role; Bea co-owns it, so the handover never lists it as needing a new owner.
+    ...[homeReaderUpdatedSinceWalk, homeReaderNoContinueWalk].map((fn) =>
+      step(fn, async (w) => {
+        const { admin, adminName } = await w.admin();
+        return fn(origin, {
+          owner: admin,
+          ownerName: adminName,
+          coOwnerName: PEOPLE.bea,
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+        });
       }),
     ),
     step(handoverWalk, async (w) => {
@@ -95961,16 +96019,6 @@ function walkSteps(origin) {
     admin(homeNeedsRetryWalk),
     admin(homeNoHorizontalScrollWalk),
     admin(homeOneAccentWalk),
-    // DG-492: the reader's Home (a named reader who owns no document).
-    ...[homeReaderUpdatedSinceWalk, homeReaderNoContinueWalk].map((fn) =>
-      step(fn, async (w) =>
-        fn(origin, {
-          ...(await w.admin()),
-          reader: await w.page("dana"),
-          readerName: PEOPLE.dana,
-        }),
-      ),
-    ),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

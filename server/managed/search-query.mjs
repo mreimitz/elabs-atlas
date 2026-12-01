@@ -13,6 +13,7 @@
  * schema, the caller's scope and the filters; nothing is imported from the
  * spike.
  */
+import { FACTS_LIMITS } from "./facts.mjs";
 
 /** Contract 2, section 5: the field weights, D C B A. */
 export const WEIGHTS = "{0.1, 0.2, 0.4, 1.0}";
@@ -205,8 +206,13 @@ function parameters(initial = []) {
  * the caller could match. In the draft scope (shared documents of the
  * `drafts` folders, private ones of the `readable` folders whose root
  * revision is the caller's) the head row; in any other readable folder the
- * current publication's row; in an `unsettled` folder (its decision failed)
- * the head row, so the policy step fails the search closed as today.
+ * current publication's row; nothing in an `unsettled` folder (its decision
+ * failed: DG-500 counts it as denied, so no count includes it). And
+ * (DG-500) only a row whose stored closure the caller reads (`closureSql`).
+ *
+ * Returns the row condition (`clause`) and `closure(from)`, the
+ * `closure_bad` CTE the condition reads, built from the rows of `from` (a
+ * relation holding at least every row the condition is applied to).
  */
 function scopeSql(at, scope) {
   const shared = at(scope.drafts),
@@ -214,11 +220,111 @@ function scopeSql(at, scope) {
     unsettled = at(scope.unsettled),
     actor = at(scope.actorId);
   const draft = `((d.visibility='shared' AND d.folder_id=ANY(${shared}::uuid[])) OR (d.visibility='private' AND d.folder_id=ANY(${readable}::uuid[]) AND EXISTS(SELECT 1 FROM revisions r WHERE r.document_id=d.id AND r.parent_revision_id IS NULL AND r.actor_id=${actor}::uuid)))`;
-  return `d.deleted_at IS NULL AND (
-    (t.source='head' AND (d.folder_id=ANY(${unsettled}::uuid[]) OR ${draft}))
+  const closure = closureSql(at, scope, { shared, readable, unsettled, actor });
+  return {
+    clause: `d.deleted_at IS NULL AND NOT d.folder_id=ANY(${unsettled}::uuid[]) AND (
+    (t.source='head' AND ${draft})
     OR (t.source='publication' AND t.publication_id=d.publication_id
-        AND d.folder_id=ANY(${readable}::uuid[]) AND NOT d.folder_id=ANY(${unsettled}::uuid[])
-        AND NOT ${draft}))`;
+        AND d.folder_id=ANY(${readable}::uuid[]) AND NOT ${draft}))
+    AND ${closure.clause}`,
+    closure: closure.cte,
+  };
+}
+
+/**
+ * DG-500: the closure the policy walks from a row's revision (migration
+ * 120 stores it on the row, `search_text_closure`), checked against the
+ * caller now, so every count holds only rows the page policy would keep
+ * (A2 stays the authority; this only narrows). The stored part is what
+ * never changes: the parts reached and the closure's size, and whether an
+ * immutable fact already denies it for everyone (a cycle, a pin of the
+ * wrong shape, an invalid published revision). What can change is checked
+ * here, from the caller's folders as the scope has them:
+ *
+ * - each part pinned directly (`closure_documents`, `closure_revisions`):
+ *   it exists and is not deleted, its folder is readable and settled, a
+ *   private part is the caller's (its root revision), and a shared part in
+ *   a folder whose drafts the caller does not read is that very revision's
+ *   own publication;
+ * - each publication-authority target (`closure_targets`, a copy's source
+ *   and a pin through a publication): it exists, is shared and not
+ *   deleted, and its folder is readable and settled;
+ * - each such publication's revision document (`closure_sources`): it
+ *   exists and is not deleted;
+ * - the walk's depth, nodes and bytes are within the policy's limits;
+ * - the publications the policy may load (it fails past the node limit,
+ *   `publishedFor`): every one it loads belongs to the row's document or a
+ *   document of its closure (a publication's history stays with its
+ *   target, `proposal_base_fk`), and a document's publications number at
+ *   most its highest publication number, so a row whose documents' highest
+ *   numbers add up past the limit is left out. When the highest number of
+ *   all, times the most documents a row names, stays within the limit (an
+ *   index lookup, `publications_number`), no row can pass it and nothing
+ *   more is read.
+ *
+ * The facts that can change are decided once per statement, for the
+ * distinct documents the rows of `from` name (`closure_bad`, arrays of
+ * the ones that deny), read from the rows that name any (`closure_rows`,
+ * one pass over `from`); each row then only compares its arrays with them,
+ * so a row costs no lookup of its own.
+ *
+ * Never less than the policy excludes, sometimes more: an asset grant on a
+ * part in an unreadable folder, a part in an unsettled folder, the longest
+ * path as the depth, an upper bound of the catalog bytes and of the
+ * publications all leave a row out that the policy might keep.
+ */
+function closureSql(at, scope, { shared, readable, unsettled, actor }) {
+  const limits = scope.limits ?? FACTS_LIMITS;
+  const depth = at(limits.maxClosureDepth),
+    nodes = at(limits.maxClosureNodes),
+    bytes = at(limits.maxClosureBytes);
+  const settled = (x) =>
+    `${x}.folder_id=ANY(${readable}::uuid[]) AND NOT ${x}.folder_id=ANY(${unsettled}::uuid[])`;
+  const named = (s) =>
+    `ARRAY[${s}.document_id] || ${s}.closure_documents || ${s}.closure_targets || ${s}.closure_sources`;
+  const ids = (column) =>
+    `SELECT DISTINCT u.id FROM closure_rows s CROSS JOIN LATERAL unnest(s.${column}) u(id)`;
+  const cte = (from) => `closure_rows AS MATERIALIZED (
+       SELECT s.closure_documents, s.closure_revisions, s.closure_targets, s.closure_sources
+       FROM ${from} s
+       WHERE cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)>0),
+     closure_bad AS MATERIALIZED (
+       SELECT
+         ARRAY(SELECT n.id FROM (${ids("closure_documents")}) n
+           LEFT JOIN documents x ON x.id=n.id
+           WHERE x.id IS NULL OR x.deleted_at IS NOT NULL OR NOT (${settled("x")})
+             OR (x.visibility IS DISTINCT FROM 'private' AND x.visibility IS DISTINCT FROM 'shared')
+             OR (x.visibility='private' AND NOT EXISTS(SELECT 1 FROM revisions r WHERE r.document_id=x.id AND r.parent_revision_id IS NULL AND r.actor_id=${actor}::uuid))) AS documents,
+         ARRAY(SELECT n.revision_id FROM (
+             SELECT DISTINCT u.id, u.revision_id FROM closure_rows s
+             CROSS JOIN LATERAL unnest(s.closure_documents, s.closure_revisions) u(id, revision_id)) n
+           JOIN documents x ON x.id=n.id
+           WHERE x.visibility='shared' AND NOT x.folder_id=ANY(${shared}::uuid[])
+             AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.document_id=x.id AND p.revision_document_id=x.id AND p.revision_id=n.revision_id)) AS revisions,
+         ARRAY(SELECT n.id FROM (${ids("closure_targets")}) n
+           LEFT JOIN documents x ON x.id=n.id
+           WHERE x.id IS NULL OR x.deleted_at IS NOT NULL OR x.visibility IS DISTINCT FROM 'shared' OR NOT (${settled("x")})) AS targets,
+         ARRAY(SELECT n.id FROM (${ids("closure_sources")}) n
+           LEFT JOIN documents x ON x.id=n.id
+           WHERE x.id IS NULL OR x.deleted_at IS NOT NULL) AS sources,
+         ARRAY(SELECT s.document_id FROM ${from} s
+           CROSS JOIN LATERAL unnest(${named("s")}) u(id)
+           JOIN (SELECT p.document_id AS id, max(p.number) AS n FROM publications p
+                 WHERE p.document_id=ANY(ARRAY(SELECT DISTINCT w.id FROM ${from} s CROSS JOIN LATERAL unnest(${named("s")}) w(id)))
+                 GROUP BY p.document_id) m ON m.id=u.id
+           WHERE (SELECT max(p.number) FROM publications p)
+                 * (SELECT 1+coalesce(max(cardinality(s.closure_documents)+cardinality(s.closure_targets)+cardinality(s.closure_sources)), 0) FROM closure_rows s) > ${nodes}::int
+           GROUP BY s.document_id, s.source HAVING sum(m.n) > ${nodes}::int) AS heavy)`;
+  const bad = (column) => `(SELECT ${column} FROM closure_bad)`;
+  return {
+    clause: `t.closure_revision_id=t.revision_id AND NOT t.closure_denied
+    AND t.closure_depth<=${depth}::int AND t.closure_nodes<=${nodes}::int AND t.closure_bytes<=${bytes}::bigint
+    AND (cardinality(t.closure_documents)=0 OR NOT (t.closure_documents && ${bad("documents")} OR t.closure_revisions && ${bad("revisions")}))
+    AND (cardinality(t.closure_targets)=0 OR NOT t.closure_targets && ${bad("targets")})
+    AND (cardinality(t.closure_sources)=0 OR NOT t.closure_sources && ${bad("sources")})
+    AND NOT t.document_id=ANY(${bad("heavy")}::uuid[])`,
+    cte,
+  };
 }
 
 /** A folder subtree, as an uncorrelated initplan. */
@@ -331,8 +437,9 @@ export const likePattern = (word) =>
  * scope, the filters and the bound read, so no match is read twice (as the
  * spike's statements). Never a vector: only the bounded set reads one.
  */
-const HIT_COLUMNS =
-  "t.document_id, t.source, t.publication_id, t.updated_at, t.title_text";
+const HIT_COLUMNS = `t.document_id, t.source, t.publication_id, t.updated_at, t.title_text,
+  t.revision_id, t.closure_revision_id, t.closure_denied, t.closure_depth, t.closure_nodes,
+  t.closure_bytes, t.closure_documents, t.closure_revisions, t.closure_targets, t.closure_sources`;
 
 /** The columns each ranked page row carries besides its rank. */
 const PAGE_COLUMNS = `k.document_id, k.source, k.tier, k.score, k.updated_at, k.covered, k.missing,
@@ -362,7 +469,7 @@ function rankedStatement({
   values = [],
 }) {
   const p = parameters(values);
-  const scopeClause = scopeSql(p.at, scope);
+  const scoped = scopeSql(p.at, scope);
   const filterClause = filterSql(p.at, filters, scope.actorId);
   // A parameter only when used: PostgreSQL cannot type an unused one.
   const phrase = `${first}${rank}`.includes("$phrase")
@@ -377,10 +484,11 @@ function rankedStatement({
     `WITH hit AS MATERIALIZED (
        SELECT ${HIT_COLUMNS} FROM document_search_text t
        WHERE ${match}${where ? ` AND ${where}` : ""}),
+     ${scoped.closure("hit")},
      recent AS (
        SELECT t.document_id, t.source, t.title_text, t.updated_at
        FROM hit t JOIN documents d ON d.id=t.document_id
-       WHERE ${scopeClause} AND ${filterClause}
+       WHERE ${scoped.clause} AND ${filterClause}
        ORDER BY ${firstOrder} t.updated_at DESC, t.document_id LIMIT ${CANDIDATES}),
      ranked AS (
        SELECT r.document_id, r.source, r.updated_at, ${rankSql}
@@ -547,28 +655,14 @@ export function correctionStatement(words) {
 }
 
 /**
- * Owner decision 2026-11-30 ("safe now, exact later"): a candidate row the
- * scope alone decides. The indexed revision (of a head or a publication row
- * alike) pins no part and takes no catalog source, the two edges the
- * policy's closure walk follows (repositories/read-models.mjs `setSql`),
- * and its document is no copy (`copy_origins`). Only folder and draft
- * rules, which the scope applies, can deny such a row, so counts over safe
- * rows never count a document the policy step would hide; they may
- * undercount until DG-500 makes them exact. Index lookups, one row each.
- */
-const SAFE_ROW = `(NOT EXISTS(SELECT 1 FROM revision_dependencies rd WHERE rd.revision_id=t.revision_id)
-  AND NOT EXISTS(SELECT 1 FROM revision_catalog_sources cs WHERE cs.revision_id=t.revision_id)
-  AND NOT EXISTS(SELECT 1 FROM copy_origins co WHERE co.document_id=t.document_id))`;
-
-/**
  * The facets of a first page (contract 2, section 4) in one statement over
  * the newest CANDIDATES matches of the stage that answered, every filter but
  * the date range applied (objective `jump`, `namedOnly`: the named matches
  * only): the rows grouped by day of both dates, kind and
  * whether the range keeps them (`groups`), and the tags of the rows the
  * range keeps, most frequent first, the label as first written (`tags`).
- * The groups and the tags take only safe rows (SAFE_ROW); the bound and
- * `considered` take every row of the scope.
+ * Every row of the scope counts (DG-500): the scope leaves out each row
+ * whose closure the caller cannot read (`closureSql`).
  */
 export function facetsStatement({ stage, q, scope, filters }) {
   const p = parameters();
@@ -592,39 +686,39 @@ export function facetsStatement({ stage, q, scope, filters }) {
     if (filters.titleOnly)
       where = `ts_filter(t.head_tsv, '{a}') @@ ${query}::tsquery`;
   }
-  const scopeClause = scopeSql(p.at, scope);
+  const scoped = scopeSql(p.at, scope);
   const filterClause = filterSql(p.at, filters, scope.actorId, {
     withRange: false,
   });
   const range = rangeSql(p.at, filters);
   return [
     `WITH hit AS MATERIALIZED (
-       SELECT ${HIT_COLUMNS}, t.revision_id FROM document_search_text t
+       SELECT ${HIT_COLUMNS} FROM document_search_text t
        WHERE ${match}${where ? ` AND ${where}` : ""}),
+     ${scoped.closure("hit")},
      recent AS (
        SELECT t.document_id, t.updated_at, d.created_at, d.kind, d.folder_id,
-              ${range.length ? range.join(" AND ") : "true"} AS in_range,
-              ${SAFE_ROW} AS safe
+              ${range.length ? range.join(" AND ") : "true"} AS in_range
        FROM hit t JOIN documents d ON d.id=t.document_id
-       WHERE ${scopeClause} AND ${filterClause}
+       WHERE ${scoped.clause} AND ${filterClause}
        ORDER BY t.updated_at DESC, t.document_id LIMIT ${CANDIDATES})
      SELECT
        (SELECT coalesce(json_agg(g), '[]'::json) FROM (
           SELECT to_char(date_trunc('day', updated_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS u,
                  to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS c,
                  kind AS k, in_range AS r, count(*)::int AS n
-          FROM recent WHERE safe GROUP BY 1, 2, 3, 4) g) AS groups,
+          FROM recent GROUP BY 1, 2, 3, 4) g) AS groups,
        (SELECT count(*) FROM recent)::int AS considered,
        (SELECT coalesce(json_agg(x), '[]'::json) FROM (
           SELECT (array_agg(y.label ORDER BY y.created_at, y.label))[1] AS tag,
                  count(DISTINCT y.document_id)::int AS count
           FROM (
             SELECT a.document_id, a.tag_key, a.label, a.created_at
-            FROM recent r JOIN document_tags a ON a.document_id=r.document_id WHERE r.safe AND r.in_range
+            FROM recent r JOIN document_tags a ON a.document_id=r.document_id WHERE r.in_range
             UNION ALL
             SELECT r.document_id, b.tag_key, b.label, b.created_at
             FROM recent r JOIN folder_tags b ON b.folder_id=r.folder_id
-            WHERE r.safe AND r.in_range AND r.kind='project') y
+            WHERE r.in_range AND r.kind='project') y
           GROUP BY y.tag_key ORDER BY count(DISTINCT y.document_id) DESC, y.tag_key
           LIMIT ${TAG_COUNTS}) x) AS tags`,
     p.values,
@@ -673,7 +767,7 @@ export function evidenceStatement(hits, query) {
  */
 export function referenceStatement({ q, scope, filters, partTypes, page }) {
   const p = parameters([q.all]);
-  const scopeClause = scopeSql(p.at, scope);
+  const scoped = scopeSql(p.at, scope);
   const filterClause = filterSql(p.at, filters, scope.actorId);
   const types = partTypes.filter((type) => type !== "asset");
   const typeList = p.at(types.length ? types : PART_TYPES);
@@ -685,12 +779,25 @@ export function referenceStatement({ q, scope, filters, partTypes, page }) {
        SELECT t.document_id, t.source, NULL::text AS part_type, NULL::text AS part_id, NULL::text AS label, NULL::text AS body, -1 AS ordinal,
          CASE WHEN ts_filter(t.head_tsv, '{a}') @@ $1::tsquery THEN 0 ELSE 1 END AS tier, t.updated_at, t.revision_id
        FROM document_search_text t JOIN documents d ON d.id=t.document_id
-       WHERE t.head_tsv @@ $1::tsquery AND d.kind='image' AND ${scopeClause} AND ${filterClause}`
+       WHERE t.head_tsv @@ $1::tsquery AND d.kind='image' AND ${scoped.clause} AND ${filterClause}`
+    : "";
+  // The rows the scope is applied to, for the closure checks
+  // (`closure_bad`): each matched part's text row, and with assets each
+  // image's row its named text matches.
+  const closedAssets = assets
+    ? `UNION ALL
+       SELECT ${HIT_COLUMNS} FROM document_search_text t JOIN documents d ON d.id=t.document_id
+       WHERE t.head_tsv @@ $1::tsquery AND d.kind='image'`
     : "";
   return [
     `WITH hit AS MATERIALIZED (
        SELECT x.document_id, x.source, x.ordinal FROM document_search_parts x
        WHERE x.tsv @@ $1::tsquery AND x.part_type=ANY(${typeList}::text[])),
+     closed AS MATERIALIZED (
+       SELECT ${HIT_COLUMNS} FROM document_search_text t
+       WHERE (t.document_id, t.source) IN (SELECT document_id, source FROM hit)
+       ${closedAssets}),
+     ${scoped.closure("closed")},
      parts AS (
        SELECT DISTINCT ON (x.document_id, x.source, x.part_type, coalesce(x.part_id, x.label))
          x.document_id, x.source, x.part_type, x.part_id, x.label, x.body, x.ordinal,
@@ -700,7 +807,7 @@ export function referenceStatement({ q, scope, filters, partTypes, page }) {
        FROM hit h JOIN document_search_parts x USING (document_id, source, ordinal)
        JOIN document_search_text t ON t.document_id=x.document_id AND t.source=x.source AND t.revision_id=x.revision_id
        JOIN documents d ON d.id=x.document_id
-       WHERE ${scopeClause} AND ${filterClause}
+       WHERE ${scoped.clause} AND ${filterClause}
        ORDER BY x.document_id, x.source, x.part_type, coalesce(x.part_id, x.label), x.ordinal),
      found AS (SELECT * FROM parts ${assetRows}),
      bounded AS (SELECT * FROM found ORDER BY updated_at DESC, document_id, ordinal LIMIT ${CANDIDATES})
@@ -893,29 +1000,6 @@ export function withoutHiddenCorrection(answer, survivors) {
     q: answer.base ?? answer.q,
     stage: "none",
     corrected: undefined,
-    rows: [],
-    ended: true,
-    capped: false,
-    facets: null,
-  };
-}
-
-/**
- * The rule of `withoutHiddenCorrection` for any stage (lead decision, fix
- * round 3; "a search never reveals a document the caller can't open"): a
- * first page whose scope rows the policy step removed every one of answers
- * stage `none`, with no hits and no facets. `survivors` is the number of
- * the page's rows the policy step kept. A page with no rows, or one with a
- * survivor, is returned as it is.
- */
-export function withoutDeniedPage(answer, survivors) {
-  if (survivors > 0) return answer;
-  if (answer.stage === "corrected")
-    return withoutHiddenCorrection(answer, survivors);
-  if (!answer.rows.length) return answer;
-  return {
-    ...answer,
-    stage: "none",
     rows: [],
     ended: true,
     capped: false,

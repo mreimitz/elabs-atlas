@@ -70,7 +70,7 @@ import {
   referenceStatement,
   boundedLeg,
   searchDateRange,
-  withoutDeniedPage,
+  withoutHiddenCorrection,
   timelineOf,
   typedTerms,
   usedInStatement,
@@ -2710,6 +2710,7 @@ export function createManagedReadServices(config) {
       readable: roles.readable,
       unsettled: roles.unsettled,
       actorId: actor.id,
+      limits: settings.limits,
     };
     const filters = {
       kinds: kinds.length ? kinds : undefined,
@@ -2815,15 +2816,11 @@ export function createManagedReadServices(config) {
         continue;
       taken.push({ row, c, view });
     }
-    // Contract 2, section 6: a correction is shown only with a hit; a first
-    // page whose rows the policy step all removed answers stage `none` (a
-    // read-budget stop removed nothing, it only stopped).
-    if (
-      at === null &&
-      !taken.length &&
-      (answer.stage === "corrected" || examined === rows.length)
-    ) {
-      answer = withoutDeniedPage(answer, 0);
+    // Contract 2, section 6: a correction is shown only with a hit. Any
+    // other stage keeps its counts (DG-500: the scope already leaves out
+    // each row whose closure the caller cannot read).
+    if (at === null && !taken.length && answer.stage === "corrected") {
+      answer = withoutHiddenCorrection(answer, 0);
       consumed = 0;
     }
     const more = consumed < answer.rows.length || !answer.ended;

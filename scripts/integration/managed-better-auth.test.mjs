@@ -172,8 +172,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // DG-399: 113 adds auth."atlasSsoMember" (111, 112, 114, 115 and 117 are
   // other items': DG-401 slice A, DG-487, DG-401 slices B and C1); DG-398:
   // 116 adds the invitation link's token hash; 118 is DG-488's; 119 is
-  // DG-504's (email_request_keys).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 119);
+  // DG-504's (email_request_keys); 120 is DG-500's (search closures).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 120);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

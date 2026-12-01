@@ -28,6 +28,7 @@ import {
 // Fix round 1: the helpers read through the module, so a missing export
 // fails its own test only.
 import * as searchQuery from "../../server/managed/search-query.mjs";
+import { FACTS_LIMITS } from "../../server/managed/facts.mjs";
 
 /**
  * DG-480: the ranked search's SQL builders and pure helpers
@@ -513,7 +514,110 @@ test("fix 5: objective jump is named only, tiers 0 to 2", async () => {
   assert.doesNotMatch(facets, /t\.tsv @@/);
 });
 
-test("fix 10: counts, timeline and tag counts take only rows without pins, catalog sources or a copy origin", () => {
+test("DG-500: every statement's scope leaves out a row whose stored closure the caller cannot read", () => {
+  const anyQ = { ...compiledQuery(["kelp"], []), terms: ["kelp"], any: "kelp" };
+  const limits = {
+    maxFolderDepth: 64,
+    maxClosureDepth: 7,
+    maxClosureNodes: 70,
+    maxClosureBytes: 7000,
+  };
+  const statements = (scope) => [
+    ["named", namedStatement({ q, scope, filters: {}, page, now })],
+    ["body", bodyStatement({ q, scope, filters: {}, page, now })],
+    ["any", anyStatement({ q, scope, filters: {}, page, now })],
+    ["infix", infixStatement({ q, scope, filters: {}, page, now })],
+    ...["all", "infix", "any"].map((stage) => [
+      `facets ${stage}`,
+      facetsStatement({ stage, q: anyQ, scope, filters: {} }),
+    ]),
+    [
+      "reference",
+      referenceStatement({
+        q,
+        scope,
+        filters: {},
+        partTypes: ["element", "asset"],
+        page,
+      }),
+    ],
+  ];
+  for (const [label, [sql, values]] of statements(scope)) {
+    // The closure stored for the row's own revision, never one of another.
+    assert.match(sql, /t\.closure_revision_id=t\.revision_id/, label);
+    assert.match(sql, /NOT t\.closure_denied/, label);
+    // The policy's limits (facts.mjs FACTS_LIMITS by default).
+    const limit = (column, cast) => {
+      const m = new RegExp(`t\\.${column}<=\\$(\\d+)::${cast}`).exec(sql);
+      assert.ok(m, `${label}: ${column}`);
+      return values[Number(m[1]) - 1];
+    };
+    assert.equal(limit("closure_depth", "int"), FACTS_LIMITS.maxClosureDepth);
+    assert.equal(limit("closure_nodes", "int"), FACTS_LIMITS.maxClosureNodes);
+    assert.equal(
+      limit("closure_bytes", "bigint"),
+      FACTS_LIMITS.maxClosureBytes,
+    );
+    // Each part the walk reached, checked against the caller's folders
+    // now: once per statement for the rows' distinct parts (`closure_bad`),
+    // then each row compares its arrays with the denied ones.
+    assert.match(sql, /closure_bad AS MATERIALIZED/, label);
+    assert.match(
+      sql,
+      /unnest\(s\.closure_documents, ?s\.closure_revisions\)/,
+      label,
+    );
+    for (const [column, bad] of [
+      ["closure_documents", "documents"],
+      ["closure_revisions", "revisions"],
+      ["closure_targets", "targets"],
+      ["closure_sources", "sources"],
+    ])
+      assert.match(
+        sql,
+        new RegExp(`t\\.${column} && \\(SELECT ${bad} FROM closure_bad\\)`),
+        `${label}: ${column}`,
+      );
+    // The policy's publication limit: a row whose documents' highest
+    // publication numbers add up past the node limit is left out.
+    const heavy = /HAVING sum\(m\.n\) > \$(\d+)::int\) AS heavy/.exec(sql);
+    assert.ok(heavy, `${label}: publications`);
+    assert.equal(values[Number(heavy[1]) - 1], FACTS_LIMITS.maxClosureNodes);
+    assert.match(sql, /t\.document_id=ANY\(\(SELECT heavy FROM closure_bad\)/);
+    // A folder whose decision failed counts as denied: no row of it.
+    const unsettled =
+      /d\.deleted_at IS NULL AND NOT d\.folder_id=ANY\(\$(\d+)::uuid\[\]\)/.exec(
+        sql,
+      );
+    assert.ok(unsettled, `${label}: unsettled`);
+    assert.equal(values[Number(unsettled[1]) - 1], scope.unsettled, label);
+    // So does a part or a publication target of the closure in one: the
+    // denied parts and targets take the unsettled folders too, not only
+    // the row's own folder.
+    const closure = sql.slice(sql.indexOf("closure_bad AS MATERIALIZED"));
+    for (const name of ["documents", "targets"]) {
+      const end = closure.indexOf(`) AS ${name}`);
+      assert.ok(end > 0, `${label}: ${name}`);
+      const denied = closure.slice(closure.lastIndexOf("ARRAY(", end), end);
+      const folder =
+        /x\.folder_id=ANY\(\$(\d+)::uuid\[\]\) AND NOT x\.folder_id=ANY\(\$(\d+)::uuid\[\]\)/.exec(
+          denied,
+        );
+      assert.ok(folder, `${label}: ${name} in an unsettled folder`);
+      assert.equal(values[Number(folder[1]) - 1], scope.readable, label);
+      assert.equal(values[Number(folder[2]) - 1], scope.unsettled, label);
+    }
+  }
+  for (const [label, [sql, values]] of statements({ ...scope, limits })) {
+    const at = (column) =>
+      values[Number(new RegExp(`t\\.${column}<=\\$(\\d+)`).exec(sql)[1]) - 1];
+    assert.equal(at("closure_depth"), 7, label);
+    assert.equal(at("closure_nodes"), 70, label);
+    assert.equal(at("closure_bytes"), 7000, label);
+  }
+});
+
+test("DG-500: counts, timeline and tag counts take every row of the scope (no safe-row rule)", () => {
   const q = compiledQuery(["kelp"], []);
   for (const stage of ["all", "infix", "any"]) {
     const [sql] = facetsStatement({
@@ -522,30 +626,12 @@ test("fix 10: counts, timeline and tag counts take only rows without pins, catal
       scope,
       filters: {},
     });
-    // The policy's closure walk (read-models.mjs `setSql`): pins and
-    // catalog sources of the indexed revision, a head or a publication row
-    // alike; then the copy origin. Index lookups, one row each.
-    assert.match(
-      sql,
-      /NOT EXISTS\(SELECT 1 FROM revision_dependencies rd WHERE rd\.revision_id=t\.revision_id\)/,
-      stage,
-    );
-    assert.match(
-      sql,
-      /NOT EXISTS\(SELECT 1 FROM revision_catalog_sources cs WHERE cs\.revision_id=t\.revision_id\)/,
-      stage,
-    );
-    assert.doesNotMatch(sql, /publication_dependencies/, stage);
-    assert.doesNotMatch(sql, /CASE WHEN t\.source='head'/, stage);
-    assert.match(
-      sql,
-      /NOT EXISTS\(SELECT 1 FROM copy_origins co WHERE co\.document_id=t\.document_id\)/,
-      stage,
-    );
-    // The bound and `considered` (capped) still take every scope row; the
-    // groups and the tags only the safe ones.
-    assert.match(sql, /FROM recent WHERE safe GROUP BY/, stage);
-    assert.match(sql, /WHERE r\.safe AND r\.in_range/, stage);
+    assert.doesNotMatch(sql, /revision_dependencies/, stage);
+    assert.doesNotMatch(sql, /revision_catalog_sources/, stage);
+    assert.doesNotMatch(sql, /copy_origins/, stage);
+    assert.doesNotMatch(sql, /\bsafe\b/, stage);
+    assert.match(sql, /FROM recent GROUP BY/, stage);
+    assert.match(sql, /WHERE r\.in_range/, stage);
     assert.match(sql, /\(SELECT count\(\*\) FROM recent\)::int AS considered/);
   }
 });
@@ -584,42 +670,11 @@ test("fix 9: a correction no hit of the page survives is never shown", () => {
   assert.equal(keep(all, 0), all);
 });
 
-test("fix round 3, item 2: a first page the policy step empties answers stage none", () => {
-  const deny = searchQuery.withoutDeniedPage;
-  assert.equal(typeof deny, "function");
-  const all = {
-    q: compiledQuery(["quillwort"], []),
-    stage: "all",
-    rows: [{ document_id: DOC }],
-    ended: false,
-    capped: true,
-    partial: false,
-    facets: { groups: [], tags: [] },
-    statements: 4,
-  };
-  const none = deny(all, 0);
-  assert.equal(none.stage, "none");
-  assert.deepEqual(none.rows, []);
-  assert.equal(none.ended, true);
-  assert.equal(none.capped, false);
-  assert.equal(none.facets, null, "no counts beside an empty page");
-  assert.equal(none.q, all.q, "the words are still marked");
-  // A survivor keeps the stage; a page without rows is left as it is.
-  assert.equal(deny(all, 1), all);
-  const empty = { ...all, stage: "none", rows: [], ended: true };
-  assert.equal(deny(empty, 0), empty);
-  // A correction keeps item 9's rule: the original words, no correction.
-  const base = compiledQuery(["quilwort"], []);
-  const corrected = {
-    ...all,
-    stage: "corrected",
-    corrected: "quillwort",
-    base,
-  };
-  const hidden = deny(corrected, 0);
-  assert.equal(hidden.stage, "none");
-  assert.equal(hidden.corrected, undefined);
-  assert.equal(hidden.q, base);
+test("DG-500: the stage-none rule is gone; only a hidden correction answers stage none", () => {
+  // The scope leaves out every row the page policy would deny, so a page
+  // the policy step empties keeps its stage (stale rows, a read-budget stop).
+  assert.equal(searchQuery.withoutDeniedPage, undefined);
+  assert.equal(typeof searchQuery.withoutHiddenCorrection, "function");
 });
 
 test("fix 3: a search leg runs in the transaction's bounded savepoint", async () => {

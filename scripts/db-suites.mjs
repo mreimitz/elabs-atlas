@@ -117,6 +117,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-search-index.test.mjs",
   "scripts/integration/managed-search-part-index.test.mjs",
   "scripts/integration/managed-search-ranked.test.mjs",
+  "scripts/integration/managed-search-closure.test.mjs",
   "scripts/integration/managed-comment-search.test.mjs",
   "scripts/integration/managed-document-overrides.test.mjs",
   "scripts/integration/managed-override-inbox.test.mjs",

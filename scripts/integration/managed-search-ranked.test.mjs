@@ -925,17 +925,17 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     });
   }
   await publishDirectly(pinnedId, "Quillwort survey");
-  // Item 10 (owner decision 2026-11-30, "safe now, exact later"): counts,
-  // timeline and tag counts take only rows without pinned parts, catalog
-  // sources or a copy origin (checked below, beside a hit Pat may open).
+  // DG-500: counts, timeline and tag counts take every row in scope, and
+  // the scope leaves out a row whose stored closure reaches a part the
+  // caller cannot read (checked below, beside a hit Pat may open).
   await db.query(
     "INSERT INTO document_tags(document_id,label,position) VALUES($1,$2,$3)",
     [pinnedId, "Fenland", 0],
   );
   const patsWord = await search({ query: "quillwort" });
   assert.deepEqual(patsWord.items, [], "the page policy drops it");
-  // Fix round 3, item 2: the scope found it, the policy removed it, so the
-  // stage reveals no match and the answer has no facets.
+  // The scope leaves it out (its pinned part is in a folder Pat cannot
+  // read), so the stage reveals no match and the answer has no facets.
   assert.equal(patsWord.stage, "none");
   assert.equal(patsWord.counts, undefined, "no counts");
   assert.equal(patsWord.timeline, undefined, "no timeline");
@@ -1072,8 +1072,8 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     davesCatalogued.items.map((hit) => hit.id).toSorted(),
     [cataloguedId, pinnedId, pondId].toSorted(),
   );
-  // Pat: the scope finds all three, the policy keeps the pond, and the
-  // facets count the pond alone.
+  // Pat: the scope keeps the pond alone (the other two reach parts he
+  // cannot read), the policy keeps it, and the facets count the pond alone.
   const patsCatalogued = await search({ query: "bladderwort" });
   assert.deepEqual(
     patsCatalogued.items.map((hit) => hit.id),

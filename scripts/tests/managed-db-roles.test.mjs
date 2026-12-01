@@ -280,7 +280,9 @@ const LOCK_SITES = {
   // the approval switches them to the approved Public copy.
   "review-services.mjs": ["documents"],
   // DG-245: an unextracted search-index row, before the backfill rewrites it.
-  "search-text.mjs": ["document_search_text"],
+  // DG-500: a row whose stored closure is stale, before the backfill's no-op
+  // update recomputes it (UPDATE of updated_at, schema 44).
+  "search-text.mjs": ["document_search_text", "document_search_text"],
   // The claim, and the run-token check before a renewal, folder record,
   // completion or release.
   "repositories/starter-content.mjs": ["starter_content", "starter_content"],

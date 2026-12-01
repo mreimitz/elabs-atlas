@@ -493,6 +493,11 @@ registerRevisionHook({
  * each batch's progress (counts only, `search-index-rebuild`), and sets
  * `search_index_state.parts_built_at` once a pass leaves no row unbuilt.
  *
+ * DG-500 (migration 120): each repair batch also gives up to `batch` rows
+ * whose stored closure is stale (every row the migration found) their
+ * closure, through the trigger, under the same lock; `parts_built_at` then
+ * also waits for no stale closure.
+ *
  * Returns `{ backfilled, repaired, done, skipped? }`. Never throws for a
  * missing engine: such rows stay unextracted until a later start.
  */
@@ -512,6 +517,12 @@ export async function backfillSearchText(
             )
           ).rows[0],
           parts: (await historySchema(tx)).searchParts,
+          // DG-500 (migration 120): each row's stored closure.
+          closures: (
+            await tx.query(
+              "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.document_search_text'::regclass AND attname='closure_revision_id' AND attnum>0 AND NOT attisdropped) AS closures",
+            )
+          ).rows[0].closures,
         }
       : null,
   );
@@ -655,18 +666,35 @@ export async function backfillSearchText(
           index: text.index,
         });
       }
-      const more = rows.length === batch && fixed > 0;
-      // DG-479: the first pass that leaves no row unbuilt records it.
+      // DG-500: a row whose stored closure is not its revision's (every
+      // row the migration found, NULL) gets it: the trigger
+      // `search_text_closure` recomputes it on this no-op update. A row
+      // the repair rewrites gets it from the same trigger, so this runs
+      // once the repair has nothing more to rewrite.
+      const repairing = rows.length === batch && fixed > 0;
+      const closed =
+        state.closures && !repairing
+          ? (
+              await tx.query(
+                "UPDATE document_search_text s SET updated_at=s.updated_at FROM (SELECT document_id,source FROM document_search_text WHERE closure_revision_id IS DISTINCT FROM revision_id ORDER BY document_id,source LIMIT $1 FOR UPDATE SKIP LOCKED) x WHERE s.document_id=x.document_id AND s.source=x.source",
+                [batch],
+              )
+            ).rowCount
+          : 0;
+      const more = repairing || closed === batch;
+      // DG-479: the first pass that leaves no row unbuilt records it (DG-500:
+      // and no row without its closure).
       if (!more && state.parts)
         await tx.query(
-          "UPDATE search_index_state SET parts_built_at=clock_timestamp() WHERE singleton AND parts_built_at IS NULL AND backfilled_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM document_search_text WHERE NOT extracted OR tsv IS NULL)",
+          `UPDATE search_index_state SET parts_built_at=clock_timestamp() WHERE singleton AND parts_built_at IS NULL AND backfilled_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM document_search_text WHERE NOT extracted OR tsv IS NULL)${state.closures ? " AND NOT EXISTS (SELECT 1 FROM document_search_text WHERE closure_revision_id IS DISTINCT FROM revision_id)" : ""}`,
         );
-      return { fixed, more, rows: rows.length };
+      return { fixed, more, rows: rows.length, closed };
     });
     if (step === null)
       return { backfilled, repaired, done: false, skipped: "locked" };
     repaired += step.fixed;
     progress("repair", step.rows, step.fixed);
+    progress("closure", step.closed ?? 0, step.closed ?? 0);
     if (!step.more) break;
   }
   return { backfilled, repaired, done: true };

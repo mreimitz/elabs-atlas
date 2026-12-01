@@ -37664,7 +37664,7 @@
           },
           "counts": {
             "type": "object",
-            "description": "DG-480: on a first page, the candidates matching the query and the filters in the caller's scope, before authorization of each document, in all and by kind. Until DG-500 makes them exact, counts, timeline and tagCounts leave out every document whose matched text pins parts or that is a copy, so they may undercount.",
+            "description": "DG-480: on a first page, the candidates matching the query and the filters in the caller's scope, before authorization of each document, in all and by kind. Since DG-500, counts, timeline and tagCounts take every row of the scope, whose stored closure check leaves out each document the caller cannot open; they may undercount where the scope leaves out more than the policy.",
             "properties": {
               "all": { "type": "integer", "minimum": 0 },
               "byKind": {

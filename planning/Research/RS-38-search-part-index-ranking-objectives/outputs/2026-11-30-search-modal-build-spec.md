@@ -206,6 +206,13 @@ the other array of the same answer (no request). Build it from the charts packag
 with `ChartBrush` or `useRangeSelect` from `@elabs-ai/components-charts`), not from hand-drawn
 SVG as the prototype does.
 
+2026-12-01 (owner, DG-483): range handles sit on a navigator strip under the bars; charts 6.0.0
+`ChartBrush` crashes on a band scale and its handles are `aria-hidden`, so the handles cannot be
+over the bars. The chart is a `BarChart` (bars outside the range dimmed through `selectionStates`)
+with a `ChartNavigator` directly beneath it.
+
+2026-12-01 (DG-483 review): the strip adds 10 px of popover height against `measurements.json` (265 px against 255 px; the chart box itself is 132 px as measured).
+
 ### Tags menu (`12`, `13`)
 
 Opens under the Tags chip; 264 wide; radius 8; the popover shadow.

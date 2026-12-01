@@ -36,7 +36,6 @@ import {
   Dialog,
 } from "@elabs-ai/components-ui";
 import { explorerActions } from "../../explorer/explorer-store";
-import { useFindAnswer } from "../../managed/full-text-search";
 import type { SearchHit } from "../../managed/guards";
 import { useRecent, type RecentItem } from "../../managed/recent-store";
 import { useKnownFolders } from "../../managed/store";
@@ -78,11 +77,17 @@ import {
   sectionsOf,
   statusOf,
   tabsOf,
+  typedTerms,
+  type Area,
   type TabId,
 } from "./model";
 import { openCommentThread } from "./open-thread";
 import { CommentRow, HitRow, LocalRow } from "./result-row";
 import { ResultPreview, type PreviewActions } from "./result-preview";
+import { ScopeChip } from "./scope-chip";
+import { TagsChip } from "./tags-chip";
+import { TimeChip } from "./time-range-popover";
+import { useTimeFilter } from "./use-time-filter";
 import type { ModalRow, ModalSection, SearchAction } from "./types";
 import { useSearchActions } from "./use-search-actions";
 import { referenceLine } from "./model";
@@ -119,6 +124,9 @@ export function SearchModal({
   const [titlesOnly, setTitlesOnly] = useState(false);
   const [newestFirst, setNewestFirst] = useState(false);
   const [literal, setLiteral] = useState(false);
+  // DG-483: the filters the server applies (RS-38 contract 4, sections 6 to 8).
+  const [area, setArea] = useState<Area | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
   const [selected, setSelected] = useState("");
   const [parts, setParts] = useState<Record<string, number>>({});
   const [copied, setCopied] = useState<string | null>(null);
@@ -126,6 +134,18 @@ export function SearchModal({
   const [listEl, setListEl] = useState<HTMLElement | null>(null);
   // The selection follows the first row until the person moves it (rows arrive after opening).
   const moved = useRef(false);
+
+  const typed = query.trim();
+  const actionWords = actionQuery(query);
+  const asking = typed !== "" && actionWords === null;
+  // The time range, its draft and the answer (one hook, shared with the tests).
+  const time = useTimeFilter(
+    { text: typed, titlesOnly, newestFirst, literal, area, tags },
+    hosted && open && asking,
+    asking,
+  );
+  const { find, answer, dateField, from, to, preset, draft } = time;
+  const { reopen } = time;
 
   // The modal has no trigger, so it closes onto `<body>` (H-24). Remember what had focus as it
   // opens (a layout effect runs before the dialog moves focus into itself), and hand focus back
@@ -141,10 +161,13 @@ export function SearchModal({
     setTitlesOnly(false);
     setNewestFirst(false);
     setLiteral(false);
+    setArea(null);
+    setTags([]);
+    reopen();
     setSelected("");
     setParts({});
     moved.current = false;
-  }, [open]);
+  }, [open, reopen]);
   const restoreFocus = () => {
     const target = returnTo.current;
     focusSoon(() => (target?.isConnected ? target : workspaceElement()));
@@ -173,14 +196,30 @@ export function SearchModal({
       },
     );
 
-  const typed = query.trim();
-  const actionWords = actionQuery(query);
-  const asking = typed !== "" && actionWords === null;
-  const find = useFindAnswer(
-    { text: typed, titlesOnly, newestFirst, literal },
-    hosted && open && asking,
-  );
-  const answer = asking ? find.answer : null;
+  const filtered =
+    titlesOnly ||
+    area !== null ||
+    tags.length > 0 ||
+    from !== null ||
+    to !== null;
+  /** A tag toggled (the Tags chip, the preview's tags): all chosen tags must match. */
+  const toggleTag = (tag: string) => {
+    moved.current = false;
+    setTags((now) =>
+      now.some((t) => t.toLowerCase() === tag.toLowerCase())
+        ? now.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : [...now, tag],
+    );
+  };
+  const clearFilters = () => {
+    moved.current = false;
+    setTitlesOnly(false);
+    setNewestFirst(false);
+    setArea(null);
+    setTags([]);
+    time.clearRange();
+  };
+  const toField = () => field.current?.focus();
   const folders = useKnownFolders();
   const recent = useRecent();
   const actions = useSearchActions({
@@ -348,7 +387,7 @@ export function SearchModal({
   const progress = useAfter(find.pending, PROGRESS_AFTER_MS);
   const empty =
     asking && !find.pending && answer
-      ? emptyOf(answer, typed, { filtered: titlesOnly })
+      ? emptyOf(answer, typed, { filtered })
       : null;
   const notice = asking ? noticeOf(answer, typed) : null;
   const status = asking
@@ -409,10 +448,54 @@ export function SearchModal({
                 value={query}
                 onValueChange={(next) => {
                   moved.current = false;
-                  setQuery(next);
+                  // `kind:story `, `in:public `, `tag:security ` move into the filters.
+                  const terms =
+                    actionQuery(next) === null
+                      ? typedTerms(
+                          next,
+                          answer?.tagCounts?.map((t) => t.tag),
+                        )
+                      : null;
+                  if (terms && terms.text !== next) {
+                    setQuery(terms.text);
+                    if (terms.kind) setTab(terms.kind);
+                    if (terms.area) setArea(terms.area);
+                    if (terms.tags.length)
+                      setTags((now) => [
+                        ...now,
+                        ...terms.tags.filter(
+                          (tag) =>
+                            !now.some(
+                              (t) => t.toLowerCase() === tag.toLowerCase(),
+                            ),
+                        ),
+                      ]);
+                  } else setQuery(next);
                   setLiteral(false);
                 }}
                 className="h-14 text-subtitle font-normal placeholder:text-foreground-3"
+              />
+            </div>
+            <div
+              role="group"
+              aria-label={SEARCH_LABELS.filters}
+              data-search-chips=""
+              className={`flex shrink-0 items-center gap-1 pe-1 max-[640px]:hidden ${asking ? "" : "invisible"}`}
+            >
+              <TagsChip
+                tags={tags}
+                tagCounts={answer?.tagCounts}
+                onToggle={toggleTag}
+                onClear={() => setTags([])}
+                onClosed={toField}
+              />
+              <ScopeChip
+                value={area}
+                onChange={(next) => {
+                  moved.current = false;
+                  setArea(next);
+                }}
+                onClosed={toField}
               />
             </div>
             <DialogClose asChild>
@@ -475,6 +558,24 @@ export function SearchModal({
               aria-label={SEARCH_LABELS.filters}
               className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking ? "" : "invisible"}`}
             >
+              <TimeChip
+                timeline={time.timeline}
+                dateField={dateField}
+                from={from}
+                to={to}
+                preset={preset}
+                draft={draft}
+                onDraft={(next) => {
+                  moved.current = false;
+                  time.setDraft(next);
+                }}
+                onDateField={time.setDateField}
+                onRange={(nextFrom, nextTo, nextPreset) => {
+                  moved.current = false;
+                  time.setRange(nextFrom, nextTo, nextPreset);
+                }}
+                onClosed={toField}
+              />
               <WithTooltip label={SEARCH_LABELS.titlesOnly} side="bottom">
                 <Toggle
                   pressed={titlesOnly}
@@ -578,14 +679,7 @@ export function SearchModal({
                       : SEARCH_LABELS.empty.text}
                   </p>
                   {empty.filtered ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setTitlesOnly(false);
-                        setNewestFirst(false);
-                      }}
-                    >
+                    <Button variant="outline" size="sm" onClick={clearFilters}>
                       {SEARCH_LABELS.empty.clearFilters}
                     </Button>
                   ) : null}
@@ -614,6 +708,7 @@ export function SearchModal({
                           value={row.key}
                           hit={row.hit}
                           part={row.key === selected ? part : 0}
+                          dateField={dateField}
                           path={pathOf(row.hit.folderId)}
                           onSelect={select}
                         />
@@ -686,6 +781,9 @@ export function SearchModal({
                 path={rowPath(current)}
                 actions={previewActions}
                 copied={copied}
+                dateField={dateField}
+                chosenTags={tags}
+                onTag={toggleTag}
               />
             )}
           </div>

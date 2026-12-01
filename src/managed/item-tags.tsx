@@ -80,6 +80,10 @@ export function distinctTags(
 const CHIP =
   "max-w-40 truncate rounded-sm bg-muted px-1.5 py-px text-meta text-muted-foreground";
 
+/** A chip that toggles a filter: on the paper with a 1 px green outline while it holds. */
+const TOGGLE_CHIP =
+  "block cursor-pointer hover:bg-surface-2 focus-ring aria-pressed:bg-popover aria-pressed:text-primary-text aria-pressed:outline aria-pressed:outline-1 aria-pressed:outline-primary";
+
 /**
  * An item's tags as chips: the first `max`, then "+N" naming the rest on hover and to a screen
  * reader. A long tag is cut with an ellipsis and named whole on hover. Nothing without tags.
@@ -88,10 +92,21 @@ export function TagList({
   tags,
   max = TAG_SHOWN,
   className,
+  pressed,
+  onToggle,
+  toggleTip,
 }: {
   tags: readonly string[] | undefined;
   max?: number;
   className?: string;
+  /**
+   * DG-483 (the search window's preview): with `onToggle`, each chip is a toggle button for a
+   * filter by that tag. `pressed` names the tags the filter holds now (case does not count).
+   */
+  pressed?: readonly string[];
+  onToggle?: (tag: string) => void;
+  /** The tooltip of a toggle chip, by whether it is pressed; the tag's own text by default. */
+  toggleTip?: (pressed: boolean) => string;
 }) {
   if (!tags?.length) return null;
   const shown = tags.slice(0, max);
@@ -103,8 +118,25 @@ export function TagList({
       className={cn("flex min-w-0 flex-wrap gap-1", className)}
     >
       {shown.map((tag) => (
-        <li key={tagKey(tag)} className={CHIP} title={tag} data-tag={tag}>
-          {tag}
+        <li
+          key={tagKey(tag)}
+          className={onToggle ? undefined : CHIP}
+          title={onToggle ? undefined : tag}
+          data-tag={tag}
+        >
+          {onToggle ? (
+            <button
+              type="button"
+              aria-pressed={hasTag(pressed ?? [], tag)}
+              title={toggleTip?.(hasTag(pressed ?? [], tag)) ?? tag}
+              className={cn(CHIP, TOGGLE_CHIP)}
+              onClick={() => onToggle(tag)}
+            >
+              {tag}
+            </button>
+          ) : (
+            tag
+          )}
         </li>
       ))}
       {more > 0 ? (

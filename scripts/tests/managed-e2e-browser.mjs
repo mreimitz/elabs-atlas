@@ -62028,6 +62028,388 @@ async function searchModalWalk(browser, origin, { name }) {
 }
 
 /**
+ * Step 24a-2 (DG-483, owner decision 2026-12-01 "Handles below bars"): the search window's time
+ * range. Three diagrams share one word; the Time chip opens the timeline: the bars sum to the
+ * tab's count, the Created switch redraws them without a request, a handle moved by arrow key
+ * narrows the list and names the range on the chip, a pointer drag of the end handle narrows the
+ * list while the button is held and asks the server once on release, Reset brings the list back;
+ * then a tag and a narrowed range give no result and "Clear filters" resets every chip. In the
+ * light and the dark theme.
+ */
+async function searchTimelineWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-timeline");
+  await signIn(page, origin, name);
+  const who = `${name.split(" ")[0]}: search timeline`;
+  const root = await personalRootId(page);
+  const stamp = randomUUID()
+    .slice(0, 8)
+    .replace(/\d/g, (digit) => "ghijklmnop"[digit]);
+  const word = `Timeline${stamp}`;
+  const made = [];
+  for (const suffix of ["Amber", "Birch", "Cedar"])
+    made.push(
+      await apiAgain(page, "POST", "/api/v1/documents", {
+        folderId: root,
+        title: `${word} ${suffix}`,
+        kind: "diagram",
+        yaml: `diagram: "1"\ntitle: ${word} ${suffix}\nnodes:\n  - { id: a, title: A }\n`,
+        schemaVersion: "1",
+        dependencySelections: [],
+      }),
+    );
+  // One shared tag, so the Tags chip has something to reset.
+  const shared = `timeline${stamp}`;
+  const tagged = [];
+  for (const one of made)
+    tagged.push(
+      await apiAgain(page, "PATCH", `/api/v1/documents/${one.body?.id}/tags`, {
+        add: [shared],
+      }),
+    );
+  check(
+    `Setup: ${who} — three diagrams sharing one word and one tag`,
+    made.every((one) => one.status === 201) &&
+      tagged.every((one) => one.status === 200),
+    [...made, ...tagged].map(outcome).join(", "),
+  );
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  const input = search.locator("[cmdk-input]");
+  const rows = search.locator('[data-search-row][data-search-hit="document"]', {
+    hasText: word,
+  });
+  const chip = search.locator("[data-search-time]");
+  const popover = page.locator("[data-search-time-popover]");
+  const summary = popover.locator("[data-search-time-summary]");
+  // Reset (and a cleared range) can close the popover and give the focus back to the field:
+  // these two put it where a step needs it, whichever way it was left.
+  const openPopover = async () => {
+    if (!(await popover.isVisible())) await chip.click();
+    await expect(popover).toBeVisible();
+  };
+  const closePopover = async () => {
+    if (await popover.isVisible()) await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+  };
+  for (const theme of [LIGHT, DARK]) {
+    const tag = `(${theme})`;
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme, {
+      timeout: 30000,
+    });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await input.fill(word);
+    await expect(rows).toHaveCount(3, { timeout: 30000 });
+    await chip.click();
+    await expect(popover).toBeVisible();
+    await verify(
+      `${who}: the timeline draws one bar per bucket and they sum to the All tab's count ${tag}`,
+      async () => {
+        const all = Number(
+          (await search.locator('[data-search-tab="all"]').innerText()).replace(
+            /\D/g,
+            "",
+          ),
+        );
+        await expect(summary).toContainText(`${all}`);
+        const total = await summary.locator("b").first().innerText();
+        if (Number(total) !== all)
+          throw new Error(`bars sum to ${total}, the tab says ${all}`);
+        await expect(
+          popover.getByRole("slider", { name: /start/i }),
+        ).toBeVisible();
+        await expect(
+          popover.getByRole("slider", { name: /end/i }),
+        ).toBeVisible();
+      },
+    );
+    await shot(page, `search-timeline-open-${theme}`);
+
+    let asked = 0;
+    const count = (request) => {
+      if (new URL(request.url()).pathname === "/api/v1/search") asked += 1;
+    };
+    page.on("request", count);
+    await popover.locator('[data-search-date-field="created"]').click();
+    await expect(summary).toContainText("by creation");
+    page.off("request", count);
+    check(
+      `${who}: the Created switch redraws the bars and asks the server nothing ${tag}`,
+      asked === 0,
+      String(asked),
+    );
+    await popover.locator('[data-search-date-field="updated"]').click();
+
+    // The end handle, one bar left by arrow key: the current month drops out of the range.
+    const end = popover.getByRole("slider", { name: /end/i });
+    const answered = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/v1/search" &&
+        new URL(r.url()).searchParams.has("to"),
+    );
+    await end.focus();
+    await page.keyboard.press("ArrowLeft");
+    const response = await answered;
+    const params = new URL(response.url()).searchParams;
+    check(
+      `${who}: a handle moved by ArrowLeft asks again with dateField, from or to ${tag}`,
+      params.get("dateField") === "updated" && params.has("to"),
+      response.url(),
+    );
+    await verify(
+      `${who}: the list narrows to nothing, the chip names the range and Clear filters stays offered ${tag}`,
+      async () => {
+        await expect(rows).toHaveCount(0, { timeout: 30000 });
+        await expect(chip).toContainText("until");
+        await expect(chip).toHaveAttribute("data-set", "");
+      },
+    );
+    await shot(page, `search-timeline-range-${theme}`);
+    await popover.locator("[data-search-time-reset]").click();
+    await verify(
+      `${who}: Reset brings the three diagrams back ${tag}`,
+      async () => {
+        await expect(rows).toHaveCount(3, { timeout: 30000 });
+        await expect(chip).toContainText("any time");
+      },
+    );
+    await openPopover();
+    // A pointer drag of the end handle one bar left: the list narrows while the button is held,
+    // the server hears nothing until the release, and the release asks exactly once. (The end
+    // handle narrows these rows: they sit in the newest bar, the start handle would leave them.)
+    const track = popover.locator('[data-slot="chart-navigator-track"]');
+    const trackBox = await track.boundingBox();
+    const barCount = Number(await end.getAttribute("aria-valuemax"));
+    const grip = await end.boundingBox();
+    if (!trackBox || !grip || !(barCount > 0))
+      throw new Error("the strip has no size to drag in");
+    const barWidth = trackBox.width / barCount;
+    const startX = grip.x + grip.width / 2;
+    const startY = grip.y + grip.height / 2;
+    let heard = 0;
+    const listen = (request) => {
+      if (new URL(request.url()).pathname === "/api/v1/search") heard += 1;
+    };
+    page.on("request", listen);
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX - barWidth, startY, { steps: 10 });
+    await verify(
+      `${who}: a drag narrows the list while the button is held and asks the server nothing ${tag}`,
+      async () => {
+        await expect(rows).toHaveCount(0, { timeout: 30000 });
+        if (heard !== 0) throw new Error(`${heard} requests during the drag`);
+      },
+    );
+    const released = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/v1/search" &&
+        new URL(r.url()).searchParams.has("to"),
+    );
+    await page.mouse.up();
+    await released;
+    await expect(rows).toHaveCount(0, { timeout: 30000 });
+    page.off("request", listen);
+    check(
+      `${who}: the release of the drag asks the server exactly once ${tag}`,
+      heard === 1,
+      String(heard),
+    );
+    await popover.locator("[data-search-time-reset]").click();
+    await expect(rows).toHaveCount(3, { timeout: 30000 });
+
+    // Narrow again, add a scope and a tag, then "Clear filters" in the no-result state resets
+    // every chip. The tag is chosen while the three diagrams are listed (the menu lists the
+    // results' tags, and a no-result list has none).
+    await closePopover();
+    await search.locator("[data-search-tags]").click();
+    await page
+      .locator("[data-search-tags-menu]")
+      .locator(`[data-search-tag="${shared}"]`)
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(rows).toHaveCount(3, { timeout: 30000 });
+    await openPopover();
+    await expect(search.locator("[data-search-tags]")).toContainText(shared);
+    await end.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(rows).toHaveCount(0, { timeout: 30000 });
+    await closePopover();
+    await search.locator("[data-search-scope]").click();
+    await page.getByRole("menuitemradio", { name: "Personal" }).click();
+    await expect(search.locator("[data-search-scope]")).toContainText(
+      "Personal",
+    );
+    await search.getByRole("button", { name: "Clear filters" }).click();
+    await verify(
+      `${who}: Clear filters resets the range and the scope, and the three diagrams are back ${tag}`,
+      async () => {
+        await expect(rows).toHaveCount(3, { timeout: 30000 });
+        await expect(chip).toContainText("any time");
+        await expect(chip).not.toHaveAttribute("data-set", "");
+        await expect(search.locator("[data-search-scope]")).toContainText(
+          "Everywhere",
+        );
+        await expect(search.locator("[data-search-tags]")).toContainText(
+          "Tags",
+        );
+        await expect(search.locator("[data-search-tags]")).not.toContainText(
+          shared,
+        );
+      },
+    );
+    await chip.click();
+    await expect(popover).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+  }
+  return page;
+}
+
+/**
+ * Step 24a-3 (DG-483): the Tags chip. Two diagrams share one word and one tag; one carries a
+ * second tag. The chip lists the tags with counts, choosing both keeps only the diagram with
+ * both (each count is the result count after adding that tag), the preview's tags toggle the
+ * same filter, and `tag:name ` typed in the field moves into the chip. In the light and the
+ * dark theme.
+ */
+async function searchTagsWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-tags");
+  await signIn(page, origin, name);
+  const who = `${name.split(" ")[0]}: search tags`;
+  const root = await personalRootId(page);
+  const stamp = randomUUID()
+    .slice(0, 8)
+    .replace(/\d/g, (digit) => "ghijklmnop"[digit]);
+  const word = `Tagged${stamp}`;
+  const common = `common${stamp}`;
+  const rare = `rare${stamp}`;
+  const docs = [];
+  for (const [suffix, tags] of [
+    ["Amber", [common, rare]],
+    ["Birch", [common]],
+  ]) {
+    const one = await apiAgain(page, "POST", "/api/v1/documents", {
+      folderId: root,
+      title: `${word} ${suffix}`,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${word} ${suffix}\nnodes:\n  - { id: a, title: A }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    const tagged = await apiAgain(
+      page,
+      "PATCH",
+      `/api/v1/documents/${one.body?.id}/tags`,
+      { add: tags },
+    );
+    docs.push(one, tagged);
+  }
+  check(
+    `Setup: ${who} — two diagrams sharing a word, tagged ${common} on both and ${rare} on one`,
+    docs.every((one) => one.status === 201 || one.status === 200),
+    docs.map(outcome).join(", "),
+  );
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  const input = search.locator("[cmdk-input]");
+  const rows = search.locator('[data-search-row][data-search-hit="document"]', {
+    hasText: word,
+  });
+  const chip = search.locator("[data-search-tags]");
+  const menu = page.locator("[data-search-tags-menu]");
+  const row = (tagName) => menu.locator(`[data-search-tag="${tagName}"]`);
+  for (const theme of [LIGHT, DARK]) {
+    const tag = `(${theme})`;
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme, {
+      timeout: 30000,
+    });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await input.fill(word);
+    await expect(rows).toHaveCount(2, { timeout: 30000 });
+    await chip.click();
+    await verify(
+      `${who}: the chip lists the results' tags with their counts ${tag}`,
+      async () => {
+        await expect(row(common)).toContainText("2");
+        await expect(row(rare)).toContainText("1");
+        await expect(menu).toContainText("Counts are of the results");
+      },
+    );
+    await shot(page, `search-tags-menu-${theme}`);
+    await row(common).click();
+    await row(rare).click();
+    await verify(
+      `${who}: choosing two tags keeps the menu open and only the diagram with both ${tag}`,
+      async () => {
+        await expect(menu).toBeVisible();
+        await expect(rows).toHaveCount(1, { timeout: 30000 });
+        await expect(chip).toContainText("+1");
+        await expect(menu).toContainText("2 chosen");
+        // Each count is the results after adding that tag.
+        await expect(row(common)).toContainText("1");
+      },
+    );
+    await shot(page, `search-tags-chosen-${theme}`);
+    await menu.locator("[data-search-tags-clear]").click();
+    await expect(rows).toHaveCount(2, { timeout: 30000 });
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(input).toBeFocused();
+
+    // The preview's tags are toggles for the same filter.
+    const preview = search.locator("[data-search-preview-title]");
+    await expect(preview).toBeVisible({ timeout: 30000 });
+    // Rank order decides which row starts selected, so the Amber row (the one with the rare tag)
+    // is selected the way a person would without opening it: arrow keys in the field.
+    const amber = rows.filter({ hasText: `${word} Amber` });
+    for (
+      let step = 0;
+      step < 3 && (await amber.getAttribute("aria-selected")) !== "true";
+      step += 1
+    ) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(amber).toHaveAttribute("aria-selected", "true");
+    await expect(preview).toContainText("Amber", { timeout: 30000 });
+    const toggle = search.getByRole("button", { name: rare, pressed: false });
+    await toggle.click();
+    await verify(
+      `${who}: a click on a preview tag filters by it and shows it pressed ${tag}`,
+      async () => {
+        await expect(rows).toHaveCount(1, { timeout: 30000 });
+        await expect(
+          search.getByRole("button", { name: rare, pressed: true }),
+        ).toBeVisible();
+      },
+    );
+    await search.getByRole("button", { name: rare, pressed: true }).click();
+    await expect(rows).toHaveCount(2, { timeout: 30000 });
+
+    // `tag:name ` typed in the field moves into the chip.
+    await input.fill(`tag:${rare} ${word}`);
+    await verify(
+      `${who}: tag:${rare} typed in the field moves into the Tags chip ${tag}`,
+      async () => {
+        await expect(chip).toContainText(rare);
+        await expect(input).toHaveValue(word);
+        await expect(rows).toHaveCount(1, { timeout: 30000 });
+      },
+    );
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+  }
+  return page;
+}
+
+/**
  * Step 24b (DG-278, owner decision 2026-10-29 "Bring them back"): a session that ends while a
  * person edits. Chris types into his own diagram, his session ends on the server (the browser
  * keeps its now dead cookie, as after a timeout), and he types again: the page shows the
@@ -96532,6 +96914,22 @@ function walkSteps(origin) {
     step(searchModalWalk, async () =>
       pages.push(
         await searchModalWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24a-2 (DG-483): the search window's time range (handles below the bars).
+    step(searchTimelineWalk, async () =>
+      pages.push(
+        await searchTimelineWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24a-3 (DG-483): the search window's Tags chip.
+    step(searchTagsWalk, async () =>
+      pages.push(
+        await searchTagsWalk(browser, origin, {
           name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
         }),
       ),

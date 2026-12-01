@@ -36,6 +36,8 @@ import {
   outlineOf,
   referenceLine,
   shortDate,
+  dateOf,
+  type DateField,
   type Row,
 } from "./model";
 import { partIcon, partWord } from "./part-icon";
@@ -83,8 +85,15 @@ function StateDot({ state }: { state: SearchHit["state"] }) {
   );
 }
 
-function Meta({ hit }: { hit: SearchHit }) {
-  const when = hit.updatedAt ?? hit.createdAt;
+function Meta({
+  hit,
+  dateField = "updated",
+}: {
+  hit: SearchHit;
+  dateField?: DateField;
+}) {
+  const date = dateOf(hit, dateField);
+  const when = date?.value;
   return (
     <p
       data-search-preview-meta=""
@@ -94,7 +103,7 @@ function Meta({ hit }: { hit: SearchHit }) {
       {hit.state ? <StateDot state={hit.state} /> : null}
       {when ? (
         <span className="tabular-nums">
-          {hit.updatedAt
+          {date?.field === "updated"
             ? SEARCH_LABELS.preview.updated(shortDate(when))
             : SEARCH_LABELS.preview.created(shortDate(when))}
         </span>
@@ -377,7 +386,16 @@ export function ResultPreview({
   path,
   actions,
   copied,
-}: PreviewTarget) {
+  dateField,
+  chosenTags,
+  onTag,
+}: PreviewTarget & {
+  /** DG-483: which date the preview shows. */
+  dateField?: DateField;
+  /** DG-483: the tags chosen in the Tags chip; the preview's tags are toggles for them. */
+  chosenTags?: readonly string[];
+  onTag?: (tag: string) => void;
+}) {
   const key = row?.key ?? "";
   const settled = useSettled(key, PREVIEW_DELAY_MS);
   const ready = settled === key;
@@ -414,9 +432,20 @@ export function ResultPreview({
             >
               {hit?.title ?? recent?.title ?? SEARCH_LABELS.preview.thread}
             </h2>
-            {hit ? <Meta hit={hit} /> : null}
+            {hit ? <Meta hit={hit} dateField={dateField} /> : null}
             {hit?.tags?.length ? (
-              <TagList tags={hit.tags} max={12} className="mt-2.5 gap-1.5" />
+              <TagList
+                tags={hit.tags}
+                max={12}
+                className="mt-2.5 gap-1.5"
+                pressed={chosenTags}
+                onToggle={onTag}
+                toggleTip={(on) =>
+                  on
+                    ? SEARCH_LABELS.tags.removeTip
+                    : SEARCH_LABELS.tags.filterTip
+                }
+              />
             ) : null}
             <div className="mt-3.5" data-search-figure="">
               {comment ? (

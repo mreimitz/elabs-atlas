@@ -19,6 +19,8 @@ import {
   idEvidence,
   joinRanges,
   shortDate,
+  dateOf,
+  type DateField,
 } from "./model";
 import { partIcon, partWord } from "./part-icon";
 import type { ModalRow } from "./types";
@@ -172,7 +174,10 @@ export function HitRow({
   path,
   onSelect,
   value,
+  dateField = "updated",
 }: {
+  /** DG-483: which date the row shows (the time chip's Updated or Created). */
+  dateField?: DateField;
   hit: SearchHit;
   /** The part the line shows (the first, unless one was chosen in the preview). */
   part: number;
@@ -209,8 +214,8 @@ export function HitRow({
       <Side
         path={path}
         date={
-          hit.updatedAt || hit.createdAt
-            ? shortDate((hit.updatedAt ?? hit.createdAt) as string)
+          dateOf(hit, dateField)
+            ? shortDate(dateOf(hit, dateField)?.value as string)
             : undefined
         }
         owner={hit.owner}

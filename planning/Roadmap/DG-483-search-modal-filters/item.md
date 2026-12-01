@@ -4,7 +4,7 @@ title: "Search modal: tags, time range and scope filters"
 description: "The search modal narrows by tags (chip with counts beside the scope chip, tags on the preview), by a time range chosen on a bar-chart timeline with an Updated/Created switch, and by scope, as contract 4 sections 3, 4 and 6 of RS-38 define."
 tags: ["roadmap", "DG-483"]
 timestamp: "2026-11-30T12:43:12Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-482"]
 release: "unscheduled"
 mcp: "n/a: browser surface; tags, dates and area are find arguments in the MCP item"
@@ -22,9 +22,9 @@ Owner requests of 2026-11-30: see how many documents a period holds before choos
 
 ## Milestones
 
-- [ ] Tags chip, counts and preview tags per contract 4
-- [ ] Timeline popover built from the charts package with range handles, switch and quick ranges
-- [ ] Filters change the list without extra requests where contract 4 says so
+- [x] Tags chip, counts and preview tags per contract 4
+- [x] Timeline popover built from the charts package with range handles, switch and quick ranges
+- [x] Filters change the list without extra requests where contract 4 says so
 
 ## Linked research
 

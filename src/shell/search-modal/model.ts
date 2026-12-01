@@ -30,6 +30,8 @@ export type Answer = Pick<SearchPageWithComments, "items"> &
       | "capped"
       | "partial"
       | "counts"
+      | "timeline"
+      | "tagCounts"
       | "nextCursor"
     >
   >;
@@ -565,4 +567,266 @@ export function commentTitle(
     commentAuthorName(comment),
     comment.documentTitle,
   );
+}
+
+// ── DG-483: the filters ──────────────────────────────────────────────────────────────────
+
+/** The area the In chip names; `null` is Everywhere. */
+export type Area = "public" | "shared" | "personal";
+export type DateField = "updated" | "created";
+
+export interface TypedTerms {
+  /** The question without the terms. */
+  text: string;
+  kind: TabId | null;
+  area: Area | null;
+  tags: string[];
+}
+
+const AREAS: readonly Area[] = ["public", "shared", "personal"];
+
+/**
+ * `kind:story `, `in:public ` and `tag:security ` typed in the field become filters (contract 4
+ * section 6): a term acts once a space follows it, so a word still being typed stays a word. A
+ * kind or area is taken by its first letters. A tag takes the spelling of `known` (the answer's
+ * tags) by its first letters, and stands as typed when the answer does not list it; a tag with
+ * spaces is quoted (`tag:"two words" `).
+ */
+export function typedTerms(
+  value: string,
+  known: readonly string[] = [],
+): TypedTerms {
+  const found: TypedTerms = { text: value, kind: null, area: null, tags: [] };
+  found.text = found.text.replace(
+    /(?<![^\s])kind:(\w+)\s+/i,
+    (_all, word: string) => {
+      const w = word.toLowerCase();
+      const id = KIND_TABS.find(
+        (k) =>
+          k.startsWith(w) ||
+          SEARCH_LABELS.kindTabs[k].toLowerCase().startsWith(w),
+      );
+      if (id) found.kind = id;
+      return "";
+    },
+  );
+  found.text = found.text.replace(
+    /(?<![^\s])in:(\w+)\s+/i,
+    (_all, word: string) => {
+      const id = AREAS.find((a) => a.startsWith(word.toLowerCase()));
+      if (id) found.area = id;
+      return "";
+    },
+  );
+  found.text = found.text.replace(
+    /(?<![^\s])tag:("[^"]+"|[^\s"]+)\s+/gi,
+    (_all, raw: string) => {
+      const typedTag = raw.replace(/"/g, "").trim();
+      const want = typedTag.toLowerCase();
+      const spelled =
+        known.find((t) => t.toLowerCase() === want) ??
+        known.find((t) => t.toLowerCase().startsWith(want)) ??
+        typedTag;
+      if (!found.tags.some((t) => t.toLowerCase() === spelled.toLowerCase()))
+        found.tags.push(spelled);
+      return "";
+    },
+  );
+  found.text = found.text.replace(/\s{2,}/g, " ");
+  return found;
+}
+
+const DAY_NAME = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const DAY_NAME_YEAR = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const dayName = (value: string, year = true) =>
+  (year ? DAY_NAME_YEAR : DAY_NAME).format(new Date(value));
+
+/** A range in words ("1 Oct – 30 Nov 2026"); `from` and `to` are RFC 3339, `to` inclusive. */
+export function rangeText(from: string | null, to: string | null): string {
+  if (!from && !to) return SEARCH_LABELS.time.anyTime;
+  if (!to) return SEARCH_LABELS.time.since(dayName(from as string));
+  if (!from) return SEARCH_LABELS.time.until(dayName(to));
+  const sameYear =
+    new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear();
+  return `${dayName(from, !sameYear)} – ${dayName(to)}`;
+}
+
+/** One bar of the timeline: the half-open span `[from, to)` and the results it holds. */
+export interface TimelineBucket {
+  from: string;
+  to: string;
+  count: number;
+}
+
+type Timeline = NonNullable<SearchPageWithComments["timeline"]>;
+
+/** The bars of the chosen date, dated: the server's counts are oldest first from `start`. */
+export function bucketsOf(
+  timeline: Timeline | null | undefined,
+  dateField: DateField,
+): TimelineBucket[] {
+  if (!timeline) return [];
+  const start = new Date(timeline.start);
+  if (Number.isNaN(start.getTime())) return [];
+  const edge = (i: number) =>
+    timeline.unit === "week"
+      ? new Date(
+          Date.UTC(
+            start.getUTCFullYear(),
+            start.getUTCMonth(),
+            start.getUTCDate() + 7 * i,
+          ),
+        )
+      : new Date(
+          Date.UTC(
+            start.getUTCFullYear(),
+            start.getUTCMonth() + (timeline.unit === "quarter" ? 3 : 1) * i,
+            start.getUTCDate(),
+          ),
+        );
+  return timeline[dateField].map((count, i) => ({
+    from: edge(i).toISOString(),
+    to: edge(i + 1).toISOString(),
+    count,
+  }));
+}
+
+/** What a range touches: the bars that overlap `[from, to]` (both inclusive, `null` open). */
+export function countInRange(
+  buckets: readonly TimelineBucket[],
+  from: string | null,
+  to: string | null,
+): number {
+  const lo = from ? new Date(from).getTime() : -Infinity;
+  const hi = to ? new Date(to).getTime() : Infinity;
+  return buckets.reduce(
+    (n, b) =>
+      new Date(b.from).getTime() <= hi && new Date(b.to).getTime() > lo
+        ? n + b.count
+        : n,
+    0,
+  );
+}
+
+/** The bars a range covers as a navigator window (`end` exclusive); no range is the whole. */
+export function windowOf(
+  buckets: readonly TimelineBucket[],
+  from: string | null,
+  to: string | null,
+): { start: number; end: number } {
+  const lo = from ? new Date(from).getTime() : -Infinity;
+  const hi = to ? new Date(to).getTime() : Infinity;
+  const edge = (i: number, side: "from" | "to") =>
+    new Date(buckets[i]?.[side] ?? 0).getTime();
+  let start = 0;
+  let end = buckets.length;
+  while (start < end - 1 && edge(start, "to") <= lo) start += 1;
+  while (end > start + 1 && edge(end - 1, "from") > hi) end -= 1;
+  return { start, end };
+}
+
+/** The range of a navigator window; an edge on the extent's edge is open, not a date. */
+export function rangeOf(
+  buckets: readonly TimelineBucket[],
+  window: { start: number; end: number },
+): { from: string | null; to: string | null } {
+  const first = Math.max(0, Math.min(buckets.length - 1, window.start));
+  const last = Math.max(first, Math.min(buckets.length, window.end) - 1);
+  return {
+    from: first <= 0 || !buckets[first] ? null : buckets[first].from,
+    to:
+      last >= buckets.length - 1 || !buckets[last]
+        ? null
+        : new Date(new Date(buckets[last].to).getTime() - 1).toISOString(),
+  };
+}
+
+/** One row of the Tags menu: the tag, the results that carry it (with it added), chosen or not. */
+export interface TagRow {
+  tag: string;
+  count: number | null;
+  on: boolean;
+}
+
+/**
+ * The Tags menu's list: the chosen tags first, then the answer's `tagCounts` in its order (most
+ * frequent first), narrowed by what is typed in the find field (case does not count).
+ */
+export function tagRowsOf(
+  chosen: readonly string[],
+  tagCounts: readonly { tag: string; count: number }[] | undefined,
+  find: string,
+): TagRow[] {
+  const counts = tagCounts ?? [];
+  const key = (tag: string) => tag.toLowerCase();
+  const picked = chosen.map((tag) => ({
+    tag: counts.find((c) => key(c.tag) === key(tag))?.tag ?? tag,
+    count: counts.find((c) => key(c.tag) === key(tag))?.count ?? null,
+    on: true,
+  }));
+  const rest = counts
+    .filter((c) => !chosen.some((tag) => key(tag) === key(c.tag)))
+    .map((c) => ({ tag: c.tag, count: c.count, on: false }));
+  const want = key(find.trim());
+  return [...picked, ...rest].filter(
+    (row) => !want || key(row.tag).includes(want),
+  );
+}
+
+/**
+ * The date a row and the preview show: the one the time chip's switch names (Updated or
+ * Created), or the other when the hit has only that one. `null` when it has neither.
+ */
+export function dateOf(
+  hit: Pick<SearchHit, "createdAt" | "updatedAt">,
+  dateField: DateField,
+): { value: string; field: DateField } | null {
+  const order: DateField[] =
+    dateField === "created" ? ["created", "updated"] : ["updated", "created"];
+  for (const field of order) {
+    const value = field === "created" ? hit.createdAt : hit.updatedAt;
+    if (value) return { value, field };
+  }
+  return null;
+}
+
+/**
+ * The rows a dragged range keeps (RS-38 contract 4, section 4): the loaded answer's hits whose
+ * date (the field the chip names) lies in `[from, to]`, `to` inclusive. A hit without a date is
+ * outside any range. No range keeps every hit.
+ */
+export function inRange<T extends Pick<SearchHit, "createdAt" | "updatedAt">>(
+  items: readonly T[],
+  dateField: DateField,
+  from: string | null,
+  to: string | null,
+): T[] {
+  if (!from && !to) return [...items];
+  const low = from ? Date.parse(from) : -Infinity;
+  const high = to ? Date.parse(to) : Infinity;
+  return items.filter((hit) => {
+    const date = dateOf(hit, dateField);
+    if (!date) return false;
+    const at = Date.parse(date.value);
+    return at >= low && at <= high;
+  });
+}
+
+/** The quick ranges a chip can name (`preset` of the build spec's URL table). */
+export type Preset = "7" | "30" | "90" | "year";
+
+/** The chip's value while a quick range is on: "in 30 days", "this year". */
+export function presetText(preset: Preset): string {
+  return preset === "year"
+    ? SEARCH_LABELS.time.thisYear
+    : SEARCH_LABELS.time.in(Number(preset));
 }

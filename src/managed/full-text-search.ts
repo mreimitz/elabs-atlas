@@ -91,6 +91,15 @@ export interface FindRequest {
   newestFirst: boolean;
   /** The typed words as they are, after the person refused the correction. */
   literal: boolean;
+  /** DG-483: "In": only this area (`undefined`: everywhere). */
+  area?: "public" | "shared" | "personal";
+  /** DG-483: the tags chosen; an asset must carry every one. */
+  tags?: readonly string[];
+  /** DG-483: which date the range and "Newest first" read. */
+  dateField?: "updated" | "created";
+  /** DG-483: the range, RFC 3339 and inclusive; `null` or absent is open. */
+  from?: string | null;
+  to?: string | null;
 }
 
 export interface FindState {
@@ -131,6 +140,15 @@ export function findOptions(request: FindRequest) {
     ...(request.titlesOnly ? { titleOnly: true } : {}),
     ...(request.newestFirst ? { sort: "updated" as const } : {}),
     ...(request.literal ? { literal: true } : {}),
+    ...(request.area ? { area: request.area } : {}),
+    ...(request.tags?.length ? { tags: [...request.tags] } : {}),
+    // The date field matters only once something reads it (a range, or the newest-first order),
+    // so switching the timeline's Updated and Created alone asks nothing.
+    ...(request.dateField && (request.from || request.to || request.newestFirst)
+      ? { dateField: request.dateField }
+      : {}),
+    ...(request.from ? { from: request.from } : {}),
+    ...(request.to ? { to: request.to } : {}),
   };
 }
 
@@ -145,7 +163,13 @@ export function useFindAnswer(
   client: Pick<ManagedClient, "searchDocuments"> = managedClient(),
 ): FindState {
   const text = enabled ? searchText(request.text) : "";
-  const { titlesOnly, newestFirst, literal } = request;
+  const { titlesOnly, newestFirst, literal, area } = request;
+  const from = request.from ?? undefined;
+  const to = request.to ?? undefined;
+  // As in `findOptions`: the date field changes the request only while something reads it.
+  const dateField = from || to || newestFirst ? request.dateField : undefined;
+  // The list of tags is compared by value: a new array of the same tags asks nothing.
+  const tagsKey = (request.tags ?? []).join("\n");
   const [state, setState] = useState<FindState>(FIND_IDLE);
   const [attempt, setAttempt] = useState(0);
   const cursor = useRef<string | null>(null);
@@ -174,7 +198,17 @@ export function useFindAnswer(
         setState((prev) => ({ ...prev, loadingMore: true }));
         client
           .searchDocuments({
-            ...findOptions({ text, titlesOnly, newestFirst, literal }),
+            ...findOptions({
+              text,
+              titlesOnly,
+              newestFirst,
+              literal,
+              area,
+              tags: tagsKey ? tagsKey.split("\n") : undefined,
+              dateField,
+              from,
+              to,
+            }),
             cursor: next,
             signal: abort.signal,
           })
@@ -208,7 +242,17 @@ export function useFindAnswer(
       };
       client
         .searchDocuments({
-          ...findOptions({ text, titlesOnly, newestFirst, literal }),
+          ...findOptions({
+            text,
+            titlesOnly,
+            newestFirst,
+            literal,
+            area,
+            tags: tagsKey ? tagsKey.split("\n") : undefined,
+            dateField,
+            from,
+            to,
+          }),
           signal: abort.signal,
         })
         .then(
@@ -248,7 +292,18 @@ export function useFindAnswer(
     };
     // `client` is a module seam: stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, titlesOnly, newestFirst, literal, attempt]);
+  }, [
+    text,
+    titlesOnly,
+    newestFirst,
+    literal,
+    area,
+    tagsKey,
+    dateField,
+    from,
+    to,
+    attempt,
+  ]);
   return text ? state : FIND_IDLE;
 }
 

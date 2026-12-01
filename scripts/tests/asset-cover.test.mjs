@@ -128,3 +128,17 @@ test("the cover's text lines drop authoring markers and a first line that repeat
   });
   assert.deepEqual(kept.lines, ["Cover check document"]);
 });
+
+test("storySlide: a named slide is drawn like the cover; an unknown or non-slide scene is null", () => {
+  const first = model.storyFirstSlide(STORY);
+  assert.ok(first);
+  const again = model.storySlide(STORY, first.sceneId);
+  assert.deepEqual(again, first);
+  assert.equal(model.storySlide(STORY, "no-such-scene"), null);
+  assert.equal(
+    model.storySlide(STORY, "sc-arch"),
+    null,
+    "a diagram scene is not a slide",
+  );
+  assert.equal(model.storySlide("# A note, not a story\n", "s1"), null);
+});

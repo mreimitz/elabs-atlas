@@ -1837,6 +1837,8 @@ function query(
 
 /** DG-480 (RS-38 contract 3): the ranked search's optional arguments. */
 export interface SearchOptions {
+  /** DG-482: the question's objective; `find` is the route's default and the modal says so. */
+  objective?: "find";
   mode?: "all" | "any";
   literal?: boolean;
   typing?: boolean;
@@ -3271,6 +3273,7 @@ export function createManagedClient(
       cursor,
       limit,
       signal,
+      objective,
       mode,
       literal,
       typing,
@@ -3287,6 +3290,7 @@ export function createManagedClient(
         `${V1}/search${query({
           query: text,
           titleOnly: titleOnly ? "true" : undefined,
+          objective,
           mode,
           literal: literal ? "true" : undefined,
           typing: typing ? "true" : undefined,

@@ -7,3 +7,32 @@
 ## 2026-11-30 (cover milestone)
 
 * **Milestone added**: the preview shows the result's cover through `AssetCover`, the cover component DG-490 shipped for Home, the Explorer and tab previews. DG-490 retired without it because the search modal did not exist yet (owner decision: close DG-490 now, hand the search preview to this item).
+
+## 2026-12-01 (built on wp/DG-482)
+
+* **Built**: Cmd/Ctrl+K opens the new search surface (`src/shell/search-modal/`): question row, kind tabs with counts, ranked rows with evidence and owner avatar, preview with cover, outline and actions, all stages and states. Sidebar and Home callers open it. The old palette, its title search and four tests were deleted with the code they tested.
+* **Measured** at 1440 by 900 against `measurements.json`, light and dark: within 2 px.
+* **Gaps**: the outline shows the answer's parts (at most 3) plus "+n more" because no route lists a document's full parts; "Used in N" omitted; folder rows leave the surface; `objective` is not sent.
+* **Not verified**: the walk steps (written, not run), the typo notice, the slide sentence and content-hit Enter landing. Item stays active.
+
+## 2026-12-01 (fix round 1)
+
+* **Fixed**: the input wrapper keeps the package focus ring (walk checks it); walk steps fill `>new d` and `>New document`; the preview shows a part sheet for tier 2 hits and a slide figure for slide hits; `objective: "find"` is sent; marks use one `HighlightedText` ink; the Open shortcut moved into its tooltip; "Copy failed" on clipboard failure; short date form; zero-count tabs are hidden in `tabsOf` and the UI, pinned by a test. New tests cover the comment hash, the "someone" fallback, the folder trail and the search failure then retry.
+* **Gaps (not built)**: Home library listing and sidebar filter still use `useHostedSearch`; folder rows and catalog-entry search through Cmd+K are gone; "Used in N" and the full outline need contract-3 server fields; the overlay blur comes from the ui package.
+* **Not verified**: the browser walk did not run (gate lock held by other sessions' DB suites); the new walk steps are written but unexecuted. Slide-hit preview not screenshotted (no story in the seed).
+
+## 2026-12-01 (fix round 2)
+
+* **Fixed**: the walk file declared `frame` twice (the ring-and-size block was pasted twice); the first copy is gone and both walk files parse with esbuild. The slide figure now goes through `AssetCoverById` with a new optional `sceneKey` (so the story card's own path and fallback), the sheet heading is no longer outlined (state image 03 draws it plain), the tab test pins the exact tab list, and the `mark` ink doc comment quotes the build spec's fill-only mark row.
+* **Not verified**: the walk (the lead runs it); the slide figure in a browser.
+
+## 2026-12-01 (fix round 3)
+
+* **Fixed after the lead's walk on a5813b5e**: a part matched only by its id shows that id as the row's evidence (the server returns no range for ids); the status line says "Searching…" while the next answer is slow even when an older answer is drawn; the story preview draws the slide picture for slides only, scenes get the sheet; the walk's Escape steps follow contract 4 (first Escape clears the field, the second closes).
+* **Not changed**: the story thumbnail route answers 503 in the walk (the preview falls back to the story card's sketch); the toolbars Escape check is the editor's own handler, which the search modal does not touch.
+
+## 2026-12-01 (fix round 4)
+
+* **Toolbars Escape check not reproduced**: `toolbarsWalk` ran twice on 47b5ecf6, alone and after the full-text, story-slide and workspace search walks. Both runs were green in light and dark, including "Escape gives the text the focus back, the selection kept". The closed search modal has no Escape path into the editor (the editor's own handler is `onToolbarKeys`), so no product change was made and no red proof exists. A load-sensitive timing failure on a shared machine is the open suspicion.
+* **Fixed**: the walk waits for the dialog's open animation (`getAnimations`, then `finished`) before measuring 1040 by 664, tolerance kept at 1; the Escape-order comments cite contract 4 sections 9 and 13; `idEvidence` cites the answer contract correctly, returns null when the id is the shown label (new test, fails without the change), and is computed once per row and per sheet; the `isSearching` import is sorted.
+* **Not verified**: the walk after these edits (the lead runs it).

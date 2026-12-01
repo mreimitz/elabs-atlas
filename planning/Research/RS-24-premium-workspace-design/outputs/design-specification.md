@@ -359,7 +359,7 @@ This section identifies inspected local ownership, not a promise that local sour
 | Pages mapping | `src/managed/document-export/paged-layout.ts`, `src/managed/preview-view-store.ts` | Fit intent and anchor-to-page mapping without print-style changes |
 | Editor tools | `src/document-editor/search-panel.tsx`, `toolbar/`, `slash-menu.tsx`, `media-editor.tsx` | Local tools, popup grammar, visual insertion choices, nested-exit copy |
 | Reference picker | `src/managed/reference-picker/reference-picker-dialog.tsx`, `pick-preview.tsx`, `choose-preview.tsx` | Identity rows, fitted preview, responsive steps |
-| Search | `src/shell/command-palette.tsx`, `palette-model.ts`, `search-evidence.tsx`, `src/managed/full-text-search.ts` | Shared identity, meaningful previews, stable ranking and async state |
+| Search | `src/shell/search-modal/search-modal.tsx`, `palette-model.ts`, `search-evidence.tsx`, `src/managed/full-text-search.ts` | Shared identity, meaningful previews, stable ranking and async state |
 | Diagram surfaces | `src/panes/inspector-pane.tsx`, `canvas-pane.tsx`, `src/interaction/component-preview.tsx`, `presentation-view.tsx` | Integrate ongoing node modal instead of a new docked inspector; safe canvas fit, readable details and continuity |
 | Shared overlays | `src/shell/dialog-shell.tsx`, `dialog-sizes.ts`, `layer-stack.ts`, shared components | Reuse focus/dismissal primitives and consistent anatomy |
 | Color and motion | `pack/<org>/theme/`, `src/motion` | Theme-scoped role mapping, shared timings, reduced motion |
@@ -461,7 +461,7 @@ Before each implementation milestone, recheck the existing roadmap for overlappi
 - [Research topic and agreed task scope](../topic.md).
 - [Existing broad Web grid](../../../../src/managed/document-web/web-grid.css).
 - [Web menu extraction](../../../../src/managed/document-web/web-menu.ts) and [current document view controls](../../../../src/document-editor/document-view-controls.tsx).
-- [Existing workspace pane composition](../../../../src/shell/document-workspace.tsx), [tabs](../../../../src/shell/doc-tabs.tsx), [search](../../../../src/shell/command-palette.tsx), and [reference picker](../../../../src/managed/reference-picker/reference-picker-dialog.tsx).
+- [Existing workspace pane composition](../../../../src/shell/document-workspace.tsx), [tabs](../../../../src/shell/doc-tabs.tsx), [search](../../../../src/shell/search-modal/search-modal.tsx), and [reference picker](../../../../src/managed/reference-picker/reference-picker-dialog.tsx).
 - Light theme (in the source repository) and dark theme (in the source repository).
 - [Earlier overlay/editor consistency review](../../RS-16-ui-ux-consistency-review/topic.md) and [Web document presentation research](../../RS-20-web-document-presentation-role/topic.md).
 - [Interactive companion](./workspace-concept.html) and [companion scope](./workspace-concept.md).

@@ -1,0 +1,457 @@
+/**
+ * DG-482: the preview of the selected row (RS-38 contract 4 section 6, build spec section 3):
+ * the folder path, the title, one meta line, the tags, the cover through the shared
+ * `AssetCoverById` (never a second renderer), the "Contents" outline and the action row. It
+ * reads only what the answer holds and the cover's own route, 120 ms after the selection
+ * settles; a newer selection unmounts the older cover, which cancels its read.
+ */
+import { useEffect, useState } from "react";
+import {
+  Braces,
+  Folder,
+  Link as LinkIcon,
+  MessageSquare,
+  Pencil,
+} from "lucide-react";
+import { Button, IconButton } from "@elabs-ai/components-ui";
+import { AssetCoverById, AssetPlaceholder } from "../../home/asset-cover";
+import { assetKind } from "../../managed/asset-kinds";
+import type {
+  CommentSearchHit,
+  SearchHit,
+  SearchPart,
+} from "../../managed/guards";
+import { TagList } from "../../managed/item-tags";
+import { PersonAvatar } from "../../managed/person-avatar";
+import { shortcutText } from "../keymap";
+import { WithTooltip } from "../with-tooltip";
+import { SEARCH_LABELS } from "./labels";
+import { HighlightedText } from "../search-evidence";
+import {
+  canEdit,
+  commentAuthorName,
+  figureOf,
+  idEvidence,
+  joinRanges,
+  outlineOf,
+  referenceLine,
+  shortDate,
+  type Row,
+} from "./model";
+import { partIcon, partWord } from "./part-icon";
+import type { ModalRow } from "./types";
+
+/** The preview waits for a selection to settle before it loads anything (contract 4). */
+export const PREVIEW_DELAY_MS = 120;
+
+/** `value`, once it has stayed the same for `ms`. */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+export interface PreviewActions {
+  open: () => void;
+  edit: () => void;
+  showInFolder: () => void;
+  /** Copy `text` to the clipboard; the label of the button flips to "Copied" for a moment. */
+  copy: (text: string) => void;
+}
+
+function StateDot({ state }: { state: SearchHit["state"] }) {
+  const word =
+    state === "draft"
+      ? SEARCH_LABELS.preview.draft
+      : state === "copy"
+        ? SEARCH_LABELS.preview.copy
+        : SEARCH_LABELS.preview.published;
+  const tone =
+    state === "draft"
+      ? "bg-warning-text"
+      : state === "copy"
+        ? "bg-foreground-3"
+        : "bg-primary";
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${tone}`} />
+      {word}
+    </span>
+  );
+}
+
+function Meta({ hit }: { hit: SearchHit }) {
+  const when = hit.updatedAt ?? hit.createdAt;
+  return (
+    <p
+      data-search-preview-meta=""
+      className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-muted-foreground"
+    >
+      <span>{assetKind(hit.kind).label}</span>
+      {hit.state ? <StateDot state={hit.state} /> : null}
+      {when ? (
+        <span className="tabular-nums">
+          {hit.updatedAt
+            ? SEARCH_LABELS.preview.updated(shortDate(when))
+            : SEARCH_LABELS.preview.created(shortDate(when))}
+        </span>
+      ) : null}
+      {hit.owner ? (
+        <span className="inline-flex items-center gap-1.5">
+          <PersonAvatar
+            subjectId={hit.owner.id}
+            name={hit.owner.displayName}
+            className="size-4"
+          />
+          {hit.owner.displayName}
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
+/** The outline of the parts the answer shows; choosing one moves where Enter opens. */
+function Outline({
+  hit,
+  part,
+  onPart,
+}: {
+  hit: SearchHit;
+  part: number;
+  onPart: (index: number) => void;
+}) {
+  const { parts, hidden } = outlineOf(hit);
+  if (parts.length === 0) return null;
+  return (
+    <section aria-labelledby="search-preview-contents" className="mt-3.5">
+      <h3
+        id="search-preview-contents"
+        className="mb-1 text-eyebrow uppercase text-foreground-3"
+      >
+        {SEARCH_LABELS.preview.contentsMatch(parts.length)}
+      </h3>
+      <ul className="flex flex-col" data-search-outline="">
+        {parts.map((entry, index) => {
+          const Icon = partIcon(entry.type);
+          const current = index === part;
+          return (
+            <li key={`${entry.id ?? "x"}:${index}`}>
+              <button
+                type="button"
+                aria-current={current ? "true" : undefined}
+                data-search-outline-part={index}
+                onClick={() => onPart(index)}
+                className={`relative flex min-h-[30px] w-full items-center gap-2 rounded-sm py-1.5 ps-3 pe-2 text-start text-body focus-ring hover:bg-surface-2 ${
+                  current
+                    ? "bg-surface-2 font-medium before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-primary"
+                    : ""
+                }`}
+              >
+                <Icon
+                  aria-hidden="true"
+                  className="size-[13px] shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  <HighlightedText
+                    text={entry.label}
+                    ranges={joinRanges(entry.label, entry.labelRanges)}
+                    ink="mark"
+                  />
+                </span>
+                <span
+                  role="img"
+                  aria-label={SEARCH_LABELS.preview.hasMatch}
+                  className="size-1.5 shrink-0 rounded-full bg-highlight-active"
+                />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {hidden > 0 ? (
+        <p className="ps-3 pt-1 text-meta text-foreground-3">
+          {SEARCH_LABELS.preview.more(hidden)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** The label of a copy button: the result of the last copy for a moment, else its name. */
+function copyLabel(copied: string | null, what: string, name: string): string {
+  if (copied === what) return SEARCH_LABELS.buttons.copied;
+  if (copied === `failed-${what}`) return SEARCH_LABELS.buttons.copyFailed;
+  return name;
+}
+
+function ActionRow({
+  hit,
+  actions,
+  copied,
+}: {
+  hit: SearchHit | null;
+  actions: PreviewActions;
+  copied: string | null;
+}) {
+  const edit = SEARCH_LABELS.buttons.editTip(shortcutText(["Mod", "↵"]));
+  const reference = hit ? referenceLine(hit) : null;
+  return (
+    <div
+      data-search-preview-actions=""
+      className="flex items-center gap-1 border-t border-rule px-5 py-3"
+    >
+      <WithTooltip label={SEARCH_LABELS.buttons.open} shortcut="↵" side="top">
+        <Button size="sm" onClick={actions.open} data-search-open="">
+          {SEARCH_LABELS.buttons.open}
+        </Button>
+      </WithTooltip>
+      {hit && canEdit(hit) ? (
+        <IconButton
+          icon={<Pencil aria-hidden="true" />}
+          label={edit}
+          size="icon-sm"
+          className="ms-2.5"
+          onClick={actions.edit}
+        />
+      ) : null}
+      {hit ? (
+        <IconButton
+          icon={<LinkIcon aria-hidden="true" />}
+          label={copyLabel(copied, "link", SEARCH_LABELS.buttons.copyLink)}
+          size="icon-sm"
+          onClick={() => actions.copy("link")}
+        />
+      ) : null}
+      {reference ? (
+        <IconButton
+          icon={<Braces aria-hidden="true" />}
+          label={copyLabel(
+            copied,
+            "reference",
+            SEARCH_LABELS.buttons.copyReference,
+          )}
+          size="icon-sm"
+          onClick={() => actions.copy("reference")}
+        />
+      ) : null}
+      {hit && hit.folderId ? (
+        <IconButton
+          icon={<Folder aria-hidden="true" />}
+          label={SEARCH_LABELS.buttons.showInFolder}
+          size="icon-sm"
+          onClick={actions.showInFolder}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The matched part as a sheet (state image 03): its kind word, its heading and the text that
+ * matched, both with the answer's marks, over the quiet lines of the rest of the sheet. Nothing
+ * is outlined: state image 03 draws the heading plain; the matched element of a drawing is the
+ * drawing's own outline (spec: "the drawing with the matched element outlined"), not this sheet.
+ */
+function PartSheet({ part }: { part: SearchPart }) {
+  const Icon = partIcon(part.type);
+  const id = idEvidence(part);
+  const heading = (
+    <HighlightedText
+      text={part.label}
+      ranges={joinRanges(part.label, part.labelRanges)}
+      ink="mark"
+    />
+  );
+  return (
+    <div
+      data-search-sheet=""
+      data-search-sheet-type={part.type}
+      className="rounded-sm border bg-card p-4"
+    >
+      <p className="flex items-center gap-1.5 text-eyebrow uppercase text-foreground-3">
+        <Icon aria-hidden="true" className="size-[13px] shrink-0" />
+        {partWord(part.type)}
+      </p>
+      <p
+        data-search-sheet-heading=""
+        className="mt-1.5 break-words text-subtitle font-semibold text-foreground"
+      >
+        {heading}
+      </p>
+      {id ? (
+        <p
+          data-search-sheet-id=""
+          className="mt-1 break-all font-mono text-meta text-foreground-3"
+        >
+          {id}
+        </p>
+      ) : null}
+      {part.snippet ? (
+        <p
+          data-search-sheet-text=""
+          className="mt-2 break-words text-body text-foreground-1"
+        >
+          <HighlightedText
+            text={part.snippet.text}
+            ranges={joinRanges(part.snippet.text, part.snippet.ranges)}
+            ink="mark"
+          />
+        </p>
+      ) : null}
+      <div aria-hidden="true" className="mt-3 flex flex-col gap-1.5">
+        <span className="h-1.5 w-full rounded-full bg-surface-muted" />
+        <span className="h-1.5 w-11/12 rounded-full bg-surface-muted" />
+        <span className="h-1.5 w-3/5 rounded-full bg-surface-muted" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A story's matched slide: the story cover's own path (`AssetCoverById`) at the slide the part
+ * names, the sheet's text beneath.
+ */
+function SlideFigure({ hit, part }: { hit: SearchHit; part: SearchPart }) {
+  return (
+    <div className="flex flex-col gap-2.5" data-search-slide="">
+      <div className="overflow-hidden rounded-sm border bg-card">
+        <AssetCoverById
+          id={hit.id}
+          kind={hit.kind}
+          sceneKey={part.id ?? null}
+        />
+      </div>
+      <PartSheet part={part} />
+    </div>
+  );
+}
+
+function CommentPreview({ comment }: { comment: CommentSearchHit }) {
+  const name = commentAuthorName(comment);
+  return (
+    <div className="rounded-sm border bg-card p-3.5" data-search-thread="">
+      <p className="flex items-center gap-2 text-body">
+        {comment.author ? (
+          <PersonAvatar
+            subjectId={comment.author.id}
+            name={name}
+            className="size-5"
+          />
+        ) : (
+          <MessageSquare
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
+        )}
+        <span className="font-semibold text-foreground">{name}</span>
+        <span className="text-meta text-foreground-3 tabular-nums">
+          {shortDate(comment.createdAt)}
+        </span>
+      </p>
+      <p className="mt-2 break-words text-body text-foreground-1">
+        {comment.snippet}
+      </p>
+    </div>
+  );
+}
+
+/** What the preview needs of the selected row, whatever its kind. */
+export interface PreviewTarget {
+  row: ModalRow | undefined;
+  /** The part the outline has chosen. */
+  part: number;
+  onPart: (index: number) => void;
+  /** The folder path of the row, as the list draws it. */
+  path: string;
+  actions: PreviewActions;
+  copied: string | null;
+}
+
+export function ResultPreview({
+  row,
+  part,
+  onPart,
+  path,
+  actions,
+  copied,
+}: PreviewTarget) {
+  const key = row?.key ?? "";
+  const settled = useSettled(key, PREVIEW_DELAY_MS);
+  const ready = settled === key;
+  const hit: SearchHit | null = row?.type === "hit" ? row.hit : null;
+  const recent = row?.type === "recent" ? row.item : null;
+  const comment = row?.type === "comment" ? row.comment : null;
+  // A match inside the text (tier 2 and above) shows its part; a title hit keeps the cover.
+  const sheetPart: SearchPart | null =
+    hit && (hit.tier ?? 0) >= 2
+      ? (hit.parts?.[part] ?? hit.parts?.[0] ?? null)
+      : null;
+  return (
+    <aside
+      aria-label={SEARCH_LABELS.preview.label}
+      data-slot="search-preview"
+      className="hidden min-h-0 min-w-0 flex-col border-s border-rule min-[901px]:flex"
+    >
+      {hit || recent || comment ? (
+        <>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-3">
+            <p className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
+              <Folder aria-hidden="true" className="size-[13px] shrink-0" />
+              <span className="truncate" data-search-preview-path="">
+                {comment
+                  ? comment.anchorLabel
+                    ? `${comment.documentTitle} · ${comment.anchorLabel}`
+                    : comment.documentTitle
+                  : path}
+              </span>
+            </p>
+            <h2
+              className="mt-1.5 line-clamp-2 break-words text-title font-semibold text-foreground"
+              data-search-preview-title=""
+            >
+              {hit?.title ?? recent?.title ?? SEARCH_LABELS.preview.thread}
+            </h2>
+            {hit ? <Meta hit={hit} /> : null}
+            {hit?.tags?.length ? (
+              <TagList tags={hit.tags} max={12} className="mt-2.5 gap-1.5" />
+            ) : null}
+            <div className="mt-3.5" data-search-figure="">
+              {comment ? (
+                <CommentPreview comment={comment} />
+              ) : ready && hit && sheetPart ? (
+                figureOf(hit.kind, sheetPart) === "slide" ? (
+                  <SlideFigure hit={hit} part={sheetPart} />
+                ) : (
+                  <PartSheet part={sheetPart} />
+                )
+              ) : ready && (hit ?? recent) ? (
+                <div className="overflow-hidden rounded-sm border bg-card">
+                  {(hit?.kind ?? recent?.kind) === "catalog-entry" ? (
+                    <AssetPlaceholder kind="catalog-entry" />
+                  ) : (
+                    <AssetCoverById
+                      id={(hit?.id ?? recent?.id) as string}
+                      kind={(hit?.kind ?? recent?.kind) as SearchHit["kind"]}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div
+                  className="aspect-video rounded-sm border bg-surface-muted"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+            {hit ? <Outline hit={hit} part={part} onPart={onPart} /> : null}
+          </div>
+          <ActionRow hit={hit} actions={actions} copied={copied} />
+        </>
+      ) : null}
+    </aside>
+  );
+}
+
+export type { Row };

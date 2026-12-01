@@ -49,7 +49,11 @@ import {
   DialogTitle,
   cn,
 } from "@elabs-ai/components-ui";
-import { DIALOG_SIZE_CLASS, type DialogSize } from "./dialog-sizes";
+import {
+  DIALOG_SIZE_CLASS,
+  SEARCH_DIALOG_CLASS,
+  type DialogSize,
+} from "./dialog-sizes";
 import { drawn } from "./drawn";
 
 /**
@@ -354,7 +358,11 @@ export type ActionDialogShellProps =
  */
 export interface FrameDialogShellProps extends ContentProps {
   variant: "frame";
-  size: "full";
+  /**
+   * `full`: brand-ui's 95vw by 90dvh. `search`: the search modal's own frame
+   * (`SEARCH_DIALOG_CLASS`, DG-482), which the dialog then carries as `data-dialog-size`.
+   */
+  size: "full" | "search";
   children?: ReactNode;
 }
 
@@ -537,7 +545,11 @@ const FrameDialog = forwardRef<
     <DialogContent
       ref={ref}
       {...content}
-      size={size}
+      size="full"
+      className={cn(
+        size === "search" && SEARCH_DIALOG_CLASS,
+        content.className,
+      )}
       data-dialog-size={size}
       data-dialog-variant={variant}
       onOpenAutoFocus={openFocus}

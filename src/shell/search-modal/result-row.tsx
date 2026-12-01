@@ -1,0 +1,346 @@
+/**
+ * DG-482: one row of the search modal (RS-38 build spec section 3). Two lines at most: the
+ * title with its marks, the state word and, at the end, the folder path, the date and the
+ * owner's avatar; then, for a match inside the text, the part and its snippet. Marks come from
+ * the answer's ranges. The row is a cmdk item: the list owns the selection, the selected row
+ * carries `data-selected`.
+ */
+import { MessageSquare } from "lucide-react";
+import { CommandItem, CommandShortcut } from "@elabs-ai/components-ui";
+import { kindListIcon } from "../../managed/asset-kinds";
+import type { CommentSearchHit, SearchHit } from "../../managed/guards";
+import { PersonAvatar } from "../../managed/person-avatar";
+import { shortcutText } from "../keymap";
+import { SEARCH_LABELS } from "./labels";
+import { HighlightedText } from "../search-evidence";
+import {
+  commentAuthorName,
+  commentTitle,
+  idEvidence,
+  joinRanges,
+  shortDate,
+} from "./model";
+import { partIcon, partWord } from "./part-icon";
+import type { ModalRow } from "./types";
+import { WithTooltip } from "../with-tooltip";
+
+/** The sidebar's hit kinds (DG-111 step 6), kept for the browser checks. */
+const HIT_KIND = (hit: SearchHit): string =>
+  hit.kind === "catalog-entry" ? "catalog" : "document";
+
+const ROW =
+  "relative mx-1.5 grid min-h-9 grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 rounded-sm px-3 py-2 text-body text-foreground-1 " +
+  "transition-colors duration-fast motion-reduce:transition-none " +
+  "data-[selected=true]:bg-surface-2 data-[selected=true]:text-foreground-1 " +
+  "before:absolute before:inset-y-2 before:start-0 before:hidden before:w-0.5 before:rounded-full before:bg-primary data-[selected=true]:before:block";
+
+/** The two sides of a row's first line, and the line under it. */
+function StateWord({ state }: { state: SearchHit["state"] }) {
+  if (state === "draft")
+    return (
+      <span className="shrink-0 text-meta font-medium text-warning-text">
+        {SEARCH_LABELS.states.draft}
+      </span>
+    );
+  if (state === "copy")
+    return (
+      <span className="shrink-0 text-meta font-medium text-muted-foreground">
+        {SEARCH_LABELS.states.copy}
+      </span>
+    );
+  return null;
+}
+
+function Owner({ owner }: { owner: SearchHit["owner"] }) {
+  if (!owner) return null;
+  return (
+    <WithTooltip label={SEARCH_LABELS.ownerOf(owner.displayName)} side="top">
+      <span className="inline-flex shrink-0" data-search-owner="">
+        <PersonAvatar
+          subjectId={owner.id}
+          name={owner.displayName}
+          className="size-[18px]"
+        />
+      </span>
+    </WithTooltip>
+  );
+}
+
+function Side({
+  path,
+  date,
+  owner,
+}: {
+  path?: string;
+  date?: string;
+  owner?: SearchHit["owner"];
+}) {
+  return (
+    <span
+      data-search-side=""
+      className="col-start-3 row-start-1 flex max-w-[290px] min-w-0 items-center gap-1.5 text-meta max-[900px]:max-w-[150px]"
+    >
+      {path ? (
+        <span
+          data-search-path=""
+          className="min-w-0 truncate text-muted-foreground max-[640px]:hidden"
+        >
+          {path}
+        </span>
+      ) : null}
+      {date ? (
+        <span className="shrink-0 text-foreground-3 tabular-nums">{date}</span>
+      ) : null}
+      <Owner owner={owner} />
+    </span>
+  );
+}
+
+/** Line two: the part and its snippet, "+n" when more parts match. */
+function Evidence({ hit, part }: { hit: SearchHit; part: number }) {
+  const shown = hit.parts?.[part];
+  if (!shown || (hit.tier ?? 3) < 2) return null;
+  const Icon = partIcon(shown.type);
+  const more = (hit.parts?.length ?? 0) - 1 + (hit.more ?? 0);
+  const id = idEvidence(shown);
+  return (
+    <span
+      data-search-evidence=""
+      className="col-start-2 col-end-4 flex min-w-0 items-center gap-1.5 text-caption"
+    >
+      <Icon
+        aria-hidden="true"
+        className="size-[13px] shrink-0 text-muted-foreground"
+      />
+      <span
+        className="shrink-0 font-medium text-foreground-1"
+        title={partWord(shown.type)}
+      >
+        <HighlightedText
+          text={shown.label}
+          ranges={joinRanges(shown.label, shown.labelRanges)}
+          ink="mark"
+        />
+      </span>
+      {id ? (
+        <span
+          data-search-part-id=""
+          className="min-w-0 truncate border-s border-rule ps-2 font-mono text-muted-foreground"
+        >
+          {id}
+        </span>
+      ) : null}
+      {shown.snippet ? (
+        <span
+          data-search-snippet=""
+          className="min-w-0 truncate border-s border-rule ps-2 text-muted-foreground"
+        >
+          <HighlightedText
+            text={shown.snippet.text}
+            ranges={joinRanges(shown.snippet.text, shown.snippet.ranges)}
+            ink="mark"
+          />
+        </span>
+      ) : null}
+      {more > 0 ? (
+        <span className="shrink-0 text-meta font-medium text-foreground-3">
+          {SEARCH_LABELS.more(more)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function Missing({ words }: { words: readonly string[] | undefined }) {
+  if (!words?.length) return null;
+  return (
+    <span
+      data-search-missing=""
+      className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-x-1.5 text-meta text-foreground-3"
+    >
+      <span>{SEARCH_LABELS.missing}</span>
+      {words.map((word) => (
+        <s key={word}>{word}</s>
+      ))}
+    </span>
+  );
+}
+
+export function HitRow({
+  hit,
+  part,
+  path,
+  onSelect,
+  value,
+}: {
+  hit: SearchHit;
+  /** The part the line shows (the first, unless one was chosen in the preview). */
+  part: number;
+  /** The folder path as it is drawn. */
+  path: string;
+  value: string;
+  onSelect: () => void;
+}) {
+  const Icon = kindListIcon(hit.kind);
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className={ROW}
+      data-search-row="hit"
+      data-search-hit={HIT_KIND(hit)}
+      data-search-id={hit.id}
+    >
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 text-muted-foreground"
+      />
+      <span className="col-start-2 flex min-w-0 items-baseline gap-2 font-medium text-foreground">
+        <span className="min-w-0 truncate" data-search-title="">
+          <HighlightedText
+            text={hit.title}
+            ranges={joinRanges(hit.title, hit.titleRanges)}
+            ink="mark"
+            bold
+          />
+        </span>
+        <StateWord state={hit.state} />
+      </span>
+      <Side
+        path={path}
+        date={
+          hit.updatedAt || hit.createdAt
+            ? shortDate((hit.updatedAt ?? hit.createdAt) as string)
+            : undefined
+        }
+        owner={hit.owner}
+      />
+      <Evidence hit={hit} part={part} />
+      <Missing words={hit.missing} />
+    </CommandItem>
+  );
+}
+
+export function CommentRow({
+  comment,
+  value,
+  onSelect,
+}: {
+  comment: CommentSearchHit;
+  value: string;
+  onSelect: () => void;
+}) {
+  const author = commentAuthorName(comment);
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className={ROW}
+      data-search-row="comment"
+      data-search-hit="comment"
+    >
+      {comment.author ? (
+        <PersonAvatar
+          subjectId={comment.author.id}
+          name={author}
+          className="mt-px size-4"
+        />
+      ) : (
+        <MessageSquare
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
+      )}
+      <span className="col-start-2 flex min-w-0 items-baseline gap-2 font-medium text-foreground">
+        <span className="min-w-0 truncate" data-search-title="">
+          {commentTitle(comment)}
+        </span>
+        {comment.status === "resolved" ? (
+          <span className="shrink-0 text-meta font-medium text-muted-foreground">
+            {SEARCH_LABELS.thread.resolved}
+          </span>
+        ) : null}
+      </span>
+      <Side date={shortDate(comment.createdAt)} />
+      <span className="col-start-2 col-end-4 flex min-w-0 items-center gap-1.5 text-caption">
+        <MessageSquare
+          aria-hidden="true"
+          className="size-[13px] shrink-0 text-muted-foreground"
+        />
+        {comment.anchorLabel ? (
+          <span className="shrink-0 font-medium text-foreground-1">
+            {comment.anchorLabel}
+          </span>
+        ) : null}
+        <span
+          data-search-snippet=""
+          className="min-w-0 truncate border-s border-rule ps-2 text-muted-foreground"
+        >
+          {comment.snippet}
+        </span>
+      </span>
+    </CommandItem>
+  );
+}
+
+export function LocalRow({
+  row,
+  path,
+  value,
+  onSelect,
+}: {
+  row: Extract<ModalRow, { type: "recent" | "action" }>;
+  path?: string;
+  value: string;
+  onSelect: () => void;
+}) {
+  if (row.type === "recent") {
+    const Icon = kindListIcon(row.item.kind);
+    return (
+      <CommandItem
+        value={value}
+        onSelect={onSelect}
+        className={ROW}
+        data-search-row="recent"
+        data-search-hit="document"
+      >
+        <Icon
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
+        <span
+          className="col-start-2 min-w-0 truncate font-medium text-foreground"
+          data-search-title=""
+        >
+          {row.item.title}
+        </span>
+        <Side path={path} owner={row.item.owner} />
+      </CommandItem>
+    );
+  }
+  const Icon = row.action.icon;
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className={ROW}
+      data-search-row="action"
+    >
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 text-muted-foreground"
+      />
+      <span
+        className="col-start-2 min-w-0 truncate font-medium text-foreground"
+        data-search-title=""
+      >
+        {row.action.title}
+      </span>
+      {row.action.shortcut ? (
+        <CommandShortcut className="col-start-3 row-start-1">
+          {shortcutText(row.action.shortcut)}
+        </CommandShortcut>
+      ) : null}
+    </CommandItem>
+  );
+}

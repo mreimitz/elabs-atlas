@@ -142,8 +142,8 @@ export async function runEnterpriseUxWalk(
       page.getByRole("button", { name: "New asset", exact: true }),
     ).toBeVisible();
     await page.keyboard.press("ControlOrMeta+k");
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.locator("[cmdk-input]").fill("New document");
+    const palette = page.getByRole("dialog", { name: "Search Atlas" });
+    await palette.locator("[cmdk-input]").fill(">New document");
     await palette
       .getByRole("option", { name: "New document", exact: true })
       .click();

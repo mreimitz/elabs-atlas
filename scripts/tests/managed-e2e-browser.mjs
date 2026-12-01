@@ -4982,14 +4982,12 @@ async function parityWalk(origin, { bea, admin, adminName }) {
     timeout: 120000,
   });
   await bea.keyboard.press("ControlOrMeta+k");
-  const palette = bea.getByRole("dialog", { name: "Command palette" });
-  const documents = palette.locator("[cmdk-group]").filter({
-    has: bea.locator("[cmdk-group-heading]", { hasText: /^Diagrams$/ }),
-  });
+  const palette = bea.getByRole("dialog", { name: "Search Atlas" });
+  const documents = palette.locator('[data-search-section="titles"]');
   await expect(palette).toBeVisible({ timeout: 30000 });
   await palette.locator("[cmdk-input]").fill("Created through MCP");
   await verify(
-    "Bea: ⌘K lists hosted documents under Diagrams by title",
+    "Bea: ⌘K lists hosted documents under Titles and headings by title",
     async () => {
       await expect(
         documents.locator("[cmdk-item]", {
@@ -7968,7 +7966,7 @@ async function fullTextSearchWalk(
   );
   // DG-192: the sidebar's field opens the ⌘K palette with the typed word; the hit is listed
   // there, with the same evidence.
-  const palette = reader.getByRole("dialog", { name: "Command palette" });
+  const palette = reader.getByRole("dialog", { name: "Search Atlas" });
   const row = palette.locator('[data-search-hit="document"]', {
     hasText: "E2E search target",
   });
@@ -7977,8 +7975,10 @@ async function fullTextSearchWalk(
     async () => {
       await expect(palette).toBeVisible({ timeout: 30000 });
       await expect(row).toBeVisible({ timeout: 30000 });
-      await expect(row).toContainText("ID:");
-      await expect(row).toContainText(SEARCH_WORD);
+      // The row's evidence line names the part that holds the word (DG-482: no "ID:" prefix).
+      await expect(row.locator("[data-search-evidence]")).toContainText(
+        SEARCH_WORD,
+      );
     },
   );
   await shot(reader, `${who.toLowerCase()}-full-text-search`);
@@ -8006,6 +8006,10 @@ async function fullTextSearchWalk(
       (await reader.locator('[data-search-hit="document"]').count()) === 0,
     `${hidden.status()} ${JSON.stringify(hiddenBody)}`,
   );
+  // Escape order (contract 4, sections 9 and 13): the first clears the field, the second closes.
+  await reader.keyboard.press("Escape");
+  await expect(palette.locator("[cmdk-input]")).toHaveValue("");
+  await expect(palette).toBeVisible();
   await reader.keyboard.press("Escape");
   await expect(palette).toBeHidden();
 }
@@ -8077,15 +8081,14 @@ async function storySlideSearchWalk(origin, { admin, adminName }) {
   );
 
   await freshHome(admin, origin, adminName);
-  const palette = admin.getByRole("dialog", { name: "Command palette" });
+  const palette = admin.getByRole("dialog", { name: "Search Atlas" });
   for (const [word, where] of [
     [bodyWord, "a slide's body"],
     [notesWord, "a slide's speaker notes"],
   ]) {
     await admin.keyboard.press("ControlOrMeta+k");
     await expect(palette).toBeVisible({ timeout: 30000 });
-    // The palette also asks for title matches alone (DG-284, `titleOnly=true`); the full-text
-    // answer is the one this step checks. Both promises are awaited together, so a failed fill
+    // The search asks one question (DG-482); both promises are awaited together, so a failed fill
     // never leaves the response wait to reject unhandled.
     const [answer] = await Promise.all([
       admin.waitForResponse(
@@ -8115,10 +8118,43 @@ async function storySlideSearchWalk(origin, { admin, adminName }) {
         await expect(row).toContainText(word);
       },
     );
+    // Escape order (contract 4, sections 9 and 13): the first clears the field, the second closes.
+    await admin.keyboard.press("Escape");
+    await expect(palette.locator("[cmdk-input]")).toHaveValue("");
+    await expect(palette).toBeVisible();
     await admin.keyboard.press("Escape");
     await expect(palette).toBeHidden();
   }
+  // A slide's sentence: the preview draws the story's slide with the sentence marked, and
+  // Enter opens that slide.
+  await admin.keyboard.press("ControlOrMeta+k");
+  await expect(palette).toBeVisible({ timeout: 30000 });
+  await palette.locator("[cmdk-input]").fill(bodyWord);
+  await verify(
+    `${who}: the story's preview shows the matched slide and its sentence, marked`,
+    async () => {
+      const figure = palette.locator("[data-search-figure]");
+      await expect(figure.locator("[data-search-slide]")).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(
+        figure
+          .locator("[data-search-mark]")
+          .filter({ hasText: new RegExp(bodyWord, "i") }),
+      ).toBeVisible();
+    },
+  );
   await shot(admin, `${who.toLowerCase()}-story-slide-search`);
+  await admin.keyboard.press("Enter");
+  await verify(
+    `${who}: Enter on a slide's sentence opens the story at that slide`,
+    async () => {
+      await expect(palette).toBeHidden();
+      await expect(admin).toHaveURL(new RegExp(`#story/${storyId}/s-found`), {
+        timeout: 30000,
+      });
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -41125,9 +41161,9 @@ async function toolbarsWalk(origin, { admin, adminName }) {
         await expect(popover.getByRole("textbox")).toBeFocused({
           timeout: 10000,
         });
-        await expect(
-          admin.locator('[data-slot="command-palette"]'),
-        ).toHaveCount(0);
+        await expect(admin.locator('[data-slot="search-modal"]')).toHaveCount(
+          0,
+        );
       },
     );
     await admin.keyboard.press("Escape");
@@ -61208,18 +61244,20 @@ async function bulkSuspendSteps(origin, admin, adminName, settings) {
 }
 
 /**
- * Step 24a (DG-192): the ⌘K palette is the workspace's one search. Seven diagrams and a
- * Markdown document share a word, in a folder of the person's own: ⌘K opens from Home, a
- * diagram and a document; the sidebar's search field opens it with what was typed; the
- * diagrams group shows five rows and "Show all"; the typed word is highlighted; ArrowDown moves
- * the selection and the preview follows; an open diagram that is also a listing and a search
- * hit is one row; Enter opens; "new d" + Enter opens Create; Escape closes only the palette.
+ * Step 24a (DG-192, rebuilt by DG-482): the ⌘K search is the workspace's one search. Seven
+ * diagrams and a Markdown document share a word, in a folder of the person's own: ⌘K opens from
+ * Home, a diagram and a document; the sidebar's search field opens it with what was typed; the
+ * answer lists all seven diagrams (no five-row limit) under kind tabs with counts; the typed
+ * word is marked; ArrowDown moves the selection and the preview follows; Enter opens the
+ * selected diagram and closes the search; "new d" + Enter opens Create; Escape clears the
+ * question first and then closes only the search; Tab switching asks no new request; every
+ * result row carries its owner's avatar; nothing scrolls sideways at 1440, 1100, 860 and 390.
  * In the light and the dark theme.
  */
-async function paletteWalk(browser, origin, { name }) {
-  const { page } = await person(browser, "palette");
+async function searchModalWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-modal");
   await signIn(page, origin, name);
-  const who = `${name.split(" ")[0]}: palette`;
+  const who = `${name.split(" ")[0]}: search`;
   const root = await personalRootId(page);
   // Letters only: the server's search matches inside words, so a digit in the shared word
   // would let a query for one diagram's number find them all.
@@ -61228,16 +61266,24 @@ async function paletteWalk(browser, origin, { name }) {
     .replace(/\d/g, (digit) => "ghijklmnop"[digit]);
   const word = `Palette${stamp}`;
   const NAMES = ["Amber", "Birch", "Cedar", "Dune", "Ember", "Fjord", "Grove"];
-  const folderName = `E2E palette ${stamp}`;
+  const folderName = `E2E search ${stamp}`;
   const folder = await apiAgain(page, "POST", "/api/v1/folders", {
     parentId: root,
     name: folderName,
     accessMode: "inherited",
     grants: [],
   });
-  const make = (title, kind, yaml) =>
+  // The Markdown document lives one folder down, so the preview's path can differ from a
+  // diagram's.
+  const sub = await apiAgain(page, "POST", "/api/v1/folders", {
+    parentId: folder.body?.id,
+    name: `${folderName} sub`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const make = (title, kind, yaml, into = folder.body?.id) =>
     apiAgain(page, "POST", "/api/v1/documents", {
-      folderId: folder.body?.id,
+      folderId: into,
       title,
       kind,
       yaml,
@@ -61256,26 +61302,55 @@ async function paletteWalk(browser, origin, { name }) {
   const notes = await make(
     `${word} notes`,
     "doc",
-    `# ${word} notes\n\nWritten by the palette walk.\n`,
+    `# ${word} notes\n\nWritten by the search walk.\n`,
+    sub.body?.id,
   );
   check(
     `Setup: ${who} — a folder, seven diagrams and a Markdown document sharing one word`,
     folder.status === 201 &&
+      sub.status === 201 &&
       [...diagrams, notes].every((made) => made.status === 201),
     [folder, ...diagrams, notes].map(outcome).join(", "),
   );
   const third = diagrams[2].body.id;
+  // Contract 4 section 13 documents: a section only its text reaches, a word to mistype, an
+  // asset titled "warehouse" (the catalog holds its own entries for that word).
+  const deepWord = `Zebra${stamp}`;
+  const sections = await make(
+    `Ladder ${stamp}`,
+    "doc",
+    `# Ladder ${stamp}\n\n## Overview\n\nA short introduction.\n\n## Escalation ladder\n\nThe ${deepWord} procedure starts here.\n`,
+  );
+  const typoWord = `Pelican${stamp}`;
+  const typoMiss = `Pelcan${stamp}`;
+  const typo = await make(
+    `${typoWord} register`,
+    "doc",
+    `# ${typoWord} register\n\nEntries.\n`,
+  );
+  const warehouse = await make(
+    `Warehouse ${stamp}`,
+    "doc",
+    `# Warehouse ${stamp}\n\nStock list.\n`,
+  );
+  check(
+    `Setup: ${who} — a document with a section only its text reaches, one to mistype, and one titled warehouse`,
+    [sections, typo, warehouse].every((made) => made.status === 201),
+    [sections, typo, warehouse].map(outcome).join(", "),
+  );
 
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  const input = palette.locator("[cmdk-input]");
-  const rows = (group) =>
-    palette.locator(`[data-palette-row="${group}"]`, { hasText: word });
-  const selected = palette.locator('[cmdk-item][aria-selected="true"]');
-  const previewTitle = palette.locator("[data-palette-preview-title]");
-  const previewLocation = palette.locator("[data-palette-preview-location]");
-  const openPalette = async () => {
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  const input = search.locator("[cmdk-input]");
+  const rows = () =>
+    search.locator('[data-search-row][data-search-hit="document"]', {
+      hasText: word,
+    });
+  const selected = search.locator('[data-search-row][aria-selected="true"]');
+  const previewTitle = search.locator("[data-search-preview-title]");
+  const previewPath = search.locator("[data-search-preview-path]");
+  const openSearch = async () => {
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(palette).toBeVisible({ timeout: 30000 });
+    await expect(search).toBeVisible({ timeout: 30000 });
   };
   const closed = () =>
     expect(page.locator('[role="dialog"][data-state="closed"]')).toHaveCount(0);
@@ -61288,30 +61363,64 @@ async function paletteWalk(browser, origin, { name }) {
       timeout: 30000,
     });
 
-    // Home: ⌘K, the key hints, and the palette drawn in the theme.
-    await openPalette();
-    const surface = await darkSurface(palette);
+    // Home: ⌘K, the Recent list, and the search drawn in the theme.
+    await openSearch();
+    const surface = await darkSurface(search);
     check(
       `${who} opens with ⌘K from Home on the theme's surface ${tag}`,
       surface.dark === (theme === DARK),
       surface.color,
     );
+    // The open animation scales the frame: measure once it has finished.
+    await search.evaluate((el) =>
+      Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+    );
+    const frame = await search.boundingBox();
+    check(
+      `${who}: the dialog measures 1040 by 664 at 1440 by 900 ${tag}`,
+      Boolean(frame) &&
+        Math.abs(frame.width - 1040) <= 1 &&
+        Math.abs(frame.height - 664) <= 1,
+      JSON.stringify(frame),
+    );
+    await verify(
+      `${who}: the field row shows the 2 px focus ring while the field has focus ${tag}`,
+      async () => {
+        await expect(input).toBeFocused();
+        const ring = await search
+          .locator("[cmdk-input-wrapper]")
+          .evaluate((el) => getComputedStyle(el).boxShadow);
+        if (ring === "none" || !/\b2px\b/.test(ring))
+          throw new Error(`no 2 px ring on the field row: ${ring}`);
+      },
+    );
+    await page.evaluate(() => document.activeElement?.blur());
+    await verify(
+      `${who}: the field row's ring goes when the field loses focus ${tag}`,
+      async () => {
+        const ring = await search
+          .locator("[cmdk-input-wrapper]")
+          .evaluate((el) => getComputedStyle(el).boxShadow);
+        if (ring !== "none") throw new Error(`still ringed: ${ring}`);
+      },
+    );
+    await input.focus();
     await verify(`${who} shows its key hints ${tag}`, () =>
-      expect(palette.locator('[data-slot="palette-hints"]')).toHaveText(
-        /move.*open.*edit.*close/,
+      expect(search.locator('[data-slot="search-hints"]')).toHaveText(
+        /move.*(open|run).*close/,
       ),
     );
     await page.keyboard.press("Escape");
-    await expect(palette).toBeHidden();
+    await expect(search).toBeHidden();
     await closed();
 
-    // The sidebar's field opens the palette with what was typed, and lists nothing itself.
+    // The sidebar's field opens the search with what was typed, and lists nothing itself.
     await expandSidebar(page);
     await page.getByPlaceholder("Search workspace…").fill(word);
     await verify(
-      `${who}: typing in the sidebar's search opens the palette with the text ${tag}`,
+      `${who}: typing in the sidebar's search opens the search with the text ${tag}`,
       async () => {
-        await expect(palette).toBeVisible({ timeout: 30000 });
+        await expect(search).toBeVisible({ timeout: 30000 });
         await expect(input).toHaveValue(word);
       },
     );
@@ -61322,73 +61431,104 @@ async function paletteWalk(browser, origin, { name }) {
         .count()) === 0,
     );
 
-    // Five rows, then Show all; the word highlighted; the preview follows the selection.
+    // All eight listed, the tabs with their counts, the word marked, owner avatars.
     await verify(
-      `${who}: Diagrams lists five rows and Show all, Documents the Markdown document ${tag}`,
+      `${who}: the answer lists the seven diagrams and the document, with a count on each tab ${tag}`,
       async () => {
-        await expect(rows("diagrams")).toHaveCount(5, { timeout: 30000 });
+        await expect(rows()).toHaveCount(8, { timeout: 30000 });
         await expect(
-          palette.locator('[data-palette-show-all="diagrams"]'),
-        ).toContainText("2 more");
-        await expect(rows("documents")).toHaveCount(1);
+          search.locator('[data-search-tab="diagram"]'),
+        ).toContainText("7");
+        await expect(search.locator('[data-search-tab="doc"]')).toContainText(
+          "1",
+        );
       },
     );
-    const groupOrder = await palette
-      .locator("[data-palette-group]")
-      .evaluateAll((groups) =>
-        groups.map((group) => group.getAttribute("data-palette-group")),
-      );
     check(
-      `${who}: Diagrams comes before Documents ${tag}`,
-      groupOrder.indexOf("diagrams") >= 0 &&
-        groupOrder.indexOf("diagrams") < groupOrder.indexOf("documents"),
-      groupOrder.join(", "),
+      `${who}: each row's matched word is marked ${tag}`,
+      (await rows().locator("[data-search-mark]").count()) >= 8,
     );
-    check(
-      `${who}: each row's matched word is highlighted ${tag}`,
-      (await rows("diagrams").locator("[data-match-range]").count()) >= 5,
+    await verify(
+      `${who}: every row carries its owner's avatar ${tag}`,
+      async () => {
+        await expect(rows().locator('[data-slot="person-avatar"]')).toHaveCount(
+          8,
+        );
+      },
     );
-    await shot(page, `palette-groups-${theme}`);
+    await shot(page, `search-modal-${theme}`);
     const firstTitle = (
-      await selected.locator("[data-palette-title]").innerText()
+      await selected.locator("[data-search-title]").innerText()
     ).trim();
     await verify(
       `${who}: the preview shows the selected row ${tag}`,
       async () => {
         await expect(previewTitle).toHaveText(firstTitle);
-        await expect(previewLocation).toContainText(folderName);
+        await expect(previewPath).toContainText(folderName);
       },
     );
     await page.keyboard.press("ArrowDown");
     await verify(
       `${who}: ArrowDown moves the selection and the preview follows ${tag}`,
       async () => {
-        await expect(selected.locator("[data-palette-title]")).not.toHaveText(
+        await expect(selected.locator("[data-search-title]")).not.toHaveText(
           firstTitle,
         );
         const now = (
-          await selected.locator("[data-palette-title]").innerText()
+          await selected.locator("[data-search-title]").innerText()
         ).trim();
         await expect(previewTitle).toHaveText(now);
-        await expect(previewLocation).toContainText(folderName);
       },
     );
-    await palette.locator('[data-palette-show-all="diagrams"]').click();
-    await verify(`${who}: Show all lists the whole group ${tag}`, async () => {
-      await expect(rows("diagrams")).toHaveCount(7);
-      await expect(
-        palette.locator('[data-palette-show-all="diagrams"]'),
-      ).toHaveCount(0);
-    });
+    // The preview's path is the selected row's own: it follows the selection through all
+    // eight rows, and the folders differ (the document sits one folder down).
+    const seenPaths = new Set();
+    let mismatch = "";
+    for (let at = 0; at < 8; at++) {
+      const title = (
+        await selected.locator("[data-search-title]").innerText()
+      ).trim();
+      await expect(previewTitle).toHaveText(title, { timeout: 10000 });
+      const own = (await selected.locator("[data-search-path]").innerText())
+        .trim()
+        .replace(/\s+/g, " ");
+      const shownPath = (await previewPath.innerText())
+        .trim()
+        .replace(/\s+/g, " ");
+      if (own !== shownPath) mismatch = `${own} vs ${shownPath}`;
+      seenPaths.add(own);
+      await page.keyboard.press("ArrowDown");
+      await expect(selected.locator("[data-search-title]")).not.toHaveText(
+        title,
+      );
+    }
+    check(
+      `${who}: the preview's path follows the selected row, and it changes ${tag}`,
+      mismatch === "" && seenPaths.size >= 2,
+      mismatch || JSON.stringify([...seenPaths]),
+    );
+
+    // Tabs switch from the answer already held: no new request.
+    let asked = 0;
+    const count = (request) => {
+      if (new URL(request.url()).pathname === "/api/v1/search") asked += 1;
+    };
+    page.on("request", count);
+    await search.locator('[data-search-tab="diagram"]').click();
+    await expect(rows()).toHaveCount(7);
+    await search.locator('[data-search-tab="all"]').click();
+    await expect(rows()).toHaveCount(8);
+    page.off("request", count);
+    check(`${who}: switching tabs asks the server nothing ${tag}`, asked === 0);
 
     // Enter opens the selected diagram.
     await input.fill(`${word} Cedar`);
-    await expect(rows("diagrams")).toHaveCount(1, { timeout: 30000 });
+    await expect(rows()).toHaveCount(1, { timeout: 30000 });
     await page.keyboard.press("Enter");
     await verify(
-      `${who}: Enter opens the selected diagram ${tag}`,
+      `${who}: Enter opens the selected diagram and closes the search ${tag}`,
       async () => {
-        await expect(palette).toBeHidden();
+        await expect(search).toBeHidden();
         await expect(page).toHaveURL(new RegExp(`#m/doc/${third}`), {
           timeout: 30000,
         });
@@ -61396,29 +61536,27 @@ async function paletteWalk(browser, origin, { name }) {
     );
     await closed();
 
-    // From the open diagram: it is a tab, a listing and a search hit, and one row.
-    await openPalette();
+    // From the open diagram: it is a tab, a listing and a search hit, and one row. Escape clears
+    // the question first, then closes only the search.
+    await openSearch();
     await input.fill(`${word} Cedar`);
-    await page
-      .waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === "/api/v1/search" &&
-          new URL(response.url()).searchParams.get("query") === `${word} Cedar`,
-        { timeout: 60000 },
-      )
-      .catch(() => null);
     await verify(
       `${who} opens with ⌘K on a diagram; its open diagram is listed once ${tag}`,
-      () =>
-        expect(
-          palette.locator("[data-palette-row]", { hasText: `${word} Cedar` }),
-        ).toHaveCount(1, { timeout: 30000 }),
+      () => expect(rows()).toHaveCount(1, { timeout: 30000 }),
     );
     await page.keyboard.press("Escape");
     await verify(
-      `${who}: Escape closes only the palette; the diagram stays open ${tag}`,
+      `${who}: the first Escape clears the question ${tag}`,
       async () => {
-        await expect(palette).toBeHidden();
+        await expect(search).toBeVisible();
+        await expect(input).toHaveValue("");
+      },
+    );
+    await page.keyboard.press("Escape");
+    await verify(
+      `${who}: the second Escape closes only the search; the diagram stays open ${tag}`,
+      async () => {
+        await expect(search).toBeHidden();
         await expect(page).toHaveURL(new RegExp(`#m/doc/${third}`));
         await expect(
           page.locator(
@@ -61430,26 +61568,163 @@ async function paletteWalk(browser, origin, { name }) {
     );
     await closed();
 
-    // A document: opened from the palette, then the palette opens over it.
-    await openPalette();
+    // A document: opened from the search, then the search opens over it.
+    await openSearch();
     await input.fill(`${word} notes`);
-    await rows("documents").first().click();
+    await rows().first().click();
     await expect(page).toHaveURL(new RegExp(`#m/doc/${notes.body.id}`), {
       timeout: 30000,
     });
     await closed();
     await page.evaluate(() => document.activeElement?.blur());
-    await openPalette();
+    await openSearch();
     check(`${who} opens with ⌘K on a document ${tag}`, true);
     await page.keyboard.press("Escape");
-    await expect(palette).toBeHidden();
+    await expect(search).toBeHidden();
     await closed();
 
-    // "new d" lists New diagram first; Enter opens the Create dialog.
+    // A content hit: its row names the section, the preview's figure is that section with the
+    // word marked, and Enter lands on the section.
+    await openSearch();
+    await input.fill(deepWord);
+    const ladder = search.locator(
+      '[data-search-row][data-search-hit="document"]',
+      { hasText: `Ladder ${stamp}` },
+    );
+    await verify(
+      `${who}: a content hit's row shows its section and the matched text ${tag}`,
+      async () => {
+        await expect(ladder).toHaveCount(1, { timeout: 30000 });
+        await expect(ladder.locator("[data-search-evidence]")).toContainText(
+          "Escalation ladder",
+        );
+        await expect(ladder.locator("[data-search-snippet]")).toContainText(
+          deepWord,
+        );
+      },
+    );
+    await verify(
+      `${who}: the preview's figure is the matched section, with the word marked ${tag}`,
+      async () => {
+        const sheet = search.locator(
+          "[data-search-figure] [data-search-sheet]",
+        );
+        await expect(sheet).toBeVisible({ timeout: 30000 });
+        await expect(
+          sheet.locator("[data-search-sheet-heading]"),
+        ).toContainText("Escalation ladder");
+        await expect(
+          sheet.locator("[data-search-mark]").filter({ hasText: deepWord }),
+        ).toBeVisible();
+      },
+    );
+    await shot(page, `search-modal-content-${theme}`);
+    await page.keyboard.press("Enter");
+    await verify(
+      `${who}: Enter on a content hit lands on its section ${tag}`,
+      async () => {
+        await expect(search).toBeHidden();
+        await expect(page).toHaveURL(
+          new RegExp(`#m/doc/${sections.body.id}.*section=`),
+          { timeout: 30000 },
+        );
+      },
+    );
+    await closed();
+
+    // A typo: the notice names the word searched, and its link runs the literal search.
+    await openSearch();
+    await input.fill(typoMiss);
+    const notice = search.locator('[data-search-notice="corrected"]');
+    await verify(
+      `${who}: a typo shows the notice with the corrected word ${tag}`,
+      async () => {
+        await expect(notice).toContainText(new RegExp(typoWord, "i"), {
+          timeout: 30000,
+        });
+        await expect(
+          search.locator('[data-search-row][data-search-hit="document"]', {
+            hasText: `${typoWord} register`,
+          }),
+        ).toHaveCount(1);
+      },
+    );
+    await shot(page, `search-modal-typo-${theme}`);
+    await notice.getByRole("button", { name: /instead/ }).click();
+    await verify(
+      `${who}: the notice's link runs the literal search for what was typed ${tag}`,
+      async () => {
+        await expect(notice).toHaveCount(0, { timeout: 30000 });
+        await expect(search.locator("[data-search-empty]")).toContainText(
+          "Nothing matches",
+          { timeout: 30000 },
+        );
+      },
+    );
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await closed();
+
+    // "warehouse": no catalog row above an asset row.
+    await openSearch();
+    await input.fill("warehouse");
+    await expect(
+      search.locator(`[data-search-row][data-search-hit="document"]`, {
+        hasText: `Warehouse ${stamp}`,
+      }),
+    ).toHaveCount(1, { timeout: 30000 });
+    const order = await search
+      .locator("[data-search-row]")
+      .evaluateAll((all) =>
+        all.map((one) => one.getAttribute("data-search-hit")),
+      );
+    const lastAsset = order.lastIndexOf("document");
+    const firstCatalog = order.indexOf("catalog");
+    check(
+      `${who}: "warehouse" lists no catalog row above an asset row ${tag}`,
+      lastAsset >= 0 && (firstCatalog === -1 || firstCatalog > lastAsset),
+      order.join(","),
+    );
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await closed();
+
+    // No sideways scroll at the four widths of contract 4 section 13.
+    for (const width of [1440, 1100, 860, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openSearch();
+      await input.fill(word);
+      await expect(rows().first()).toBeVisible({ timeout: 30000 });
+      const sideways = await page.evaluate(() => {
+        const dialog = document.querySelector('[data-slot="search-modal"]');
+        const list = document.querySelector("[data-search-list]");
+        return {
+          dialog: dialog.scrollWidth - dialog.clientWidth,
+          list: list.scrollWidth - list.clientWidth,
+          page:
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        };
+      });
+      check(
+        `${who}: nothing scrolls sideways at ${width} px ${tag}`,
+        sideways.dialog <= 0 && sideways.list <= 0 && sideways.page <= 0,
+        JSON.stringify(sideways),
+      );
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(search).toBeHidden();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await closed();
+
+    // Actions appear only after ">": ">new d" lists New diagram first; Enter opens Create.
     await page.evaluate(() => document.activeElement?.blur());
-    await openPalette();
-    await input.fill("new d");
-    await verify(`${who}: "new d" selects New diagram ${tag}`, () =>
+    await openSearch();
+    await input.fill(">new d");
+    await verify(`${who}: ">new d" selects New diagram ${tag}`, () =>
       expect(selected).toContainText("New diagram", { timeout: 30000 }),
     );
     await page.keyboard.press("Enter");
@@ -61458,10 +61733,10 @@ async function paletteWalk(browser, origin, { name }) {
       `${who}: Enter on New diagram opens Create ${tag}`,
       async () => {
         await expect(create).toBeVisible({ timeout: 30000 });
-        await expect(palette).toBeHidden();
+        await expect(search).toBeHidden();
       },
     );
-    await shot(page, `palette-create-${theme}`);
+    await shot(page, `search-modal-create-${theme}`);
     await page.keyboard.press("Escape");
     await expect(create).toBeHidden();
     await closed();
@@ -61931,7 +62206,7 @@ async function escapeLayersWalk(browser, origin, { name }) {
     // The click landed in an inspector field, where ⌘K types; leave the field first.
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press("ControlOrMeta+k");
-    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const palette = page.getByRole("dialog", { name: "Search Atlas" });
     await expect(palette).toBeVisible({ timeout: 30000 });
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
@@ -62982,9 +63257,8 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
   );
 
   const paletteOf = (page) =>
-    page.getByRole("dialog", { name: "Command palette" });
-  const rows = (page) =>
-    paletteOf(page).locator('[data-palette-row="comments"]');
+    page.getByRole("dialog", { name: "Search Atlas" });
+  const rows = (page) => paletteOf(page).locator('[data-search-hit="comment"]');
   const search = async (page) => {
     await page.keyboard.press("ControlOrMeta+k");
     await expect(paletteOf(page)).toBeVisible({ timeout: 30000 });
@@ -62993,8 +63267,8 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
   const panel = (page) => page.getByRole("region", { name: "Comments" });
   const openThread = (page, text) =>
     panel(page).locator('[data-slot="comment-thread"]', { hasText: text });
-  const askedTitle = "Comment by Dana Reviewer on " + title;
-  const draftedTitle = `Comment by ${ownerShown} on ${title}`;
+  const askedTitle = "Dana Reviewer on " + title;
+  const draftedTitle = `${ownerShown} on ${title}`;
 
   for (const theme of [LIGHT, DARK]) {
     const tag = `(${theme})`;
@@ -63010,12 +63284,12 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
       async () => {
         await expect(rows(owner)).toHaveCount(2, { timeout: 30000 });
         await expect(
-          paletteOf(owner).getByRole("group", { name: "Comments" }),
+          paletteOf(owner).locator('[data-search-section="comments"]'),
         ).toBeVisible();
         await expect(rows(owner).nth(0)).toContainText(askedTitle);
         await expect(rows(owner).nth(1)).toContainText(draftedTitle);
         await expect(
-          rows(owner).nth(0).locator("[data-palette-snippet]"),
+          rows(owner).nth(0).locator("[data-search-snippet]"),
         ).toHaveText(`Is the ${word} endpoint slow today?`);
       },
     );
@@ -63029,7 +63303,7 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
       `Comment search: the selected comment's preview names the asset and the anchor ${tag}`,
       () =>
         expect(
-          paletteOf(owner).locator("[data-palette-preview-location]"),
+          paletteOf(owner).locator("[data-search-preview-path]"),
         ).toHaveText(`${title} · Order API`),
     );
     await owner.keyboard.press("Enter");
@@ -95741,10 +96015,10 @@ function walkSteps(origin) {
     step(sessionExpiryWalk, async () =>
       pages.push(await sessionExpiryWalk(browser, origin)),
     ),
-    // Step 24a (DG-192): the ⌘K palette, the workspace's one search.
-    step(paletteWalk, async () =>
+    // Step 24a (DG-192, DG-482): the ⌘K search, the workspace's one search.
+    step(searchModalWalk, async () =>
       pages.push(
-        await paletteWalk(browser, origin, {
+        await searchModalWalk(browser, origin, {
           name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
         }),
       ),
@@ -100314,20 +100588,19 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
   const shown =
     (await sessionStatus(admin)).body?.subject?.displayName ?? adminName;
 
-  const palette = admin.getByRole("dialog", { name: "Command palette" });
-  const input = palette.locator("[cmdk-input]");
-  // A row under a section: `data-palette-row` names the item's own kind (a diagram stays
-  // "diagrams"), `data-palette-group` the section it is listed in ("content" for a hit only its
-  // text reaches).
-  const row = (group, text) =>
-    palette.locator(`[data-palette-group="${group}"] [data-palette-row]`, {
+  const search = admin.getByRole("dialog", { name: "Search Atlas" });
+  const input = search.locator("[cmdk-input]");
+  // A row under a section: `data-search-section` names the section it is listed in ("titles"
+  // for a title hit, "text" for a hit only its text reaches, "comments").
+  const row = (section, text) =>
+    search.locator(`[data-search-section="${section}"] [data-search-row]`, {
       hasText: text,
     });
-  const preview = palette.locator('[data-slot="palette-preview"]');
+  const preview = search.locator('[data-slot="search-preview"]');
   const open = async (text) => {
-    if (!(await palette.isVisible())) {
+    if (!(await search.isVisible())) {
       await admin.keyboard.press("ControlOrMeta+k");
-      await expect(palette).toBeVisible({ timeout: 30000 });
+      await expect(search).toBeVisible({ timeout: 30000 });
     }
     await input.fill(text);
   };
@@ -100340,29 +100613,33 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
       timeout: 30000,
     });
     await open(word);
-    for (const [what, group, text] of [
-      ["the title hit is listed once under Diagrams", "diagrams", titleTitle],
+    for (const [what, section, text] of [
       [
-        'the content hit is listed once under "Matches in content"',
-        "content",
+        'the title hit is listed once under "Titles and headings"',
+        "titles",
+        titleTitle,
+      ],
+      [
+        'the content hit is listed once under "In the text"',
+        "text",
         contentTitle,
       ],
       [
         "the comment is listed once under Comments",
         "comments",
-        `Comment by ${shown} on ${contentTitle}`,
+        `${shown} on ${contentTitle}`,
       ],
     ])
       await verify(`Workspace search: ${what} ${tag}`, async () => {
         try {
-          await expect(row(group, text)).toHaveCount(1, { timeout: 30000 });
+          await expect(row(section, text)).toHaveCount(1, { timeout: 30000 });
         } catch (error) {
-          const rows = await palette
-            .locator("[data-palette-row]")
+          const rows = await search
+            .locator("[data-search-row]")
             .evaluateAll((all) =>
               all.map(
                 (one) =>
-                  `${one.closest("[data-palette-group]")?.getAttribute("data-palette-group")}/${one.getAttribute("data-palette-row")}: ${one.textContent?.trim()}`,
+                  `${one.closest("[data-search-section]")?.getAttribute("data-search-section")}: ${one.textContent?.trim()}`,
               ),
             );
           throw new Error(`${error.message}\nrows: ${JSON.stringify(rows)}`);
@@ -100375,38 +100652,48 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
           row("comments", contentTitle).locator('[data-slot="person-avatar"]'),
         ).toHaveCount(1),
     );
-    await row("content", contentTitle).hover();
+    await row("text", contentTitle).hover();
     await verify(
-      `Workspace search: the content hit's preview shows the matched text as an excerpt ${tag}`,
+      `Workspace search: the content hit's preview names it and shows the matched text, marked, in its figure ${tag}`,
       async () => {
+        await expect(preview.locator("[data-search-preview-title]")).toHaveText(
+          contentTitle,
+        );
         await expect(
-          preview.locator("[data-palette-preview-title]"),
-        ).toHaveText(contentTitle);
-        await expect(
-          preview.locator("[data-palette-preview-excerpt]"),
-        ).toContainText(word);
+          preview
+            .locator("[data-search-figure] [data-search-mark]")
+            .filter({ hasText: new RegExp(word, "i") })
+            .first(),
+        ).toBeVisible({ timeout: 30000 });
       },
+    );
+    await verify(
+      `Workspace search: the content hit's row shows the matched text ${tag}`,
+      () =>
+        expect(
+          row("text", contentTitle).locator("[data-search-snippet]"),
+        ).toContainText(word, { ignoreCase: true }),
     );
     await row("comments", contentTitle).hover();
     await verify(
       `Workspace search: the comment's preview names its author beside the shared avatar ${tag}`,
       async () => {
-        const identity = preview.locator("[data-palette-preview-identity]");
+        const identity = preview.locator("[data-search-thread]");
         await expect(identity).toContainText(shown);
         await expect(
           identity.locator('[data-slot="person-avatar"]'),
         ).toHaveCount(1);
       },
     );
-    const surface = await darkSurface(palette);
+    const surface = await darkSurface(search);
     check(
-      `Workspace search: the palette is drawn in the theme ${tag}`,
+      `Workspace search: the search is drawn in the theme ${tag}`,
       surface.dark === (theme === DARK),
       surface.color,
     );
     await shot(admin, `dg284-search-${theme}`);
 
-    // A search the server is still answering: "Searching…", then the plain empty text.
+    // A search the server is still answering: "Searching…", then the plain empty state.
     let release;
     const held = new Promise((resolve) => (release = resolve));
     const slow = async (route) => {
@@ -100416,25 +100703,27 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
     await admin.route("**/api/v1/search?**", slow);
     await input.fill(`Ink${letters()}`);
     await verify(
-      `Workspace search: while the server answers, the palette says it is searching ${tag}`,
-      async () => {
-        await expect(palette.locator("[data-palette-empty]")).toHaveText(
+      `Workspace search: while the server answers, the search says it is searching ${tag}`,
+      () =>
+        expect(search.locator("[data-search-status]")).toHaveText(
           "Searching…",
-          { timeout: 30000 },
-        );
-        await expect(
-          palette.locator("[data-palette-search-status]"),
-        ).toHaveText("Searching…");
-      },
+          {
+            timeout: 30000,
+          },
+        ),
     );
     release();
     await verify(
-      `Workspace search: once answered with nothing, the palette says nothing matches ${tag}`,
-      () =>
-        expect(palette.locator("[data-palette-empty]")).toHaveText(
-          "Nothing matches.",
+      `Workspace search: once answered with nothing, the search says nothing matches ${tag}`,
+      async () => {
+        await expect(search.locator("[data-search-empty]")).toContainText(
+          "Nothing matches",
           { timeout: 30000 },
-        ),
+        );
+        await expect(search.locator("[data-search-status]")).toHaveText(
+          "No results",
+        );
+      },
     );
     await admin.unroute("**/api/v1/search?**", slow);
 
@@ -100450,7 +100739,7 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
     await admin.route("**/api/v1/search?**", down);
     const missing = `Ink${letters()}`;
     await input.fill(missing);
-    const retry = palette.locator('[data-palette-retry="unavailable"]');
+    const retry = search.locator('[data-search-retry="unavailable"]');
     await verify(
       `Workspace search: a failed search says search is unavailable and offers Try again ${tag}`,
       async () => {
@@ -100458,9 +100747,9 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
           timeout: 30000,
         });
         await expect(retry).toContainText("Try again");
-        await expect(
-          palette.locator("[data-palette-search-status]"),
-        ).toHaveText("Search is unavailable right now.");
+        await expect(search.locator("[data-search-status]")).toHaveText(
+          "Search is unavailable right now.",
+        );
       },
     );
     await shot(admin, `dg284-search-failed-${theme}`);
@@ -100476,14 +100765,15 @@ async function workspaceSearchWalk(origin, { admin, adminName }) {
       `Workspace search: Try again from the keyboard asks again and the failure clears ${tag}`,
       async () => {
         await expect(retry).toHaveCount(0, { timeout: 30000 });
-        await expect(palette.locator("[data-palette-empty]")).toHaveText(
-          "Nothing matches.",
+        await expect(search.locator("[data-search-empty]")).toContainText(
+          "Nothing matches",
           { timeout: 30000 },
         );
       },
     );
     await admin.keyboard.press("Escape");
-    await expect(palette).toBeHidden({ timeout: 10000 });
+    await admin.keyboard.press("Escape");
+    await expect(search).toBeHidden({ timeout: 10000 });
   }
 }
 
@@ -100537,7 +100827,7 @@ async function workspaceUnderlayWalk(origin, { admin, adminName }) {
       ?.headRevisionId ?? null;
   const before = await head();
   const edit = admin.locator('[data-slot="managed-document-edit"]');
-  const palette = admin.getByRole("dialog", { name: "Command palette" });
+  const palette = admin.getByRole("dialog", { name: "Search Atlas" });
   /** What the underlay is: the row's panes, the camera, the selection and Source's scroll. */
   const underlay = () =>
     admin.evaluate(() => {

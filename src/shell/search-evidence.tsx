@@ -29,7 +29,7 @@ export const MATCH_FIELD_LABELS = {
  * The surface the evidence sits on: the sidebar's own, or a popover (DG-192: the ⌘K palette),
  * whose ink tokens differ.
  */
-export type EvidenceInk = "sidebar" | "popover";
+export type EvidenceInk = "sidebar" | "popover" | "mark";
 
 const INK = {
   sidebar: {
@@ -37,23 +37,48 @@ const INK = {
     line: "text-sidebar-muted-foreground",
   },
   popover: { match: "text-popover-foreground", line: "text-muted-foreground" },
+  mark: { match: "text-inherit", line: "text-muted-foreground" },
 } as const satisfies Record<EvidenceInk, { match: string; line: string }>;
 
-/** Where the query's words sit in `text`, bold + underlined (never colour alone — WCAG 1.4.1). */
+/**
+ * Where the query's words sit in `text`: bold (never colour alone, WCAG 1.4.1) for the
+ * sidebar and popover inks. Ink `mark` is the search modal's fill, which its build spec fixes
+ * as fill only ("weight unchanged in snippets, 600 in titles", build spec, Mark row), so a
+ * snippet mark rests on the `<mark>` element and the fill's contrast, a title mark is also semibold.
+ */
 export function HighlightedText({
   text,
   ranges,
   ink = "sidebar",
+  bold = false,
 }: {
   text: string;
   ranges: readonly MatchRange[];
   ink?: EvidenceInk;
+  /** Ink `mark` only: a title mark is also semibold, so a hit never rests on colour. */
+  bold?: boolean;
 }) {
   if (ranges.length === 0) return <>{text}</>;
   const parts: ReactNode[] = [];
   let cursor = 0;
   ranges.forEach((range, index) => {
     if (range.start > cursor) parts.push(text.slice(cursor, range.start));
+    if (ink === "mark") {
+      // DG-482: the search modal's highlight: a filled mark in the highlight token. The build
+      // spec (search modal, section Mark) says fill only: "weight unchanged in snippets, 600 in
+      // titles"; the mark element (a screen reader's cue) and the title weight are the non-colour cues.
+      parts.push(
+        <mark
+          key={index}
+          data-search-mark=""
+          className={`-mx-0.5 rounded-xs bg-highlight px-0.5 text-inherit${bold ? " font-semibold" : ""}`}
+        >
+          {text.slice(range.start, range.end)}
+        </mark>,
+      );
+      cursor = range.end;
+      return;
+    }
     parts.push(
       <strong
         key={index}

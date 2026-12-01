@@ -278,19 +278,6 @@ test("a reader's folder lists the library's published documents, each folder its
       ["Lakehouse", "diagram"],
     ],
   );
-  assert.deepEqual(
-    ui
-      .paletteDocuments({
-        recent: [],
-        documents,
-        folders: [templates, examples],
-      })
-      .map((entry) => [entry.title, entry.detail]),
-    [
-      ["Lakehouse", "Examples"],
-      ["Three-tier web app", "Templates"],
-    ],
-  );
   const session = managedSession({ "copy.create": { allowed: true } });
   assert.equal(
     ui.templateCopySource(session, documents, template.id)?.publicationId,

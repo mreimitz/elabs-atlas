@@ -176,10 +176,31 @@ function sceneOfStop(story: Story, stop: string): StoryScene | null {
  * no route, no slide on it). A section that opens the route is entered at its first scene.
  */
 export function storyFirstSlide(text: string): StoryFirstSlide | null {
+  return storySlide(text, null);
+}
+
+/**
+ * A named slide of the story (the search preview's matched slide), drawn like the cover; null
+ * when the story has no such slide scene. With no scene id it is the first slide of the route.
+ */
+export function storySlide(
+  text: string,
+  sceneId: string | null,
+): StoryFirstSlide | null {
   try {
     const model = readStudio(text);
     const { story, route } = model;
-    if (!story || !route?.id) return null;
+    if (!story) return null;
+    if (sceneId) {
+      const scene = story.scenes.find((entry) => entry.id === sceneId);
+      if (scene?.type !== "slide") return null;
+      const slides = parsePresentation(text).slides;
+      return {
+        sceneId,
+        preview: sceneFace(model, slides, scene, false).preview,
+      };
+    }
+    if (!route?.id) return null;
     const stops = effectiveStops(story)[route.id] ?? [];
     const slides = parsePresentation(text).slides;
     for (const stop of stops) {

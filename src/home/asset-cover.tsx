@@ -30,7 +30,7 @@ import { MapSceneThumbnail } from "../managed/studio-scene-thumbnail";
 import { CardSchematic } from "../story-studio/card-schematic";
 import {
   coverKind,
-  storyFirstSlide,
+  storySlide,
   type StoryFirstSlide,
 } from "./asset-cover-model";
 import { DiagramCardPreview } from "./diagram-card-preview";
@@ -96,8 +96,9 @@ type FirstSlideState =
 function useFirstSlide(
   listing: FolderListing,
   enabled: boolean,
+  sceneKey: string | null,
 ): FirstSlideState {
-  const key = pictureKey(listing);
+  const key = `${pictureKey(listing)}#${sceneKey ?? ""}`;
   const [answer, setAnswer] = useState<{
     key: string;
     slide: StoryFirstSlide | null;
@@ -114,7 +115,7 @@ function useFirstSlide(
       )
       .then(
         (source) => {
-          const slide = storyFirstSlide(source.yaml);
+          const slide = storySlide(source.yaml, sceneKey);
           firstSlides.set(key, slide);
           while (firstSlides.size > FIRST_SLIDE_LIMIT)
             firstSlides.delete(firstSlides.keys().next().value!);
@@ -139,12 +140,14 @@ function useFirstSlide(
 function StoryCover({
   listing,
   compact,
+  sceneKey,
 }: {
   listing: FolderListing;
   compact: boolean;
+  sceneKey: string | null;
 }) {
   const { ref, visible } = usePreviewVisible();
-  const state = useFirstSlide(listing, visible);
+  const state = useFirstSlide(listing, visible, sceneKey);
   const slide = state.status === "ready" ? state.slide : null;
   if (!slide)
     return (
@@ -185,9 +188,12 @@ function StoryCover({
 export function AssetCover({
   listing,
   compact = false,
+  sceneKey = null,
 }: {
   listing: FolderListing;
   compact?: boolean;
+  /** A story's slide to show instead of its first (the search preview's matched slide). */
+  sceneKey?: string | null;
 }) {
   switch (coverKind(listing.kind)) {
     case "diagram":
@@ -196,7 +202,9 @@ export function AssetCover({
     case "image":
       return <DocumentPreviewCover listing={listing} compact={compact} />;
     case "story":
-      return <StoryCover listing={listing} compact={compact} />;
+      return (
+        <StoryCover listing={listing} compact={compact} sceneKey={sceneKey} />
+      );
     default:
       return <AssetPlaceholder kind={listing.kind} compact={compact} />;
   }
@@ -210,10 +218,12 @@ export function AssetCoverById({
   id,
   kind,
   compact = false,
+  sceneKey = null,
 }: {
   id: string;
   kind: DocumentKind;
   compact?: boolean;
+  sceneKey?: string | null;
 }) {
   const { ref, visible } = usePreviewVisible();
   const [listing, setListing] = useState<FolderListing | null>(null);
@@ -231,7 +241,7 @@ export function AssetCoverById({
   return (
     <div ref={ref}>
       {listing ? (
-        <AssetCover listing={listing} compact={compact} />
+        <AssetCover listing={listing} compact={compact} sceneKey={sceneKey} />
       ) : (
         <AssetPlaceholder kind={kind} compact={compact} />
       )}

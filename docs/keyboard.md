@@ -11,7 +11,7 @@ changes, update the code, and this page will then need updating to match.
 | `E`                   |                                                                                                                                                     | Edit / Done: slide the editor in or out                                                                                                                          |
 | `P`                   |                                                                                                                                                     | Present the diagram                                                                                                                                              |
 | `L`                   |                                                                                                                                                     | Switch between the technical and visual lens (Full and Compact on a sequence diagram)                                                                            |
-| `Mod` `K`             |                                                                                                                                                     | Command palette: search diagrams, documents, components, folders and the catalog, run an action                                                                  |
+| `Mod` `K`             |                                                                                                                                                     | Search Atlas: find diagrams, documents, stories and comments by title and content, jump back in, run an action                                                   |
 | `Mod` `W`             | `Alt` `W`                                                                                                                                           | Close the diagram tab                                                                                                                                            |
 | `Mod` `Shift` `]`     | `Alt` `Shift` `]`                                                                                                                                   | Next tab                                                                                                                                                         |
 | `Mod` `Shift` `[`     | `Alt` `Shift` `[`                                                                                                                                   | Previous tab                                                                                                                                                     |
@@ -31,18 +31,21 @@ changes, update the code, and this page will then need updating to match.
 | `Mod` `Z`             |                                                                                                                                                     | Undo (edit mode)                                                                                                                                                 |
 | `Mod` `Shift` `Z`     |                                                                                                                                                     | Redo (edit mode)                                                                                                                                                 |
 
-## The command palette
+## Search Atlas
 
-`Mod` `K` or `/` opens the palette anywhere outside a text field; typing in the sidebar's search
-field opens it too, with the typed text. Its groups come in a fixed order: Actions, Diagrams,
-Documents, Components, Folders, Catalog. Each shows at most five rows, then a "Show all" row.
+`Mod` `K` or `/` opens the search anywhere outside a text field; typing in the sidebar's search
+field or Home's opens it too, with the typed text. With an empty question it lists Recent and
+Actions; `>` lists the actions only; any other text asks the server and lists ranked results
+under kind tabs with counts, with the selected result previewed beside the list. `Mod` `K` inside
+the open search selects the question.
 
-| Keys          | What it does                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `↑`           | Return (Up on the pad): from a detour to the scene's previous detour, or from the first one back to the scene, as it was |
-| `Enter`       | Open the selected item, run the selected action, or "Show all"                                                           |
-| `Mod` `Enter` | Open the selected diagram, document or component in edit mode                                                            |
-| `Esc`         | Close the palette only; what was beneath it stays as it was                                                              |
+| Keys          | What it does                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `↑` `↓`       | Move the selection through the rows, wrapping at the ends                                         |
+| `Alt` `↑` `↓` | Step through the matching parts of the selected result (the preview's Contents)                   |
+| `Enter`       | Open the selected result where its match is (the document for a title match) and close the search |
+| `Mod` `Enter` | Open the selected diagram, document or component in edit mode                                     |
+| `Esc`         | Clear the question first; with it empty, close the search; what was beneath it stays as it was    |
 
 ## Escape backs out one layer
 

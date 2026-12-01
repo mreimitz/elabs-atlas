@@ -1,0 +1,722 @@
+/**
+ * DG-482: the one search surface (RS-38 contract 4). Cmd/Ctrl+K, the sidebar field and the Home
+ * field open it. A question row, kind tabs with counts, the ranked rows with their evidence and
+ * the preview of the selected one, all from the answer of one request (`useFindAnswer`); an
+ * empty question lists Recent and Actions, `>` lists the actions only. The list is a cmdk
+ * combobox with listbox semantics (filtering off: the server ranks). Enter opens the selected
+ * row where its evidence is and closes the modal; Cmd/Ctrl+Enter opens for editing.
+ *
+ * The dialog is the shell's frame variant (`dialog-shell.tsx`); the question row's chips
+ * (Tags, In, time) are DG-483, "Open tab" and the marks at the destination DG-484.
+ */
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { ArrowDownUp, SearchX, Type, X } from "lucide-react";
+import {
+  Button,
+  Command,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+  CommandInput,
+  DialogClose,
+  DialogDescription,
+  DialogTitle,
+  Kbd,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Toggle,
+  Dialog,
+} from "@elabs-ai/components-ui";
+import { explorerActions } from "../../explorer/explorer-store";
+import { useFindAnswer } from "../../managed/full-text-search";
+import type { SearchHit } from "../../managed/guards";
+import { useRecent, type RecentItem } from "../../managed/recent-store";
+import { useKnownFolders } from "../../managed/store";
+import { flushAuthoring } from "../../state/authoring-flush";
+import { managedPath } from "../../state/managed-path";
+import { DialogShell } from "../dialog-shell";
+import {
+  activeElement,
+  focusDocTab,
+  focusSoon,
+  focusWorkspace,
+  workspaceElement,
+} from "../focus";
+import { displayKeys } from "../keymap";
+import {
+  modeActions,
+  modeStore,
+  openDoc,
+  useMode,
+  type DocMode,
+} from "../mode-store";
+import { takePaletteQuery } from "../search-store";
+import { useGateSession } from "../sign-in-screen";
+import { WithTooltip } from "../with-tooltip";
+import { folderTrail } from "../palette-model";
+import { SEARCH_LABELS } from "./labels";
+import {
+  actionQuery,
+  actionSections,
+  emptyOf,
+  isSearching,
+  keyHints,
+  linkOf,
+  nextPart,
+  nextSelection,
+  noticeOf,
+  recentSections,
+  rowsOf,
+  sectionsOf,
+  statusOf,
+  tabsOf,
+  type TabId,
+} from "./model";
+import { openCommentThread } from "./open-thread";
+import { CommentRow, HitRow, LocalRow } from "./result-row";
+import { ResultPreview, type PreviewActions } from "./result-preview";
+import type { ModalRow, ModalSection, SearchAction } from "./types";
+import { useSearchActions } from "./use-search-actions";
+import { referenceLine } from "./model";
+
+const RETRY = "search:retry";
+/** After this long without an answer a 2 px progress line shows under the question row. */
+const PROGRESS_AFTER_MS = 400;
+
+function useAfter(flag: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!flag) {
+      setLate(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLate(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [flag, ms]);
+  return late;
+}
+
+const FILTER_TOGGLE =
+  "size-7 min-w-7 px-0 text-muted-foreground data-[state=on]:bg-surface-2 data-[state=on]:text-primary-text";
+
+export function SearchModal({
+  onOpenSettings,
+}: {
+  onOpenSettings: () => void;
+}) {
+  const open = useMode((s) => s.paletteOpen);
+  const hosted = useGateSession() !== null;
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<TabId>("all");
+  const [titlesOnly, setTitlesOnly] = useState(false);
+  const [newestFirst, setNewestFirst] = useState(false);
+  const [literal, setLiteral] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [parts, setParts] = useState<Record<string, number>>({});
+  const [copied, setCopied] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const [listEl, setListEl] = useState<HTMLElement | null>(null);
+  // The selection follows the first row until the person moves it (rows arrive after opening).
+  const moved = useRef(false);
+
+  // The modal has no trigger, so it closes onto `<body>` (H-24). Remember what had focus as it
+  // opens (a layout effect runs before the dialog moves focus into itself), and hand focus back
+  // there, or on to what the chosen row put on screen. It opens with the text the sidebar's or
+  // Home's field handed over, if any.
+  const returnTo = useRef<HTMLElement | null>(null);
+  const handingOff = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    returnTo.current = activeElement();
+    setQuery(takePaletteQuery());
+    setTab("all");
+    setTitlesOnly(false);
+    setNewestFirst(false);
+    setLiteral(false);
+    setSelected("");
+    setParts({});
+    moved.current = false;
+  }, [open]);
+  const restoreFocus = () => {
+    const target = returnTo.current;
+    focusSoon(() => (target?.isConnected ? target : workspaceElement()));
+  };
+  const close = () => modeActions.setPaletteOpen(false);
+  const run = (action: () => void, focusAfter: () => void = restoreFocus) => {
+    close();
+    action();
+    focusAfter();
+  };
+  /** Another dialog takes over: it opens once the modal has gone and hands focus back itself. */
+  const handOff = (action: () => void) => {
+    handingOff.current = true;
+    close();
+    window.setTimeout(() => {
+      action();
+      handingOff.current = false;
+    }, 0);
+  };
+  /** A document: its tab, unless `openDoc` is asking "Replace your edits?" first. */
+  const runOpen = (path: string, mode?: DocMode) =>
+    run(
+      () => openDoc(path, mode ? { mode } : {}),
+      () => {
+        if (modeStore.get().pendingOpen === null) focusDocTab(path);
+      },
+    );
+
+  const typed = query.trim();
+  const actionWords = actionQuery(query);
+  const asking = typed !== "" && actionWords === null;
+  const find = useFindAnswer(
+    { text: typed, titlesOnly, newestFirst, literal },
+    hosted && open && asking,
+  );
+  const answer = asking ? find.answer : null;
+  const folders = useKnownFolders();
+  const recent = useRecent();
+  const actions = useSearchActions({
+    hosted,
+    restoreFocus,
+    run,
+    handOff,
+    onOpenSettings,
+  });
+
+  const tabs = useMemo(() => tabsOf(answer), [answer]);
+  const shownTab: TabId = tabs.find((t) => t.id === tab) ? tab : "all";
+  const sections: ModalSection[] = useMemo(() => {
+    if (actionWords !== null)
+      return actionSections<SearchAction, RecentItem>(actions, actionWords);
+    if (typed === "") return recentSections(recent, actions);
+    return sectionsOf<RecentItem, SearchAction>(answer, shownTab);
+  }, [actionWords, actions, typed, recent, answer, shownTab]);
+  const rows: ModalRow[] = useMemo(() => rowsOf(sections), [sections]);
+  const keys = useMemo(
+    () => [
+      ...rows.map((r) => r.key),
+      ...(find.failure && asking ? [RETRY] : []),
+    ],
+    [rows, find.failure, asking],
+  );
+  // The selection stays on a listed row, else the first (cmdk's own reselect can land on a row
+  // the same change removes, which leaves Enter with nothing to open).
+  useEffect(() => {
+    if (!moved.current || !keys.includes(selected)) setSelected(keys[0] ?? "");
+  }, [keys, selected]);
+  // The field names the selected row for screen readers (contract 4, section 10): cmdk marks the
+  // option `aria-selected` and gives it an id, and leaves the combobox without the pointer.
+  useEffect(() => {
+    if (!listEl) return;
+    const sync = () => {
+      const input = field.current;
+      const row = document.querySelector<HTMLElement>(
+        "[data-search-list] [role=option][aria-selected=true]",
+      );
+      if (row?.id) input?.setAttribute("aria-activedescendant", row.id);
+      else input?.removeAttribute("aria-activedescendant");
+    };
+    sync();
+    const list = listEl;
+    const watch = new MutationObserver(sync);
+    watch.observe(list, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["aria-selected"],
+    });
+    return () => watch.disconnect();
+  }, [listEl]);
+  const current = rows.find((r) => r.key === selected);
+  const part = parts[selected] ?? 0;
+
+  const pathOf = (folderId: string | null | undefined) =>
+    folderTrail(folderId, folders).join(" / ");
+  const rowPath = (row: ModalRow | undefined): string =>
+    !row
+      ? ""
+      : row.type === "hit"
+        ? pathOf(row.hit.folderId)
+        : row.type === "recent"
+          ? row.item.place
+          : "";
+
+  const openHit = (hit: SearchHit, at: number, edit = false) => {
+    const path = managedPath(hit.id);
+    if (edit) return runOpen(path, "edit");
+    const link = linkOf(hit, at);
+    if (link === `#m/doc/${hit.id}`) return runOpen(path);
+    run(
+      () => {
+        if (flushAuthoring()) window.location.hash = link;
+      },
+      () => focusDocTab(path),
+    );
+  };
+  const openRow = (row: ModalRow | undefined, edit = false) => {
+    if (!row) return;
+    switch (row.type) {
+      case "hit":
+        return openHit(row.hit, parts[row.key] ?? 0, edit);
+      case "recent":
+        return runOpen(managedPath(row.item.id), edit ? "edit" : undefined);
+      case "comment":
+        return run(
+          () => openCommentThread(row.comment.documentId, row.comment.threadId),
+          focusWorkspace,
+        );
+      case "action":
+        return row.action.run();
+    }
+  };
+
+  const copy = (what: string) => {
+    if (current?.type !== "hit") return;
+    const text =
+      what === "reference"
+        ? referenceLine(current.hit)
+        : `${window.location.origin}${window.location.pathname}${linkOf(current.hit, part)}`;
+    if (!text) return;
+    const show = (value: string) => {
+      setCopied(value);
+      window.setTimeout(() => setCopied(null), 1500);
+    };
+    // "Copied" only after the clipboard accepted the text; a refusal says so.
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => show(what),
+        () => show(`failed-${what}`),
+      );
+  };
+  const previewActions: PreviewActions = {
+    open: () => openRow(current),
+    edit: () => openRow(current, true),
+    showInFolder: () => {
+      const id = current?.type === "hit" ? current.hit.folderId : null;
+      if (id) handOff(() => explorerActions.open(id));
+    },
+    copy,
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && !event.altKey && !event.shiftKey && event.code === "KeyK") {
+      event.preventDefault();
+      field.current?.select();
+      return;
+    }
+    if (event.key === "Enter" && mod) {
+      event.preventDefault();
+      openRow(current, true);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (event.altKey) {
+        if (current?.type === "hit")
+          setParts((p) => ({
+            ...p,
+            [selected]: nextPart(
+              current.hit,
+              p[selected] ?? 0,
+              event.key === "ArrowDown" ? "down" : "up",
+            ),
+          }));
+        return;
+      }
+      moved.current = true;
+      const index = nextSelection(keys, keys.indexOf(selected), event.key);
+      setSelected(keys[index] ?? "");
+    }
+  };
+
+  const hints = keyHints({
+    list: actionWords !== null ? "actions" : typed === "" ? "recent" : "answer",
+    row: current,
+    rows: rows.length,
+  });
+  const progress = useAfter(find.pending, PROGRESS_AFTER_MS);
+  const empty =
+    asking && !find.pending && answer
+      ? emptyOf(answer, typed, { filtered: titlesOnly })
+      : null;
+  const notice = asking ? noticeOf(answer, typed) : null;
+  const status = asking
+    ? isSearching(find.pending, answer !== null, progress)
+      ? SEARCH_LABELS.status.searching
+      : find.failure
+        ? SEARCH_LABELS.failure[find.failure]
+        : statusOf(answer, typed, shownTab)
+    : "";
+  const wide = empty !== null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        modeActions.setPaletteOpen(next);
+        if (!next && !handingOff.current) restoreFocus();
+      }}
+    >
+      <DialogShell
+        variant="frame"
+        size="search"
+        data-slot="search-modal"
+        aria-describedby={undefined}
+        className="flex flex-col gap-0 overflow-hidden p-0 [&>[data-slot=dialog-close]]:hidden"
+        // Escape order (DG-186): a menu first (Radix closes it), then the field, then the modal.
+        onEscapeKeyDown={(event) => {
+          if (query !== "") {
+            event.preventDefault();
+            setQuery("");
+            field.current?.focus();
+          }
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          field.current?.focus();
+          field.current?.select();
+        }}
+      >
+        <DialogTitle className="sr-only">{SEARCH_LABELS.title}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {SEARCH_LABELS.description}
+        </DialogDescription>
+        <Command
+          shouldFilter={false}
+          value={selected}
+          onValueChange={setSelected}
+          label={SEARCH_LABELS.fieldLabel}
+          onKeyDown={onKeyDown}
+          className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] rounded-none"
+        >
+          <div className="relative flex h-14 items-center border-b border-dashed border-rule pe-3">
+            <div className="min-w-0 flex-1 [&_[cmdk-input-wrapper]]:h-14 [&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]]:ps-[18px] [&_[cmdk-input-wrapper]]:pe-0 [&_[cmdk-input-wrapper]_svg]:me-3.5 [&_[cmdk-input-wrapper]_svg]:size-[18px]">
+              <CommandInput
+                ref={field}
+                data-search-field=""
+                placeholder={SEARCH_LABELS.placeholder}
+                value={query}
+                onValueChange={(next) => {
+                  moved.current = false;
+                  setQuery(next);
+                  setLiteral(false);
+                }}
+                className="h-14 text-subtitle font-normal placeholder:text-foreground-3"
+              />
+            </div>
+            <DialogClose asChild>
+              <WithTooltip label={SEARCH_LABELS.close} side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-7 shrink-0 text-muted-foreground"
+                  data-search-close=""
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </WithTooltip>
+            </DialogClose>
+            {progress ? (
+              <span
+                aria-hidden="true"
+                data-search-progress=""
+                className="absolute inset-x-0 -bottom-px h-0.5 bg-primary motion-safe:animate-pulse"
+              />
+            ) : null}
+          </div>
+
+          <div className="flex h-10 items-center border-b border-rule ps-2.5 pe-3">
+            {asking && answer ? (
+              <Tabs
+                value={shownTab}
+                onValueChange={(next) => setTab(next as TabId)}
+                className="min-w-0 flex-1"
+              >
+                <TabsList
+                  variant="underline"
+                  aria-label={SEARCH_LABELS.tabs}
+                  className="h-10 w-full overflow-x-auto border-0 p-0"
+                >
+                  {tabs.map((t) => (
+                    <TabsTrigger
+                      key={t.id}
+                      value={t.id}
+                      className="h-10 gap-1.5 px-2.5 text-caption"
+                      data-search-tab={t.id}
+                    >
+                      {t.label}
+                      <span className="text-meta font-medium text-foreground-3 tabular-nums">
+                        {t.shown}
+                      </span>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            ) : (
+              <p className="flex-1 ps-2 text-caption text-muted-foreground">
+                {typed === "" && actionWords === null
+                  ? SEARCH_LABELS.jumpBack
+                  : ""}
+              </p>
+            )}
+            <div
+              role="group"
+              aria-label={SEARCH_LABELS.filters}
+              className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking ? "" : "invisible"}`}
+            >
+              <WithTooltip label={SEARCH_LABELS.titlesOnly} side="bottom">
+                <Toggle
+                  pressed={titlesOnly}
+                  onPressedChange={setTitlesOnly}
+                  size="sm"
+                  className={FILTER_TOGGLE}
+                  data-search-titles-only=""
+                >
+                  <Type aria-hidden="true" />
+                </Toggle>
+              </WithTooltip>
+              <WithTooltip label={SEARCH_LABELS.newestFirst} side="bottom">
+                <Toggle
+                  pressed={newestFirst}
+                  onPressedChange={setNewestFirst}
+                  size="sm"
+                  className={FILTER_TOGGLE}
+                  data-search-newest=""
+                >
+                  <ArrowDownUp aria-hidden="true" />
+                </Toggle>
+              </WithTooltip>
+            </div>
+          </div>
+
+          <div
+            className={`grid min-h-0 ${wide ? "grid-cols-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_412px] max-[900px]:grid-cols-[minmax(0,1fr)]"}`}
+          >
+            <CommandList
+              onPointerMove={() => {
+                moved.current = true;
+              }}
+              className="max-h-none min-h-0 overflow-y-auto pb-3 pt-1"
+              data-search-list=""
+              ref={setListEl}
+            >
+              {notice ? (
+                <div
+                  role="note"
+                  data-search-notice={notice.kind}
+                  className="mx-3 mb-1 mt-2 flex flex-wrap items-baseline gap-x-2 rounded-sm bg-surface-muted px-2.5 py-[7px] text-caption text-muted-foreground"
+                >
+                  {notice.kind === "corrected" ? (
+                    <>
+                      <span>
+                        {
+                          SEARCH_LABELS.notices
+                            .corrected(notice.word)
+                            .split(notice.word)[0]
+                        }
+                        <strong className="font-semibold text-foreground-1">
+                          {notice.word}
+                        </strong>
+                        {
+                          SEARCH_LABELS.notices
+                            .corrected(notice.word)
+                            .split(notice.word)[1]
+                        }
+                      </span>
+                      <button
+                        type="button"
+                        className="text-link underline-offset-2 hover:underline focus-ring"
+                        onClick={() => setLiteral(true)}
+                      >
+                        {SEARCH_LABELS.notices.searchTyped(notice.typed)}
+                      </button>
+                    </>
+                  ) : notice.kind === "any" ? (
+                    <span>{SEARCH_LABELS.notices.any}</span>
+                  ) : notice.kind === "capped" ? (
+                    <span>{SEARCH_LABELS.notices.capped}</span>
+                  ) : (
+                    <>
+                      <span>{SEARCH_LABELS.notices.partial}</span>
+                      <button
+                        type="button"
+                        className="text-link underline-offset-2 hover:underline focus-ring"
+                        onClick={find.retry}
+                      >
+                        {SEARCH_LABELS.notices.tryAgain}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+              {empty ? (
+                <div
+                  data-search-empty=""
+                  className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center"
+                >
+                  <SearchX
+                    aria-hidden="true"
+                    className="size-6 text-foreground-3"
+                  />
+                  <p className="text-subtitle font-semibold text-foreground">
+                    {SEARCH_LABELS.empty.heading(empty.typed)}
+                  </p>
+                  <p className="text-body text-muted-foreground">
+                    {empty.filtered
+                      ? SEARCH_LABELS.empty.filtered
+                      : SEARCH_LABELS.empty.text}
+                  </p>
+                  {empty.filtered ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setTitlesOnly(false);
+                        setNewestFirst(false);
+                      }}
+                    >
+                      {SEARCH_LABELS.empty.clearFilters}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              {sections.map((section) => (
+                <CommandGroup
+                  key={section.id}
+                  data-search-section={section.id}
+                  className="p-0 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:items-end [&_[cmdk-group-heading]]:gap-2 [&_[cmdk-group-heading]]:px-[18px] [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-eyebrow [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-foreground-3"
+                  heading={
+                    <>
+                      {section.label}
+                      <span className="font-medium tabular-nums">
+                        {section.count}
+                      </span>
+                    </>
+                  }
+                >
+                  {section.rows.map((row) => {
+                    const select = () => openRow(row);
+                    if (row.type === "hit")
+                      return (
+                        <HitRow
+                          key={row.key}
+                          value={row.key}
+                          hit={row.hit}
+                          part={row.key === selected ? part : 0}
+                          path={pathOf(row.hit.folderId)}
+                          onSelect={select}
+                        />
+                      );
+                    if (row.type === "comment")
+                      return (
+                        <CommentRow
+                          key={row.key}
+                          value={row.key}
+                          comment={row.comment}
+                          onSelect={select}
+                        />
+                      );
+                    return (
+                      <LocalRow
+                        key={row.key}
+                        value={row.key}
+                        row={row}
+                        path={rowPath(row)}
+                        onSelect={select}
+                      />
+                    );
+                  })}
+                </CommandGroup>
+              ))}
+              {asking && find.failure && !answer ? (
+                <CommandGroup className="p-0" data-search-section="failure">
+                  <CommandItem
+                    value={RETRY}
+                    data-search-retry={find.failure}
+                    onSelect={find.retry}
+                    className="mx-1.5 gap-3 px-3 py-2 data-[selected=true]:bg-surface-2"
+                  >
+                    <span className="min-w-0 truncate">
+                      {SEARCH_LABELS.failure[find.failure]}
+                    </span>
+                    <span className="ms-auto text-meta text-muted-foreground">
+                      {SEARCH_LABELS.notices.tryAgain}
+                    </span>
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
+              {asking && find.hasMore && answer ? (
+                <div className="px-3 pt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={find.loadMore}
+                    disabled={find.loadingMore}
+                  >
+                    {find.loadingMore
+                      ? SEARCH_LABELS.loadingMore
+                      : SEARCH_LABELS.loadMore}
+                  </Button>
+                </div>
+              ) : null}
+              {typed === "" && actionWords === null ? (
+                <p className="px-[18px] pt-5 text-meta leading-5 text-foreground-3">
+                  {SEARCH_LABELS.hint}
+                </p>
+              ) : null}
+            </CommandList>
+            {wide ? null : (
+              <ResultPreview
+                row={current}
+                part={part}
+                onPart={(index) =>
+                  setParts((p) => ({ ...p, [selected]: index }))
+                }
+                path={rowPath(current)}
+                actions={previewActions}
+                copied={copied}
+              />
+            )}
+          </div>
+
+          <div
+            data-slot="search-hints"
+            className="flex h-9 items-center gap-4 border-t border-rule ps-[18px] pe-3.5 text-meta text-muted-foreground max-[640px]:[&_[data-search-hint]]:hidden"
+          >
+            {hints.map((hint) => (
+              <span
+                key={hint.label}
+                data-search-hint=""
+                className="flex items-center gap-1"
+              >
+                {displayKeys(hint.keys).map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
+                ))}
+                <span>{hint.label}</span>
+              </span>
+            ))}
+            <p
+              role="status"
+              aria-live="polite"
+              data-search-status=""
+              className="ms-auto tabular-nums"
+            >
+              {status}
+            </p>
+          </div>
+        </Command>
+      </DialogShell>
+    </Dialog>
+  );
+}

@@ -157,3 +157,45 @@ export function elementEditFrame(viewport: { width: number; height: number }): {
 
 /** DG-285 (RS-24): below this viewport width the reference dialog shows Choose, then Configure. */
 export const REFERENCE_STEPS_BELOW_PX = 800;
+
+/**
+ * DG-482 (RS-38 build spec section 2): the search modal's frame. 1,040 by 664 px at most, never
+ * closer than 24 px to the window's sides, nor taller than the window less 120 px; it starts
+ * `max(48px, 9vh)` from the top (not centred), so the list grows downwards under a fixed
+ * question row. Below 640 px it is the window less 16 px.
+ */
+export const SEARCH_DIALOG_PX = {
+  width: 1040,
+  height: 664,
+  sideGutter: 24,
+  phoneGutter: 16,
+  phoneBelow: 640,
+  previewHiddenFrom: 900,
+} as const;
+
+/** The frame's size classes (literal strings so Tailwind finds them). */
+export const SEARCH_DIALOG_CLASS =
+  "w-[min(1040px,calc(100vw-48px))] max-sm:w-[calc(100vw-16px)] h-[min(664px,calc(100dvh-120px))] max-h-[calc(100dvh-120px)] max-w-none top-[max(48px,9dvh)] translate-y-0 sm:max-w-none";
+
+/** The frame's open size in a viewport, in CSS pixels: what the classes above draw. */
+export function searchDialogFrame(viewport: {
+  width: number;
+  height: number;
+}): {
+  width: number;
+  height: number;
+  top: number;
+  preview: boolean;
+} {
+  const px = SEARCH_DIALOG_PX;
+  const width =
+    viewport.width < px.phoneBelow
+      ? viewport.width - 2 * (px.phoneGutter / 2)
+      : Math.min(px.width, viewport.width - 2 * px.sideGutter);
+  return {
+    width,
+    height: Math.min(px.height, viewport.height - 120),
+    top: Math.max(48, viewport.height * 0.09),
+    preview: viewport.width > px.previewHiddenFrom,
+  };
+}

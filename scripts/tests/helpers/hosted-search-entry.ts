@@ -17,12 +17,6 @@ export {
   SEARCH_MAX_PAGES,
 } from "../../../src/managed/full-text-search";
 export { searchManaged } from "../../../src/managed/library-collections";
-export { paletteDocuments } from "../../../src/managed/document-index";
-export {
-  commentEntry,
-  documentEntry,
-} from "../../../src/shell/command-palette";
-export { paletteGroups } from "../../../src/shell/palette-model";
 export {
   parseSearchPage,
   parseSearchResponse,

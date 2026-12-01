@@ -66,7 +66,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "palette",
     keys: ["Mod", "K"],
     label:
-      "Command palette: search diagrams, documents, components, folders and the catalog, run an action",
+      "Search Atlas: find diagrams, documents, stories and comments by title and content, jump back in, run an action",
   },
   {
     id: "close",
@@ -107,7 +107,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: "search",
     keys: ["/"],
-    label: "Open the command palette (in the file explorer: focus its search)",
+    label: "Open Atlas search (in the file explorer: focus its search)",
   },
   {
     id: "reorder",

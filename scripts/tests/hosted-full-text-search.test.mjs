@@ -425,41 +425,6 @@ test("Home search: server hits replace the loaded items and keep their evidence"
   assert.deepEqual(result.match.reasons, evidence);
 });
 
-test("palette: a server hit passes the palette filter by its matched snippets", () => {
-  const docs = ui.paletteDocuments({
-    recent: [],
-    documents: {},
-    folders: [team],
-    hits: [
-      {
-        id: id(7),
-        title: "Lakehouse",
-        folderId: team.id,
-        matched: ["orders-db"],
-      },
-    ],
-  });
-  assert.deepEqual(
-    docs.map((d) => [d.title, d.detail, d.matched]),
-    [["Lakehouse", "Team", ["orders-db"]]],
-  );
-  const entry = ui.documentEntry({
-    path: docs[0].path,
-    title: docs[0].title,
-    doc: docs[0],
-    folders: [team],
-    runOpen() {},
-  });
-  assert.deepEqual(entry.keywords, ["orders-db"]);
-  assert.ok(!entry.id.includes("atlas:managed"));
-  // "orders" sits in the hit's text, not its title: its matched snippet keeps the row listed.
-  const [group] = ui.paletteGroups([entry], "orders");
-  assert.deepEqual(
-    group.rows.map((row) => row.entry.title),
-    ["Lakehouse"],
-  );
-});
-
 const commentHit = (n, extra = {}) => ({
   threadId: id(200 + n),
   entryId: id(300 + n),
@@ -620,37 +585,6 @@ test("DG-480: the ranked search answer reaches the browser, checked", () => {
       () => ui.parseSearchResponse({ ...page, ...bad }),
       JSON.stringify(bad).slice(0, 80),
     );
-});
-
-test("DG-216: a comment hit is a Comments row, Comment by <name> on <asset>, opening its thread", () => {
-  const ran = [];
-  const entry = ui.commentEntry(commentHit(1), (open) => ran.push(open));
-  assert.equal(entry.group, "comments");
-  assert.equal(entry.title, "Comment by Eve on Lakehouse");
-  assert.equal(entry.snippet, "The prod endpoint is slow.");
-  assert.equal(entry.location, "Lakehouse · Orders");
-  assert.equal(entry.edit, undefined);
-  assert.equal(
-    ui.commentEntry(
-      commentHit(2, { author: null, anchorLabel: null }),
-      () => {},
-    ).title,
-    "Comment by someone on Lakehouse",
-  );
-  // The server matched the thread's text: the row is listed though its title lacks the word.
-  const [group] = ui.paletteGroups([entry], "endpoint");
-  assert.equal(group.id, "comments");
-  assert.deepEqual(
-    group.rows.map((row) => row.entry.id),
-    [`comment:${id(201)}`],
-  );
-
-  // Enter, another asset showing: the thread's link (DG-207) opens asset, panel and thread.
-  window.location.hash = "#home";
-  entry.open();
-  assert.equal(ran.length, 1);
-  ran[0]();
-  assert.equal(window.location.hash, `#m/doc/${id(7)}&comment=${id(201)}`);
 });
 
 // DG-478 (RS-38 findings F1 and F2): text the index left out. Each word below occurs only in

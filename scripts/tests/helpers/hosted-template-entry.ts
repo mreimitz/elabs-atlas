@@ -16,7 +16,6 @@ export {
   mergeFolderListing,
   templateDocuments,
 } from "../../../src/managed/library-collections";
-export { paletteDocuments } from "../../../src/managed/document-index";
 export { hostedBrowseItems } from "../../../src/home/browser-model";
 export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
 export { SidebarProvider, TooltipProvider } from "@elabs-ai/components-ui";

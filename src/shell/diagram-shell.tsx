@@ -63,7 +63,7 @@ import { SettingsDialog } from "./settings-dialog";
 import { useGateSession } from "./sign-in-screen";
 import { TopBar } from "./top-bar";
 import { SearchSidebarBridge } from "./workspace-search";
-import { CommandPalette } from "./command-palette"; // DG-192
+import { SearchModal } from "./search-modal/search-modal"; // DG-482
 
 export interface DiagramShellProps {
   children: ReactNode;
@@ -320,7 +320,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
       {/* Mounted while hosted, so the dialog's closing animation plays. */}
       {managed ? <Explorer open={explorerOpen} /> : null}
       {managed ? <ReviewsModal open={reviewsOpen} /> : null}
-      <CommandPalette onOpenSettings={() => openSettings()} />
+      <SearchModal onOpenSettings={() => openSettings()} />
       <SettingsDialog
         open={settingsOpen || route.kind === "settings"}
         focusRelease={

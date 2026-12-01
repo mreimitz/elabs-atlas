@@ -218,7 +218,9 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // (completeSetup) and the tested administrator in the setup state.
   // 1.44.0 (DG-488) the Home reads listNeeds, listSince and markHomeSeen;
   // markHomeSeen excluded from MCP (family home-mark, owner 2026-11-30).
-  assert.equal(contract.info.version, "1.44.0");
+  // 1.45.0 (DG-480, landed after DG-488's 1.44.0; 1.33.0 became DG-399 A's)
+  // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
+  assert.equal(contract.info.version, "1.45.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

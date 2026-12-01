@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: ranked query and the search answer"
 description: "GET /api/v1/search answers from the part index with tiers, the stage ladder, evidence parts, counts, the timeline and tag counts, with scope enforced in SQL, as contracts 2 and 3 of RS-38 define."
 tags: ["roadmap", "DG-480"]
-timestamp: "2026-11-30T12:42:45Z"
-status: "planned"
+timestamp: "2026-12-01T08:46:31Z"
+status: "active"
 depends_on: ["DG-479"]
 release: "unscheduled"
 mcp: "follow-up DG-481"
@@ -45,6 +45,31 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 8. **Timing.** A script (not a gate) that loads 20,000 synthetic documents as the spike's `--time` mode does and prints p50 and p95 for a title word, a common body word and a three-word question. Record the numbers in the item. Targets: 20, 80 and 120 ms p95.
 9. **End checks.** `node scripts/test-managed-db.mjs --suite managed-search-ranked` plus the existing search suites `--list` names; `pnpm gate`; in `pnpm dev` the palette still finds documents. Each test has fail-without-fix proof (the proof document lists which rule each fixture case guards).
 
+## Timing (2026-12-01, fix round 1, re-timed)
+
+`node scripts/search-timing.mjs <URL of a throwaway PostgreSQL 16 on 127.0.0.1>`: 20,000 generated documents and 200,000 parts as the proof generates them, a caller who reads half of the folders, a page of 20, 3 warm-up runs then 15 timed runs per case. With 15 runs the p95 is the slowest run. One run is the ladder and the evidence statement in one read transaction, each leg bounded in a savepoint (`tx.bounded`), plus the policy page: the service's own search for a page of 20 over 25 real published documents the caller reads (role map, scope, ladder, policy step, evidence, hit tags, facets in their own transaction). The script prints the ladder and evidence alone too, which is what the first measurement timed. One kept database, re-timed with the script fixed (below), Docker Desktop on the development Mac, load average 5 to 6.
+
+| Case | Query | Stage | Median | p95 | Ladder and evidence alone (median, p95) | Target p95 |
+| --- | --- | --- | --- | --- | --- | --- |
+| one word | a title word (24 titles, 2,944 documents) | all, capped | 51.8 ms | 56.7 ms | 15.2, 18.3 ms | 20 ms |
+| two words | the first two words of a title | all | 47.6 ms | 51.7 ms | 12.9, 14.9 ms | 20 ms |
+| three words | its first three words (10 matches) | all | 45.3 ms | 49.5 ms | 10.6, 12.5 ms | 20 ms |
+| a word in every document | 20,026 documents | all, capped | 103.8 ms | 110.7 ms | 58.3, 60.8 ms | 80 ms |
+| a two-letter prefix | `fo` while typing | all, capped | 109.7 ms | 116.2 ms | 63.4, 66.2 ms | 80 ms |
+| a typo | one letter changed | corrected | 58.2 ms | 66.5 ms | 23.4, 26.8 ms | 120 ms |
+| a question | eight words, three of them in the corpus | any, capped | 139.5 ms | 145.4 ms | 90.1, 91.8 ms | 120 ms |
+
+The policy page alone: 36.8 ms median, 51.2 ms p95 over 105 runs. The same database timed with the script of the first measurement (commit 71e14a7f, ladder and evidence only, each leg its own transaction): a title word 14.1 and 15.1 ms, a common body word 44.3 and 46.4 ms (the new code: 15.2 and 18.3, and 45.6 and 47.6 for the same word), a three-word query 11.7 and 12.8 ms.
+
+The first table of this round (one word 118.7 ms median, 529.7 ms p95) was not a 4x regression of the code. It summed the policy page into each case where the first measurement had timed the ladder alone; its p95 of 15 runs was one run under a load burst (load average 12 to 15, at times 40 to 60); and the timing script built a new policy fixture (a folder and 25 documents) on every run, so a reused database grew a folder per run and the policy page rose from 38 to 53 ms over 11 folders (fixed: one fixture per database, reused; the two- and three-word title and the common word are now picked the same way on every load). Measured per statement, the ranked ladder for one word costs 1 to 2 ms more than at 71e14a7f: the facets statement's safe-row checks (two index probes per candidate up to the 1,000-row bound, about 1.5 ms, owner decision 2026-11-30) and the savepoint seam (4 round trips per leg against the old transaction's 5). Sequential scans stay off inside the savepoint; no leg waits on a lock.
+
+What the policy page costs: about 36 ms for 25 hits, the same policy step as the legacy search plus the ranked ladder and its seam (on one small database, the same 25 hits: legacy 26.1 ms, ranked 33.9 ms median). Per set, not per hit: the role map (two statements per folder unless another request of the epoch already read the tree), the dependency closure walk (8 to 10 ms, a sequential scan of `documents` because the planner expects 1,000 pairs), prefetch (4 ms), and about 10 ms of JavaScript (facts copied with `structuredClone`, model validation, projection). A 20 ms p95 for one to three words would need that page under about 5 ms: an indexed closure walk, a warm role map, no per-search copies of cached facts, and the seam's round trips merged. None of it is in this item. Deviation (owner, 2026-12-01, "Land now, speed up later"): the timing milestone is not met; the p95 of one, two and three words stays above twice the target (stop condition 2), the measured numbers above stand, and [DG-503](../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
+
+The first measurement (2026-11-30, 40 and 100 rounds, before the cost rules) gave a title word 26.4 ms median, 40.7 ms p95; a common body word 89.3 and 107.7 ms; a three-word question 25.0 and 34.9 ms. Two cost rules came out of it (title word 246 ms, common word 319 ms p95 before them):
+
+- The planner chose a sequential scan for a word in most documents, which reads every `tsv` out of line; the facets statement spent 140 ms there, the body statement up to 640 ms. Every search leg now runs with sequential scans off, inside its savepoint (`tx.bounded`); the index finds the same rows in 5 ms.
+- The candidate CTE keeps the columns the scope, filters and bound read, so no match is read twice (about 10 ms less per statement).
+
 ## Inputs
 
 - [Contract 2](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-ranking-and-query.md) and [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (binding).
@@ -57,6 +82,8 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 - Word forms: `simple` tokens plus `english` stems; a pack may add `german` (O1, default taken, not yet confirmed).
 - A stage ranks the newest 1,000 matches (O6), fragments are a fallback only (O7), and the kinds `catalog-entry`, `theme`, `document-design` and `story-template` stay out of content results unless asked for by kind (O8). Defaults taken, not yet confirmed.
 - Owner, 2026-11-30: kind tabs with counts, catalog entries after assets, the "Your copy" label, the timeline with the Updated/Created switch, owner avatars on rows, the tags chip and tags on the preview, Open and Open tab.
+- Owner, 2026-11-30, "Safe now, exact later": counts, the timeline and tag counts take only the rows the scope alone decides, those without pinned parts, catalog sources or a copy origin (the policy's own closure checks of the indexed revision), so they never count a document the caller cannot open; they may undercount until DG-500 makes them exact.
+- Owner, 2026-12-01, "Land now, speed up later": the item lands with the timing measured below; the timing milestone is not met and stays unticked (a recorded deviation), and [DG-503](../DG-503-search-faster-permission-check/item.md) speeds up the policy page.
 
 ## Boundaries
 

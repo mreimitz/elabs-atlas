@@ -1,5 +1,11 @@
 import { StoreError } from "./store-errors.mjs";
-import { searchTagTerms, suggestionKey, tagKey } from "./tag-text.mjs";
+import {
+  normalizeTag,
+  SEARCH_TAG_TERMS,
+  searchTagTerms,
+  suggestionKey,
+  tagKey,
+} from "./tag-text.mjs";
 import { IdentityError, sessionAccess } from "./identity.mjs";
 import {
   administratorMemoKey,
@@ -40,7 +46,35 @@ import {
   CURATED_ROOT_SLOTS,
   DESIGN_AREA_CHILDREN,
 } from "./area-slots.mjs";
-import { documentFields, publishedItemTimes } from "./item-fields.mjs";
+import {
+  documentFields,
+  ownerField,
+  publishedItemTimes,
+} from "./item-fields.mjs";
+import {
+  AREAS,
+  CANDIDATES,
+  MAX_HITS,
+  MAX_WORDS,
+  OVERFETCH,
+  PAGE_MAX,
+  PART_TYPES,
+  STATEMENT_MS,
+  compileStatement,
+  compiledQuery,
+  evidenceStatement,
+  hitState,
+  partLink,
+  rankedPosition,
+  rankedStages,
+  referenceStatement,
+  boundedLeg,
+  searchDateRange,
+  withoutDeniedPage,
+  timelineOf,
+  typedTerms,
+  usedInStatement,
+} from "./search-query.mjs";
 import {
   assembleRenderSnapshot,
   scopedRenderMembers,
@@ -103,6 +137,110 @@ export const AREA_COMPLETE = Symbol("atlas.area-complete");
  * content engine's matcher (`SEARCH_MAX_WORDS`) refuses more anyway.
  */
 const SEARCH_INDEX_MAX_WORDS = 16;
+/**
+ * DG-480: the arguments only a ranked search (`ranked: true`) takes
+ * (contract 3, section 2).
+ */
+const RANKED_SEARCH_KEYS = Object.freeze([
+  "ranked",
+  "objective",
+  "mode",
+  "literal",
+  "typing",
+  "partTypes",
+  "area",
+  "tags",
+  "dateField",
+  "from",
+  "to",
+  "sort",
+]);
+/** DG-480: at most this many characters of a part's label. */
+const SEARCH_LABEL_MAX = 200;
+/** A stored document kind, as search's `kinds` take it. */
+const STORED_KIND = /^[a-z][a-z0-9-]{0,63}$/;
+const oneOf = (value, values) =>
+  value === undefined || values.includes(value)
+    ? value
+    : factFailure("invalid-input");
+const flag = (value) =>
+  value === undefined || value === true
+    ? value === true
+    : factFailure("invalid-input");
+/** A list of 1 to `max` distinct strings, each passing `ok`. */
+function distinctList(value, max, ok) {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > max ||
+    new Set(value).size !== value.length ||
+    value.some((item) => typeof item !== "string" || !ok(item))
+  )
+    factFailure("invalid-input");
+  return value;
+}
+/**
+ * DG-480: a ranked search's arguments, validated (contract 3, section 2).
+ * The old find's second pass (`withoutTitleHits`, `excludeIds`), its
+ * `withoutComments` and `folderPaths` belong to the old search only.
+ */
+function rankedArguments(input) {
+  for (const key of [
+    "withoutTitleHits",
+    "withoutComments",
+    "excludeIds",
+    "folderPaths",
+  ])
+    if (input[key] !== undefined) factFailure("invalid-input");
+  const objective = oneOf(input.objective, ["find", "jump", "reference"]);
+  const partTypes = distinctList(input.partTypes, 8, (t) =>
+    PART_TYPES.includes(t),
+  );
+  if (partTypes && objective !== "reference") factFailure("invalid-input");
+  // A date-only `to` keeps its whole day (`toBefore`, contract 3).
+  const range = searchDateRange(input.from, input.to);
+  if (!range) factFailure("invalid-input");
+  return {
+    objective: objective ?? "find",
+    mode: oneOf(input.mode, ["all", "any"]) ?? "all",
+    literal: flag(input.literal),
+    typing: flag(input.typing),
+    titleOnly: flag(input.titleOnly),
+    partTypes,
+    area: oneOf(input.area, AREAS),
+    tags:
+      distinctList(input.tags, SEARCH_TAG_TERMS, (t) => t.length <= 160) ?? [],
+    dateField: oneOf(input.dateField, ["updated", "created"]) ?? "updated",
+    ...range,
+    sort: oneOf(input.sort, ["relevance", "updated"]) ?? "relevance",
+    kinds: distinctList(input.kinds, 16, (k) => STORED_KIND.test(k)),
+    withinFolderId:
+      input.withinFolderId === undefined
+        ? undefined
+        : requireUuid(input.withinFolderId),
+  };
+}
+/**
+ * DG-480 (A5): the old search's input of a ranked search's arguments. Its
+ * `tags` reach it as `tag:` terms (`legacySearch`); `area`, `dateField`,
+ * `from`, `to`, `sort` and `mode` it ignores (contract 1.45.0).
+ */
+function legacyInput(input) {
+  const out = {};
+  for (const key of [
+    "actor",
+    "query",
+    "titleOnly",
+    "kinds",
+    "withinFolderId",
+    "position",
+    "limit",
+  ])
+    if (input[key] !== undefined) out[key] = input[key];
+  if (out.position === undefined) out.position = null;
+  return out;
+}
 /**
  * DG-281: a scan with `skipMissing` skips a candidate whose facts load finds a
  * record gone (the store's own `not-found`, e.g. a proposal whose target or
@@ -2302,358 +2440,18 @@ export function createManagedReadServices(config) {
           "folderPaths",
           "position",
           "limit",
+          ...RANKED_SEARCH_KEYS,
         ],
         async (tx, actor, now) => {
-          const { position, limit } = input;
-          pageArguments(position, limit);
-          if (typeof input.query !== "string" || !input.query.trim())
-            factFailure("invalid-input");
-          // DG-319: the `tag:` terms select by tag; the rest is the text.
-          let tagTerms, query;
-          try {
-            ({ tags: tagTerms, rest: query } = searchTagTerms(input.query));
-          } catch {
-            factFailure("invalid-input");
-          }
-          const textless = query === "";
-          const tagKeys = tagTerms.map(tagKey);
-          if (tagKeys.length && !tx.tags) factFailure();
-          if (input.titleOnly !== undefined && input.titleOnly !== true)
-            factFailure("invalid-input");
-          // DG-284 (Q7): only the authorized title is matched; no comments.
-          const titleOnly = input.titleOnly === true;
-          // DG-331: the find's second pass leaves the title hits out.
-          for (const key of ["withoutTitleHits", "withoutComments"])
-            if (input[key] !== undefined && input[key] !== true)
+          // DG-480: `ranked: true` asks for the ranked search (contract 3);
+          // its arguments come only with it.
+          if (input.ranked === undefined) {
+            if (RANKED_SEARCH_KEYS.some((key) => input[key] !== undefined))
               factFailure("invalid-input");
-          const withoutTitleHits = input.withoutTitleHits === true;
-          if (titleOnly && withoutTitleHits) factFailure("invalid-input");
-          // DG-331: the title hits the second pass leaves out by id.
-          const excludeIds = input.excludeIds;
-          if (
-            excludeIds !== undefined &&
-            (!withoutTitleHits ||
-              !Array.isArray(excludeIds) ||
-              excludeIds.length < 1 ||
-              excludeIds.length > EXCLUDE_IDS_MAX ||
-              new Set(excludeIds).size !== excludeIds.length)
-          )
-            factFailure("invalid-input");
-          excludeIds?.forEach(requireUuid);
-          // DG-331: the kinds the candidate query keeps.
-          const kinds = input.kinds;
-          if (
-            kinds !== undefined &&
-            (!Array.isArray(kinds) ||
-              kinds.length < 1 ||
-              kinds.length > 16 ||
-              new Set(kinds).size !== kinds.length ||
-              kinds.some(
-                (k) =>
-                  typeof k !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(k),
-              ))
-          )
-            factFailure("invalid-input");
-          // DG-331: the folder tree the candidates come from.
-          const within =
-            input.withinFolderId === undefined
-              ? undefined
-              : requireUuid(input.withinFolderId);
-          if (input.folderPaths !== undefined && input.folderPaths !== true)
-            factFailure("invalid-input");
-          const paths = input.folderPaths === true ? {} : null;
-          if (typeof loadEngine !== "function") factFailure();
-          const { matchDocumentText, searchDisplayText, queryWords } =
-            await loadEngine();
-          if (
-            typeof matchDocumentText !== "function" ||
-            typeof searchDisplayText !== "function"
-          )
-            factFailure();
-          // DG-216: a first page with words also searches comments, on its
-          // own read connection while the documents are searched here.
-          const commentsAside =
-            position === null &&
-            !titleOnly &&
-            input.withoutComments !== true &&
-            tagKeys.length === 0 &&
-            searchComments &&
-            commentQueryWords(query).length > 0
-              ? searchCommentsAside(store, commentSearch, actor, query, (hit) =>
-                  project.validateManagedModel("CommentSearchHit", hit),
-                )
-              : null;
-          const ledger = scanLedger(tx),
-            { remaining, charge } = ledger;
-          // DG-245: with the search index, the candidates are only the
-          // documents whose text the caller's folder roles let them match
-          // and whose indexed text holds every query word (see
-          // `documents.listCandidates` `searchScope`); every returned
-          // candidate is still authorized and matched below. Without it (an
-          // unfinished backfill, a tenant past ROLE_MAP_FOLDERS, a query the
-          // matcher refuses) the candidates are the documents the caller
-          // could read at all (DG-337 `readScope`, below).
-          let narrowing = {};
-          // DG-331: whether the index (or tag terms alone) selected them.
-          let indexed = textless;
-          const words =
-            !textless && typeof queryWords === "function"
-              ? queryWords(query)
-              : [];
-          if (
-            words.length >= 1 &&
-            words.length <= SEARCH_INDEX_MAX_WORDS &&
-            (await tx.readModels.documents.searchIndexReady?.()) === true
-          ) {
-            const roles = await folderRoles(tx, actor, now, {
-              asSearch: true,
-            });
-            if (roles) indexed = true;
-            if (roles)
-              narrowing = {
-                searchScope: {
-                  ...readScope(roles, actor),
-                  // As the index stores text (search-text.mjs `storable`).
-                  words: words.map((w) =>
-                    w.replaceAll("\0", "\n").toWellFormed(),
-                  ),
-                },
-              };
-          } else {
-            // DG-337: without the index (or with tag terms alone), the
-            // candidates are still only the documents the caller could read
-            // at all (see `documents.listCandidates` `readScope`), so a
-            // hidden one is never examined or counted; each is authorized
-            // and matched below as before.
-            const roles = await folderRoles(tx, actor, now, {
-              asSearch: true,
-            });
-            if (roles) narrowing = { readScope: readScope(roles, actor) };
+            return legacySearch(tx, actor, now, input);
           }
-          // Authorized text matched on this page (see SEARCH_MATCH_BUDGET).
-          let matched = 0;
-          // DG-319: each hit's folder, for a project file's tags.
-          const hitFolders = new Map();
-          const loadFacts = (action, resource) =>
-            createFactsLoader({
-              ...settings,
-              readBudget: remaining,
-              sharedReads: true,
-            }).load(tx, {
-              actor,
-              now,
-              action,
-              resource,
-              operation: {},
-            });
-          const denied = (decision) =>
-            !decision.allowed && SCAN_SKIPPED_DENIALS.includes(decision.code);
-          const page = await policyScan(tx, {
-            ledger,
-            limit,
-            position,
-            fetch: (reads, after, n) =>
-              reads.documents.listCandidates({
-                tenantId: settings.tenantId,
-                after,
-                limit: n,
-                ...narrowing,
-                ...(tagKeys.length ? { tagKeys } : {}),
-                ...(kinds ? { kinds } : {}),
-                ...(within ? { folderTree: within } : {}),
-                ...(excludeIds ? { excludeIds } : {}),
-                // DG-245: the page's rows in batches; DG-331: with each
-                // head's pinned closure (`sets`).
-                prefetch: {
-                  budget: prefetchBudget(remaining),
-                  sets: true,
-                },
-              }),
-            load: async (c) => {
-              const head = {
-                kind: "document",
-                id: c.id,
-                revisionId: c.headRevisionId,
-              };
-              const skip = (readConsumption) => ({
-                facts: {
-                  readConsumption,
-                  decision: { allowed: false, code: "not-found" },
-                },
-                resource: head,
-              });
-              // 1. From metadata only (the candidate row, its folder chain
-              // and grants), before any content loads: which text could the
-              // caller match? Both later reads need folder access, so a
-              // folder the caller cannot reach loads no content at all.
-              const place = { kind: "folder", id: c.folderId };
-              const folderFacts = await loadFacts("folder.read", place);
-              const access = effectiveFolderAccess({
-                facts: folderFacts,
-                actor,
-                now,
-                folderId: c.folderId,
-              });
-              if (!access.allowed)
-                return denied(access)
-                  ? skip(folderFacts.readConsumption)
-                  : // Unavailable or unknown policy state: fail closed.
-                    {
-                      facts: {
-                        readConsumption: folderFacts.readConsumption,
-                        decision: access,
-                      },
-                      resource: place,
-                    };
-              charge(folderFacts.readConsumption);
-              const author = draftAccess(access, c, actor.id) !== null;
-              // 2. Only the closure that will be matched is loaded: the head
-              // for an author (never then also the publication), else the
-              // current publication.
-              if (author) {
-                const headFacts = await loadFacts("document.read", head);
-                const headDecision = policyDecision(
-                  headFacts,
-                  actor,
-                  now,
-                  "document.read",
-                  head,
-                );
-                if (!headDecision.allowed)
-                  return denied(headDecision)
-                    ? skip(headFacts.readConsumption)
-                    : {
-                        facts: {
-                          readConsumption: headFacts.readConsumption,
-                          decision: headDecision,
-                        },
-                        resource: head,
-                      };
-                try {
-                  authoringExists(
-                    headFacts,
-                    actor,
-                    now,
-                    headFacts.documents[c.id],
-                  );
-                } catch (e) {
-                  if (e.code !== "not-found") throw e;
-                  return skip(headFacts.readConsumption);
-                }
-                return {
-                  facts: {
-                    readConsumption: headFacts.readConsumption,
-                    decision: headDecision,
-                    view: { source: "head", facts: headFacts },
-                  },
-                  resource: head,
-                };
-              }
-              // Already charged above: nothing more was read.
-              if (c.publicationId === null) return skip({});
-              const current = { kind: "publication", id: c.publicationId };
-              const publicationFacts = await loadFacts(
-                "publication.read",
-                current,
-              );
-              return {
-                facts: {
-                  readConsumption: publicationFacts.readConsumption,
-                  decision: policyDecision(
-                    publicationFacts,
-                    actor,
-                    now,
-                    "publication.read",
-                    current,
-                  ),
-                  view: { source: "publication", facts: publicationFacts },
-                },
-                resource: current,
-              };
-            },
-            decide: (facts) => facts.decision,
-            toItem: (c, { view }) => {
-              const { facts } = view;
-              let text, title, kind, folderId;
-              if (view.source === "head") {
-                const d = facts.documents[c.id];
-                text = facts.revisions[d.headRevisionId]?.yaml;
-                ({ title, kind, folderId } = d);
-              } else {
-                const p = facts.publications[c.publicationId];
-                if (!p || p.documentId !== c.id) factFailure();
-                text = facts.revisions[p.revisionId]?.yaml;
-                ({ title, kind, folderId } =
-                  project.projectPublishedDocumentItem(
-                    publishedItem(p, facts),
-                  ));
-              }
-              if (typeof text !== "string") factFailure();
-              hitFolders.set(c.id, c.folderId);
-              if (paths) {
-                const shown = visibleFolderId(facts, actor, now, folderId);
-                if (shown !== null && !Object.hasOwn(paths, shown))
-                  paths[shown] = visibleFolderPath(facts, actor, now, shown);
-              }
-              // DG-319: tag terms alone: the tags selected the hit.
-              if (textless)
-                return project.validateManagedModel("SearchHit", {
-                  id: c.id,
-                  title: searchDisplayText(title),
-                  kind,
-                  folderId: visibleFolderId(facts, actor, now, folderId),
-                  source: view.source,
-                  titleMatch: false,
-                  titleRanges: [],
-                  matches: [],
-                });
-              // The per-page match budget: past it, this candidate starts
-              // the next page (the page's first match always fits).
-              // DG-284 (Q7): title-only matches the title and no text.
-              const cost = title.length + (titleOnly ? 0 : text.length);
-              if (matched > 0 && matched + cost > searchMatchBudget)
-                return SCAN_DEFER;
-              matched += cost;
-              const match = matchDocumentText({
-                title,
-                text: titleOnly ? "" : text,
-                query,
-                kind,
-              });
-              if (
-                !match ||
-                (titleOnly && !match.titleMatch) ||
-                (withoutTitleHits && match.titleMatch)
-              )
-                return undefined;
-              return project.validateManagedModel("SearchHit", {
-                id: c.id,
-                // Control characters and lone surrogates become one
-                // replacement unit each, so the title ranges stay valid.
-                title: searchDisplayText(title),
-                kind,
-                folderId: visibleFolderId(facts, actor, now, folderId),
-                source: view.source,
-                titleMatch: match.titleMatch,
-                titleRanges: (match.titleRanges ?? []).slice(0, 32),
-                matches: (match.reasons ?? []).slice(0, 16),
-              });
-            },
-          });
-          await attachHitTags(tx, page.items ?? [], hitFolders);
-          if (paths) {
-            // Only the folders of this page's hits.
-            const kept = {};
-            for (const hit of page.items ?? [])
-              if (hit.folderId !== null && Object.hasOwn(paths, hit.folderId))
-                kept[hit.folderId] = paths[hit.folderId];
-            page.folderPaths = kept;
-          }
-          // DG-216: the first page also carries the comment threads whose
-          // text holds every word, each decided by the comment policy; none
-          // when that search failed or was not ready in time.
-          if (!commentsAside) return { ...page, indexed };
-          return { ...page, indexed, comments: await commentsAside.take() };
+          if (input.ranked !== true) factFailure("invalid-input");
+          return rankedSearch(tx, actor, now, input);
         },
       );
     },
@@ -2825,6 +2623,827 @@ export function createManagedReadServices(config) {
       );
     },
   };
+  /**
+   * DG-480 (RS-38 contracts 2 and 3): the ranked search. The statements of
+   * `search-query.mjs` select and rank within the caller's scope (A1: the
+   * folder roles of `folderRoles`, decided as search's own folder check);
+   * only the page's rows (its limit plus OVERFETCH, never refilled: A6) are
+   * then decided by the policy, exactly as the old search decides a
+   * candidate (A2). A hit whose indexed source or revision is not the one
+   * the policy authorized is dropped (A3), and its evidence parts are read
+   * from that very source and revision (A4). While the part index is not
+   * built, or the folder roles cannot be read in one set, the old search
+   * answers with `indexed: false` (A5). Each statement leg runs in this
+   * read transaction through its bounded savepoint (`tx.bounded`), the
+   * evidence after the policy step in the same transaction; one that runs
+   * out of time ends the search with what it found (`partial`). A
+   * correction no hit of its page survives is never shown (contract 2,
+   * section 6): the answer is then the original words' `none`.
+   */
+  async function rankedSearch(tx, actor, now, input) {
+    const { position, limit } = input;
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > settings.readBudget.candidates
+    )
+      factFailure("invalid-input");
+    // A continuation of the old search's answer (A5) stays the old search.
+    const legacy = async () => ({
+      ...(await legacySearch(tx, actor, now, legacyInput(input), {
+        tags: input.tags,
+      })),
+      indexed: false,
+    });
+    if (typeof position === "string") {
+      requireUuid(position);
+      return legacy();
+    }
+    const at = rankedPosition(position);
+    if (at === undefined) factFailure("invalid-input");
+    const args = rankedArguments(input);
+    if (typeof input.query !== "string" || !input.query.trim())
+      factFailure("invalid-input");
+    let tagLabels, rest;
+    try {
+      ({ tags: tagLabels, rest } = searchTagTerms(input.query));
+    } catch {
+      factFailure("invalid-input");
+    }
+    const typed = typedTerms(rest);
+    for (const label of args.tags) {
+      const tag = normalizeTag(label);
+      if (tag === null) factFailure("invalid-input");
+      if (!tagLabels.some((t) => tagKey(t) === tagKey(tag)))
+        tagLabels.push(tag);
+    }
+    if (tagLabels.length > SEARCH_TAG_TERMS) factFailure("invalid-input");
+    const kinds = [...new Set([...(args.kinds ?? []), ...typed.kinds])];
+    if (kinds.length > 16) factFailure("invalid-input");
+    if (typeof loadEngine !== "function") factFailure();
+    const { searchDisplayText, queryWords, searchRangesOf, snippetOf } =
+      await loadEngine();
+    if (
+      [searchDisplayText, queryWords, searchRangesOf, snippetOf].some(
+        (f) => typeof f !== "function",
+      )
+    )
+      factFailure();
+    const words = queryWords(typed.rest).slice(0, MAX_WORDS);
+    // Tag terms alone match no text: the old search answers them.
+    if (!words.length) return legacy();
+    if (!(await tx.readModels.documents.rankedSearchReady?.())) {
+      if (at !== null) factFailure("invalid-input");
+      return legacy();
+    }
+    const roles = await folderRoles(tx, actor, now, { asSearch: true });
+    if (!roles) {
+      if (at !== null) factFailure("invalid-input");
+      return legacy();
+    }
+    const scope = {
+      drafts: roles.drafts,
+      readable: roles.readable,
+      unsettled: roles.unsettled,
+      actorId: actor.id,
+    };
+    const filters = {
+      kinds: kinds.length ? kinds : undefined,
+      withinFolderId: args.withinFolderId,
+      area: args.area ?? typed.area,
+      tagKeys: tagLabels.map(tagKey),
+      dateField: args.dateField,
+      from: args.from,
+      to: args.to,
+      toBefore: args.toBefore,
+      titleOnly: args.titleOnly,
+      sort: args.sort,
+    };
+    const size = Math.min(limit, PAGE_MAX);
+    // DG-216: a first page also finds comment threads, as before.
+    const commentsAside =
+      at === null &&
+      args.objective !== "reference" &&
+      !args.titleOnly &&
+      tagLabels.length === 0 &&
+      searchComments &&
+      commentQueryWords(typed.rest).length > 0
+        ? searchCommentsAside(store, commentSearch, actor, typed.rest, (hit) =>
+            project.validateManagedModel("CommentSearchHit", hit),
+          )
+        : null;
+    const leg = boundedLeg(tx);
+    let answer =
+      args.objective === "reference"
+        ? await referenceStage({ leg, words, args, scope, filters, at, size })
+        : await rankedStages({
+            leg,
+            words,
+            typing: args.typing,
+            mode: args.mode,
+            literal: args.literal,
+            namedOnly: args.objective === "jump",
+            scope,
+            filters,
+            position: at,
+            size,
+            now,
+          });
+    // A word compiler that ran out of time: no words to mark.
+    if (!answer.q) answer.q = compiledQuery(words, []);
+    // A2: the policy decides the page's documents, in rank order.
+    const rows = answer.rows;
+    const ledger = scanLedger(tx);
+    const order = new Map();
+    for (const row of rows)
+      if (!order.has(row.document_id)) order.set(row.document_id, order.size);
+    const views = new Map();
+    let examined = rows.length;
+    if (order.size) {
+      const scanned = await policyScan(tx, {
+        ledger,
+        limit: order.size,
+        position: null,
+        fetch: async (reads) => {
+          const found = await reads.documents.listCandidates({
+            tenantId: settings.tenantId,
+            ids: [...order.keys()],
+            after: null,
+            limit: order.size,
+            prefetch: { budget: prefetchBudget(ledger.remaining), sets: true },
+          });
+          return {
+            items: [...found.items].sort(
+              (a, b) => order.get(a.id) - order.get(b.id),
+            ),
+            exhausted: true,
+          };
+        },
+        load: searchCandidateLoad(tx, actor, now, ledger),
+        decide: (facts) => facts.decision,
+        toItem: (c, { view }) => {
+          views.set(c.id, { c, view });
+          return c.id;
+        },
+      });
+      // A read-budget stop: the rows after the last one decided wait.
+      if (!scanned.exhausted) {
+        const last = order.get(scanned.nextPosition);
+        examined = rows.findIndex((row) => order.get(row.document_id) > last);
+        if (examined < 0) examined = rows.length;
+      }
+    }
+    const taken = [];
+    let consumed = 0;
+    for (let i = 0; i < examined && taken.length < size; i++) {
+      consumed = i + 1;
+      const row = rows[i],
+        seen = views.get(row.document_id);
+      if (!seen) continue;
+      const { c, view } = seen;
+      // A3: the indexed row is the text the policy authorized, or nothing.
+      const authorized =
+        view.source === "head"
+          ? view.facts.documents[c.id]?.headRevisionId
+          : view.facts.publications[c.publicationId]?.revisionId;
+      if (view.source !== row.source || authorized !== row.revision_id)
+        continue;
+      taken.push({ row, c, view });
+    }
+    // Contract 2, section 6: a correction is shown only with a hit; a first
+    // page whose rows the policy step all removed answers stage `none` (a
+    // read-budget stop removed nothing, it only stopped).
+    if (
+      at === null &&
+      !taken.length &&
+      (answer.stage === "corrected" || examined === rows.length)
+    ) {
+      answer = withoutDeniedPage(answer, 0);
+      consumed = 0;
+    }
+    const more = consumed < answer.rows.length || !answer.ended;
+    const nextOffset = (at?.o ?? 0) + consumed;
+    let capped = answer.capped;
+    let nextPosition = null;
+    if (more && consumed > 0) {
+      if (nextOffset >= MAX_HITS) capped = true;
+      else
+        nextPosition = {
+          s: answer.stage,
+          ...(answer.stage === "corrected" ? { c: answer.q.words } : {}),
+          o: nextOffset,
+        };
+    }
+    let partial = answer.partial;
+    const q = answer.q;
+    const ranges = (text) => searchRangesOf(text, q.words, q.stems);
+    const display = (text) => searchDisplayText(text ?? "");
+    const marked = (field, text, max) => {
+      const shown = display(text);
+      return snippetOf({ field, text: shown, ranges: ranges(shown) }, max);
+    };
+    const partOf = (documentId, p) => {
+      const label = marked("boxTitle", p.label, SEARCH_LABEL_MAX);
+      const part = {
+        type: p.part_type,
+        id: p.part_id ?? null,
+        label: label.text,
+        labelRanges: label.ranges,
+      };
+      if (p.body) {
+        const snippet = marked("description", p.body);
+        if (snippet.text)
+          part.snippet = { text: snippet.text, ranges: snippet.ranges };
+      }
+      return part;
+    };
+    // The page's documents as their authorized text names them.
+    const hitFolders = new Map();
+    const shown = taken.map(({ row, c, view }) => {
+      const { facts } = view;
+      let title, kind, folderId;
+      if (view.source === "head")
+        ({ title, kind, folderId } = facts.documents[c.id]);
+      else {
+        const p = facts.publications[c.publicationId];
+        if (!p || p.documentId !== c.id) factFailure();
+        ({ title, kind, folderId } = project.projectPublishedDocumentItem(
+          publishedItem(p, facts),
+        ));
+      }
+      hitFolders.set(c.id, c.folderId);
+      return {
+        row,
+        fields: {
+          id: c.id,
+          title: display(title),
+          kind,
+          folderId: visibleFolderId(facts, actor, now, folderId),
+          state: hitState(row),
+          updatedAt: new Date(row.updated_at).toISOString(),
+          createdAt: new Date(row.created_at).toISOString(),
+          ...ownerField(facts.documents[c.id]?.ownerId, undefined, facts),
+        },
+      };
+    });
+    let items;
+    if (args.objective === "reference") {
+      // `usedIn`: the documents in the caller's scope referencing each one.
+      const usedIn = new Map();
+      const ids = [...new Set(shown.map((s) => s.fields.id))];
+      if (
+        ids.length &&
+        !(await leg(STATEMENT_MS, async (send) => {
+          for (const r of (await send(...usedInStatement(ids, scope))).rows)
+            usedIn.set(r.id, r.n);
+        }))
+      )
+        partial = true;
+      items = shown.map(({ row, fields }) =>
+        project.validateManagedModel("SearchReference", {
+          ...fields,
+          ...(row.part_type ? { part: partOf(fields.id, row) } : {}),
+          reference: `ws/${fields.id}`,
+          usedIn: usedIn.get(fields.id) ?? 0,
+        }),
+      );
+    } else {
+      // A4: the evidence of each hit, from the source and revision decided.
+      const evidence = new Map();
+      if (shown.length && q.terms.length) {
+        const finished = await leg(STATEMENT_MS, async (send) => {
+          const found = await send(
+            ...evidenceStatement(
+              shown.map(({ row }) => ({
+                id: row.document_id,
+                source: row.source,
+                revisionId: row.revision_id,
+              })),
+              q.any,
+            ),
+          );
+          for (const r of found.rows) {
+            const list = evidence.get(r.document_id) ?? [];
+            list.push(r);
+            evidence.set(r.document_id, list);
+          }
+        });
+        if (!finished) partial = true;
+      }
+      items = shown.map(({ row, fields }) => {
+        const found = evidence.get(fields.id) ?? [];
+        const parts = found.map((p) => ({
+          ...partOf(fields.id, p),
+          link: partLink(fields.id, {
+            type: p.part_type,
+            id: p.part_id,
+            stepIndex: p.step_index,
+          }),
+        }));
+        const titleRanges = ranges(fields.title).slice(0, 32);
+        const titleMatch =
+          row.tier <= 1 ||
+          (row.tier === 5 &&
+            q.words.every(
+              (word) => searchRangesOf(fields.title, [word]).length > 0,
+            ));
+        return project.validateManagedModel("SearchHit", {
+          id: fields.id,
+          title: fields.title,
+          kind: fields.kind,
+          folderId: fields.folderId,
+          source: row.source,
+          titleMatch,
+          titleRanges,
+          // The old field evidence, for one contract version: the parts'.
+          matches: parts
+            .flatMap((part) =>
+              part.snippet?.text
+                ? [{ field: "description", ...part.snippet }]
+                : part.label
+                  ? [
+                      {
+                        field: "boxTitle",
+                        text: part.label,
+                        ranges: part.labelRanges,
+                      },
+                    ]
+                  : [],
+            )
+            .slice(0, 16),
+          tier: row.tier,
+          updatedAt: fields.updatedAt,
+          createdAt: fields.createdAt,
+          ...(fields.owner ? { owner: fields.owner } : {}),
+          state: fields.state,
+          ...(answer.stage === "any"
+            ? {
+                missing: (row.missing ?? [])
+                  .map((i) => q.termWords[i - 1])
+                  .filter((w) => typeof w === "string"),
+              }
+            : {}),
+          parts,
+          more: Math.max(0, (found[0]?.total ?? 0) - parts.length),
+        });
+      });
+      await attachHitTags(tx, items, hitFolders);
+    }
+    // The facets of a first page (contract 2, section 4).
+    const facets = {};
+    if (at === null && answer.facets) {
+      const groups = answer.facets.groups ?? [];
+      const byKind = {};
+      let all = 0;
+      for (const g of groups)
+        if (g.r) {
+          all += g.n;
+          // The contract bounds the map at 64 kinds.
+          if (g.k in byKind || Object.keys(byKind).length < 64)
+            byKind[g.k] = (byKind[g.k] ?? 0) + g.n;
+        }
+      facets.counts = { all, byKind };
+      facets.timeline = timelineOf(groups, now);
+      facets.tagCounts = (answer.facets.tags ?? [])
+        .filter((t) => typeof t.tag === "string" && t.tag)
+        .map(({ tag, count }) => ({ tag, count }));
+    }
+    return {
+      items,
+      nextPosition,
+      exhausted: nextPosition === null,
+      policyVersion: String(tx.policyEpoch),
+      indexed: true,
+      stage: answer.stage,
+      ...(answer.corrected !== undefined && answer.stage === "corrected"
+        ? { corrected: answer.corrected }
+        : {}),
+      ...(capped ? { capped: true } : {}),
+      ...(partial ? { partial: true } : {}),
+      ...facets,
+      ...(commentsAside ? { comments: await commentsAside.take() } : {}),
+    };
+  }
+  /**
+   * DG-480: objective `reference` (contract 3, section 1): one statement of
+   * parts by name, in rank order, from `at.o` on.
+   */
+  async function referenceStage({
+    leg,
+    words,
+    args,
+    scope,
+    filters,
+    at,
+    size,
+  }) {
+    const offset = at?.o ?? 0;
+    const answer = {
+      q: null,
+      stage: "none",
+      rows: [],
+      ended: true,
+      capped: false,
+      partial: false,
+      facets: null,
+    };
+    const page = {
+      offset,
+      limit: Math.max(0, Math.min(size + OVERFETCH, MAX_HITS - offset)),
+    };
+    if (!page.limit) return answer;
+    const finished = await leg(STATEMENT_MS, async (send) => {
+      const [sql, values] = compileStatement(words, args.typing);
+      const q = compiledQuery(words, (await send(sql, values)).rows);
+      answer.q = q;
+      if (!q.terms.length) return;
+      const found = (
+        await send(
+          ...referenceStatement({
+            q,
+            scope,
+            filters,
+            partTypes: args.partTypes ?? PART_TYPES,
+            page,
+          }),
+        )
+      ).rows;
+      const total = found[0]?.total ?? 0;
+      if (total >= CANDIDATES) answer.capped = true;
+      answer.rows = found.filter((r) => r.document_id !== null);
+      answer.ended = answer.rows.length < page.limit;
+      if (answer.rows.length) answer.stage = "all";
+    });
+    if (!finished) answer.partial = true;
+    if (!answer.q) answer.q = compiledQuery(words, []);
+    return answer;
+  }
+  /**
+   * The search of DG-111 to DG-337 (see `search`): candidates in id order,
+   * each authorized and then matched by the content engine. DG-480: also
+   * the answer of a ranked search while the part index is not built.
+   */
+  async function legacySearch(tx, actor, now, input, { tags } = {}) {
+    const { position, limit } = input;
+    pageArguments(position, limit);
+    if (typeof input.query !== "string" || !input.query.trim())
+      factFailure("invalid-input");
+    // DG-319: the `tag:` terms select by tag; the rest is the text.
+    let tagTerms, query;
+    try {
+      ({ tags: tagTerms, rest: query } = searchTagTerms(input.query));
+    } catch {
+      factFailure("invalid-input");
+    }
+    const textless = query === "";
+    // DG-480: the ranked search's `tags` argument, as its `tag:` terms (the
+    // old search's one filter of the ranked arguments; the rest it ignores).
+    if (tags !== undefined) {
+      if (!Array.isArray(tags)) factFailure("invalid-input");
+      for (const raw of tags) {
+        const tag = normalizeTag(raw);
+        if (tag === null) factFailure("invalid-input");
+        if (!tagTerms.some((t) => tagKey(t) === tagKey(tag)))
+          tagTerms.push(tag);
+      }
+      if (tagTerms.length > SEARCH_TAG_TERMS) factFailure("invalid-input");
+    }
+    const tagKeys = tagTerms.map(tagKey);
+    if (tagKeys.length && !tx.tags) factFailure();
+    if (input.titleOnly !== undefined && input.titleOnly !== true)
+      factFailure("invalid-input");
+    // DG-284 (Q7): only the authorized title is matched; no comments.
+    const titleOnly = input.titleOnly === true;
+    // DG-331: the find's second pass leaves the title hits out.
+    for (const key of ["withoutTitleHits", "withoutComments"])
+      if (input[key] !== undefined && input[key] !== true)
+        factFailure("invalid-input");
+    const withoutTitleHits = input.withoutTitleHits === true;
+    if (titleOnly && withoutTitleHits) factFailure("invalid-input");
+    // DG-331: the title hits the second pass leaves out by id.
+    const excludeIds = input.excludeIds;
+    if (
+      excludeIds !== undefined &&
+      (!withoutTitleHits ||
+        !Array.isArray(excludeIds) ||
+        excludeIds.length < 1 ||
+        excludeIds.length > EXCLUDE_IDS_MAX ||
+        new Set(excludeIds).size !== excludeIds.length)
+    )
+      factFailure("invalid-input");
+    excludeIds?.forEach(requireUuid);
+    // DG-331: the kinds the candidate query keeps.
+    const kinds = input.kinds;
+    if (
+      kinds !== undefined &&
+      (!Array.isArray(kinds) ||
+        kinds.length < 1 ||
+        kinds.length > 16 ||
+        new Set(kinds).size !== kinds.length ||
+        kinds.some(
+          (k) => typeof k !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(k),
+        ))
+    )
+      factFailure("invalid-input");
+    // DG-331: the folder tree the candidates come from.
+    const within =
+      input.withinFolderId === undefined
+        ? undefined
+        : requireUuid(input.withinFolderId);
+    if (input.folderPaths !== undefined && input.folderPaths !== true)
+      factFailure("invalid-input");
+    const paths = input.folderPaths === true ? {} : null;
+    if (typeof loadEngine !== "function") factFailure();
+    const { matchDocumentText, searchDisplayText, queryWords } =
+      await loadEngine();
+    if (
+      typeof matchDocumentText !== "function" ||
+      typeof searchDisplayText !== "function"
+    )
+      factFailure();
+    // DG-216: a first page with words also searches comments, on its
+    // own read connection while the documents are searched here.
+    const commentsAside =
+      position === null &&
+      !titleOnly &&
+      input.withoutComments !== true &&
+      tagKeys.length === 0 &&
+      searchComments &&
+      commentQueryWords(query).length > 0
+        ? searchCommentsAside(store, commentSearch, actor, query, (hit) =>
+            project.validateManagedModel("CommentSearchHit", hit),
+          )
+        : null;
+    const ledger = scanLedger(tx),
+      { remaining } = ledger;
+    // DG-245: with the search index, the candidates are only the
+    // documents whose text the caller's folder roles let them match
+    // and whose indexed text holds every query word (see
+    // `documents.listCandidates` `searchScope`); every returned
+    // candidate is still authorized and matched below. Without it (an
+    // unfinished backfill, a tenant past ROLE_MAP_FOLDERS, a query the
+    // matcher refuses) the candidates are the documents the caller
+    // could read at all (DG-337 `readScope`, below).
+    let narrowing = {};
+    // DG-331: whether the index (or tag terms alone) selected them.
+    let indexed = textless;
+    const words =
+      !textless && typeof queryWords === "function" ? queryWords(query) : [];
+    if (
+      words.length >= 1 &&
+      words.length <= SEARCH_INDEX_MAX_WORDS &&
+      (await tx.readModels.documents.searchIndexReady?.()) === true
+    ) {
+      const roles = await folderRoles(tx, actor, now, {
+        asSearch: true,
+      });
+      if (roles) indexed = true;
+      if (roles)
+        narrowing = {
+          searchScope: {
+            ...readScope(roles, actor),
+            // As the index stores text (search-text.mjs `storable`).
+            words: words.map((w) => w.replaceAll("\0", "\n").toWellFormed()),
+          },
+        };
+    } else {
+      // DG-337: without the index (or with tag terms alone), the
+      // candidates are still only the documents the caller could read
+      // at all (see `documents.listCandidates` `readScope`), so a
+      // hidden one is never examined or counted; each is authorized
+      // and matched below as before.
+      const roles = await folderRoles(tx, actor, now, {
+        asSearch: true,
+      });
+      if (roles) narrowing = { readScope: readScope(roles, actor) };
+    }
+    // Authorized text matched on this page (see SEARCH_MATCH_BUDGET).
+    let matched = 0;
+    // DG-319: each hit's folder, for a project file's tags.
+    const hitFolders = new Map();
+    const page = await policyScan(tx, {
+      ledger,
+      limit,
+      position,
+      fetch: (reads, after, n) =>
+        reads.documents.listCandidates({
+          tenantId: settings.tenantId,
+          after,
+          limit: n,
+          ...narrowing,
+          ...(tagKeys.length ? { tagKeys } : {}),
+          ...(kinds ? { kinds } : {}),
+          ...(within ? { folderTree: within } : {}),
+          ...(excludeIds ? { excludeIds } : {}),
+          // DG-245: the page's rows in batches; DG-331: with each
+          // head's pinned closure (`sets`).
+          prefetch: {
+            budget: prefetchBudget(remaining),
+            sets: true,
+          },
+        }),
+      load: searchCandidateLoad(tx, actor, now, ledger),
+      decide: (facts) => facts.decision,
+      toItem: (c, { view }) => {
+        const { facts } = view;
+        let text, title, kind, folderId;
+        if (view.source === "head") {
+          const d = facts.documents[c.id];
+          text = facts.revisions[d.headRevisionId]?.yaml;
+          ({ title, kind, folderId } = d);
+        } else {
+          const p = facts.publications[c.publicationId];
+          if (!p || p.documentId !== c.id) factFailure();
+          text = facts.revisions[p.revisionId]?.yaml;
+          ({ title, kind, folderId } = project.projectPublishedDocumentItem(
+            publishedItem(p, facts),
+          ));
+        }
+        if (typeof text !== "string") factFailure();
+        hitFolders.set(c.id, c.folderId);
+        if (paths) {
+          const shown = visibleFolderId(facts, actor, now, folderId);
+          if (shown !== null && !Object.hasOwn(paths, shown))
+            paths[shown] = visibleFolderPath(facts, actor, now, shown);
+        }
+        // DG-319: tag terms alone: the tags selected the hit.
+        if (textless)
+          return project.validateManagedModel("SearchHit", {
+            id: c.id,
+            title: searchDisplayText(title),
+            kind,
+            folderId: visibleFolderId(facts, actor, now, folderId),
+            source: view.source,
+            titleMatch: false,
+            titleRanges: [],
+            matches: [],
+          });
+        // The per-page match budget: past it, this candidate starts
+        // the next page (the page's first match always fits).
+        // DG-284 (Q7): title-only matches the title and no text.
+        const cost = title.length + (titleOnly ? 0 : text.length);
+        if (matched > 0 && matched + cost > searchMatchBudget)
+          return SCAN_DEFER;
+        matched += cost;
+        const match = matchDocumentText({
+          title,
+          text: titleOnly ? "" : text,
+          query,
+          kind,
+        });
+        if (
+          !match ||
+          (titleOnly && !match.titleMatch) ||
+          (withoutTitleHits && match.titleMatch)
+        )
+          return undefined;
+        return project.validateManagedModel("SearchHit", {
+          id: c.id,
+          // Control characters and lone surrogates become one
+          // replacement unit each, so the title ranges stay valid.
+          title: searchDisplayText(title),
+          kind,
+          folderId: visibleFolderId(facts, actor, now, folderId),
+          source: view.source,
+          titleMatch: match.titleMatch,
+          titleRanges: (match.titleRanges ?? []).slice(0, 32),
+          matches: (match.reasons ?? []).slice(0, 16),
+        });
+      },
+    });
+    await attachHitTags(tx, page.items ?? [], hitFolders);
+    if (paths) {
+      // Only the folders of this page's hits.
+      const kept = {};
+      for (const hit of page.items ?? [])
+        if (hit.folderId !== null && Object.hasOwn(paths, hit.folderId))
+          kept[hit.folderId] = paths[hit.folderId];
+      page.folderPaths = kept;
+    }
+    // DG-216: the first page also carries the comment threads whose
+    // text holds every word, each decided by the comment policy; none
+    // when that search failed or was not ready in time.
+    if (!commentsAside) return { ...page, indexed };
+    return { ...page, indexed, comments: await commentsAside.take() };
+  }
+  /**
+   * DG-245: a search candidate's policy step (`load` of its policy scan),
+   * shared by the ranked search (DG-480, the page's rows only). From
+   * metadata first (the folder), then only the closure that will be matched:
+   * the head for an author, else the current publication. Denials the scan
+   * skips come back as `not-found`; anything else fails closed.
+   */
+  function searchCandidateLoad(tx, actor, now, ledger) {
+    const { remaining, charge } = ledger;
+    const loadFacts = (action, resource) =>
+      createFactsLoader({
+        ...settings,
+        readBudget: remaining,
+        sharedReads: true,
+      }).load(tx, {
+        actor,
+        now,
+        action,
+        resource,
+        operation: {},
+      });
+    const denied = (decision) =>
+      !decision.allowed && SCAN_SKIPPED_DENIALS.includes(decision.code);
+    return async (c) => {
+      const head = {
+        kind: "document",
+        id: c.id,
+        revisionId: c.headRevisionId,
+      };
+      const skip = (readConsumption) => ({
+        facts: {
+          readConsumption,
+          decision: { allowed: false, code: "not-found" },
+        },
+        resource: head,
+      });
+      // 1. From metadata only (the candidate row, its folder chain
+      // and grants), before any content loads: which text could the
+      // caller match? Both later reads need folder access, so a
+      // folder the caller cannot reach loads no content at all.
+      const place = { kind: "folder", id: c.folderId };
+      const folderFacts = await loadFacts("folder.read", place);
+      const access = effectiveFolderAccess({
+        facts: folderFacts,
+        actor,
+        now,
+        folderId: c.folderId,
+      });
+      if (!access.allowed)
+        return denied(access)
+          ? skip(folderFacts.readConsumption)
+          : // Unavailable or unknown policy state: fail closed.
+            {
+              facts: {
+                readConsumption: folderFacts.readConsumption,
+                decision: access,
+              },
+              resource: place,
+            };
+      charge(folderFacts.readConsumption);
+      const author = draftAccess(access, c, actor.id) !== null;
+      // 2. Only the closure that will be matched is loaded: the head
+      // for an author (never then also the publication), else the
+      // current publication.
+      if (author) {
+        const headFacts = await loadFacts("document.read", head);
+        const headDecision = policyDecision(
+          headFacts,
+          actor,
+          now,
+          "document.read",
+          head,
+        );
+        if (!headDecision.allowed)
+          return denied(headDecision)
+            ? skip(headFacts.readConsumption)
+            : {
+                facts: {
+                  readConsumption: headFacts.readConsumption,
+                  decision: headDecision,
+                },
+                resource: head,
+              };
+        try {
+          authoringExists(headFacts, actor, now, headFacts.documents[c.id]);
+        } catch (e) {
+          if (e.code !== "not-found") throw e;
+          return skip(headFacts.readConsumption);
+        }
+        return {
+          facts: {
+            readConsumption: headFacts.readConsumption,
+            decision: headDecision,
+            view: { source: "head", facts: headFacts },
+          },
+          resource: head,
+        };
+      }
+      // Already charged above: nothing more was read.
+      if (c.publicationId === null) return skip({});
+      const current = { kind: "publication", id: c.publicationId };
+      const publicationFacts = await loadFacts("publication.read", current);
+      return {
+        facts: {
+          readConsumption: publicationFacts.readConsumption,
+          decision: policyDecision(
+            publicationFacts,
+            actor,
+            now,
+            "publication.read",
+            current,
+          ),
+          view: { source: "publication", facts: publicationFacts },
+        },
+        resource: current,
+      };
+    };
+  }
   /**
    * DG-319: each search hit's tags, in place: the document's own, and for a
    * project file its project folder's (a project's tags are its folder's).

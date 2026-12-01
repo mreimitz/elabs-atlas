@@ -165,6 +165,9 @@ export {
   SEARCH_MAX_WORDS,
   searchDisplayText,
   searchIndexText,
+  // DG-480: the ranked search marks words in titles, labels and snippets with these.
+  searchRangesOf,
+  snippetOf,
 } from "../../src/spec/search-fields";
 // DG-479: the part index and the document vectors store the parts of each revision;
 // `searchIndexOfText` answers a revision's body text and part rows from one parse.

@@ -639,7 +639,18 @@ export const PLANNED_OPTIONAL = {
   Revision: ["author"],
   DeletedDocumentItem: ["updatedAt"],
   PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
-  SearchHit: ["tags"],
+  SearchHit: [
+    "tags",
+    // DG-480 (RS-38 contract 3): the ranked search's hit fields.
+    "tier",
+    "updatedAt",
+    "createdAt",
+    "owner",
+    "state",
+    "missing",
+    "parts",
+    "more",
+  ],
 } as const;
 
 /** DG-319 `components.schemas.Tag`: free text, 1 to 40 characters, no control characters. */
@@ -3792,6 +3803,81 @@ export interface SearchHit {
   matches: SearchMatch[];
   /** Optional (DG-319): the document's tags; absent when it has none. */
   tags?: string[];
+  /** DG-480 (ranked search only): how the hit matched, 0 best, 4 some words, 5 a part of a word. */
+  tier?: number;
+  updatedAt?: string;
+  createdAt?: string;
+  owner?: SubjectDisplay;
+  state?: "published" | "draft" | "copy";
+  /** DG-480: in stage `any`, the query words the hit does not hold. */
+  missing?: string[];
+  /** DG-480: at most three parts of the text that hold query words, each with its link. */
+  parts?: SearchPart[];
+  /** DG-480: how many more matching parts the hit holds. */
+  more?: number;
+}
+
+/** DG-480 `SearchPart`: one part of a found document's text. */
+export interface SearchPart {
+  type: (typeof SEARCH_PART_TYPES)[number];
+  id: string | null;
+  label: string;
+  labelRanges: SearchRange[];
+  snippet?: { text: string; ranges: SearchRange[] };
+  link?: string;
+}
+
+export const SEARCH_PART_TYPES = [
+  "element",
+  "flow",
+  "step",
+  "root",
+  "section",
+  "lead",
+  "slide",
+  "scene",
+  "route",
+  "card",
+  "asset",
+] as const;
+
+export const SEARCH_STAGES = [
+  "all",
+  "infix",
+  "corrected",
+  "any",
+  "none",
+] as const;
+
+function parseSearchPart(value: unknown, where: string): SearchPart {
+  const v = shape(
+    value,
+    where,
+    ["type", "id", "label", "labelRanges"],
+    ["snippet", "link"],
+  );
+  const part: SearchPart = {
+    type: oneOf(v.type, `${where}.type`, SEARCH_PART_TYPES),
+    id: nullable(v.id, `${where}.id`, (id, w) =>
+      string(id, w, { min: 1, max: 512 }),
+    ),
+    label: string(v.label, `${where}.label`, { max: 4096 }),
+    labelRanges: array(v.labelRanges, `${where}.labelRanges`, 64, parseRange),
+  };
+  if ("snippet" in v) {
+    const snippet = shape(v.snippet, `${where}.snippet`, ["text", "ranges"]);
+    part.snippet = {
+      text: string(snippet.text, `${where}.snippet.text`, { max: 4096 }),
+      ranges: array(snippet.ranges, `${where}.snippet.ranges`, 64, parseRange),
+    };
+  }
+  if ("link" in v)
+    part.link = string(v.link, `${where}.link`, {
+      min: 1,
+      max: 1024,
+      pattern: /^#/,
+    });
+  return part;
 }
 
 function parseRange(value: unknown, where: string): SearchRange {
@@ -3845,6 +3931,26 @@ export function parseSearchHit(value: unknown, where = "SearchHit"): SearchHit {
     matches: array(v.matches, `${where}.matches`, 16, parseSearchMatch),
   };
   if ("tags" in v) hit.tags = tagList(v.tags, `${where}.tags`);
+  if ("tier" in v) hit.tier = integer(v.tier, `${where}.tier`, 0, 5);
+  if ("updatedAt" in v)
+    hit.updatedAt = dateTime(v.updatedAt, `${where}.updatedAt`, 64);
+  if ("createdAt" in v)
+    hit.createdAt = dateTime(v.createdAt, `${where}.createdAt`, 64);
+  if ("owner" in v) hit.owner = parseSubjectDisplay(v.owner, `${where}.owner`);
+  if ("state" in v)
+    hit.state = oneOf(v.state, `${where}.state`, [
+      "published",
+      "draft",
+      "copy",
+    ] as const);
+  if ("missing" in v)
+    hit.missing = array(v.missing, `${where}.missing`, 16, (word, w) =>
+      string(word, w, { min: 1, max: 256 }),
+    );
+  if ("parts" in v)
+    hit.parts = array(v.parts, `${where}.parts`, 3, parseSearchPart);
+  if ("more" in v)
+    hit.more = integer(v.more, `${where}.more`, 0, Number.MAX_SAFE_INTEGER);
   return hit;
 }
 
@@ -3941,23 +4047,128 @@ export function parseCommentSearchHit(
 /** A `SearchPage` with its DG-216 first-page comment hits (absent on later pages). */
 export interface SearchPageWithComments extends Page<SearchHit> {
   comments?: CommentSearchHit[];
+  /** DG-480 (RS-38 contract 3): the stage that answered a ranked search. */
+  stage?: (typeof SEARCH_STAGES)[number];
+  /** DG-480: in stage `corrected`, the query as corrected. */
+  corrected?: string;
+  /** DG-480: a bound was reached; refine the query. */
+  capped?: true;
+  /** DG-480: a statement ran out of time; the answer holds what finished. */
+  partial?: true;
+  /** DG-480 (first page): the candidates in all and by kind. */
+  counts?: { all: number; byKind: Record<string, number> };
+  /** DG-480 (first page): the counts over time for both dates. */
+  timeline?: {
+    unit: "week" | "month" | "quarter";
+    start: string;
+    end: string;
+    updated: number[];
+    created: number[];
+  };
+  /** DG-480 (first page): the most frequent tags of the candidates. */
+  tagCounts?: { tag: string; count: number }[];
+  /** DG-480: false while the old search answers. */
+  indexed?: boolean;
 }
 
-/** `SearchPage` including the optional `comments` (at most 20); `parseSearchPage` refuses them. */
+const SEARCH_PAGE_EXTRAS = [
+  "comments",
+  "stage",
+  "corrected",
+  "capped",
+  "partial",
+  "counts",
+  "timeline",
+  "tagCounts",
+  "indexed",
+] as const;
+const COUNT = (value: unknown, where: string) =>
+  integer(value, where, 0, Number.MAX_SAFE_INTEGER);
+const KIND_KEY = /^[a-z][a-z0-9-]{0,63}$/;
+
+/**
+ * `SearchPage` including the optional `comments` (at most 20) and the DG-480 answer fields;
+ * `parseSearchPage` refuses them.
+ */
 export function parseSearchResponse(value: unknown): SearchPageWithComments {
-  const v = shape(value, "SearchPage", ["items", "nextCursor"], ["comments"]);
-  const page = parseSearchPage({ items: v.items, nextCursor: v.nextCursor });
-  return "comments" in v
-    ? {
-        ...page,
-        comments: array(
-          v.comments,
-          "SearchPage.comments",
-          20,
-          parseCommentSearchHit,
-        ),
-      }
-    : page;
+  const where = "SearchPage";
+  const v = shape(value, where, ["items", "nextCursor"], SEARCH_PAGE_EXTRAS);
+  const page: SearchPageWithComments = parseSearchPage({
+    items: v.items,
+    nextCursor: v.nextCursor,
+  });
+  if ("comments" in v)
+    page.comments = array(
+      v.comments,
+      `${where}.comments`,
+      20,
+      parseCommentSearchHit,
+    );
+  if ("stage" in v)
+    page.stage = oneOf(v.stage, `${where}.stage`, SEARCH_STAGES);
+  if ("corrected" in v)
+    page.corrected = string(v.corrected, `${where}.corrected`, {
+      min: 1,
+      max: 1024,
+    });
+  if ("capped" in v) {
+    if (v.capped !== true) fail(`${where}.capped`);
+    page.capped = true;
+  }
+  if ("partial" in v) {
+    if (v.partial !== true) fail(`${where}.partial`);
+    page.partial = true;
+  }
+  if ("counts" in v) {
+    const counts = shape(v.counts, `${where}.counts`, ["all", "byKind"]);
+    const byKind = counts.byKind;
+    if (
+      byKind === null ||
+      typeof byKind !== "object" ||
+      Array.isArray(byKind) ||
+      Object.keys(byKind).length > 64
+    )
+      fail(`${where}.counts.byKind`);
+    page.counts = {
+      all: COUNT(counts.all, `${where}.counts.all`),
+      byKind: Object.fromEntries(
+        Object.entries(byKind).map(([kind, n]) => {
+          if (!KIND_KEY.test(kind)) fail(`${where}.counts.byKind`);
+          return [kind, COUNT(n, `${where}.counts.byKind.${kind}`)];
+        }),
+      ),
+    };
+  }
+  if ("timeline" in v) {
+    const t = shape(v.timeline, `${where}.timeline`, [
+      "unit",
+      "start",
+      "end",
+      "updated",
+      "created",
+    ]);
+    page.timeline = {
+      unit: oneOf(t.unit, `${where}.timeline.unit`, [
+        "week",
+        "month",
+        "quarter",
+      ] as const),
+      start: dateTime(t.start, `${where}.timeline.start`, 64),
+      end: dateTime(t.end, `${where}.timeline.end`, 64),
+      updated: array(t.updated, `${where}.timeline.updated`, 36, COUNT),
+      created: array(t.created, `${where}.timeline.created`, 36, COUNT),
+    };
+  }
+  if ("tagCounts" in v)
+    page.tagCounts = array(v.tagCounts, `${where}.tagCounts`, 50, (x, w) => {
+      const entry = shape(x, w, ["tag", "count"]);
+      return {
+        tag: string(entry.tag, `${w}.tag`, { min: 1, max: 160 }),
+        count: COUNT(entry.count, `${w}.count`),
+      };
+    });
+  if ("indexed" in v) page.indexed = boolean(v.indexed, `${where}.indexed`);
+  return page;
 }
 
 // The same primitives check the newer endpoint families (admin/guards.ts, api-keys/guards.ts).

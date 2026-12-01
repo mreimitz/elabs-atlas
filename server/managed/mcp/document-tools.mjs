@@ -131,7 +131,7 @@ export function plainLabel(text, fallback = "Untitled", max = LABEL_MAX) {
 }
 
 /** A directive line in DG-137's grammar; every value is quoted. */
-function directiveLine(name, attributes) {
+export function directiveLine(name, attributes) {
   const body = Object.entries(attributes)
     .map(([key, value]) => `${key}="${value}"`)
     .join(" ");

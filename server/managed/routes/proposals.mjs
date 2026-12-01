@@ -10,6 +10,18 @@ import {
 } from "./transport.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import {
+  directiveFits,
+  directiveLine,
+  imageMarkdown,
+  plainLabel,
+} from "../mcp/document-tools.mjs";
+import {
+  DOCUMENT_KIND,
+  IMAGE_KIND,
+  PROJECT_KIND,
+  PRODUCT_KIND,
+} from "../mcp/documents.mjs";
+import {
   UUID,
   invalid,
   paginate,
@@ -267,11 +279,37 @@ export function proposalAdapter({
           ? { excludeIds: filters.excludeIds }
           : {}),
         ...(filters.withoutComments === true ? { withoutComments: true } : {}),
+        // DG-480: the route's ranked search and its arguments (contract 3).
+        ...(filters.ranked === true
+          ? {
+              ranked: true,
+              ...Object.fromEntries(
+                RANKED_FILTERS.filter((key) => filters[key] !== undefined).map(
+                  (key) => [key, filters[key]],
+                ),
+              ),
+            }
+          : {}),
         position,
         limit,
       }),
   });
 }
+
+/** DG-480: the ranked search's arguments the route passes on as given. */
+const RANKED_FILTERS = Object.freeze([
+  "objective",
+  "mode",
+  "literal",
+  "typing",
+  "partTypes",
+  "area",
+  "tags",
+  "dateField",
+  "from",
+  "to",
+  "sort",
+]);
 
 const unavailable = () =>
   new TransportError(
@@ -802,7 +840,69 @@ const searchQuery = (value) => {
  * authorization, and carries no comments; the cursor is bound to it. A client
  * reads every title hit this way before ranking, so a title hit is never lost
  * past the pages it reads of the whole search.
+ *
+ * DG-480 (RS-38 contract 3): the route asks for the ranked search. Its
+ * arguments (objective, mode, literal, typing, partTypes, area, tags,
+ * dateField, from, to, sort, kinds, withinFolderId) are bound into the
+ * cursor with the query; a page holds at most 50 hits whatever `limit`
+ * asks for. The answer adds the stage that answered, the correction, the
+ * bounds reached and, on a first page, the counts, the timeline and the tag
+ * counts; `indexed` is false while the part index is not built and the old
+ * search answers. An objective `reference` item carries the directive the
+ * picker writes.
  */
+/** A comma list of 1 to `max` distinct non-empty values, each passing `ok`. */
+const commaList = (max, ok) => (value) => {
+  const items = value.split(",").map((item) => item.trim());
+  if (
+    items.length < 1 ||
+    items.length > max ||
+    new Set(items).size !== items.length ||
+    items.some((item) => !item || !ok(item))
+  )
+    throw invalid();
+  return items;
+};
+/** A bounded text value (dates are checked by the search service). */
+const shortText = (max) => (value) => {
+  if (!value || [...value].length > max) throw invalid();
+  return value;
+};
+const searchFlag = queryValue.oneOf("true", "false");
+
+/**
+ * DG-480: the directive that inserts a reference item, as the MCP find
+ * writes it (`itemDirective` of mcp/document-tools.mjs): a story part
+ * inserts the story, any other part its document.
+ */
+function referenceDirective(item) {
+  const label = plainLabel(item.title);
+  const fits = (name) => {
+    const line = directiveLine(name, { ref: `ws/${item.id}` });
+    return directiveFits(line) ? line : undefined;
+  };
+  if (item.kind === IMAGE_KIND) return imageMarkdown(item.id, label);
+  if (item.kind === PROJECT_KIND) return fits("project");
+  if (item.kind === PRODUCT_KIND) return fits("product");
+  if (item.kind === DOCUMENT_KIND) return fits("include");
+  if (item.part?.type === "story" || item.kind === "story")
+    return fits("story");
+  return fits("diagram");
+}
+
+/** DG-480: the answer fields a ranked search adds to the page. */
+const SEARCH_EXTRAS = Object.freeze([
+  "comments",
+  "stage",
+  "corrected",
+  "capped",
+  "partial",
+  "counts",
+  "timeline",
+  "tagCounts",
+  "indexed",
+]);
+
 const searchDocuments = withProposals(
   "reads",
   protectedRead(
@@ -810,17 +910,44 @@ const searchDocuments = withProposals(
       query: {
         ...page,
         query: searchQuery,
-        titleOnly: queryValue.oneOf("true", "false"),
+        titleOnly: searchFlag,
+        typing: searchFlag,
+        literal: searchFlag,
+        objective: queryValue.oneOf("find", "jump", "reference"),
+        mode: queryValue.oneOf("all", "any"),
+        area: queryValue.oneOf("public", "shared", "personal"),
+        dateField: queryValue.oneOf("updated", "created"),
+        sort: queryValue.oneOf("relevance", "updated"),
+        from: shortText(64),
+        to: shortText(64),
+        kinds: commaList(16, (kind) => /^[a-z][a-z0-9-]{0,63}$/.test(kind)),
+        partTypes: commaList(16, (type) => /^[a-z]{1,32}$/.test(type)),
+        tags: commaList(8, (tag) => [...tag].length <= 160),
+        withinFolderId: queryValue.uuid,
       },
     },
     async ({ actor, query, reads: proposals }) => {
       if (query.query === undefined) throw invalid();
-      const filters = {
-        query: query.query,
-        ...(query.titleOnly === "true" ? { titleOnly: true } : {}),
-      };
-      // DG-216: the first page also carries the matching comment threads.
-      let comments;
+      // Only the arguments sent, so a cursor is bound to exactly them.
+      const filters = { query: query.query, ranked: true };
+      for (const key of ["titleOnly", "typing", "literal"])
+        if (query[key] === "true") filters[key] = true;
+      for (const key of [
+        "objective",
+        "mode",
+        "area",
+        "dateField",
+        "sort",
+        "from",
+        "to",
+        "kinds",
+        "partTypes",
+        "tags",
+        "withinFolderId",
+      ])
+        if (query[key] !== undefined) filters[key] = query[key];
+      // DG-216 and DG-480: the fields the service adds beside the page.
+      let extras = {};
       const body = await paginate({
         actor,
         reads: proposals,
@@ -828,17 +955,25 @@ const searchDocuments = withProposals(
         filters,
         query,
         list: async ({ position, limit }) => {
-          const { comments: found, ...page } = await proposals.searchDocuments({
+          const answer = await proposals.searchDocuments({
             actor,
             filters,
             position,
             limit,
           });
-          comments = found;
-          return page;
+          extras = {};
+          for (const key of SEARCH_EXTRAS)
+            if (answer[key] !== undefined) extras[key] = answer[key];
+          const { items, nextPosition, exhausted, policyVersion } = answer;
+          return { items, nextPosition, exhausted, policyVersion };
         },
       });
-      return { body: comments ? { ...body, comments } : body };
+      if (filters.objective === "reference")
+        body.items = body.items.map((item) => {
+          const directive = referenceDirective(item);
+          return directive ? { ...item, directive } : item;
+        });
+      return { body: { ...body, ...extras } };
     },
   ),
 );

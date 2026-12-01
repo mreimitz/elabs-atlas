@@ -544,6 +544,84 @@ test("DG-216: the search page's first-page comment hits reach the browser, check
   assert.deepEqual(plain.comments, []);
 });
 
+test("DG-480: the ranked search answer reaches the browser, checked", () => {
+  const ranked = {
+    ...hit(1, "Cloud gateway"),
+    tier: 1,
+    updatedAt: "2026-11-02T10:00:00.000Z",
+    createdAt: "2026-01-02T10:00:00.000Z",
+    state: "published",
+    parts: [
+      {
+        type: "element",
+        id: "gw",
+        label: "Gateway",
+        labelRanges: [{ start: 0, end: 7 }],
+        snippet: { text: "routes calls", ranges: [{ start: 0, end: 6 }] },
+        link: `#m/doc/${id(1)}&focus=gw`,
+      },
+      {
+        type: "section",
+        id: null,
+        label: "Intro",
+        labelRanges: [],
+        link: `#m/doc/${id(1)}`,
+      },
+    ],
+    more: 2,
+  };
+  const page = {
+    items: [ranked],
+    nextCursor: null,
+    stage: "corrected",
+    corrected: "cloud gateway",
+    capped: true,
+    counts: { all: 3, byKind: { diagram: 2, story: 1 } },
+    timeline: {
+      unit: "month",
+      start: "2025-12-01T00:00:00.000Z",
+      end: "2026-12-01T00:00:00.000Z",
+      updated: [0, 1, 2],
+      created: [3, 0, 0],
+    },
+    tagCounts: [{ tag: "Edge", count: 2 }],
+    indexed: true,
+  };
+  const parsed = ui.parseSearchResponse(page);
+  assert.deepEqual(parsed, page);
+  // The old page guard stays strict.
+  assert.throws(() => ui.parseSearchPage(page));
+  for (const bad of [
+    { capped: false },
+    { partial: false },
+    { stage: "fuzzy" },
+    { counts: { all: 1 } },
+    { counts: { all: 1, byKind: { Bad_Kind: 1 } } },
+    {
+      counts: {
+        all: 1,
+        byKind: Object.fromEntries(
+          Array.from({ length: 65 }, (_, n) => [`k${n}`, 1]),
+        ),
+      },
+    },
+    { timeline: { ...page.timeline, updated: Array(37).fill(0) } },
+    { items: [{ ...ranked, tier: 6 }] },
+    { items: [{ ...ranked, state: "deleted" }] },
+    { items: [{ ...ranked, parts: Array(4).fill(ranked.parts[0]) }] },
+    {
+      items: [
+        { ...ranked, parts: [{ ...ranked.parts[0], link: "https://x" }] },
+      ],
+    },
+    { items: [{ ...ranked, parts: [{ ...ranked.parts[0], type: "page" }] }] },
+  ])
+    assert.throws(
+      () => ui.parseSearchResponse({ ...page, ...bad }),
+      JSON.stringify(bad).slice(0, 80),
+    );
+});
+
 test("DG-216: a comment hit is a Comments row, Comment by <name> on <asset>, opening its thread", () => {
   const ran = [];
   const entry = ui.commentEntry(commentHit(1), (open) => ran.push(open));

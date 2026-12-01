@@ -1,0 +1,679 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
+import {
+  CANDIDATES,
+  MAX_HITS,
+  TIMELINE_BUCKETS,
+  anyStatement,
+  bodyStatement,
+  compileStatement,
+  compiledQuery,
+  correctedQuery,
+  correctionStatement,
+  evidenceStatement,
+  facetsStatement,
+  hitState,
+  infixStatement,
+  likePattern,
+  namedStatement,
+  partLink,
+  rankedPosition,
+  referenceStatement,
+  timelineOf,
+  typedTerms,
+  usedInStatement,
+} from "../../server/managed/search-query.mjs";
+// Fix round 1: the helpers read through the module, so a missing export
+// fails its own test only.
+import * as searchQuery from "../../server/managed/search-query.mjs";
+
+/**
+ * DG-480: the ranked search's SQL builders and pure helpers
+ * (server/managed/search-query.mjs). The statements run in
+ * scripts/integration/managed-search-ranked.test.mjs; here every builder's
+ * parameters are checked without a database.
+ */
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const DOC = "22222222-2222-4222-8222-222222222222";
+const scope = {
+  drafts: [ID],
+  readable: [ID],
+  unsettled: [],
+  actorId: ID,
+};
+const rows = [
+  { at: 1, exact: "'cloud'", stem: "'cloud'", pre: null, stems: ["cloud"] },
+  { at: 2, exact: "'the'", stem: "", pre: null, stems: [] },
+  {
+    at: 3,
+    exact: "'gateways'",
+    stem: "'gateway'",
+    pre: "'gateways':*",
+    stems: ["gateway"],
+  },
+];
+const q = compiledQuery(["cloud", "the", "gateways"], rows);
+const FILTERS = [
+  {},
+  { titleOnly: true },
+  { sort: "updated" },
+  { sort: "updated", titleOnly: true },
+  {
+    kinds: ["diagram"],
+    withinFolderId: ID,
+    area: "personal",
+    tagKeys: ["edge"],
+    dateField: "created",
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  },
+  { area: "public" },
+  { area: "shared", from: "2026-01-01T00:00:00.000Z" },
+];
+const page = { offset: 0, limit: 55 };
+const now = "2026-11-30T00:00:00.000Z";
+
+/**
+ * Every value of `[sql, values]` is named in the SQL as `$n`, and nothing
+ * names a value that is not there: PostgreSQL cannot type a parameter no
+ * expression uses ("could not determine data type of parameter").
+ */
+function assertParameters([sql, values], label) {
+  const named = new Set([...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+  for (let n = 1; n <= values.length; n++)
+    assert.ok(named.has(n), `${label}: $${n} is never used`);
+  for (const n of named)
+    assert.ok(n >= 1 && n <= values.length, `${label}: $${n} has no value`);
+}
+
+test("every ranked statement names each of its parameters", () => {
+  for (const filters of FILTERS) {
+    const label = JSON.stringify(filters);
+    const args = { q, scope, filters, page, now };
+    assertParameters(namedStatement(args), `named ${label}`);
+    assertParameters(bodyStatement(args), `body ${label}`);
+    assertParameters(anyStatement(args), `any ${label}`);
+    assertParameters(infixStatement(args), `infix ${label}`);
+    for (const stage of ["all", "corrected", "any", "infix"])
+      assertParameters(
+        facetsStatement({ stage, q, scope, filters }),
+        `facets ${stage} ${label}`,
+      );
+    for (const partTypes of [["section"], ["asset"], ["element", "asset"]])
+      assertParameters(
+        referenceStatement({ q, scope, filters, partTypes, page }),
+        `reference ${partTypes} ${label}`,
+      );
+  }
+  assertParameters(compileStatement(["a", "b"], true), "compile");
+  assertParameters(correctionStatement(["clowd", "x"]), "correction");
+  assertParameters(
+    evidenceStatement([{ id: DOC, source: "head", revisionId: ID }], q.any),
+    "evidence",
+  );
+  assertParameters(usedInStatement([DOC], scope), "usedIn");
+});
+
+test("a ranked statement ranks the newest candidates and pages after them", () => {
+  const [sql, values] = namedStatement({ q, scope, filters: {}, page, now });
+  assert.match(sql, /WITH hit AS MATERIALIZED/);
+  assert.match(sql, new RegExp(`LIMIT ${CANDIDATES}\\)`));
+  // Each match is read once: the bound reads the hit's own columns, never
+  // the index row again (a second read cost 10 ms at 20,000 documents).
+  for (const [text] of [
+    [sql],
+    facetsStatement({ stage: "all", q, scope, filters: {} }),
+  ]) {
+    assert.match(text, /FROM hit t JOIN documents d/);
+    assert.doesNotMatch(text, /FROM hit h JOIN document_search_text/);
+  }
+  // The tsquery is a direct parameter, never folded into the text.
+  assert.equal(values[0], q.all);
+  assert.doesNotMatch(sql, /cloud/);
+  // A hidden kind stays out unless asked for by kind.
+  assert.ok(values.some((v) => Array.isArray(v) && v.includes("theme")));
+  const [, asked] = namedStatement({
+    q,
+    scope,
+    filters: { kinds: ["theme"] },
+    page,
+    now,
+  });
+  assert.ok(asked.some((v) => Array.isArray(v) && v[0] === "theme"));
+  assert.ok(
+    !asked.some((v) => Array.isArray(v) && v.includes("catalog-entry")),
+  );
+});
+
+test("the compiled query drops stop words and keeps the typing prefix", () => {
+  assert.deepEqual(q.termWords, ["cloud", "gateways"]);
+  assert.equal(
+    q.all,
+    "('cloud' | 'cloud') & ('gateways' | 'gateway' | 'gateways':*)",
+  );
+  assert.equal(
+    q.any,
+    "('cloud' | 'cloud') | ('gateways' | 'gateway' | 'gateways':*)",
+  );
+  assert.equal(q.phrase, "cloud the gateways");
+  assert.deepEqual(q.stems, ["cloud", "gateway"]);
+  // Only stop words: each matches by its exact tokens.
+  const stops = compiledQuery(
+    ["the", "a"],
+    [
+      { at: 1, exact: "'the'", stem: "", pre: null, stems: [] },
+      { at: 2, exact: "'a'", stem: "", pre: null, stems: [] },
+    ],
+  );
+  assert.equal(stops.all, "('the') & ('a')");
+  // A correction replaces one word and drops every prefix.
+  const fixed = correctedQuery(q, 0, {
+    word: "clout",
+    exact: "'clout'",
+    stem: "'clout'",
+    stems: ["clout"],
+  });
+  assert.deepEqual(fixed.words, ["clout", "the", "gateways"]);
+  assert.equal(fixed.all, "('clout' | 'clout') & ('gateways' | 'gateway')");
+});
+
+test("the word compiler marks only a last plain word as a prefix", () => {
+  assert.deepEqual(compileStatement(["api", "gate"], true)[1][1], [
+    false,
+    true,
+  ]);
+  assert.deepEqual(compileStatement(["api", "gate"], false)[1][1], [
+    false,
+    false,
+  ]);
+  assert.deepEqual(compileStatement(["api", "c++"], true)[1][1], [
+    false,
+    false,
+  ]);
+  assert.equal(correctionStatement(["api", "x1y2"]), null);
+});
+
+test("typed terms take kind: and in: out of the query", () => {
+  assert.deepEqual(typedTerms("kind:Diagram cloud in:public kind:diagram x"), {
+    kinds: ["diagram"],
+    area: "public",
+    rest: "cloud x",
+  });
+  assert.deepEqual(typedTerms("in:nowhere kind:Bad_Kind a:b"), {
+    kinds: [],
+    area: undefined,
+    rest: "in:nowhere kind:Bad_Kind a:b",
+  });
+});
+
+test("a like pattern escapes the wildcard characters", () => {
+  assert.equal(likePattern("a%b_c\\d"), "%a\\%b\\_c\\\\d%");
+  assert.equal(likePattern("x\0y"), "%x\ny%");
+});
+
+test("a part links to a route that exists, or to its document", () => {
+  const doc = `#m/doc/${DOC}`;
+  assert.equal(
+    partLink(DOC, { type: "element", id: "api gw" }),
+    `${doc}&focus=api%20gw`,
+  );
+  assert.equal(partLink(DOC, { type: "element", id: "x".repeat(201) }), doc);
+  assert.equal(partLink(DOC, { type: "step", stepIndex: 2 }), `${doc}&step=2`);
+  assert.equal(partLink(DOC, { type: "step", stepIndex: null }), doc);
+  assert.equal(
+    partLink(DOC, { type: "section", id: "s-overview" }),
+    `${doc}&section=s-overview`,
+  );
+  // A section without a heading id links to the document.
+  assert.equal(partLink(DOC, { type: "section", id: null }), doc);
+  assert.equal(
+    partLink(DOC, { type: "slide", id: "intro/one" }),
+    `#story/${DOC}/intro/one`,
+  );
+  assert.equal(partLink(DOC, { type: "scene", id: "Bad Key" }), doc);
+  assert.equal(
+    partLink(DOC, { type: "route", id: "r1" }),
+    `#story/${DOC}&route=r1`,
+  );
+  assert.equal(partLink(DOC, { type: "card", id: "c" }), doc);
+});
+
+test("a hit's state names a copy, a publication or a draft", () => {
+  assert.equal(hitState({ copy: true, source: "head" }), "copy");
+  assert.equal(hitState({ copy: false, source: "publication" }), "published");
+  assert.equal(hitState({ copy: false, source: "head" }), "draft");
+});
+
+test("the timeline keeps both dates in at most 36 buckets", () => {
+  const today = "2026-11-30T12:00:00.000Z";
+  const months = timelineOf(
+    [
+      { u: "2026-11-02", c: "2026-10-03", n: 2 },
+      { u: "2026-06-15", c: "2026-01-01", n: 1 },
+    ],
+    today,
+  );
+  assert.equal(months.unit, "month");
+  assert.equal(months.start, "2025-12-01T00:00:00.000Z");
+  assert.equal(months.end, "2026-12-01T00:00:00.000Z");
+  assert.equal(months.updated.length, 12);
+  assert.equal(months.updated[11], 2);
+  assert.equal(months.updated[6], 1);
+  assert.equal(months.created[10], 2);
+  assert.equal(months.created[1], 1);
+  const quarters = timelineOf(
+    [{ u: "2010-01-01", c: "2009-01-01", n: 4 }],
+    today,
+  );
+  assert.equal(quarters.unit, "quarter");
+  assert.equal(quarters.updated.length, TIMELINE_BUCKETS);
+  // Anything older than the axis counts in the first bucket.
+  assert.equal(quarters.updated[0], 4);
+  assert.equal(quarters.created[0], 4);
+});
+
+test("a ranked cursor position is exactly {s, c, o}", () => {
+  assert.equal(rankedPosition(null), null);
+  assert.deepEqual(rankedPosition({ s: "all", o: 55 }), { s: "all", o: 55 });
+  assert.deepEqual(rankedPosition({ s: "corrected", c: ["cloud"], o: 5 }), {
+    s: "corrected",
+    c: ["cloud"],
+    o: 5,
+  });
+  for (const bad of [
+    { s: "all", o: 0 },
+    { s: "all", o: MAX_HITS },
+    { s: "none", o: 5 },
+    { s: "all", o: 5, c: ["x"] },
+    { s: "corrected", o: 5 },
+    { s: "corrected", o: 5, c: [] },
+    { s: "all", o: 5, x: 1 },
+    { s: "all", o: 1.5 },
+    "all:5",
+    [],
+  ])
+    assert.equal(rankedPosition(bad), undefined, JSON.stringify(bad));
+});
+
+/**
+ * A read transaction double for the ladder: answers each search statement
+ * by its kind and counts them (`tx.bounded` adds no search statement of its
+ * own). `timeOut` names the statement kinds that run out of time (57014).
+ */
+function ladderTx({ named = 1, body = 1, timeOut = [] } = {}) {
+  const sent = [];
+  const kindOf = (sql) =>
+    /plainto_tsquery\('simple', w\.word\)/.test(sql)
+      ? "compile"
+      : /AS groups/.test(sql)
+        ? "facets"
+        : /NOT \(t\.head_tsv @@ \$1::tsquery\)/.test(sql)
+          ? "body"
+          : /FROM document_search_parts x/.test(sql) &&
+              /h\.revision_id/.test(sql)
+            ? "evidence"
+            : /search_lexicon/.test(sql)
+              ? "correction"
+              : / LIKE /.test(sql)
+                ? "infix"
+                : /cov\.covered/.test(sql)
+                  ? "any"
+                  : /WITH hit AS MATERIALIZED/.test(sql)
+                    ? "named"
+                    : "other";
+  const pageRows = (n, tier) => [
+    ...Array.from({ length: n }, (_, i) => ({
+      total: n,
+      considered: n,
+      document_id: `d-${tier}-${i}`,
+      source: "head",
+      tier,
+    })),
+    ...(n ? [] : [{ total: 0, considered: 0, document_id: null }]),
+  ];
+  const tx = {
+    sent,
+    async query(sql) {
+      const kind = kindOf(sql);
+      sent.push(kind);
+      if (timeOut.includes(kind))
+        throw Object.assign(Error("canceling statement"), { code: "57014" });
+      if (kind === "compile")
+        return {
+          rows: [
+            {
+              at: 1,
+              exact: "'cloud'",
+              stem: "'cloud'",
+              pre: null,
+              stems: ["cloud"],
+            },
+          ],
+        };
+      if (kind === "named") return { rows: pageRows(named, 1) };
+      if (kind === "body") return { rows: pageRows(body, 3) };
+      if (kind === "facets")
+        return { rows: [{ groups: [], considered: named + body, tags: [] }] };
+      return { rows: [] };
+    },
+    async bounded(ms, fn) {
+      try {
+        return { finished: true, value: await fn(tx) };
+      } catch (error) {
+        if (error?.code === "57014") return { finished: false };
+        throw error;
+      }
+    },
+  };
+  return tx;
+}
+const ladderArgs = (tx, extra = {}) => ({
+  leg: searchQuery.boundedLeg(tx),
+  words: ["cloud"],
+  typing: false,
+  mode: "all",
+  literal: false,
+  scope,
+  filters: {},
+  position: null,
+  size: 20,
+  now,
+  ...extra,
+});
+
+test("fix 1: a date-only to keeps its whole day; a date-time to is inclusive", () => {
+  const range = searchQuery.searchDateRange;
+  assert.equal(typeof range, "function");
+  assert.deepEqual(range(undefined, "2026-11-30"), {
+    from: undefined,
+    to: undefined,
+    toBefore: "2026-12-01T00:00:00.000Z",
+  });
+  assert.deepEqual(range("2026-11-30", "2026-11-30T12:00:00Z"), {
+    from: "2026-11-30T00:00:00.000Z",
+    to: "2026-11-30T12:00:00.000Z",
+    toBefore: undefined,
+  });
+  // A time on the `to` day is inside a date-only range.
+  assert.deepEqual(range("2026-11-30T18:00:00Z", "2026-11-30"), {
+    from: "2026-11-30T18:00:00.000Z",
+    to: undefined,
+    toBefore: "2026-12-01T00:00:00.000Z",
+  });
+  assert.deepEqual(
+    range("2026-12-31", "2026-12-31").toBefore,
+    "2027-01-01T00:00:00.000Z",
+  );
+  for (const [from, to] of [
+    ["2026-12-01", "2026-11-30"],
+    ["2026-11-30T00:00:01Z", "2026-11-30T00:00:00Z"],
+    [undefined, "2026-13-01"],
+    [undefined, "yesterday"],
+    [undefined, 20261130],
+  ])
+    assert.equal(range(from, to), null, `${from} ${to}`);
+  // The statements compare before the next day, never at midnight.
+  for (const statement of [
+    namedStatement({
+      q,
+      scope,
+      filters: { toBefore: "2026-12-01T00:00:00.000Z" },
+      page,
+      now,
+    }),
+    facetsStatement({
+      stage: "all",
+      q,
+      scope,
+      filters: { toBefore: "2026-12-01T00:00:00.000Z" },
+    }),
+  ]) {
+    assertParameters(statement, "toBefore");
+    assert.match(statement[0], /t\.updated_at<\$\d+::timestamptz/);
+    assert.ok(statement[1].includes("2026-12-01T00:00:00.000Z"));
+  }
+});
+
+test("fix 2: a body statement that runs out of time keeps the named hits and answers partial", async () => {
+  const tx = ladderTx({ named: 2, timeOut: ["body"] });
+  const answer = await searchQuery.rankedStages(ladderArgs(tx));
+  assert.equal(answer.partial, true);
+  assert.equal(answer.stage, "all");
+  assert.deepEqual(
+    answer.rows.map((r) => r.document_id),
+    ["d-1-0", "d-1-1"],
+  );
+  assert.equal(answer.ended, false, "the rest of the page may follow");
+  assert.deepEqual(tx.sent, ["compile", "named", "body"]);
+});
+
+test("fix 4: a first page that stage all answers runs at most 8 of the search's own statements (role map as one; policy step and savepoint control not counted)", async () => {
+  const tx = ladderTx({ named: 3, body: 2 });
+  const answer = await searchQuery.rankedStages(ladderArgs(tx));
+  assert.equal(answer.stage, "all");
+  assert.equal(answer.rows.length, 5);
+  // The ladder: the word compiler, named, body (the page has room), the
+  // facets (timeline and tag counts in one statement).
+  assert.deepEqual(tx.sent, ["compile", "named", "body", "facets"]);
+  assert.equal(answer.statements, 4);
+  // The read service then reads the evidence of the decided hits once.
+  await tx.query(
+    ...evidenceStatement(
+      answer.rows.map((r) => ({ id: DOC, source: r.source, revisionId: ID })),
+      answer.q.any,
+    ),
+  );
+  assert.equal(tx.sent.at(-1), "evidence");
+  // Contract 2, section 9 counts the search's own statements: the role map
+  // (one, cached per transaction; read-services.mjs `folderRoles`), the
+  // compiler, named, body, the evidence, the hits' tags (`attachHitTags`)
+  // and the facets. It does not count the policy step (`policyScan`, the
+  // listings' rule), the savepoint and settings statements of each bounded
+  // step, or the folder loads of a role map that is not cached yet
+  // (docs/managed-platform-contract.md, "At most 8 ...").
+  const ROLE_MAP = 1,
+    HIT_TAGS = 1;
+  assert.ok(tx.sent.length + ROLE_MAP + HIT_TAGS <= 8, String(tx.sent));
+});
+
+test("fix 5: objective jump is named only, tiers 0 to 2", async () => {
+  const empty = ladderTx({ named: 0, body: 4 });
+  const none = await searchQuery.rankedStages(
+    ladderArgs(empty, { namedOnly: true, words: ["cloud", "gateway", "edge"] }),
+  );
+  assert.equal(none.stage, "none");
+  // No body, infix, correction or any statement.
+  assert.deepEqual(empty.sent, ["compile", "named"]);
+  const some = ladderTx({ named: 2, body: 4 });
+  const found = await searchQuery.rankedStages(
+    ladderArgs(some, { namedOnly: true }),
+  );
+  assert.equal(found.stage, "all");
+  assert.ok(found.rows.every((r) => r.tier <= 2));
+  assert.deepEqual(some.sent, ["compile", "named", "facets"]);
+  // Newest first, too, reads only the named text (head_tsv).
+  const [sql] = namedStatement({
+    q,
+    scope,
+    filters: { sort: "updated", namedOnly: true },
+    page,
+    now,
+  });
+  assert.match(sql, /t\.head_tsv @@ \$1::tsquery/);
+  assert.doesNotMatch(sql, /t\.tsv @@/);
+  const [facets] = facetsStatement({
+    stage: "all",
+    q,
+    scope,
+    filters: { namedOnly: true },
+  });
+  assert.doesNotMatch(facets, /t\.tsv @@/);
+});
+
+test("fix 10: counts, timeline and tag counts take only rows without pins, catalog sources or a copy origin", () => {
+  const q = compiledQuery(["kelp"], []);
+  for (const stage of ["all", "infix", "any"]) {
+    const [sql] = facetsStatement({
+      stage,
+      q: { ...q, terms: ["kelp"], any: "kelp" },
+      scope,
+      filters: {},
+    });
+    // The policy's closure walk (read-models.mjs `setSql`): pins and
+    // catalog sources of the indexed revision, a head or a publication row
+    // alike; then the copy origin. Index lookups, one row each.
+    assert.match(
+      sql,
+      /NOT EXISTS\(SELECT 1 FROM revision_dependencies rd WHERE rd\.revision_id=t\.revision_id\)/,
+      stage,
+    );
+    assert.match(
+      sql,
+      /NOT EXISTS\(SELECT 1 FROM revision_catalog_sources cs WHERE cs\.revision_id=t\.revision_id\)/,
+      stage,
+    );
+    assert.doesNotMatch(sql, /publication_dependencies/, stage);
+    assert.doesNotMatch(sql, /CASE WHEN t\.source='head'/, stage);
+    assert.match(
+      sql,
+      /NOT EXISTS\(SELECT 1 FROM copy_origins co WHERE co\.document_id=t\.document_id\)/,
+      stage,
+    );
+    // The bound and `considered` (capped) still take every scope row; the
+    // groups and the tags only the safe ones.
+    assert.match(sql, /FROM recent WHERE safe GROUP BY/, stage);
+    assert.match(sql, /WHERE r\.safe AND r\.in_range/, stage);
+    assert.match(sql, /\(SELECT count\(\*\) FROM recent\)::int AS considered/);
+  }
+});
+
+test("fix 9: a correction no hit of the page survives is never shown", () => {
+  const keep = searchQuery.withoutHiddenCorrection;
+  assert.equal(typeof keep, "function");
+  const base = compiledQuery(["quilwort"], []);
+  const corrected = {
+    q: compiledQuery(["quillwort"], []),
+    base,
+    stage: "corrected",
+    corrected: "quillwort",
+    rows: [{ document_id: DOC }],
+    ended: false,
+    capped: true,
+    partial: false,
+    facets: {
+      groups: [
+        { u: "2026-11-30", c: "2026-11-30", k: "diagram", r: true, n: 1 },
+      ],
+    },
+    statements: 5,
+  };
+  const hidden = keep(corrected, 0);
+  assert.equal(hidden.stage, "none");
+  assert.equal(hidden.corrected, undefined);
+  assert.equal(hidden.q, base, "the original words are answered");
+  assert.deepEqual(hidden.rows, []);
+  assert.equal(hidden.ended, true);
+  assert.equal(hidden.facets, null, "no counts of the corrected words");
+  assert.equal(hidden.capped, false);
+  // A hit that survives keeps it; other stages are never touched.
+  assert.equal(keep(corrected, 1), corrected);
+  const all = { ...corrected, stage: "all", corrected: undefined };
+  assert.equal(keep(all, 0), all);
+});
+
+test("fix round 3, item 2: a first page the policy step empties answers stage none", () => {
+  const deny = searchQuery.withoutDeniedPage;
+  assert.equal(typeof deny, "function");
+  const all = {
+    q: compiledQuery(["quillwort"], []),
+    stage: "all",
+    rows: [{ document_id: DOC }],
+    ended: false,
+    capped: true,
+    partial: false,
+    facets: { groups: [], tags: [] },
+    statements: 4,
+  };
+  const none = deny(all, 0);
+  assert.equal(none.stage, "none");
+  assert.deepEqual(none.rows, []);
+  assert.equal(none.ended, true);
+  assert.equal(none.capped, false);
+  assert.equal(none.facets, null, "no counts beside an empty page");
+  assert.equal(none.q, all.q, "the words are still marked");
+  // A survivor keeps the stage; a page without rows is left as it is.
+  assert.equal(deny(all, 1), all);
+  const empty = { ...all, stage: "none", rows: [], ended: true };
+  assert.equal(deny(empty, 0), empty);
+  // A correction keeps item 9's rule: the original words, no correction.
+  const base = compiledQuery(["quilwort"], []);
+  const corrected = {
+    ...all,
+    stage: "corrected",
+    corrected: "quillwort",
+    base,
+  };
+  const hidden = deny(corrected, 0);
+  assert.equal(hidden.stage, "none");
+  assert.equal(hidden.corrected, undefined);
+  assert.equal(hidden.q, base);
+});
+
+test("fix 3: a search leg runs in the transaction's bounded savepoint", async () => {
+  const calls = [];
+  const tx = {
+    async query(sql, values) {
+      calls.push(["query", sql, values]);
+      if (sql === "SLOW") throw Object.assign(Error("t"), { code: "57014" });
+      return { rows: [] };
+    },
+    async bounded(ms, fn) {
+      calls.push(["bounded", ms]);
+      try {
+        return { finished: true, value: await fn(tx) };
+      } catch (error) {
+        if (error?.code === "57014") return { finished: false };
+        throw error;
+      }
+    },
+  };
+  const leg = searchQuery.boundedLeg(tx);
+  assert.equal(await leg(250, (send) => send("SELECT 1", [1])), true);
+  assert.deepEqual(calls, [
+    ["bounded", 250],
+    ["query", "SELECT 1", [1]],
+  ]);
+  assert.equal(await leg(250, (send) => send("SLOW")), false);
+  await assert.rejects(
+    leg(250, () =>
+      Promise.reject(Object.assign(Error("x"), { code: "40001" })),
+    ),
+  );
+});
+
+// DG-480: the ranges the ranked search marks (src/spec/search-fields.ts `searchRangesOf`).
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const { searchRangesOf } = (
+  await runnerImport(`${root}/src/spec/search-fields.ts`, {
+    root,
+    configFile: false,
+    logLevel: "error",
+  })
+).module;
+
+test("a word marks its substring and a stem marks the whole token it starts", () => {
+  const text = "Hybrid Architectures for Café";
+  assert.deepEqual(searchRangesOf(text, ["arch"]), [{ start: 7, end: 11 }]);
+  // The stem lights the whole word; the plain word only its letters.
+  assert.deepEqual(searchRangesOf(text, ["architecture"], ["architectur"]), [
+    { start: 7, end: 20 },
+  ]);
+  // A stem inside a word marks nothing.
+  assert.deepEqual(searchRangesOf("rearchitect", [], ["architect"]), []);
+  // Accents fold both ways, on original indices.
+  assert.deepEqual(searchRangesOf(text, ["cafe"]), [{ start: 25, end: 29 }]);
+  assert.deepEqual(searchRangesOf("", ["x"]), []);
+});

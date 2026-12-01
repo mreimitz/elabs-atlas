@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.44.0",
+    "version": "1.45.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -14454,7 +14454,7 @@
       "get": {
         "operationId": "searchDocuments",
         "summary": "searchDocuments",
-        "description": "DG-111 step 6: full-text search over every document the caller may read. Candidates are the tenant's non-deleted documents; each is authorized in the server before any of its text is loaded or matched, first from metadata (a document whose folder the caller cannot reach is skipped with no text loaded): the current head revision when the caller may author the document (document.read and the authoring rule of listDocuments: a contributor or folder owner, a private draft only for its author; an author's unreadable head skips the document), otherwise the current publication when the caller may read it (publication.read, as listLibrary); every other document is skipped silently and never counted. A hit matches every query word (case- and accent-insensitive) in the title, node ids, references (ref and component), icons, node titles, subtitles or descriptions of the authorized text, the fields local sidebar search covers; matches name the field and carry a bounded snippet of that authorized text only. Candidates are never pre-filtered by their text, so a page's continuation depends on the documents the caller may read and the read budget, never on the content of a hidden document. A continuation cursor is bound to the query: repeat the same query. A page may hold fewer items than the limit with a continuation (the read budget, or the match budget of 2,000,000 UTF-16 units of authorized text per page); follow it to search further. A repeated query word counts once; each match keeps at most 64 ranges; control characters in returned titles and snippets are replaced one for one. DG-319: `tag:word` and `tag:\"two words\"` terms (at most 8, each a Tag after normalisation; a malformed one is 400 invalid-input) keep only the documents holding every such tag (a project file also through its folder's tags), selected by the tag key indexes before any policy check; the rest of the query is matched as text. A query of tag terms alone matches no text: every readable document holding the tags is a hit, with no title ranges or matches. A query with tag terms searches no comments. Each hit carries its tags (SearchHit.tags).",
+        "description": "DG-111 step 6: full-text search over every document the caller may read. Candidates are the tenant's non-deleted documents; each is authorized in the server before any of its text is loaded or matched, first from metadata (a document whose folder the caller cannot reach is skipped with no text loaded): the current head revision when the caller may author the document (document.read and the authoring rule of listDocuments: a contributor or folder owner, a private draft only for its author; an author's unreadable head skips the document), otherwise the current publication when the caller may read it (publication.read, as listLibrary); every other document is skipped silently and never counted. A hit matches every query word (case- and accent-insensitive) in the title, node ids, references (ref and component), icons, node titles, subtitles or descriptions of the authorized text, the fields local sidebar search covers; matches name the field and carry a bounded snippet of that authorized text only. Candidates are never pre-filtered by their text, so a page's continuation depends on the documents the caller may read and the read budget, never on the content of a hidden document. A continuation cursor is bound to the query: repeat the same query. A page may hold fewer items than the limit with a continuation (the read budget, or the match budget of 2,000,000 UTF-16 units of authorized text per page); follow it to search further. A repeated query word counts once; each match keeps at most 64 ranges; control characters in returned titles and snippets are replaced one for one. DG-319: `tag:word` and `tag:\"two words\"` terms (at most 8, each a Tag after normalisation; a malformed one is 400 invalid-input) keep only the documents holding every such tag (a project file also through its folder's tags), selected by the tag key indexes before any policy check; the rest of the query is matched as text. A query of tag terms alone matches no text: every readable document holding the tags is a hit, with no title ranges or matches. A query with tag terms searches no comments. Each hit carries its tags (SearchHit.tags). DG-480 (RS-38 contract 3): this route answers with the ranked search over the weighted search index once its part index is built: candidates are the newest 1,000 matching rows of a stage in the caller's scope (selected in SQL before any policy check), ordered by tier, rank and recency; only the rows of the returned page are authorized one by one, and a row whose indexed revision is not the revision the policy allows is skipped, never shown. A stage answers in turn: all, infix (only when nothing matched lexically), corrected (unless literal), any (three or more words, unless literal); the answer names it. A page holds at most 50 hits whatever limit asks; at most 250 hits are reachable (capped). The first page adds counts, timeline and tagCounts over the candidates before authorization. While the part index is not built, the old search answers with indexed false and no stage. The cursor is bound to every argument.",
         "security": [{ "managedSession": [] }],
         "x-status": "implemented",
         "x-authorization-action": "document.read",
@@ -14478,6 +14478,149 @@
               "type": "string",
               "enum": ["true", "false"],
               "maxLength": 5
+            }
+          },
+          {
+            "name": "objective",
+            "in": "query",
+            "required": false,
+            "description": "DG-480 (RS-38 contract 3): find (default) ranks documents and carries their evidence; jump answers the named matches only (title, part labels and identifiers, tiers 0 to 2), with no body statement and no word-part (infix), corrected or any-word stage; reference finds parts by name to insert and answers SearchReference items (no facets, no comments).",
+            "schema": {
+              "type": "string",
+              "enum": ["find", "jump", "reference"],
+              "maxLength": 9
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: all (default) needs every word and falls back through the stages; any asks for documents holding some of the words directly.",
+            "schema": {
+              "type": "string",
+              "enum": ["all", "any"],
+              "maxLength": 3
+            }
+          },
+          {
+            "name": "literal",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: true answers only the exact words: no correction and no stage any.",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "maxLength": 5
+            }
+          },
+          {
+            "name": "typing",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: true reads the last word as a prefix still being typed.",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "maxLength": 5
+            }
+          },
+          {
+            "name": "partTypes",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: with objective reference only, a comma list of the part types to find (element, flow, step, section, slide, scene, route, card, asset); default all.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: public (the published library), shared (the folders shared with the caller) or personal (the caller's own documents and copies).",
+            "schema": {
+              "type": "string",
+              "enum": ["public", "shared", "personal"],
+              "maxLength": 8
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: a comma list of document kinds to keep (at most 16). A kind hidden from search by default (themes, document designs, story templates) is found only when named here.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "withinFolderId",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: keep the documents in this folder and its subfolders.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: a comma list of tags (at most 8); a document must hold every one, ignoring case. Added to any tag: terms of the query. A tag holding a comma cannot be named here (use a tag: term). While indexed is false the old search takes these as tag: terms.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1300
+            }
+          },
+          {
+            "name": "dateField",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: the date from and to filter: updated (default) or created.",
+            "schema": {
+              "type": "string",
+              "enum": ["updated", "created"],
+              "maxLength": 7
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: an RFC 3339 date or date-time; keep documents whose dateField is at or after it (a date alone is its midnight UTC).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: an RFC 3339 date or date-time, not before from; keep documents whose dateField is at or before it (a date alone keeps its whole day: before the next midnight UTC).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "DG-480: relevance (default: tier, then rank, then newest) or updated (newest first).",
+            "schema": {
+              "type": "string",
+              "enum": ["relevance", "updated"],
+              "maxLength": 9
             }
           }
         ],
@@ -37212,7 +37355,49 @@
           "matches": {
             "type": "array",
             "maxItems": 16,
+            "description": "The field evidence of the old search. A ranked search (DG-480) fills it from parts (a part's snippet as description, else its label as boxTitle) for one contract version; read parts instead.",
             "items": { "$ref": "#/components/schemas/SearchMatch" }
+          },
+          "tier": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "DG-480 (RS-38 contract 3): how the hit matched, best first (RS-38 contract 2, section 5). 0 the folded title equals the folded query, 1 the title holds every word, 2 the title, part labels and identifiers hold every word between them, 3 body text was needed, 4 some of the words (stage any), 5 a part of a word (stage infix). A stage corrected hit takes the tier of its corrected words. Ranked search only."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "DG-480: when the indexed text last changed. Ranked search only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "DG-480: when the document was created. Ranked search only."
+          },
+          "owner": { "$ref": "#/components/schemas/SubjectDisplay" },
+          "state": {
+            "type": "string",
+            "enum": ["published", "draft", "copy"],
+            "description": "DG-480: copy for a private copy, published when the hit is its current publication, else draft. Ranked search only."
+          },
+          "missing": {
+            "type": "array",
+            "maxItems": 16,
+            "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "description": "DG-480: in stage any, the query words this hit does not hold."
+          },
+          "parts": {
+            "type": "array",
+            "maxItems": 3,
+            "items": { "$ref": "#/components/schemas/SearchPart" },
+            "description": "DG-480: at most three parts of the authorized text that hold query words, best first, each with the link that opens it. Ranked search only; a hit found by a part of a word may carry none."
+          },
+          "more": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "DG-480: how many more matching parts the hit holds than parts shows. Ranked search only."
           }
         },
         "required": [
@@ -37227,12 +37412,149 @@
         ],
         "additionalProperties": false
       },
+      "SearchPart": {
+        "type": "object",
+        "description": "DG-480 (RS-38 contract 3): one part of a found document's authorized text: its type, its id inside the document (null when it has none), its label with the query words marked, a bounded snippet of its text when the words are there, and the link that opens it (a hit's parts always carry link; a reference item's part has none).",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "element",
+              "flow",
+              "step",
+              "root",
+              "section",
+              "lead",
+              "slide",
+              "scene",
+              "route",
+              "card",
+              "asset"
+            ]
+          },
+          "id": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 512 },
+              { "type": "null" }
+            ]
+          },
+          "label": { "type": "string", "maxLength": 4096 },
+          "labelRanges": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": { "type": "integer", "minimum": 0, "maximum": 4096 },
+                "end": { "type": "integer", "minimum": 0, "maximum": 4096 }
+              },
+              "required": ["start", "end"],
+              "additionalProperties": false
+            }
+          },
+          "snippet": {
+            "type": "object",
+            "properties": {
+              "text": { "type": "string", "maxLength": 4096 },
+              "ranges": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4096
+                    },
+                    "end": { "type": "integer", "minimum": 0, "maximum": 4096 }
+                  },
+                  "required": ["start", "end"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["text", "ranges"],
+            "additionalProperties": false
+          },
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "^#"
+          }
+        },
+        "required": ["type", "id", "label", "labelRanges"],
+        "additionalProperties": false
+      },
+      "SearchReference": {
+        "type": "object",
+        "description": "DG-480 (RS-38 contract 3): one item of objective reference, a part by name to insert: the document, the part that matched, the reference and the directive that insert it (absent when the grammar cannot carry it) and how many documents in the caller's scope already reference it.",
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "folderId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
+          "state": { "type": "string", "enum": ["published", "draft", "copy"] },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "owner": { "$ref": "#/components/schemas/SubjectDisplay" },
+          "part": { "$ref": "#/components/schemas/SearchPart" },
+          "reference": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^ws/[0-9a-f-]{36}$"
+          },
+          "directive": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "usedIn": { "type": "integer", "minimum": 0 }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "folderId",
+          "state",
+          "updatedAt",
+          "createdAt",
+          "reference",
+          "usedIn"
+        ],
+        "additionalProperties": false
+      },
       "SearchPage": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/SearchHit" },
+            "items": {
+              "anyOf": [
+                { "$ref": "#/components/schemas/SearchHit" },
+                { "$ref": "#/components/schemas/SearchReference" }
+              ]
+            },
             "maxItems": 100,
             "minItems": 0
           },
@@ -37248,6 +37570,96 @@
             "items": { "$ref": "#/components/schemas/CommentSearchHit" },
             "maxItems": 20,
             "minItems": 0
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["all", "infix", "corrected", "any", "none"],
+            "description": "DG-480 (RS-38 contract 3): the stage that answered: all (every word), infix (a part of a word, only when nothing matched lexically), corrected (a spelling correction), any (some of three or more words) or none. A first page whose fetched rows the policy step all removed answers none without counts, timeline or tagCounts, unless the read budget stopped the step (docs/managed-platform-contract.md, Stages and tiers). Absent when the old search answered (indexed false)."
+          },
+          "corrected": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "DG-480: in stage corrected, the query as corrected."
+          },
+          "capped": {
+            "type": "boolean",
+            "const": true,
+            "description": "DG-480: a bound was reached (the newest 1,000 candidates of a stage, or 250 hits in all); refine the query."
+          },
+          "partial": {
+            "type": "boolean",
+            "const": true,
+            "description": "DG-480: a statement ran out of its time budget; the answer holds what finished."
+          },
+          "counts": {
+            "type": "object",
+            "description": "DG-480: on a first page, the candidates matching the query and the filters in the caller's scope, before authorization of each document, in all and by kind. Until DG-500 makes them exact, counts, timeline and tagCounts leave out every document whose matched text pins parts or that is a copy, so they may undercount.",
+            "properties": {
+              "all": { "type": "integer", "minimum": 0 },
+              "byKind": {
+                "type": "object",
+                "maxProperties": 64,
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                },
+                "additionalProperties": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "required": ["all", "byKind"],
+            "additionalProperties": false
+          },
+          "timeline": {
+            "type": "object",
+            "description": "DG-480: on a first page, the counts over time for both dates, in at most 36 buckets of unit from start (anything older counts in the first bucket).",
+            "properties": {
+              "unit": {
+                "type": "string",
+                "enum": ["week", "month", "quarter"]
+              },
+              "start": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64
+              },
+              "updated": {
+                "type": "array",
+                "maxItems": 36,
+                "items": { "type": "integer", "minimum": 0 }
+              },
+              "created": {
+                "type": "array",
+                "maxItems": 36,
+                "items": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "required": ["unit", "start", "end", "updated", "created"],
+            "additionalProperties": false
+          },
+          "tagCounts": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "DG-480: on a first page, the most frequent tags of the matching candidates.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tag": { "type": "string", "minLength": 1, "maxLength": 160 },
+                "count": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["tag", "count"],
+              "additionalProperties": false
+            }
+          },
+          "indexed": {
+            "type": "boolean",
+            "description": "DG-480: true when the ranked search answered; false while the part index is not built and the old search answered (no stage then)."
           }
         },
         "required": ["items", "nextCursor"],

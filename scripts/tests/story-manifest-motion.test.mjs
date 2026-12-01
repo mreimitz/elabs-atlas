@@ -490,7 +490,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // (completeSetup) and the tested administrator in the setup state.
   // 1.44.0 (DG-488) the Home reads listNeeds, listSince and markHomeSeen;
   // markHomeSeen excluded from MCP (family home-mark, owner 2026-11-30).
-  assert.equal(contract.info.version, "1.44.0");
+  // 1.45.0 (DG-480, landed after DG-488's 1.44.0; 1.33.0 became DG-399 A's)
+  // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
+  assert.equal(contract.info.version, "1.45.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

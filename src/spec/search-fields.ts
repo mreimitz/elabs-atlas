@@ -711,6 +711,42 @@ export function matchEntry(
   };
 }
 
+/** A letter or digit (the end of a stemmed token runs to the last of these). */
+const WORD_UNIT = /[\p{L}\p{N}]/u;
+
+/**
+ * DG-480: where the ranked search's words sit in `text` (a title, a part label or a part
+ * body), as original indices, merged and bounded by `MAX_FIELD_RANGES`. Each word matches
+ * as a substring (today's highlight); each stem (the English stem of a word, from the
+ * database) also matches a whole token it starts, so "architectures" lights "architecture".
+ */
+export function searchRangesOf(
+  text: string,
+  words: readonly string[],
+  stems: readonly string[] = [],
+): MatchRange[] {
+  if (!text) return [];
+  const field = foldField(text);
+  const ranges: MatchRange[] = [];
+  for (const word of words.slice(0, SEARCH_MAX_WORDS)) {
+    const needle = normalizeText(word);
+    if (needle) findRanges(field, needle, ranges);
+  }
+  for (const stem of stems.slice(0, SEARCH_MAX_WORDS)) {
+    const needle = normalizeText(stem);
+    if (needle.length < 2) continue;
+    const found: MatchRange[] = [];
+    findRanges(field, needle, found);
+    for (const range of found) {
+      if (range.start > 0 && WORD_UNIT.test(text[range.start - 1]!)) continue;
+      let end = range.end;
+      while (end < text.length && WORD_UNIT.test(text[end]!)) end += 1;
+      ranges.push({ start: range.start, end });
+    }
+  }
+  return mergeRanges(ranges).slice(0, MAX_FIELD_RANGES);
+}
+
 /** At most this many characters of a field value go into one search snippet. */
 export const SNIPPET_MAX = 160;
 

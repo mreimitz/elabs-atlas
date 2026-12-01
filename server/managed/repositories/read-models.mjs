@@ -3102,11 +3102,25 @@ export function readModelRepositories(
           "kinds",
           "folderTree",
           "excludeIds",
+          "ids",
           "order",
           "after",
           "limit",
           "prefetch",
         ]);
+        // DG-480: `ids` (1 to 100 distinct document IDs) keeps only those
+        // documents: the ranked search's page, read and checked as any scan.
+        if (v.ids !== undefined) {
+          const x = v.ids;
+          if (
+            !Array.isArray(x) ||
+            x.length < 1 ||
+            x.length > 100 ||
+            new Set(x).size !== x.length
+          )
+            bad();
+          x.forEach(uuid);
+        }
         // DG-331: `excludeIds` (1 to EXCLUDE_IDS_MAX distinct document IDs)
         // leaves those documents out of the candidates.
         if (v.excludeIds !== undefined) {
@@ -3251,6 +3265,7 @@ export function readModelRepositories(
             kinds: "kinds",
             folderTree: "folder-tree",
             excludeIds: "exclude-ids",
+            ids: "ids",
           },
           document,
           "deleted_at IS NULL",
@@ -3280,6 +3295,21 @@ export function readModelRepositories(
           (
             await tx.query(
               "SELECT backfilled_at IS NOT NULL AS ready FROM search_index_state WHERE singleton",
+            )
+          ).rows[0]?.ready === true
+        );
+      },
+      /**
+       * DG-480: whether the ranked search may answer (contract 2, A5): the
+       * part index of schema 111 and its completed backfill
+       * (`parts_built_at`). Until then search answers as before.
+       */
+      async rankedSearchReady() {
+        if (!(await historySchema(tx)).searchParts) return false;
+        return (
+          (
+            await tx.query(
+              "SELECT parts_built_at IS NOT NULL AS ready FROM search_index_state WHERE singleton",
             )
           ).rows[0]?.ready === true
         );

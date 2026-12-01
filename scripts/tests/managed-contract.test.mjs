@@ -5318,9 +5318,9 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
 // DG-401 slice A (contract 1.40.0), slice B (1.41.0) and slice C1 (1.43.0),
 // owner decisions 2026-11-30.
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
-  // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top and is the file's
-  // version.
-  assert.equal(contract.info.version, "1.44.0");
+  // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
+  // (ranked search; 1.33.0 became DG-399 A's) after it is the file's version.
+  assert.equal(contract.info.version, "1.45.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

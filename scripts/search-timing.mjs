@@ -1,0 +1,603 @@
+/**
+ * DG-480: times the ranked search (server/managed/search-query.mjs) on 20,000
+ * synthetic documents, as the RS-38 spike's `--time` mode does, and prints
+ * the median and p95 of each case of contract 2, section 9: one, two and
+ * three words, a word in every document, a two-letter prefix, a typo and a
+ * question. A measurement, not a gate, and not HTTP.
+ *
+ * One run of a case is two parts, timed together:
+ * - the ladder and the evidence statement over the synthetic documents, in
+ *   one read transaction through the store, each leg bounded
+ *   (`boundedLeg`, `tx.bounded`), as the service runs them;
+ * - the policy step for 25 hits: the service's own search (role map, scope,
+ *   ladder, policy step, evidence, hit tags, facets) for a page of 20 over
+ *   25 real published documents the caller reads, so 25 candidates pass the
+ *   policy step. The synthetic rows have no revisions the policy could load.
+ * The sum overstates a search by one small ladder and one transaction. Each
+ * case also prints the first part alone, the measurement of the timing
+ * before review round 1 (the ladder and evidence, no policy step). With 15
+ * rounds the p95 is the slowest round.
+ *
+ *   node scripts/search-timing.mjs postgresql://postgres:x@127.0.0.1:PORT/postgres
+ *
+ * The URL must name a throwaway PostgreSQL on 127.0.0.1. The script creates
+ * its own database there, migrates it, loads the documents with triggers off
+ * (`session_replication_role = replica`), times, and drops the database.
+ * Environment: ATLAS_TIMING_DOCS (default 20000), ATLAS_TIMING_ROUNDS
+ * (default 15), ATLAS_TIMING_KEEP=1 (keep the database and print its name),
+ * ATLAS_TIMING_DB=<that name> (time a kept database again, without loading).
+ */
+import { createHash, randomUUID } from "node:crypto";
+import pg from "pg";
+import { createPostgresStore } from "../server/managed/postgres.mjs";
+import { createManagedReadServices } from "../server/managed/read-services.mjs";
+import { indexPublication } from "../server/managed/search-text.mjs";
+import {
+  EVIDENCE_PARTS,
+  OVERFETCH,
+  boundedLeg,
+  rankedStages,
+  evidenceStatement,
+  STATEMENT_MS,
+} from "../server/managed/search-query.mjs";
+import { migrateManaged } from "./migrate-managed.mjs";
+
+const COUNT = Number(process.env.ATLAS_TIMING_DOCS ?? 20000);
+const ROUNDS = Number(process.env.ATLAS_TIMING_ROUNDS ?? 15);
+const WARMUP = 3;
+const FOLDERS = 40;
+const PARTS = 10;
+const BATCH = 250;
+const PAGE = 20;
+const TARGETS = { words: 20, broad: 80, ladder: 120 };
+// The policy fixture's word: in no synthetic document (they hold syllables).
+const POLICY_WORD = "quillmarsh";
+
+const given = process.argv[2] ?? "";
+let base;
+try {
+  base = new URL(given);
+} catch {
+  base = null;
+}
+if (
+  !base ||
+  !/^postgres(?:ql)?:$/.test(base.protocol) ||
+  base.hostname !== "127.0.0.1"
+) {
+  console.error(
+    "usage: node scripts/search-timing.mjs postgresql://user:pass@127.0.0.1:PORT/db (a throwaway PostgreSQL)",
+  );
+  process.exit(2);
+}
+if (!Number.isInteger(COUNT) || COUNT < 100 || COUNT > 200000)
+  throw Error("ATLAS_TIMING_DOCS must be 100 to 200000");
+if (!Number.isInteger(ROUNDS) || ROUNDS < 5 || ROUNDS > 1000)
+  throw Error("ATLAS_TIMING_ROUNDS must be 5 to 1000");
+
+// The spike's vocabulary and skewed word draw, deterministic.
+const syllables =
+  "ba be bi bo bu da de di do du fa fe fi fo ga ge go ha he hi ka ke ki ko la le li lo lu ma me mi mo mu na ne ni no pa pe pi po ra re ri ro sa se si so ta te ti to va ve vi wa we za ze".split(
+    " ",
+  );
+const vocabulary = [
+  ...new Set(
+    Array.from({ length: 6000 }, (_, i) => {
+      let n = i * 7919 + 13,
+        text = "";
+      for (let k = 0; k < 2 + (i % 3); k += 1) {
+        text += syllables[n % syllables.length];
+        n = Math.floor(n / syllables.length) + i;
+      }
+      return text + (i % 7 === 0 ? "s" : "");
+    }),
+  ),
+];
+let seed = 12345;
+const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+const word = () =>
+  vocabulary[
+    Math.min(
+      vocabulary.length - 1,
+      Math.floor(vocabulary.length * random() ** 3.2),
+    )
+  ];
+const text = (n) => Array.from({ length: n }, word).join(" ");
+
+// ATLAS_TIMING_DB names a database a kept run loaded (times it again).
+const reuse = process.env.ATLAS_TIMING_DB;
+if (reuse !== undefined && !/^atlas_search_timing_\d+$/.test(reuse))
+  throw Error("ATLAS_TIMING_DB must name a kept timing database");
+const keep = process.env.ATLAS_TIMING_KEEP === "1" || reuse !== undefined;
+const name = reuse ?? `atlas_search_timing_${process.pid}`;
+const admin = new pg.Client({ connectionString: base.href });
+await admin.connect();
+if (!reuse) await admin.query(`CREATE DATABASE ${name}`);
+const url = new URL(base.href);
+url.pathname = `/${name}`;
+let store;
+let db;
+try {
+  if (!reuse) await migrateManaged({ connectionString: url.href, ssl: false });
+  db = new pg.Client({ connectionString: url.href });
+  await db.connect();
+  let folders;
+  if (reuse) {
+    // The loaded folders in load order: the first document of each (the
+    // policy fixture's folder, created later, comes after them).
+    folders = (
+      await db.query(
+        "SELECT folder_id FROM documents GROUP BY folder_id ORDER BY min(created_at) LIMIT $1",
+        [FOLDERS],
+      )
+    ).rows.map((row) => row.folder_id);
+  } else {
+    folders = Array.from({ length: FOLDERS }, () => randomUUID());
+    const started = performance.now();
+    await load(db, folders, randomUUID());
+    console.log(
+      `loaded ${COUNT} documents, ${COUNT * PARTS} parts in ${((performance.now() - started) / 1000).toFixed(1)} s`,
+    );
+  }
+  if (keep) console.log(`database ${name} kept`);
+  const words = await pick(db);
+  for (const [label, found] of Object.entries(words))
+    console.log(
+      `${label} word "${found.word}": in ${found.documents} documents${found.titles ? `, ${found.titles} titles` : ""}`,
+    );
+
+  store = createPostgresStore({ connectionString: url.href, ssl: false });
+  const policy = await policyFixture(store, db);
+  // The caller reads half of the folders (their publications).
+  const scope = {
+    drafts: [],
+    readable: folders.filter((_, i) => i % 2 === 0),
+    unsettled: [],
+    actorId: randomUUID(),
+  };
+  const title = words.title.word;
+  // A title holding the title word, the same one on every load (the corpus
+  // is seeded, document ids are not): a title that starts with the word
+  // first, then by its text. Its first two and all three words.
+  const titled = (
+    await db.query(
+      "SELECT title_text FROM document_search_text WHERE ts_filter(head_tsv, '{a}') @@ plainto_tsquery('simple', $1) ORDER BY title_text NOT LIKE $1 || ' %', title_text LIMIT 1",
+      [title],
+    )
+  ).rows[0].title_text.split(/\s+/);
+  const typo = typoOf(words.typo.word);
+  const queries = [
+    ["one word", title, TARGETS.words],
+    ["two words", titled.slice(0, 2).join(" "), TARGETS.words],
+    ["three words", titled.slice(0, 3).join(" "), TARGETS.words],
+    ["a word in every document", words.common.word, TARGETS.broad],
+    [
+      "a two-letter prefix",
+      words.common.word.slice(0, 2),
+      TARGETS.broad,
+      { typing: true },
+    ],
+    ["a typo", typo, TARGETS.ladder],
+    [
+      "a question",
+      `how does ${words.medium.word} relate to ${words.rare.word} and ${title}`,
+      TARGETS.ladder,
+    ],
+  ];
+  let over = false;
+  const policyAlone = [];
+  for (const [label, query, target, options] of queries) {
+    const { p50, p95, ladder50, ladder95, answer, evidence, policyMs } =
+      await time(store, scope, query, options, policy);
+    policyAlone.push(...policyMs);
+    const verdict = p95 > 2 * target ? "OVER 2x" : p95 > target ? "over" : "ok";
+    if (p95 > 2 * target) over = true;
+    console.log(
+      `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence alone: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)})  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
+    );
+  }
+  policyAlone.sort((a, b) => a - b);
+  console.log(
+    `policy page alone (25 candidates): median ${quantile(policyAlone, 0.5).toFixed(1)} ms  p95 ${quantile(policyAlone, 0.95).toFixed(1)} ms over ${policyAlone.length} runs`,
+  );
+  process.exitCode = over ? 1 : 0;
+} finally {
+  await store?.close?.();
+  await db?.end();
+  if (!keep) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  await admin.end();
+}
+
+/** 20,000 published documents in FOLDERS folders, PARTS sections each. */
+async function load(client, folders, owner) {
+  await client.query("SET session_replication_role = replica");
+  const day = Date.UTC(2026, 0, 1);
+  for (let from = 0; from < COUNT; from += BATCH) {
+    const docs = [];
+    for (let i = from; i < Math.min(COUNT, from + BATCH); i += 1) {
+      const parts = Array.from({ length: PARTS }, (_, p) => ({
+        id: `s${p}`,
+        label: text(3),
+        body: text(60),
+      }));
+      docs.push({
+        id: randomUUID(),
+        revision: randomUUID(),
+        publication: randomUUID(),
+        folder: folders[i % FOLDERS],
+        title: text(3),
+        at: new Date(day + i * 3600000).toISOString(),
+        parts,
+      });
+    }
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,created_at,updated_at)
+       SELECT d.id,d.folder,$4::uuid,d.title,'diagram','shared',d.revision,d.publication,d.at,d.at
+       FROM unnest($1::uuid[],$2::uuid[],$3::text[],$5::uuid[],$6::uuid[],$7::timestamptz[]) AS d(id,folder,title,revision,publication,at)`,
+      [
+        docs.map((d) => d.id),
+        docs.map((d) => d.folder),
+        docs.map((d) => d.title),
+        owner,
+        docs.map((d) => d.revision),
+        docs.map((d) => d.publication),
+        docs.map((d) => d.at),
+      ],
+    );
+    // The vectors as the index writes them: title A, labels B, identifiers C, bodies D.
+    await client.query(
+      `INSERT INTO document_search_text(document_id,source,revision_id,publication_id,title_text,body_text,extracted,head_tsv,tsv,truncated,updated_at)
+       SELECT d.id,'publication',d.revision,d.publication,d.title,d.body,true,v.head,v.head||v.bodies,false,d.at
+       FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::text[],$6::text[],$7::text[],$8::timestamptz[])
+         AS d(id,revision,publication,title,labels,ids,body,at)
+       CROSS JOIN LATERAL (SELECT
+         setweight(to_tsvector('simple',d.title)||to_tsvector('english',d.title),'A')
+         ||setweight(to_tsvector('simple',d.labels)||to_tsvector('english',d.labels),'B')
+         ||setweight(to_tsvector('simple',d.ids)||to_tsvector('english',d.ids),'C') AS head,
+         setweight(to_tsvector('simple',d.body)||to_tsvector('english',d.body),'D') AS bodies) v`,
+      [
+        docs.map((d) => d.id),
+        docs.map((d) => d.revision),
+        docs.map((d) => d.publication),
+        docs.map((d) => d.title),
+        docs.map((d) => d.parts.map((p) => p.label).join("\n")),
+        docs.map((d) => d.parts.map((p) => p.id).join("\n")),
+        docs.map((d) => d.parts.map((p) => p.body).join("\n")),
+        docs.map((d) => d.at),
+      ],
+    );
+    const rows = docs.flatMap((d) =>
+      d.parts.map((p, ordinal) => ({ d, p, ordinal })),
+    );
+    await client.query(
+      `INSERT INTO document_search_parts(document_id,source,ordinal,revision_id,part_type,part_id,label,body,tsv)
+       SELECT x.id,'publication',x.ordinal,x.revision,'section',x.part,x.label,x.body,
+         setweight(to_tsvector('simple',x.label)||to_tsvector('english',x.label),'B')
+         ||setweight(to_tsvector('simple',x.part)||to_tsvector('english',x.part),'C')
+         ||setweight(to_tsvector('simple',x.body)||to_tsvector('english',x.body),'D')
+       FROM unnest($1::uuid[],$2::int[],$3::uuid[],$4::text[],$5::text[],$6::text[]) AS x(id,ordinal,revision,part,label,body)`,
+      [
+        rows.map((r) => r.d.id),
+        rows.map((r) => r.ordinal),
+        rows.map((r) => r.d.revision),
+        rows.map((r) => r.p.id),
+        rows.map((r) => r.p.label),
+        rows.map((r) => r.p.body),
+      ],
+    );
+    await client.query("COMMIT");
+  }
+  await client.query(
+    "INSERT INTO search_lexicon(word) SELECT w FROM unnest($1::text[]) AS w WHERE length(w) BETWEEN 4 AND 40 ON CONFLICT DO NOTHING",
+    [vocabulary],
+  );
+  await client.query("SET session_replication_role = origin");
+  await client.query("ANALYZE");
+}
+
+/** The words timed: one in some titles, and a rare, medium and common one. */
+async function pick(client) {
+  const holds = async (sql, candidate) =>
+    (await client.query(sql, [candidate])).rows[0].n;
+  const anywhere =
+    "SELECT count(*)::int AS n FROM document_search_text WHERE tsv @@ plainto_tsquery('simple', $1)";
+  const inTitle =
+    "SELECT count(*)::int AS n FROM document_search_text WHERE ts_filter(head_tsv, '{a}') @@ plainto_tsquery('simple', $1)";
+  const find = async (sql, low, high, list) => {
+    for (const candidate of list) {
+      const n = await holds(sql, candidate);
+      if (n >= low && n <= high) return { word: candidate, documents: n };
+    }
+    throw Error(`no word in ${low} to ${high} documents`);
+  };
+  const titleWord = async () => {
+    for (const candidate of vocabulary) {
+      const titles = await holds(inTitle, candidate);
+      if (titles < COUNT * 0.001) continue;
+      const n = await holds(anywhere, candidate);
+      if (n <= COUNT * 0.15) return { word: candidate, documents: n, titles };
+    }
+    throw Error("no title word");
+  };
+  return {
+    // A word some titles hold that is not common elsewhere.
+    title: await titleWord(),
+    rare: await find(
+      anywhere,
+      1,
+      Math.max(80, COUNT * 0.04),
+      vocabulary.toReversed(),
+    ),
+    medium: await find(anywhere, COUNT * 0.05, COUNT * 0.15, vocabulary),
+    // No upper bound: the policy fixture's documents may hold it too, and
+    // a fresh load and a reuse must time the same word.
+    common: await find(anywhere, COUNT * 0.9, Infinity, vocabulary),
+    // A word of six or more letters some documents hold, to misspell.
+    typo: await find(
+      anywhere,
+      Math.max(5, COUNT * 0.001),
+      COUNT * 0.15,
+      vocabulary.filter((w) => w.length >= 6),
+    ),
+  };
+}
+
+/** The word with its last letter changed into one no word of the vocabulary has there. */
+function typoOf(word) {
+  const known = new Set(vocabulary);
+  for (const letter of "xqjy") {
+    const wrong = word.slice(0, -1) + letter;
+    if (!known.has(wrong)) return wrong;
+  }
+  throw Error(`no typo of ${word}`);
+}
+
+/**
+ * The policy step's fixture: a caller who reads one real folder, and 20
+ * plus OVERFETCH real published documents in it whose title holds
+ * POLICY_WORD (created through the store, as the service writes them).
+ * Created once per database: a kept database's run asks as the same
+ * caller again (a new session), so the database a later run times is the
+ * one an earlier run timed (one fixture folder, 25 fixture documents).
+ */
+async function policyFixture(target, client) {
+  const now = Date.now();
+  await client.query(
+    "UPDATE search_index_state SET parts_built_at=coalesce(parts_built_at, now()) WHERE singleton",
+  );
+  const kept = (
+    await client.query(
+      "SELECT g.tenant_id, g.object_id, s.display_name FROM folder_grants g JOIN folders f ON f.id=g.folder_id JOIN subjects s ON s.tenant_id=g.tenant_id AND s.object_id=g.object_id WHERE f.name LIKE 'timing-%' AND g.role='reader'",
+    )
+  ).rows;
+  if (kept.length > 1) throw Error("policy fixture: more than one, reload");
+  const tenantId = kept[0]?.tenant_id ?? randomUUID();
+  const person = async (displayName, objectId = randomUUID()) => {
+    const subject = await target.transaction((tx) =>
+      tx.subjects.upsert({ tenantId, objectId, displayName }),
+    );
+    const session = await target.transaction((tx) =>
+      tx.sessions.create({
+        subjectId: subject.id,
+        tokenHash: createHash("sha256").update(randomUUID()).digest("hex"),
+        csrfHash: "c".repeat(64),
+        absoluteExpiresAt: new Date(now + 3600000),
+        idleExpiresAt: new Date(now + 3600000),
+      }),
+    );
+    return {
+      ...subject,
+      eligible: true,
+      complete: true,
+      groupIds: [],
+      verifiedAt: now - 1,
+      expiresAt: now + 3600000,
+      writableUntil: now + 3600000,
+      identityVersion: "1",
+      sessionId: session.id,
+      sessionVersion: String(session.version),
+    };
+  };
+  if (kept.length) {
+    const reader = await person(kept[0].display_name, kept[0].object_id);
+    return policyAsk(target, tenantId, reader);
+  }
+  const owner = await person("Owner"),
+    reader = await person("Reader");
+  const audit = () => ({
+    actorId: owner.id,
+    action: "search-timing.fixture",
+    requestId: randomUUID(),
+  });
+  const folder = await target.transaction(
+    async (tx) => {
+      const f = await tx.folders.create({
+        name: `timing-${randomUUID()}`,
+        ownerIds: [owner.id],
+        accessMode: "restricted",
+        audit: audit(),
+      });
+      for (const [who, role] of [
+        [owner, "folder-owner"],
+        [reader, "reader"],
+      ])
+        await tx.grants.add({
+          folderId: f.id,
+          tenantId,
+          principalType: "user",
+          objectId: who.objectId,
+          role,
+        });
+      return f;
+    },
+    { policyMutation: true },
+  );
+  for (let i = 0; i < PAGE + OVERFETCH; i += 1) {
+    const title = `${POLICY_WORD} ${text(2)} ${i}`;
+    const source = Buffer.from(
+      `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: n${i}\n    title: ${POLICY_WORD} node\n    description: ${text(12)}\n`,
+    );
+    await target.transaction(async (tx) => {
+      const created = await tx.documents.createWithRevision({
+        folderId: folder.id,
+        ownerId: owner.id,
+        title,
+        kind: "diagram",
+        visibility: "shared",
+        revision: {
+          sourceBytes: source,
+          actorId: owner.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: "timing",
+        },
+        audit: audit(),
+      });
+      const id = created.document?.id ?? created.id;
+      const { head_revision_id: revision } = (
+        await tx.query("SELECT head_revision_id FROM documents WHERE id=$1", [
+          id,
+        ])
+      ).rows[0];
+      const proposal = await tx.proposals.insert({
+        tenantId,
+        targetDocumentId: id,
+        submittedDocumentId: id,
+        submittedRevisionId: revision,
+        expectedPublicationId: null,
+        authorId: owner.id,
+        submittedTitle: title,
+        submittedKind: "diagram",
+        submissionSummary: "Timing",
+        audit: audit(),
+      });
+      await tx.query(
+        "UPDATE proposals SET status='approved',decision_comment='',decision_actor_id=$2,decision_at=now(),version=version+1 WHERE id=$1",
+        [proposal.id, owner.id],
+      );
+      await tx.audit.append({
+        ...audit(),
+        resourceId: proposal.id,
+        resourceVersion: "2",
+      });
+      const publication = await tx.publications.insert({
+        tenantId,
+        documentId: id,
+        number: 1,
+        revisionDocumentId: id,
+        revisionId: revision,
+        proposalId: proposal.id,
+        authorId: owner.id,
+        approverId: owner.id,
+        rendererVersion: "timing",
+        audit: audit(),
+      });
+      await tx.query(
+        "UPDATE documents SET publication_id=$2,version=version+1 WHERE id=$1",
+        [id, publication.id],
+      );
+      await tx.audit.append({
+        ...audit(),
+        resourceId: id,
+        resourceVersion: (await tx.documents.get(id)).version,
+      });
+      await indexPublication(tx, id, publication.id);
+    });
+  }
+  return policyAsk(target, tenantId, reader);
+}
+
+/** The policy fixture's search: its caller's first page of POLICY_WORD. */
+async function policyAsk(target, tenantId, reader) {
+  const engine = await import("../.managed/content-engine.mjs");
+  const reads = createManagedReadServices({
+    store: target,
+    tenantId,
+    loadEngine: () => engine,
+  });
+  const ask = () =>
+    reads.search({
+      actor: reader,
+      query: POLICY_WORD,
+      ranked: true,
+      position: null,
+      limit: PAGE,
+    });
+  const first = await ask();
+  if (first.items.length !== PAGE || first.stage !== "all")
+    throw Error(
+      `policy fixture: ${first.items.length} hits, stage ${first.stage}`,
+    );
+  return ask;
+}
+
+/** The `q` quantile of ascending `sorted` (the nearest rank). */
+function quantile(sorted, q) {
+  return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+}
+
+/**
+ * One search as the service runs it, in one read transaction: the ladder,
+ * then the evidence of its page, each leg bounded in a savepoint.
+ */
+async function search(target, scope, query, { typing = false } = {}) {
+  return target.read(async (tx) => {
+    // The service's own leg (read-services.mjs, `rankedSearch`).
+    const leg = boundedLeg(tx);
+    const answer = await rankedStages({
+      leg,
+      words: query.split(/\s+/),
+      typing,
+      mode: "all",
+      literal: false,
+      scope,
+      filters: {},
+      position: null,
+      size: PAGE,
+      now: new Date().toISOString(),
+    });
+    let evidence = 0;
+    const hits = answer.rows.slice(0, PAGE).map((row) => ({
+      id: row.document_id,
+      source: row.source,
+      revisionId: row.revision_id,
+    }));
+    if (hits.length && answer.q)
+      await leg(STATEMENT_MS, async (send) => {
+        const result = await send(...evidenceStatement(hits, answer.q.any));
+        evidence = result.rows.length;
+      });
+    return { answer, evidence };
+  });
+}
+
+async function time(target, scope, query, options, policy) {
+  const samples = [],
+    ladderMs = [],
+    policyMs = [];
+  let last;
+  for (let i = 0; i < WARMUP + ROUNDS; i += 1) {
+    const start = performance.now();
+    last = await search(target, scope, query, options);
+    const between = performance.now();
+    await policy();
+    const end = performance.now();
+    if (i >= WARMUP) {
+      samples.push(end - start);
+      ladderMs.push(between - start);
+      policyMs.push(end - between);
+    }
+  }
+  samples.sort((a, b) => a - b);
+  const ladder = ladderMs.toSorted((a, b) => a - b);
+  if (last.evidence > PAGE * EVIDENCE_PARTS) throw Error("evidence overflow");
+  return {
+    p50: quantile(samples, 0.5),
+    p95: quantile(samples, 0.95),
+    ladder50: quantile(ladder, 0.5),
+    ladder95: quantile(ladder, 0.95),
+    policyMs,
+    ...last,
+  };
+}

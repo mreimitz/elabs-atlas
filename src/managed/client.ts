@@ -1443,9 +1443,15 @@ export interface ManagedClient {
    * descriptions). Authorized per result in the server; a continuation must repeat the query.
    * The first page also carries the comment threads the caller may read that match (DG-216).
    * `titleOnly` (DG-284, Q7): only the documents whose title alone matches, and no comments.
+   * DG-480 (RS-38 contract 3): the route answers with the ranked search (at most 50 hits a
+   * page) and its stage, evidence parts and, on a first page, counts, timeline and tag counts;
+   * the other options narrow it (objective `reference` is not offered here yet).
    */
   searchDocuments(
-    options: ListOptions & { query: string; titleOnly?: boolean },
+    options: ListOptions & {
+      query: string;
+      titleOnly?: boolean;
+    } & SearchOptions,
   ): Promise<SearchPageWithComments>;
   /**
    * `GET /api/v1/documents/{id}/published` (`getPublishedDocument`, `publication.read`): the
@@ -1808,6 +1814,21 @@ function query(
       search.set(key, String(value));
   const text = search.toString();
   return text ? `?${text}` : "";
+}
+
+/** DG-480 (RS-38 contract 3): the ranked search's optional arguments. */
+export interface SearchOptions {
+  mode?: "all" | "any";
+  literal?: boolean;
+  typing?: boolean;
+  area?: "public" | "shared" | "personal";
+  kinds?: readonly string[];
+  withinFolderId?: string;
+  tags?: readonly string[];
+  dateField?: "updated" | "created";
+  from?: string;
+  to?: string;
+  sort?: "relevance" | "updated";
 }
 
 /** DG-319: the document or folder whose tags a call reads or sets. */
@@ -3223,9 +3244,36 @@ export function createManagedClient(
       cursor,
       limit,
       signal,
+      mode,
+      literal,
+      typing,
+      area,
+      kinds,
+      withinFolderId,
+      tags,
+      dateField,
+      from,
+      to,
+      sort,
     }) =>
       get(
-        `${V1}/search${query({ query: text, titleOnly: titleOnly ? "true" : undefined, cursor, limit })}`,
+        `${V1}/search${query({
+          query: text,
+          titleOnly: titleOnly ? "true" : undefined,
+          mode,
+          literal: literal ? "true" : undefined,
+          typing: typing ? "true" : undefined,
+          area,
+          kinds: kinds?.length ? kinds.join(",") : undefined,
+          withinFolderId: withinFolderId ? id(withinFolderId) : undefined,
+          tags: tags?.length ? tags.join(",") : undefined,
+          dateField,
+          from,
+          to,
+          sort,
+          cursor,
+          limit,
+        })}`,
         parseSearchResponse,
         signal,
       ),

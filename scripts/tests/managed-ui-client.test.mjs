@@ -345,7 +345,18 @@ test("guards pin each object's exact key set to the contract", () => {
     Revision: ["author"],
     DeletedDocumentItem: ["updatedAt"],
     PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
-    SearchHit: ["tags"],
+    SearchHit: [
+      "tags",
+      // DG-480: the ranked search's hit fields (RS-38 contract 3).
+      "tier",
+      "updatedAt",
+      "createdAt",
+      "owner",
+      "state",
+      "missing",
+      "parts",
+      "more",
+    ],
   };
   // The guards accept exactly these optional members, no more and no fewer.
   assert.deepEqual(

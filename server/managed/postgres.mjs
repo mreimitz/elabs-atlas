@@ -44,6 +44,11 @@ const UNSETTLED = Symbol("unsettled statements");
 // every later statement of it (25P02), so a shared read transaction whose
 // callback caught such a failure is not used again.
 const STATEMENT_FAILED = Symbol("statement failed");
+/** Whether `error` is a statement's timeout (PostgreSQL 57014). */
+const statementTimedOut = (error) =>
+  error?.code === "57014" || error?.cause?.code === "57014";
+/** DG-480: the savepoint of `tx.bounded`. */
+const BOUNDED_SAVEPOINT = "atlas_bounded";
 function boundMs(value) {
   if (!Number.isSafeInteger(value) || value < 1 || value > 60000)
     throw new StoreError("invalid-input");
@@ -155,6 +160,8 @@ export function createPostgresStore(options = {}) {
     let pending = 0;
     let discard = false;
     let statementFailed = false;
+    // DG-480: whether a `tx.bounded` step is running (one at a time).
+    let bounding = false;
     const events = [];
     // DG-479: work registered with `tx.beforeCommit`, run once the callback returned.
     const before = [];
@@ -292,6 +299,70 @@ export function createPostgresStore(options = {}) {
             await send("SET CONSTRAINTS ALL IMMEDIATE");
           } finally {
             pending--;
+          }
+        },
+        /**
+         * DG-480: runs `fn(tx)` inside a savepoint of this transaction
+         * whose statements end after `ms` (1 to 60000) and plan without
+         * sequential scans. Resolves `{ finished: true, value }`, or
+         * `{ finished: false }` when a statement ran out of time
+         * (PostgreSQL 57014): the savepoint is rolled back and the
+         * transaction stays usable. Any other failure rolls the savepoint
+         * back too and is thrown. Both settings are the transaction's own
+         * again afterwards: a rollback restores them, and after a release
+         * (where SET LOCAL survives until the transaction ends) they are
+         * set back. One step at a time; no connection of its own.
+         */
+        async bounded(ms, fn) {
+          guard();
+          if (bounding || typeof fn !== "function")
+            throw new StoreError("invalid-input");
+          const limit = `${boundMs(ms)}ms`;
+          bounding = true;
+          // A timeout the savepoint absorbed is no failed statement: the
+          // transaction goes on, and a shared read session is not retired.
+          const failedBefore = statementFailed;
+          const own = async (statement) => {
+            pending++;
+            try {
+              return await send(statement);
+            } finally {
+              pending--;
+            }
+          };
+          try {
+            await own(`SAVEPOINT ${BOUNDED_SAVEPOINT}`);
+            // The settings before, read ahead of the change (OFFSET 0).
+            const before = (
+              await own({
+                text: "SELECT o.statement_timeout,o.enable_seqscan,set_config('statement_timeout',$1,true),set_config('enable_seqscan','off',true) FROM (SELECT current_setting('statement_timeout') AS statement_timeout,current_setting('enable_seqscan') AS enable_seqscan OFFSET 0) o",
+                values: [limit],
+              })
+            ).rows[0];
+            let value;
+            try {
+              value = await fn(tx);
+            } catch (error) {
+              try {
+                await own(`ROLLBACK TO SAVEPOINT ${BOUNDED_SAVEPOINT}`);
+                await own(`RELEASE SAVEPOINT ${BOUNDED_SAVEPOINT}`);
+              } catch {
+                throw error;
+              }
+              if (statementTimedOut(error)) {
+                statementFailed = failedBefore;
+                return { finished: false };
+              }
+              throw error;
+            }
+            await own(`RELEASE SAVEPOINT ${BOUNDED_SAVEPOINT}`);
+            await own({
+              text: "SELECT set_config('statement_timeout',$1,true),set_config('enable_seqscan',$2,true)",
+              values: [before.statement_timeout, before.enable_seqscan],
+            });
+            return { finished: true, value };
+          } finally {
+            bounding = false;
           }
         },
         async query(sql, values = []) {

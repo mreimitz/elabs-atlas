@@ -5327,17 +5327,18 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
 });
 
-// DG-401 slice A (contract 1.40.0), slice B (1.41.0), slice C1 (1.43.0) and
-// slice C2 (1.46.0), owner decisions 2026-11-30.
+// DG-401 slice A (contract 1.40.0), slice B (1.41.0), slice C1 (1.43.0),
+// slice C2 (1.46.0), owner decisions 2026-11-30, and the email-and-password
+// first administrator (1.49.0), owner decision 2026-12-01.
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
   // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
   // (ranked search; 1.33.0 became DG-399 A's) after it; 1.46.0 is slice
   // C2's (the test's callback returns to /setup), and DG-504's 1.47.0
   // (optional Idempotency-Key on the email writes) follows, and DG-399 B2's
   // 1.48.0 (the methods answer names sso; inviteEmail answers 409
-  // email-invitations-off under single sign-on without Google) is the
-  // file's version.
-  assert.equal(contract.info.version, "1.48.0");
+  // email-invitations-off under single sign-on without Google); 1.49.0 names
+  // the first administrator by email and password and is the file's version.
+  assert.equal(contract.info.version, "1.49.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5475,6 +5476,37 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   const complete = contract.paths["/api/setup/complete"].post;
   assert.ok(complete.responses[200].headers["Set-Cookie"]);
   assert.match(complete.description, /works once/);
+  // 1.49.0: the first administrator named by email and password, only
+  // under Atlas's own sign-in with email and password on.
+  validateManagedModel("SetupCompleteRequest", {
+    administrator: { email: "ada@example.org", password: "x".repeat(12) },
+  });
+  validateManagedModel("SetupCompleteRequest", {
+    administrator: {
+      email: "ada@example.org",
+      password: "x".repeat(128),
+      name: "Ada",
+    },
+  });
+  for (const administrator of [
+    { email: "ada@example.org" },
+    { email: "ada@example.org", password: "x".repeat(11) },
+    { email: "ada@example.org", password: "x".repeat(129) },
+    { email: "ada@example.org", password: "x".repeat(12), role: "owner" },
+  ])
+    assert.throws(() =>
+      validateManagedModel("SetupCompleteRequest", { administrator }),
+    );
+  assert.match(
+    complete.responses[409].description,
+    /administrator-not-offered/,
+  );
+  assert.match(complete.responses[422].description, /administrator-required/);
+  assert.match(complete.description, /never stored elsewhere, logged/);
+  for (const path of ["/api/setup/sign-in", "/api/setup/sign-in/test"]) {
+    const operation = contract.paths[path].put ?? contract.paths[path].post;
+    assert.match(operation.responses[422].description, /no-sign-in-method/);
+  }
   // Slice A's state without the slice B groups no longer validates.
   assert.throws(() =>
     validateManagedModel("SetupState", { ...state, mail: undefined }),

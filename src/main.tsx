@@ -26,6 +26,7 @@ import { managedEditsUnsaved } from "./managed/editing/use-managed-editing";
 import { signInMoveKept } from "./managed/session-end";
 import { PageCacheProvider } from "./managed/page-cache";
 import { loadSharedDoc } from "./io/share-url";
+import { isSetupPath } from "./managed/setup/setup-path";
 import { diagramStore } from "./state/diagram-store";
 import { installHistory, onHistoryKeyDown } from "./state/history";
 
@@ -56,8 +57,9 @@ function render() {
   );
 }
 
-// DG-401 slice C2: `/setup` is the setup wizard, before any session exists; it loads apart.
-if (window.location.pathname === "/setup")
+// DG-401 slice C2: `/setup` (or `/setup/`) is the setup wizard, before any session exists; it
+// loads apart.
+if (isSetupPath(window.location.pathname))
   void import("./managed/setup/setup-page").then(({ renderSetupPage }) =>
     renderSetupPage(document.getElementById("root")!),
   );

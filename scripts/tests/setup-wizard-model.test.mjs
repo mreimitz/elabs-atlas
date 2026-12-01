@@ -6,6 +6,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import { GOOGLE_CALLBACK_PATH } from "../../server/managed/identity-port/better-auth.mjs";
+import {
+  PASSWORD_MAX as ENGINE_PASSWORD_MAX,
+  PASSWORD_MIN as ENGINE_PASSWORD_MIN,
+} from "../../server/managed/identity-port/engine-password.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (path) =>
@@ -197,7 +201,9 @@ test("the domain rule needs well-formed domains, whatever the provider", () => {
   );
 });
 
-test("personal sign-in: Google is mandatory, its secret is needed unless held", () => {
+// DG-401 (owner decision 2026-11-29, carried out 2026-12-01): Google is optional while email
+// and password is on; one way to sign in stays on, and one Google key alone is refused.
+test("personal sign-in: Google is optional beside email and password, never half set up", () => {
   const base = model.signInDraft(SETUP_STATE);
   const draft = (personal) => ({
     ...base,
@@ -206,10 +212,43 @@ test("personal sign-in: Google is mandatory, its secret is needed unless held", 
     personal: { ...base.personal, ...personal },
   });
   assert.deepEqual(
-    Object.keys(model.signInErrors(draft({}), false)).sort(),
-    ["googleClientId", "googleClientSecret"],
-    "a personal sign-in without Google is never complete",
+    model.signInErrors(draft({ emailPassword: true }), false),
+    {},
+    "email and password alone is a complete personal sign-in",
   );
+  assert.deepEqual(
+    Object.keys(model.signInErrors(draft({ emailPassword: false }), false)),
+    ["googleClientId"],
+    "neither Google nor email and password leaves nobody a way in",
+  );
+  assert.deepEqual(
+    model.signInErrors(draft({ emailPassword: true }), true),
+    {},
+    "an older secret the server holds does not turn Google on",
+  );
+  assert.deepEqual(
+    Object.keys(
+      model.signInErrors(
+        draft({ googleClientId: GOOGLE.googleClientId }),
+        false,
+      ),
+    ),
+    ["googleClientSecret"],
+    "a client ID without its secret is refused",
+  );
+  assert.deepEqual(
+    Object.keys(
+      model.signInErrors(
+        draft({ googleClientSecret: GOOGLE.googleClientSecret }),
+        false,
+      ),
+    ),
+    ["googleClientId"],
+    "a secret without its client ID is refused",
+  );
+  assert.equal(model.signInNeedsTest(draft({})), false, "nothing to test");
+  assert.equal(model.signInNeedsTest(draft(GOOGLE)), true);
+  assert.equal(model.signInNeedsTest(entraDraft()), true);
   assert.deepEqual(
     Object.keys(
       model.signInErrors(draft({ ...GOOGLE, emailPassword: false }), false),
@@ -341,6 +380,8 @@ test("Continue: sign-in and SMTP wait for a passed test; the administrator is th
     mailErrors: {},
     mailTested: null,
     administrator: fixtures.FIXTURE_ADMINISTRATOR,
+    administratorChoice: "tested",
+    typedAdministrator: { email: "", password: "", name: "" },
   };
   const passed = { kind: "success", message: "ok" };
   const failed = { kind: "failure", message: "no" };
@@ -388,6 +429,86 @@ test("Continue: sign-in and SMTP wait for a passed test; the administrator is th
     false,
     "nobody becomes administrator without a passed test sign-in",
   );
+  const typed = { ...base, administrator: null, administratorChoice: "typed" };
+  assert.equal(
+    model.canContinue("administrator", typed),
+    false,
+    "an empty typed administrator is not enough",
+  );
+  assert.equal(
+    model.canContinue("administrator", {
+      ...typed,
+      typedAdministrator: {
+        email: "ada@example.org",
+        password: "x".repeat(12),
+        name: "",
+      },
+    }),
+    true,
+    "a typed administrator needs no test sign-in",
+  );
+  assert.equal(
+    model.canContinue("administrator", {
+      ...base,
+      administratorChoice: null,
+    }),
+    false,
+    "no way to name an administrator, no Finish",
+  );
+});
+
+// DG-401 (owner decision 2026-12-01): the typed first administrator is offered whenever
+// Atlas's own sign-in has email and password on; the tested account only where a test runs.
+test("the first administrator: typed with email and password on, the tested account with a test", () => {
+  const base = model.signInDraft(SETUP_STATE);
+  const personal = (patch) => ({
+    ...base,
+    provider: "better-auth",
+    admission: "invitation",
+    personal: { ...base.personal, ...patch },
+  });
+  assert.deepEqual(
+    model.administratorChoices(personal({ emailPassword: true })),
+    ["typed"],
+  );
+  assert.deepEqual(
+    model.administratorChoices(personal({ ...GOOGLE, emailPassword: true })),
+    ["tested", "typed"],
+  );
+  assert.deepEqual(
+    model.administratorChoices(personal({ ...GOOGLE, emailPassword: false })),
+    ["tested"],
+  );
+  assert.deepEqual(
+    model.administratorChoices(entraDraft()),
+    ["tested"],
+    "Entra keeps the tested identity, whatever the personal switch says",
+  );
+  assert.deepEqual(
+    Object.keys(
+      model.administratorErrors({ email: "nobody", password: "", name: "" }),
+    ).sort(),
+    ["email", "password"],
+  );
+  const ok = { email: " ada@example.org ", password: "x".repeat(12), name: "" };
+  assert.deepEqual(model.administratorErrors(ok), {});
+  assert.ok(
+    model.administratorErrors({ ...ok, password: "x".repeat(11) }).password,
+  );
+  assert.ok(
+    model.administratorErrors({ ...ok, password: "x".repeat(129) }).password,
+  );
+  // The server refuses a name over 120 characters (server/managed/setup.mjs).
+  assert.equal(
+    model.administratorErrors({ ...ok, name: "n".repeat(120) }).name,
+    undefined,
+  );
+  assert.ok(model.administratorErrors({ ...ok, name: "n".repeat(121) }).name);
+});
+
+test("the wizard's password bounds are the identity engine's", () => {
+  assert.equal(model.PASSWORD_MIN, ENGINE_PASSWORD_MIN);
+  assert.equal(model.PASSWORD_MAX, ENGINE_PASSWORD_MAX);
 });
 
 test("the stand-in server answers like the contract: token, tests and completion", async () => {
@@ -411,6 +532,13 @@ test("the stand-in server answers like the contract: token, tests and completion
   assert.equal(answer.kind, "failure");
   assert.ok(answer.message.length > 0, "the failure is explained in words");
   assert.equal((await failing.state()).administrator, null);
+  // A typed administrator under Entra is refused, as the server's 409.
+  const entraOnly = fixtures.fixtureSetupApi("success", 0);
+  await entraOnly.submitToken(fixtures.FIXTURE_TOKEN);
+  await assert.rejects(
+    entraOnly.complete({ email: "ada@example.org", password: "x".repeat(12) }),
+    { name: "SetupRefusedError" },
+  );
 });
 
 test("the fixtures hold no real secret, tenant or company", () => {

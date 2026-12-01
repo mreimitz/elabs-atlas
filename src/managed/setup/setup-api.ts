@@ -1,7 +1,8 @@
 /**
  * DG-401 slice C2: the setup wizard's client of the setup routes (`/api/setup/*`,
  * `schema/managed-api.v1.json`). Every refusal of the server is one 404 (setup closed, no
- * session, a wrong token); a 422 carries a plain reason the wizard shows.
+ * session, a wrong token); a 422 (or the 409 of a typed administrator under a sign-in without
+ * passwords) carries a plain reason the wizard shows.
  *
  * The test sign-in runs in a window of its own, so the wizard keeps what was typed. The window
  * is opened inside the click (a browser blocks one opened later), the server's answer then
@@ -20,6 +21,7 @@ import {
   type ProbeResult,
   type SetupApi,
   type SetupState,
+  type SetupTypedAdministrator,
   type SignInDraft,
   type TokenAnswer,
 } from "./setup-fixtures";
@@ -85,7 +87,8 @@ export function createSetupApi(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (response.status === 404) throw new SetupEndedError();
-    if (response.status === 422)
+    // 409: a typed first administrator under a sign-in that has no passwords.
+    if (response.status === 422 || response.status === 409)
       throw new SetupRefusedError(await reasonOf(response));
     if (!response.ok)
       throw new Error(
@@ -195,8 +198,12 @@ export function createSetupApi(
       return result;
     },
     saveMail: (draft: MailDraft) => call<SetupState>("PUT", "mail", { draft }),
-    async complete() {
-      await call<{ restart: boolean }>("POST", "complete", {});
+    async complete(administrator?: SetupTypedAdministrator) {
+      await call<{ restart: boolean }>(
+        "POST",
+        "complete",
+        administrator ? { administrator } : {},
+      );
     },
   };
 }

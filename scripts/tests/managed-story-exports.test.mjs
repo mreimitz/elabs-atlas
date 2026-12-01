@@ -2164,7 +2164,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // email writes; 1.48.0 (DG-399 B2) the methods answer names sso, and
   // inviteEmail answers 409 email-invitations-off under single sign-on
   // without Google.
-  assert.equal(contract.info.version, "1.48.0");
+  // 1.49.0 (DG-401) email and password name the first administrator.
+  assert.equal(contract.info.version, "1.49.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

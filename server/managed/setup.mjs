@@ -12,6 +12,13 @@ import {
 import { createSetupProbes, SIGN_IN_PROVIDERS } from "./setup-probes.mjs";
 import { validAddress } from "./mail-smtp.mjs";
 import {
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  hashEnginePassword,
+  passwordText,
+} from "./identity-port/engine-password.mjs";
+import { normaliseInvitationEmail } from "./repositories/administration.mjs";
+import {
   createDeploymentSettingSeal,
   createSetupTestDigest,
 } from "./token-seal.mjs";
@@ -110,13 +117,33 @@ const sha256 = (text) => createHash("sha256").update(text, "utf8").digest();
 const sameDigest = (a, b) =>
   Buffer.isBuffer(a) && a.length === b.length && timingSafeEqual(a, b);
 
-/** A refusal a person must correct (422), with a plain sentence. */
+/**
+ * A refusal a person must correct (422), with a plain sentence and `code`
+ * (`validation-failed` unless a client must tell this refusal apart).
+ */
 export class SetupValidationError extends Error {
-  constructor(message) {
+  constructor(message, code = "validation-failed") {
     super(message);
     this.name = "SetupValidationError";
+    this.code = code;
   }
 }
+
+/**
+ * DG-401 (owner decision 2026-12-01): a typed first administrator sent while
+ * the stored sign-in is not Atlas's own with email and password on (409).
+ */
+export class SetupConflictError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "SetupConflictError";
+    this.code = ADMINISTRATOR_NOT_OFFERED;
+  }
+}
+export const ADMINISTRATOR_NOT_OFFERED = "administrator-not-offered";
+/** The code of a finish call that names no first administrator at all. */
+export const ADMINISTRATOR_REQUIRED = "administrator-required";
+const ADMINISTRATOR_NAME_MAX = 120;
 
 /**
  * `store` is the managed store; `setup` is `config.services.setup`
@@ -132,6 +159,7 @@ export function createSetupService({
   logger = () => {},
   random = randomBytes,
   probes = createSetupProbes(),
+  hashPassword = hashEnginePassword,
 }) {
   const environment = setup?.environment ?? {};
   const secrets = setup?.secrets ?? {};
@@ -245,7 +273,14 @@ export function createSetupService({
   const currentSignIn = (sources) => {
     try {
       const { connection, digest } = signInFrom({}, sources, { full: true });
-      return { provider: connection.provider, tested: tested(digest) };
+      return {
+        provider: connection.provider,
+        tested: tested(digest),
+        // Personal sign-in: whether Google and email and password are on.
+        // Entra has neither (its people sign in with Microsoft only).
+        google: connection.provider === "entra" || connection.clientId !== "",
+        emailPassword: connection.emailPassword === true,
+      };
     } catch (error) {
       if (error instanceof ConnectionError) return null;
       throw error;
@@ -311,7 +346,7 @@ export function createSetupService({
       return run();
     } catch (error) {
       if (error instanceof ConnectionError)
-        throw new SetupValidationError(error.message);
+        throw new SetupValidationError(error.message, error.code);
       throw error;
     }
   };
@@ -430,6 +465,10 @@ export function createSetupService({
         return asValidation(() => signInFrom(draft, sources));
       });
       if (!resolved) return null;
+      if (resolved.connection.clientId === "")
+        throw new SetupValidationError(
+          "Sign-in with Google is off, so there is nothing to test: email and password needs no test. Save the settings.",
+        );
       if (!publicOrigin)
         throw new SetupValidationError(
           "Atlas cannot test sign-in yet: set ATLAS_PUBLIC_ORIGIN, the address people open Atlas at, and restart Atlas.",
@@ -581,10 +620,14 @@ export function createSetupService({
         if (!(await admitted(tx, secret))) return null;
         const row = await tx.setup.state({ lock: true });
         const sources = await sourcesOf(tx);
-        const { digest, entries } = asValidation(() =>
+        const { connection, digest, entries } = asValidation(() =>
           signInFrom(draft, sources, { full: true }),
         );
-        if (!sameDigest(row?.sign_in_tested, tested(digest)))
+        // Without Google, personal sign-in has nothing a test proves.
+        if (
+          connection.clientId !== "" &&
+          !sameDigest(row?.sign_in_tested, tested(digest))
+        )
           throw new SetupValidationError(
             "Test sign-in with these settings before saving them.",
           );
@@ -621,8 +664,21 @@ export function createSetupService({
      * completion). When the sign-in values Atlas would use are no longer the
      * tested ones, the test is cleared instead and a new one is asked for.
      * `{ restart: true }`: the stored settings apply at the next start.
+     *
+     * DG-401 (owner decision 2026-12-01): with Atlas's own sign-in and email
+     * and password on, `administrator` (`{ email, password, name? }`, the
+     * request body's) names the first administrator instead: whoever holds
+     * the setup session becomes it, with no test sign-in. The password is
+     * checked by the engine's rules and hashed by its hasher before the
+     * transaction; the owner user, its password account and the completion
+     * are one transaction. The password is never stored elsewhere, logged
+     * or put in an answer. Sent under any other sign-in, it is refused
+     * (SetupConflictError) and nothing changes.
      */
-    async completeSetup(secret, { requestId }) {
+    async completeSetup(secret, { requestId, administrator } = {}) {
+      const typed =
+        administrator === undefined ? null : typedAdministrator(administrator);
+      const passwordHash = typed ? await hashPassword(typed.password) : null;
       const outcome = await store.transaction(
         async (tx) => {
           if (!(await admitted(tx, secret))) return null;
@@ -645,6 +701,27 @@ export function createSetupService({
             throw new SetupValidationError(
               "Save the sign-in settings before finishing setup.",
             );
+          const at = now();
+          if (typed) {
+            if (current.provider !== "better-auth" || !current.emailPassword)
+              throw new SetupConflictError(
+                "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on.",
+              );
+            await tx.setup.createPasswordOwner({
+              name: typed.name,
+              email: typed.email,
+              passwordHash,
+              at,
+            });
+            if (!(await tx.setup.complete(at)))
+              throw new Error("setup did not complete");
+            return { restart: true };
+          }
+          if (!current.google)
+            throw new SetupValidationError(
+              "Name the first administrator: an email address and a password.",
+              ADMINISTRATOR_REQUIRED,
+            );
           if (!bound(row, current)) {
             // A test of other values (or an identity of another kind) no
             // longer proves anything: cleared, and this clearing commits.
@@ -656,11 +733,8 @@ export function createSetupService({
               "Test sign-in before finishing setup: the person who signs in becomes the first administrator.",
             );
           }
-          const at = now();
-          // Follow-up (DG-401, owner decision 2026-12-01): setup will also
-          // create the first administrator from an email address and a
-          // password. That slice records the chosen provider here instead
-          // of a fixed "entra" (see the item's milestone).
+          // The tested identity's provider: Entra's tenant and object ID, or
+          // the Google account of Atlas's own sign-in.
           if (current.provider === "entra") {
             const subject = await tx.subjects.upsert({
               tenantId: row.tested_tenant_id,
@@ -764,6 +838,49 @@ export function createSetupService({
       );
     return entries;
   }
+}
+
+/**
+ * DG-401: the typed first administrator, `{ email, password, name }`, or a
+ * SetupValidationError. Exactly `email`, `password` and an optional `name`;
+ * the email address is normalised as an invitation's, the password follows
+ * the engine's rules, and the name (the address when omitted) is plain text.
+ * No refusal repeats a value.
+ */
+function typedAdministrator(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new SetupValidationError("The first administrator is not valid.");
+  const extra = Object.keys(input).find(
+    (field) => !["email", "password", "name"].includes(field),
+  );
+  if (extra)
+    throw new SetupValidationError(
+      `The first administrator has no field ${JSON.stringify(extra.slice(0, 32))}.`,
+    );
+  const email = normaliseInvitationEmail(input.email);
+  if (!email)
+    throw new SetupValidationError(
+      "Enter the administrator's email address, such as you@example.org.",
+    );
+  if (!passwordText(input.password))
+    throw new SetupValidationError(
+      `The password has ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
+    );
+  let name = email;
+  if (input.name !== undefined) {
+    if (typeof input.name !== "string")
+      throw new SetupValidationError("The name is not valid text.");
+    name = input.name.trim() || email;
+    if ([...name].length > ADMINISTRATOR_NAME_MAX)
+      throw new SetupValidationError(
+        `The name has at most ${ADMINISTRATOR_NAME_MAX} characters.`,
+      );
+    if (CONTROL.test(name) || !name.isWellFormed())
+      throw new SetupValidationError(
+        "The name contains a character Atlas cannot show.",
+      );
+  }
+  return { email, password: input.password, name };
 }
 
 // One `name` cookie value; a repeated or malformed one is none.
@@ -915,8 +1032,11 @@ export async function setupRoute({
         });
       }
       if (path === "/api/setup/complete") {
-        bodyOf(body, []);
-        const done = await setup.completeSetup(secret, { requestId });
+        const { administrator } = bodyOf(body, ["administrator"]);
+        const done = await setup.completeSetup(secret, {
+          requestId,
+          ...(administrator === undefined ? {} : { administrator }),
+        });
         if (!done) return notFound();
         logSafely(logger ?? (() => {}), { event: "setup-completed" });
         res.setHeader(
@@ -938,14 +1058,9 @@ export async function setupRoute({
       return state ? json(req, res, 200, state) : notFound();
     } catch (error) {
       if (error instanceof SetupValidationError)
-        return failure(
-          req,
-          res,
-          422,
-          "validation-failed",
-          error.message,
-          requestId,
-        );
+        return failure(req, res, 422, error.code, error.message, requestId);
+      if (error instanceof SetupConflictError)
+        return failure(req, res, 409, error.code, error.message, requestId);
       throw error;
     }
   } catch (error) {

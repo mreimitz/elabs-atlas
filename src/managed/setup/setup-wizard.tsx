@@ -39,6 +39,8 @@ import {
 import { SETUP_LABELS } from "./setup-labels";
 import {
   SETUP_STEPS,
+  administratorChoices,
+  administratorErrors,
   canContinue,
   mailDraft,
   mailErrors,
@@ -47,7 +49,10 @@ import {
   organizationErrors,
   ownMailboxOffered,
   signInDraft,
+  signInNeedsTest,
+  type AdministratorChoice,
   type SetupStepId,
+  type TypedAdministratorDraft,
 } from "./setup-model";
 import {
   ChoiceList,
@@ -130,6 +135,21 @@ export function SetupWizard({
     answer: ProbeResult;
   } | null>(null);
   const [finishing, setFinishing] = useState(false);
+  // The first administrator: the tested account, or one typed here (owner decision 2026-12-01).
+  const [adminPicked, setAdminPicked] = useState<AdministratorChoice | null>(
+    null,
+  );
+  const [typedAdmin, setTypedAdmin] = useState<TypedAdministratorDraft>({
+    email: "",
+    password: "",
+    name: "",
+  });
+  const [adminTouched, setAdminTouched] = useState(false);
+  const adminChoices = administratorChoices(signIn);
+  const adminChoice =
+    adminPicked && adminChoices.includes(adminPicked)
+      ? adminPicked
+      : (adminChoices[0] ?? null);
 
   // The preview may open on a mail answer already shown.
   const [mailStart] = useState(() =>
@@ -153,8 +173,12 @@ export function SetupWizard({
     mailErrors: currentMailErrors,
     mailTested: mailAnswer,
     administrator: state.administrator,
+    administratorChoice: adminChoice,
+    typedAdministrator: typedAdmin,
   });
   const last = index === SETUP_STEPS.length - 1;
+  // A typed administrator's Finish stays pressable, so pressing it shows what is missing.
+  const typing = step.id === "administrator" && adminChoice === "typed";
 
   /** Runs one server call; a refusal is shown, an ended session leaves the wizard. */
   async function guarded(work: () => Promise<void>): Promise<void> {
@@ -173,12 +197,27 @@ export function SetupWizard({
   async function next() {
     if (step.id === "organization") setOrgTouched(true);
     if (step.id === "email") setMailTouched(true);
+    if (step.id === "administrator") setAdminTouched(true);
     if (!ready) return;
     await guarded(async () => {
       if (step.id === "organization")
         setState(await api.saveOrganization(organization));
       if (step.id === "email") setState(await api.saveMail(mail));
       if (!last) return setIndex(index + 1);
+      if (adminChoice === "typed") {
+        const email = typedAdmin.email.trim();
+        const name = typedAdmin.name.trim();
+        await api.complete({
+          email,
+          password: typedAdmin.password,
+          ...(name ? { name } : {}),
+        });
+        return onComplete({
+          provider: "better-auth",
+          name: name || email,
+          email,
+        });
+      }
       const administrator = state.administrator;
       await api.complete();
       if (administrator) onComplete(administrator);
@@ -260,6 +299,12 @@ export function SetupWizard({
           {index === 3 ? (
             <AdministratorStep
               administrator={state.administrator}
+              choices={adminChoices}
+              choice={adminChoice}
+              onChoice={setAdminPicked}
+              typed={typedAdmin}
+              onTyped={setTypedAdmin}
+              touched={adminTouched}
               signIn={signIn}
               mail={mail}
               organization={organization}
@@ -289,7 +334,7 @@ export function SetupWizard({
                 finishing ||
                 ((step.id === "sign-in" ||
                   step.id === "email" ||
-                  step.id === "administrator") &&
+                  (step.id === "administrator" && !typing)) &&
                   !ready)
               }
               aria-describedby={!ready ? `${titleId}-hint` : undefined}
@@ -424,7 +469,7 @@ function SignInStep({
           <span className="text-body font-medium">{name}</span>
           {saved?.kind === "success" ? (
             <Badge variant="success" className="w-fit">
-              {L.tested}
+              {signInNeedsTest(draft) ? L.tested : L.saved}
             </Badge>
           ) : (
             <Text as="span" variant="caption" tone="muted">
@@ -654,26 +699,83 @@ function EmailStep({
 }
 
 /**
- * The first administrator is the person whose test sign-in passed (owner decision
- * 2026-11-30): shown, never typed. Someone else becomes administrator by testing sign-in
- * with their account.
+ * The first administrator (owner decision 2026-12-01): the person whose test sign-in passed,
+ * shown and never typed, wherever a test runs; or, with Atlas's own sign-in and email and
+ * password on, a new account typed here. With both offered, a choice picks one.
  */
 function AdministratorStep({
   administrator,
+  choices,
+  choice,
+  onChoice,
+  typed,
+  onTyped,
+  touched,
   signIn,
   mail,
   organization,
 }: {
   administrator: SetupAdministrator | null;
+  choices: readonly AdministratorChoice[];
+  choice: AdministratorChoice | null;
+  onChoice: (choice: AdministratorChoice) => void;
+  typed: TypedAdministratorDraft;
+  onTyped: (typed: TypedAdministratorDraft) => void;
+  touched: boolean;
   signIn: SignInDraft;
   mail: MailDraft;
   organization: OrganizationDraft;
 }) {
   const L = SETUP_LABELS.administrator;
   const provider = SETUP_LABELS.signIn.providers[signIn.provider].name;
+  const errors = touched ? administratorErrors(typed) : {};
   return (
     <div className="flex flex-col gap-6">
-      {administrator ? (
+      {choices.length > 1 ? (
+        <ChoiceList<AdministratorChoice>
+          legend={L.choiceLegend}
+          name="administrator-choice"
+          value={choice ?? choices[0]!}
+          onChange={onChoice}
+          choices={choices.map((value) => ({ value, ...L.choices[value] }))}
+        />
+      ) : null}
+      {choice === "typed" ? (
+        <div
+          className="flex flex-col gap-4"
+          data-slot="setup-typed-administrator"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SettingField
+              label={L.typedEmail}
+              value={typed.email}
+              onChange={(email) => onTyped({ ...typed, email })}
+              error={errors.email}
+              type="email"
+              autoComplete="username"
+              required
+            />
+            <SettingField
+              label={L.typedName}
+              description={L.typedNameDescription}
+              value={typed.name}
+              onChange={(name) => onTyped({ ...typed, name })}
+              error={errors.name}
+              autoComplete="name"
+            />
+          </div>
+          <SettingField
+            label={L.typedPassword}
+            description={L.typedPasswordDescription}
+            value={typed.password}
+            onChange={(password) => onTyped({ ...typed, password })}
+            error={errors.password}
+            type="password"
+            autoComplete="new-password"
+            required
+          />
+        </div>
+      ) : administrator ? (
         <div className="flex flex-col gap-2" data-slot="setup-administrator">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-body">
             <dt className="text-muted-foreground">{L.name}</dt>

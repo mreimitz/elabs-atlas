@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.48.0",
+    "version": "1.49.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -3486,7 +3486,7 @@
             }
           },
           "422": {
-            "description": "validation-failed: a value Atlas does not offer, a malformed or missing value, an unknown field, another value for a field an environment key fixes, or (for a save) values that have not passed a test; the message says which in plain words.",
+            "description": "validation-failed: a value Atlas does not offer, a malformed or missing value, an unknown field, another value for a field an environment key fixes, or (for a save) values that have not passed a test; the message says which in plain words. no-sign-in-method (since 1.49.0): personal sign-in has neither Google nor email and password on.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3586,7 +3586,7 @@
             }
           },
           "422": {
-            "description": "validation-failed: a value Atlas does not offer, a malformed or missing value, an unknown field, another value for a field an environment key fixes, or (for a save) values that have not passed a test; the message says which in plain words.",
+            "description": "validation-failed: a value Atlas does not offer, a malformed or missing value, an unknown field, another value for a field an environment key fixes, or (for a save) values that have not passed a test; the message says which in plain words. no-sign-in-method (since 1.49.0): personal sign-in has neither Google nor email and password on.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3811,8 +3811,8 @@
     "/api/setup/complete": {
       "post": {
         "operationId": "completeSetup",
-        "summary": "Finish setup and make the tested identity the first administrator",
-        "description": "DG-401 (setup wizard on an empty database, slice C1, contract 1.43.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (an empty JSON object, at most 16 KiB) is read. Needs an organization name (stored or from ATLAS_ORGANIZATION_NAME), saved sign-in settings, and a passed test sign-in of exactly the sign-in settings Atlas would use now; otherwise 422 validation-failed with a plain message. If the sign-in settings changed after that test, the tested identity is cleared and the answer is 422 asking for a new test (lead decision 2026-11-30). In one transaction it makes the identity that signed in during the test the first administrator (Microsoft Entra: a person keyed by the tenant and object IDs, with an Atlas administrator grant through the operator path and an audit row setup.administrator.grant; Google: the identity engine's owner account keyed by the Google subject), marks setup complete, and clears the setup session, the pending test, both tested digests and the tested identity. The name and email address are never used to match anyone. It works once: afterwards setup is closed and this route, as every setup route, answers the uniform 404. The answer clears the setup cookie. Atlas applies the stored settings at its next start (owner decision 2026-11-30: restart Atlas); an environment key still wins.",
+        "summary": "Finish setup and make the tested identity, or the administrator named by email and password, the first administrator",
+        "description": "DG-401 (setup wizard on an empty database, slice C1, contract 1.43.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (SetupCompleteRequest, at most 16 KiB) is read. Needs an organization name (stored or from ATLAS_ORGANIZATION_NAME), saved sign-in settings, and a passed test sign-in of exactly the sign-in settings Atlas would use now; otherwise 422 validation-failed with a plain message. If the sign-in settings changed after that test, the tested identity is cleared and the answer is 422 asking for a new test (lead decision 2026-11-30). In one transaction it makes the identity that signed in during the test the first administrator (Microsoft Entra: a person keyed by the tenant and object IDs, with an Atlas administrator grant through the operator path and an audit row setup.administrator.grant; Google: the identity engine's owner account keyed by the Google subject), marks setup complete, and clears the setup session, the pending test, both tested digests and the tested identity. The name and email address are never used to match anyone. It works once: afterwards setup is closed and this route, as every setup route, answers the uniform 404. The answer clears the setup cookie. Atlas applies the stored settings at its next start (owner decision 2026-11-30: restart Atlas); an environment key still wins. Since contract 1.49.0 (DG-401, owner decision 2026-12-01): when the stored sign-in is Atlas's own (better-auth) with email and password on, the body may name the first administrator, {administrator: {email, password, name?}}, instead of a tested identity; whoever holds the setup session names it, and no test sign-in is needed. The email address is trimmed and lowercased; the password has 12 to 128 characters (the identity engine's own rules, as for sign-up) and is hashed by the engine's own hasher; the name (at most 120 characters, no control characters) defaults to the address. In one transaction it creates the identity engine's owner account (email marked verified) with its password, and marks setup complete as above; a failed write leaves setup open and the setup session valid. The password is never stored elsewhere, logged, audited or answered, and no refusal repeats a value. Sent while the stored sign-in is Microsoft Entra or email and password is off, it is 409 administrator-not-offered and nothing changes (an Entra deployment's password owner is DG-399's break-glass owner). With email and password on and Google off there is no tested identity: a body without administrator is 422 administrator-required.",
         "security": [
           {
             "setupSession": []
@@ -3891,8 +3891,18 @@
               }
             }
           },
+          "409": {
+            "description": "administrator-not-offered (since 1.49.0, DG-401): the body names an administrator, but the stored sign-in is not Atlas's own with email and password on; nothing changed and the setup session stays valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "validation-failed: an unknown field, no organization name, no saved sign-in settings, no passed test sign-in, or sign-in settings that changed after the test (the tested identity is then cleared); the message says which in plain words.",
+            "description": "validation-failed: an unknown field, no organization name, no saved sign-in settings, no passed test sign-in, sign-in settings that changed after the test (the tested identity is then cleared), or a named administrator that is not valid (an email address that is not one, a password outside 12 to 128 characters, a name too long or with a character Atlas cannot show); administrator-required (since 1.49.0): email and password is the only way to sign in and the body names no administrator. The message says which in plain words.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29196,7 +29206,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in.",
             "maxLength": 4096
           },
           "requestId": {
@@ -29550,8 +29560,37 @@
       },
       "SetupCompleteRequest": {
         "type": "object",
-        "description": "DG-401 slice C1: the body of completeSetup, an empty object.",
-        "properties": {},
+        "description": "DG-401 slice C1: the body of completeSetup, an empty object; since contract 1.49.0 it may name the first administrator by email and password (only under Atlas's own sign-in with email and password on).",
+        "properties": {
+          "administrator": {
+            "$ref": "#/components/schemas/SetupTypedAdministrator"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupTypedAdministrator": {
+        "type": "object",
+        "description": "DG-401 (contract 1.49.0, owner decision 2026-12-01): the first administrator named by email and password. The password is hashed by the identity engine's hasher and never stored elsewhere, logged or answered.",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Trimmed and lowercased; one @, no spaces or control characters."
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "description": "The identity engine's password rules, as for sign-up."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Trimmed, at most 120 characters, no control characters; blank or omitted, the email address."
+          }
+        },
+        "required": ["email", "password"],
         "additionalProperties": false
       },
       "SetupCompleted": {
@@ -29868,7 +29907,7 @@
           },
           "personal": {
             "type": "object",
-            "description": "Personal (Google) sign-in's fields.",
+            "description": "Personal sign-in's fields (Atlas's own sign-in). Since contract 1.49.0 Google is optional when email and password is on (owner decision 2026-11-29): a blank googleClientId turns Google off, and a secret without a client ID is refused; neither Google nor email and password is 422 no-sign-in-method. Without Google there is nothing to test: startSetupSignInTest is refused with a plain message and a save needs no test.",
             "properties": {
               "googleClientId": {
                 "oneOf": [

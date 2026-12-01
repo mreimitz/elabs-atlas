@@ -215,6 +215,33 @@ export function setupRepositories(tx) {
         return rows[0].id;
       },
       /**
+       * DG-401 (owner decision 2026-12-01): creates the identity engine's
+       * owner (schema 105) from a typed email address and password: the
+       * owner user, its address taken as confirmed (whoever holds the setup
+       * session names it), and its password account, as the engine's own
+       * email sign-up writes them (`accountId` is the user's ID). The
+       * password arrives hashed by the engine's hasher and is stored only in
+       * that account row. Returns the user's ID.
+       */
+      async createPasswordOwner({ name, email, passwordHash, at }) {
+        text(name, 1024);
+        text(email, 1280);
+        text(passwordHash, 1024);
+        time(at);
+        tx.write();
+        const { rows } = await tx.query(
+          `INSERT INTO "auth"."user"(name, email, "emailVerified", "createdAt", "updatedAt", "atlasOwner")
+           VALUES ($1, $2, true, $3, $3, true) RETURNING id`,
+          [name, email, at],
+        );
+        await tx.query(
+          `INSERT INTO "auth"."account"("accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+           VALUES ($1, 'credential', $2, $3, $4, $4)`,
+          [String(rows[0].id), rows[0].id, passwordHash, at],
+        );
+        return rows[0].id;
+      },
+      /**
        * Completes setup at `at`, once: ends the session, the pending test,
        * both tested digests and the tested identity in the same update
        * (migration 117's guard accepts completion only so, and only once an

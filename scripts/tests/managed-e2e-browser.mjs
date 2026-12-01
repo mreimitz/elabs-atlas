@@ -92788,6 +92788,165 @@ async function setupWizardWalk(browser) {
   }
 }
 
+/**
+ * DG-401 (owner decision 2026-12-01): setup with Atlas's own sign-in, Google left off and email
+ * and password on, on a hosted mode of its own (`--setup-walk`, an empty database). The sign-in
+ * saves without a test (there is nothing to test), the administrator step offers only the typed
+ * account, a short password is refused in plain words, and Finish names the typed person. The
+ * password never reaches the server log. The owner row and its hash are proven by the database
+ * suite (managed-db-roles); this server keeps its development sign-in, so nobody signs in here.
+ */
+async function setupPasswordWalk(browser) {
+  const PASSWORD = "walk-owner-password-2026";
+  const logFile = join(out, "setup-password-walk-server.log");
+  const setupHarness = startDevManagedHarness(["--setup-walk"], { logFile });
+  try {
+    const started = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "dev-managed-ready",
+      "the password setup walk's readiness",
+    );
+    const origin = started.origin;
+    const issued = await waitForHarnessEvent(
+      setupHarness,
+      (event) => event.event === "setup-token",
+      "the setup token",
+    );
+    const page = (await person(browser, "setup-password")).page;
+    pages.push(page);
+    await page.goto(`${origin}/setup`, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const gate = page.locator('[data-slot="setup-token-gate"]');
+    await expect(gate).toBeVisible({ timeout: 120_000 });
+    await gate.getByLabel("Setup token").fill(issued.token);
+    await gate.getByRole("button", { name: "Continue", exact: true }).click();
+    const wizard = page.locator('[data-slot="setup-card"]');
+    const proceed = wizard.locator('[data-action="continue"]');
+    await expect(
+      page.getByRole("heading", { name: "Your organization", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByLabel("Organization name", { exact: true })
+      .fill("Password Walk");
+    await wizard.getByLabel("Short name", { exact: true }).fill("Walk");
+    await proceed.click();
+
+    // Personal sign-in with Google left empty: email and password alone.
+    await expect(
+      page.getByRole("heading", { name: "How people sign in", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByRole("radiogroup", { name: "Sign-in method" })
+      .getByText("Personal sign-in", { exact: true })
+      .click();
+    await wizard.locator('[data-action="open-sign-in-setup"]').click();
+    const dialog = page.locator('[data-slot="sign-in-provider-dialog"]');
+    await expect(dialog).toBeVisible();
+    await verify(
+      "setup password walk: with Google empty there is no test sign-in",
+      () =>
+        expect(dialog.locator('[data-action="test-sign-in"]')).toHaveCount(0),
+    );
+    // A new database starts with email and password off: neither way is refused.
+    await dialog.locator('[data-action="save-sign-in"]').click();
+    await verify(
+      "setup password walk: neither Google nor email and password is refused",
+      () =>
+        expect(dialog).toContainText(
+          "Set up Google or turn on email and password",
+        ),
+    );
+    await dialog
+      .getByRole("switch", { name: "Sign in with email and password" })
+      .click();
+    await dialog.locator('[data-action="save-sign-in"]').click();
+    await verify(
+      "setup password walk: email and password alone is saved, shown as saved",
+      async () => {
+        await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+        const status = wizard.locator('[data-slot="sign-in-method-status"]');
+        await expect(status).toContainText("Saved");
+        await expect(status).not.toContainText("Tested");
+      },
+    );
+    await proceed.click();
+    await expect(
+      page.getByRole("heading", { name: "Email", exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await wizard
+      .getByRole("radiogroup", { name: "How messages are sent" })
+      .getByText("Don’t send email", { exact: true })
+      .click();
+    await proceed.click();
+
+    // The first administrator, typed: the only way offered without a test.
+    const typed = wizard.locator('[data-slot="setup-typed-administrator"]');
+    await verify(
+      "setup password walk: the administrator step asks for an email address and a password",
+      async () => {
+        await expect(typed).toBeVisible({ timeout: 30_000 });
+        await expect(
+          wizard.locator('[data-slot="setup-administrator"]'),
+        ).toHaveCount(0);
+        await expect(
+          wizard.getByRole("radiogroup", {
+            name: "Who becomes the first administrator",
+          }),
+        ).toHaveCount(0);
+      },
+    );
+    const finish = wizard.locator('[data-action="finish-setup"]');
+    await typed
+      .getByLabel("Email address", { exact: true })
+      .fill("owner@atlas-dev.invalid");
+    await typed.getByLabel("Name", { exact: true }).fill("Walk Owner");
+    await typed.getByLabel("Password", { exact: true }).fill("too-short");
+    await finish.click();
+    await verify(
+      "setup password walk: a short password is refused before anything is sent",
+      async () => {
+        await expect(typed).toContainText("Use at least 12 characters.");
+        await expect(page.locator('[data-slot="setup-complete"]')).toHaveCount(
+          0,
+        );
+      },
+    );
+    await typed.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await finish.click();
+    await verify(
+      "setup password walk: finishing names the typed administrator",
+      async () => {
+        const done = page.locator('[data-slot="setup-complete"]');
+        await expect(done).toBeVisible({ timeout: 30_000 });
+        await expect(done).toContainText("Walk Owner");
+      },
+    );
+    const closed = await page.evaluate(async () => ({
+      state: (await fetch("/api/setup/state")).status,
+    }));
+    check(
+      "setup password walk: after setup the setup routes answer 404",
+      closed.state === 404,
+      JSON.stringify(closed),
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(setupHarness);
+    record(
+      "setup password walk: its hosted mode stopped cleanly",
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+    const log = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+    record(
+      "setup password walk: the password never reaches the server log",
+      log.length > 0 && !log.includes(PASSWORD),
+      `${log.length} bytes`,
+    );
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -93782,6 +93941,8 @@ function walkSteps(origin) {
     admin(securityHeadersWalk),
     // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.
     step(setupWizardWalk, async () => setupWizardWalk(browser)),
+    // DG-401: the same, with email and password and a typed first administrator.
+    step(setupPasswordWalk, async () => setupPasswordWalk(browser)),
   ];
 }
 

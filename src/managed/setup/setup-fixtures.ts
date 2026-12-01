@@ -107,12 +107,25 @@ export interface MailSettings {
 
 /**
  * Who becomes the first administrator: the person whose test sign-in passed with exactly the
- * settings Atlas would use (read-only; the server never takes it from the wizard).
+ * settings Atlas would use (read-only; the server never takes it from the wizard). With
+ * Atlas's own sign-in and email and password on, Finish may name a new account instead
+ * (`SetupTypedAdministrator`).
  */
 export interface SetupAdministrator {
   readonly provider: IdentityKind;
   readonly name: string;
   readonly email: string;
+}
+
+/**
+ * The first administrator named by email and password on Finish (owner decision 2026-12-01).
+ * The password is sent once, hashed by the server and never read back; a blank name is left
+ * out and the server uses the email address.
+ */
+export interface SetupTypedAdministrator {
+  readonly email: string;
+  readonly password: string;
+  readonly name?: string;
 }
 
 /**
@@ -188,7 +201,8 @@ export interface SetupApi {
   saveSignIn(draft: SignInDraft): Promise<SetupState>;
   sendTestMessage(draft: MailDraft, to: string): Promise<ProbeResult>;
   saveMail(draft: MailDraft): Promise<SetupState>;
-  complete(): Promise<void>;
+  /** Finishes setup; `administrator` names a typed first administrator. */
+  complete(administrator?: SetupTypedAdministrator): Promise<void>;
 }
 
 /** What the person typed, per step. Secrets are sent once and never read back. */
@@ -362,6 +376,13 @@ export function fixtureSetupApi(
     async testSignIn(draft) {
       await pause(delayMs);
       live();
+      if (
+        draft.provider === "better-auth" &&
+        !draft.personal.googleClientId.trim()
+      )
+        throw new SetupRefusedError(
+          "Sign-in with Google is off, so there is nothing to test: email and password needs no test. Save the settings.",
+        );
       const answer: ProbeResult =
         scenario === "failure"
           ? FIXTURE_FAILURES[draft.provider]
@@ -391,6 +412,11 @@ export function fixtureSetupApi(
           ...signIn,
           provider: stored(draft.provider),
           admission: stored(draft.admission),
+          personal: {
+            ...signIn.personal,
+            googleClientId: stored(draft.personal.googleClientId.trim()),
+            emailPassword: stored(draft.personal.emailPassword),
+          },
         },
       };
       return state;
@@ -410,9 +436,17 @@ export function fixtureSetupApi(
       state = { ...state, mail: { ...mail, adapter: stored(draft.adapter) } };
       return state;
     },
-    async complete() {
+    async complete(administrator) {
       await pause(delayMs);
-      live();
+      const { signIn } = live();
+      if (
+        administrator &&
+        (signIn.provider.value !== "better-auth" ||
+          !signIn.personal.emailPassword.value)
+      )
+        throw new SetupRefusedError(
+          "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on.",
+        );
       admitted = false;
     },
   };

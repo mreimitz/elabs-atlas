@@ -24,6 +24,7 @@ import {
   recordDatabaseTelemetry,
 } from "../../server/managed/db-telemetry.mjs";
 import { setupRepositories } from "../../server/managed/repositories/setup.mjs";
+import { verifyPassword } from "better-auth/crypto";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   createManagedServer,
@@ -1741,6 +1742,165 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       const { rows } = await appSu.query(
         "SELECT count(*)::int AS n FROM public.subjects WHERE tenant_id = $1",
         [tenantId],
+      );
+      assert.equal(rows[0].n, 0);
+      assert.equal(
+        (await pgStore.read((tx) => tx.setup.state())).completed_at,
+        null,
+      );
+    },
+  );
+
+  // DG-401, the email-and-password slice (owner decision 2026-12-01): under
+  // Atlas's own sign-in with email and password on, the setup session names
+  // the first administrator. Through the runtime's pool and grants: the
+  // engine's owner user and its password account (hashed by the engine's
+  // hasher, verified by the engine), the completion in the same
+  // transaction, and the password nowhere else (setup row, audit, logs).
+  // A failed owner write leaves setup open with its session. Rolled back.
+  await t.test(
+    "atlas_runtime names the email-and-password first administrator in the completion transaction; the password is stored only as the engine's hash",
+    async () => {
+      const environment = {
+        ATLAS_IDENTITY_PROVIDER: "better-auth",
+        [ORGANIZATION_ENVIRONMENT.name]: "Example Org",
+      };
+      const password = `typed-${randomBytes(12).toString("base64url")}`;
+      const email = `owner-${randomUUID()}@example.org`;
+      const sessionSecret = randomBytes(32).toString("base64url");
+      const requestId = randomUUID();
+      const logs = [];
+      let rolledBack = false;
+      let outcome;
+      let seen;
+      // `conflict`: an engine user with the address exists, so the owner
+      // write fails and the store rolls the whole transaction back.
+      const store = (conflict) => ({
+        read: (fn) => pgStore.read(fn),
+        transaction: (fn, options) =>
+          pgStore
+            .transaction(async (tx) => {
+              const at = new Date();
+              await tx.setup.issueToken(Buffer.alloc(32, 41), at);
+              await tx.setup.useToken(
+                createHash("sha256").update(sessionSecret).digest(),
+                new Date(at.getTime() + 60_000),
+                at,
+              );
+              await tx.setup.putSetting(
+                "sign-in.admission",
+                "invitation",
+                false,
+                at,
+              );
+              await tx.setup.putSetting(
+                "personal.email-password",
+                "true",
+                false,
+                at,
+              );
+              if (conflict) {
+                await tx.query(
+                  `INSERT INTO auth."user"(id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1, 'Someone', $2, true, now(), now())`,
+                  [randomUUID(), email],
+                );
+                await fn({
+                  ...tx,
+                  setup: { ...tx.setup, open: async () => true },
+                });
+                throw new Error("the owner write did not fail");
+              } else {
+                outcome = await fn({
+                  ...tx,
+                  setup: { ...tx.setup, open: async () => true },
+                });
+                await tx.checkDeferredConstraints();
+                const owner = await tx.query(
+                  `SELECT u.name, u."atlasOwner", u."emailVerified", a."providerId", a."accountId" = u.id::text AS "accountIsUser", a.password
+                   FROM auth."user" u JOIN auth.account a ON a."userId" = u.id WHERE u.email = $1`,
+                  [email],
+                );
+                const audit = await tx.query(
+                  "SELECT details FROM audit WHERE request_id = $1",
+                  [requestId],
+                );
+                seen = {
+                  owner: owner.rows,
+                  audit: audit.rows,
+                  state: await tx.setup.state(),
+                };
+              }
+              rolledBack = true;
+              throw new Error("roll back the completion");
+            }, options)
+            .catch((error) => {
+              if (rolledBack) return outcome;
+              throw error.cause ?? error;
+            }),
+      });
+      const service = (conflict) =>
+        createSetupService({
+          store: store(conflict),
+          setup: { publicOrigin: "https://atlas.test", environment },
+          logger: (entry) => logs.push(entry),
+        });
+      const administrator = { email, password, name: "Ada Owner" };
+
+      // The owner write fails: nothing is written, setup stays open.
+      await assert.rejects(
+        service(true).completeSetup(sessionSecret, {
+          requestId,
+          administrator,
+        }),
+        (error) => {
+          assert.equal(error.code, "23505", String(error));
+          return true;
+        },
+      );
+      assert.equal(rolledBack, false);
+      assert.equal(
+        (await pgStore.read((tx) => tx.setup.state())).completed_at,
+        null,
+      );
+      assert.deepEqual(
+        await service(false).completeSetup(sessionSecret, {
+          requestId,
+          administrator,
+        }),
+        { restart: true },
+      );
+      assert.equal(seen.owner.length, 1);
+      const [owner] = seen.owner;
+      assert.deepEqual(
+        { ...owner, password: undefined },
+        {
+          name: "Ada Owner",
+          atlasOwner: true,
+          emailVerified: true,
+          providerId: "credential",
+          accountIsUser: true,
+          password: undefined,
+        },
+      );
+      // The engine's own hasher: the engine verifies it.
+      assert.notEqual(owner.password, password);
+      assert.equal(
+        await verifyPassword({ hash: owner.password, password }),
+        true,
+      );
+      assert.ok(seen.state.completed_at instanceof Date);
+      // The password is nowhere else: not the setup row, the audit records
+      // of this request, or the captured logs.
+      for (const [label, value] of [
+        ["setup_state", seen.state],
+        ["audit", seen.audit],
+        ["logs", logs],
+      ])
+        assert.ok(!JSON.stringify(value).includes(password), label);
+      // Rolled back: no owner, setup still open.
+      const { rows } = await appSu.query(
+        'SELECT count(*)::int AS n FROM auth."user" WHERE email = $1',
+        [email],
       );
       assert.equal(rows[0].n, 0);
       assert.equal(

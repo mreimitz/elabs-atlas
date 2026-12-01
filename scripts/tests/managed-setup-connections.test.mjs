@@ -20,7 +20,10 @@ import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { GOOGLE_CALLBACK_PATH as BETTER_AUTH_GOOGLE_CALLBACK } from "../../server/managed/identity-port/better-auth.mjs";
 import {
+  ADMINISTRATOR_NOT_OFFERED,
+  ADMINISTRATOR_REQUIRED,
   createSetupService,
+  SetupConflictError,
   SETUP_ADMINISTRATOR_AUDIT_ACTION,
   SETUP_COOKIE,
   SETUP_PROBE_COOKIE,
@@ -33,6 +36,10 @@ import {
   limitedFetch,
   ProbeLimitError,
 } from "../../server/managed/setup-probes.mjs";
+import {
+  environmentFromStored,
+  NO_SIGN_IN_METHOD,
+} from "../../server/managed/setup-connections.mjs";
 
 // DG-401 slice B: the setup wizard's sign-in and mail tests and saves.
 // Lead decisions 2026-11-30: a test sign-in returns to the address a real
@@ -204,6 +211,15 @@ function fakeStore() {
         write();
         db.owner = true;
         db.googleOwner = owner;
+        return "owner-1";
+      },
+      async createPasswordOwner(owner) {
+        write();
+        // `db.failOwner`: the owner write fails (a constraint, a lost
+        // connection) after the row lock was taken.
+        if (db.failOwner) throw new Error("owner write failed");
+        db.owner = true;
+        db.passwordOwner = owner;
         return "owner-1";
       },
       async complete(at) {
@@ -408,6 +424,7 @@ function harness({
   keys = keyring(),
   provider = fakeProvider("entra"),
   smtpTransport,
+  hashPassword = async (password) => `hashed:${password.length}`,
 } = {}) {
   let now = Date.now();
   const logs = [];
@@ -419,6 +436,7 @@ function harness({
     clock: () => now,
     logger: (entry) => logs.push(entry),
     probes: createSetupProbes({ fetch: provider.fetch, smtpTransport }),
+    hashPassword,
   });
   return {
     store,
@@ -1407,4 +1425,308 @@ test("the finish route answers once, ends the setup session cookie, then 404 lik
     (await call("/api/setup/state", { headers: cookie })).status,
     404,
   );
+});
+
+// DG-401, the email-and-password slice. Owner decision 2026-11-29 (DG-401
+// log): sign-in with Google is optional once email and password is on.
+// Owner decision 2026-12-01: under Atlas's own sign-in with email and
+// password on, the setup session names the first administrator by email
+// and password; Entra keeps the tested identity.
+const PASSWORD = "correct horse battery staple";
+const personalDraft = ({
+  googleClientId = "",
+  googleClientSecret = "",
+  emailPassword = true,
+} = {}) => ({
+  provider: "better-auth",
+  admission: "invitation",
+  personal: { googleClientId, googleClientSecret, emailPassword },
+});
+/** The stored settings as the start reads them: secrets opened. */
+const openedSettings = (db) =>
+  new Map(
+    [...db.settings].map(([key, { value, sealed }]) => [
+      key,
+      sealed ? "opened-secret" : value,
+    ]),
+  );
+const refusedWith = (code, pattern) => (error) => {
+  assert.ok(error instanceof SetupValidationError, String(error));
+  assert.equal(error.code, code);
+  assert.match(error.message, pattern);
+  return true;
+};
+
+test("personal sign-in needs Google or email and password; Google alone half-set is refused and email and password needs no test", async () => {
+  const h = harness({ provider: fakeProvider("google") });
+  const session = await h.session();
+  // Neither way to sign in: refused with its own code, nothing stored.
+  await assert.rejects(
+    h.service.saveSignIn(session, personalDraft({ emailPassword: false })),
+    refusedWith(NO_SIGN_IN_METHOD, /at least one way to sign in/),
+  );
+  await assert.rejects(
+    h.service.beginSignInTest(session, personalDraft({ emailPassword: false })),
+    refusedWith(NO_SIGN_IN_METHOD, /at least one way to sign in/),
+  );
+  // One Google key on its own: refused, with or without email and password.
+  for (const emailPassword of [true, false])
+    await assert.rejects(
+      h.service.saveSignIn(
+        session,
+        personalDraft({ googleClientSecret: GOOGLE_SECRET, emailPassword }),
+      ),
+      /needs a client ID with its secret/,
+    );
+  await assert.rejects(
+    h.service.saveSignIn(
+      session,
+      personalDraft({ googleClientId: GOOGLE_CLIENT }),
+    ),
+    /Google client secret is required/,
+  );
+  assert.equal(h.store.db.settings.size, 0);
+  // Email and password only: nothing to test, saved without a test.
+  await assert.rejects(
+    h.service.beginSignInTest(session, personalDraft()),
+    /nothing to test/,
+  );
+  assert.equal(h.provider.requests.length, 0);
+  const saved = await h.service.saveSignIn(session, personalDraft());
+  assert.equal(saved.signIn.provider.value, "better-auth");
+  assert.equal(saved.signIn.personal.emailPassword.value, true);
+  // Blank Google keys write no environment key at start.
+  const environment = environmentFromStored(openedSettings(h.store.db));
+  assert.equal(environment.ATLAS_IDENTITY_PROVIDER, "better-auth");
+  for (const key of [
+    "ATLAS_AUTH_GOOGLE_CLIENT_ID",
+    "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
+  ])
+    assert.equal(Object.hasOwn(environment, key), false, key);
+});
+
+test("Google turned off after a Google setup: its stored secret stays but is not applied", async () => {
+  const h = harness({ provider: fakeProvider("google") });
+  const session = await ready(h, googleDraft());
+  assert.equal(h.store.db.settings.get("google.client-secret").sealed, true);
+  await h.service.saveSignIn(session, personalDraft());
+  // The runtime may not delete a setting: the secret is still stored, the
+  // client ID is blank, and neither becomes an environment key.
+  assert.ok(h.store.db.settings.has("google.client-secret"));
+  assert.equal(h.store.db.settings.get("google.client-id").value, "");
+  const environment = environmentFromStored(openedSettings(h.store.db));
+  assert.equal(environment.ATLAS_IDENTITY_PROVIDER, "better-auth");
+  assert.equal(
+    Object.hasOwn(environment, "ATLAS_AUTH_GOOGLE_CLIENT_SECRET"),
+    false,
+  );
+  assert.equal(
+    Object.hasOwn(environment, "ATLAS_AUTH_GOOGLE_CLIENT_ID"),
+    false,
+  );
+});
+
+test("a Google secret fixed by the environment without a client ID is refused, naming its key", async () => {
+  const h = harness({
+    provider: fakeProvider("google"),
+    secrets: { ATLAS_AUTH_GOOGLE_CLIENT_SECRET: GOOGLE_SECRET },
+  });
+  const session = await h.session();
+  await assert.rejects(
+    h.service.saveSignIn(session, personalDraft()),
+    /ATLAS_AUTH_GOOGLE_CLIENT_SECRET is set without one/,
+  );
+});
+
+test("with email and password on, finishing names the first administrator by email and password, in one transaction", async () => {
+  const hashed = [];
+  const h = harness({
+    provider: fakeProvider("google"),
+    hashPassword: async (password) => {
+      hashed.push(password);
+      return "engine-hash";
+    },
+  });
+  const session = await h.session();
+  await h.service.saveOrganization(session, organization);
+  await h.service.saveSignIn(session, personalDraft());
+  // Nobody tested and nobody named: the finish asks for the administrator.
+  await assert.rejects(
+    h.service.completeSetup(session, { requestId: "r0" }),
+    refusedWith(ADMINISTRATOR_REQUIRED, /email address and a password/),
+  );
+  // Refusals of the typed administrator repeat none of its values.
+  for (const [administrator, pattern] of [
+    [{ email: "ada@example.org", password: "short" }, /12 to 128 characters/],
+    [{ email: "not an address", password: PASSWORD }, /email address/],
+    [
+      { email: "ada@example.org", password: PASSWORD, role: "x" },
+      /no field "role"/,
+    ],
+    [
+      { email: "ada@example.org", password: PASSWORD, name: "a\u0007b" },
+      /character Atlas cannot show/,
+    ],
+    [
+      { email: "ada@example.org", password: PASSWORD, name: "x".repeat(121) },
+      /at most 120 characters/,
+    ],
+  ])
+    await assert.rejects(
+      h.service.completeSetup(session, { requestId: "r1", administrator }),
+      (error) => {
+        assert.ok(error instanceof SetupValidationError);
+        assert.match(error.message, pattern);
+        assert.ok(!error.message.includes(administrator.password));
+        return true;
+      },
+    );
+  assert.equal(hashed.length, 0);
+  // A failed owner write leaves setup open and the session usable.
+  h.store.db.failOwner = true;
+  await assert.rejects(
+    h.service.completeSetup(session, {
+      requestId: "r2",
+      administrator: { email: " Ada@Example.org ", password: PASSWORD },
+    }),
+    /owner write failed/,
+  );
+  assert.equal(h.store.db.row.completed_at, null);
+  assert.equal(h.store.db.owner, false);
+  assert.ok(h.store.db.row.session_hash);
+  h.store.db.failOwner = false;
+  assert.deepEqual(
+    await h.service.completeSetup(session, {
+      requestId: "r3",
+      administrator: {
+        email: " Ada@Example.org ",
+        password: PASSWORD,
+        name: "  Ada Owner ",
+      },
+    }),
+    { restart: true },
+  );
+  const { at, ...owner } = h.store.db.passwordOwner;
+  assert.ok(at instanceof Date);
+  assert.deepEqual(owner, {
+    name: "Ada Owner",
+    email: "ada@example.org",
+    passwordHash: "engine-hash",
+  });
+  assert.deepEqual(hashed, [PASSWORD, PASSWORD]);
+  assert.ok(h.store.db.row.completed_at instanceof Date);
+  // The password reaches the hasher only: not the setup row, the logs or
+  // any audit call.
+  assert.ok(!JSON.stringify(h.logs).includes(PASSWORD));
+  assert.ok(!JSON.stringify(h.store.db.row).includes(PASSWORD));
+  assert.equal(h.store.db.calls.length, 0);
+  assert.equal(
+    await h.service.completeSetup(session, {
+      requestId: "r4",
+      administrator: { email: "eve@example.org", password: PASSWORD },
+    }),
+    null,
+  );
+});
+
+test("a blank administrator name becomes the email address", async () => {
+  const h = harness({ provider: fakeProvider("google") });
+  const session = await h.session();
+  await h.service.saveOrganization(session, organization);
+  await h.service.saveSignIn(session, personalDraft());
+  await h.service.completeSetup(session, {
+    requestId: "r1",
+    administrator: { email: "ada@example.org", password: PASSWORD, name: " " },
+  });
+  assert.equal(h.store.db.passwordOwner.name, "ada@example.org");
+});
+
+test("a typed administrator under Entra, or with email and password off, is refused 409 and changes nothing", async () => {
+  for (const [kind, draft] of [
+    ["entra", entraDraft()],
+    ["google", googleDraft()],
+  ]) {
+    const h = harness({ provider: fakeProvider(kind) });
+    const session = await ready(h, draft);
+    await assert.rejects(
+      h.service.completeSetup(session, {
+        requestId: "r1",
+        administrator: { email: "ada@example.org", password: PASSWORD },
+      }),
+      (error) => {
+        assert.ok(error instanceof SetupConflictError, String(error));
+        assert.equal(error.code, ADMINISTRATOR_NOT_OFFERED);
+        return true;
+      },
+    );
+    assert.equal(h.store.db.row.completed_at, null, kind);
+    assert.equal(h.store.db.owner, false, kind);
+    assert.equal(h.store.db.people, 0, kind);
+    // The tested identity still finishes setup.
+    assert.deepEqual(
+      await h.service.completeSetup(session, { requestId: "r2" }),
+      { restart: true },
+    );
+  }
+});
+
+test("with Google and email and password on, either the tested Google account or a typed administrator finishes", async () => {
+  const both = personalDraft({
+    googleClientId: GOOGLE_CLIENT,
+    googleClientSecret: GOOGLE_SECRET,
+  });
+  const typed = harness({ provider: fakeProvider("google") });
+  const session = await ready(typed, both);
+  await typed.service.completeSetup(session, {
+    requestId: "r1",
+    administrator: { email: "ada@example.org", password: PASSWORD },
+  });
+  assert.equal(typed.store.db.passwordOwner.email, "ada@example.org");
+  assert.equal(typed.store.db.googleOwner, null);
+
+  const tested = harness({ provider: fakeProvider("google") });
+  const other = await ready(tested, both);
+  await tested.service.completeSetup(other, { requestId: "r1" });
+  assert.equal(tested.store.db.googleOwner.email, "owner@example.org");
+  assert.equal(tested.store.db.passwordOwner, undefined);
+});
+
+test("the finish route passes the typed administrator and answers its refusals with their codes", async (t) => {
+  const h = harness({ provider: fakeProvider("google") });
+  const session = await h.session();
+  await h.service.saveOrganization(session, organization);
+  await h.service.saveSignIn(session, personalDraft());
+  const { call } = await served(t, h);
+  const cookie = { cookie: sessionCookie(session) };
+  const finish = (body) =>
+    call("/api/setup/complete", { method: "POST", headers: cookie, body });
+  const required = await finish({});
+  assert.equal(required.status, 422);
+  assert.equal(required.body.code, ADMINISTRATOR_REQUIRED);
+  const short = await finish({
+    administrator: { email: "ada@example.org", password: "too-short" },
+  });
+  assert.equal(short.status, 422);
+  assert.ok(!JSON.stringify(short.body).includes("too-short"));
+  const done = await finish({
+    administrator: { email: "ada@example.org", password: PASSWORD },
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(validateManagedModel("SetupCompleted", done.body), {
+    restart: true,
+  });
+  assert.equal(h.store.db.passwordOwner.email, "ada@example.org");
+
+  const entra = harness();
+  const entraSession = await ready(entra, entraDraft());
+  const served2 = await served(t, entra);
+  const conflict = await served2.call("/api/setup/complete", {
+    method: "POST",
+    headers: { cookie: sessionCookie(entraSession) },
+    body: { administrator: { email: "ada@example.org", password: PASSWORD } },
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.code, ADMINISTRATOR_NOT_OFFERED);
+  assert.ok(!JSON.stringify(conflict.body).includes(PASSWORD));
+  assert.equal(entra.store.db.row.completed_at, null);
 });

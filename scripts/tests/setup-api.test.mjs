@@ -150,6 +150,36 @@ test("a save: 404 ends the session, 422 carries the server's plain reason", asyn
   assert.deepEqual(calls[2].body, { draft: { adapter: "none" } });
 });
 
+// DG-401 (owner decision 2026-12-01): Finish may name the first administrator by email and
+// password. The body carries it only then; the server's 409 (a sign-in without passwords) is a
+// plain refusal like a 422, never a bare status.
+test("finishing: a typed administrator goes in the body, a 409 carries the server's reason", async () => {
+  const typed = { email: "ada@example.org", password: "correct horse battery" };
+  const { fetch, calls } = server(
+    json({ restart: true }),
+    json({ restart: true }),
+    json(
+      {
+        error:
+          "The first administrator is named by email and password only when people sign in with Atlas's own sign-in and email and password is on.",
+        code: "administrator-not-offered",
+      },
+      409,
+    ),
+  );
+  const api = createSetupApi(environment(fetch).env);
+  await api.complete();
+  await api.complete(typed);
+  await assert.rejects(
+    api.complete(typed),
+    (error) =>
+      SetupRefusedError(error) &&
+      /only when people sign in/.test(error.message),
+  );
+  assert.deepEqual(calls[0].body, {}, "no administrator, no field");
+  assert.deepEqual(calls[1].body, { administrator: typed });
+});
+
 test("a blocked sign-in window is a plain failure and nothing is sent", async () => {
   const { fetch, calls } = server();
   const { env } = environment(fetch);

@@ -121,7 +121,9 @@ nothing. The client shows the refusal; the change was made once.
 - `rejectCommentSuggestion`: a resolved suggestion is 409.
 - `answerDocumentLockTakeover`: a request that is no longer pending is 409.
 - `exchangeSetupToken`: the token works once.
-- `completeSetup`: works once; afterwards every setup route is 404.
+- `completeSetup`: works once; afterwards every setup route is 404. A repeat that names the
+  first administrator by email and password (contract 1.49.0) is the same 404 and creates no
+  second owner account.
 - `setTemplateReviewStories`: set once; a second choice is 409.
 - `createMediaFolder`: the name is taken (409 `media-name-taken`).
 - `createBlock`: the title is taken (409 `block-title-taken`).

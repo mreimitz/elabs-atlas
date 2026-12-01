@@ -166,13 +166,20 @@ export function signInErrors(
     }
   }
   if (draft.provider === "better-auth") {
-    // Sign-in with Google is mandatory for personal sign-in (owner decision 2026-11-29).
+    // Google is optional while email and password is on (owner decision 2026-11-29,
+    // carried out 2026-12-01); one of the two must stay on. The server refuses the same.
     const { personal } = draft;
-    if (!GOOGLE_CLIENT_ID.test(personal.googleClientId.trim()))
-      errors.googleClientId =
-        "Paste the client ID of the OAuth client, ending in .apps.googleusercontent.com.";
-    if (!personal.googleClientSecret && !secretHeld)
-      errors.googleClientSecret = "Paste the OAuth client’s secret.";
+    if (!googleOn(draft)) {
+      if (!personal.emailPassword)
+        errors.googleClientId =
+          "Set up Google or turn on email and password: people need a way to sign in.";
+    } else {
+      if (!GOOGLE_CLIENT_ID.test(personal.googleClientId.trim()))
+        errors.googleClientId =
+          "Paste the client ID of the OAuth client, ending in .apps.googleusercontent.com.";
+      if (!personal.googleClientSecret && !secretHeld)
+        errors.googleClientSecret = "Paste the OAuth client’s secret.";
+    }
   }
   if (draft.admission === "domain") {
     const domains = splitList(draft.domains);
@@ -214,6 +221,71 @@ export function admissionFormsFor(
     : ["invitation", "domain"];
 }
 
+/**
+ * Whether personal sign-in in the draft uses Google: a client ID or a secret typed. Both left
+ * empty turn Google off, even when the server still holds an older secret (it is not used).
+ */
+export const googleOn = (draft: SignInDraft): boolean =>
+  draft.provider === "better-auth" &&
+  (draft.personal.googleClientId.trim() !== "" ||
+    draft.personal.googleClientSecret !== "");
+
+/**
+ * Whether saving the draft needs a passed test sign-in first. Email and password alone has
+ * nothing a test proves, so it saves without one (the server checks the same).
+ */
+export const signInNeedsTest = (draft: SignInDraft): boolean =>
+  draft.provider !== "better-auth" || googleOn(draft);
+
+/**
+ * How the first administrator can be named (owner decision 2026-12-01): the account whose test
+ * sign-in passed, wherever a test runs, and a new account with an email address and a
+ * password whenever Atlas's own sign-in has email and password on. First is the default.
+ */
+export type AdministratorChoice = "tested" | "typed";
+
+export function administratorChoices(
+  signIn: SignInDraft,
+): readonly AdministratorChoice[] {
+  const choices: AdministratorChoice[] = [];
+  if (signInNeedsTest(signIn)) choices.push("tested");
+  if (signIn.provider === "better-auth" && signIn.personal.emailPassword)
+    choices.push("typed");
+  return choices;
+}
+
+/** The typed first administrator, as the person enters them. */
+export interface TypedAdministratorDraft {
+  readonly email: string;
+  readonly password: string;
+  readonly name: string;
+}
+
+/**
+ * The identity engine's password bounds (`server/managed/identity-port/engine-password.mjs`,
+ * the same as sign-up); a test keeps the two equal.
+ */
+export const PASSWORD_MIN = 12;
+export const PASSWORD_MAX = 128;
+/** The server's limit for the typed administrator's name (server/managed/setup.mjs). */
+const ADMINISTRATOR_NAME_MAX = 120;
+
+export function administratorErrors(
+  draft: TypedAdministratorDraft,
+): FieldErrors {
+  const errors: Record<string, string> = {};
+  const email = draft.email.trim();
+  if (!EMAIL.test(email) || email.length > 254)
+    errors.email = "Enter the administrator’s email address.";
+  if (draft.password.length < PASSWORD_MIN)
+    errors.password = `Use at least ${PASSWORD_MIN} characters.`;
+  else if (draft.password.length > PASSWORD_MAX)
+    errors.password = `Use at most ${PASSWORD_MAX} characters.`;
+  if ([...draft.name.trim()].length > ADMINISTRATOR_NAME_MAX)
+    errors.name = `Keep the name to ${ADMINISTRATOR_NAME_MAX} characters or fewer.`;
+  return errors;
+}
+
 /** Whether the provider in the draft already has its secret on the server. */
 export function providerSecretHeld(
   draft: SignInDraft,
@@ -235,9 +307,10 @@ export const ownMailboxOffered = (draft: SignInDraft): boolean =>
   draft.provider === "entra" && draft.entra.directoryAccess === "delegated";
 
 /**
- * Whether Continue is offered on a step. Sign-in needs a passed test of the form as it stands;
- * email needs a passed test only for an SMTP server (the other choices have nothing to test);
- * the administrator step needs the person a passed test sign-in recorded.
+ * Whether Continue is offered on a step. Sign-in needs its saved answer (a passed test, or a
+ * save that needed none); email needs a passed test only for an SMTP server (the other choices
+ * have nothing to test); the administrator step needs the person a passed test sign-in
+ * recorded, or a complete typed administrator.
  */
 export function canContinue(
   step: SetupStepId,
@@ -248,6 +321,8 @@ export function canContinue(
     mailErrors: FieldErrors;
     mailTested: ProbeResult | null;
     administrator: SetupState["administrator"];
+    administratorChoice: AdministratorChoice | null;
+    typedAdministrator: TypedAdministratorDraft;
   },
 ): boolean {
   switch (step) {
@@ -262,7 +337,11 @@ export function canContinue(
           input.mailTested?.kind === "success")
       );
     case "administrator":
-      return input.administrator !== null;
+      return input.administratorChoice === "typed"
+        ? Object.keys(administratorErrors(input.typedAdministrator)).length ===
+            0
+        : input.administratorChoice === "tested" &&
+            input.administrator !== null;
   }
 }
 

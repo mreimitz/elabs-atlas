@@ -4,7 +4,7 @@ import type {
   IdentityKind,
   MailAdapter,
 } from "./setup-fixtures";
-import type { SetupStepId } from "./setup-model";
+import { PASSWORD_MIN, type SetupStepId } from "./setup-model";
 
 export const SETUP_LABELS = {
   eyebrow: "Set up Atlas",
@@ -59,10 +59,10 @@ export const SETUP_LABELS = {
     },
     administrator: {
       title: "First administrator",
-      body: "The person who signed in during the sign-in test becomes the first administrator. They can invite others, manage groups and change these settings later.",
+      body: "The first administrator can invite others, manage groups and change these settings later.",
       panelTitle: "Nobody is an administrator by accident.",
       panelBody:
-        "Only the person who proved the sign-in works becomes an administrator. Everyone after them is invited or admitted by the rules you chose.",
+        "Only the person named here becomes an administrator. Everyone after them is invited or admitted by the rules you chose.",
     },
   } satisfies Record<
     SetupStepId,
@@ -88,7 +88,7 @@ export const SETUP_LABELS = {
       "better-auth": {
         name: "Personal sign-in",
         description:
-          "People sign in with their Google account. Email and password can be added.",
+          "People sign in with Google, with an email address and a password, or both.",
       },
       "enterprise-sso": {
         name: "Enterprise single sign-on",
@@ -97,6 +97,7 @@ export const SETUP_LABELS = {
     } satisfies Record<IdentityKind, { name: string; description: string }>,
     notSetUp: "Not set up yet",
     tested: "Tested",
+    saved: "Saved",
     changedSinceTest: "Changed since the last test",
     setUp: "Set up",
     change: "Change",
@@ -105,7 +106,7 @@ export const SETUP_LABELS = {
       entra:
         "Use the values of the app registration you created for Atlas in the Microsoft Entra admin center.",
       "better-auth":
-        "Everyone can sign in with Google. Atlas keeps the accounts itself, in their own part of the database.",
+        "People sign in with Google, with an email address and a password, or both. Atlas keeps the accounts itself, in their own part of the database.",
       "enterprise-sso": "",
     } satisfies Record<IdentityKind, string>,
     sections: {
@@ -118,9 +119,9 @@ export const SETUP_LABELS = {
       directoryDescription: "What Atlas may ask Microsoft about people.",
       google: "Google",
       googleDescription:
-        "Always on. From the OAuth client you created for Atlas in Google Cloud console. The sign-in test signs you in with Google, and that account becomes the first administrator.",
+        "From the OAuth client you created for Atlas in Google Cloud console. Leave both empty to turn Google off. The sign-in test signs you in with Google.",
       accounts: "Email and password",
-      accountsDescription: "Optional, beside Google.",
+      accountsDescription: "Needed when Google is off.",
     },
     entra: {
       tenantId: "Directory (tenant) ID",
@@ -185,6 +186,10 @@ export const SETUP_LABELS = {
     popupDone: "Sign-in finished. You can close this window.",
     testFirst:
       "Test sign-in before you save. Atlas only saves a setup that worked.",
+    noTest:
+      "Email and password needs no test. You name the first administrator at the end.",
+    savedUntested:
+      "Saved. People sign in with an email address and a password.",
     save: "Save",
     continueHint: "Set up and test a sign-in method to continue.",
   },
@@ -242,6 +247,23 @@ export const SETUP_LABELS = {
       "To make someone else the administrator, go back to sign-in and test it with their account.",
     missing:
       "Test sign-in first: the person who signs in becomes the administrator.",
+    choiceLegend: "Who becomes the first administrator",
+    choices: {
+      tested: {
+        name: "The account you tested",
+        description: "The person who signed in during the sign-in test.",
+      },
+      typed: {
+        name: "A new account with email and password",
+        description: "Signs in with the address and password you enter here.",
+      },
+    },
+    typedEmail: "Email address",
+    typedPassword: "Password",
+    typedPasswordDescription: `At least ${PASSWORD_MIN} characters. Atlas stores only its hash.`,
+    typedName: "Name",
+    typedNameDescription:
+      "Optional. The email address is used if you leave it empty.",
     summary: "You chose",
   },
   complete: {

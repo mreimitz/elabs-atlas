@@ -19,13 +19,24 @@ import { smtpConfigFrom } from "./mail-smtp.mjs";
  * choices are not part of the digest, so changing them needs no new test.
  */
 
-/** A plain sentence a person must act on (the route answers 422). */
+/**
+ * A plain sentence a person must act on (the route answers 422 with
+ * `code`, `validation-failed` unless a caller must tell this refusal apart).
+ */
 export class ConnectionError extends Error {
-  constructor(message) {
+  constructor(message, code = "validation-failed") {
     super(message);
     this.name = "ConnectionError";
+    this.code = code;
   }
 }
+
+/**
+ * DG-401 (owner decision 2026-11-29, carried out with the email-and-password
+ * slice): personal sign-in needs at least one way to sign in, Google or
+ * email and password. The code the route answers when neither is on.
+ */
+export const NO_SIGN_IN_METHOD = "no-sign-in-method";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GOOGLE_CLIENT = /^[A-Za-z0-9-]{1,200}\.apps\.googleusercontent\.com$/;
@@ -219,6 +230,16 @@ export function environmentFromStored(stored) {
   for (const field of FIELDS) {
     if (field.env === undefined || !stored.has(field.key)) continue;
     const raw = stored.get(field.key);
+    // A blank stored value (Google's client ID when Google is off) sets
+    // nothing: the key stays unset, as if never stored.
+    if (raw === "") continue;
+    // Google turned off in the wizard (a blank stored client ID): a secret
+    // an earlier Google setup stored is not applied with it.
+    if (
+      field.field === "googleClientSecret" &&
+      stored.get(fieldOf("personal", "googleClientId").key) === ""
+    )
+      continue;
     environment[field.env] =
       field.field === "nestedGroups"
         ? bool.fromStored(raw)
@@ -493,20 +514,50 @@ export function signInFrom(draft, sources, { full = false } = {}) {
       "googleClientId",
       personal.googleClientId,
     );
+    const secretField = fieldOf("personal", "googleClientSecret");
     const clientSecret = takeField(
       "personal",
       "googleClientSecret",
       personal.googleClientSecret,
     );
-    if (!GOOGLE_CLIENT.test(clientId))
-      throw new ConnectionError(
-        "The Google client ID ends in .apps.googleusercontent.com.",
-      );
-    if (!clientSecret)
-      throw new ConnectionError("The Google client secret is required.");
-    connection = { provider, clientId, clientSecret };
+    const emailPassword = takeField(
+      "personal",
+      "emailPassword",
+      personal.emailPassword,
+    );
+    // Sign-in with Google is optional (owner decision 2026-11-29): a blank
+    // client ID turns it off. A secret given or fixed without the ID is a
+    // half-done setup, as at start (config.mjs).
+    const google = clientId !== "";
+    if (!google) {
+      const secret = taken.get(secretField);
+      const fixed = read(secretField, sources).fixed;
+      if (secret.write !== undefined || fixed)
+        throw new ConnectionError(
+          fixed
+            ? `Sign-in with Google needs a client ID: ${secretField.env} is set without one. Set the client ID, or unset ${secretField.env} for email and password only.`
+            : "Sign-in with Google needs a client ID with its secret. Enter the client ID, or clear the secret for email and password only.",
+        );
+      if (!emailPassword)
+        throw new ConnectionError(
+          "Personal sign-in needs at least one way to sign in: turn on email and password, or set up sign-in with Google.",
+          NO_SIGN_IN_METHOD,
+        );
+      // A secret stored by an earlier Google setup stays stored (the
+      // runtime may not delete a setting) but counts for nothing: a blank
+      // stored client ID drops it at start (environmentFromStored).
+    } else {
+      if (!GOOGLE_CLIENT.test(clientId))
+        throw new ConnectionError(
+          "The Google client ID ends in .apps.googleusercontent.com.",
+        );
+      if (!clientSecret)
+        throw new ConnectionError("The Google client secret is required.");
+    }
+    connection = google
+      ? { provider, clientId, clientSecret, emailPassword }
+      : { provider, clientId: "", clientSecret: "", emailPassword };
     if (full) {
-      takeField("personal", "emailPassword", personal.emailPassword);
       takeField(
         "personal",
         "requireVerifiedEmail",
@@ -554,6 +605,8 @@ export function signInFrom(draft, sources, { full = false } = {}) {
     if (domainsTaken.write !== undefined)
       domainsTaken.write = domains.join(", ");
   }
+  // The digest names the provider's connection only: email and password has
+  // nothing a test proves.
   const digest = digestOf("sign-in", [
     connection.provider,
     connection.tenantId ?? "",

@@ -20,6 +20,12 @@ import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
 import { normaliseInvitationEmail } from "../repositories/administration.mjs";
 import { StoreError } from "../store-errors.mjs";
+// The engine's password bounds and hasher, shared with setup (DG-401).
+import {
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  passwordText,
+} from "./engine-password.mjs";
 import { canSendMail, sendThroughMail } from "../mail.mjs";
 import { passwordResetEmail, verifyAddressEmail } from "../atlas-email.mjs";
 import {
@@ -168,9 +174,6 @@ const PASSWORD_RESET_RATE_LIMIT = Object.freeze({
   "/request-password-reset": Object.freeze({ window: 60, max: 3 }),
   "/reset-password": Object.freeze({ window: 60, max: 5 }),
 });
-// The engine's password bounds (its defaults, minimum set by Atlas).
-const PASSWORD_MIN = 12;
-const PASSWORD_MAX = 128;
 // DG-398: the invitation accept route (Atlas's own, not the engine's), only
 // while the deployment admits by invitation.
 const INVITATION_ACCEPT_PATH = `${PREFIX}invitation/accept`;
@@ -777,11 +780,6 @@ function exactBody(raw, keys, optional = []) {
     throw new IdentityError("invalid-request");
   return input;
 }
-
-const passwordText = (value) =>
-  typeof value === "string" &&
-  value.length >= PASSWORD_MIN &&
-  value.length <= PASSWORD_MAX;
 
 /**
  * DG-398: the reset request body, exactly `{email}`; the engine gets that

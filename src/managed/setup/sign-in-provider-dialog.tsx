@@ -3,7 +3,9 @@
  * D, D5 setup fields), the admission rule (D3) and the test sign-in. Save is the one accent and
  * stays off until a test of the form as it stands has worked, so a deployment never saves a
  * sign-in nobody could use; the server checks the same (slice B). Test can be pressed again
- * while one runs (a closed or lost sign-in window): the newer test wins.
+ * while one runs (a closed or lost sign-in window): the newer test wins. Atlas's own sign-in
+ * with Google off (email and password alone) has nothing to test: Test is not shown and Save
+ * needs only a complete form.
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -35,6 +37,7 @@ import {
   googleRedirectUri,
   providerSecretHeld,
   signInErrors,
+  signInNeedsTest,
 } from "./setup-model";
 import {
   ChoiceList,
@@ -106,7 +109,8 @@ export function SignInProviderDialog({
   const shown = touched ? errors : {};
   // A test answers for the form it ran on; any change after it asks for a new test.
   const current = result && result.of === draft ? result.answer : null;
-  const canSave = current?.kind === "success";
+  const needsTest = signInNeedsTest(draft);
+  const canSave = needsTest ? current?.kind === "success" : true;
 
   const update = (next: SignInDraft) => {
     setSaveFailure(null);
@@ -144,11 +148,20 @@ export function SignInProviderDialog({
   }
 
   async function save() {
-    if (!current) return;
+    if (needsTest && !current) return;
+    if (!needsTest) {
+      setTouched(true);
+      if (Object.keys(errors).length > 0) return;
+    }
+    // Saved without a test: the wizard shows it as saved, never as tested.
+    const answer: ProbeResult = (needsTest ? current : null) ?? {
+      kind: "success",
+      message: L.savedUntested,
+    };
     setSaving(true);
     setSaveFailure(null);
     try {
-      onSave(draft, current, await api.saveSignIn(draft));
+      onSave(draft, answer, await api.saveSignIn(draft));
     } catch (error) {
       if (error instanceof SetupEndedError) return onEnded();
       setSaveFailure({
@@ -238,8 +251,9 @@ export function SignInProviderDialog({
               </DialogSection>
             ) : (
               <>
-                {/* Google is mandatory for personal sign-in (owner decision 2026-11-29):
-                    no switch, and Save needs a passed Google test. */}
+                {/* Google is optional while email and password is on (owner decision
+                    2026-11-29): both fields left empty turn it off. Save needs a passed
+                    Google test only while Google is on. */}
                 <DialogSection
                   title={L.sections.google}
                   description={L.sections.googleDescription}
@@ -254,7 +268,7 @@ export function SignInProviderDialog({
                       }
                       error={shown.googleClientId}
                       placeholder="000000000000-abc123.apps.googleusercontent.com"
-                      required
+                      required={!draft.personal.emailPassword}
                     />
                     <SettingField
                       label={L.personal.googleClientSecret}
@@ -266,7 +280,7 @@ export function SignInProviderDialog({
                       error={shown.googleClientSecret}
                       type="password"
                       autoComplete="new-password"
-                      required
+                      required={!draft.personal.emailPassword}
                     />
                     <SettingField
                       label={L.personal.googleRedirect}
@@ -393,27 +407,29 @@ export function SignInProviderDialog({
             whenever it arrives. */}
         <DialogFooter className="flex-col sm:flex-col sm:items-stretch sm:justify-start">
           <div className="flex flex-col gap-3">
-            {current === null && !pending && !saveFailure ? (
+            {(current === null || !needsTest) && !pending && !saveFailure ? (
               <Text as="p" variant="caption" tone="muted">
-                {L.testFirst}
+                {needsTest ? L.testFirst : L.noTest}
               </Text>
             ) : null}
             <TestOutcome
-              result={saveFailure ?? current}
+              result={saveFailure ?? (needsTest ? current : null)}
               pending={pending}
               pendingText={L.testing(L.testingVia[draft.provider])}
             />
           </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              ref={testButton}
-              variant="secondary"
-              disabled={saving}
-              onClick={() => void test()}
-              data-action="test-sign-in"
-            >
-              {L.test}
-            </Button>
+            {needsTest ? (
+              <Button
+                ref={testButton}
+                variant="secondary"
+                disabled={saving}
+                onClick={() => void test()}
+                data-action="test-sign-in"
+              >
+                {L.test}
+              </Button>
+            ) : null}
             <Button
               disabled={!canSave || pending || saving}
               onClick={() => void save()}

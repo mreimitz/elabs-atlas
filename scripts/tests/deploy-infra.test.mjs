@@ -8,6 +8,7 @@ import {
   IDENTITY_ENVIRONMENT,
   MCP_ENVIRONMENT,
   PRINCIPAL_SEARCH_ENVIRONMENT,
+  PROBE_PRIVATE_NETWORKS_ENVIRONMENT,
   RENDER_SERVICE_ENVIRONMENT,
   STORE_ENVIRONMENT,
 } from "../../server/managed/config.mjs";
@@ -252,6 +253,24 @@ test("the app receives every runtime variable, secrets only by reference; hosted
   assert.match(main, /name: 'ATLAS_DATABASE_TLS', value: 'verify'/);
   assert.match(main, /principalSearchEnabled \? 'true' : 'false'/);
   assert.match(main, /param principalSearchEnabled bool = true/);
+});
+
+test("the app's connection tests refuse private networks: ATLAS_PROBE_PRIVATE_NETWORKS is deny in the app's environment (DG-64 S3a)", () => {
+  // The app's environment list, from `var appEnv = concat(` to its close.
+  const appEnv = block(")")(main, "var appEnv = concat(");
+  const entries = [
+    ...appEnv.matchAll(
+      new RegExp(
+        `\\{ name: '${PROBE_PRIVATE_NETWORKS_ENVIRONMENT}'[^}]*\\}`,
+        "g",
+      ),
+    ),
+  ].map((m) => m[0]);
+  assert.deepEqual(entries, [
+    `{ name: '${PROBE_PRIVATE_NETWORKS_ENVIRONMENT}', value: 'deny' }`,
+  ]);
+  // …and that list is the app's environment.
+  assert.match(main, /^ {4}env: appEnv$/m);
 });
 
 test("the app: multiple revisions, HTTPS ingress on 8080, liveness-only platform probes, one replica by default", () => {

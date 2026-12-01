@@ -480,6 +480,8 @@ test("an environment key wins over a stored setting and the state names it", asy
     }).services.setup,
     {
       publicOrigin: ORIGIN,
+      // DG-64 S3a: the connection tests' private-network policy (default).
+      probePrivateNetworks: "allow",
       environment: { ATLAS_ORGANIZATION_NAME: "Env Org" },
       secrets: {},
     },

@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { createDeploymentSettingSeal } from "../../server/managed/token-seal.mjs";
 import { keyWithCertificate } from "../saml-certificate.mjs";
+import { blockOutboundNetwork } from "./helpers/no-outbound-network.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { storedEnvironment } from "../../server/managed/setup-apply.mjs";
 import {
@@ -181,6 +182,10 @@ function harness({
   outcome,
   publicOrigin = ORIGIN,
   clock,
+  // DG-64 S3a: the services' own connection tests (no probes seam), and
+  // the start's private-network policy (config.mjs services.setup).
+  defaultProbes = false,
+  probePrivateNetworks,
 } = {}) {
   const keys = keyring();
   const seal = createDeploymentSettingSeal(keys);
@@ -215,10 +220,15 @@ function harness({
   const services = createSignInSettingsServices({
     store,
     tenantId: TENANT,
-    setup: { environment: env, secrets: heldSecrets, publicOrigin },
+    setup: {
+      environment: env,
+      secrets: heldSecrets,
+      publicOrigin,
+      ...(probePrivateNetworks ? { probePrivateNetworks } : {}),
+    },
     storedSetupKeys: storedKeys,
     keys,
-    probes,
+    ...(defaultProbes ? {} : { probes }),
     ...(clock ? { clock } : {}),
     context: {
       store,
@@ -799,4 +809,25 @@ test("a SAML test: the binding cookie is SameSite=None, the provider's post fini
     requestId: "r1",
   });
   assert.deepEqual(saved.changed, ["sso.saml-idp-entity-id"]);
+});
+
+test("the Sign-in settings single sign-on test refuses a private-network issuer when the start says ATLAS_PROBE_PRIVATE_NETWORKS=deny (DG-64 S3a)", async (t) => {
+  // The services' own connection tests, as composition builds them: only
+  // setup.probePrivateNetworks reaches them. Sign-in settings has no email
+  // test; its connection test is the single sign-on one. A literal address
+  // needs no DNS.
+  const reached = blockOutboundNetwork(t);
+  const h = harness({ defaultProbes: true, probePrivateNetworks: "deny" });
+  const begun = await h.services.beginTest({
+    actor: ADMIN,
+    input: { sso: { issuer: "https://10.0.0.5" } },
+  });
+  assert.equal(begun.authorizationUrl, undefined);
+  assert.equal(begun.result.kind, "failure");
+  assert.equal(begun.result.providerCode, "address-refused");
+  assert.match(
+    begun.result.message,
+    /does not connect to the identity provider/,
+  );
+  assert.deepEqual(reached, []);
 });

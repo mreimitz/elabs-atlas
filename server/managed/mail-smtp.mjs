@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import SMTPConnection from "nodemailer/lib/smtp-connection";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { productName } from "./organization.mjs";
@@ -82,10 +83,19 @@ export function smtpConfigFrom(input) {
   return Object.freeze(config);
 }
 
-/** nodemailer's SMTP connection options for validated settings. */
+/**
+ * nodemailer's SMTP connection options for validated settings. With
+ * `config.address` (the setup test's checked address, setup-probes.mjs)
+ * the connection goes to that address only, and TLS still checks the
+ * certificate against `host` (the server name).
+ */
 export function smtpConnectionOptions(config) {
+  const host = config.host.replace(/^\[|\]$/g, "");
+  const pinned =
+    typeof config.address === "string" && isIP(config.address) !== 0;
   return {
-    host: config.host.replace(/^\[|\]$/g, ""),
+    host: pinned ? config.address : host,
+    ...(pinned && isIP(host) === 0 ? { servername: host } : {}),
     port: config.port,
     secure: config.tls === "implicit",
     requireTLS: config.tls === "starttls",

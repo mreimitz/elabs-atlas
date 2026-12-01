@@ -166,7 +166,10 @@ export function createSignInSettingsServices(config) {
     keys = null,
     clock = () => new Date(),
     random = randomBytes,
-    probes = createSetupProbes(),
+    // DG-64 S3a: the operator's private-network policy for the tests.
+    probes = createSetupProbes({
+      privateNetworks: setup?.probePrivateNetworks ?? "allow",
+    }),
     allowLoopbackIssuer = false,
   } = config;
   const {

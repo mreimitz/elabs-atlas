@@ -174,7 +174,10 @@ export function createSetupService({
   clock = () => new Date(),
   logger = () => {},
   random = randomBytes,
-  probes = createSetupProbes(),
+  // DG-64 S3a: the operator's private-network policy for the tests.
+  probes = createSetupProbes({
+    privateNetworks: setup?.probePrivateNetworks ?? "allow",
+  }),
   hashPassword = hashEnginePassword,
   applyOrganization = () => {},
   allowLoopbackIssuer = false,

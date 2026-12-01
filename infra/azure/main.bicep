@@ -730,6 +730,10 @@ var appEnv = concat(
     { name: 'ATLAS_CURSOR_KEYS', secretRef: 'cursor-keys' }
     { name: 'ATLAS_API_KEY_PEPPER', secretRef: 'api-key-pepper' }
     { name: 'ATLAS_MCP_ENABLED', value: mcpEnabled ? 'true' : 'false' }
+    // DG-64 S3a: the setup and sign-in-settings connection tests reach
+    // public addresses only; an identity provider or SMTP relay here is
+    // public, so private networks and loopback stay refused.
+    { name: 'ATLAS_PROBE_PRIVATE_NETWORKS', value: 'deny' }
   ],
   identitySettings,
   // The render service's internal HTTPS origin and the shared token.

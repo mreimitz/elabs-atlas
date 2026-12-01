@@ -1,4 +1,15 @@
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP } from "node:net";
+import { Readable } from "node:stream";
 import * as oidc from "openid-client";
+import {
+  AddressRefusedError,
+  checkedHostAddress,
+  pinnedLookup,
+  probeAddressPolicy,
+  systemResolve,
+} from "./address-guard.mjs";
 import { smtpClient } from "./mail-smtp.mjs";
 import { productName } from "./organization.mjs";
 import {
@@ -36,7 +47,22 @@ import {
  *
  * A test email goes to the SMTP server the draft names: any host the holder
  * of the setup session chooses (docs/managed-platform-contract.md, Setup
- * wizard, notes that reach).
+ * wizard, notes that reach), within the address guard below.
+ *
+ * DG-64 S3a, the address guard: every connection a test opens resolves its
+ * host here, checks every resolved address (address-guard.mjs
+ * probeAddressPolicy) and connects to the checked one only (a pinned
+ * lookup for the sign-in fetch, the checked address for SMTP), so a second
+ * DNS answer cannot swap it. Loopback, link-local and cloud metadata,
+ * unspecified, multicast and reserved addresses, and the IPv6 forms that
+ * carry one, are always refused; private networks only when
+ * `privateNetworks` is `deny` (ATLAS_PROBE_PRIVATE_NETWORKS). Loopback is
+ * allowed for the sign-in fetch only with `allowLoopbackIssuer`, and for
+ * the SMTP test when private networks are. A refused address is a failure
+ * with one fixed sentence; no answer of the remote server is ever echoed
+ * beyond a known code. The `fetch` seam replaces the whole sign-in network,
+ * guard included (the development server's stand-in providers and the
+ * tests); production composition never passes it.
  *
  * A result is a ProbeResult: `{ kind: "success", message }` or
  * `{ kind: "failure", message, providerCode? }`, `message` one plain sentence.
@@ -143,9 +169,10 @@ class ProbeSettingError extends Error {
 
 /**
  * A fetch limited to `origins`: no redirect, no credentials in the address,
- * at most 1 MiB read. `fetchImpl` is the network (a test seam).
+ * at most 1 MiB read. `fetchImpl` is the network (a test seam; the
+ * address-guarded guardedFetch by default).
  */
-export function limitedFetch(origins, fetchImpl = globalThis.fetch) {
+export function limitedFetch(origins, fetchImpl = guardedFetch()) {
   return async (url, options) => {
     const target = new URL(url);
     if (!origins.includes(target.origin) || target.username || target.password)
@@ -173,6 +200,104 @@ export function limitedFetch(origins, fetchImpl = globalThis.fetch) {
     return new Response(chunks.length ? Buffer.concat(chunks) : null, {
       status: response.status,
       headers: response.headers,
+    });
+  };
+}
+
+/**
+ * The connection tests' sign-in network (DG-64 S3a): a fetch over node's
+ * http(s) that resolves the host with `resolve`, refuses it as a whole when
+ * `allowed` refuses any of its addresses (AddressRefusedError) and connects
+ * to the checked address only (pinnedLookup). No connection reuse, no
+ * redirect (a 3xx with a location is a ProbeLimitError), no compression
+ * (`identity` only). `request` is `{ "http:": fn, "https:": fn }` with the
+ * `http.request` signature.
+ */
+export function guardedFetch({
+  resolve = systemResolve,
+  request = { "http:": httpRequest, "https:": httpsRequest },
+  allowed = probeAddressPolicy(),
+} = {}) {
+  return async (href, init = {}) => {
+    const url = new URL(href);
+    const send = request[url.protocol];
+    if (typeof send !== "function") throw new ProbeLimitError("refused-scheme");
+    const signal = init.signal ?? undefined;
+    signal?.throwIfAborted();
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const target = await Promise.race([
+      checkedHostAddress(host, { resolve, allowed }),
+      ...(signal
+        ? [
+            new Promise((_, reject) =>
+              signal.addEventListener("abort", () => reject(signal.reason), {
+                once: true,
+              }),
+            ),
+          ]
+        : []),
+    ]);
+    const headers = Object.fromEntries(new Headers(init.headers ?? {}));
+    let body = init.body ?? undefined;
+    if (body instanceof URLSearchParams) {
+      headers["content-type"] ??=
+        "application/x-www-form-urlencoded;charset=UTF-8";
+      body = body.toString();
+    } else if (body instanceof ArrayBuffer) body = Buffer.from(body);
+    else if (
+      body !== undefined &&
+      typeof body !== "string" &&
+      !(body instanceof Uint8Array)
+    )
+      throw new TypeError("Unsupported request body.");
+    if (body !== undefined)
+      headers["content-length"] = String(Buffer.byteLength(body));
+    headers["accept-encoding"] = "identity";
+    const method = (init.method ?? "GET").toUpperCase();
+    return new Promise((done, fail) => {
+      const req = send(
+        {
+          protocol: url.protocol,
+          hostname: host,
+          port: url.port || (url.protocol === "https:" ? 443 : 80),
+          path: `${url.pathname}${url.search}`,
+          method,
+          headers,
+          agent: false,
+          signal,
+          lookup: pinnedLookup(target.address, target.family),
+          ...(isIP(host) ? {} : { servername: host }),
+          maxHeaderSize: 16384,
+        },
+        (response) => {
+          const status = response.statusCode ?? 0;
+          const encoding = String(response.headers["content-encoding"] ?? "")
+            .trim()
+            .toLowerCase();
+          const refuse = (reason) => {
+            response.destroy();
+            fail(new ProbeLimitError(reason));
+          };
+          if (status >= 300 && status < 400 && response.headers.location)
+            return refuse("redirect");
+          if (status < 200 || status > 599) return refuse("status");
+          if (encoding && encoding !== "identity") return refuse("encoding");
+          const answer = new Headers();
+          for (const [name, value] of Object.entries(response.headers))
+            for (const one of [value].flat())
+              if (typeof one === "string") answer.append(name, one);
+          const empty = method === "HEAD" || [204, 205, 304].includes(status);
+          if (empty) response.resume();
+          done(
+            new Response(empty ? null : Readable.toWeb(response), {
+              status,
+              headers: answer,
+            }),
+          );
+        },
+      );
+      req.on("error", fail);
+      req.end(body);
     });
   };
 }
@@ -285,11 +410,50 @@ function networkFailure(error) {
   return false;
 }
 
+/**
+ * The OAuth error codes a failure may carry back (RFC 6749 5.2 and 4.1.2.1,
+ * OpenID Connect Core 3.1.2.6, and Google's redirect_uri_mismatch). Any
+ * other `error` a server answers is remote text and is never echoed.
+ */
+const OAUTH_CODES = new Set([
+  "access_denied",
+  "account_selection_required",
+  "consent_required",
+  "interaction_required",
+  "invalid_client",
+  "invalid_grant",
+  "invalid_request",
+  "invalid_scope",
+  "login_required",
+  "redirect_uri_mismatch",
+  "server_error",
+  "temporarily_unavailable",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "unsupported_response_type",
+]);
+
+/** The one sentence for a host the address guard refused (DG-64 S3a). */
+export const ADDRESS_REFUSED = Object.freeze({
+  signIn:
+    "Atlas does not connect to the identity provider at this address: it is a loopback, link-local, reserved or internal network address this server may not reach. Use the provider's public address, or ask the operator whether private networks are allowed.",
+  mail: "Atlas does not connect to the SMTP server at this address: it is a link-local, reserved or internal network address this server may not reach. Use the server's public address, or ask the operator whether private networks are allowed.",
+});
+
+/** Whether the address guard refused the host (openid-client wraps it). */
+function refusedAddress(error) {
+  for (let at = error, depth = 0; at && depth < 4; at = at.cause, depth += 1)
+    if (at instanceof AddressRefusedError) return true;
+  return false;
+}
+
 /** A failed test sign-in as one plain sentence (and the provider's code). */
 export function signInFailure(error, provider, redirectUri) {
   const { label } = SIGN_IN_PROVIDERS[provider];
   const Label = sentence(label);
   if (error instanceof ProbeSettingError) return failure(error.message);
+  if (refusedAddress(error))
+    return failure(ADDRESS_REFUSED.signIn, "address-refused");
   if (
     error instanceof ProbeLimitError &&
     provider === "enterprise-sso" &&
@@ -303,7 +467,10 @@ export function signInFailure(error, provider, redirectUri) {
       `${Label} answered with an address outside its own hosts, so Atlas stopped the test.`,
     );
   const text = errorText(error);
-  const aadsts = /AADSTS(\d{4,8})/.exec(text)?.[0];
+  // Only Microsoft Entra's own hosts name an AADSTS code; from any other
+  // server the same text is remote text, never echoed.
+  const aadsts =
+    provider === "entra" ? /AADSTS(\d{4,8})/.exec(text)?.[0] : undefined;
   const ENTRA = {
     AADSTS7000215:
       "Microsoft Entra refused the client secret. Copy the secret's Value, not its Secret ID, and test again.",
@@ -318,9 +485,10 @@ export function signInFailure(error, provider, redirectUri) {
       "The application needs an administrator's consent. Grant it in Microsoft Entra, then test again.",
   };
   if (aadsts && ENTRA[aadsts]) return failure(ENTRA[aadsts], aadsts);
-  const code = [error, error?.cause].find(
+  const answered = [error, error?.cause].find(
     (at) => typeof at?.error === "string",
   )?.error;
+  const code = OAUTH_CODES.has(answered) ? answered : undefined;
   if (code === "redirect_uri_mismatch")
     return failure(
       `${Label} does not list Atlas's sign-in address. Add ${redirectUri} as an authorized redirect URI and test again.`,
@@ -390,6 +558,8 @@ const SAML_REFUSALS = Object.freeze({
 
 /** A failed test email as one plain sentence (and nodemailer's code). */
 export function mailFailure(error, smtp) {
+  if (refusedAddress(error))
+    return failure(ADDRESS_REFUSED.mail, "address-refused");
   const code = typeof error?.code === "string" ? error.code : undefined;
   const reply = Number(error?.responseCode);
   const where = `${smtp.host}:${smtp.port}`;
@@ -422,16 +592,79 @@ export function mailFailure(error, smtp) {
 }
 
 /**
- * The tests. `fetch` is the network for a test sign-in and `smtpTransport`
- * builds the SMTP client (`(config) => ({ sendMail })`); both are test seams.
+ * The settings of an SMTP test pinned to the checked `address`: the same
+ * values (the password stays non-enumerable) plus `address`, which
+ * smtpClient connects to while it greets and verifies the certificate by
+ * `host`.
+ */
+function pinnedSmtp(smtp, address) {
+  const pinned = Object.defineProperties(
+    {},
+    Object.getOwnPropertyDescriptors(smtp),
+  );
+  Object.defineProperty(pinned, "address", {
+    value: address,
+    enumerable: true,
+  });
+  return Object.freeze(pinned);
+}
+
+/**
+ * The tests. `privateNetworks` is ATLAS_PROBE_PRIVATE_NETWORKS (`allow` or
+ * `deny`; config.mjs services.setup.probePrivateNetworks). Test seams:
+ * `resolve(host)` (`[{ address, family }]`, the system resolver by default)
+ * and `request` (guardedFetch's) build the default sign-in network;
+ * `fetch` replaces that network whole, guard included (the development
+ * server's stand-in providers); `smtpTransport` builds the SMTP client
+ * (`(config) => ({ sendMail })`) for the checked address (`config.address`).
  */
 export function createSetupProbes({
-  fetch: fetchImpl = globalThis.fetch,
+  fetch: fetchSeam,
+  resolve = systemResolve,
+  request,
+  privateNetworks = "allow",
   smtpTransport = smtpClient,
   timeoutSeconds = 10,
   allowLoopbackIssuer = false,
   ssoProbe = createSsoProbe,
 } = {}) {
+  const fetchImpl =
+    fetchSeam ??
+    guardedFetch({
+      resolve,
+      ...(request ? { request } : {}),
+      allowed: probeAddressPolicy({
+        privateNetworks,
+        loopback: allowLoopbackIssuer === true,
+      }),
+    });
+  // The SMTP test treats a loopback relay as a private network (lead
+  // decision 2026-12-01): allowed unless private networks are denied.
+  const smtpAllowed = probeAddressPolicy({
+    privateNetworks,
+    loopback: privateNetworks !== "deny",
+  });
+  // The SMTP test's own name lookup, bounded as the sign-in requests are
+  // (`timeoutSeconds`): a resolver that never answers is a connection that
+  // could not be made (`ETIMEDOUT`), not a test that never ends.
+  const resolveInTime = (host) => {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            Object.assign(new Error("The name lookup timed out."), {
+              code: "ETIMEDOUT",
+            }),
+          ),
+        timeoutSeconds * 1000,
+      );
+    });
+    return Promise.race([
+      Promise.resolve().then(() => resolve(host)),
+      late,
+    ]).finally(() => clearTimeout(timer));
+  };
   /**
    * The single sign-on issuer or entry point `address`: https, or (only
    * with `allowLoopbackIssuer`) plain http on 127.0.0.1. Whether it is
@@ -702,7 +935,11 @@ export function createSetupProbes({
     /** Sends one test email through `smtp` (smtpConfigFrom's) to `to`. */
     async testMail(smtp, to) {
       try {
-        await smtpTransport(smtp).sendMail({
+        const { address } = await checkedHostAddress(smtp.host, {
+          resolve: resolveInTime,
+          allowed: smtpAllowed,
+        });
+        await smtpTransport(pinnedSmtp(smtp, address)).sendMail({
           from: { name: productName, address: smtp.from },
           to,
           subject: `${productName} test email`,

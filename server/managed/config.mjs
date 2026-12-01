@@ -170,6 +170,20 @@ export const EVENT_STREAM_ENVIRONMENT = "ATLAS_EVENT_STREAM_ENABLED";
  */
 export const FEEDBACK_GITHUB_API_ENVIRONMENT = "ATLAS_FEEDBACK_GITHUB_API_URL";
 /**
+ * DG-64 S3a: whether the setup wizard's and the sign-in settings'
+ * connection tests (setup-probes.mjs) may reach private networks (RFC 1918,
+ * 100.64.0.0/10, IPv6 fc00::/7; for the email test also loopback). Exactly
+ * `allow` or `deny`; unset or empty is `allow`, because self-hosted
+ * editions run their identity provider or SMTP relay on an internal
+ * network. Any other value stops the server, naming it. Loopback (for
+ * single sign-on), link-local and cloud metadata, unspecified, multicast
+ * and reserved addresses are refused either way (address-guard.mjs). Not a
+ * secret.
+ */
+export const PROBE_PRIVATE_NETWORKS_ENVIRONMENT =
+  "ATLAS_PROBE_PRIVATE_NETWORKS";
+export const PROBE_PRIVATE_NETWORKS = Object.freeze(["allow", "deny"]);
+/**
  * DG-226 private render service (owner decision 2026-11-06): its base URL
  * (`http(s)://host[:port]`, no path; the service has no public ingress;
  * `https` unless the host is private to the network, DG-226 F6) and
@@ -496,6 +510,10 @@ function servicesFrom(env) {
     publicOrigin: present(env.ATLAS_PUBLIC_ORIGIN)
       ? env.ATLAS_PUBLIC_ORIGIN
       : null,
+    // DG-64 S3a: the connection tests' private-network policy (validated
+    // by loadManagedConfig; only `deny` refuses).
+    probePrivateNetworks:
+      env[PROBE_PRIVATE_NETWORKS_ENVIRONMENT] === "deny" ? "deny" : "allow",
     environment: Object.freeze(
       Object.fromEntries(
         SETUP_ENVIRONMENT.plain
@@ -671,6 +689,17 @@ export function loadManagedConfig(
     throw new ManagedConfigError(
       `ATLAS_MAIL is set to ${JSON.stringify(value)}, which is not a mail adapter. Set it to graph-delegated, smtp or none, or unset it for the default.`,
       { setting: MAIL_ENVIRONMENT.adapter, value },
+    );
+  }
+  // DG-64 S3a: the connection tests' private-network policy is exactly
+  // `allow` or `deny` (unset or empty: `allow`); anything else stops the
+  // server, naming at most the value's first 64 characters (not a secret).
+  const probePrivate = env[PROBE_PRIVATE_NETWORKS_ENVIRONMENT];
+  if (present(probePrivate) && !PROBE_PRIVATE_NETWORKS.includes(probePrivate)) {
+    const value = probePrivate.slice(0, 64);
+    throw new ManagedConfigError(
+      `${PROBE_PRIVATE_NETWORKS_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to allow or deny, or unset it for the default (allow).`,
+      { setting: PROBE_PRIVATE_NETWORKS_ENVIRONMENT, value },
     );
   }
   // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one

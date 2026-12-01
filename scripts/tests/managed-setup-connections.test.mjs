@@ -59,6 +59,7 @@ import {
   SSO_CALLBACK_PATH,
 } from "../../server/managed/identity-port/better-auth.mjs";
 import { startOidcProvider } from "./helpers/oidc-provider.mjs";
+import { blockOutboundNetwork } from "./helpers/no-outbound-network.mjs";
 import { responseXml, signAssertion, startIdp } from "./helpers/saml-idp.mjs";
 
 // DG-401 slice B: the setup wizard's sign-in and mail tests and saves.
@@ -445,7 +446,13 @@ function harness({
   provider = fakeProvider("entra"),
   smtpTransport,
   hashPassword = async (password) => `hashed:${password.length}`,
-  probes = createSetupProbes({ fetch: provider.fetch, smtpTransport }),
+  // DG-64 S3a: the email test resolves its host itself; never real DNS.
+  resolve = async () => [{ address: "93.184.215.14", family: 4 }],
+  probes = createSetupProbes({ fetch: provider.fetch, smtpTransport, resolve }),
+  // DG-64 S3a: the service's own connection tests (no probes seam), and
+  // the start's private-network policy (config.mjs services.setup).
+  defaultProbes = false,
+  probePrivateNetworks,
   allowLoopbackIssuer,
   applyOrganization,
 } = {}) {
@@ -454,11 +461,16 @@ function harness({
   const store = fakeStore();
   const service = createSetupService({
     store,
-    setup: { publicOrigin: ORIGIN, environment, secrets },
+    setup: {
+      publicOrigin: ORIGIN,
+      environment,
+      secrets,
+      ...(probePrivateNetworks ? { probePrivateNetworks } : {}),
+    },
     keys,
     clock: () => now,
     logger: (entry) => logs.push(entry),
-    probes,
+    ...(defaultProbes ? {} : { probes }),
     hashPassword,
     ...(applyOrganization ? { applyOrganization } : {}),
     ...(allowLoopbackIssuer ? { allowLoopbackIssuer } : {}),
@@ -1046,6 +1058,8 @@ test("a test email goes through the draft's SMTP server; SMTP is saved only afte
   validateManagedModel("SetupProbeAnswer", { result: passed });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].config.host, "smtp.example.org");
+  // DG-64 S3a: the transport connects to the checked address only.
+  assert.equal(sent[0].config.address, "93.184.215.14");
   assert.equal(sent[0].config.password, "mail-pw");
   assert.equal(sent[0].mail.to, "me@example.org");
   const saved = await h.service.saveMail(session, smtp);
@@ -3191,4 +3205,28 @@ test("a relative OIDC discovery endpoint resolves against the issuer, as the eng
   );
   assert.equal(result.kind, "success", result.message);
   assert.equal(provider.seen.token.length, 1);
+});
+
+test("the setup email test refuses a private-network SMTP relay when the start says ATLAS_PROBE_PRIVATE_NETWORKS=deny (DG-64 S3a)", async (t) => {
+  // The service's own connection tests, as composition builds them: only
+  // setup.probePrivateNetworks reaches them. A literal address needs no DNS.
+  const reached = blockOutboundNetwork(t);
+  const h = harness({ defaultProbes: true, probePrivateNetworks: "deny" });
+  const session = await h.session();
+  const result = await h.service.testMail(session, {
+    draft: {
+      adapter: "smtp",
+      smtp: {
+        host: "10.0.0.5",
+        port: "587",
+        security: "starttls",
+        sender: "atlas@example.org",
+      },
+    },
+    to: "me@example.org",
+  });
+  assert.equal(result.kind, "failure");
+  assert.equal(result.providerCode, "address-refused");
+  assert.match(result.message, /does not connect to the SMTP server/);
+  assert.deepEqual(reached, []);
 });

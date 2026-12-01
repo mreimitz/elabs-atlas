@@ -1,8 +1,12 @@
+import {
+  isBlockedAddress,
+  pinnedLookup,
+  systemResolve,
+} from "./address-guard.mjs";
 import { organizationWebsite } from "./organization.mjs";
-import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 /**
@@ -112,59 +116,11 @@ export class LinkInfoError extends Error {
 const disallowed = () => new LinkInfoError("disallowed");
 
 // --- Address policy -------------------------------------------------------
-// The policy and the fetch helpers below are also used, unchanged, by the
-// DG-313 picture fetch (image-fetch.mjs).
+// The policy (address-guard.mjs, shared with the DG-64 S3a connection tests)
+// and the fetch helpers below are also used, unchanged, by the DG-313
+// picture fetch (image-fetch.mjs).
 
-const blockedV4 = new BlockList();
-for (const [network, prefix] of [
-  ["0.0.0.0", 8], // "this network", including 0.0.0.0
-  ["10.0.0.0", 8], // private
-  ["100.64.0.0", 10], // shared address space (carrier NAT, some metadata)
-  ["127.0.0.0", 8], // loopback
-  ["168.63.129.16", 32], // Azure platform (WireServer, platform DNS, probes)
-  ["169.254.0.0", 16], // link-local, including 169.254.169.254 metadata
-  ["172.16.0.0", 12], // private
-  ["192.0.0.0", 24], // IETF protocol assignments
-  ["192.0.2.0", 24], // documentation
-  ["192.88.99.0", 24], // 6to4 relay anycast
-  ["192.168.0.0", 16], // private
-  ["192.175.48.0", 24], // AS112 reverse-DNS sink
-  ["192.31.196.0", 24], // AS112 (DNAME redirection)
-  ["198.18.0.0", 15], // benchmarking
-  ["198.51.100.0", 24], // documentation
-  ["203.0.113.0", 24], // documentation
-  ["224.0.0.0", 4], // multicast
-  ["240.0.0.0", 4], // reserved, including 255.255.255.255
-])
-  blockedV4.addSubnet(network, prefix, "ipv4");
-
-const globalV6 = new BlockList();
-globalV6.addSubnet("2000::", 3, "ipv6");
-const blockedGlobalV6 = new BlockList();
-for (const [network, prefix] of [
-  ["2001::", 32], // Teredo (embeds an IPv4 address)
-  ["2001:db8::", 32], // documentation
-  ["2002::", 16], // 6to4 (embeds an IPv4 address)
-  ["3fff::", 20], // documentation
-])
-  blockedGlobalV6.addSubnet(network, prefix, "ipv6");
-
-/**
- * Whether an IP address must never be fetched. Anything that is not a valid
- * IPv4 or IPv6 literal is blocked too.
- */
-export function isBlockedAddress(address) {
-  if (typeof address !== "string") return true;
-  const bare = address.replace(/^\[|\]$/g, "");
-  const family = isIP(bare);
-  if (family === 4) return blockedV4.check(bare, "ipv4");
-  if (family === 6) {
-    // Zone identifiers (fe80::1%eth0) only ever name local links.
-    if (bare.includes("%")) return true;
-    return !globalV6.check(bare, "ipv6") || blockedGlobalV6.check(bare, "ipv6");
-  }
-  return true;
-}
+export { isBlockedAddress, pinnedLookup, systemResolve };
 
 export const hostOf = (url) => url.hostname.replace(/^\[|\]$/g, "");
 
@@ -498,19 +454,6 @@ export function tokenBuckets({ capacity, refillPerMinute, maxKeys, now }) {
 }
 
 // --- Fetching -------------------------------------------------------------
-
-/** The system resolver: every address of a host name. */
-export async function systemResolve(hostname) {
-  return dnsLookup(hostname, { all: true, verbatim: true });
-}
-
-export const pinnedLookup =
-  (address, family) => (hostname, options, callback) => {
-    const done = typeof options === "function" ? options : callback;
-    if (typeof options === "object" && options?.all)
-      done(null, [{ address, family }]);
-    else done(null, address, family);
-  };
 
 export function abortable(promise, signal) {
   if (signal.aborted) return Promise.reject(signal.reason);

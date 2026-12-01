@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T18:33:04Z"
+timestamp: "2026-12-01T19:08:46Z"
 status: "current"
 ---
 
@@ -2922,6 +2922,21 @@ Completed 2026-12-01. Roadmap item: [DG-512](/Roadmap/completed/DG-512-make-owne
 
 - `src/managed/access-people.tsx`
 - `src/managed/access-dialog.tsx`
+
+### DG-513 — Revert proof uses dependencies that match the tree under test
+
+Completed 2026-12-01. Roadmap item: [DG-513](/Roadmap/completed/DG-513-revert-proof-uses-dependencies/item.md).
+
+**Shipped:** The next-wp revert proof now runs a branch's tests with dependencies matching that branch's lockfile: it takes the reviewed worktree's node_modules, then the main checkout's, when the recorded lockfile (node_modules/.pnpm/lock.yaml) equals the head's pnpm-lock.yaml, cloned copy-on-write into the scratch tree (symlink fallback); otherwise it installs offline (--frozen-lockfile --offline --ignore-scripts); otherwise every added test is inconclusive with the reason, never fails-at-head. The report names the source (dependencies.source). Evidence: landed as f1e42cc0; supervisor: hooks:test, lint:claude, words:check green on f1e42cc0; reviewer PASS with an end-to-end proven run on the DG-400 D3 branch, which adds @better-auth/scim; fixture test .claude/hooks/tests/revert-proof.test.mjs fails without the fix.
+
+**Planned vs delivered:** node_modules is a copy-on-write clone (cp -cR, about 20 s), not a symlink as planned: the managed packaging test rejects a package that resolves outside the tree. The lead added --ignore-scripts to the offline install and a source-naming fix for the no-lockfile fallback (reviewer non-blocking findings).
+
+**Known gaps:** The real offline-install path (source installed) is covered only by a stand-in installer; it has not run against pnpm's store. Volumes that are not APFS were not tested: there cp -c may copy in full, or fail over to a symlink.
+
+**Where the code lives:**
+
+- `.claude/skills/next-wp/scripts/`
+- `.claude/hooks/tests/revert-proof.test.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

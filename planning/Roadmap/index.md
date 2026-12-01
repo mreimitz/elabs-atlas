@@ -85,7 +85,6 @@
 * [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
-* [Revert proof uses dependencies that match the tree under test](DG-513-revert-proof-uses-dependencies/) - Browse revert proof uses dependencies that match the tree under test.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

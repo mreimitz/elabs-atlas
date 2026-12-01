@@ -376,6 +376,7 @@
 * [Sharing names on large pages](DG-510-sharing-names-on-large/) - Browse sharing names on large pages.
 * [Access dialog: the corner Close stays until a new owner is staged](DG-511-access-dialog-the-corner/) - Browse access dialog: the corner close stays until a new owner is staged.
 * [Access dialog: Make owner on an inherited person's row](DG-512-make-owner-inherited-row/) - Browse access dialog: make owner on an inherited person's row.
+* [Revert proof uses dependencies that match the tree under test](DG-513-revert-proof-uses-dependencies/) - Browse revert proof uses dependencies that match the tree under test.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

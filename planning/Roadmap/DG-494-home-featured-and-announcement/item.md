@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Featured publications and the announcement line on Home"
 description: "An administrator features up to two Public publications, shown first in New in Public with a Featured label, and may show an announcement as one dismissible line on Home."
 tags: ["roadmap", "DG-494"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-12-01T21:50:00Z"
+status: "active"
 depends_on: ["DG-489"]
 release: "unscheduled"
 mcp: "in-item"

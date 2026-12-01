@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Your published work on Home"
 description: "An author sees their three most viewed publications of the last 30 days with views, open comments and how many assets use each, linking to the statistics of the asset."
 tags: ["roadmap", "DG-495"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-12-01T21:50:00Z"
+status: "active"
 depends_on: ["DG-489"]
 release: "unscheduled"
-mcp: "n/a: asset_stats, the comment list and the used-in read already return these figures"
+mcp: "excluded: Home-only aggregation of reads MCP already has (owner 2026-12-01)"
 ---
 
 # Your published work on Home

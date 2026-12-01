@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Home for a new user: start here, examples and setup"
 description: "A person with no asset of their own sees three ways to start (connect an assistant, start from a template, import a file), one approved example per kind, a short setup list derived from facts the server already holds, and what was shared with them."
 tags: ["roadmap", "DG-491"]
-timestamp: "2026-12-01T00:30:00Z"
-status: "planned"
+timestamp: "2026-12-01T21:50:00Z"
+status: "active"
 depends_on: ["DG-489"]
 release: "unscheduled"
-mcp: "in-item"
+mcp: "excluded: hiding the setup list (hideMySetup, family home-setup-hide) stays the person's own click on Home; the setup read is in-item as the inbox verb setup (getMySetup, MCP contract 4.25.0) (owner 2026-12-01)"
 ---
 
 # Home for a new user: start here, examples and setup

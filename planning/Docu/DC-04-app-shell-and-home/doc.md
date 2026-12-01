@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T18:53:55Z"
+timestamp: "2026-12-01T19:45:07Z"
 status: "current"
 ---
 
@@ -613,6 +613,23 @@ Completed 2026-12-01. Roadmap item: [DG-492](/Roadmap/completed/DG-492-home-read
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-502 — Home row details the reads do not carry yet
+
+Completed 2026-12-01. Roadmap item: [DG-502](/Roadmap/completed/DG-502-home-row-details/item.md).
+
+**Shipped:** Home rows carry the facts the reads lacked: a template update names its version step (major, minor or patch) against the template's previous publication; a folder shared with the person appears in Since your last visit with its sharer and time (migration 122 adds folder_grants.created_at and granted_by; earlier grants keep no time, a role change keeps the first time); a project update names the stage it moved to; a product update shows the release note's title as its second line. The inbox needs and since MCP verbs carry the same fields (MCP 4.26.0, API 1.58.0).
+
+**Planned vs delivered:** A folder share shows only when its sharer is known: grants written by provisioning, starter content, profile saves and recovery carry no sharer and never appear, so a person's own automatically created folders do not read as shared with them.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/home-since-services.mjs`
+- `server/managed/home-needs-services.mjs`
+- `server/managed/migrations/122-folder-grant-time.sql`
+- `src/managed/home/page-model.ts`
 
 ### DG-508 — Shared mark in Personal
 

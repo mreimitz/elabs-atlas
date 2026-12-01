@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T19:15:45Z"
+timestamp: "2026-12-01T19:45:08Z"
 status: "active"
 ---
 
@@ -115,7 +115,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
-* [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `active`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
@@ -495,6 +494,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-499-audit-export-route](completed/DG-499-audit-export-route/item.md) — Audit record export route for administrators · `done`
 * [DG-500-search-exact-counts-from](completed/DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`
+* [DG-502-home-row-details](completed/DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `done`
 * [DG-505-organization-name-everywhere](completed/DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `done`
 * [DG-506-access-dialog-inherited-and-general-access](completed/DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `done`
 * [DG-507-users-admin-settings-redesign](completed/DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `done`

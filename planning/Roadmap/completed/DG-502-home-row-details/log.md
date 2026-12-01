@@ -28,3 +28,8 @@ Built on `wp/DG-502` (base `2e5f7897`).
 - Revert proof: 5 new unit tests fail without the change; 6 tests of new helpers are inconclusive (the helpers do not exist at the base), and their behaviour is covered by the DB suite.
 - DB suite `managed-home-needs-since`: the first run failed one case (the test built folder services without the stub directory, so the directory inspection answered `unavailable`); after the test fix, 18 of 18.
 - Walk step `homeFolderSharedWalk`: green, 13 of 13 checks, 42 s.
+
+## 2026-12-01 — landed
+
+Landed (supervisor, 2026-12-01): squashed as `03f14dba` on main (version pins resolved against DG-400 S0's API 1.57.0 to 1.58.0; migration 122 kept), rebased onto `472caa18`; fast gate green (1632 s, 906 unit files). Final numbers: API 1.58.0, MCP 4.26.0, migration 122.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 milestone(s) ticked. (task board waived)

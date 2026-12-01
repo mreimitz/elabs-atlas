@@ -1,5 +1,5 @@
-// One module graph for the action host tests (DG-153): the host's store, the tree's and the
-// tiles' request builders, and the stores its side effects reach are the ones the tests read.
+// One module graph for the action host tests (DG-153): the host's store, the tree's request
+// builders, and the stores its side effects reach are the ones the tests read.
 export { ManagedNavigation } from "../../../src/managed/navigation";
 export {
   ManagedActionHost,
@@ -17,10 +17,6 @@ export {
   folderActionSets,
   folderRequests,
 } from "../../../src/managed/folder-actions";
-export {
-  openTileAction,
-  tileRequest,
-} from "../../../src/managed/folder-tile-menu";
 export {
   managedDocumentActions,
   managedDocumentStore,

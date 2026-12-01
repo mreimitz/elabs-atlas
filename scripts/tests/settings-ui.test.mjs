@@ -990,34 +990,12 @@ function home(session = employee) {
   );
 }
 
-test("the managed Home has the landing design: hero, Recently opened, library, then Personal and Shared with me, from the managed API only", () => {
+test("the managed Home is a hero over one body band of slots, from the managed API only (DG-489)", () => {
   const rootFolder = folder({ name: "Personal", ownerIds: [SUBJECT] });
   const sub = folder({
     name: "Sketches",
     parentId: rootFolder.id,
     ownerIds: [SUBJECT],
-  });
-  const own = documentBody({
-    folderId: rootFolder.id,
-    title: "Root sketch",
-    visibility: "private",
-  });
-  const teamDoc = documentBody({
-    folderId: rootFolder.id,
-    title: "Checkout flow",
-    visibility: "shared",
-  });
-  const team = folder({ name: "Team Platform", accessMode: "restricted" });
-  // A colleague's Personal root (restricted, named "Personal") and, shared on its own, a
-  // subfolder of another colleague's Personal area: both arrive with `parentId: null`.
-  const colleague = folder({
-    name: "Personal",
-    accessMode: "restricted",
-    ownerDisplay: "Alice Example",
-  });
-  const lone = folder({
-    name: "Deployment designs",
-    ownerDisplay: "Bea Author",
   });
   assert.equal(
     managedValidator("PersonalArea")(personalArea(rootFolder, [sub])),
@@ -1036,50 +1014,17 @@ test("the managed Home has the landing design: hero, Recently opened, library, t
         createFolder: async () => sub,
       },
     },
-    shared: {
-      status: "ready",
-      error: null,
-      folders: [team, colleague, lone],
-      cursor: null,
-    },
-    documents: {
-      [rootFolder.id]: {
-        status: "ready",
-        error: null,
-        items: [own, teamDoc],
-        cursors: { mine: null, "shared-drafts": null },
-      },
-    },
-  });
-  const recentRow = (document, openedAt) => ({
-    id: document.id,
-    kind: "diagram",
-    title: document.title,
-    folderId: document.folderId,
-    place: "Personal",
-    lastAction: "opened",
-    openedAt,
-    unseen: false,
-    unpublishedChanges: false,
-    changedSinceVisit: false,
-  });
-  ui.recentStore.set({
-    status: "ready",
-    stale: false,
-    items: [
-      recentRow(teamDoc, Date.UTC(2026, 9, 2)),
-      recentRow(own, Date.UTC(2026, 9, 1)),
-    ],
+    shared: { status: "ready", error: null, folders: [], cursor: null },
   });
   const html = home();
   assert.match(html, /data-slot="managed-home"/);
   assert.equal(html.match(/Welcome, Dana Example/g).length, 1);
   assert.match(html, /<h1[^>]*>Welcome, Dana Example<\/h1>/);
-  // 01: the welcome with the sign-in screen's blueprint drawn on the sheet as decoration,
-  // without the sign-in panel's caption, and never a document (owner request 2026-10-17).
+  // The hero: the welcome with the sign-in blueprint as decoration, Home's search in place of
+  // the description, New asset (the one accent) and "Start from a template" as a link.
   const hero = html.slice(
     html.indexOf('data-slot="home-hero"'),
-    html.indexOf('aria-label="Recently opened"'),
+    html.indexOf("data-home-body"),
   );
   assert.match(
     hero,
@@ -1087,105 +1032,71 @@ test("the managed Home has the landing design: hero, Recently opened, library, t
   );
   assert.doesNotMatch(hero, /One source, every view/);
   assert.doesNotMatch(hero, /data-managed-home-document=/);
-  // 02: every recent document as a cover card in a named list; no Examples chip.
-  assert.match(html, /aria-label="Recently opened"/);
-  assert.match(html, /aria-label="Filter recently opened"/);
-  assert.doesNotMatch(html, />Examples</);
-  const cards = html.slice(
-    html.indexOf('aria-label="Recently opened assets"'),
-    html.indexOf('aria-label="Make room for your next idea"'),
-  );
-  assert.match(cards, new RegExp(`data-managed-home-document="${own.id}"`));
-  assert.match(cards, />Root sketch</);
-  assert.match(cards, />Private draft</);
-  // Owner 2026-10-22: the explorer's card: compact, chips over the cover, the owner's picture
-  // and name, "Kind · Opened …", and the item's "…" menu.
-  assert.match(cards, /data-slot="item-meta"[^>]*>Diagram · Opened /);
-  assert.match(cards, /<div class="h-32 shrink-0 relative">/);
-  const ownCard = cards.slice(
-    cards.lastIndexOf(
-      "<li",
-      cards.indexOf(`data-managed-home-document="${own.id}"`),
-    ),
-  );
-  const ownCover = ownCard.slice(
-    0,
-    ownCard.indexOf("data-managed-home-document"),
-  );
   assert.match(
-    ownCover,
-    /data-slot="cover-badges"[\s\S]*>Draft<[\s\S]*>Private draft</,
+    hero,
+    /role="search"[^>]*data-slot="home-search"|data-slot="home-search"[^>]*role="search"/,
   );
-  assert.match(ownCard, /data-slot="person-avatar"[\s\S]*?>You</);
+  assert.match(hero, />Search Atlas</);
+  assert.match(hero, />New asset</);
   assert.match(
-    ownCard,
-    /aria-label="More actions for Root sketch"[^>]*data-slot="item-actions"/,
+    hero,
+    /data-slot="home-start-from-template"[^>]*>Start from a template/,
   );
-  assert.match(cards, new RegExp(`data-managed-home-document="${teamDoc.id}"`));
-  assert.match(cards, />Checkout flow</);
-  // 03: the places to go next, Reviews and Trash as the sidebar offers them.
-  assert.match(html, /aria-label="Make room for your next idea"/);
-  assert.match(html, /href="#m\/trash"/);
-  assert.match(html, /href="#m\/reviews"/);
-  // 04: the folders, in their own regions.
-  assert.match(html, /aria-label="Your folders"/);
-  assert.match(html, /aria-label="Personal"/);
-  assert.match(html, /aria-label="Shared with me"/);
-  assert.match(html, new RegExp(`data-managed-home-folder="${sub.id}"`));
-  assert.match(html, /aria-label="Open Sketches in the explorer"/);
-  assert.match(html, new RegExp(`href="#m/doc/${own.id}"`));
-  assert.match(html, /aria-label="Open Team Platform in the explorer"/);
-  assert.match(
-    html,
-    /aria-label="Open Alice Example’s Personal in the explorer"/,
+  // Starter content moved to Needs you: never a button in the hero.
+  assert.doesNotMatch(hero, /data-slot="starter-content"/);
+  // Two bands, each drawn by the rails; the body holds the slots in a main and a side column.
+  assert.equal(html.match(/data-slot="home-band"/g).length, 2);
+  const body = html.slice(html.indexOf("data-home-body"));
+  assert.match(body, /data-slot="home-main"/);
+  assert.match(body, /data-slot="home-side"/);
+  assert.match(body, /data-slot="home-continue"/);
+  assert.match(body, />Continue</);
+  assert.match(body, />New in Public</);
+  assert.match(body, />Needs you</);
+  assert.match(body, />Since your last visit</);
+  // Main column before the side column: Continue, then New in Public; Needs you, then Since.
+  assert.ok(body.indexOf(">Continue<") < body.indexOf(">New in Public<"));
+  assert.ok(
+    body.indexOf('data-slot="home-side"') < body.indexOf(">Needs you<"),
   );
-  // The subfolder reads by its own name, with where it lives (wave-2 review of DG-56).
-  assert.match(
-    html,
-    /aria-label="Open Deployment designs \(in Bea Author’s Personal\) in the explorer"/,
+  assert.ok(
+    body.indexOf(">Needs you<") < body.indexOf(">Since your last visit<"),
   );
-  const tile = html.slice(
-    html.indexOf(`data-managed-home-folder="${lone.id}"`),
-  );
-  assert.match(
-    tile.slice(0, tile.indexOf("</button>")),
-    /title="Deployment designs">Deployment designs<\/span>.*>in Bea Author’s Personal</,
-  );
-  assert.doesNotMatch(html, /Open Bea Author’s Personal in the explorer/);
-  assert.match(html, /aria-label="Restricted folder"/);
-  assert.match(html, />New asset</);
-  // DG-111 step 2 (2026-10-10): the collection pages are linked, over hosted data;
-  // nothing of the removed local workspace.
+  // Every slot is still loading on the first render: skeletons, never an empty sentence.
+  assert.match(body, /aria-busy="true"/);
+  assert.doesNotMatch(body, /Nothing needs you right now/);
+  // The Library and Folders bands are gone: the sidebar is where folders, Reviews and Trash live.
+  assert.doesNotMatch(html, /aria-label="Your folders"/);
+  assert.doesNotMatch(html, /data-managed-home-folder=/);
+  assert.doesNotMatch(html, /aria-label="Make room for your next idea"/);
+  assert.doesNotMatch(html, /href="#m\/trash"/);
+  assert.doesNotMatch(html, /href="#m\/reviews"/);
+  assert.doesNotMatch(html, />Explore templates</);
+  assert.doesNotMatch(html, />Explore the catalog</);
   assert.doesNotMatch(html, /Your workspace/);
-  assert.match(html, />Explore templates</);
-  assert.match(html, />Explore the catalog</);
 });
 
-test("the managed Home says when there is nothing yet", () => {
+test("the managed Home offers no New asset without a Personal area to save in", () => {
   ui.configureManaged({});
   ui.managedNavStore.set({
     personal: { status: "ready", error: null, area: { status: "unavailable" } },
     shared: { status: "ready", error: null, folders: [], cursor: null },
   });
-  ui.recentStore.set({ status: "ready", stale: false, items: [] });
   const html = home();
-  assert.match(html, /Your Personal area is not available on this server yet/);
-  assert.match(html, /Nothing is shared with you yet/);
-  assert.match(html, /Assets you open will appear here/);
-  // Nothing opened yet: the same welcome and blueprint as every later visit.
   assert.match(html, /data-slot="home-hero-illustration"/);
   assert.match(html, /<h1[^>]*>Welcome, Dana Example<\/h1>/);
-  // No Personal area, so no place to create a diagram in.
   assert.doesNotMatch(html, />New asset</);
+  // The template link and the search stay: they need no place to save in.
+  assert.match(html, /data-slot="home-start-from-template"/);
+  assert.match(html, /data-slot="home-search"/);
 });
 
-test("the managed Home leaves out Reviews and Trash when the session refuses them", () => {
+test("the managed Home draws the same frame when the session refuses Reviews and Trash", () => {
   ui.configureManaged({});
   ui.managedNavStore.set({
     personal: { status: "ready", error: null, area: { status: "unavailable" } },
     shared: { status: "ready", error: null, folders: [], cursor: null },
   });
-  ui.recentStore.set({ status: "ready", stale: false, items: [] });
   const refused = { allowed: false, reason: "forbidden" };
   const html = home(
     managedSession({
@@ -1195,7 +1106,8 @@ test("the managed Home leaves out Reviews and Trash when the session refuses the
   );
   assert.doesNotMatch(html, /href="#m\/reviews"/);
   assert.doesNotMatch(html, /href="#m\/trash"/);
-  assert.match(html, />Shared with me</);
+  assert.match(html, />Needs you</);
+  assert.match(html, />Since your last visit</);
 });
 
 test("the top bar's local library controls stay out of a managed Home", () => {

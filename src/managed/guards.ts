@@ -1363,6 +1363,197 @@ export function parseRecentWorkItem(
 }
 
 export const parseRecentWork = pageOf("RecentPage", parseRecentWorkItem, 50, 1);
+
+/** The kinds of a "What needs you" row (DG-488, `GET /api/v1/me/needs`). */
+export const NEEDS_KINDS = [
+  "review-request",
+  "mention",
+  "reply",
+  "takeover-request",
+  "project-application",
+  "template-update",
+  "starter-content",
+  "orphaned-folders",
+] as const;
+export type NeedsKind = (typeof NEEDS_KINDS)[number];
+
+/** One row of `GET /api/v1/me/needs`: one open cause, with ids (the client builds the link). */
+export interface NeedsRow {
+  /** The cause key, stable while the cause is open (`mention:<threadId>`). */
+  id: string;
+  kind: NeedsKind;
+  /** The one person who caused it, else `null`. */
+  actor: SubjectDisplay | null;
+  /** 1, except `template-update` (stories) and `orphaned-folders` (folders). */
+  count: number;
+  createdAt: string;
+  /** The text of a mention or reply, else `null`. */
+  excerpt: string | null;
+  /** Exactly one of these is present, except on the administrator rows (none). */
+  document?: { documentId: string; title: string };
+  project?: { documentId: string; title: string };
+  template?: {
+    documentId: string;
+    title: string;
+    version: string;
+    publicationId: string;
+  };
+  folderPublication?: { id: string; name: string };
+}
+
+export interface NeedsList {
+  items: NeedsRow[];
+  total: number;
+}
+
+const NEEDS_SUBJECTS = [
+  "document",
+  "project",
+  "template",
+  "folderPublication",
+] as const;
+
+function parseTitled(value: unknown, where: string) {
+  const v = shape(value, where, ["documentId", "title"]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    title: string(v.title, `${where}.title`, { max: 1024 }),
+  };
+}
+
+export function parseNeedsRow(value: unknown, where = "NeedsRow"): NeedsRow {
+  const v = shape(
+    value,
+    where,
+    ["id", "kind", "actor", "count", "createdAt", "excerpt"],
+    NEEDS_SUBJECTS,
+  );
+  if (NEEDS_SUBJECTS.filter((key) => key in v).length > 1) fail(where);
+  return {
+    id: string(v.id, `${where}.id`, { min: 1, max: 256 }),
+    kind: oneOf(v.kind, `${where}.kind`, NEEDS_KINDS),
+    actor: nullable(v.actor, `${where}.actor`, parseSubjectDisplay),
+    count: integer(v.count, `${where}.count`, 1, Number.MAX_SAFE_INTEGER),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    excerpt: nullable(v.excerpt, `${where}.excerpt`, (e, w) =>
+      string(e, w, { max: 400 }),
+    ),
+    ...("document" in v
+      ? { document: parseTitled(v.document, `${where}.document`) }
+      : {}),
+    ...("project" in v
+      ? { project: parseTitled(v.project, `${where}.project`) }
+      : {}),
+    ...("template" in v
+      ? {
+          template: (() => {
+            const t = shape(v.template, `${where}.template`, [
+              "documentId",
+              "title",
+              "version",
+              "publicationId",
+            ]);
+            return {
+              documentId: uuid(t.documentId, `${where}.template.documentId`),
+              title: string(t.title, `${where}.template.title`, { max: 1024 }),
+              version: string(t.version, `${where}.template.version`, {
+                min: 1,
+                max: 64,
+              }),
+              publicationId: uuid(
+                t.publicationId,
+                `${where}.template.publicationId`,
+              ),
+            };
+          })(),
+        }
+      : {}),
+    ...("folderPublication" in v
+      ? {
+          folderPublication: (() => {
+            const f = shape(v.folderPublication, `${where}.folderPublication`, [
+              "id",
+              "name",
+            ]);
+            return {
+              id: uuid(f.id, `${where}.folderPublication.id`),
+              name: string(f.name, `${where}.folderPublication.name`, {
+                max: 1024,
+              }),
+            };
+          })(),
+        }
+      : {}),
+  };
+}
+
+export function parseNeedsList(value: unknown): NeedsList {
+  const v = shape(value, "NeedsList", ["items", "total"]);
+  return {
+    items: array(v.items, "NeedsList.items", 20, parseNeedsRow),
+    total: integer(v.total, "NeedsList.total", 0, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+/** The kinds of a "Changed since your last visit" row (DG-488, `GET /api/v1/me/since`). */
+export const SINCE_KINDS = [
+  "document-shared",
+  "folder-changes",
+  "project-update",
+  "watched-publication",
+  "product-update",
+] as const;
+export type SinceKind = (typeof SINCE_KINDS)[number];
+export const SINCE_TARGET_TYPES = [
+  "document",
+  "folder",
+  "project",
+  "release",
+] as const;
+export type SinceTargetType = (typeof SINCE_TARGET_TYPES)[number];
+
+export interface SinceRow {
+  kind: SinceKind;
+  /** A share records no sharer and a release no person: `null`. */
+  actor: SubjectDisplay | null;
+  /** A release's `id` and `title` are its version. */
+  target: { type: SinceTargetType; id: string; title: string };
+  count: number;
+  /** The newest change of the row. */
+  at: string;
+}
+
+export interface SinceList {
+  items: SinceRow[];
+  /** The mark the answer was cut at. */
+  since: string;
+  total: number;
+}
+
+export function parseSinceRow(value: unknown, where = "SinceRow"): SinceRow {
+  const v = shape(value, where, ["kind", "actor", "target", "count", "at"]);
+  const t = shape(v.target, `${where}.target`, ["type", "id", "title"]);
+  return {
+    kind: oneOf(v.kind, `${where}.kind`, SINCE_KINDS),
+    actor: nullable(v.actor, `${where}.actor`, parseSubjectDisplay),
+    target: {
+      type: oneOf(t.type, `${where}.target.type`, SINCE_TARGET_TYPES),
+      id: string(t.id, `${where}.target.id`, { min: 1, max: 256 }),
+      title: string(t.title, `${where}.target.title`, { max: 1024 }),
+    },
+    count: integer(v.count, `${where}.count`, 1, Number.MAX_SAFE_INTEGER),
+    at: dateTime(v.at, `${where}.at`, 64),
+  };
+}
+
+export function parseSinceList(value: unknown): SinceList {
+  const v = shape(value, "SinceList", ["items", "since", "total"]);
+  return {
+    items: array(v.items, "SinceList.items", 20, parseSinceRow),
+    since: dateTime(v.since, "SinceList.since", 64),
+    total: integer(v.total, "SinceList.total", 0, 100),
+  };
+}
 export const parseDeletedDocumentPage = pageOf(
   "DeletedDocumentPage",
   parseDeletedDocument,

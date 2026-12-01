@@ -452,11 +452,11 @@ const MENU_BUTTON =
   "absolute end-1 flex size-6 items-center justify-center rounded-sm text-sidebar-foreground opacity-100 hover:bg-sidebar-accent focus-ring-inset md:opacity-0 md:group-hover/tree-row:opacity-100 md:group-focus-within/tree-row:opacity-100 md:data-[state=open]:opacity-100";
 
 /**
- * DG-153: where a menu is shown. The tree's "…" menus and the Home tiles keep their items; the
- * explorer adds Open, and for a document the File menu's Make a copy, Suggest changes,
- * Publish to Public, History and Used in, under the same gating as that menu.
+ * DG-153: where a menu is shown. The tree's "…" menus keep their items; the explorer adds Open,
+ * and for a document the File menu's Make a copy, Suggest changes, Publish to Public, History
+ * and Used in, under the same gating as that menu.
  */
-export type MenuSurface = "tree" | "tile" | "explorer";
+export type MenuSurface = "tree" | "explorer";
 
 export type FolderMenuItem =
   | "open"
@@ -762,6 +762,9 @@ function FolderMenu({
           type="button"
           aria-label={label}
           data-menu-items={entries.map((entry) => entry.id).join(" ")}
+          // Whose menu it is: a dialog it opened hands focus back here even after a sharing
+          // change has drawn the row again elsewhere in the tree (`restoreMenuFocus`).
+          data-folder-menu={folder.id}
           className={cn(MENU_BUTTON, "top-1")}
         >
           <MoreHorizontal aria-hidden="true" className="size-4" />

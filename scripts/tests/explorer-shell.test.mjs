@@ -1151,6 +1151,38 @@ test("closing hands focus to the opener's redrawn copy when the sidebar's tree w
   }
 });
 
+test("closing hands focus to the redrawn row of the folder it was opened from, a row named by its text (DG-489)", () => {
+  const row = (extra) => ({
+    localName: "button",
+    isConnected: true,
+    closest: () => null,
+    getClientRects: () => [{}],
+    getAttribute: (name) => (name === "data-managed-folder" ? "f-9" : null),
+    ...extra,
+  });
+  // The sidebar row the explorer was opened from left the page with the tree; it is back.
+  const gone = row({ isConnected: false });
+  const hidden = row({ getClientRects: () => [] });
+  const redrawn = row({});
+  const button = row({ getAttribute: () => null });
+  const saved = { document: globalThis.document, CSS: globalThis.CSS };
+  globalThis.CSS = { escape: (value) => value };
+  globalThis.document = {
+    querySelectorAll: (selector) =>
+      selector === 'button[data-managed-folder="f-9"]'
+        ? [hidden, redrawn]
+        : selector === "[data-explorer-button]"
+          ? [button]
+          : [],
+  };
+  try {
+    assert.equal(ui.explorerCloseFocus("person", gone), redrawn);
+  } finally {
+    globalThis.document = saved.document;
+    globalThis.CSS = saved.CSS;
+  }
+});
+
 test("inside a catalog folder the path ends with its trail (Catalog / Vendor / Folder)", () => {
   const { personal, team } = readerFolder();
   const publicRoot = folder({ name: "Public", slot: "public-root" });
@@ -1412,6 +1444,7 @@ test("a document's Rename or Delete from the explorer hands focus back to its it
     id,
     isConnected: true,
     focused: 0,
+    getAttribute: () => null,
     focus() {
       this.focused += 1;
     },
@@ -1462,6 +1495,55 @@ test("a document's Rename or Delete from the explorer hands focus back to its it
   assert.equal(deleted.focused, 0);
   assert.equal(next.focused, 1);
   assert.match(asked[0], /explorer-browser/);
+});
+
+test("a folder menu's dialog hands focus back to its button, and follows it when a sharing change draws the row again (DG-489)", async () => {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const saved = { document: globalThis.document, CSS: globalThis.CSS };
+  const body = { localName: "body", getAttribute: () => null };
+  const doc = { activeElement: body, body };
+  const menu = () => ({
+    isConnected: true,
+    focused: 0,
+    closest: () => null,
+    getClientRects: () => [{}],
+    getAttribute: (name) => (name === "data-folder-menu" ? "f-1" : null),
+    focus() {
+      this.focused += 1;
+      doc.activeElement = this;
+    },
+  });
+  const before = menu();
+  const after = menu();
+  let drawn = [before];
+  doc.querySelectorAll = (selector) =>
+    selector === 'button[data-folder-menu="f-1"]' ? drawn : [];
+  globalThis.CSS = { escape: (value) => value };
+  globalThis.document = doc;
+  try {
+    ui.rememberMenuTrigger(before);
+    ui.treeFocusReturn({ kind: "access", target: { id: "f-1" } })();
+    await wait(120);
+    assert.equal(before.focused, 1, "focus is back on the folder's button");
+    // The tree reloads after the save: the focused button leaves the page, a new one is drawn.
+    before.isConnected = false;
+    drawn = [after];
+    doc.activeElement = body;
+    await wait(200);
+    assert.equal(after.focused, 1, "focus follows to the folder's new button");
+    // Moved elsewhere by the person: a later redraw takes nothing.
+    const other = { getAttribute: () => null };
+    doc.activeElement = other;
+    await wait(120);
+    after.isConnected = false;
+    const again = menu();
+    drawn = [again];
+    await wait(200);
+    assert.equal(again.focused, 0, "the person's own focus stays");
+  } finally {
+    globalThis.document = saved.document;
+    globalThis.CSS = saved.CSS;
+  }
 });
 
 test("after a confirmed Delete in the explorer focus lands on the next item, else the previous one (Task 5 re-review)", async () => {

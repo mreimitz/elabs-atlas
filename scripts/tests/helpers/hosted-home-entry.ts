@@ -16,7 +16,6 @@ export {
   hostedBrowseItems,
   searchBrowseItems,
 } from "../../../src/home/browser-model";
-export { COLLECTION_LINKS } from "../../../src/home/landing-parts";
 export {
   COLLECTION_FOLDER_LIMIT,
   collectionFolderIds,

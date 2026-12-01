@@ -1,9 +1,9 @@
 /**
- * Home's landing, as parts: the hero drawing sheet (DG-85, owner rounds 3-5), the cover card,
- * the "Recently opened" band and the library links. Presentational only: each part takes its
- * text, links and drawing as slots and reads no store. The hosted Home
- * (`managed/managed-home.tsx`, which reads only the managed API) draws them; local mode's
- * landing, which shared them, was removed by DG-113.
+ * Home's landing, as parts: the hero drawing sheet (DG-85, owner rounds 3-5) and the cover card.
+ * Presentational only: each part takes its text, links and drawing as slots and reads no store.
+ * The hosted Home (`managed/managed-home.tsx`, which reads only the managed API) draws them;
+ * local mode's landing, which shared them, was removed by DG-113. DG-489 removed the "Recently
+ * opened" band and the library links: Home's slots live in `managed/home/`.
  */
 import {
   useEffect,
@@ -13,25 +13,14 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Button,
   Card,
   DraftingMarks,
   Heading,
   RevealGroup,
-  SectionHeader,
   Text,
-  ToggleGroup,
-  ToggleGroupItem,
   cn,
 } from "@elabs-ai/components-ui";
-import {
-  ArrowRight,
-  Boxes,
-  Clock3,
-  FileBox,
-  LayoutTemplate,
-  Library,
-} from "lucide-react";
+import { Clock3 } from "lucide-react";
 import { RegistrationTarget, SheetRuler } from "./sheet-marks";
 import { splitCopySuffix } from "./templates";
 
@@ -149,16 +138,22 @@ function heroCopy({
   eyebrow,
   title,
   description,
+  search,
   actions,
+  span = "@3xl:col-span-5 @3xl:pe-6",
 }: {
   eyebrow: ReactNode;
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
+  /** DG-489: a field in the description's place (Home's search). */
+  search?: ReactNode;
   actions?: ReactNode;
+  /** The copy's columns on the sheet's grid, at the breakpoint the sheet lays out at. */
+  span?: string;
 }) {
   return (
     // Above the drawing's faded tail, so the buttons always win the pointer.
-    <div className="relative z-10 flex min-w-0 flex-col gap-5 pt-3 @3xl:col-span-5 @3xl:pe-6">
+    <div className={cn("relative z-10 flex min-w-0 flex-col gap-5 pt-3", span)}>
       <Text variant="eyebrow" tone="muted">
         {eyebrow}
       </Text>
@@ -169,9 +164,11 @@ function heroCopy({
       >
         {title}
       </Heading>
-      <Text tone="muted" className="max-w-prose text-pretty">
-        {description}
-      </Text>
+      {search ?? (
+        <Text tone="muted" className="max-w-prose text-pretty">
+          {description}
+        </Text>
+      )}
       {actions ? (
         <div className="flex flex-wrap gap-2 pt-2">{actions}</div>
       ) : null}
@@ -385,6 +382,7 @@ export function HeroWelcome({
   eyebrow,
   title,
   description,
+  search,
   actions,
   illustration,
   reveal,
@@ -392,18 +390,28 @@ export function HeroWelcome({
   eyebrow: ReactNode;
   /** The page's `<h1>`. */
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
+  /** DG-489: Home's search field, in the description's place. */
+  search?: ReactNode;
   actions?: ReactNode;
   /** Drawn behind the band's end side; it sizes itself within the backdrop's height. */
   illustration: ReactNode;
   reveal: boolean;
 }) {
-  const copy = heroCopy({ eyebrow, title, description, actions });
+  // DG-489 step 4: a shorter sheet laid out from the page's two-column width (@5xl), so the
+  // Continue cards sit above the fold; narrower, the copy stands alone without the drawing.
+  const copy = heroCopy({
+    eyebrow,
+    title,
+    description,
+    search,
+    actions,
+    span: "@5xl:col-span-5 @5xl:pe-6",
+  });
   return (
     <>
       {heroSheet({
-        layout:
-          "@3xl:grid @3xl:min-h-[22rem] @3xl:grid-cols-12 @3xl:items-center",
+        layout: "@5xl:grid @5xl:min-h-64 @5xl:grid-cols-12 @5xl:items-center",
         copy,
         art: null,
         reveal,
@@ -414,7 +422,7 @@ export function HeroWelcome({
           dots and the drawing (`src/index.css`). The drawing is centred on the end side. */}
       <div
         data-slot="home-hero-backdrop"
-        className="pointer-events-none absolute inset-x-0 -top-4 -bottom-24 -z-10 hidden overflow-hidden @3xl:block"
+        className="pointer-events-none absolute inset-x-0 -top-4 -bottom-24 -z-10 hidden overflow-hidden @5xl:block"
       >
         <span className="bg-dot-grid block size-full [--paper-fade:none]" />
         <div
@@ -668,221 +676,3 @@ export const COVER_GRID_CLASS =
  */
 export const COVER_GRID_COMPACT_CLASS =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-4";
-
-// ── Recently opened ──────────────────────────────────────────────────────────────────────
-
-/**
- * Home's "Recently opened" band: a header with filter chips, the cards (`children`), a live
- * count, and "Show more" while items are hidden.
- */
-export function RecentBand<F extends string>({
-  eyebrow,
-  title,
-  description,
-  filterLabel,
-  filters,
-  filter,
-  onFilter,
-  shown,
-  total,
-  onMore,
-  children,
-}: {
-  eyebrow: string;
-  /** The heading and the section's name. */
-  title: string;
-  description: string;
-  filterLabel: string;
-  /** The chips; none when the band lists only one kind (hosted Home's Public diagrams). */
-  filters?: readonly (readonly [F, string])[];
-  filter: F;
-  onFilter: (filter: F) => void;
-  /** Cards shown now, of `total` matching the filter. */
-  shown: number;
-  total: number;
-  onMore: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={title}
-      data-slot="home-band"
-      className="hairline-rails flex flex-col gap-5 px-6 py-8"
-    >
-      <SectionHeader
-        eyebrow={eyebrow}
-        title={title}
-        description={description}
-        actions={
-          filters ? (
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={filter}
-              aria-label={filterLabel}
-              className="flex-wrap"
-              onValueChange={(value) => {
-                if (value) onFilter(value as F);
-              }}
-            >
-              {filters.map(([value, label]) => (
-                <ToggleGroupItem key={value} value={value}>
-                  {label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          ) : undefined
-        }
-      />
-      {children}
-      <Text role="status" aria-live="polite" variant="meta" tone="muted">
-        {shown} of {total} recent {total === 1 ? "item" : "items"}
-      </Text>
-      {total > shown ? (
-        <Button variant="outline" className="self-center" onClick={onMore}>
-          Show more ({total - shown})
-        </Button>
-      ) : null}
-    </section>
-  );
-}
-
-/** "Recently opened" with no card to show: a sentence and, optionally, where to go instead. */
-export function RecentEmpty({
-  message,
-  action,
-}: {
-  message: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="hairline-slot flex flex-wrap items-center justify-between gap-4 rounded-lg p-6">
-      <Text tone="muted">{message}</Text>
-      {action}
-    </div>
-  );
-}
-
-// ── The library links ────────────────────────────────────────────────────────────────────
-
-export interface LibraryLink {
-  id: string;
-  label: string;
-  hint: string;
-  icon: IconComponent;
-  /** Shown as "3 items" when given. */
-  count?: number;
-  /** A link (`href`) or a button (`onClick`). */
-  href?: string;
-  onClick?: () => void;
-}
-
-/**
- * Home's collection pages, as the library band links them (DG-111
- * step 2): the same four, with the same words.
- */
-export const COLLECTION_LINKS = [
-  {
-    id: "diagrams",
-    label: "Your diagrams",
-    hint: "Shape your next architecture.",
-    icon: FileBox,
-  },
-  {
-    id: "components",
-    label: "Reusable components",
-    hint: "Build on work you can trust.",
-    icon: Boxes,
-  },
-  {
-    id: "templates",
-    label: "Start with a template",
-    hint: "Find a useful starting point.",
-    icon: LayoutTemplate,
-  },
-  {
-    id: "catalog",
-    label: "Explore the catalog",
-    hint: "Find the right products and parts.",
-    icon: Library,
-  },
-] as const satisfies readonly (Omit<LibraryLink, "id" | "onClick"> & {
-  id: "diagrams" | "components" | "templates" | "catalog";
-})[];
-
-/** The label of Home's "Explore templates" action. */
-export const EXPLORE_TEMPLATES = "Explore templates";
-
-/** Home's library band: one framed tile per place to go next. */
-export function LibraryLinks({
-  eyebrow,
-  title,
-  items,
-}: {
-  eyebrow: string;
-  /** The heading and the section's name. */
-  title: string;
-  items: readonly LibraryLink[];
-}) {
-  return (
-    <section
-      aria-label={title}
-      data-slot="home-band"
-      className="hairline-rails flex flex-col gap-5 px-6 py-8"
-    >
-      <SectionHeader eyebrow={eyebrow} title={title} />
-      <div className="grid gap-x-8 gap-y-6 @xl:grid-cols-2 @4xl:grid-cols-4">
-        {items.map((link) => {
-          const content = (
-            <>
-              <link.icon
-                aria-hidden="true"
-                className="mt-1 size-5 shrink-0 text-muted-foreground"
-              />
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-body font-semibold">{link.label}</span>
-                <Text as="span" variant="caption" tone="muted">
-                  {link.hint}
-                </Text>
-                {link.count !== undefined ? (
-                  <Text as="span" variant="meta" tone="muted">
-                    {link.count} {link.count === 1 ? "item" : "items"}
-                  </Text>
-                ) : null}
-              </span>
-              <ArrowRight
-                aria-hidden="true"
-                className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-base ease-standard group-hover/collection:translate-x-1 motion-reduce:transition-none"
-              />
-            </>
-          );
-          // DG-89: crop marks frame each tile; they turn green on hover (shape and colour).
-          const className =
-            "group/collection hairline-corners focus-ring flex min-w-0 items-start gap-3 rounded-md px-2 py-2 text-start hover:[--hairline-ink-strong:var(--primary)]";
-          return link.href ? (
-            <a
-              key={link.id}
-              href={link.href}
-              data-slot="home-collection-link"
-              className={className}
-              onClick={link.onClick}
-            >
-              {content}
-            </a>
-          ) : (
-            <button
-              key={link.id}
-              type="button"
-              onClick={link.onClick}
-              data-slot="home-collection-link"
-              className={className}
-            >
-              {content}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}

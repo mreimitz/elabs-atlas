@@ -15,15 +15,13 @@
  * administrator) is followed until it ends.
  */
 import { useEffect, useRef, useState } from "react";
-import { Button, Text } from "@elabs-ai/components-ui";
-import { FolderPlus } from "lucide-react";
+import { Text } from "@elabs-ai/components-ui";
 import type { StarterContent } from "./admin/guards";
 import { isAbort, managedErrorMessage } from "./client";
 import { useManagedSession } from "./session";
 import { managedClient, managedNavActions } from "./store";
 
 export const STARTER_CONTENT_LABELS = {
-  add: "Add starter content",
   resume: "Finish adding starter content",
   adding: "Adding starter content…",
   progress: (published: number, total: number) =>
@@ -40,7 +38,11 @@ export const STARTER_CONTENT_NEXT_BATCH_MS = 250;
 const pause = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export function AddStarterContent() {
+/**
+ * DG-489: the Needs-you row's one action, a text link reading `label` ("Finish adding") until a
+ * run starts; the run's progress and outcome read as before.
+ */
+export function AddStarterContent({ label }: { label?: string } = {}) {
   const session = useManagedSession();
   const administrator = session?.deploymentRole === "platform-administrator";
   const [value, setValue] = useState<StarterContent | null>(null);
@@ -158,25 +160,24 @@ export function AddStarterContent() {
     }
   };
   const progress = running ? value.progress : undefined;
+  const busy = driving || running;
   return (
     <>
-      <Button
-        variant="outline"
+      <button
+        type="button"
         data-slot="add-starter-content"
         title={STARTER_CONTENT_LABELS.hint}
-        disabled={driving || running}
-        aria-busy={driving || running || undefined}
+        disabled={busy}
+        aria-busy={busy || undefined}
         onClick={() => void add()}
+        className="focus-ring self-start rounded-sm text-body font-medium text-primary-text hover:underline disabled:pointer-events-none disabled:opacity-50"
       >
-        <FolderPlus aria-hidden="true" />
         {progress
           ? STARTER_CONTENT_LABELS.progress(progress.published, progress.total)
-          : driving || running
+          : busy
             ? STARTER_CONTENT_LABELS.adding
-            : value.state === "incomplete"
-              ? STARTER_CONTENT_LABELS.resume
-              : STARTER_CONTENT_LABELS.add}
-      </Button>
+            : (label ?? STARTER_CONTENT_LABELS.resume)}
+      </button>
       {alert}
     </>
   );

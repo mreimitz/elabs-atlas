@@ -659,9 +659,7 @@ export type FolderSurface =
   /** The explorer's tree, rows, tiles, background and detail card. */
   | "explorer"
   /** The explorer's New button and the Catalog page's "+": the New submenu alone. */
-  | "new-menu"
-  /** A Home folder tile's "…". */
-  | "home-tile";
+  | "new-menu";
 
 const NOT_NEW = FOLDER_ACTIONS.filter((entry) => entry.group !== "new").map(
   (entry) => entry.id,
@@ -674,7 +672,6 @@ export const FOLDER_SURFACE_HIDES: Readonly<
   sidebar: ["open", "open-catalog"],
   explorer: ["show-in-explorer"],
   "new-menu": NOT_NEW,
-  "home-tile": ["open", "open-catalog"],
 };
 
 /**
@@ -871,13 +868,9 @@ export function folderOffers(
   return offers;
 }
 
-/** Where a tree, tile or explorer menu is drawn, as the folder menu names it. */
+/** Where a tree or explorer menu is drawn, as the folder menu names it. */
 export function folderSurfaceOf(surface: MenuSurface): FolderSurface {
-  return surface === "tree"
-    ? "sidebar"
-    : surface === "tile"
-      ? "home-tile"
-      : "explorer";
+  return surface === "tree" ? "sidebar" : "explorer";
 }
 
 /** Where a tree or explorer menu is drawn, as the item menu names it. */
@@ -1086,8 +1079,7 @@ export function openMenuFromKeys(event: KeyboardEvent<HTMLElement>): void {
 /**
  * The entries as menu items, in a dropdown ("…") or a right-click menu. `trigger`: where focus
  * goes back after an entry's dialog; `onDialog` runs as a dialog entry is chosen, so the menu
- * can leave focus to the dialog; `onChoose` runs as any entry is chosen. `alongside`: the menu
- * holds other items of its own (a tile's "Open in explorer"), so it counts as mixed (DG-187).
+ * can leave focus to the dialog; `onChoose` runs as any entry is chosen.
  */
 export function MenuEntryItems({
   entries,
@@ -1095,14 +1087,12 @@ export function MenuEntryItems({
   trigger,
   onDialog,
   onChoose,
-  alongside,
 }: {
   entries: readonly DrawnMenuEntry[];
   as: "dropdown" | "context";
   trigger: () => HTMLElement | null;
   onDialog?: () => void;
   onChoose?: () => void;
-  alongside?: boolean;
 }): ReactNode {
   const Item = as === "dropdown" ? DropdownMenuItem : ContextMenuItem;
   const item = (entry: DrawnMenuEntry) => (
@@ -1119,7 +1109,7 @@ export function MenuEntryItems({
       {entry.label}
     </Item>
   );
-  const parts = submenuParts(entries, alongside);
+  const parts = submenuParts(entries);
   if (parts.length === 1 && !parts[0]!.submenu)
     return parts[0]!.entries.map(item);
   const Sub = as === "dropdown" ? DropdownMenuSub : ContextMenuSub;
@@ -1148,12 +1138,10 @@ export function MenuEntryItems({
  * The entries as they are drawn (DG-187 milestone 3): a folder menu's New group
  * (`FOLDER_SUBMENUS`) becomes one submenu in its place, its entries in order inside; every other
  * entry stays where it is. A menu that is only the New group (the explorer's New button, the
- * Catalog page's "+") stays flat; `alongside` (other items drawn beside these) makes it mixed.
- * Pure, for the tests.
+ * Catalog page's "+") stays flat. Pure, for the tests.
  */
 export function submenuParts<Entry extends DrawnMenuEntry>(
   entries: readonly Entry[],
-  alongside = false,
 ): {
   submenu?: { group: FolderActionGroup; label: string };
   entries: Entry[];
@@ -1167,8 +1155,7 @@ export function submenuParts<Entry extends DrawnMenuEntry>(
       : undefined;
   };
   const parts: ReturnType<typeof submenuParts<Entry>> = [];
-  const mixed =
-    alongside || entries.some((entry) => nested(entry) === undefined);
+  const mixed = entries.some((entry) => nested(entry) === undefined);
   for (const entry of entries) {
     const group = mixed ? nested(entry) : undefined;
     const last = parts[parts.length - 1];

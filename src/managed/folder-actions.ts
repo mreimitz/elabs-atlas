@@ -151,8 +151,8 @@ export interface FolderActionSets {
 }
 
 /**
- * The folder dialogs' requests, one builder per action: the tree, the Home tiles and the
- * explorer build the same request for the same folder, so they open the same dialog.
+ * The folder dialogs' requests, one builder per action: the tree and the explorer build the
+ * same request for the same folder, so they open the same dialog.
  */
 export const folderRequests = {
   newFolder: (
@@ -252,12 +252,69 @@ export function rememberMenuTrigger(trigger: HTMLElement | null): void {
   menuTrigger = trigger;
 }
 
-/** After a folder menu's dialog closed: focus its "…" button again (`focus: false` forgets it). */
+/** How long a folder's "…" button is followed after its dialog closed, in ms. */
+const FOLLOW_MS = 3000;
+
+/**
+ * The "…" button of folder `id` as the tree draws it now, on screen and not inert: a sharing
+ * change reloads the tree, which can draw the folder's row again in another group (Shared with
+ * everyone), as a new element.
+ */
+export function folderMenuButton(id: string): HTMLElement | null {
+  return (
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        `button[data-folder-menu="${CSS.escape(id)}"]`,
+      ),
+    ].find(
+      (button) =>
+        !button.closest("[inert]") && button.getClientRects().length > 0,
+    ) ?? null
+  );
+}
+
+/**
+ * After a folder menu's dialog closed: focus its "…" button again (`focus: false` forgets it).
+ * The tree may reload after the dialog has closed (a sharing change does, in the background):
+ * when that redraws the button that has focus, focus follows to the folder's new button, for
+ * `FOLLOW_MS`, unless the person has moved it elsewhere.
+ */
 export function restoreMenuFocus(focus = true): void {
   const trigger = menuTrigger;
   menuTrigger = null;
-  if (focus && trigger)
-    focusSoon(() => (trigger.isConnected ? trigger : null), undefined, 300);
+  if (!focus || !trigger) return;
+  const id = trigger.getAttribute("data-folder-menu");
+  const current = (): HTMLElement | null =>
+    trigger.isConnected ? trigger : id ? folderMenuButton(id) : null;
+  focusSoon(current, undefined, 300);
+  if (id) followMenuButton(id);
+}
+
+/**
+ * Once focus is back on folder `id`'s "…" button: when that button leaves the page while it
+ * has focus (focus falls to the body), focus the folder's button as drawn now, as soon as it
+ * is there. Stops when the person moves focus elsewhere, or after `FOLLOW_MS`.
+ */
+function followMenuButton(id: string): void {
+  let held: HTMLElement | null = null;
+  const until = Date.now() + FOLLOW_MS;
+  const look = () => {
+    if (Date.now() > until) return;
+    const active = document.activeElement;
+    if (!held) {
+      if (active?.getAttribute("data-folder-menu") === id)
+        held = active as HTMLElement;
+    } else if (active !== held) {
+      if (held.isConnected || (active && active !== document.body)) return;
+      const next = folderMenuButton(id);
+      if (next) {
+        next.focus();
+        held = next;
+      }
+    }
+    setTimeout(look, 50);
+  };
+  setTimeout(look, 50);
 }
 
 /** How a request's dialog hands focus back: per request kind. */

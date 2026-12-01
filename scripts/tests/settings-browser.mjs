@@ -17,8 +17,8 @@
  *
  * The managed Home has the landing parts' design (owner decision of 2026-10-06): the welcome with the
  * sign-in screen's drawing faded on the sheet, never a document (owner request 2026-10-17), the
- * opened documents as cover cards, the library links and the folders; recents survive a reload
- * per account and are stored without titles (`managedHomeLanding`, and the Home step of
+ * search in the hero, then Continue's cover cards, Needs you and Since your last visit (DG-489:
+ * no library links and no folders); recents survive a reload, kept by the server (`managedHomeLanding`, and the Home step of
  * `managedEmployee`).
  *
  * Owner report of 2026-10-04 (DG-56/DG-82): the Share dialog finds colleagues by name (debounced,
@@ -470,6 +470,66 @@ async function sessionlessPreview(browser) {
 }
 
 // ── Managed mode mocks ────────────────────────────────────────────────────────────────────
+
+/**
+ * Home's Needs you rows (`NeedsRow`, docs/managed-platform-contract.md, DG-488): one mention on
+ * the newest fixture diagram, by a colleague.
+ */
+function homeNeeds(data) {
+  return [
+    {
+      id: "mention:7e5a1c44-2b1f-4c55-9a3e-0d6c1b2a3f40",
+      kind: "mention",
+      actor: {
+        id: "4f0b2a10-8c3d-4e5f-9a6b-7c8d9e0f1a2b",
+        displayName: "Alice Example",
+      },
+      count: 1,
+      createdAt: "2026-10-06T08:30:00.000Z",
+      excerpt: "Can you check the retry edge?",
+      document: { documentId: data.docs[0].id, title: data.docs[0].title },
+    },
+  ];
+}
+
+/** Home's Since your last visit rows (`SinceRow`, DG-488): a colleague shared a diagram. */
+function homeSince(data) {
+  return [
+    {
+      kind: "document-shared",
+      actor: {
+        id: "4f0b2a10-8c3d-4e5f-9a6b-7c8d9e0f1a2b",
+        displayName: "Alice Example",
+      },
+      target: {
+        type: "document",
+        id: data.docs[2].id,
+        title: data.docs[2].title,
+      },
+      count: 1,
+      at: "2026-10-06T08:00:00.000Z",
+    },
+  ];
+}
+
+/** A recent row's `place` as the server computes it (`visibleFolderPath`). */
+function recentPlace(data, folderId) {
+  const names = [];
+  for (
+    let at = data.folders.find((f) => f.id === folderId);
+    at;
+    at = data.folders.find((f) => f.id === at.parentId)
+  )
+    names.unshift(at.name);
+  return names.join("/");
+}
+
+/** The display name of a colleague's document's owner, from the folder that holds it. */
+function ownerName(data, doc) {
+  return (
+    data.folders.find((f) => f.id === doc.folderId)?.ownerDisplay ?? "Colleague"
+  );
+}
 
 function fixtures({ admin = false, keys = "two", lastAdmin = false } = {}) {
   const session = {
@@ -979,15 +1039,38 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
           kind: d.kind,
           title: d.title,
           folderId: d.folderId,
-          place: "Personal",
+          // The server's `visibleFolderPath`: folder names root first, joined with "/", and
+          // the person's own Personal root as "Personal". A colleague's document names its owner.
+          place: recentPlace(data, d.folderId),
           lastAction: "opened",
           at: new Date(Date.UTC(2026, 9, 6, 9) - n * 3600000).toISOString(),
           unseen: false,
           unpublishedChanges: false,
           changedSinceVisit: false,
+          ...(d.ownerId && d.ownerId !== SUBJECT
+            ? { owner: { id: d.ownerId, displayName: ownerName(data, d) } }
+            : {}),
         }));
       return route.fulfill(json(200, pageOf(items)));
     }
+    // DG-488: what still waits on the caller and what changed since their mark, read by Home's
+    // Needs you and Since your last visit (DG-489). A test may seed `data.needs` and `data.since`.
+    if (method === "GET" && path === "/api/v1/me/needs") {
+      const items = data.needs ?? homeNeeds(data);
+      return route.fulfill(json(200, { items, total: items.length }));
+    }
+    if (method === "GET" && path === "/api/v1/me/since") {
+      const items = data.since ?? homeSince(data);
+      return route.fulfill(
+        json(200, {
+          items,
+          since: "2026-10-05T09:00:00.000Z",
+          total: items.length,
+        }),
+      );
+    }
+    if (method === "POST" && path === "/api/v1/me/home/seen")
+      return route.fulfill({ status: 204, body: "" });
     if (method === "GET" && path === "/api/v1/documents") {
       const folderId = url.searchParams.get("folderId");
       const view = url.searchParams.get("view");
@@ -1206,50 +1289,37 @@ async function managedEmployee(browser) {
     log.local.length === 0,
     log.local.join(", "),
   );
+  // DG-489: Home is the hero and one body of slots. The folders left Home with its Folders band;
+  // they live in the sidebar, whose Shared with me labels are checked below.
+  const home = page.locator('[data-slot="managed-home"]');
+  await expect(home.locator('[data-slot="home-needs"]')).toBeVisible();
+  await expect(home.locator('[data-slot="home-since-row"]')).toBeVisible();
   check(
-    `${label}: Home shows Personal, Shared with me, Recently opened`,
-    (await page
-      .locator('[data-slot="managed-home"]')
-      .getByRole("region", { name: "Personal" })
-      .count()) === 1 &&
-      (await page
-        .locator('[data-slot="managed-home"]')
-        .getByRole("region", { name: "Shared with me" })
+    `${label}: Home shows the search, Needs you and Since your last visit, and no folder band`,
+    (await home.locator('[data-slot="home-search"]').count()) === 1 &&
+      (await home.getByRole("region", { name: "Needs you" }).count()) === 1 &&
+      (await home
+        .getByRole("region", { name: "Since your last visit" })
         .count()) === 1 &&
-      (await page
-        .locator('[data-slot="managed-home"]')
-        .getByRole("region", { name: "Recently opened" })
+      (await home.getByRole("region", { name: "Personal" }).count()) === 0 &&
+      (await home.getByRole("region", { name: "Shared with me" }).count()) ===
+        0 &&
+      (await home.locator("[data-managed-home-folder]").count()) === 0,
+  );
+  check(
+    `${label}: Needs you lists the mention with its count`,
+    (
+      await home.locator('[data-slot="home-needs-count"]').innerText()
+    ).trim() === "1" &&
+      (await home
+        .locator('[data-slot="home-needs"]')
+        .getByText("Alice Example mentioned you")
         .count()) === 1,
   );
   // Shared with me (wave-2 review): a colleague's Personal root reads by its owner; a
   // separately shared subfolder of another colleague's Personal area by its own name, with
-  // where it lives. Home first, then the sidebar.
+  // where it lives, in the sidebar.
   const flat = (text) => text.replace(/\s+/g, " ").trim();
-  const homeTile = (folder) =>
-    page.locator(`[data-managed-home-folder="${folder.id}"]`);
-  const homeLabels = {
-    root: flat(await homeTile(data.colleague).innerText()),
-    rootName: await homeTile(data.colleague).getAttribute("aria-label"),
-    sub: flat(await homeTile(data.colleagueSub).innerText()),
-    subName: await homeTile(data.colleagueSub).getAttribute("aria-label"),
-  };
-  report.measurements.push({
-    label: `${label} Home shared labels`,
-    homeLabels,
-  });
-  check(
-    `${label}: Home shows a shared Personal root as "Alice Example’s Personal"`,
-    homeLabels.root === "Alice Example’s Personal Folder" &&
-      homeLabels.rootName === "Open Alice Example’s Personal in the explorer",
-    JSON.stringify(homeLabels),
-  );
-  check(
-    `${label}: Home shows a shared Personal subfolder by its own name, in its owner's Personal`,
-    homeLabels.sub === "Deployment designs in Bea Author’s Personal" &&
-      homeLabels.subName ===
-        "Open Deployment designs (in Bea Author’s Personal) in the explorer",
-    JSON.stringify(homeLabels),
-  );
   // The sidebar reads "Shared with me" (the area's tree button, as in every area).
   await openSidebar(page);
   check(
@@ -1362,7 +1432,7 @@ async function managedEmployee(browser) {
   await expect(move).toBeHidden();
 
   // The document's File menu (on its name in the top bar) offers Access… too, and the
-  // document joins Recently opened.
+  // document joins Continue.
   await page.goto(`${base}/#m/doc/${data.docs[0].id}`);
   await expect(page.locator('[data-slot="managed-document"]')).toBeVisible();
   await page
@@ -1377,19 +1447,17 @@ async function managedEmployee(browser) {
   ).toBeVisible();
   await shot(page, `${label}-document-access`);
   await page.keyboard.press("Escape");
-  // Back on Home (in-app navigation): the diagram just opened leads Recently opened, and the
+  // Back on Home (in-app navigation): the diagram just opened leads Continue, and the
   // hero keeps the welcome's drawing, never a document (owner request 2026-10-17).
   await page.evaluate(() => {
     window.location.hash = "#home";
   });
-  const recentList = page.getByRole("list", {
-    name: "Recently opened assets",
-  });
+  const recentList = page.locator('[data-slot="home-continue"]');
   await expect(
     recentList.locator(`[data-managed-home-document="${data.docs[0].id}"]`),
   ).toBeVisible();
   check(
-    `${label}: Recently opened lists the diagram just opened`,
+    `${label}: Continue lists the diagram just opened`,
     (await recentList.getByText("Payments landscape").count()) === 1,
   );
   check(
@@ -1408,9 +1476,7 @@ async function managedEmployee(browser) {
   // recent read and the browser stores nothing of it.
   await page.reload();
   await expect(
-    page
-      .getByRole("list", { name: "Recently opened assets" })
-      .getByText("Payments landscape"),
+    page.locator('[data-slot="home-continue"]').getByText("Payments landscape"),
   ).toBeVisible();
   const storedRecents = await page.evaluate(() =>
     Object.keys(localStorage).filter((key) =>
@@ -2242,8 +2308,9 @@ async function managedDarkDesktop(browser) {
  * hero is the welcome with the sign-in screen's drawing, never a document (owner request
  * 2026-10-17), and shows the copy alone on a phone. Desktop and phone in Light and Dark, and a
  * 900 px Light window: no horizontal overflow, no local request, no page error; New diagram,
- * the filter chips, the library's Personal link (sidebar, focus) and the keyboard path to the
- * newest card's link.
+ * the hero's search with no collection chip or library link (DG-489), and the keyboard path to
+ * the newest card's link. Then what the slots do (`homeSlotActions`, desktop Light and phone
+ * Dark) and a quiet day (`homeQuietDay`).
  */
 async function managedHomeLanding(browser) {
   for (const [size, theme] of [
@@ -2264,22 +2331,37 @@ async function managedHomeLanding(browser) {
     await expect(
       page.getByRole("heading", { level: 1, name: "Welcome, Dana Example" }),
     ).toBeVisible();
-    // The drawing lies behind the hero band, outside the sheet that clips at its lines.
+    // The drawing lies behind the hero band, outside the sheet that clips at its lines. DG-489:
+    // it shows from 64rem of content width (`@5xl`), as the two-column body; the tablet's
+    // narrower page has the one-column hero of the narrow state image, without it.
     const drawing = page.locator(
       '[data-slot="home-hero-illustration"] [data-slot="sign-in-drawing"]',
     );
-    if (size === "phone") await expect(drawing).toBeHidden();
-    else await expect(drawing).toBeVisible();
+    if (size === "desktop") await expect(drawing).toBeVisible();
+    else await expect(drawing).toBeHidden();
     check(
       `${label}: the hero shows no document`,
       (await hero.locator("[data-managed-home-document]").count()) === 0,
     );
-    const list = page.getByRole("list", { name: "Recently opened assets" });
-    // A card reads its title once it is on screen, and narrower windows wrap the third
-    // card below the fold: bring each one into view, then return to the top.
+    // DG-489: Continue holds the three newest as cover cards.
+    const list = page.locator('[data-slot="home-continue"] ul');
+    // A card reads its title once it is on screen, and narrower windows wrap later cards
+    // below the fold. A cover draws only near the viewport (use-preview-visible.ts) and after
+    // the preview compiles the diagram: bring each card into view, count its cover's nodes
+    // there, then return to the top.
     await expect(list.getByRole("listitem")).toHaveCount(3);
-    for (const item of await list.getByRole("listitem").all())
+    const covers = [];
+    for (const item of await list.getByRole("listitem").all()) {
       await item.scrollIntoViewIfNeeded();
+      const nodes = item.locator(
+        '[data-slot="diagram-card-preview"] .react-flow__node',
+      );
+      await nodes
+        .first()
+        .waitFor({ state: "attached", timeout: 15000 })
+        .catch(() => {});
+      covers.push(await nodes.count());
+    }
     await expect(list.getByText("Payments landscape")).toBeVisible();
     await expect(list.getByText("Checkout flow")).toBeVisible();
     await expect(list.getByText("Alice’s sketch")).toBeVisible();
@@ -2287,34 +2369,37 @@ async function managedHomeLanding(browser) {
       .locator('[data-slot="managed-home"]')
       .evaluate((element) => element.scrollTo(0, 0));
     // The cover is the diagram itself, drawn by the diagram's own compiler and renderers
-    // (diagram-card-preview.tsx). The footer names the owner as the explorer does ("You" for
-    // the caller's own drafts, explorer-items.ts), else the folder the document is in.
-    const cards = await list.evaluate((ul) =>
-      [...ul.querySelectorAll('[data-slot="browser-result"]')].map((card) => ({
-        title: card.querySelector("h3")?.textContent,
-        cover: card.querySelectorAll(
-          '[data-slot="diagram-card-preview"] .react-flow__node',
-        ).length,
-        location: [...card.querySelectorAll("[title]")].map((el) => el.title),
-      })),
-    );
+    // (diagram-card-preview.tsx). The kind line names the place the server's recent read gives,
+    // exactly, except a colleague's Personal root, named "Personal" there, which the card names as
+    // the sidebar does: "Alice Example’s Personal" (personalOf).
+    const cards = (
+      await list.evaluate((ul) =>
+        [...ul.querySelectorAll(":scope > li")].map((item) => ({
+          title: item
+            .querySelector("[data-managed-home-document]")
+            ?.textContent?.trim(),
+          place: item.querySelector('[data-slot="home-card-kind"]')
+            ?.textContent,
+        })),
+      )
+    ).map((card, index) => ({ ...card, cover: covers[index] ?? 0 }));
     report.measurements.push({ label: `${label} cards`, cards });
     check(
-      `${label}: three cover cards, newest first, titles and drawn covers from the managed API, with their owner or folder`,
+      `${label}: three cover cards, newest first, titles and drawn covers from the managed API, with their place`,
       cards.length === 3 &&
         cards.every((card) => card.cover > 0) &&
         cards[0].title === "Payments landscape" &&
-        cards[0].location.includes("You") &&
+        cards[0].place === "Diagram · Personal" &&
         cards[1].title === "Checkout flow" &&
-        cards[1].location.includes("You") &&
+        cards[1].place === "Diagram · Team Platform" &&
         cards[2].title === "Alice’s sketch" &&
-        cards[2].location.includes("Alice Example’s Personal"),
+        cards[2].place === "Diagram · Alice Example’s Personal",
       JSON.stringify(cards),
     );
     await page.waitForTimeout(600);
     await shot(page, `${label}`);
-    // The bands below the hero: cards, library, folders.
-    for (const band of ["Recently opened", "Your folders"]) {
+    // The slots below the hero (DG-489).
+    for (const band of ["Continue", "Needs you", "Since your last visit"]) {
       await page
         .getByRole("region", { name: band, exact: true })
         .evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -2367,13 +2452,12 @@ async function managedHomeLanding(browser) {
       await expect(create).toBeHidden();
     }
 
-    // The chips filter the cards; Components has none here.
-    await page.getByRole("radio", { name: "Components" }).click();
-    await expect(
-      page.getByText("No other items in this collection yet."),
-    ).toBeVisible();
-    await page.getByRole("radio", { name: "All" }).click();
-    await expect(list.getByText("Checkout flow")).toBeVisible();
+    // DG-489: the collection chips left Home with the library band; the search is in the hero.
+    check(
+      `${label}: the hero holds the search and no collection chip`,
+      (await page.locator('[data-slot="home-search"]').count()) === 1 &&
+        (await page.getByRole("radio", { name: "Components" }).count()) === 0,
+    );
 
     // Keyboard: the newest card's title is a link to the document page.
     const cardLink = list.locator(
@@ -2387,40 +2471,11 @@ async function managedHomeLanding(browser) {
       )) === `#m/doc/${data.docs[0].id}`,
     );
 
-    // The library's Personal link opens the sidebar with focus in the Personal area.
-    await page
-      .locator('[data-slot="home-collection-link"]', { hasText: "Personal" })
-      .first()
-      .click();
-    // Focus lands on the first row of the Personal area's folder list: the list under the
-    // area's own row (#managed-area-personal) in the sidebar tree.
-    const focused = await page
-      .waitForFunction(
-        () =>
-          document
-            .getElementById("managed-area-personal")
-            ?.closest("li")
-            ?.querySelector('[data-sidebar="menu-sub"]')
-            ?.contains(document.activeElement) === true,
-        null,
-        { timeout: 3000 },
-      )
-      .then(
-        () => true,
-        () => false,
-      );
+    // DG-489: the library's links left Home; the sidebar is the way to the Personal area.
     check(
-      `${label}: Library > Personal opens the sidebar on the Personal area`,
-      focused,
-      await page.evaluate(
-        () =>
-          document.activeElement?.getAttribute("aria-label") ??
-          document.activeElement?.textContent ??
-          "",
-      ),
+      `${label}: Home has no library link`,
+      (await page.locator('[data-slot="home-collection-link"]').count()) === 0,
     );
-    await page.waitForTimeout(400);
-    await shot(page, `${label}-library-personal`);
     check(
       `${label}: no local-mode request`,
       log.local.length === 0,
@@ -2433,6 +2488,227 @@ async function managedHomeLanding(browser) {
     );
     await page.context().close();
   }
+  await homeSlotActions(browser, "desktop", LIGHT_THEME);
+  await homeSlotActions(browser, "phone", DARK_THEME);
+  await homeQuietDay(browser);
+}
+
+/** The Needs you rows `homeNeeds` gives, three times over: a phone shows two and links the rest. */
+function threeNeeds(data) {
+  const [row] = homeNeeds(data);
+  return ["1", "2", "3"].map((n) => ({
+    ...row,
+    id: `mention:7e5a1c44-2b1f-4c55-9a3e-0d6c1b2a3f4${n}`,
+    excerpt: `${row.excerpt} (${n})`,
+  }));
+}
+
+/**
+ * DG-489: what Home's slots do. A fourth recent document fills Earlier; a filter there is a
+ * second recent read. "Inbox" opens the bell's popover, and on a phone "1 more in your inbox"
+ * does too. The "seen" mark is sent once Since your last visit has been on screen for five
+ * seconds, never while it is off screen. "All recent" opens the Explorer on Personal, sorted by
+ * last edit, newest first.
+ */
+async function homeSlotActions(browser, size, theme) {
+  const label = `managed-home-slots-${variantLabel(size, theme)}`;
+  const page = await newPage(browser, size, theme);
+  const data = fixtures();
+  const extra = documentBody({
+    folderId: data.root.id,
+    title: "Retry sketch",
+    visibility: "private",
+  });
+  data.docs.push(extra);
+  data.revisions[extra.headRevisionId] = revision({
+    id: extra.headRevisionId,
+    documentId: extra.id,
+    yaml: `diagram: "1"\ntitle: "Retry sketch"\nnodes:\n  - id: api\n    type: service\n    label: Retry API\n`,
+  });
+  data.recent = data.docs.map((doc) => doc.id);
+  data.needs = threeNeeds(data);
+  const log = await mockManaged(page, data);
+  const seenPosts = () =>
+    log.commands.filter(
+      (c) => c.method === "POST" && c.path === "/api/v1/me/home/seen",
+    ).length;
+  const recentReads = () =>
+    log.v1.filter((r) => r.startsWith("GET /api/v1/me/recent"));
+  await page.goto(`${base}/#home`);
+  const home = page.locator('[data-slot="managed-home"]');
+  const since = home.locator('[data-slot="home-since"]');
+  await expect(since.locator('[data-slot="home-since-row"]')).toBeVisible();
+
+  if (size === "phone") {
+    // The seen mark waits for the slot to be on screen: below the fold, nothing is sent.
+    const below = await since.evaluate(
+      (element) => element.getBoundingClientRect().top >= window.innerHeight,
+    );
+    await page.waitForTimeout(6000);
+    check(
+      `${label}: Since your last visit below the fold sends no seen mark`,
+      below && seenPosts() === 0,
+      JSON.stringify({ below, seen: seenPosts() }),
+    );
+    // The response, not the request: the mock logs the command while it answers, so the count
+    // read right after a request event could still miss it.
+    const sent = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/v1/me/home/seen",
+      { timeout: 15000 },
+    );
+    await since.evaluate((element) =>
+      element.scrollIntoView({ block: "center" }),
+    );
+    const shownAt = Date.now();
+    const posted = await sent.then(
+      () => Date.now() - shownAt,
+      () => -1,
+    );
+    report.measurements.push({ label: `${label} seen after ms`, posted });
+    check(
+      `${label}: the seen mark is sent once the slot has been on screen five seconds`,
+      posted >= 4900 && seenPosts() === 1,
+      JSON.stringify({ posted, seen: seenPosts() }),
+    );
+    // Narrow: two rows and the rest as a link to the inbox.
+    const needs = home.locator('[data-slot="home-needs"]');
+    const more = needs.getByRole("button", {
+      name: "1 more in your inbox",
+      exact: true,
+    });
+    await more.scrollIntoViewIfNeeded();
+    check(
+      `${label}: Needs you shows two rows and "1 more in your inbox"`,
+      (await needs.locator('[data-slot="home-needs-row"]').count()) === 2 &&
+        (await more.count()) === 1,
+    );
+    await more.click();
+    await expect(page.locator('[data-slot="managed-inbox"]')).toBeVisible();
+    check(
+      `${label}: "1 more in your inbox" opens the inbox popover`,
+      (await page.locator('[data-slot="managed-inbox"]').count()) === 1,
+    );
+    // A phone's bell lives in the sidebar sheet, which the link opened (DG-489): Escape closes
+    // the popover first, then the sheet, back to Home.
+    const tools = page.locator('[data-slot="phone-shell-tools"]');
+    check(
+      `${label}: the phone's sidebar sheet holds the open bell`,
+      (await tools.locator('[data-slot="managed-inbox-button"]').count()) === 1,
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-slot="managed-inbox"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(tools).toHaveCount(0);
+  } else {
+    check(
+      `${label}: Needs you shows every row on a wide window, with no inbox link`,
+      (await home.locator('[data-slot="home-needs-row"]').count()) === 3 &&
+        (await home.getByText("more in your inbox").count()) === 0,
+    );
+  }
+
+  // "Inbox" opens the bell's popover, the one the top bar holds (never a second).
+  const inboxLink = since.locator('[data-slot="home-inbox"]');
+  await inboxLink.scrollIntoViewIfNeeded();
+  await inboxLink.click();
+  await expect(page.locator('[data-slot="managed-inbox"]')).toBeVisible();
+  check(
+    `${label}: "Inbox" opens the inbox popover`,
+    (await page.locator('[data-slot="managed-inbox"]').count()) === 1,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-slot="managed-inbox"]')).toHaveCount(0);
+  if (size === "phone") {
+    // The link opened the sidebar sheet that holds the bell; a second Escape closes it.
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-slot="phone-shell-tools"]')).toHaveCount(
+      0,
+    );
+  }
+
+  // Earlier: the fourth document; a filter asks the server again, for that kind.
+  const earlier = home.locator('[data-slot="home-earlier"]');
+  await earlier.scrollIntoViewIfNeeded();
+  await expect(earlier.getByText("Retry sketch")).toBeVisible();
+  const before = recentReads().length;
+  await earlier.getByRole("tab", { name: "Diagrams", exact: true }).click();
+  await expect
+    .poll(() => recentReads().length, { timeout: 10000 })
+    .toBe(before + 1);
+  check(
+    `${label}: Earlier's Diagrams filter sends a second recent read, for diagrams`,
+    recentReads().at(-1)?.includes("kind=diagram") === true,
+    JSON.stringify(recentReads()),
+  );
+
+  // "All recent": the Explorer on the Personal root, sorted by last edit, newest first.
+  const allRecent = home
+    .locator('[data-slot="home-continue"]')
+    .getByRole("button", { name: "All recent" });
+  await allRecent.scrollIntoViewIfNeeded();
+  await allRecent.click();
+  await expect(page.locator('[data-slot="explorer"]')).toBeVisible();
+  const explorer = await page.evaluate(() => {
+    const read = (name) => {
+      const key = Object.keys(localStorage).find((k) =>
+        k.startsWith(`atlas.managed.${name}.`),
+      );
+      return key ? JSON.parse(localStorage.getItem(key)) : null;
+    };
+    return { folder: read("explorer.folder"), sort: read("explorer.sort") };
+  });
+  check(
+    `${label}: "All recent" opens the Explorer on Personal, sorted by last edit, newest first`,
+    explorer.folder === data.root.id &&
+      explorer.sort?.key === "modified" &&
+      explorer.sort?.direction === "descending",
+    JSON.stringify(explorer),
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  await page.context().close();
+}
+
+/** A quiet day: nothing needs the person and nothing changed since the mark. */
+async function homeQuietDay(browser) {
+  const label = "managed-home-quiet-day";
+  const page = await newPage(browser, "desktop", LIGHT_THEME);
+  const data = fixtures();
+  data.recent = data.docs.map((doc) => doc.id);
+  data.needs = [];
+  data.since = [];
+  await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  const home = page.locator('[data-slot="managed-home"]');
+  const since = home.locator('[data-slot="home-since"]');
+  await expect(
+    since.getByText("Nothing changed since", { exact: false }),
+  ).toBeVisible();
+  check(
+    `${label}: Needs you counts 0 and Since your last visit says nothing changed since the mark`,
+    (
+      await home.locator('[data-slot="home-needs-count"]').innerText()
+    ).trim() === "0" &&
+      (await home.locator('[data-slot="home-needs-row"]').count()) === 0 &&
+      (await since.locator('[data-slot="home-since-row"]').count()) === 0 &&
+      (await since
+        .getByText("Nothing changed since Monday, Oct 5.", {
+          exact: true,
+        })
+        .count()) === 1,
+  );
+  await shot(page, label);
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  await page.context().close();
 }
 
 // ── Sign-in notices (DG-72, wave-2 review) ───────────────────────────────────────────────
@@ -3100,10 +3376,11 @@ async function managedFolderActions(browser) {
     const log = await mockManaged(page, data);
     await page.goto(`${base}/#home`);
     await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
-    await expect(
-      page.locator(`[data-managed-home-folder="${data.sub.id}"]`),
-    ).toBeVisible();
     await openSidebar(page);
+    // DG-489: Home lists no folders; the folder is a sidebar row.
+    await expect(
+      page.locator(`[data-managed-folder="${data.sub.id}"]`),
+    ).toBeVisible();
     const menus = {
       personal: await page
         .getByRole("button", { name: "Actions for your Personal area" })
@@ -3279,12 +3556,9 @@ async function managedFolderActions(browser) {
     await archConfirm.getByRole("button", { name: "Delete folder" }).click();
     await expect(archConfirm).toBeHidden();
     check(
-      `${label}: a deleted Personal folder leaves the sidebar and Home`,
+      `${label}: a deleted Personal folder leaves the sidebar`,
       (await page.locator(`[data-managed-folder="${data.sub.id}"]`).count()) ===
-        0 &&
-        (await page
-          .locator(`[data-managed-home-folder="${data.sub.id}"]`)
-          .count()) === 0,
+        0,
     );
 
     // Changed between the ETag read and the delete (412): reload.

@@ -34,8 +34,9 @@ const load = async (file) =>
 const fp = await load("src/managed/folder-publications.ts");
 const { createManagedClient } = await load("src/managed/client.ts");
 const { folderMenuItems } = await load("src/managed/navigation.tsx");
-const { tileMenuItems, tileRequest } = await load(
-  "src/managed/folder-tile-menu.tsx",
+const { folderMenu } = await load("src/explorer/item-context-menu.tsx");
+const { folderActionSets, folderRequests } = await load(
+  "src/managed/folder-actions.ts",
 );
 const {
   folderPublishDestinations,
@@ -1050,27 +1051,32 @@ test("Publish folder to Public… is offered on Personal folders only, never a r
     ["open"],
   );
 
-  // The Home tiles: the same rule, following the session's proposal.submit.
-  const mine = folder({ ownerIds: [SUBJECT], parentId: uuid() });
+  // The Explorer's item menu, from the session (DG-489: Home's folder tiles, which applied the
+  // same rule, went with its Folders band): the same rule, following proposal.submit.
+  const personalRoot = folder({
+    ownerIds: [SUBJECT],
+    accessMode: "restricted",
+  });
+  const mine = folder({ ownerIds: [SUBJECT], parentId: personalRoot.id });
+  const known = [personalRoot, mine];
   const session = managedSession({
     "folder.manage": { allowed: true, reason: "allowed" },
     "resource.move": { allowed: true, reason: "allowed" },
   });
-  assert.ok(tileMenuItems(session, mine, true, []).includes("publish-folder"));
+  const explorerItems = (s, personalRootId) =>
+    folderMenu(s, mine, known, folderActionSets(s, personalRootId)).items;
+  assert.ok(explorerItems(session, personalRoot.id).includes("publish-folder"));
+  // Outside the person's Personal tree (its root unknown here): never.
+  assert.ok(!explorerItems(session, null).includes("publish-folder"));
   assert.ok(
-    !tileMenuItems(session, mine, false, []).includes("publish-folder"),
-  );
-  assert.ok(
-    !tileMenuItems(
+    !explorerItems(
       managedSession({
         "proposal.submit": { allowed: false, reason: "forbidden" },
       }),
-      mine,
-      true,
-      [],
+      personalRoot.id,
     ).includes("publish-folder"),
   );
-  assert.deepEqual(tileRequest("publish-folder", mine, true, false), {
+  assert.deepEqual(folderRequests.publish(mine), {
     kind: "publish-folder",
     folder: mine,
   });

@@ -1,11 +1,10 @@
-// One module graph for the explorer menu tests (DG-153 task 4): the tree's and tiles' builders,
+// One module graph for the explorer menu tests (DG-153 task 4): the tree's builders,
 // the explorer's menus and detail card, and the stores they read share their state.
 export {
   documentMenuItems,
   folderMenuItems,
   showInExplorerEntry,
 } from "../../../src/managed/navigation";
-export { tileMenuItems } from "../../../src/managed/folder-tile-menu";
 export {
   actionsForFolder,
   folderActionSets,

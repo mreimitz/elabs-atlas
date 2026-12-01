@@ -87,11 +87,8 @@ const adminSession = () => ({
   deploymentRole: "platform-administrator",
 });
 
-test("(a) the sidebar tree and the Home tile menu import no dialog of their own", () => {
-  for (const file of [
-    "src/managed/navigation.tsx",
-    "src/managed/folder-tile-menu.tsx",
-  ]) {
+test("(a) the sidebar tree imports no dialog of its own", () => {
+  for (const file of ["src/managed/navigation.tsx"]) {
     const { names, modules, source } = imports(file);
     for (const dialog of DIALOGS)
       assert.equal(names.has(dialog), false, `${file} imports ${dialog}`);
@@ -128,31 +125,32 @@ test("(b) a rename opened from the tree shows in the host, never in the tree", (
   ui.closeAction();
 });
 
-test("(c) the tree and a Home tile make the same request for the same folder", () => {
+// DG-489: Home's folder tile menu went with its Folders band. Its request builder was the shared
+// `folderRequests`, so the check is now that the tree sends exactly what those builders make.
+test("(c) the tree makes the shared folder builders' request for the same folder", () => {
   const session = managedSession();
   const team = folder({ name: "Team Platform", ownerIds: [SUBJECT] });
   const { actions } = ui.folderActionSets(session, null);
-  const same = (treeAction, tileAction) => {
+  const same = (treeAction, request, name) => {
     treeAction(team);
     const fromTree = plain(ui.currentAction());
     ui.closeAction();
-    assert.deepEqual(
-      fromTree,
-      plain(ui.tileRequest(tileAction, team, false, false)),
-      tileAction,
-    );
+    assert.deepEqual(fromTree, plain(request), name);
   };
-  same(actions.renameFolder, "rename");
-  same(actions.move, "move");
-  same(actions.deleteFolder, "delete");
-  same(actions.share, "share");
-  same(actions.access, "access");
-  // The tree names the parent in the New folder dialog; the tile lets it read the folder's name.
+  same(actions.renameFolder, ui.folderRequests.rename(team), "rename");
+  same(actions.move, ui.folderRequests.move(team), "move");
+  same(actions.deleteFolder, ui.folderRequests.delete(team), "delete");
+  same(actions.share, ui.folderRequests.access(team), "share");
+  same(actions.access, ui.folderRequests.access(team), "access");
+  // The tree names the parent in the New folder dialog; the builder alone leaves it out.
   actions.newFolder(team);
   const { parentLabel, ...fromTree } = plain(ui.currentAction());
   ui.closeAction();
   assert.equal(parentLabel, team.name);
-  assert.deepEqual(fromTree, ui.tileRequest("new-folder", team, false, false));
+  assert.deepEqual(
+    fromTree,
+    plain(ui.folderRequests.newFolder(team, false, false)),
+  );
 });
 
 test("the tree's dialogs hand focus back; a document's row dialogs do not", () => {
@@ -389,15 +387,6 @@ test("(2) a new request replaces a dialog still fading out, with nothing of it l
   ui.actionDialog(first).props.onOpenChange(false);
   assert.equal(ui.currentAction(), second);
   ui.closeAction();
-});
-
-test("(2) a Home tile's dialog unmounts at once, so its focus return sees it gone", () => {
-  const team = folder({ ownerIds: [SUBJECT] });
-  ui.openTileAction("rename", team, false, false);
-  const request = ui.currentAction();
-  assert.equal(request.exit, "unmount");
-  ui.actionDialog(request).props.onOpenChange(false);
-  assert.equal(ui.actionHostState().request, null);
 });
 
 test("(4) a move refreshes the listings and reports done", async () => {

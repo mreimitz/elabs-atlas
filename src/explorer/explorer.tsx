@@ -169,18 +169,20 @@ function usable(element: HTMLElement): boolean {
 /**
  * The control the explorer was opened from as it is now: that element, or, when it has been
  * drawn again (the sidebar's tree leaves the page while the explorer covers it), the control of
- * the same kind and name.
+ * the same kind and name, or the row of the same folder (a folder's row is named by its text).
  */
 function currentOpener(opener: HTMLElement): HTMLElement | null {
   if (opener.isConnected) return opener;
+  const folder = opener.getAttribute("data-managed-folder");
   const label = opener.getAttribute("aria-label");
-  if (!label) return null;
+  const selector = folder
+    ? `${opener.localName}[data-managed-folder="${CSS.escape(folder)}"]`
+    : label
+      ? `${opener.localName}[aria-label="${CSS.escape(label)}"]`
+      : null;
+  if (!selector) return null;
   return (
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        `${opener.localName}[aria-label="${CSS.escape(label)}"]`,
-      ),
-    ].find(usable) ?? null
+    [...document.querySelectorAll<HTMLElement>(selector)].find(usable) ?? null
   );
 }
 

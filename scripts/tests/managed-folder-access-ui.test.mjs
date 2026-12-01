@@ -1,6 +1,7 @@
 /**
  * DG-56 folder access UI: restricted-child creation, ownership hand-over wording, owner display
- * and the Home folder tile menu. Fixtures are validated against schema/managed-api.v1.json; the
+ * and a folder's menu per role (DG-489: the Explorer's item menu; the Home folder tile menu that
+ * these checks first covered went with Home's Folders band, and offered the same items). Fixtures are validated against schema/managed-api.v1.json; the
  * request bodies the client sends are validated against the contract's request schemas.
  */
 import assert from "node:assert/strict";
@@ -34,7 +35,8 @@ const load = async (file) =>
 const { createManagedClient } = await load("src/managed/client.ts");
 const commands = await load("src/managed/folder-commands.ts");
 const access = await load("src/managed/access-dialog.tsx");
-const tile = await load("src/managed/folder-tile-menu.tsx");
+const explorer = await load("src/explorer/item-context-menu.tsx");
+const folderActions = await load("src/managed/folder-actions.ts");
 const share = await load("src/managed/share-dialog.tsx");
 
 const ETAG = '"etag-1"';
@@ -43,6 +45,14 @@ const session = (capabilities = {}) => ({
   subject: { id: SUBJECT, tenantId: TENANT },
   capabilities,
 });
+/** The Explorer's item menu for `folder`, as the session and the loaded folders make it. */
+const explorerItems = (s, folder, known = [], personalRootId = null) =>
+  explorer.folderMenu(
+    s,
+    folder,
+    known,
+    folderActions.folderActionSets(s, personalRootId),
+  ).items;
 
 test("New folder: a restricted child is sent as a restricted CreateFolder with the person as owner", async () => {
   const parent = folder({ ownerIds: [SUBJECT] });
@@ -198,11 +208,15 @@ test("Saving sharing keeps a changed access mode in the SetGrants body", async (
   assert.equal(put.headers.get("If-Match"), ETAG);
 });
 
-test("Home folder tile menu follows the sidebar's rules", () => {
+test("a folder's Explorer menu follows the sidebar's rules", () => {
   const mine = folder({ ownerIds: [SUBJECT], parentId: "parent" });
   const theirs = folder({ parentId: "parent" });
   const s = session();
-  assert.deepEqual(tile.tileMenuItems(s, mine, false), [
+  assert.deepEqual(explorerItems(s, mine), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
     "new-folder",
     "share",
     "rename",
@@ -210,19 +224,31 @@ test("Home folder tile menu follows the sidebar's rules", () => {
     "delete",
   ]);
   // A folder the person does not own offers Access only, never an edit path.
-  assert.deepEqual(tile.tileMenuItems(s, theirs, false), ["access"]);
+  assert.deepEqual(explorerItems(s, theirs), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
+    "access",
+  ]);
   // The session can refuse actions: they vanish from the menu.
   const refused = session({
     "folder.manage": { allowed: false },
     "folder.create": { allowed: false },
     "resource.move": { allowed: false },
   });
-  assert.deepEqual(tile.tileMenuItems(refused, mine, false), ["access"]);
+  assert.deepEqual(explorerItems(refused, mine), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
+    "access",
+  ]);
   // Without a session (the probe failed) nothing but read-only access information.
-  assert.deepEqual(tile.tileMenuItems(null, mine, false), ["access"]);
+  assert.deepEqual(explorerItems(null, mine), ["open", "access"]);
 });
 
-test("Home folder tile menu: fixed folders and Public follow the sidebar's rules", () => {
+test("a folder's Explorer menu: fixed folders and Public follow the sidebar's rules", () => {
   const publicRoot = folder({ name: "Public", slot: "public-root" });
   const diagrams = folder({
     name: "Assets",
@@ -243,9 +269,17 @@ test("Home folder tile menu: fixed folders and Public follow the sidebar's rules
   const known = [publicRoot, diagrams, plain, personal, mine];
   const s = session();
   const admin = { ...session(), deploymentRole: "platform-administrator" };
+  const items = (who, f) => explorerItems(who, f, known, personal.id);
   // DG-297: a Personal folder named like a former fixed one is ordinary: the owner manages it.
-  assert.deepEqual(tile.tileMenuItems(s, mine, true, known), [
+  assert.deepEqual(items(s, mine), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
     "new-folder",
+    "new-project",
+    "new-product",
+    "new-product-from-catalog",
     "share",
     "rename",
     "move",
@@ -253,12 +287,20 @@ test("Home folder tile menu: fixed folders and Public follow the sidebar's rules
     "delete",
   ]);
   // A fixed Public folder is never shared, renamed, moved or deleted; its Access… is read-only.
-  assert.deepEqual(tile.tileMenuItems(admin, diagrams, false, known), [
+  assert.deepEqual(items(admin, diagrams), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
     "new-folder",
     "access",
   ]);
   // Inside Public an administrator manages folders by role, but never shares them.
-  assert.deepEqual(tile.tileMenuItems(admin, plain, false, known), [
+  assert.deepEqual(items(admin, plain), [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
     "new-folder",
     "access",
     "rename",
@@ -266,11 +308,11 @@ test("Home folder tile menu: fixed folders and Public follow the sidebar's rules
     "delete",
   ]);
   // Everyone else reads Public: Access only.
-  assert.deepEqual(tile.tileMenuItems(s, diagrams, false, known), ["access"]);
-  assert.deepEqual(tile.tileMenuItems(s, plain, false, known), ["access"]);
+  assert.deepEqual(items(s, diagrams), ["open", "access"]);
+  assert.deepEqual(items(s, plain), ["open", "access"]);
 });
 
-test("Home folder tile menu: a Public co-owner manages that folder and below it only", () => {
+test("a folder's Explorer menu: a Public co-owner manages that folder and below it only", () => {
   const publicRoot = folder({ name: "Public", slot: "public-root" });
   const diagrams = folder({
     name: "Assets",
@@ -288,12 +330,23 @@ test("Home folder tile menu: a Public co-owner manages that folder and below it 
   const sibling = folder({ name: "Sibling", parentId: diagrams.id });
   const known = [publicRoot, diagrams, team, below, sibling];
   const s = session();
-  const managed = ["new-folder", "access", "rename", "move", "delete"];
-  assert.deepEqual(tile.tileMenuItems(s, team, false, known), managed);
-  assert.deepEqual(tile.tileMenuItems(s, below, false, known), managed);
-  assert.deepEqual(tile.tileMenuItems(s, sibling, false, known), ["access"]);
-  assert.deepEqual(tile.tileMenuItems(s, diagrams, false, known), ["access"]);
-  assert.deepEqual(tile.tileMenuItems(s, publicRoot, false, known), ["access"]);
+  const managed = [
+    "open",
+    "new-diagram",
+    "import-file",
+    "import-folder",
+    "new-folder",
+    "access",
+    "rename",
+    "move",
+    "delete",
+  ];
+  const readOnly = ["open", "access"];
+  assert.deepEqual(explorerItems(s, team, known), managed);
+  assert.deepEqual(explorerItems(s, below, known), managed);
+  assert.deepEqual(explorerItems(s, sibling, known), readOnly);
+  assert.deepEqual(explorerItems(s, diagrams, known), readOnly);
+  assert.deepEqual(explorerItems(s, publicRoot, known), readOnly);
 });
 
 const renderAccess = (props) =>

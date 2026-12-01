@@ -622,7 +622,7 @@ fields yet.
   [src/shell/document-workspace.tsx](../../../../src/shell/document-workspace.tsx) (resizable split).
 - Library tree, menus, actions: [src/managed/navigation.tsx](../../../../src/managed/navigation.tsx),
   [src/managed/store.ts](../../../../src/managed/store.ts),
-  [src/managed/folder-tile-menu.tsx](../../../../src/managed/folder-tile-menu.tsx),
+  `src/managed/folder-tile-menu.tsx` (removed by DG-489 with Home's folder tiles),
   [src/managed/drop-move.ts](../../../../src/managed/drop-move.ts),
   [src/managed/move-dialog.tsx](../../../../src/managed/move-dialog.tsx),
   [src/managed/access-dialog.tsx](../../../../src/managed/access-dialog.tsx),

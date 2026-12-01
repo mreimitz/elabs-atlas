@@ -13,6 +13,7 @@
  * × remains a named sibling button outside the tablist's owned tabs; middle-click closes too.
  */
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -51,7 +52,11 @@ import { allocateTabs, collidingTitles, TAB_PHONE_BELOW } from "./tab-widths";
 import { TabPreview } from "./tab-preview";
 import { kindListIcon } from "../managed/asset-kinds";
 import { PresenceAvatars } from "../presence/presence-avatars"; // DG-204
-import { InboxButton, useInboxShown } from "../managed/inbox-button"; // DG-143: the owner inbox bell
+import {
+  InboxButton,
+  registerInboxRevealer,
+  useInboxShown,
+} from "../managed/inbox-button"; // DG-143: the owner inbox bell
 import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the feedback lightbulb
 import { isManagedPath, managedDocumentId } from "../state/managed-path";
 import { useExternalDocuments } from "../state/external-documents";
@@ -720,6 +725,29 @@ export function PhoneOpenTabs() {
       </SidebarGroupContent>
     </SidebarGroup>
   );
+}
+
+/**
+ * Renders nothing; mounted once inside `SidebarProvider` but outside the sidebar, so it survives
+ * the phone's sheet unmounting `PhoneShellTools` on every close. DG-489: Home's inbox links open
+ * the bell's popover; on a phone the bell is in the closed sheet, so this opens the sheet and the
+ * bell opens as it mounts (`openInbox`). Off a phone it reveals nothing.
+ */
+export function InboxSidebarBridge() {
+  const sidebar = useSidebar();
+  const sidebarRef = useRef(sidebar);
+  sidebarRef.current = sidebar;
+  useEffect(
+    () =>
+      registerInboxRevealer(() => {
+        const { isMobile, setOpenMobile } = sidebarRef.current;
+        if (!isMobile) return false;
+        setOpenMobile(true);
+        return true;
+      }),
+    [],
+  );
+  return null;
 }
 
 /**

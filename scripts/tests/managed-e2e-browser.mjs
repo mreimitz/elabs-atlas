@@ -166,8 +166,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    Once Chris is saved as co-owner he gets the folder's full menu, creates a folder in it, and
  *    a sibling folder still offers Access… only, read-only, its people refused by the server
  *    (404); his dialog works at phone width in Dark by keyboard alone.
- *    The file explorer (DG-153): Home's folder tile, its "Open in explorer" item, a tree row's
- *    Show in Explorer, the icon rail's Explorer button, ⌘⇧E and a sidebar folder name open it on
+ *    The file explorer (DG-153): a tree row's Show in Explorer, the icon rail's Explorer button, ⌘⇧E and a sidebar folder name open it on
  *    that folder; the chevron only expands. It is the design system's full-size dialog named
  *    Explorer (centred, 95 % by 90 %, the Create dialog's border, shadow and corners), its title
  *    atop its own tree column (no Home, Reviews or Trash; the sidebar's tree behind it not drawn)
@@ -212,7 +211,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    to Public with "Publish to Public…", which offers only Catalog, and is approved as the
  *    Public aws parts file; a second one for that file is refused at submit, in plain words.
  * 17f. Publish a folder to Public (DG-181): an administrator publishes a Personal folder of a
- *    diagram and a document embedding it straight into Public/Documents from its Home tile
+ *    diagram and a document embedding it straight into Public/Documents from its sidebar row's
  *    menu: the check lists the new Public folder and both documents with no blocker, Publish now
  *    publishes them at once, the review page links both Public copies, and the Public document
  *    embeds the Public diagram, never the draft. Chris, without the administrator role, finds a
@@ -4996,28 +4995,21 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   });
   await shot(bea, "bea-palette-opened-document");
 
-  // Owner 2026-10-22: Home's recent cards are the explorer's: the status chip over the cover,
-  // the owner's picture and name, "Kind · Opened …", and the item's "…" menu.
+  // DG-489: the document Bea just opened leads Continue: a cover card with its kind line, one
+  // state line and the item's "…" menu (build specification section 3, "Cards").
   await bea.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
   const recentCard = bea
-    .getByRole("list", { name: "Recently opened assets" })
-    .getByRole("listitem")
+    .locator('[data-slot="home-continue"] [data-resource-id]')
     .filter({ hasText: IMPORTED_SEED_DRAFT });
-  await verify(
-    "Bea: Home's recent card reads as the explorer's card",
-    async () => {
-      await expect(recentCard).toBeVisible({ timeout: 30000 });
-      await expect(
-        recentCard.locator('[data-slot="cover-badges"]'),
-      ).toContainText(/Draft|Published/, { timeout: 30000 });
-      await expect(
-        recentCard.locator('[data-slot="person-avatar"]'),
-      ).toBeVisible();
-      await expect(recentCard.locator('[data-slot="item-meta"]')).toContainText(
-        "Diagram · Opened ",
-      );
-    },
-  );
+  await verify("Bea: Continue shows the document she just opened", async () => {
+    await expect(recentCard).toBeVisible({ timeout: 30000 });
+    await expect(
+      recentCard.locator('[data-slot="home-card-kind"]'),
+    ).toContainText("Diagram");
+    await expect(
+      recentCard.locator('[data-slot="home-card-state"]'),
+    ).not.toBeEmpty();
+  });
   await verify(
     "Bea: a Home card's \"…\" opens the item's menu, not the document",
     async () => {
@@ -5032,13 +5024,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   );
   await shot(bea, "bea-home-recent-card");
 
-  // DG-111 step 2: Home's collection entries.
-  const collections = [
-    { id: "diagrams", entry: "Your diagrams", crumb: "Diagrams" },
-    { id: "components", entry: "Reusable components", crumb: "Components" },
-    { id: "templates", entry: "Start with a template", crumb: "Templates" },
-    { id: "catalog", entry: "Explore the catalog", crumb: "Catalog" },
-  ];
+  // DG-489: the hero's "Start from a template" link opens the Templates page.
   const crumbs = bea.getByRole("navigation", { name: "Library breadcrumbs" });
   const atCollection = async (id, crumb) => {
     await expect(bea).toHaveURL(new RegExp(`#home&collection=${id}(&|$)`), {
@@ -5046,19 +5032,14 @@ async function parityWalk(origin, { bea, admin, adminName }) {
     });
     await expect(crumbs).toContainText(crumb, { timeout: 30000 });
   };
-  for (const { id, entry, crumb } of collections) {
-    await bea.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
-    const band = bea.getByRole("region", {
-      name: "Make room for your next idea",
-    });
-    await band
-      .getByRole("button", { name: new RegExp(`^${entry}`) })
-      .click({ timeout: 30000 });
-    await verify(`Bea: Home's "${entry}" opens the ${crumb} page`, () =>
-      atCollection(id, crumb),
-    );
-    await shot(bea, `bea-home-collection-${id}`);
-  }
+  await bea
+    .locator('[data-slot="home-start-from-template"]')
+    .click({ timeout: 30000 });
+  await verify(
+    'Bea: Home\'s "Start from a template" opens the Templates page',
+    () => atCollection("templates", "Templates"),
+  );
+  await shot(bea, "bea-home-collection-templates");
   // DG-127: the sidebar has no collection rows; the catalog's vendor tree sits in
   // the Catalog area and opens the Catalog page.
   await bea.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
@@ -5446,6 +5427,85 @@ const folderRow = (page, folderId) =>
   page.locator(`[data-sidebar="sidebar"] [data-managed-folder="${folderId}"]`);
 
 /**
+ * DG-489: Home has no folder tiles; a folder opens in the explorer from its sidebar row (a click
+ * on a folder's name expands it and shows it in the explorer, DG-153). Its parents are expanded
+ * first. On a phone the sidebar is a sheet, opened from "Menu".
+ */
+async function openFolderFromSidebar(page, folderId, { phone = false } = {}) {
+  const row = await revealSidebarFolder(page, folderId, { phone });
+  await row.click({ timeout: 30000 });
+}
+
+/**
+ * DG-489: a folder's sidebar row, shown: the sidebar open (on a phone its sheet, from "Menu"),
+ * the folder's parents expanded and, in a long Shared with me list, its later pages loaded. The
+ * row itself is left as it was.
+ */
+async function revealSidebarFolder(page, folderId, { phone = false } = {}) {
+  if (phone) {
+    // A phone's one bar opens the sidebar sheet from "Menu" (DG-422); it may be open already.
+    const sheet = page.locator('[data-slot="sidebar"][data-mobile="true"]');
+    if (!(await sheet.isVisible()))
+      await page
+        .getByRole("button", { name: "Menu", exact: true })
+        .first()
+        .click();
+    await expect(sheet).toBeVisible({ timeout: 10000 });
+  } else await expandSidebar(page);
+  const row = folderRow(page, folderId).first();
+  const parents = [];
+  for (let id = folderId; ;) {
+    const answer = await api(page, "GET", `/api/v1/folders/${id}`);
+    id = answer.body?.parentId ?? null;
+    if (!id) break;
+    parents.unshift(id);
+  }
+  for (const id of parents) {
+    if (await row.isVisible()) break;
+    const toggle = page
+      .locator(`[data-sidebar="sidebar"] [data-managed-folder-toggle="${id}"]`)
+      .first();
+    if (
+      (await toggle.count()) > 0 &&
+      (await toggle.getAttribute("aria-expanded")) !== "true"
+    )
+      await toggle.click();
+  }
+  // A long Shared with me list comes in pages: the row may be on a later one.
+  const more = page
+    .locator('[data-sidebar="sidebar"]')
+    .getByRole("button", { name: "Load more folders", exact: true });
+  for (let round = 0; round < 20 && !(await row.isVisible()); round++) {
+    if ((await more.count()) === 0) break;
+    await more.first().click();
+    await page.waitForTimeout(300);
+  }
+  await expect(row).toBeVisible({ timeout: 30000 });
+  return row;
+}
+
+/**
+ * DG-489: the "…" (actions menu) button on a folder's sidebar row, the menu the Home folder tile
+ * offered before Home's Folders band went (both built from `folderMenuItems`). It sits in
+ * the row's own `group/tree-row`, which holds no child row.
+ */
+const sidebarFolderMenu = (page, folderId) =>
+  page
+    .locator('[data-sidebar="sidebar"] div.group\\/tree-row', {
+      has: page.locator(`[data-managed-folder="${folderId}"]`),
+    })
+    .first()
+    .locator("button[data-menu-items]");
+
+/** DG-489: opens a folder's sidebar "…" menu, its row shown first; returns the button. */
+async function openSidebarFolderMenu(page, folderId, options = {}) {
+  await revealSidebarFolder(page, folderId, options);
+  const button = sidebarFolderMenu(page, folderId);
+  await button.click({ timeout: 30000 });
+  return button;
+}
+
+/**
  * Expands the sidebar by its own state. Right after a reload the Personal area may still be
  * loading, so its actions button (what `openSidebar` looks for) is not yet a sign of a
  * collapsed sidebar, and toggling then would collapse an open one.
@@ -5543,28 +5603,54 @@ async function addStarterContent(
   origin,
   { admin, adminName, colleague, colleagueName, who, other },
 ) {
+  // DG-489: the action is the Needs-you row's "Finish adding" link, no longer a hero button.
   const button = (page) =>
     page.locator('[data-slot="add-starter-content"]', {
-      hasText: "Add starter content",
+      hasText: "Finish adding",
     });
-  // A colleague without the administrator role: no button, and the server answers 404.
-  const colleagueBand = await homeActions(colleague, origin, colleagueName);
-  await colleague.waitForTimeout(1500);
+  /** Home's Needs you, once its read answered (no skeleton left). */
+  const needsAnswered = async (page, name) => {
+    await homeActions(page, origin, name);
+    const needs = page.locator('[data-slot="home-needs"]');
+    await expect(needs).toBeVisible({ timeout: 30000 });
+    await expect(needs.locator('[aria-busy="true"]')).toHaveCount(0, {
+      timeout: 30000,
+    });
+    return needs;
+  };
+  // A colleague without the administrator role: no row, and the server answers 404.
+  const colleagueBand = await needsAnswered(colleague, colleagueName);
   const refused = await api(colleague, "GET", "/api/v1/admin/starter-content");
   check(
-    `${other}: a non-administrator sees no "Add starter content" on Home (the server answers 404)`,
+    `${other}: a non-administrator sees no "Finish adding" in Home's Needs you (the server answers 404)`,
     (await colleagueBand
       .locator('[data-slot="add-starter-content"]')
-      .count()) === 0 && refused.status === 404,
+      .count()) === 0 &&
+      (await colleague
+        .locator('[data-slot="home-hero"] [data-slot="add-starter-content"]')
+        .count()) === 0 &&
+      refused.status === 404,
     `${refused.status}`,
   );
   await shot(colleague, `${other.toLowerCase()}-home-no-starter-button`);
 
-  // The administrator sees it, with what it does in its title.
-  const adminBand = await homeActions(admin, origin, adminName);
+  // The administrator sees the row in Needs you, never a button in the hero.
+  const adminBand = await needsAnswered(admin, adminName);
   await verify(
-    `${who}: an administrator sees "Add starter content" on Home`,
-    () => expect(button(adminBand)).toBeVisible({ timeout: 30000 }),
+    `${who}: an administrator sees "Finish adding" in Home's Needs you`,
+    async () => {
+      await expect(button(adminBand)).toBeVisible({ timeout: 30000 });
+      await expect(
+        adminBand.locator('[data-slot="home-needs-row"]', {
+          has: admin.locator('[data-slot="add-starter-content"]'),
+        }),
+      ).toContainText("Starter content");
+      await expect(
+        admin.locator(
+          '[data-slot="home-hero"] [data-slot="add-starter-content"]',
+        ),
+      ).toHaveCount(0);
+    },
   );
   await shot(admin, "admin-home-add-starter-content");
   // DG-127: step 9 has already published a template into Public/Templates, so the starter
@@ -5865,12 +5951,11 @@ async function addStarterContent(
     `${published} published of ${files.length}${missing.length ? `; missing ${missing.map((f) => f.path).join(", ")}` : ""}; ${existingBefore.size} there before the run left out`,
   );
 
-  // A reload keeps the button away; the server says complete.
-  const afterBand = await homeActions(admin, origin, adminName);
-  await admin.waitForTimeout(1500);
+  // A reload keeps the row away (Needs you answered); the server says complete.
+  const afterBand = await needsAnswered(admin, adminName);
   const after = await api(admin, "GET", "/api/v1/admin/starter-content");
   check(
-    `${who}: after a reload Home offers no starter button (complete, nothing to add)`,
+    `${who}: after a reload Home's Needs you has no starter row (complete, nothing to add)`,
     (await afterBand.locator('[data-slot="add-starter-content"]').count()) ===
       0 &&
       after.body?.state === "complete" &&
@@ -7441,9 +7526,9 @@ async function sharedOwnerRowCheck(reader, readerName) {
 }
 
 /**
- * Step 12 (reader open): with nothing opened (an empty recent answer), Dana's Home lists the diagrams published in
- * Public most recently (step 10's starters) in place of "Recently opened" (owner request
- * 2026-10-12), and its hero shows the sign-in blueprint drawn on the sheet, as for everyone
+ * Step 12 (reader open): with nothing opened (an empty recent answer), Dana's Home has no
+ * Continue and its New in Public lists the newest approved Public work (step 10's starters;
+ * DG-489), and its hero shows the sign-in blueprint drawn on the sheet, as for everyone
  * (owner request 2026-10-17). Then Dana, a named reader of Bea's
  * "Deployment designs" (a folder of Bea's Personal area), opens its diagram from her sidebar.
  * Owner decision 2026-10-24: a reader of a shared Personal folder reads its current drafts, so
@@ -7469,23 +7554,25 @@ async function readerOpenWalk(origin, reader, readerName) {
     });
   await reader.route("**/api/v1/me/recent**", emptyRecent);
   await reader.reload({ waitUntil: "domcontentloaded" });
-  const band = reader.getByRole("region", {
-    name: "Recently changed in Public",
-  });
+  // DG-489: with nothing opened there is no Continue; New in Public shows the newest approved
+  // work (step 10's starters) as cover cards: kind and version, then who and when.
+  const band = reader.locator('[data-slot="home-new-in-public"]');
   await verify(
-    `${readerName}: with nothing opened, Home lists the newest Public diagrams`,
+    `${readerName}: with nothing opened, Home has no Continue and New in Public lists the newest Public work`,
     async () => {
       await expect(band).toBeVisible({ timeout: 30000 });
-      const cards = band
-        .getByRole("list", { name: "Recently changed Public diagrams" })
-        .getByRole("listitem");
-      await expect(cards.first()).toBeVisible();
-      // The card's date line reads "Kind · when" (owner 2026-10-22: the explorer's card).
-      await expect(cards.first().getByText(/ · Published /)).toBeVisible();
-      // Diagrams only: no Diagrams/Components chips.
+      const cards = band.locator("[data-resource-id]");
+      await expect(cards.first()).toBeVisible({ timeout: 30000 });
       await expect(
-        band.getByRole("group", { name: "Filter recently opened" }),
-      ).toHaveCount(0);
+        cards.first().locator('[data-slot="home-card-kind"]'),
+      ).toContainText(/ · version \d+/);
+      await expect(
+        cards.first().locator('[data-slot="item-meta"]'),
+      ).toContainText(" · ");
+      await expect(reader.locator('[data-slot="home-continue"]')).toHaveCount(
+        0,
+      );
+      await expect(reader.locator('[data-slot="home-earlier"]')).toHaveCount(0);
     },
   );
   // Owner request 2026-10-17: the hero shows the sign-in screen's blueprint for everyone, never
@@ -8371,7 +8458,7 @@ async function componentOpenWalk(origin, page, name) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 17: folder access and ownership on Home (DG-56).
+// Step 17: folder access and ownership (DG-56).
 // ---------------------------------------------------------------------------
 
 /**
@@ -8878,8 +8965,11 @@ async function publicCreateWalk(origin, { admin, adminName }) {
   );
 }
 
-/** Opens Public/Diagrams in the sidebar; whether it was open may be remembered. */
-async function openPublicDiagrams(page) {
+/**
+ * Opens Public/Diagrams in the sidebar; whether it was open may be remembered. With `keyboard`,
+ * each chevron is focused and pressed with Enter instead of clicked.
+ */
+async function openPublicDiagrams(page, { keyboard = false } = {}) {
   const publicArea = areaItem(page, "public");
   // DG-298 (83c97925): Diagrams is an ordinary folder below the fixed Public › Assets.
   for (const name of ["Assets", "Diagrams"]) {
@@ -8892,7 +8982,12 @@ async function openPublicDiagrams(page) {
       exact: true,
     });
     await expect(expand.or(collapse)).toBeVisible({ timeout: 30000 });
-    if (await expand.isVisible()) await expand.click();
+    if (await expand.isVisible()) {
+      if (keyboard) {
+        await expand.focus();
+        await page.keyboard.press("Enter");
+      } else await expand.click();
+    }
     await expect(collapse).toBeVisible({ timeout: 30000 });
   }
   return publicArea;
@@ -9125,11 +9220,14 @@ async function publicCoOwnerWalk(
   await colleague.setViewportSize(PHONE);
   try {
     await freshHome(colleague, origin, colleagueName);
+    // No pointer here: the sheet opens from "Menu" by Enter, the chevrons by Enter, and the
+    // folder's "…" button (always shown below md) opens its menu by Enter.
     await colleague
       .getByRole("button", { name: "Menu", exact: true })
       .first()
-      .click();
-    publicArea = await openPublicDiagrams(colleague);
+      .focus();
+    await colleague.keyboard.press("Enter");
+    publicArea = await openPublicDiagrams(colleague, { keyboard: true });
     const ownedMenu = publicArea.getByRole("button", {
       name: `Actions for folder ${OWNED}`,
     });
@@ -9144,7 +9242,7 @@ async function publicCoOwnerWalk(
     });
     const phoneSearch = phone.locator('[data-slot="share-search"]');
     await verify(
-      `${other} (keyboard): Enter on the folder's menu button, the arrow keys and Enter open its Access dialog with the search focused`,
+      `${other} (keyboard): Enter on Menu, the chevrons and the folder's menu button, the arrow keys and Enter open its Access dialog with the search focused`,
       async () => {
         expect(opened, "the menu item took focus").toBe(true);
         await expect(phoneSearch).toBeFocused({ timeout: 30000 });
@@ -9611,8 +9709,8 @@ const showsFolder = (page, name) =>
  * Step 17c (DG-153, owner decisions D1-D5 2026-10-17): the sidebar's sash and the file
  * explorer, at 1440 and on a phone, in Light and Dark (criteria 1-11 of
  * RS-11's concept). `adminName` owns a Personal folder with three subfolders, two diagrams and
- * a folder shared with Dana; the explorer opens from Home's folder tile (and its "Open in
- * explorer" menu item), a tree row's Show in Explorer, the icon rail's Explorer button, ⌘⇧E and a
+ * a folder shared with Dana; the explorer opens from a sidebar folder row (DG-489: Home's folder
+ * tiles are gone), a tree row's Show in Explorer, the icon rail's Explorer button, ⌘⇧E and a
  * sidebar folder name, never from the chevron. It is the design system's full-size dialog, its
  * title atop its own tree column (no Home, Reviews or Trash there) and its close button after
  * the details switch; it closes by that button, Escape, a click outside, a tab or an opened
@@ -9884,19 +9982,19 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   const ordinaryFrame = await dialogFrame(admin, '[role="dialog"]');
   await admin.keyboard.press("Escape");
   await expect(createDialog).toHaveCount(0, { timeout: 10000 });
-  const homeTile = admin.locator(`[data-managed-home-folder="${top}"]`);
-  await expect(homeTile).toBeVisible({ timeout: 60000 });
-  // Criterion 3: the Home folder tile opens the explorer on that folder (D1).
-  await homeTile.click();
+  // Criterion 3 (DG-489: Home has no folder tiles): the folder's sidebar row opens the
+  // explorer on that folder (D1).
+  const homeTile = folderRow(admin, top).first();
+  await openFolderFromSidebar(admin, top);
   await verify(
-    `${who} (explorer, 1440): a Home folder tile opens the explorer on that folder`,
+    `${who} (explorer, 1440): a sidebar folder row opens the explorer on that folder`,
     async () => {
       await expect(admin.locator(EXPLORER)).toBeVisible({ timeout: 10000 });
       await showsFolder(admin, NAME);
     },
   );
   check(
-    `${who} (explorer): the tile opens no page of its own (the address stays on Home)`,
+    `${who} (explorer): the sidebar row opens no page of its own (the address stays on Home)`,
     /#home/.test(admin.url()),
     admin.url(),
   );
@@ -10264,15 +10362,15 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   await shot(admin, "t7-1440-light-explorer");
   await closeExplorer(admin);
   await verify(
-    `${who} (explorer): the close button hands focus back to the Home tile it was opened from`,
+    `${who} (explorer): the close button hands focus back to the sidebar row it was opened from`,
     () => expect(homeTile).toBeFocused({ timeout: 10000 }),
   );
 
   // DG-189: the explorer is drawn by the shared dialog shell (frame variant, no footer); it
-  // still closes on Escape and hands focus back to the tile it was opened from.
+  // still closes on Escape and hands focus back to the row it was opened from.
   await homeTile.click();
   await verify(
-    `${who} (explorer): it is the shell's footer-less frame dialog; Escape closes it and focus returns to the Home tile`,
+    `${who} (explorer): it is the shell's footer-less frame dialog; Escape closes it and focus returns to the sidebar row`,
     async () => {
       const frame = admin.locator(EXPLORER);
       await expect(frame).toBeVisible({ timeout: 10000 });
@@ -10285,22 +10383,6 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
       await expect(homeTile).toBeFocused({ timeout: 10000 });
     },
   );
-
-  // The tile menu's first item reads "Open in explorer" and does what a click does.
-  await admin.locator(`[data-tile-menu="${top}"]`).click();
-  const tileItems = await openedMenuItems(admin);
-  check(
-    `${who} (explorer): the Home tile menu's first item is "Open in explorer"`,
-    tileItems[0] === "Open in explorer" &&
-      !tileItems.includes("Open in sidebar"),
-    tileItems.join("|"),
-  );
-  await admin.getByRole("menuitem", { name: "Open in explorer" }).click();
-  await verify(
-    `${who} (explorer): the tile menu's "Open in explorer" opens the explorer on the folder`,
-    () => showsFolder(admin, NAME),
-  );
-  await closeExplorer(admin);
 
   // A tree row's "…" menu starts with Show in Explorer (owner 2026-10-17): the explorer opens on
   // that folder; closed, focus goes back to the "…" button.
@@ -11881,9 +11963,9 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   await expandSidebar(admin);
   await explorerSashChecks(admin, origin, adminName, "1440 dark");
   await freshHome(admin, origin, adminName);
-  await admin.locator(`[data-managed-home-folder="${top}"]`).click();
+  await openFolderFromSidebar(admin, top);
   await verify(
-    `${who} (explorer, dark): a Home folder tile opens the explorer on that folder`,
+    `${who} (explorer, dark): a sidebar folder row opens the explorer on that folder`,
     () => showsFolder(admin, NAME),
   );
   const darkExplorer = await darkSurface(admin.locator(EXPLORER));
@@ -12634,9 +12716,9 @@ async function explorerPhoneChecks(
       )
       .toBe(true);
   });
-  await page.locator(`[data-managed-home-folder="${top}"]`).click();
+  await openFolderFromSidebar(page, top, { phone: true });
   await verify(
-    `${who}: with Columns stored, a Home folder tile opens the explorer as a list`,
+    `${who}: with Columns stored, a sidebar folder row opens the explorer as a list`,
     async () => {
       await showsFolder(page, folderName);
       await expect(page.locator(`${EXPLORER_BROWSER} table`)).toBeVisible();
@@ -13472,7 +13554,7 @@ const PUBLISH_FOLDER = "Publish folder to Public…";
 /**
  * Step 17f (DG-181): publish a whole Personal folder to Public as a copy. `admin` publishes a
  * folder of a diagram and a document embedding it (`::diagram{ref=ws/<id>}`) straight into
- * Public/Assets from its Home tile menu (owner request 2026-11-06: a stepped dialog, Where, Who
+ * Public/Assets from its sidebar row's menu (owner request 2026-11-06: a stepped dialog, Where, Who
  * and Review and send): choosing Assets in the Where step's tree checks the folder, Review and
  * send names the new Public folder and both documents, Publish now publishes them at once, the review page links both Public copies and
  * the Public document embeds the Public diagram, never the draft. `author`, without the
@@ -13641,15 +13723,14 @@ async function folderPublishWalk(
     };
   };
 
-  // a. An administrator publishes a folder of their own directly, from its Home tile menu.
+  // a. An administrator publishes a folder of their own directly, from its sidebar row's menu
+  // (DG-489: Home's folder tiles and their menu went with the Folders band).
   const direct = await setUp(admin, FOLDER_PUBLISH.direct);
   await freshHome(admin, origin, adminName);
-  await admin
-    .locator(`[data-tile-menu="${direct.folderId}"]`)
-    .click({ timeout: 30000 });
+  await openSidebarFolderMenu(admin, direct.folderId);
   let items = await openedMenuItems(admin);
   check(
-    `${who}: the Home tile menu of a Personal folder offers ${PUBLISH_FOLDER}`,
+    `${who}: the sidebar menu of a Personal folder offers ${PUBLISH_FOLDER}`,
     items.includes(PUBLISH_FOLDER),
     items.join("|"),
   );
@@ -13836,9 +13917,7 @@ async function folderPublishWalk(
     `${paperPublic.status} ${editing.status} ${editing.body?.code ?? ""}`,
   );
   await freshHome(admin, origin, adminName);
-  await admin
-    .locator(`[data-tile-menu="${leftOut.folderId}"]`)
-    .click({ timeout: 30000 });
+  await openSidebarFolderMenu(admin, leftOut.folderId);
   await openedMenuItems(admin);
   dialog = await openDialog(admin);
   preview = await chooseAssets(admin, dialog, leftOut.folderId);
@@ -13923,9 +14002,7 @@ async function folderPublishWalk(
   // "Only files with problems have changed" and "Nothing can go until at least one file is fixed",
   // yet the copy opens with no error. It says there is nothing to publish instead.
   await freshHome(admin, origin, adminName);
-  await admin
-    .locator(`[data-tile-menu="${leftOut.folderId}"]`)
-    .click({ timeout: 30000 });
+  await openSidebarFolderMenu(admin, leftOut.folderId);
   await openedMenuItems(admin);
   const againPreview = await responseTo(
     admin,
@@ -14375,9 +14452,7 @@ async function folderPublishBatchesWalk(origin, { admin, adminName }) {
   if (documents.length !== total || !publicAssets) return;
 
   await freshHome(admin, origin, adminName);
-  await admin
-    .locator(`[data-tile-menu="${top.body.id}"]`)
-    .click({ timeout: 30000 });
+  await openSidebarFolderMenu(admin, top.body.id);
   await admin.getByRole("menuitem", { name: PUBLISH_FOLDER }).click();
   const dialog = admin.getByRole("dialog", {
     name: /^Publish folder to Public$|^Publish folder again$/,
@@ -15138,9 +15213,11 @@ async function catalogScopeWalk(
 }
 
 /**
- * Step 17 (DG-56): Home folder tiles have an actions menu with the sidebar's dialogs; New
- * folder can create a restricted child; Share toggles the boundary and asks before the person
- * hands their ownership to a co-owner. `admin` creates a team root it owns through the API.
+ * Step 17 (DG-56): a folder's actions menu opens the folder dialogs; New folder can create a
+ * restricted child; Share toggles the boundary and asks before the person hands their ownership
+ * to a co-owner. `admin` creates a team root it owns through the API. DG-489: Home's folder
+ * tiles went with its Folders band, so the menu is the sidebar row's "…" (the tile offered the
+ * same items, both built from `folderMenuItems`).
  */
 async function folderAccessWalk(origin, { admin, adminName }) {
   const who = adminName.split(" ")[0];
@@ -15172,7 +15249,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   );
   const teamId = team.body.id;
 
-  // The Home tile menu, by keyboard, on a Personal folder: rename it, then delete it.
+  // The sidebar folder menu, by keyboard, on a Personal folder: rename it, then delete it.
   const mine = await api(admin, "POST", "/api/v1/folders", {
     parentId: adminRoot,
     name: "DG56 tile folder",
@@ -15180,25 +15257,30 @@ async function folderAccessWalk(origin, { admin, adminName }) {
     grants: [],
   });
   check(
-    "Setup: a Personal folder for the tile menu (201)",
+    "Setup: a Personal folder for the sidebar folder menu (201)",
     mine.status === 201,
     `${mine.status} ${mine.body?.code ?? ""}`,
   );
   const mineId = mine.body.id;
   await freshHome(admin, origin, adminName);
-  const tileMenu = (id) => admin.locator(`[data-tile-menu="${id}"]`);
-  await verify("Home: every folder tile has an actions menu", async () => {
-    await expect(tileMenu(mineId)).toBeVisible({ timeout: 30000 });
-    await expect(tileMenu(teamId)).toBeVisible({ timeout: 30000 });
-  });
+  const tileMenu = (id) => sidebarFolderMenu(admin, id);
+  await verify(
+    "Sidebar: the Personal folder's and the team folder's rows each have an actions menu",
+    async () => {
+      await revealSidebarFolder(admin, mineId);
+      await expect(tileMenu(mineId)).toBeVisible({ timeout: 30000 });
+      await revealSidebarFolder(admin, teamId);
+      await expect(tileMenu(teamId)).toBeVisible({ timeout: 30000 });
+    },
+  );
   await tileMenu(mineId).focus();
   await admin.keyboard.press("Enter");
   await verify(
-    "Home tile menu (keyboard): offers open, new folder, share, rename, move and delete",
+    "Sidebar folder menu (keyboard): offers Show in Explorer, new folder, share, rename, move and delete",
     async () => {
       const tileItems = await openedMenuItems(admin);
       for (const name of [
-        "Open in explorer",
+        "Show in Explorer",
         "New folder…",
         "Share…",
         "Rename folder…",
@@ -15208,7 +15290,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
         expect(tileItems).toContain(name);
     },
   );
-  await shot(admin, "home-tile-menu");
+  await shot(admin, "sidebar-folder-menu");
   await admin.getByRole("menuitem", { name: "Rename folder…" }).click();
   const rename = admin.getByRole("dialog", { name: "Rename folder" });
   await shellDialogProof(admin, "Rename folder dialog", rename, "md", {
@@ -15223,14 +15305,16 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   );
   const afterRename = await api(admin, "GET", `/api/v1/folders/${mineId}`);
   check(
-    "Home tile menu: Rename folder… renames the folder on the server",
+    "Sidebar folder menu: Rename folder… renames the folder on the server",
     renamed.status() === 200 && afterRename.body?.name === "DG56 renamed",
     `${renamed.status()} ${afterRename.body?.name}`,
   );
-  await verify("Home: the renamed tile shows the new name", async () =>
-    expect(
-      admin.locator(`[data-managed-home-folder="${mineId}"]`),
-    ).toContainText("DG56 renamed", { timeout: 30000 }),
+  await verify(
+    "Sidebar: the renamed folder's row shows the new name",
+    async () =>
+      expect(folderRow(admin, mineId).first()).toContainText("DG56 renamed", {
+        timeout: 30000,
+      }),
   );
   // The rename dialog hands focus back as it closes, which can close a menu opened
   // in the same instant, even between its item showing and the click: wait for it,
@@ -15254,11 +15338,9 @@ async function folderAccessWalk(origin, { admin, adminName }) {
     .getByRole("button", { name: "Delete folder", exact: true })
     .click();
   await verify(
-    "Home tile menu: Delete folder… removes the empty folder",
+    "Sidebar folder menu: Delete folder… removes the empty folder",
     async () =>
-      expect(
-        admin.locator(`[data-managed-home-folder="${mineId}"]`),
-      ).toHaveCount(0, { timeout: 30000 }),
+      expect(folderRow(admin, mineId)).toHaveCount(0, { timeout: 30000 }),
   );
 
   // Restricted child: New folder… with the toggle.
@@ -15297,6 +15379,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   const teamMenu = tileMenu(teamId);
   const fromTileMenu = async (name) => {
     await expect(admin.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    await revealSidebarFolder(admin, teamId, { phone: true });
     await teamMenu.focus();
     await admin.keyboard.press("Enter");
     return chooseByKeyboard(admin, name);
@@ -15306,7 +15389,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   const folderName = keyboardFolder.getByLabel("Name");
   const createOpened = await fromTileMenu("New folder…");
   await verify(
-    "New folder (keyboard): Enter on a folder tile's menu button, the arrow keys and Enter open it with the cursor in Name",
+    "New folder (keyboard): Enter on a sidebar folder's menu button, the arrow keys and Enter open it with the cursor in Name",
     async () => {
       expect(createOpened, "the menu item took focus").toBe(true);
       await expect(keyboardFolder).toBeVisible({ timeout: 30000 });
@@ -15380,7 +15463,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
     });
   const shareOpened = await fromTileMenu("Share…");
   await verify(
-    "Share (keyboard): Enter on a folder tile's menu button, the arrow keys and Enter open it",
+    "Share (keyboard): Enter on a sidebar folder's menu button, the arrow keys and Enter open it",
     async () => {
       expect(shareOpened, "the menu item took focus").toBe(true);
       await shareLoaded();
@@ -15464,7 +15547,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   await freshHome(admin, origin, adminName);
 
   // Share: the toggle shows the boundary; unrestricting asks first.
-  await tileMenu(teamId).click();
+  await openSidebarFolderMenu(admin, teamId);
   await admin.getByRole("menuitem", { name: "Share…" }).click();
   const sharing = admin.getByRole("dialog", { name: /^Share / });
   await expect(sharing.getByLabel("Restricted folder")).toBeChecked({
@@ -15509,7 +15592,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
     handed.status === 200,
     `${handed.status} ${handed.body?.code ?? ""}`,
   );
-  await tileMenu(teamId).click();
+  await openSidebarFolderMenu(admin, teamId);
   await admin.getByRole("menuitem", { name: "Share…" }).click();
   const leaving = admin.getByRole("dialog", { name: /^Share / });
   await leaving
@@ -15548,16 +15631,26 @@ async function folderAccessWalk(origin, { admin, adminName }) {
     String(gone.status),
   );
 
-  // Phone width: the tile menu stays reachable.
+  // Phone width: the folder menu stays reachable in the sidebar sheet.
   await admin.setViewportSize({ width: 390, height: 844 });
   await freshHome(admin, origin, adminName);
-  const box = await admin.locator("[data-tile-menu]").first().boundingBox();
+  await admin
+    .getByRole("button", { name: "Menu", exact: true })
+    .first()
+    .click();
+  const phoneMenu = admin
+    .locator(
+      '[data-slot="sidebar"][data-mobile="true"] button[data-menu-items]',
+    )
+    .first();
+  await expect(phoneMenu).toBeVisible({ timeout: 30000 });
+  const box = await phoneMenu.boundingBox();
   check(
-    "Phone width: a Home tile menu button is inside the viewport",
+    "Phone width: a sidebar folder menu button is inside the viewport",
     Boolean(box) && box.x >= 0 && box.x + box.width <= 390,
     JSON.stringify(box),
   );
-  await shot(admin, "home-tile-menu-phone");
+  await shot(admin, "sidebar-folder-menu-phone");
   await admin.setViewportSize(VIEWPORT);
 }
 
@@ -21006,7 +21099,7 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
 
   // Share… on the Bin without Dana: Done warns first and saves nothing until ticked.
   await freshHome(admin, origin, adminName);
-  await admin.locator(`[data-tile-menu="${bin}"]`).click({ timeout: 30000 });
+  await openSidebarFolderMenu(admin, bin);
   await admin.getByRole("menuitem", { name: "Share…" }).click();
   const share = admin.getByRole("dialog", { name: /^Share / });
   const danaRow = share.locator('[data-slot="managed-grant"]', {
@@ -29853,16 +29946,13 @@ async function productsWalk(origin, { admin, adminName }) {
     );
   }
 
-  // 4. Owner decisions 2026-10-31: Home's library band offers Products, which opens Public ›
-  // Products in the explorer; there a product tile shows its summary under the name and its
+  // 4. Owner decisions 2026-10-31: Public › Products opens in the explorer (DG-489 removed
+  // Home's library band and its Products tile, so the sidebar's Products row opens it; Home's
+  // Products row is DG-492's, with its own check); there a product tile shows its summary under the name and its
   // owner with the shared avatar (the phone's explorer is always the list), the New menu names
   // its folder entry "New folder…", never "Group", and a double-click on a product folder opens
   // its product page (DG-256 closure: the product page of DG-257 replaced the interim ordinary
   // folder). Each in Light, in Dark and at phone width with no sideways scroll.
-  const band = admin.getByRole("region", {
-    name: "Make room for your next idea",
-  });
-  const productsTile = band.getByRole("button", { name: /^Products/ });
   const topTile = admin
     .locator(`${EXPLORER_BROWSER} [data-slot="browser-result"]`)
     .filter({ hasText: names[0] });
@@ -29886,23 +29976,15 @@ async function productsWalk(origin, { admin, adminName }) {
       await admin.setViewportSize(suffix === "phone" ? PHONE : VIEWPORT);
       await preferTheme(admin, theme);
       await freshHome(admin, origin, adminName);
+      await openFolderFromSidebar(admin, publicProducts?.id, {
+        phone: suffix === "phone",
+      });
       await verify(
-        `${who}: Home's library band offers Products (${where})`,
+        `${who}: the sidebar's Products row opens Public › Products in the explorer (${where})`,
         async () => {
-          await expect(productsTile).toBeVisible({ timeout: 30000 });
-          await expect(productsTile).toContainText(
-            "Every product with its default assets.",
-          );
+          await showsFolder(admin, "Products");
           expect(await appliedTheme(admin)).toBe(theme);
-          await productsTile.scrollIntoViewIfNeeded();
         },
-      );
-      await noSidewaysScroll("Home's Products tile", [productsTile], suffix);
-      await shot(admin, `home-products-${suffix}`);
-      await productsTile.click();
-      await verify(
-        `${who}: Home's Products opens Public › Products in the explorer (${where})`,
-        () => showsFolder(admin, "Products"),
       );
       if (suffix !== "phone") {
         await chooseLayout(admin, "Grid view");
@@ -35949,7 +36031,7 @@ const BLOCK_STALE =
 /**
  * Step 21r3 (DG-165 part 7): a Markdown document's Blocks in the explorer, beside its Media.
  * `admin` writes a folder under Personal with one Markdown document and one chart block. The
- * explorer opens on the folder from its Home tile, the document's card offers Blocks, and
+ * explorer opens on the folder from its sidebar row, the document's card offers Blocks, and
  * entering it lists the block (named, its kind, its version) under the path "document / Blocks".
  * Selecting the block shows its card; Enter opens the standalone block page
  * `#m/doc/<document>/block/<block>` and closes the explorer. The Blocks location is photographed
@@ -35996,12 +36078,10 @@ async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
   );
   const details = admin.locator('[data-slot="explorer-details"]');
   const detailsSheet = admin.locator('[data-slot="explorer-details-sheet"]');
-  const homeTile = admin.locator(
-    `[data-managed-home-folder="${folder.body?.id}"]`,
-  );
   /** The explorer on the folder, the document selected and its card shown (a sheet on a phone). */
   const openDocumentCard = async (phone) => {
-    await homeTile.click();
+    // DG-489: Home has no folder tiles; the folder opens from its sidebar row.
+    await openFolderFromSidebar(admin, folder.body?.id, { phone });
     await verify(
       `${who}: the explorer opens on the folder and lists the document`,
       async () => {
@@ -54702,6 +54782,379 @@ async function handoverEmptyWalk(origin, { admin, adminName }) {
     admin.errors.length === errorsBefore,
     admin.errors.slice(errorsBefore).join(" | "),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Step 21x6: the Home page's frame and slots (DG-489).
+// ---------------------------------------------------------------------------
+
+/** The Home slot's own words for a needs read that failed (HOME_PAGE_LABELS.needsFailed). */
+const HOME_NEEDS_FAILED =
+  "Could not load what needs you. Your inbox still has everything.";
+
+/**
+ * A diagram of the person's own, opened once so the server's recent list holds it: Continue
+ * shows it. Returns its ID.
+ */
+async function homeContinueDocument(page, origin, label) {
+  const suffix = randomUUID().slice(0, 8);
+  const personal = await apiAgain(page, "GET", "/api/v1/personal?limit=50");
+  const diagramsFolder = (personal.body?.children?.items ?? []).find(
+    (folder) => folder.slot === "personal-diagrams",
+  );
+  const title = `E2E home ${label} ${suffix}`;
+  const created = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: diagramsFolder?.id,
+    title,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n  - { id: db }\nedges:\n  - { from: api, to: db }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: a diagram for the Home ${label} checks`,
+    created.status === 201,
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const id = created.body?.id;
+  await page.goto(`${origin}/#m/doc/${id}`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    async (documentId) => {
+      const answer = await fetch("/api/v1/me/recent?limit=50");
+      if (!answer.ok) return false;
+      const { items } = await answer.json();
+      return items.some((item) => item.documentId === documentId);
+    },
+    id,
+    { timeout: 60000 },
+  );
+  return id;
+}
+
+/** A Continue card on Home (`CoverCard` carries the document's ID), by that ID. */
+const homeContinueCard = (page, id) =>
+  page.locator(`[data-slot="home-continue"] [data-resource-id="${id}"]`);
+
+/** The document IDs of the Continue row, in the order the page shows them. */
+const homeContinueRow = (page) =>
+  page
+    .locator('[data-slot="home-continue"] [data-resource-id]')
+    .evaluateAll((cards) =>
+      cards.map((card) => card.getAttribute("data-resource-id")),
+    );
+
+/**
+ * DG-489 (brief section 6): the hero band and the body band meet on one seam. Neither band draws
+ * a border or a shadow at the join, both stand on the same ground, nothing sits between them, and
+ * the body's top rule is off, so the join is the hero's bottom rule alone. In light and dark.
+ */
+async function homeJoinSeamWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Home's join under the hero`;
+  const kept = await keepTheme(admin);
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await wearTheme(admin, origin, theme);
+      await expect(admin.getByText(`Welcome, ${adminName}`)).toBeVisible({
+        timeout: 120000,
+      });
+      await expect(
+        admin.locator('[data-slot="home-band"][data-home-body]'),
+      ).toBeVisible({ timeout: 60000 });
+      const seam = await admin.evaluate(() => {
+        const [hero, body] = document.querySelectorAll(
+          '[data-slot="managed-home"] [data-slot="home-band"]',
+        );
+        const ground = (element) => {
+          for (let at = element; at; at = at.parentElement) {
+            const fill = getComputedStyle(at).backgroundColor;
+            if (fill !== "rgba(0, 0, 0, 0)" && fill !== "transparent")
+              return fill;
+          }
+          return null;
+        };
+        const edge = (style, side) =>
+          style[`border${side}Style`] === "none" ||
+          style[`border${side}Width`] === "0px"
+            ? "none"
+            : `${style[`border${side}Width`]} ${style[`border${side}Style`]}`;
+        const h = getComputedStyle(hero);
+        const b = getComputedStyle(body);
+        return {
+          bands: document.querySelectorAll(
+            '[data-slot="managed-home"] [data-slot="home-band"]',
+          ).length,
+          adjacent: hero.nextElementSibling === body,
+          bodyIsBody: body.hasAttribute("data-home-body"),
+          gap: Math.abs(
+            body.getBoundingClientRect().top -
+              hero.getBoundingClientRect().bottom,
+          ),
+          heroBottom: edge(h, "Bottom"),
+          bodyTop: edge(b, "Top"),
+          heroShadow: h.boxShadow,
+          bodyShadow: b.boxShadow,
+          heroFill: h.backgroundColor,
+          bodyFill: b.backgroundColor,
+          heroGround: ground(hero),
+          bodyGround: ground(body),
+          heroTopRule: h.getPropertyValue("--hairline-rails-top").trim(),
+          bodyTopRule: b.getPropertyValue("--hairline-rails-top").trim(),
+        };
+      });
+      check(
+        `${who} (${theme}): two bands, the body right after the hero with no gap`,
+        seam.bands === 2 && seam.adjacent && seam.bodyIsBody && seam.gap < 1,
+        JSON.stringify(seam),
+      );
+      check(
+        `${who} (${theme}): no border and no shadow on either side of the join`,
+        seam.heroBottom === "none" &&
+          seam.bodyTop === "none" &&
+          seam.heroShadow === "none" &&
+          seam.bodyShadow === "none",
+        `hero bottom ${seam.heroBottom}, body top ${seam.bodyTop}, shadows ${seam.heroShadow} / ${seam.bodyShadow}`,
+      );
+      check(
+        `${who} (${theme}): both bands stand on the same ground`,
+        seam.heroFill === seam.bodyFill &&
+          seam.heroGround !== null &&
+          seam.heroGround === seam.bodyGround,
+        `fills ${seam.heroFill} / ${seam.bodyFill}, ground ${seam.heroGround} / ${seam.bodyGround}`,
+      );
+      check(
+        `${who} (${theme}): one seam, the body's top rule is off`,
+        seam.heroTopRule === "none" && seam.bodyTopRule === "none",
+        `hero top rule "${seam.heroTopRule}", body top rule "${seam.bodyTopRule}"`,
+      );
+      await shot(admin, `home-join-seam-${theme}`);
+    }
+  } finally {
+    await restoreTheme(admin, kept);
+  }
+}
+
+/**
+ * DG-489 (brief section 6): Continue is the server's recent list, not this browser's memory: a
+ * second browser signed in as the same person shows the same Continue row.
+ */
+async function homeContinueSecondContextWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Continue in a second browser`;
+  const id = await homeContinueDocument(admin, origin, "second browser");
+  await freshHome(admin, origin, adminName);
+  await expect(homeContinueCard(admin, id)).toBeVisible({ timeout: 60000 });
+  const first = await homeContinueRow(admin);
+  const second = await admin
+    .context()
+    .browser()
+    .newContext({
+      viewport: VIEWPORT,
+      storageState: await admin.context().storageState(),
+    });
+  try {
+    const page = await second.newPage();
+    await freshHome(page, origin, adminName);
+    await expect(homeContinueCard(page, id)).toBeVisible({ timeout: 60000 });
+    const again = await homeContinueRow(page);
+    check(
+      `${who}: shows the document opened in the first`,
+      again.includes(id),
+      again.join(", "),
+    );
+    check(
+      `${who}: shows the same Continue row, in the same order`,
+      first.length > 0 && JSON.stringify(again) === JSON.stringify(first),
+      `first ${first.join(", ")}; second ${again.join(", ")}`,
+    );
+  } finally {
+    await second.close();
+  }
+}
+
+/**
+ * DG-489 (brief section 6): a failed needs read fails its own slot only. Needs you says so in its
+ * own words with "Try again" and an unknown count; Continue still shows its cards. Try again,
+ * from the keyboard, loads the slot once the read answers.
+ */
+async function homeNeedsRetryWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: a failed Needs you read`;
+  const id = await homeContinueDocument(admin, origin, "needs retry");
+  const isNeeds = (url) => url.pathname === "/api/v1/me/needs";
+  let refused = 0;
+  const fail = (route) => {
+    refused += 1;
+    return route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      headers: { [ROUTED_FAILURE_HEADER]: "1" },
+      body: JSON.stringify({
+        error: "Routed needs failure",
+        code: "service-unavailable",
+        requestId: "e2e-routed-needs",
+      }),
+    });
+  };
+  const needs = admin.locator('[data-slot="home-needs"]');
+  const failed = needs.locator('[data-slot="home-slot-failed"]');
+  const tryAgain = needs.getByRole("button", {
+    name: "Try again",
+    exact: true,
+  });
+  const count = needs.locator('[data-slot="home-needs-count"]');
+  await admin.route(isNeeds, fail);
+  try {
+    await freshHome(admin, origin, adminName);
+    await expect(failed).toBeVisible({ timeout: 60000 });
+    check(`${who}: the routed read was refused`, refused > 0, `${refused}`);
+    check(
+      `${who}: the slot says so in its own words, as an alert`,
+      (await failed.innerText()).includes(HOME_NEEDS_FAILED) &&
+        (await failed.getAttribute("role")) === "alert",
+      await failed.innerText(),
+    );
+    check(`${who}: the slot offers Try again`, await tryAgain.isVisible());
+    check(
+      `${who}: the count reads as unknown`,
+      (await count.count()) === 1 && (await count.innerText()).trim() === "–",
+      (await count.count()) ? await count.innerText() : "no count",
+    );
+    await expect(homeContinueCard(admin, id)).toBeVisible({ timeout: 60000 });
+    check(
+      `${who}: Continue still shows its cards and no failure of its own`,
+      (await admin
+        .locator('[data-slot="home-continue"] [data-slot="home-slot-failed"]')
+        .count()) === 0,
+    );
+    await shot(admin, "home-needs-failed");
+  } finally {
+    await admin.unroute(isNeeds, fail);
+  }
+  const reread = admin.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/v1/me/needs",
+    { timeout: 60000 },
+  );
+  await tryAgain.focus();
+  await admin.keyboard.press("Enter");
+  const answer = await reread;
+  check(
+    `${who}: Try again reads the needs again`,
+    answer.status() === 200,
+    `${answer.status()}`,
+  );
+  await expect(failed).toHaveCount(0, { timeout: 60000 });
+  await expect(count).toHaveText(/^\d+$/, { timeout: 60000 });
+  check(
+    `${who}: after Try again the slot has loaded, with a count`,
+    (await failed.count()) === 0 &&
+      /^\d+$/.test((await count.innerText()).trim()),
+    await count.innerText(),
+  );
+  await expect(homeContinueCard(admin, id)).toBeVisible();
+}
+
+/**
+ * DG-489 (brief section 6): Home never scrolls sideways at 1440, 1100, 860 and 390 px wide,
+ * neither the page nor any scrolling box around Home.
+ */
+async function homeNoHorizontalScrollWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Home`;
+  await homeContinueDocument(admin, origin, "width");
+  try {
+    for (const width of [1440, 1100, 860, 390]) {
+      await admin.setViewportSize({
+        width,
+        height: width === PHONE.width ? PHONE.height : VIEWPORT.height,
+      });
+      await freshHome(admin, origin, adminName);
+      await expect(admin.locator('[data-slot="home-continue"]')).toBeVisible({
+        timeout: 60000,
+      });
+      const wide = await admin.evaluate(() => {
+        const found = [];
+        const root = document.scrollingElement;
+        if (root.scrollWidth > window.innerWidth)
+          found.push(`page ${root.scrollWidth} > ${window.innerWidth}`);
+        const home = document.querySelector('[data-slot="managed-home"]');
+        for (let at = home; at; at = at.parentElement) {
+          const overflow = getComputedStyle(at).overflowX;
+          if (
+            (overflow === "auto" || overflow === "scroll") &&
+            at.scrollWidth > at.clientWidth + 1
+          )
+            found.push(
+              `${at.tagName.toLowerCase()}[data-slot="${at.getAttribute("data-slot") ?? ""}"] ${at.scrollWidth} > ${at.clientWidth}`,
+            );
+        }
+        return found;
+      });
+      check(
+        `${who}: no sideways scroll at ${width} px`,
+        wide.length === 0,
+        wide.join("; "),
+      );
+      if (width === PHONE.width) await shot(admin, "home-phone-width");
+    }
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+  }
+}
+
+/**
+ * DG-489 (brief sections 4 and 6): New asset is the page's one accent. Of every control on Home,
+ * exactly one is filled with the primary colour, and it is New asset, in light and dark.
+ */
+async function homeOneAccentWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Home's accent`;
+  const id = await homeContinueDocument(admin, origin, "accent");
+  const kept = await keepTheme(admin);
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await wearTheme(admin, origin, theme);
+      await expect(admin.getByText(`Welcome, ${adminName}`)).toBeVisible({
+        timeout: 120000,
+      });
+      await expect(homeContinueCard(admin, id)).toBeVisible({
+        timeout: 60000,
+      });
+      await admin.mouse.move(0, 0);
+      const accents = await admin.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "var(--primary)";
+        document.body.append(probe);
+        const primary = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const home = document.querySelector('[data-slot="managed-home"]');
+        const controls = home.querySelectorAll(
+          'button, a[href], [role="button"], [role="link"], input, select, textarea',
+        );
+        return {
+          primary,
+          filled: [...controls]
+            .filter((control) => {
+              const box = control.getBoundingClientRect();
+              return (
+                box.width > 0 &&
+                box.height > 0 &&
+                getComputedStyle(control).backgroundColor === primary
+              );
+            })
+            .map((control) =>
+              (
+                control.getAttribute("aria-label") ??
+                control.textContent ??
+                ""
+              ).trim(),
+            ),
+        };
+      });
+      check(
+        `${who} (${theme}): exactly one control wears the accent, and it is New asset`,
+        accents.filled.length === 1 && accents.filled[0] === "New asset",
+        `primary ${accents.primary}: ${accents.filled.join(", ") || "none"}`,
+      );
+    }
+  } finally {
+    await restoreTheme(admin, kept);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -93064,7 +93517,7 @@ function walkSteps(origin) {
     }),
     // Step 16 (DG-75 step 4): a private copy's notice when its original is published again.
     admin(sourceUpdateWalk),
-    // Step 17 (DG-56): Home folder tiles, a restricted child folder and the ownership hand-over.
+    // Step 17 (DG-56): a folder's sidebar menu, a restricted child folder and the ownership hand-over.
     admin(folderAccessWalk),
     // Step 17a (DG-197): the one Access dialog for a diagram, inherited rows, Done and owner change.
     admin(accessDialogWalk),
@@ -93430,6 +93883,12 @@ function walkSteps(origin) {
     }),
     // Step 21x5 (DG-190): a Home card's History and Used in open the document with the panel.
     admin(detailsPanelHomeWalk),
+    // DG-489: Home's frame and slots (brief section 6).
+    admin(homeJoinSeamWalk),
+    admin(homeContinueSecondContextWalk),
+    admin(homeNeedsRetryWalk),
+    admin(homeNoHorizontalScrollWalk),
+    admin(homeOneAccentWalk),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

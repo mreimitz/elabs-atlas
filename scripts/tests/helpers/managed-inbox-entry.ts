@@ -19,7 +19,10 @@ export {
   createInboxController,
   InboxButton,
   InboxPanel,
+  openInbox,
   pollInboxCount,
+  registerInboxOpener,
+  registerInboxRevealer,
   resetSharedInbox,
 } from "../../../src/managed/inbox-button";
 export { watchMenuLabels } from "../../../src/managed/document-watch";

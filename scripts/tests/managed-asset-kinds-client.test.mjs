@@ -22,7 +22,6 @@ const load = async (path) =>
 
 const kinds = await load("src/managed/asset-kinds.ts");
 const collections = await load("src/managed/library-collections.ts");
-const landing = await load("src/managed/managed-landing.ts");
 const browse = await load("src/home/browser-model.ts");
 const results = await load("src/home/browser-results.tsx");
 const profileFolder = await load("src/managed/profile/profile-folder.ts");
@@ -156,36 +155,6 @@ test("search hits mark a document and leave other hits unchanged", () => {
       detail: "Diagrams",
     },
   ]);
-});
-
-test("recents keep a document and label it", () => {
-  const recent = [
-    { id: "d", kind: "doc", openedAt: 30 },
-    { id: "g", kind: "diagram", openedAt: 20 },
-    { id: "c", kind: "component", openedAt: 10 },
-    { id: "k", kind: "catalog-entry", openedAt: 40 },
-  ];
-  assert.deepEqual(
-    landing.managedRecents(recent).map((r) => r.id),
-    ["d", "g", "c"],
-  );
-  assert.deepEqual(
-    landing.managedRecents(recent, "diagram").map((r) => r.id),
-    ["g"],
-  );
-  assert.deepEqual(
-    landing.managedRecents(recent, "component").map((r) => r.id),
-    ["c"],
-  );
-  const shown = landing.managedLanding(recent, "all", 8);
-  assert.deepEqual(
-    shown.shown.map((r) => [r.id, kinds.kindLabel(r.kind)]),
-    [
-      ["d", "Document"],
-      ["g", "Diagram"],
-      ["c", "Component"],
-    ],
-  );
 });
 
 test("Home browse items label a document and leave other items unchanged", () => {

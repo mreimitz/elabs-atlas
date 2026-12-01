@@ -60,7 +60,7 @@ Each criterion is checked by a step in the hosted browser proof unless it names 
 - [document-controls.tsx](../../../../src/io/document-controls.tsx)
 - `src/home/recent-card.tsx` (removed by DG-113 slice 7b)
 - [navigation.tsx](../../../../src/managed/navigation.tsx)
-- [folder-tile-menu.tsx](../../../../src/managed/folder-tile-menu.tsx)
+- `src/managed/folder-tile-menu.tsx` (removed by DG-489 with Home's folder tiles)
 - [folder-actions.ts](../../../../src/managed/folder-actions.ts)
 - [explorer-new-items.tsx](../../../../src/explorer/explorer-new-items.tsx)
 

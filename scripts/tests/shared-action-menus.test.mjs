@@ -100,7 +100,7 @@ const FOLDER_ORDER = [
 ];
 
 const ITEM_SURFACES = ["home-card", "explorer", "tree-row", "title"];
-const FOLDER_SURFACES = ["sidebar", "explorer", "new-menu", "home-tile"];
+const FOLDER_SURFACES = ["sidebar", "explorer", "new-menu"];
 
 const run = () => undefined;
 /** An offer for every id: the surface could run anything. */

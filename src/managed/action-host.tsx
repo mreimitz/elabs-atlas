@@ -7,8 +7,7 @@
  *
  * Only the requested dialog is mounted. As it closes it stays rendered closed until its exit
  * animation has played (as the sidebar's and the document page's always-mounted dialogs did),
- * unless the request asks to unmount at once (`exit: "unmount"`: the Home tiles, whose focus
- * return waits for the dialog to be gone, and the Create dialog, which always unmounted). Each
+ * except the Create dialog, which always unmounts at once. Each
  * surface keeps its own focus return through `onClosed`, which runs as the dialog closes.
  *
  * The open document keeps its own History, Published versions, Used in, Move, Trash and Access
@@ -161,11 +160,6 @@ export type ActionRequest = (
     }
 ) & {
   onClosed?: ActionClosed;
-  /**
-   * How the dialog leaves: "fade" (the default) keeps it rendered closed while its exit
-   * animation plays; "unmount" removes it at once.
-   */
-  exit?: "fade" | "unmount";
 };
 
 interface State {
@@ -306,13 +300,13 @@ export function useOpenAction(): ActionRequest | null {
 }
 
 /**
- * Close `request`'s dialog if it is the open one: at once for `exit: "unmount"` and for Create,
- * else keep it rendered closed for its exit animation. Whether it was the open one.
+ * Close `request`'s dialog if it is the open one: at once for Create, else keep it rendered
+ * closed for its exit animation. Whether it was the open one.
  */
 function dismiss(request: ActionRequest): boolean {
   const { request: shown, open, serial } = actionStore.get();
   if (shown !== request || !open) return false;
-  if (request.exit === "unmount" || request.kind === "create") {
+  if (request.kind === "create") {
     closeAction();
     return true;
   }
@@ -338,7 +332,7 @@ function closer(request: ActionRequest) {
 
 /**
  * A document left for Trash: its tab closes, and when it is the one shown, Home shows instead
- * (the same outcome from the tree, a Home tile or the explorer).
+ * (the same outcome from the tree, a Home card or the explorer).
  */
 export function afterDocumentDeleted(documentId: string): void {
   const path = managedPath(documentId);

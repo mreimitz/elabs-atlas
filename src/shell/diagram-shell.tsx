@@ -35,7 +35,12 @@ import {
 } from "../explorer/explorer-store"; // DG-153
 import { navigate, toHash, useRoute, type Route } from "../routes/use-hash";
 import { flushAuthoring } from "../state/authoring-flush";
-import { DocTabs, PhoneOpenTabs, PhoneShellTools } from "./doc-tabs";
+import {
+  DocTabs,
+  InboxSidebarBridge,
+  PhoneOpenTabs,
+  PhoneShellTools,
+} from "./doc-tabs";
 import {
   docTabId,
   focusDocTab,
@@ -339,6 +344,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
       <LeaveEditDialog />
       {gateSession ? <ManagedActionHost /> : null}
       <SearchSidebarBridge />
+      <InboxSidebarBridge />
     </SidebarProvider>
   );
 }

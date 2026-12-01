@@ -633,17 +633,7 @@ body {
   }
 }
 
-/* DG-85: fingerprint covers fade out at the bottom instead of clipping a plate mid-mark; the
-   hero stage lets the ambient field show through the canvas ground. */
-[data-slot="fingerprint"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 2.5rem;
-  background: linear-gradient(to bottom, transparent, var(--surface-muted));
-  pointer-events: none;
-}
+/* DG-85: the hero stage lets the ambient field show through the canvas ground. */
 [data-slot="home-hero-stage"] .react-flow {
   background: transparent;
 }

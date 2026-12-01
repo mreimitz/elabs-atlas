@@ -40,10 +40,9 @@ export {
 } from "../../../src/managed/document-chrome";
 export { actionHostState, closeAction } from "../../../src/managed/action-host";
 export {
-  tileMenuEntries,
-  tileMenuItems,
-} from "../../../src/managed/folder-tile-menu";
-export { sidebarFolderEntries } from "../../../src/managed/navigation";
+  showInExplorerEntry,
+  sidebarFolderEntries,
+} from "../../../src/managed/navigation";
 export {
   REPLACE_CONTENT_LABELS,
   replacementFits,

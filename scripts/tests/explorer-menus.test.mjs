@@ -1,8 +1,9 @@
 /**
  * DG-153 task 4 — the explorer's item menus and detail card (concept RS-11 §6.5, §6.6):
  *
- * - the tree's and the Home tiles' menus are what they were before the explorer (snapshot taken
- *   before the change) for a Personal owner, a Public reader and a Public administrator;
+ * - the tree's menus are what they were before the explorer (snapshot taken before the change)
+ *   for a Personal owner, a Public reader and a Public administrator (DG-489: the Home tiles'
+ *   menus, snapshotted beside them, went with Home's Folders band);
  * - the explorer's menus add exactly Open to the tree's (DG-315: the tree's row offers Copy,
  *   Suggest changes or Publish, History and Used in where the File menu offers them, as the
  *   explorer does), and a viewer gets no authoring item;
@@ -51,11 +52,10 @@ const byName = new Map([
 ]);
 const parentOf = (doc) => fx.known.find((f) => f.id === doc.folderId);
 
-/** The tree's and tiles' lists, computed as the tree computes them (`FolderNode`). */
-function treeAndTile(session) {
+/** The tree's lists, computed as the tree computes them (`FolderNode`). */
+function treeLists(session) {
   const sets = ui.folderActionSets(session, fx.personalRoot.id);
   const tree = {};
-  const tile = {};
   for (const f of fx.known) {
     const own = ui.actionsForFolder(f, fx.known, sets);
     const owned = own.owns ? own.owns(f) : ui.ownsFolder(session, f);
@@ -67,9 +67,6 @@ function treeAndTile(session) {
         f.slot !== undefined,
       )
       .join(" ");
-    tile[byName.get(f.id)] = ui
-      .tileMenuItems(session, f, own.personal === true, fx.known)
-      .join(" ");
   }
   const docs = {};
   for (const [name, doc] of [
@@ -80,10 +77,10 @@ function treeAndTile(session) {
     docs[name] = ui
       .documentMenuItems(ui.actionsForFolder(parentOf(doc), fx.known, sets))
       .join(" ");
-  return { tree, tile, docs };
+  return { tree, docs };
 }
 
-// Snapshot of the lists before task 4 (the tree with its default surface, the tiles); DG-181
+// Snapshot of the lists before task 4 (the tree with its default surface); DG-181
 // added Publish folder to Public… on the Personal folders below the fixed ones.
 const PERSONAL_TREE = {
   Personal:
@@ -94,21 +91,10 @@ const PERSONAL_TREE = {
   Projects:
     "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share rename move publish-folder delete",
 };
-const PERSONAL_TILE = {
-  Personal: "new-folder share move",
-  "Personal Diagrams": "new-folder share rename move publish-folder delete",
-  Projects: "new-folder share rename move publish-folder delete",
-};
 const BEFORE = {
   owner: {
     tree: {
       ...PERSONAL_TREE,
-      Public: "access",
-      "Public Diagrams": "access",
-      Architecture: "access",
-    },
-    tile: {
-      ...PERSONAL_TILE,
       Public: "access",
       "Public Diagrams": "access",
       Architecture: "access",
@@ -127,12 +113,6 @@ const BEFORE = {
         "new-diagram import-file import-folder new-folder access",
       Architecture:
         "new-diagram import-file import-folder new-folder access rename move delete",
-    },
-    tile: {
-      ...PERSONAL_TILE,
-      Public: "new-folder access",
-      "Public Diagrams": "new-folder access",
-      Architecture: "new-folder access rename move delete",
     },
     docs: {
       draft: "copy-link access rename move delete",
@@ -154,20 +134,12 @@ BEFORE.reader = {
     "Public Diagrams": "access",
     Architecture: "access",
   },
-  tile: {
-    Personal: "new-folder access",
-    "Personal Diagrams": "new-folder access",
-    Projects: "new-folder access",
-    Public: "access",
-    "Public Diagrams": "access",
-    Architecture: "access",
-  },
   docs: BEFORE.owner.docs,
 };
 
-test("the tree's and the tiles' menus are unchanged for an owner, a reader and an administrator", () => {
+test("the tree's menus are unchanged for an owner, a reader and an administrator", () => {
   for (const [name, session] of Object.entries(fx.sessions))
-    assert.deepEqual(treeAndTile(session), BEFORE[name], name);
+    assert.deepEqual(treeLists(session), BEFORE[name], name);
 });
 
 test("the explorer adds Open to the tree's items, nothing else (DG-315)", () => {

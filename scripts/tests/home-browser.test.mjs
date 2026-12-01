@@ -449,32 +449,4 @@ flows:
     broken === undefined || (broken.zones.length === 0 && broken.flows === 0),
     "a broken document yields no shape or an empty one, never a throw",
   );
-
-  const layout = await imported("home/fingerprint-layout.ts");
-  const print = layout.fingerprintLayout(entry.shape);
-  assert.deepEqual(
-    print.plates.map((plate) => [plate.id, plate.tier, plate.marks.length]),
-    [
-      ["aws", 0, 1],
-      ["vpc", 1, 1],
-      ["snow", 0, 1],
-    ],
-  );
-  assert.equal(print.ticks, 4);
-  assert.equal(print.moreFlows, 0);
-  assert.equal(print.empty, false);
-  assert.deepEqual(
-    layout.fingerprintLayout(entry.shape),
-    print,
-    "deterministic",
-  );
-  const wide = layout.fingerprintLayout({
-    zones: [],
-    nodes: [],
-    flows: 30,
-    truncated: false,
-  });
-  assert.equal(wide.ticks, layout.FINGERPRINT_CAPS.ticks);
-  assert.equal(wide.moreFlows, 30 - layout.FINGERPRINT_CAPS.ticks);
-  assert.equal(wide.empty, true);
 });

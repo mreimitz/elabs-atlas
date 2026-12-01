@@ -726,6 +726,46 @@ export function useInboxShown(): boolean {
   return useManagedSession() !== null;
 }
 
+/** The mounted bell's opener (DG-489: Home's "Inbox" link opens this popover, never a second). */
+let inboxOpener: (() => void) | null = null;
+/**
+ * Shows the place that holds the bell when none is mounted: a phone keeps it in the sidebar
+ * sheet, which draws nothing while closed (`InboxSidebarBridge`). Returns false when it cannot.
+ */
+let inboxRevealer: (() => boolean) | null = null;
+/** Until when a bell that mounts opens at once, because a link asked while none was mounted. */
+let inboxPendingUntil = 0;
+const INBOX_PENDING_MS = 2000;
+
+/**
+ * Opens the bell's popover. When no bell is mounted, it reveals the place that holds one, and
+ * that bell opens as it mounts; nothing when there is no such place.
+ */
+export function openInbox(): void {
+  if (inboxOpener) return inboxOpener();
+  if (inboxRevealer?.()) inboxPendingUntil = Date.now() + INBOX_PENDING_MS;
+}
+
+/** A mounted bell registers its opener; the returned function takes it back. */
+export function registerInboxOpener(open: () => void): () => void {
+  inboxOpener = open;
+  if (inboxPendingUntil > Date.now()) {
+    inboxPendingUntil = 0;
+    open();
+  }
+  return () => {
+    if (inboxOpener === open) inboxOpener = null;
+  };
+}
+
+/** The shell registers how to reveal the bell's place; the returned function takes it back. */
+export function registerInboxRevealer(reveal: () => boolean): () => void {
+  inboxRevealer = reveal;
+  return () => {
+    if (inboxRevealer === reveal) inboxRevealer = null;
+  };
+}
+
 /** The bell: only for a signed-in person. */
 export function InboxButton() {
   return useInboxShown() ? <HostedInboxButton /> : null;
@@ -757,6 +797,7 @@ function HostedInboxButton() {
         }),
       );
   useEffect(() => inbox.attach(), [inbox]);
+  useEffect(() => registerInboxOpener(() => setOpen(true)), []);
   useEffect(() => pollInboxCount(() => void inbox.refreshCount()), [inbox]);
   useEffect(() => {
     if (!open) return;

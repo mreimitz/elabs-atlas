@@ -34,7 +34,7 @@ const ui = (
 ).module;
 
 const ids = (entries) => entries.map((entry) => entry.id);
-const FOLDER_SURFACES = ["sidebar", "explorer", "new-menu", "home-tile"];
+const FOLDER_SURFACES = ["sidebar", "explorer", "new-menu"];
 
 const catalogRoot = {
   ...fx.publicPlain,
@@ -497,29 +497,38 @@ test("slot lookups over one known-folders array build the id map once", () => {
   assert.equal(maps, 1);
 });
 
-test("a tile menu is the shared home-tile builder's entries, and its New entries sit in a submenu beside Open in explorer", () => {
+// DG-489: Home's folder tile menu went with its Folders band. What this checked of it is shared
+// with the sidebar row's menu, whose own item (Show in Explorer) sits beside the New group.
+test("a sidebar folder menu is Show in Explorer then the shared sidebar builder's entries, and its New entries sit in a submenu beside it", () => {
   const owner = fx.sessions.owner;
-  const items = ui.tileMenuItems(owner, fx.personalPlain, true, fx.known);
-  const entries = ui.tileMenuEntries(fx.personalPlain, items, true, fx.known);
-  const shared = ui.folderSurfaceEntries(
-    "home-tile",
+  const sets = ui.folderActionSets(owner, fx.personalRoot.id);
+  const { actions, items } = ui.folderMenu(
+    owner,
     fx.personalPlain,
-    {
-      newFolder: () => undefined,
-      share: () => undefined,
-      access: () => undefined,
-      renameFolder: () => undefined,
-      move: () => undefined,
-      publishFolder: () => undefined,
-      deleteFolder: () => undefined,
-    },
-    items.filter((id) => !["open", "new-diagram", "import-file"].includes(id)),
+    fx.known,
+    sets,
+    "tree",
+  );
+  const show = ui.showInExplorerEntry(fx.personalPlain.id);
+  const entries = ui.sidebarFolderEntries(
+    fx.personalPlain,
+    actions,
+    true,
+    show,
     fx.known,
   );
-  assert.deepEqual(ids(entries), ids(shared));
+  const shared = ui.folderSurfaceEntries(
+    "sidebar",
+    fx.personalPlain,
+    actions,
+    items,
+    fx.known,
+  );
+  assert.deepEqual(ids(entries), ["show-in-explorer", ...ids(shared)]);
+  const own = ids(entries).slice(1);
   assert.deepEqual(
-    ids(entries),
-    ids(entries)
+    own,
+    own
       .slice()
       .sort(
         (a, b) =>
@@ -529,17 +538,17 @@ test("a tile menu is the shared home-tile builder's entries, and its New entries
   );
   const newOnly = entries.filter((entry) => entry.group === "new");
   assert.ok(newOnly.length > 0);
-  // Alone, New-only entries stay flat; beside the tile's own item they are one Sub.
+  // Alone, New-only entries stay flat; beside Show in Explorer they are one Sub.
   assert.deepEqual(ui.submenuParts(newOnly), [{ entries: newOnly }]);
-  const beside = ui.submenuParts(newOnly, true);
+  const beside = ui.submenuParts(entries).filter((part) => part.submenu);
   assert.equal(beside.length, 1);
   assert.equal(beside[0].submenu.label, "New");
+  assert.deepEqual(ids(beside[0].entries), ids(newOnly));
   for (const as of ["dropdown", "context"]) {
     const Sub = as === "dropdown" ? ui.DropdownMenuSub : ui.ContextMenuSub;
     const out = ui.MenuEntryItems({
-      entries: newOnly,
+      entries,
       as,
-      alongside: true,
       trigger: () => null,
     });
     assert.ok(

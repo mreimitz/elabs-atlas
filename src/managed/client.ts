@@ -44,6 +44,10 @@ import {
   parseRevision,
   parseRevisionPage,
   parseRecentWork,
+  parseNeedsList,
+  parseSinceList,
+  type NeedsList,
+  type SinceList,
   type RecentWorkItem,
   type DocumentKind,
   parseGrantPage,
@@ -820,6 +824,15 @@ export interface ManagedClient {
       by?: "assistant";
     } & ListOptions,
   ): Promise<Page<RecentWorkItem>>;
+  /** `GET /me/needs` (DG-488): what still waits on the caller, one row per cause. */
+  listNeeds(signal?: AbortSignal): Promise<NeedsList>;
+  /** `GET /me/since?limit=` (DG-488): what changed around the caller after their mark; `limit` 1 to 20. */
+  listSince(options?: {
+    limit?: number;
+    signal?: AbortSignal;
+  }): Promise<SinceList>;
+  /** `POST /me/home/seen` (DG-488, 204): moves the caller's mark to now. */
+  markHomeSeen(): Promise<void>;
   getRevision(
     documentId: string,
     revisionId: string,
@@ -2272,6 +2285,12 @@ export function createManagedClient(
         parseRecentWork,
         signal,
       ),
+    listNeeds: async (signal) => get(`${V1}/me/needs`, parseNeedsList, signal),
+    listSince: async ({ limit, signal } = {}) =>
+      get(`${V1}/me/since${query({ limit })}`, parseSinceList, signal),
+    markHomeSeen: async () => {
+      await command("POST", `${V1}/me/home/seen`);
+    },
     listRevisions: async (documentId, { cursor, limit, signal } = {}) =>
       get(
         `${V1}/documents/${id(documentId)}/revisions${query({ cursor, limit })}`,

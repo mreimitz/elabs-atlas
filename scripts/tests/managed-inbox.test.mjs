@@ -1035,3 +1035,39 @@ test("DG-309 a fix notice names the release, lists the reader's fixed titles and
       JSON.stringify(item).slice(0, 120),
     );
 });
+
+test("Home's inbox link reveals the phone's closed sheet and its bell opens as it mounts (DG-489)", () => {
+  const calls = [];
+  // No bell and no place that holds one: nothing happens, and a later bell stays closed.
+  ui.openInbox();
+  const quiet = ui.registerInboxOpener(() => calls.push("quiet bell"));
+  quiet();
+  // A phone: the bell sits in the closed sidebar sheet, so the link opens the sheet first.
+  const unreveal = ui.registerInboxRevealer(() => {
+    calls.push("sheet");
+    return true;
+  });
+  ui.openInbox();
+  assert.deepEqual(calls, ["sheet"]);
+  const unregister = ui.registerInboxOpener(() => calls.push("bell"));
+  assert.deepEqual(calls, ["sheet", "bell"], "the bell that mounts opens once");
+  unregister();
+  const again = ui.registerInboxOpener(() => calls.push("bell again"));
+  assert.deepEqual(
+    calls,
+    ["sheet", "bell"],
+    "a later mount does not open again",
+  );
+  // A mounted bell opens directly; the sheet is not asked.
+  ui.openInbox();
+  assert.deepEqual(calls, ["sheet", "bell", "bell again"]);
+  again();
+  unreveal();
+  // Off a phone the revealer has nothing to show: a bell mounting later stays closed.
+  const desk = ui.registerInboxRevealer(() => false);
+  ui.openInbox();
+  const late = ui.registerInboxOpener(() => calls.push("late bell"));
+  assert.deepEqual(calls, ["sheet", "bell", "bell again"]);
+  late();
+  desk();
+});

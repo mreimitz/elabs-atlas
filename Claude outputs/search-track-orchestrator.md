@@ -43,15 +43,15 @@ Anything else that needs a product decision: ask the owner one question at a tim
 
 Run one batch per `/next-wp` invocation. Do not start a batch before every item of the batch it depends on has landed on main.
 
-| Batch | Invoke | Notes |
-| --- | --- | --- |
-| 1 | `/next-wp DG-478` | Alone. Ships value on its own. |
-| 2 | `/next-wp DG-479` | Alone: a migration and the write path of every save. |
-| 3 | `/next-wp DG-480` | Alone: search route, `schema/managed-api.v1.json`, client and guards are shared seams. |
-| 4 | `/next-wp DG-481 DG-482` | Parallel. `docs/managed-mcp.md`, the MCP reference and the contract version belong to DG-481 only. |
-| 5 | `/next-wp DG-483 DG-484` | Parallel. Each owns its new files; their edits to `src/shell/search-modal/search-modal.tsx` and `model.ts` are additions. Merge DG-483 first, then rebase DG-484. |
-| 6 | `/next-wp DG-485` | Alone: it changes what the modal is opened for and removes the picker's own search. |
-| 7 | `/next-wp DG-486` | Last: comment search, the modal, and `find` with a second contract version step. |
+| Batch | Invoke                   | Notes                                                                                                                                                             |
+| ----- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `/next-wp DG-478`        | Alone. Ships value on its own.                                                                                                                                    |
+| 2     | `/next-wp DG-479`        | Alone: a migration and the write path of every save.                                                                                                              |
+| 3     | `/next-wp DG-480`        | Alone: search route, `schema/managed-api.v1.json`, client and guards are shared seams.                                                                            |
+| 4     | `/next-wp DG-481 DG-482` | Parallel. `docs/managed-mcp.md`, the MCP reference and the contract version belong to DG-481 only.                                                                |
+| 5     | `/next-wp DG-483 DG-484` | Parallel. Each owns its new files; their edits to `src/shell/search-modal/search-modal.tsx` and `model.ts` are additions. Merge DG-483 first, then rebase DG-484. |
+| 6     | `/next-wp DG-485`        | Alone: it changes what the modal is opened for and removes the picker's own search.                                                                               |
+| 7     | `/next-wp DG-486`        | Last: comment search, the modal, and `find` with a second contract version step.                                                                                  |
 
 Inside an item, split into deliverables as the skill says (foundation first, disjoint files in parallel, shared seam solo and last). Suggested splits: DG-479 migration and grants, then parts function, then writer and rebuild. DG-480 fixture suite and query module, then filters and facets, then route, schema, client and guards. DG-482 model and data, then frame and rows, then preview, then callers and old tests. DG-484 route and Open tab, then pending finding, then marks and find bar.
 

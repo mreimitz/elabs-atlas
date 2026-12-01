@@ -168,6 +168,7 @@ import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
 import { createSkillService } from "./mcp/skill-service.mjs";
 import { createSetupService } from "./setup.mjs";
+import { setOrganizationOverride } from "./organization.mjs";
 
 /**
  * The G-RESTRICTED-ADMIN company administrator group seam (owner decisions
@@ -1037,6 +1038,8 @@ function composeWith({
       keys: cursors.keys ?? null,
       clock,
       logger: (event) => logSafely(logger ?? (() => {}), event),
+      // DG-505: finishing setup puts the stored organization names in effect at once.
+      applyOrganization: setOrganizationOverride,
       // DG-401 slice C2: the development walk's stand-in provider network
       // (scripts/dev-entra-fake.mjs); production passes no seam.
       ...(seams?.setupProbes ? { probes: seams.setupProbes } : {}),

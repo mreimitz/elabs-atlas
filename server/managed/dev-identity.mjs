@@ -129,7 +129,8 @@ assertDevelopmentIdentityAllowed();
 
 // After the refusal: in production the pack accessor refuses a missing content engine, and this
 // module must fail with its own refusal first.
-const { organizationName } = await import("./organization.mjs");
+// DG-505: the names in effect when the page is drawn (environment, else what setup stored).
+const { currentOrganization } = await import("./organization.mjs");
 
 /** Development tenant, groups and test employees. IDs are fixed so data survives restarts. */
 export const DEVELOPMENT_TENANT_ID = "de000000-0000-4000-8000-000000000000";
@@ -1038,7 +1039,7 @@ export function createDevelopmentIdentityProvider({
       200,
       "Atlas development sign-in",
       `<h1>Development sign-in</h1>
-<p class="banner">Local hosted mode for development. These are test users of a development tenant, not ${escapeHtml(organizationName)} accounts.</p>
+<p class="banner">Local hosted mode for development. These are test users of a development tenant, not ${escapeHtml(currentOrganization().name)} accounts.</p>
 <p>Choose who you want to be. To share a folder with a test user, find them by name or use their directory object ID.</p>
 <form method="post" action="${SIGN_IN_PATH}">
 <input type="hidden" name="state" value="${escapeHtml(state)}">

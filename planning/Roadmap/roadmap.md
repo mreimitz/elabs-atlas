@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T15:26:17Z"
+timestamp: "2026-12-01T15:35:42Z"
 status: "active"
 ---
 
@@ -123,7 +123,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
-* [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `planned`
+* [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `active`
 * [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`
 * [DG-510-sharing-names-on-large](DG-510-sharing-names-on-large/item.md) — Sharing names on large pages · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`

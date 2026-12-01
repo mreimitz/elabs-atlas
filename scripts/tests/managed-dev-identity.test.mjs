@@ -958,6 +958,29 @@ async function serve(t, provider) {
   return server.address().port;
 }
 
+// DG-505: the banner names the organization in effect when the page is drawn
+// (what setup stored, put in effect at once), escaped, not the pack's name.
+test("the sign-in banner names the organization in effect, escaped", async (t) => {
+  const { setOrganizationOverride } =
+    await import("../../server/managed/organization.mjs");
+  t.after(() => setOrganizationOverride());
+  const h = harness({ users: [bea] });
+  const port = await serve(t, h.provider);
+  const login = await call(port, "/api/auth/login?returnPath=%2Fx");
+  const location = new URL(login.headers.location);
+  const cookie = login.headers["set-cookie"][0].split(";")[0];
+  setOrganizationOverride({ name: 'Walk & "Setup" <Co>' });
+  const page = await call(port, location.pathname + location.search, {
+    headers: { cookie },
+  });
+  assert.equal(page.status, 200);
+  const banner = page.text.match(/<p class="banner">([^]*?)<\/p>/)?.[1];
+  assert.ok(
+    banner?.includes("not Walk &amp; &quot;Setup&quot; &lt;Co&gt; accounts."),
+    banner,
+  );
+});
+
 test("sign-in requests: login start, escaped page, CSRF-safe same-origin form", async (t) => {
   const h = harness({
     users: [

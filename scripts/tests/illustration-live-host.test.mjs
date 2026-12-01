@@ -681,6 +681,46 @@ test("a page without a figure is written byte for byte as before, whatever the t
   }
 });
 
+// DG-505: the published page names the organization in effect at publication
+// in the two meta tags the app reads, escaped as attribute text.
+test("a published page carries the organization's names as escaped meta tags; without them it is unchanged", async () => {
+  const snapshot = await snapshotOf(PLAIN_TEXT);
+  const before = await M.viewerHtml(snapshot, TEMPLATE, "Title");
+  assert.equal(
+    await M.viewerHtml(snapshot, TEMPLATE, "Title", undefined),
+    before,
+  );
+  const name = 'Walk & "Setup" <Co>';
+  const html = await M.viewerHtml(snapshot, TEMPLATE, "Title", {
+    name,
+    shortName: "W<k",
+  });
+  assert.ok(!html.includes(name), "the raw name never reaches the page");
+  assert.ok(
+    html.includes(
+      '<meta name="atlas-organization" content="Walk &amp; &quot;Setup&quot; &lt;Co&gt;">',
+    ),
+  );
+  assert.ok(
+    html.includes('<meta name="atlas-organization-short" content="W&lt;k">'),
+  );
+  const page = new win.DOMParser().parseFromString(html, "text/html");
+  const meta = (key) =>
+    page.querySelector(`meta[name="${key}"]`)?.getAttribute("content");
+  assert.equal(meta("atlas-organization"), name);
+  assert.equal(meta("atlas-organization-short"), "W<k");
+  // The page is otherwise the same: same policy, same one script.
+  assert.deepEqual(pageParts(html), pageParts(before));
+  // A blank name is left out rather than written empty.
+  assert.equal(
+    await M.viewerHtml(snapshot, TEMPLATE, "Title", {
+      name: " ",
+      shortName: null,
+    }),
+    before,
+  );
+});
+
 test("a page with a figure carries the live code in its one script, under the same policy", async () => {
   const snapshot = await snapshotOf(FIGURE_TEXT);
   const html = await M.viewerHtml(

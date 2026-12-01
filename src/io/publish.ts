@@ -26,6 +26,7 @@ import {
 } from "../icons/register-packs";
 import { createViewerSnapshot } from "../viewer/create-snapshot";
 import { viewerHtml } from "../viewer/html";
+import { organizationName, organizationShortName } from "../pack/wording";
 import { fetchViewerTemplate } from "./viewer-template"; // DG-474
 import type { EmbeddedIcon } from "../viewer/manifest";
 import { liveViewState } from "./publish-view-state";
@@ -152,7 +153,11 @@ export async function publishDiagram({
     throw new Error(
       "The diagram or catalog changed while publishing. Please retry.",
     );
-  const page = await viewerHtml(snapshot, template, title);
+  // DG-505: the page names the organization in effect now (the server's names, src/pack/wording.ts).
+  const page = await viewerHtml(snapshot, template, title, {
+    name: organizationName,
+    shortName: organizationShortName,
+  });
   const html = stamp ? stampHtml(page, stamp) : page;
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const name = pictureFileName(title, "svg").replace(/\.svg$/, ".atlas.html");

@@ -425,6 +425,7 @@ function harness({
   provider = fakeProvider("entra"),
   smtpTransport,
   hashPassword = async (password) => `hashed:${password.length}`,
+  applyOrganization,
 } = {}) {
   let now = Date.now();
   const logs = [];
@@ -437,6 +438,7 @@ function harness({
     logger: (entry) => logs.push(entry),
     probes: createSetupProbes({ fetch: provider.fetch, smtpTransport }),
     hashPassword,
+    ...(applyOrganization ? { applyOrganization } : {}),
   });
   return {
     store,
@@ -1181,6 +1183,64 @@ async function ready(h, draft) {
   await h.service.saveSignIn(session, draft);
   return session;
 }
+
+// DG-505 (supervisor decision 2026-12-01): finishing setup puts the stored
+// organization names in effect at once, with the environment still winning;
+// before setup completes nothing stored is in effect.
+test("finishing setup applies the stored organization names at once; the environment wins", async () => {
+  const applied = [];
+  const h = harness({
+    environment: { ATLAS_ORGANIZATION_SHORT_NAME: "ENV" },
+    applyOrganization: (names) => applied.push(names),
+  });
+  const session = await h.session();
+  await h.service.saveOrganization(session, { name: "Example Org" });
+  // A short name stored before the environment set one: the environment wins.
+  h.store.db.settings.set("organization.short-name", {
+    value: "EX",
+    sealed: false,
+  });
+  assert.equal((await testSignIn(h, session, entraDraft())).kind, "success");
+  await h.service.saveSignIn(session, entraDraft());
+  assert.deepEqual(await h.service.organizationInEffect(), {
+    name: null,
+    shortName: "ENV",
+  });
+  assert.deepEqual(applied, []);
+  assert.deepEqual(
+    await h.service.completeSetup(session, { requestId: "r1" }),
+    { restart: true },
+  );
+  assert.deepEqual(applied, [{ name: "Example Org", shortName: "ENV" }]);
+  assert.deepEqual(await h.service.organizationInEffect(), {
+    name: "Example Org",
+    shortName: "ENV",
+  });
+  // A second finish changes nothing and applies nothing again.
+  assert.equal(
+    await h.service.completeSetup(session, { requestId: "r2" }),
+    null,
+  );
+  assert.equal(applied.length, 1);
+});
+
+test("finishing setup still succeeds when the names cannot be read back; it logs a code, never a name", async () => {
+  const h = harness({
+    applyOrganization: () => {
+      throw Object.assign(new Error("Example Org"), { code: "boom" });
+    },
+  });
+  const session = await ready(h, entraDraft());
+  assert.deepEqual(
+    await h.service.completeSetup(session, { requestId: "r1" }),
+    { restart: true },
+  );
+  const entry = h.logs.find(
+    (e) => e.event === "setup-organization-not-applied",
+  );
+  assert.deepEqual(entry && { code: entry.code }, { code: "boom" });
+  assert.ok(!JSON.stringify(h.logs).includes("Example Org"));
+});
 
 test("a passed Microsoft Entra test binds that person; finishing makes them administrator and completes setup, once", async () => {
   const h = harness();

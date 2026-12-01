@@ -2301,8 +2301,13 @@ export async function startDevManaged(
       import("../server/managed/config.mjs"),
     ]);
     await devReleaseEnvironment(process.env);
+    // DG-505: the organization names a completed setup stored, put in effect as a deployment's
+    // start does (start.mjs reads config.organization), so a restart keeps them.
+    const organization =
+      await composed.dependencies.setup?.organizationInEffect?.();
     const server = await startManagedServer({
       config: {
+        ...(organization ? { organization } : {}),
         host: listenHost,
         port: 0,
         distDir: await writeApiPlaceholder(runDir, origin),

@@ -5,6 +5,10 @@ import {
 } from "./manifest";
 import { parse } from "yaml";
 import { schemeOf } from "../themes/app-theme";
+import {
+  ORGANIZATION_META,
+  type OrganizationNames,
+} from "../pack/runtime-organization";
 export interface ViewerTemplate {
   code: string;
   css: string;
@@ -48,11 +52,35 @@ const htmlText = (text: string) =>
         char
       ]!,
   );
-/** Hash exactly the escaped script bytes that the HTML parser will execute. */
+/**
+ * DG-505: the two organization meta tags (src/pack/runtime-organization.ts), so the published page
+ * names the organization in effect when it was published, not the pack's build-time name. Each
+ * value is escaped as attribute text; an empty one is left out.
+ */
+function organizationMeta(organization: OrganizationNames | undefined): string {
+  if (!organization) return "";
+  return (
+    [
+      [ORGANIZATION_META.name, organization.name],
+      [ORGANIZATION_META.shortName, organization.shortName],
+    ] as const
+  )
+    .filter(([, value]) => typeof value === "string" && value.trim() !== "")
+    .map(
+      ([meta, value]) => `<meta name="${meta}" content="${htmlText(value)}">`,
+    )
+    .join("");
+}
+
+/**
+ * Hash exactly the escaped script bytes that the HTML parser will execute. `organization` (DG-505)
+ * is the organization's names in effect at publication; without it the page is written as before.
+ */
 export async function viewerHtml(
   snapshot: ViewerSnapshot,
   template: ViewerTemplate,
   title: string,
+  organization?: OrganizationNames,
 ): Promise<string> {
   validateSnapshot(snapshot);
   // The neutral scheme marker core CSS keys light and dark on, as in the app (app-theme.ts).
@@ -74,5 +102,5 @@ export async function viewerHtml(
   );
   const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
   const csp = `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
-  return `<!doctype html><html lang="en" data-theme="${htmlText(snapshot.theme)}"${colorScheme ? ` data-color-scheme="${colorScheme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${htmlText(csp)}"><title>${htmlText(title)}</title><style>${template.css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="root"></div><script id="atlas-snapshot" type="application/json">${safeSnapshotJson(snapshot)}</script><script>${code}</script></body></html>`;
+  return `<!doctype html><html lang="en" data-theme="${htmlText(snapshot.theme)}"${colorScheme ? ` data-color-scheme="${colorScheme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${organizationMeta(organization)}<meta http-equiv="Content-Security-Policy" content="${htmlText(csp)}"><title>${htmlText(title)}</title><style>${template.css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="root"></div><script id="atlas-snapshot" type="application/json">${safeSnapshotJson(snapshot)}</script><script>${code}</script></body></html>`;
 }

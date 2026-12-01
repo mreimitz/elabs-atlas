@@ -93579,6 +93579,9 @@ async function stalePinsWalk(origin, { admin, adminName }) {
  * development user Bea, becomes the first administrator; afterwards every setup route answers
  * 404 and Bea signs in as an administrator.
  */
+/** DG-505: an organization name with characters HTML must escape. */
+const SETUP_WALK_ORGANIZATION = 'Walk & "Setup" <Co>';
+
 async function setupWizardWalk(browser) {
   const setupHarness = startDevManagedHarness(["--setup-walk"], {
     logFile: join(out, "setup-walk-server.log"),
@@ -93674,7 +93677,7 @@ async function setupWizardWalk(browser) {
     );
     await wizard
       .getByLabel("Organization name", { exact: true })
-      .fill("Walk & Setup <Co>");
+      .fill(SETUP_WALK_ORGANIZATION);
     await wizard.getByLabel("Short name", { exact: true }).fill("Walk");
     await proceed.click();
 
@@ -93824,9 +93827,41 @@ async function setupWizardWalk(browser) {
       JSON.stringify(after),
     );
 
+    // DG-505: the stored names are in effect at once, without a restart: the
+    // entry page names them in its meta tags, and the sign-in page's banner
+    // names the organization, both escaped as text.
+    const names = await page.evaluate(async () => {
+      const html = await (await fetch("/", { cache: "no-store" })).text();
+      const entry = new DOMParser().parseFromString(html, "text/html");
+      const meta = (key) =>
+        entry.querySelector(`meta[name="${key}"]`)?.getAttribute("content");
+      return {
+        name: meta("atlas-organization"),
+        shortName: meta("atlas-organization-short"),
+      };
+    });
+    check(
+      "setup walk: the entry page names the stored organization at once",
+      names.name === SETUP_WALK_ORGANIZATION && names.shortName === "Walk",
+      JSON.stringify(names),
+    );
+
     // Bea, the first administrator, signs in.
     const bea = (await person(browser, "bea-after-setup")).page;
     pages.push(bea);
+    await bea.goto(`${origin}/api/auth/login?returnPath=%2F`, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    const banner = await bea
+      .locator("p.banner")
+      .textContent({ timeout: 30_000 })
+      .catch(() => null);
+    check(
+      "setup walk: the sign-in banner names the stored organization",
+      banner?.includes(`not ${SETUP_WALK_ORGANIZATION} accounts.`) === true,
+      JSON.stringify(banner),
+    );
     await signIn(bea, origin, PEOPLE.bea);
     const session = await sessionStatus(bea);
     check(

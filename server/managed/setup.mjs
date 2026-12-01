@@ -149,7 +149,9 @@ const ADMINISTRATOR_NAME_MAX = 120;
  * `store` is the managed store; `setup` is `config.services.setup`
  * (`{ publicOrigin, environment, secrets }`); `keys` the parsed
  * ATLAS_CURSOR_KEYS keyring or null; `probes` the connection tests
- * (setup-probes.mjs, a test seam).
+ * (setup-probes.mjs, a test seam); `applyOrganization` puts the
+ * organization names in effect (composition passes organization.mjs's
+ * setOrganizationOverride; nothing by default).
  */
 export function createSetupService({
   store,
@@ -160,6 +162,7 @@ export function createSetupService({
   random = randomBytes,
   probes = createSetupProbes(),
   hashPassword = hashEnginePassword,
+  applyOrganization = () => {},
 }) {
   const environment = setup?.environment ?? {};
   const secrets = setup?.secrets ?? {};
@@ -229,6 +232,39 @@ export function createSetupService({
       name: values.get(ORGANIZATION_SETTINGS.name) ?? null,
       shortName: values.get(ORGANIZATION_SETTINGS.shortName) ?? null,
     };
+  };
+
+  /**
+   * DG-505: the organization's names in effect, `{ name, shortName }`, each
+   * null when nothing sets it: the environment key, else the stored value
+   * once setup completed, as a start reads them (setup-apply.mjs). Plain
+   * text; whoever shows it escapes it.
+   */
+  const organizationInEffect = async (tx) => {
+    const state = await tx.setup.state();
+    const stored = state?.completed_at
+      ? await storedOrganization(tx)
+      : { name: null, shortName: null };
+    const pick = (field) =>
+      plainName(environment[ORGANIZATION_ENVIRONMENT[field]]) ??
+      plainName(stored[field] ?? undefined);
+    return { name: pick("name"), shortName: pick("shortName") };
+  };
+
+  /**
+   * DG-505: puts the names in effect now, once setup completed. Setup is
+   * already complete when this runs, so a failed read is logged and the
+   * next start applies them.
+   */
+  const applyInEffect = async () => {
+    try {
+      applyOrganization(await store.read((tx) => organizationInEffect(tx)));
+    } catch (error) {
+      logSafely(logger, {
+        event: "setup-organization-not-applied",
+        code: typeof error?.code === "string" ? error.code : "store-failed",
+      });
+    }
   };
 
   /** Whether `secret` is the live setup session (setup open, unexpired). */
@@ -663,7 +699,10 @@ export function createSetupService({
      * the tested identity are cleared (migration 117 refuses any other
      * completion). When the sign-in values Atlas would use are no longer the
      * tested ones, the test is cleared instead and a new one is asked for.
-     * `{ restart: true }`: the stored settings apply at the next start.
+     * `{ restart: true }`: the stored sign-in and mail settings apply at the
+     * next start. The organization's names apply at once (DG-505, owner
+     * decision 2026-12-01): this server shows them from the next page it
+     * serves; another running instance picks them up at its next start.
      *
      * DG-401 (owner decision 2026-12-01): with Atlas's own sign-in and email
      * and password on, `administrator` (`{ email, password, name? }`, the
@@ -791,11 +830,20 @@ export function createSetupService({
         throw new SetupValidationError(
           "The sign-in settings changed after the test. Test sign-in again; the person who signs in becomes the first administrator.",
         );
+      if (outcome?.restart) await applyInEffect();
       return outcome;
     },
     /** The stored organization override (server start reads it, slice C). */
     storedOrganization() {
       return store.read((tx) => storedOrganization(tx));
+    },
+    /**
+     * DG-505: the organization's names in effect (the environment's, else
+     * what a completed setup stored), each null when nothing sets it. The
+     * development start puts them in effect, as a deployment's start does.
+     */
+    organizationInEffect() {
+      return store.read((tx) => organizationInEffect(tx));
     },
   });
 

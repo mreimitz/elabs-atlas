@@ -508,7 +508,7 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     }),
   });
   let rpc = 1;
-  const find = async (args) => {
+  const find = async (args, who = pat) => {
     const body = {
       jsonrpc: "2.0",
       id: rpc++,
@@ -516,7 +516,7 @@ test("the ranked search answers every fixture case through the HTTP route and ke
       params: { name: "find", arguments: { verb: "search", ...args } },
     };
     const response = await protocol.request(classifyMessage(body), {
-      actor: pat.actor,
+      actor: who.actor,
       requestId: randomUUID(),
       logger: () => {},
       bodyBytes: Buffer.byteLength(JSON.stringify(body)),
@@ -673,6 +673,57 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     roadmap.counts?.all ?? 0,
     roadmap.items.length,
     "the count holds only what the caller may read",
+  );
+  // DG-64 S3b: the same through MCP find's match evidence (DG-481). d07,
+  // in the folder Pat cannot read, matches every query below; it never
+  // becomes an item, and no item's evidence (match, missing, parts and
+  // their snippets) carries its text. d02, which Pat reads, answers the
+  // same query with its evidence; Dave, who reads d07, gets d07's.
+  const secretId = ids.get("d07");
+  const evidenceText = (item) =>
+    JSON.stringify([item.match, item.missing, item.parts]);
+  for (const query of [
+    "zebrafinch",
+    "secret roadmap zebrafinch",
+    "sovereign disaster recovery warehouse",
+    "hybrid architecture",
+  ]) {
+    const found = await find({ query });
+    for (const item of found.items) {
+      assert.notEqual(item.id, secretId, `find ${query}: d07 is no item`);
+      assert.notEqual(item.reference, `ws/${secretId}`, query);
+      assert.doesNotMatch(evidenceText(item), /zebrafinch/i, query);
+      assert.doesNotMatch(evidenceText(item), /warehouse and the/i, query);
+    }
+    assert.ok(!JSON.stringify(found.items).includes(secretId), query);
+    // The whole answer too: its hint is a fixed sentence, its cursor sealed
+    // and its timeline counts, so no field may carry d07's id or text.
+    assert.ok(!JSON.stringify(found).includes(secretId), query);
+    assert.doesNotMatch(JSON.stringify(found), /zebrafinch/i, query);
+    // The reader control: Dave, who reads d07, finds it with this query.
+    const davesItems = (await find({ query }, dave)).items;
+    assert.ok(
+      davesItems.some((item) => item.id === secretId),
+      `find ${query}: d07 is Dave's item`,
+    );
+  }
+  const readableEvidence = await find({ query: "hybrid architecture" });
+  const d02Found = readableEvidence.items.find(
+    (item) => item.id === ids.get("d02"),
+  );
+  assert.ok(d02Found, "the readable control is an item");
+  assert.equal(typeof d02Found.match, "string");
+  assert.ok(
+    d02Found.parts?.some((part) => typeof part.snippet === "string"),
+    `the readable control shows its evidence: ${JSON.stringify(d02Found)}`,
+  );
+  const davesFound = await find({ query: "zebrafinch" }, dave);
+  const d07Found = davesFound.items.find((item) => item.id === secretId);
+  assert.ok(d07Found, "d07 is Dave's to find");
+  assert.equal(typeof d07Found.match, "string");
+  assert.ok(
+    d07Found.parts?.some((part) => /zebrafinch/i.test(part.snippet ?? "")),
+    `Dave sees d07's evidence: ${JSON.stringify(d07Found)}`,
   );
   const quiet = await search({ query: "night", typing: "true" });
   assert.ok(
@@ -1108,6 +1159,26 @@ test("the ranked search answers every fixture case through the HTTP route and ke
   assert.equal(patsTypo.stage, "none");
   assert.deepEqual(patsTypo.items, []);
   assert.ok(!JSON.stringify(patsTypo).toLowerCase().includes("quillwort"));
+  // DG-64 S3b: MCP find the same way. Pat's items are the pond alone, with
+  // its evidence; the pinned and the catalogued diagram (readable folder,
+  // unreadable part) are no item and lend no evidence; the typo names no
+  // correction. Dave, who reads both parts, finds the pinned diagram.
+  const patsFind = await find({ query: "bladderwort" });
+  assert.deepEqual(
+    patsFind.items.map((item) => item.id),
+    [pondId],
+  );
+  assert.equal(typeof patsFind.items[0].match, "string");
+  assert.doesNotMatch(JSON.stringify(patsFind.items), /quillwort/i);
+  assert.ok(!JSON.stringify(patsFind.items).includes(pinnedId));
+  assert.ok(!JSON.stringify(patsFind.items).includes(cataloguedId));
+  const patsFindTypo = await find({ query: "quilwort" });
+  assert.equal(patsFindTypo.corrected, undefined, "find names no correction");
+  assert.deepEqual(patsFindTypo.items, []);
+  const davesFind = await find({ query: "bladderwort" }, dave);
+  const pinnedFound = davesFind.items.find((item) => item.id === pinnedId);
+  assert.ok(pinnedFound, "the pinned diagram is Dave's to find");
+  assert.equal(typeof pinnedFound.match, "string");
 
   // Fix round 1, item 1: a date-only `to` keeps its whole day; a document
   // whose matched text changed mid-day on that date is found.

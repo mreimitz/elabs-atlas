@@ -226,7 +226,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // inviteEmail answers 409 email-invitations-off under single sign-on
   // without Google.
   // 1.49.0 (DG-401) email and password name the first administrator.
-  assert.equal(contract.info.version, "1.49.0");
+  // 1.50.0 (DG-504 milestone 2) the optional Idempotency-Key of the five creates.
+  assert.equal(contract.info.version, "1.50.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

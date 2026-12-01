@@ -13,8 +13,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   key and answer a repeat with it, so the write happens once: `submitFeedback`,
   `sendAnnouncement`, `approveProposal`, `approveFolderPublication` and `promoteImage` require
   it; `sendShareEmail`, `sendDocumentShareEmail` and `sendInvitationEmail` take it optionally
-  (DG-504 milestone 1, contract 1.47.0; see below). The test reads this list from the contract and
-  compares it with this one. Every other route refuses the header (400), so a client cannot
+  (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
+  `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below). The test
+  reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
   trash, restore and grant change) answers a repeat with 412 `precondition-failed`, because the
@@ -52,6 +53,31 @@ listed below before contract 1.47.0. With it:
 
 The MCP tools that send these emails are owner exclusions (the sharing emails, DG-133; the
 administration tools, RS-29 decision 4), so this key is HTTP only.
+
+### The optional key on the creates (DG-504)
+
+A new comment thread, a reply, a document, a story and a folder take the same optional
+`Idempotency-Key` (one UUID; any other value is 400). Without it each request creates again, as
+before. With it:
+
+- The answer is kept in the create's own transaction, in the shared `idempotency_results` store,
+  scoped to tenant, person and operation: a thread's key under `comment.thread.create`, a reply's
+  under `comment.reply`, a folder's under `folder.create`, and a document's or a story's under
+  DG-343's `content.create`. It holds the created ids only, never comment text, titles, YAML or
+  email addresses. There is no in-progress state: a concurrent repeat waits for the first on the
+  key's lock, then replays it.
+- A repeat with the same key and the same request answers the first item again, read as the caller
+  now, in the same shape as the first answer. Nothing is created, notified or audited a second
+  time.
+- If the item was since deleted, or the caller can no longer read it, the repeat answers what a
+  fresh read would: 404 `not-found` (a thread, reply, document or story the caller cannot see; a
+  folder in the Trash).
+- The same key with another request is 409 `idempotency-conflict`.
+
+**HTTP and MCP keys are separate for now.** A hosted MCP tool's `idempotencyKey` is kept in its own
+key space (`mcp.write`, or for a document and story create the MCP tool's own arguments under
+`content.create`), so an HTTP key never replays an MCP call, and the reverse. DG-504 milestone 3
+moves the matching MCP tools onto these service keys.
 
 ## Safe to repeat
 
@@ -148,7 +174,8 @@ nothing. The client shows the refusal; the change was made once.
 
 A repeat does the work twice. None of these takes a key today; the most harmful come first. The
 three email writes that did (sharing a folder, sharing a document, inviting) take an optional key
-since contract 1.47.0 (above); without it they still send again.
+since contract 1.47.0, and a new comment thread, a reply, a document, a story and a folder since
+contract 1.50.0 (DG-504 milestone 2, above); without it they still happen again.
 
 Emails a person receives twice:
 
@@ -159,12 +186,7 @@ Emails a person receives twice:
 
 Records others see:
 
-- `createCommentThread`: a second thread with the same text.
-- `replyToCommentThread`: a second reply.
 - `uploadCommentPicture`: a second picture.
-- `createDocument`: a second document with the same title.
-- `createStory`: a second story.
-- `createFolder`: a second folder.
 - `createProject`: a second project below the caller's Personal root; a Public slug is refused
   (409 `project-slug-taken`).
 - `createProduct`: a second product below the caller's Personal root; a Public slug is refused

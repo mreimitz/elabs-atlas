@@ -1634,6 +1634,9 @@ export function createContentServices(config) {
     return {
       identity: { tenantId, actorId, operation, key: idempotencyKey },
       fingerprint: `sha256:${createHash("sha256").update(text).digest("hex")}`,
+      // DG-504: a key over the input as sent (the HTTP Idempotency-Key),
+      // not over a trusted caller's request (the hosted MCP's arguments).
+      sentInput: Object.hasOwn(request, "input"),
     };
   }
   /**
@@ -1664,7 +1667,9 @@ export function createContentServices(config) {
    * key's advisory lock. Read through the store's bounded calls (`lockOnly`, `getBounded`), which
    * size the record before reading it and charge it to the request's metadata budget, as an image
    * add's are. The same key with another request is `conflict` (409), as an image add's or an
-   * approval's is; a malformed record is `unavailable`.
+   * approval's is. For a key over the input as sent (the HTTP header) it is marked
+   * `idempotency: true` (not enumerable), so the HTTP routes answer 409 `idempotency-conflict`
+   * (DG-504); an MCP key's stays plain `conflict`. A malformed record is `unavailable`.
    */
   async function storedBinding(tx, state, retry, locked) {
     if (locked) await tx.idempotency.lockOnly(retry.identity);
@@ -1676,7 +1681,11 @@ export function createContentServices(config) {
     const record = stored.record;
     if (!record) return null;
     if (record.fingerprint !== retry.fingerprint)
-      throw new StoreError("conflict");
+      throw retry.sentInput
+        ? Object.defineProperty(new StoreError("conflict"), "idempotency", {
+            value: true,
+          })
+        : new StoreError("conflict");
     return contentBinding(retry.identity.operation, record.result);
   }
   /** Records the committed create's or save's binding in the same transaction. */

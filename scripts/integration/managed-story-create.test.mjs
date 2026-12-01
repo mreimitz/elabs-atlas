@@ -1489,4 +1489,47 @@ The first slide.
       );
     },
   );
+
+  // DG-504 milestone 2: the optional Idempotency-Key of the story create.
+  await t.test(
+    "DG-504: a keyed REST story create answers a repeat with the first story and another request with idempotency-conflict",
+    async () => {
+      const key = randomUUID();
+      const body = { folderId: team.id, title: "Keyed story", yaml: HOST };
+      const keyed = { "Idempotency-Key": key };
+      const first = await post(editor, "/api/v1/stories", body, keyed);
+      assert.equal(first.status, 201, first.body);
+      created.push(first.json.id);
+      const audits = async () =>
+        (await query("SELECT count(*)::int AS n FROM audit"))[0].n;
+      const before = { stories: await storyCount(), audit: await audits() };
+      const again = await post(editor, "/api/v1/stories", body, keyed);
+      assert.equal(again.status, 201, again.body);
+      assert.equal(again.json.id, first.json.id);
+      assert.equal(again.json.kind, "story");
+      for (const [path, other] of [
+        ["/api/v1/stories", { ...body, title: "Another keyed story" }],
+        // A document create under the story create's key is another request.
+        [
+          "/api/v1/documents",
+          {
+            folderId: team.id,
+            title: "Keyed story",
+            kind: "diagram",
+            yaml: 'diagram: "1"\nnodes: []\nedges: []\n',
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+        ],
+      ]) {
+        const refused = await post(editor, path, other, keyed);
+        assert.equal(refused.status, 409, refused.body);
+        assert.equal(refused.json.code, "idempotency-conflict");
+      }
+      assert.deepEqual(
+        { stories: await storyCount(), audit: await audits() },
+        before,
+      );
+    },
+  );
 });

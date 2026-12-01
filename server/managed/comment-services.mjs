@@ -15,6 +15,11 @@ import { DOCUMENT_ANCHOR_LIMITS } from "./comment-anchors-document.mjs";
 import { applySuggestion, locatePlainQuote } from "./document-sections.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import {
+  COMMENT_REPLY_OPERATION,
+  COMMENT_THREAD_CREATE_OPERATION,
+  createRequestKeys,
+} from "./request-keys.mjs";
+import {
   commentAccess,
   mentionable,
   requireEntryDeleter,
@@ -228,7 +233,10 @@ export function createCommentServices(config) {
       config.sources ?? createSourceSelection({ ...config, context: c }),
     limits = { ...COMMENT_LIMITS, ...(config.commentLimits ?? {}) },
     notifier = config.notifier ?? null,
-    content = config.contentServices ?? null;
+    content = config.contentServices ?? null,
+    // DG-504 milestone 2: the optional Idempotency-Key of a new thread and
+    // a reply (HTTP only).
+    keys = createRequestKeys(c);
 
   /**
    * One write transaction whose `fn(tx, notify)` may name the event to
@@ -421,8 +429,14 @@ export function createCommentServices(config) {
       });
     },
 
-    /** POST /api/v1/documents/{documentId}/comments */
-    async createThread(input) {
+    /**
+     * POST /api/v1/documents/{documentId}/comments. `idempotencyKey`
+     * (DG-504, HTTP only): the same key with the same request answers the
+     * first thread again, read as the caller now (a thread they can no
+     * longer see is `not-found`), with no second thread, notice or audit
+     * row; with another request `idempotency-conflict`.
+     */
+    async createThread({ idempotencyKey, ...input }) {
       exactInput(
         input,
         ["actor", "documentId", "requestId", "anchor", "body"],
@@ -438,6 +452,13 @@ export function createCommentServices(config) {
         ],
       );
       const { actor, documentId, requestId } = input;
+      const { actor: _a, requestId: _r, ...request } = input;
+      const retry = keys.retry(
+        actor,
+        COMMENT_THREAD_CREATE_OPERATION,
+        idempotencyKey,
+        request,
+      );
       const audit = commandAudit(
         actor,
         COMMENT_AUDIT_ACTIONS.create,
@@ -455,6 +476,16 @@ export function createCommentServices(config) {
       sanitizeText(input.body, limits.bodyChars);
       return notifying(async (tx, notify) => {
         const state = await c.authenticate(tx, actor);
+        const earlier = await keys.earlier(tx, retry, { lock: true });
+        if (earlier) {
+          const { a, t } = await visibleThread(
+            tx,
+            actor,
+            state,
+            earlier.threadId,
+          );
+          return threadView(tx, actor, a, t);
+        }
         const a = await access(tx, actor, state, documentId);
         const d = a.document;
         // A caller with draft access comments on the draft (the head);
@@ -505,6 +536,7 @@ export function createCommentServices(config) {
           resourceId: documentId,
           details: { threadId, anchorKind: anchor.kind, mode },
         });
+        await keys.keep(tx, retry, { version: 1, threadId });
         return threadView(tx, actor, a, t);
       });
     },
@@ -524,8 +556,12 @@ export function createCommentServices(config) {
       });
     },
 
-    /** POST /api/v1/comments/{threadId}/entries */
-    async reply(input) {
+    /**
+     * POST /api/v1/comments/{threadId}/entries. `idempotencyKey` (DG-504,
+     * HTTP only) as createThread's: a repeat answers the first reply again,
+     * read as the caller now.
+     */
+    async reply({ idempotencyKey, ...input }) {
       exactInput(
         input,
         ["actor", "threadId", "requestId", "body"],
@@ -533,8 +569,23 @@ export function createCommentServices(config) {
       );
       commandAudit(input.actor, COMMENT_AUDIT_ACTIONS.create, input.requestId);
       const via = viaOf(input.via);
+      const { actor: _a, requestId: _r, ...request } = input;
+      const retry = keys.retry(
+        input.actor,
+        COMMENT_REPLY_OPERATION,
+        idempotencyKey,
+        request,
+      );
       return notifying(async (tx, notify) => {
         const state = await c.authenticate(tx, input.actor);
+        const earlier = await keys.earlier(tx, retry, { lock: true });
+        if (earlier) {
+          await visibleThread(tx, input.actor, state, earlier.threadId);
+          const [e] = await tx.comments.entriesById([earlier.entryId]);
+          if (!e || e.threadId !== earlier.threadId)
+            throw new StoreError("not-found");
+          return entryDto(e, await authorMap(tx, [e.authorId]));
+        }
         const { a, t } = await visibleThread(
           tx,
           input.actor,
@@ -549,6 +600,11 @@ export function createCommentServices(config) {
         const e = await writeEntry(tx, a, input.actor, state, t, input, via);
         commentChanged(tx, a.document.id, input.requestId);
         notify(commentNote("comment-reply", input.actor, a, t, e));
+        await keys.keep(tx, retry, {
+          version: 1,
+          threadId: t.id,
+          entryId: e.id,
+        });
         return entryDto(e, await authorMap(tx, [e.authorId]));
       });
     },

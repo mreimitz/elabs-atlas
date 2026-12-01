@@ -1,6 +1,7 @@
 import { defineRoutes } from "./table.mjs";
 import {
   invalid,
+  keyedWriteError,
   paginate,
   protectedRead,
   protectedWrite,
@@ -99,14 +100,19 @@ const getRevision = protectedRead(
   }),
 );
 
-/** POST /api/v1/documents: CreateDocument (shared). 201 Document, no ETag. */
+/**
+ * POST /api/v1/documents: CreateDocument (shared). 201 Document, no ETag.
+ * DG-504: an optional Idempotency-Key, DG-343's `content.create` key; a
+ * repeat answers the first document, read again as the caller.
+ */
 const createDocument = protectedWrite(
-  { status: 201 },
-  async ({ actor, body, requestId, writes }) => {
+  { status: 201, idempotency: "optional", mapError: keyedWriteError },
+  async ({ actor, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.createDocument({
       actor,
       input: body,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value };
   },

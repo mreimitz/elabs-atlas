@@ -112,6 +112,10 @@ function fakeWrites(state) {
       record("createDocument", input);
       return { value: { id, created: "document" }, etag: ETAG };
     },
+    createStory: async (input) => {
+      record("createStory", input);
+      return { value: { id, created: "story" }, etag: ETAG };
+    },
     saveRevision: async (input) => {
       record("saveRevision", input);
       return { value: { id, documentId: input.documentId }, etag: ETAG };
@@ -756,6 +760,47 @@ test("the sharing emails answer a key's refusals as 409; writeError does not", a
   }
 });
 
+// DG-504 milestone 2: the folder, document and story creates take an
+// optional Idempotency-Key and pass it to the write adapter.
+const CREATES = [routes.createFolder, routes.createDocument];
+test("the creates pass an optional Idempotency-Key on and refuse a malformed one", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const creates = {
+    createFolder: routes.createFolder,
+    createDocument: routes.createDocument,
+    createStory: { method: "POST", path: "/api/v1/stories" },
+  };
+  const key = randomUUID();
+  for (const [name, route] of Object.entries(creates)) {
+    state.calls = [];
+    const keyed = await write(port, route, {
+      headers: { "Idempotency-Key": key },
+    });
+    assert.equal(keyed.status, 201, keyed.body);
+    assert.deepEqual(state.calls, [
+      {
+        name,
+        actor: state.calls[0].actor,
+        input: { x: 1 },
+        requestId: state.calls[0].requestId,
+        idempotencyKey: key,
+      },
+    ]);
+    // Without the header no key reaches the service.
+    const plain = await write(port, route);
+    assert.equal(plain.status, 201, plain.body);
+    assert.equal("idempotencyKey" in state.calls[1], false, name);
+    for (const bad of ["not-a-key", key.toUpperCase(), `${key}0`])
+      assertError(
+        await write(port, route, { headers: { "Idempotency-Key": bad } }),
+        400,
+        "invalid-request",
+      );
+    assert.equal(state.calls.length, 2, name);
+  }
+});
+
 test("If-Match and Idempotency-Key follow the contract per operation", async (t) => {
   const state = newState();
   const { port } = await running(t, { state });
@@ -771,9 +816,12 @@ test("If-Match and Idempotency-Key follow the contract per operation", async (t)
       400,
       "invalid-request",
     );
-  // No mounted command declares Idempotency-Key, so it is refused rather
-  // than silently ignored (a client must not believe a retry is deduplicated).
-  for (const route of Object.values(routes))
+  // Only the two creates declare an optional Idempotency-Key (DG-504
+  // milestone 2); every other command refuses it rather than silently
+  // ignoring it (a client must not believe a retry is deduplicated).
+  for (const route of Object.values(routes).filter(
+    (route) => !CREATES.includes(route),
+  ))
     assertError(
       await write(port, route, {
         headers: { "Idempotency-Key": randomUUID() },
@@ -1164,6 +1212,93 @@ test("the write adapter exposes only the eighteen delegating operations", async 
       },
     ],
   ]);
+});
+
+// DG-504 milestone 2: a keyed create's other request under the same key is
+// 409 idempotency-conflict; a content create marks its conflict so (a plain
+// conflict, an MCP key's among them, stays "conflict").
+test("a request key used for another request maps to 409 idempotency-conflict", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const keyed = () =>
+    Object.defineProperty(new StoreError("conflict"), "idempotency", {
+      value: true,
+    });
+  for (const route of [
+    ...CREATES,
+    { method: "POST", path: "/api/v1/stories" },
+  ]) {
+    state.fail = keyed();
+    assertError(await write(port, route), 409, "idempotency-conflict");
+    state.fail = new StoreError("idempotency-conflict");
+    assertError(await write(port, route), 409, "idempotency-conflict");
+    state.fail = new StoreError("conflict");
+    assertError(await write(port, route), 409, "conflict");
+  }
+  // HTTP only: writeError, which the MCP tools reuse, answers neither.
+  assert.equal(writeError(keyed()).code, "conflict");
+  assert.notEqual(
+    writeError(new StoreError("idempotency-conflict")).code,
+    "idempotency-conflict",
+  );
+});
+
+// DG-504 milestone 2: a keyed folder create passes its key on; a replay is
+// the first folder read again as the caller, and a folder they can no longer
+// read is that read's not-found.
+test("the write adapter replays a keyed folder create as a read of the first folder", async () => {
+  const seen = [];
+  let answer;
+  const adapter = domainWriteAdapter({
+    folderServices: {
+      create: async (input) => {
+        seen.push(["create", input]);
+        return answer;
+      },
+    },
+    contentServices: {},
+    readFolder: async (input) => {
+      seen.push(["read", input]);
+      if (input.folderId !== id) throw new StoreError("not-found");
+      return { value: { id, read: true }, etag: ETAG };
+    },
+  });
+  const input = { a: 1 },
+    idempotencyKey = randomUUID();
+  answer = { value: { id, created: true } };
+  assert.deepEqual(
+    await adapter.createFolder({ actor, input, requestId: "r" }),
+    answer,
+  );
+  answer = { replayedFolderId: id };
+  assert.deepEqual(
+    await adapter.createFolder({
+      actor,
+      input,
+      requestId: "r",
+      idempotencyKey,
+    }),
+    { value: { id, read: true }, etag: ETAG },
+  );
+  answer = { replayedFolderId: randomUUID() };
+  await assert.rejects(
+    adapter.createFolder({ actor, input, requestId: "r", idempotencyKey }),
+    (error) => error.code === "not-found",
+  );
+  assert.deepEqual(seen.slice(0, 3), [
+    ["create", { actor, input, requestId: "r" }],
+    ["create", { actor, input, requestId: "r", idempotencyKey }],
+    ["read", { actor, folderId: id }],
+  ]);
+  // Without a reader a replay fails closed.
+  const bare = domainWriteAdapter({
+    folderServices: { create: async () => ({ replayedFolderId: id }) },
+    contentServices: {},
+  });
+  await assert.rejects(
+    bare.createFolder({ actor, input, requestId: "r", idempotencyKey }),
+    (error) => error.code === "unavailable",
+  );
 });
 
 test("DG-343: the write adapter passes a content create's or save's idempotency key, and only when given", async () => {

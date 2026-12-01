@@ -1,5 +1,5 @@
 import { defineRoutes } from "./table.mjs";
-import { protectedWrite } from "./domain.mjs";
+import { keyedWriteError, protectedWrite } from "./domain.mjs";
 import { DOCUMENT_BODY_BYTES } from "./documents.mjs";
 
 /**
@@ -11,7 +11,8 @@ import { DOCUMENT_BODY_BYTES } from "./documents.mjs";
  * validated by the shared story compiler (an invalid story is 422 `validation-failed` with its
  * diagnostics); a folder the caller may not write, a reader's included, is the same 404 as an
  * unknown one, and an invalid body is 400, like the document create. 201 Document, no ETag. 503 until the
- * composition's write adapter offers `createStory`.
+ * composition's write adapter offers `createStory`. DG-504: an optional Idempotency-Key, as the
+ * document create's.
  */
 function withStoryWrites(handler) {
   return (context) => {
@@ -28,12 +29,13 @@ function withStoryWrites(handler) {
 
 const createStory = withStoryWrites(
   protectedWrite(
-    { status: 201 },
-    async ({ actor, body, requestId, writes }) => {
+    { status: 201, idempotency: "optional", mapError: keyedWriteError },
+    async ({ actor, body, requestId, writes, idempotencyKey }) => {
       const { value } = await writes.createStory({
         actor,
         input: body,
         requestId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
       return { body: value };
     },

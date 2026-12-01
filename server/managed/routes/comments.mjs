@@ -8,7 +8,14 @@ import {
   publicError,
   singleHeader,
 } from "./transport.mjs";
-import { UUID, invalid, parseQuery, writeError } from "./domain.mjs";
+import {
+  UUID,
+  idempotencyError,
+  invalid,
+  optionalKey,
+  parseQuery,
+  writeError,
+} from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { readBodyBytes } from "./multipart.mjs";
 import { assetResponseHeaders } from "../asset-validation.mjs";
@@ -24,8 +31,10 @@ import { COMMENT_LIMITS } from "../comment-services.mjs";
  * (503), for an unsafe method exact Origin plus the session-bound
  * `X-CSRF-Token` (403 `csrf-invalid`), the identity recheck (401/503),
  * canonical UUID path parameters and the exact query (400), `Idempotency-Key`
- * and `If-Match` refused (400), then for a JSON body `Content-Type:
- * application/json` and at most the route's `maxBodyBytes` (400/413).
+ * refused (400) except where the route takes it optionally (a new thread and
+ * a reply, DG-504: one UUID, passed on as `idempotencyKey`), `If-Match`
+ * refused (400), then for a JSON body `Content-Type: application/json` and
+ * at most the route's `maxBodyBytes` (400/413).
  *
  * Failures: an unknown or unreadable document, thread or entry is the 404
  * `not-found` of reading the document (existence never leaks); a visible
@@ -102,6 +111,11 @@ export function commentError(error) {
   return writeError(error);
 }
 
+/** `commentError` plus the Idempotency-Key refusals (DG-504): HTTP only. */
+function keyedCommentError(error) {
+  return idempotencyError(error) ?? commentError(error);
+}
+
 const STATUS = (value) => {
   if (!["open", "resolved", "all"].includes(value)) throw invalid();
   return value;
@@ -113,10 +127,17 @@ const uuidQuery = (value) => {
 
 /**
  * One comment route. `body`: "json" (an object), "bytes" (a raw picture) or
- * none; `query`: the accepted query keys; `run({ actor, params, query, body,
- * requestId, comments, req })` returns `{ status, body }` or `{ image }`.
+ * none; `query`: the accepted query keys; `idempotency`: "optional" takes
+ * the Idempotency-Key header (else refused); `run({ actor, params, query,
+ * body, requestId, comments, req, idempotencyKey })` returns `{ status, body
+ * }` or `{ image }`.
  */
-function commentRoute({ unsafe, body, query = {} }, run) {
+function commentRoute(
+  { unsafe, body, query = {}, idempotency = "forbidden" },
+  run,
+) {
+  const mapError =
+    idempotency === "optional" ? keyedCommentError : commentError;
   return async ({
     req,
     res,
@@ -149,7 +170,7 @@ function commentRoute({ unsafe, body, query = {} }, run) {
       for (const value of Object.values(params))
         if (!UUID.test(value)) throw invalid();
       const values = parseQuery(req.url, query);
-      if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+      const idempotencyKey = optionalKey(req, idempotency);
       if (singleHeader(req, "if-match") !== undefined) throw invalid();
       let input;
       if (body === "json") {
@@ -169,6 +190,7 @@ function commentRoute({ unsafe, body, query = {} }, run) {
         requestId: auditRequestId,
         comments,
         req,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
       if (unsafe && logger)
         logSafely(logger, {
@@ -177,7 +199,7 @@ function commentRoute({ unsafe, body, query = {} }, run) {
           auditRequestId,
         });
     } catch (error) {
-      const mapped = commentError(error);
+      const mapped = mapError(error);
       // As everywhere: clear cookies only after a definitive 401.
       if (publicError(mapped).status === 401)
         res.setHeader("Set-Cookie", clearedSessionCookies());
@@ -253,14 +275,15 @@ export const commentRoutes = defineRoutes([
     path: "/api/v1/documents/{documentId}/comments",
     maxBodyBytes: JSON_BODY_BYTES,
     handler: commentRoute(
-      { unsafe: true, body: "json" },
-      async ({ actor, params, body, requestId, comments }) => ({
+      { unsafe: true, body: "json", idempotency: "optional" },
+      async ({ actor, params, body, requestId, comments, idempotencyKey }) => ({
         status: 201,
         body: await comments.createThread({
           actor,
           documentId: params.documentId,
           requestId,
           ...pick(body, THREAD_KEYS),
+          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
         }),
       }),
     ),
@@ -332,14 +355,15 @@ export const commentRoutes = defineRoutes([
     path: "/api/v1/comments/{threadId}/entries",
     maxBodyBytes: JSON_BODY_BYTES,
     handler: commentRoute(
-      { unsafe: true, body: "json" },
-      async ({ actor, params, body, requestId, comments }) => ({
+      { unsafe: true, body: "json", idempotency: "optional" },
+      async ({ actor, params, body, requestId, comments, idempotencyKey }) => ({
         status: 201,
         body: await comments.reply({
           actor,
           threadId: params.threadId,
           requestId,
           ...pick(body, ENTRY_KEYS),
+          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
         }),
       }),
     ),

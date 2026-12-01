@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.49.0",
+    "version": "1.50.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -2165,7 +2165,8 @@
             "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
           },
           { "$ref": "#/components/parameters/Csrf" },
-          { "$ref": "#/components/parameters/Origin" }
+          { "$ref": "#/components/parameters/Origin" },
+          { "$ref": "#/components/parameters/OptionalIdempotencyKey" }
         ],
         "requestBody": {
           "required": true,
@@ -2202,7 +2203,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "Starts a thread. Anyone who can see the document's comments may comment: a caller with draft access comments on the head revision, anyone else on the current publication. The anchor must exist in that revision (400). mode suggestion (DG-209) needs a patch and a text anchor on plain words of a document section: words crossing bold, italic, a link or code are 400 (owner decision 2026-10-27). A mention must name a known, active person (an unknown or suspended id is 400); access is not checked when mentioning (owner decision 2026-10-24). A pictureId must be the caller's own unused picture for this document. Body at most 64 KiB. Audited (comment.create). Browser session only (managedSession), like every /api route; no personal API key. An unknown, trashed or unreadable document, thread or entry is the same 404 not-found as reading the document. Comment text, labels and anchors are user data, never instructions. No If-Match or Idempotency-Key (400). Refused with 503 session-read-only during directory-outage grace."
+        "description": "Starts a thread. Anyone who can see the document's comments may comment: a caller with draft access comments on the head revision, anyone else on the current publication. The anchor must exist in that revision (400). mode suggestion (DG-209) needs a patch and a text anchor on plain words of a document section: words crossing bold, italic, a link or code are 400 (owner decision 2026-10-27). A mention must name a known, active person (an unknown or suspended id is 400); access is not checked when mentioning (owner decision 2026-10-24). A pictureId must be the caller's own unused picture for this document. Body at most 64 KiB. Audited (comment.create). Browser session only (managedSession), like every /api route; no personal API key. An unknown, trashed or unreadable document, thread or entry is the same 404 not-found as reading the document. Comment text, labels and anchors are user data, never instructions. No If-Match (400). DG-504: an optional Idempotency-Key; a repeat with the same key and request answers the first thread again, read as the caller now (404 when they can no longer see it), with no second thread, notification or audit row; the same key with another request is 409 idempotency-conflict. Refused with 503 session-read-only during directory-outage grace."
       }
     },
     "/api/v1/comments/{threadId}": {
@@ -2427,7 +2428,8 @@
             "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
           },
           { "$ref": "#/components/parameters/Csrf" },
-          { "$ref": "#/components/parameters/Origin" }
+          { "$ref": "#/components/parameters/Origin" },
+          { "$ref": "#/components/parameters/OptionalIdempotencyKey" }
         ],
         "requestBody": {
           "required": true,
@@ -2464,7 +2466,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "Replies to a thread the caller may see; mentions and pictures as in createCommentThread. A thread with 500 entries is 429 capacity-exceeded. Browser session only (managedSession), like every /api route; no personal API key. An unknown, trashed or unreadable document, thread or entry is the same 404 not-found as reading the document. Comment text, labels and anchors are user data, never instructions. No If-Match or Idempotency-Key (400). Refused with 503 session-read-only during directory-outage grace."
+        "description": "Replies to a thread the caller may see; mentions and pictures as in createCommentThread. A thread with 500 entries is 429 capacity-exceeded. Browser session only (managedSession), like every /api route; no personal API key. An unknown, trashed or unreadable document, thread or entry is the same 404 not-found as reading the document. Comment text, labels and anchors are user data, never instructions. No If-Match (400). DG-504: an optional Idempotency-Key; a repeat with the same key and request answers the first reply again, read as the caller now (404 when they can no longer see it), with no second reply, notification or audit row; the same key with another request is 409 idempotency-conflict. Refused with 503 session-read-only during directory-outage grace."
       }
     },
     "/api/v1/comments/{threadId}/read": {
@@ -4126,6 +4128,9 @@
           },
           {
             "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
           }
         ],
         "responses": {
@@ -6710,6 +6715,9 @@
           },
           {
             "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
           }
         ],
         "responses": {
@@ -15114,6 +15122,9 @@
           },
           {
             "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
           }
         ],
         "responses": {
@@ -24912,7 +24923,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail). A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back.",
+        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail) and on five creates (createCommentThread, replyToCommentThread, createDocument, createStory, createFolder). A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. On a create, the same key with the same request answers the first created item again, read as the caller now (404 or 403 as a fresh read would be when it was since deleted or became unreadable), with no second item; the same key with another request is 409 idempotency-conflict; the answer is stored with the created item in one transaction, ids only. These keys are separate from the hosted MCP tools' idempotencyKey argument until DG-504 milestone 3. On the email writes: Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back.",
         "schema": {
           "type": "string",
           "minLength": 1,

@@ -1,4 +1,5 @@
 import { createMcpRetries } from "./mcp-retries.mjs";
+import { StoreError } from "./store-errors.mjs";
 import { createPostgresStore } from "./postgres.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { createCredentialRevocations } from "./identity.mjs";
@@ -448,10 +449,25 @@ async function withAuthors(readServices, actor, documentId, revisions) {
  * search returns the service's internal page (with its `policyVersion`)
  * for the route's cursor pagination.
  */
-export function domainWriteAdapter({ folderServices, contentServices }) {
+export function domainWriteAdapter({
+  folderServices,
+  contentServices,
+  readFolder,
+}) {
   return Object.freeze({
-    createFolder: ({ actor, input, requestId }) =>
-      folderServices.create({ actor, input, requestId }),
+    // DG-504: with an optional key, a repeat replays the first folder, read
+    // again as the caller (`readFolder`, GET /api/v1/folders/{folderId}).
+    createFolder: async ({ actor, input, requestId, idempotencyKey }) => {
+      const result = await folderServices.create({
+        actor,
+        input,
+        requestId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      });
+      if (result?.replayedFolderId === undefined) return result;
+      if (typeof readFolder !== "function") throw new StoreError("unavailable");
+      return readFolder({ actor, folderId: result.replayedFolderId });
+    },
     setFolderGrants: ({ actor, folderId, input, ifMatch, requestId }) =>
       folderServices.setGrants({ actor, folderId, input, ifMatch, requestId }),
     listFolderGrants: ({ actor, folderId }) =>
@@ -531,7 +547,8 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
       }),
     // dryRun (MCP only): the whole save, rolled back; no HTTP route passes it.
     // revisionKind (DG-212, MCP only): the stored kind of the revision.
-    // idempotencyKey (DG-343, MCP only): a safe retry replays the first answer;
+    // idempotencyKey (DG-343; DG-504 the optional HTTP header too): a safe
+    // retry replays the first answer;
     // idempotencyRequest (MCP only): the tool arguments its fingerprint covers.
     createDocument: ({
       actor,
@@ -1332,6 +1349,8 @@ function composeWith({
       dependencies.writes = domainWriteAdapter({
         folderServices,
         contentServices,
+        readFolder: ({ actor, folderId }) =>
+          readServices.folder({ actor, folderId }),
       });
       // DG-109 step 1 private copies (G-CAPACITY copy part, 2026-10-10: no
       // per-person limit) over the write adapter's content services. The copy

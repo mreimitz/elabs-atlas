@@ -12,6 +12,7 @@ import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { compileRoutes } from "../../server/managed/routes/table.mjs";
 import {
+  commentError,
   commentRoutes,
   commentsAdapter,
 } from "../../server/managed/routes/comments.mjs";
@@ -267,12 +268,35 @@ test("path, query, header and body checks refuse with 400 or 413 before the serv
     ["GET", "/api/v1/me/comments?status=mine"],
     ["GET", `/api/v1/documents/${doc}/people?q=a&q=b`],
     ["GET", `/api/v1/comments/${thread}`, { headers: { "If-Match": '"x"' } }],
+    // DG-504: only a new thread and a reply take the key; the other
+    // writes refuse it, and a malformed key is refused everywhere.
+    [
+      "PATCH",
+      `/api/v1/comments/${thread}`,
+      {
+        body: { status: "resolved" },
+        headers: { "Idempotency-Key": randomUUID() },
+      },
+    ],
+    [
+      "POST",
+      `/api/v1/comments/${thread}/read`,
+      { headers: { "Idempotency-Key": randomUUID() } },
+    ],
     [
       "POST",
       `/api/v1/documents/${doc}/comments`,
       {
         body: { anchor: { kind: "story", stepIndex: 0 }, body: "Hi" },
-        headers: { "Idempotency-Key": randomUUID() },
+        headers: { "Idempotency-Key": "not-a-key" },
+      },
+    ],
+    [
+      "POST",
+      `/api/v1/comments/${thread}/entries`,
+      {
+        body: { body: "Hi" },
+        headers: { "Idempotency-Key": randomUUID().toUpperCase() },
       },
     ],
     [
@@ -329,6 +353,49 @@ test("path, query, header and body checks refuse with 400 or 413 before the serv
   });
   assert.equal(big.status, 413);
   assert.deepEqual(state.calls, []);
+});
+
+// DG-504 milestone 2: a new thread and a reply pass an optional
+// Idempotency-Key on as `idempotencyKey`, and only when it is sent.
+test("a new thread and a reply pass an optional Idempotency-Key on", async (t) => {
+  const { state, dependencies } = fakes();
+  const { port } = await running(t, dependencies);
+  const key = randomUUID();
+  for (const [name, , path, body] of ROUTES.filter(([name]) =>
+    ["createThread", "reply"].includes(name),
+  )) {
+    state.calls.length = 0;
+    const keyed = await call(port, "POST", path, {
+      body,
+      headers: { "Idempotency-Key": key },
+    });
+    assert.equal(keyed.status, 201, name);
+    assert.equal(state.calls[0].name, name);
+    assert.equal(state.calls[0].input.idempotencyKey, key, name);
+    const plain = await call(port, "POST", path, { body });
+    assert.equal(plain.status, 201, name);
+    assert.equal("idempotencyKey" in state.calls[1].input, false, name);
+  }
+});
+
+// DG-504 milestone 2: the key's refusal is 409 on the new thread and the
+// reply only; commentError, which the MCP comment tools reuse, never answers
+// it (the tools learn it with their own contract bump).
+test("a new thread and a reply answer a key's refusal as 409; commentError does not", async (t) => {
+  const refused = new StoreError("idempotency-conflict");
+  const { dependencies } = fakes({ createThread: refused, reply: refused });
+  const { port } = await running(t, dependencies);
+  for (const [name, , path, body] of ROUTES.filter(([name]) =>
+    ["createThread", "reply"].includes(name),
+  )) {
+    const res = await call(port, "POST", path, {
+      body,
+      headers: { "Idempotency-Key": randomUUID() },
+    });
+    assert.equal(res.status, 409, name);
+    assert.equal(res.json?.code, "idempotency-conflict", name);
+  }
+  assert.notEqual(commentError(refused).code, "idempotency-conflict");
 });
 
 test("services get the caller, a fresh audit request ID and no `via`; the log links both IDs", async (t) => {

@@ -498,7 +498,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // inviteEmail answers 409 email-invitations-off under single sign-on
   // without Google.
   // 1.49.0 (DG-401) email and password name the first administrator.
-  assert.equal(contract.info.version, "1.49.0");
+  // 1.50.0 (DG-504 milestone 2) the optional Idempotency-Key of the five creates.
+  assert.equal(contract.info.version, "1.50.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

@@ -21,7 +21,7 @@ A lost answer, a proxy retry or an MCP client calling a tool again after a timeo
 ## Milestones
 
 - [x] The three sharing and invitation email writes declare an optional Idempotency-Key in schema/managed-api.v1.json and the contract document; a repeat with the same key answers the first result and sends no second email (fail-without-fix test per route).
-- [ ] Comment thread, reply, document, story and folder creation accept the same optional key with the same repeat behaviour; docs/managed-repeated-requests.md moves each covered write to 'Protected by the contract' and its contract test still passes.
+- [x] Comment thread, reply, document, story and folder creation accept the same optional key with the same repeat behaviour; docs/managed-repeated-requests.md moves each covered write to 'Protected by the contract' and its contract test still passes.
 - [ ] The matching MCP tools pass a key through to the same services (in this item), documented in docs/managed-mcp.md with a contract version bump.
 
 ## Linked research

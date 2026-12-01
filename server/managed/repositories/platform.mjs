@@ -101,6 +101,11 @@ export const IDEMPOTENT_RESULTS = Object.freeze({
   // verb and the first answer's pins (ids, etags, versions, flags), never its
   // text (mcp-retry-binding.mjs).
   [MCP_WRITE_OPERATION]: validateMcpWriteBinding,
+  // DG-504 milestone 2: a keyed HTTP comment thread, reply or folder create
+  // keeps the created ids only (request-keys.mjs).
+  "comment.thread.create": idBinding(["threadId"]),
+  "comment.reply": idBinding(["threadId", "entryId"]),
+  "folder.create": idBinding(["folderId"]),
 });
 function idempotencyIdentity({ tenantId, actorId, operation, key }) {
   [tenantId, actorId, key].forEach(requireUuid);

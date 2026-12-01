@@ -472,12 +472,18 @@ export function optionalKey(req, idempotency) {
 
 /**
  * DG-504: the optional Idempotency-Key's refusals, for the HTTP routes that
- * declare the key only. `writeError` (and every mapper an MCP tool uses)
+ * declare the key only (the emails and, from milestone 2, the creates). `writeError` (and every mapper an MCP tool uses)
  * never answers these codes: the tools learn them with their own contract
  * bump. Returns undefined for any other failure.
  */
 export function idempotencyError(error) {
   switch (error?.name === "StoreError" ? error.code : undefined) {
+    case "conflict":
+      // A keyed content create's other request under the same key: the
+      // content services mark that conflict (HTTP keys only).
+      return error.idempotency === true
+        ? idempotencyError({ name: "StoreError", code: "idempotency-conflict" })
+        : undefined;
     case "idempotency-conflict":
       return new TransportError(
         409,

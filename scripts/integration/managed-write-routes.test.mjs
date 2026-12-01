@@ -887,6 +887,177 @@ test("mounted write routes run CSRF, policy and transactions on PostgreSQL", asy
     },
   );
 
+  // DG-504 milestone 2: the optional Idempotency-Key of the creates.
+  await t.test(
+    "DG-504: a keyed folder, document, comment thread and reply create answers a repeat with the first item, read as the caller now",
+    async () => {
+      const snapshot = async () => ({
+        folders: await count("folders"),
+        documents: await count("documents"),
+        revisions: await count("revisions"),
+        threads: await count("comment_threads"),
+        entries: await count("comment_entries"),
+        audit: await count("audit"),
+        outbox: await count("event_outbox"),
+      });
+      const keyed = (key) => ({ "Idempotency-Key": key });
+      const withoutBody = ({ "Content-Type": _, ...rest }) => rest;
+      // Each create, sent twice with one key, then with another request.
+      // `model`: the projection checked (none for the comment answers);
+      // `idOf`: the created item's id in the answer.
+      async function repeated(
+        who,
+        path,
+        body,
+        otherBody,
+        model,
+        idOf = (json) => json.id,
+      ) {
+        const key = randomUUID();
+        const first = await send("POST", path, who, body, keyed(key));
+        assert.equal(first.status, 201, first.body);
+        if (model) validateManagedModel(model, first.json);
+        const before = await snapshot();
+        const again = await send("POST", path, who, body, keyed(key));
+        assert.equal(again.status, 201, again.body);
+        if (model) validateManagedModel(model, again.json);
+        assert.equal(idOf(again.json), idOf(first.json));
+        assert.ok(idOf(first.json));
+        assertError(
+          await send("POST", path, who, otherBody, keyed(key)),
+          409,
+          "idempotency-conflict",
+        );
+        // Nothing was created, audited or announced twice.
+        assert.deepEqual(await snapshot(), before);
+        // The stored answer holds the created ids only.
+        const [stored] = (
+          await db.query(
+            "SELECT result FROM idempotency_results WHERE key=$1",
+            [key],
+          )
+        ).rows;
+        assert.ok(
+          Object.keys(stored.result).every(
+            (name) => name === "version" || name.endsWith("Id"),
+          ),
+          JSON.stringify(stored.result),
+        );
+        return { key, first };
+      }
+      const folderCreate = await repeated(
+        owner,
+        "/api/v1/folders",
+        childInput(shared.id, "Keyed child"),
+        childInput(shared.id, "Another child"),
+        "Folder",
+      );
+      const documentCreate = await repeated(
+        author,
+        "/api/v1/documents",
+        { ...documentInput(shared.id), title: "Keyed document" },
+        { ...documentInput(shared.id), title: "Another document" },
+        "Document",
+      );
+      const documentId = documentCreate.first.json.id;
+      const threadBody = (body) => ({
+        anchor: { kind: "element", elementId: "root" },
+        anchorLabel: "Node root",
+        mode: "comment",
+        body,
+      });
+      const threadCreate = await repeated(
+        author,
+        `/api/v1/documents/${documentId}/comments`,
+        threadBody("Keyed thread."),
+        threadBody("Another thread."),
+        null,
+        (json) => json.thread.id,
+      );
+      const threadId = threadCreate.first.json.thread.id;
+      const replyCreate = await repeated(
+        author,
+        `/api/v1/comments/${threadId}/entries`,
+        { body: "Keyed reply." },
+        { body: "Another reply." },
+        null,
+      );
+      // A malformed key is 400 before any write.
+      const before = await snapshot();
+      assertError(
+        await send(
+          "POST",
+          "/api/v1/documents",
+          author,
+          documentInput(shared.id),
+          keyed("not-a-key"),
+        ),
+        400,
+        "invalid-request",
+      );
+      assert.deepEqual(await snapshot(), before);
+
+      // Since deleted: a repeat answers what a fresh read would, 404.
+      const folderPath = `/api/v1/folders/${folderCreate.first.json.id}`;
+      const folderRead = await get(folderPath, owner);
+      assert.equal(folderRead.status, 200, folderRead.body);
+      const folderGone = await call(port, folderPath, {
+        method: "DELETE",
+        headers: withoutBody(
+          headers(owner, { "If-Match": folderRead.headers.etag }),
+        ),
+      });
+      assert.ok([200, 204].includes(folderGone.status), folderGone.body);
+      assertError(await get(folderPath, owner), 404, "not-found");
+      assertError(
+        await send(
+          "POST",
+          "/api/v1/folders",
+          owner,
+          childInput(shared.id, "Keyed child"),
+          keyed(folderCreate.key),
+        ),
+        404,
+        "not-found",
+      );
+      const documentPath = `/api/v1/documents/${documentId}`;
+      const documentRead = await get(documentPath, author);
+      assert.equal(documentRead.status, 200, documentRead.body);
+      const documentGone = await call(port, documentPath, {
+        method: "DELETE",
+        headers: withoutBody(
+          headers(author, { "If-Match": documentRead.headers.etag }),
+        ),
+      });
+      assert.ok([200, 204].includes(documentGone.status), documentGone.body);
+      assertError(await get(documentPath, author), 404, "not-found");
+      const afterDeletes = await snapshot();
+      for (const [path, body, key] of [
+        [
+          "/api/v1/documents",
+          { ...documentInput(shared.id), title: "Keyed document" },
+          documentCreate.key,
+        ],
+        [
+          `/api/v1/documents/${documentId}/comments`,
+          threadBody("Keyed thread."),
+          threadCreate.key,
+        ],
+        [
+          `/api/v1/comments/${threadId}/entries`,
+          { body: "Keyed reply." },
+          replyCreate.key,
+        ],
+      ])
+        assertError(
+          await send("POST", path, author, body, keyed(key)),
+          404,
+          "not-found",
+        );
+      assert.deepEqual(await snapshot(), afterDeletes);
+    },
+  );
+
   await t.test(
     "G-REVOCATION grace: reads continue, a document create is 503 session-read-only and writes nothing",
     async () => {

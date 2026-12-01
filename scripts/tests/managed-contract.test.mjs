@@ -5337,8 +5337,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // (optional Idempotency-Key on the email writes) follows, and DG-399 B2's
   // 1.48.0 (the methods answer names sso; inviteEmail answers 409
   // email-invitations-off under single sign-on without Google); 1.49.0 names
-  // the first administrator by email and password and is the file's version.
-  assert.equal(contract.info.version, "1.49.0");
+  // the first administrator by email and password; DG-504 milestone 2's
+  // 1.50.0 (the optional Idempotency-Key on the five creates) is the file's
+  // version.
+  assert.equal(contract.info.version, "1.50.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5979,4 +5981,32 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   assert.ok(!tools.includes("markHomeSeen"));
   const mark = mcp.exclusions.excluded.find((e) => e.family === "home-mark");
   assert.deepEqual(mark.operations, ["markHomeSeen"]);
+});
+
+// DG-504 milestones 1 and 2: exactly the three emails and the five creates
+// declare the optional Idempotency-Key, each with its 409.
+test("DG-504: the optional Idempotency-Key is declared on exactly the emails and the creates", () => {
+  const optional = operations
+    .filter((op) =>
+      (op.parameters ?? []).some(
+        (p) => p.$ref === "#/components/parameters/OptionalIdempotencyKey",
+      ),
+    )
+    .map((op) => op.operationId)
+    .sort();
+  assert.deepEqual(optional, [
+    "createCommentThread",
+    "createDocument",
+    "createFolder",
+    "createStory",
+    "replyToCommentThread",
+    "sendDocumentShareEmail",
+    "sendInvitationEmail",
+    "sendShareEmail",
+  ]);
+  for (const name of optional)
+    assert.ok(
+      operations.find((op) => op.operationId === name).responses[409],
+      name,
+    );
 });

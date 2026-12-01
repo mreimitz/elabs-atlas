@@ -5,6 +5,7 @@ import { PRINCIPAL_SEARCH, principalQuery } from "../principal-search.mjs";
 import { folderBlockedMessage } from "../folder-trash.mjs";
 import {
   conflict,
+  idempotencyError,
   invalid,
   keyedWriteError,
   paginate,
@@ -58,21 +59,28 @@ export function createFolderError(error) {
   return writeError(error);
 }
 
+/** `createFolderError` plus the Idempotency-Key refusals (DG-504): HTTP only. */
+function keyedCreateFolderError(error) {
+  return idempotencyError(error) ?? createFolderError(error);
+}
+
 /**
  * POST /api/v1/folders: CreateFolder. 201 Folder, no ETag (the contract
  * declares none; read the folder for it). With a parent, the caller must be a
  * current manager of it (else 404). With `parentId: null` it is the
  * administrator root bootstrap: refused with 403 `forbidden` without current
  * administrator evidence, which no deployment has until G-IDENTITY names the
- * group.
+ * group. DG-504: an optional Idempotency-Key; a repeat answers the first
+ * folder, read again as the caller (404 when they can no longer read it).
  */
 const createFolder = protectedWrite(
-  { status: 201, mapError: createFolderError },
-  async ({ actor, body, requestId, writes }) => {
+  { status: 201, mapError: keyedCreateFolderError, idempotency: "optional" },
+  async ({ actor, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.createFolder({
       actor,
       input: body,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value };
   },

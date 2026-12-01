@@ -177,7 +177,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // inviteEmail answers 409 email-invitations-off under single sign-on
   // without Google.
   // 1.49.0 (DG-401) email and password name the first administrator.
-  assert.equal(managedContract.info.version, "1.49.0");
+  // 1.50.0 (DG-504 milestone 2) the optional Idempotency-Key of the five creates.
+  assert.equal(managedContract.info.version, "1.50.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

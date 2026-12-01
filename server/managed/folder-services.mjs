@@ -46,6 +46,7 @@ import { computeLockout } from "./move-lockout.mjs";
 import { createInvitationEmailLimit } from "./invitation-email.mjs";
 import { trashFolderTree } from "./folder-trash.mjs";
 import { createEmailKeys, unsent } from "./email-keys.mjs";
+import { FOLDER_CREATE_OPERATION, createRequestKeys } from "./request-keys.mjs";
 import { folderProduct, folderProfile } from "./profile-checks.mjs";
 import { profileOf } from "./project-release.mjs";
 import {
@@ -1047,6 +1048,8 @@ export function createFolderServices(config) {
     { store, settings, clock } = c,
     // DG-504: the optional Idempotency-Key of the two sharing emails.
     emailKeys = createEmailKeys(c),
+    // DG-504 milestone 2: the optional Idempotency-Key of a folder create.
+    requestKeys = createRequestKeys(c),
     // Per-credential and process-wide bound on directory searches; the
     // composition shares one instance with the administration directory
     // search (DG-130), so both draw on the same limits.
@@ -1472,7 +1475,15 @@ export function createFolderServices(config) {
     };
   }
   async function policyMutation(
-    { actor, input, folderId, ifMatch, requestId, project = null },
+    {
+      actor,
+      input,
+      folderId,
+      ifMatch,
+      requestId,
+      project = null,
+      retry = null,
+    },
     create,
   ) {
     validateRequest(create ? "CreateFolder" : "SetGrants", input);
@@ -1487,7 +1498,7 @@ export function createFolderServices(config) {
     if (defaultOwners && input.parentId === null)
       throw new StoreError("invalid-input");
     if (create && input.parentId === null)
-      return bootstrapRoot({ actor, input, requestId });
+      return bootstrapRoot({ actor, input, requestId, retry });
     const id = requireUuid(create ? input.parentId : folderId),
       action = create ? "folder.create" : "folder.manage";
     const audit = commandAudit(actor, action, requestId);
@@ -1559,6 +1570,9 @@ export function createFolderServices(config) {
     return store.transaction(
       async (tx) => {
         const state = await c.authenticate(tx, actor);
+        // DG-504: a concurrent duplicate waits on the key and replays.
+        const earlier = await requestKeys.earlier(tx, retry, { lock: true });
+        if (earlier) return { replayedFolderId: earlier.folderId };
         // Current authority precedes provisional mappings and aggregate preconditions.
         await manager(tx, actor, id, state);
         const locked = await tx.folders.get(id, { lock: true });
@@ -1641,6 +1655,11 @@ export function createFolderServices(config) {
               ...selected,
               audit,
             });
+        if (create)
+          await requestKeys.keep(tx, retry, {
+            version: 1,
+            folderId: value.id,
+          });
         if (project !== null) {
           const placed = await project.within(tx, { state, folder: value });
           return {
@@ -1678,7 +1697,7 @@ export function createFolderServices(config) {
    * they are among the selected owners or grants. Audited as a distinct
    * action in the same policy-epoch transaction.
    */
-  async function bootstrapRoot({ actor, input, requestId }) {
+  async function bootstrapRoot({ actor, input, requestId, retry = null }) {
     const audit = {
       ...commandAudit(actor, ADMINISTRATOR_AUDIT_ACTIONS.rootCreate, requestId),
     };
@@ -1697,6 +1716,8 @@ export function createFolderServices(config) {
     return store.transaction(
       async (tx) => {
         const state = await c.authenticate(tx, actor);
+        const earlier = await requestKeys.earlier(tx, retry, { lock: true });
+        if (earlier) return { replayedFolderId: earlier.folderId };
         const administrator = await administratorFact(tx, actor, state);
         if (!administrator) throw new StoreError("forbidden");
         const selected = await mappings(
@@ -1744,6 +1765,7 @@ export function createFolderServices(config) {
             details: { authority: administrator.source },
           },
         });
+        await requestKeys.keep(tx, retry, { version: 1, folderId: value.id });
         return {
           value: await withProfile(
             tx,
@@ -2888,7 +2910,31 @@ export function createFolderServices(config) {
         return subjects;
       },
     },
-    create: (input) => policyMutation(input, true),
+    /**
+     * CreateFolder. `idempotencyKey` (DG-504, HTTP only): the same key with
+     * the same request answers `{ replayedFolderId }` instead of creating a
+     * second folder, looked up before any directory work and again behind
+     * the key's lock in the writing transaction; the caller reads that
+     * folder as the person (a folder they can no longer read is
+     * `not-found`). The same key with another request is
+     * `idempotency-conflict`.
+     */
+    create: async ({ idempotencyKey, ...input }) => {
+      const retry = requestKeys.retry(
+        input.actor,
+        FOLDER_CREATE_OPERATION,
+        idempotencyKey,
+        { input: input.input },
+      );
+      if (retry) {
+        const earlier = await store.read(async (tx) => {
+          await c.authenticate(tx, input.actor, { effect: "mutation" });
+          return requestKeys.earlier(tx, retry, { lock: false });
+        });
+        if (earlier) return { replayedFolderId: earlier.folderId };
+      }
+      return policyMutation({ ...input, retry }, true);
+    },
     setGrants: (input) => policyMutation(input, false),
     /**
      * DG-260: creates a project folder `name` in `parentId` with the caller

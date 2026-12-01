@@ -24,6 +24,7 @@ import {
   ChartColumn,
   Download,
   Archive,
+  FileClock,
   Info,
   Keyboard,
   Lightbulb,
@@ -54,6 +55,7 @@ import { AdminAnnouncementsTab } from "./announcements-tab";
 import { AdminSignInSettingsTab } from "./sign-in-settings-tab";
 import type { SignInSettingsClient } from "./sign-in-settings-client";
 import { AdminUsersTab } from "../managed/admin/users-tab";
+import { AdminAuditTab } from "../managed/admin/audit-tab";
 import { PersonalActivityTab } from "../stats/personal-activity";
 import { StatisticsTab } from "../stats/statistics-page";
 import { AboutTab } from "./about-tab";
@@ -120,6 +122,7 @@ const TAB_ICONS: Record<
   feedback: Lightbulb,
   announcements: Megaphone,
   "sign-in": LogIn,
+  audit: FileClock,
   updates: Download,
   backup: Archive,
 };
@@ -467,6 +470,9 @@ export function SettingsSheet({
                 client={preview?.signInClient}
                 publicOrigin={preview?.mcpOrigin}
               />
+            </SettingsPanel>
+            <SettingsPanel value="audit" onShown={reveal}>
+              <AdminAuditTab />
             </SettingsPanel>
             {operations === "offered" ? (
               <>

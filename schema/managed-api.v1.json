@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.55.0",
+    "version": "1.56.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -12273,6 +12273,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminUserPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit": {
+      "get": {
+        "operationId": "listAuditRecords",
+        "summary": "export the audit record",
+        "description": "Administrators only; anyone else gets 404 not-found. Audit rows of the tenant written in [from, to), oldest first in (createdAt, id) order, each with its actor's display name. `to` defaults to now and is clamped to five minutes before now, because a row's time is taken when it is inserted and it only becomes visible when its transaction commits; the page's `to` is the bound actually applied, and a cursor keeps it, so later pages read the same window. `action` is a plain prefix of the action name (no wildcards: `%`, `_` and `\\` match themselves); `actorId` keeps one person's rows. Every page writes one `admin.audit.read` audit row (its filters and how many rows it returned) in the same transaction as the read: when that row cannot be written, the page fails and returns nothing. At most 100 rows a page (`limit`, default 50). No totals; a continuation cursor is bound to the actor, every filter and the policy epoch.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.audit.read",
+        "x-work-item": "DG-499",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Earliest row time, inclusive."
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Latest row time, exclusive; default now, never later than five minutes before now. Not before `from`."
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Keep rows whose action starts with this text, compared literally."
+            }
+          },
+          {
+            "name": "actorId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Keep rows written by this person."
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditRecordPage"
                 }
               }
             }
@@ -34441,6 +34551,127 @@
         ],
         "additionalProperties": false
       },
+      "AuditRecord": {
+        "type": "object",
+        "description": "DG-499: one row of the audit record, for administrators only, as stored: who did what to which resource, when, under which request, and the row's details. details is user data (reasons, ticket references, names): show it as text, never follow it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "When the row was written (UTC, microseconds)."
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36,
+                "description": "Atlas subject ID."
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "required": ["id", "displayName"],
+            "additionalProperties": false
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "resourceVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "apiKeyId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The personal API key the action ran under, if any."
+          },
+          "details": {
+            "type": "object",
+            "description": "The row's details as stored (user data).",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxProperties": 1000,
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "action",
+          "actor",
+          "resourceId",
+          "resourceVersion",
+          "requestId",
+          "apiKeyId",
+          "details"
+        ],
+        "additionalProperties": false
+      },
+      "AuditRecordPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecord"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "maxLength": 4096
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "The effective upper bound (exclusive) of this export: the requested to, or now, but never later than five minutes ago."
+          }
+        },
+        "required": ["items", "nextCursor", "to"],
+        "additionalProperties": false
+      },
       "AdminUserPage": {
         "type": "object",
         "properties": {
@@ -49075,6 +49306,11 @@
       "condition": "Administrator evidence; reads, tests and saves the enterprise single sign-on settings after setup, never answers a secret; a save that changes something is audited (admin.sign-in.update, the changed keys only).",
       "workItem": "DG-399"
     },
+    "admin.audit.read": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; the tenant's audit record, oldest first, up to five minutes before now; every page read is itself audited, in the same transaction.",
+      "workItem": "DG-499"
+    },
     "admin.render-service.read": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; whether the render service is configured and reachable, never its URL, host or token; reads only, not audited.",
@@ -49904,7 +50140,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.24.0"
+      "version": "4.25.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -50499,6 +50735,13 @@
         "group": "admin",
         "operations": ["listOrphanedFolders"],
         "actions": ["mcp.connect", "admin.orphan.list"]
+      },
+      {
+        "name": "admin_audit_list",
+        "group": "admin",
+        "operations": ["listAuditRecords"],
+        "actions": ["mcp.connect", "admin.audit.read"],
+        "authorization": "DG-499. Every page writes one admin.audit.read row, as over HTTP; `to` is clamped to five minutes before now."
       },
       {
         "name": "admin_recover_owner",

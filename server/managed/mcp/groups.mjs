@@ -230,6 +230,7 @@ const MEMBERS = {
     "admin_user_sign_out",
     "admin_set_administrator",
     "admin_orphaned_folders",
+    "admin_audit_list",
     "admin_recover_owner",
     "theme_read",
     "theme_write",

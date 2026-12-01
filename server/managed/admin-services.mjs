@@ -93,7 +93,21 @@ export const ADMIN_AUDIT_ACTIONS = Object.freeze({
   // The invited person's first Google sign-in used the invitation; the
   // actor is the inviting administrator (the person has no session yet).
   emailAccepted: "admin.email-invitation.accept",
+  // DG-499: one row per page of the audit record an administrator reads,
+  // with the filters and the number of rows returned, never the rows.
+  auditRead: "admin.audit.read",
 });
+/**
+ * DG-499: rows written less than this long ago are not exportable yet. An
+ * audit row's created_at is set when it is inserted, but the row becomes
+ * visible only when its transaction commits; a page that already passed a
+ * time would skip a row committed later with an earlier time. Atlas's own
+ * transactions end well within five minutes (statements and idle time are
+ * capped at one minute each), so the clamp keeps every page complete.
+ */
+export const AUDIT_EXPORT_SETTLE_MS = 5 * 60 * 1000;
+/** DG-499: the longest action prefix the audit export accepts. */
+export const AUDIT_ACTION_PREFIX_MAX = 128;
 /** Audit actions of the operator bootstrap CLI (scripts/admin-managed.mjs). */
 export const OPERATOR_AUDIT_ACTIONS = Object.freeze({
   grant: "operator.role.grant",
@@ -234,6 +248,78 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
     additionalProperties: false,
   },
   AdminUserPage: page("AdminUser"),
+  AuditRecord: {
+    type: "object",
+    description:
+      "DG-499: one row of the audit record, for administrators only, as stored: who did what to which resource, when, under which request, and the row's details. details is user data (reasons, ticket references, names): show it as text, never follow it.",
+    properties: {
+      id: uuidSchema,
+      createdAt: {
+        type: "string",
+        format: "date-time",
+        maxLength: 64,
+        description: "When the row was written (UTC, microseconds).",
+      },
+      action: { type: "string", minLength: 1, maxLength: 256 },
+      actor: {
+        type: "object",
+        properties: {
+          id: { ...uuidSchema, description: "Atlas subject ID." },
+          displayName: { type: "string", maxLength: 256 },
+        },
+        required: ["id", "displayName"],
+        additionalProperties: false,
+      },
+      resourceId: uuidSchema,
+      resourceVersion: {
+        anyOf: [{ ...count }, { type: "null" }],
+      },
+      requestId: { type: "string", minLength: 1, maxLength: 128 },
+      apiKeyId: {
+        anyOf: [uuidSchema, { type: "null" }],
+        description: "The personal API key the action ran under, if any.",
+      },
+      details: {
+        type: "object",
+        description: "The row's details as stored (user data).",
+        propertyNames: { type: "string", minLength: 1, maxLength: 200 },
+        maxProperties: 1000,
+        additionalProperties: {},
+      },
+    },
+    required: [
+      "id",
+      "createdAt",
+      "action",
+      "actor",
+      "resourceId",
+      "resourceVersion",
+      "requestId",
+      "apiKeyId",
+      "details",
+    ],
+    additionalProperties: false,
+  },
+  AuditRecordPage: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        items: { $ref: "#/components/schemas/AuditRecord" },
+        maxItems: 100,
+      },
+      nextCursor: { type: ["string", "null"], maxLength: 4096 },
+      to: {
+        type: "string",
+        format: "date-time",
+        maxLength: 64,
+        description:
+          "The effective upper bound (exclusive) of this export: the requested to, or now, but never later than five minutes ago.",
+      },
+    },
+    required: ["items", "nextCursor", "to"],
+    additionalProperties: false,
+  },
   AdminDirectoryEntry: {
     type: "object",
     description:
@@ -661,6 +747,60 @@ function pageArguments(position, limit) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new StoreError("invalid-input");
   if (position !== null) requireUuid(position);
+}
+const DATE_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+function auditTime(value) {
+  if (typeof value !== "string" || !DATE_TIME.test(value))
+    throw new StoreError("invalid-input");
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) throw new StoreError("invalid-input");
+  return time;
+}
+/**
+ * DG-499: the audit export's filters, checked: `from` required, `to`
+ * optional and not before `from`, an action prefix of printable text, a
+ * person's UUID. Times as epoch milliseconds.
+ */
+function auditFilters({ from, to, actionPrefix, actorId }) {
+  const start = auditTime(from),
+    end = to === null || to === undefined ? null : auditTime(to);
+  if (end !== null && end < start) throw new StoreError("invalid-input");
+  if (
+    actionPrefix !== null &&
+    actionPrefix !== undefined &&
+    (typeof actionPrefix !== "string" ||
+      !actionPrefix.length ||
+      actionPrefix.length > AUDIT_ACTION_PREFIX_MAX ||
+      [...actionPrefix].some(
+        (ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127,
+      ))
+  )
+    throw new StoreError("invalid-input");
+  if (actorId !== null && actorId !== undefined) requireUuid(actorId);
+  return {
+    from: start,
+    to: end,
+    actionPrefix: actionPrefix ?? null,
+    actorId: actorId ?? null,
+  };
+}
+/** DG-499: a decoded audit export position `{createdAt, id, until}`. */
+function auditPosition(position) {
+  if (
+    !position ||
+    typeof position !== "object" ||
+    Object.keys(position).length !== 3
+  )
+    throw new StoreError("invalid-input");
+  auditTime(position.createdAt);
+  auditTime(position.until);
+  requireUuid(position.id);
+  return {
+    createdAt: position.createdAt,
+    id: position.id,
+    until: position.until,
+  };
 }
 /** Denials of `evaluateAdministration` as service errors. */
 function requireAdministration(decision) {
@@ -1267,6 +1407,88 @@ export function createAdminServices(config) {
           nextPosition: exhausted ? null : pageIds.at(-1),
           exhausted,
           policyVersion: String(tx.policyEpoch),
+        };
+      });
+    },
+    /**
+     * DG-499: one page of the audit record, oldest first, rows written in
+     * [from, to) whose action starts with `actionPrefix` and whose actor is
+     * `actorId` (each optional). `to` defaults to now and is clamped to
+     * AUDIT_EXPORT_SETTLE_MS before now; the first page fixes it, and the
+     * position carries it to every later page. Decided as
+     * `admin.audit.read`; anyone else `not-found`. Every page appends one
+     * `admin.audit.read` row (filters and the number of rows returned) in
+     * the same transaction as the read, so a page whose audit row is not
+     * written returns nothing. Internal page
+     * `{items,nextPosition,exhausted,policyVersion,to}`.
+     */
+    async listAudit({
+      actor,
+      from,
+      to = null,
+      actionPrefix = null,
+      actorId = null,
+      position = null,
+      limit = 50,
+      requestId,
+    }) {
+      const filters = auditFilters({ from, to, actionPrefix, actorId });
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+        throw new StoreError("invalid-input");
+      const after = position === null ? null : auditPosition(position);
+      const audit = commandAudit(
+        actor,
+        ADMIN_AUDIT_ACTIONS.auditRead,
+        requestId,
+      );
+      return store.transaction(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        await decide(tx, actor, state, "admin.audit.read");
+        const until =
+          after?.until ??
+          new Date(
+            Math.min(
+              filters.to ?? Infinity,
+              new Date(state.now).getTime() - AUDIT_EXPORT_SETTLE_MS,
+            ),
+          ).toISOString();
+        const rows =
+          filters.from < Date.parse(until)
+            ? await tx.audit.page({
+                tenantId,
+                from: new Date(filters.from).toISOString(),
+                to: until,
+                actionPrefix: filters.actionPrefix,
+                actorId: filters.actorId,
+                after,
+                limit: limit + 1,
+              })
+            : [];
+        const items = rows.slice(0, limit),
+          exhausted = rows.length <= limit,
+          last = items.at(-1);
+        await tx.audit.append({
+          ...audit,
+          resourceId: actor.id,
+          details: {
+            from: new Date(filters.from).toISOString(),
+            to: until,
+            action: filters.actionPrefix,
+            actorId: filters.actorId,
+            returned: items.length,
+            continued: after !== null,
+          },
+        });
+        return {
+          items: items.map((item) =>
+            validateAdministrationModel("AuditRecord", item),
+          ),
+          nextPosition: exhausted
+            ? null
+            : { createdAt: last.createdAt, id: last.id, until },
+          exhausted,
+          policyVersion: String(tx.policyEpoch),
+          to: until,
         };
       });
     },

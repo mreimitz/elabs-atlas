@@ -939,6 +939,11 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         etag: ETAG2,
       }),
       listOrphanedFolders: method("listOrphanedFolders", page([])),
+      // DG-499: the audit export; its page says the bound it applied.
+      listAudit: method("listAudit", {
+        ...page([]),
+        to: "2026-11-01T00:05:00.000Z",
+      }),
       recoverOwnership: method("recoverOwnership", {
         value: { id: ID(40) },
         etag: ETAG2,
@@ -1653,6 +1658,7 @@ const VALID = {
   admin_user_sign_out: { subjectId: ID(8) },
   admin_set_administrator: { subjectId: ID(8), etag: ETAG, granted: true },
   admin_orphaned_folders: {},
+  admin_audit_list: { from: "2026-11-01T00:00:00Z" },
   admin_recover_owner: {
     folderId: ID(1),
     etag: ETAG,
@@ -1829,7 +1835,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.24.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0
+    version: "4.25.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1922,7 +1928,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.24.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0
+    version: "4.25.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0
   },
 };
 
@@ -3725,6 +3731,35 @@ test("administration tools answer not-found to everyone else, before validation"
     }
   }
   assert.deepEqual([...new Set(calls.map(([name]) => name))], ["gate"]);
+});
+
+test("DG-499: admin_audit_list, a read tool, hands the service a server-generated request ID for its own audit row", async (t) => {
+  const { mcp, calls } = build();
+  const port = await serve(t, { mcp });
+  const ids = [];
+  for (const args of [
+    { from: "2026-11-01T00:00:00Z" },
+    { from: "2026-11-01T00:00:00Z", action: "admin.", limit: 100 },
+  ]) {
+    const before = calls.length;
+    const { isError, value } = await tool(port, "admin_audit_list", args);
+    assert.equal(isError, false, JSON.stringify(value));
+    assert.deepEqual(value, {
+      items: [],
+      nextCursor: null,
+      to: "2026-11-01T00:05:00.000Z",
+    });
+    const [, argument] = calls
+      .slice(before)
+      .find(([method]) => method === "listAudit");
+    assert.match(
+      argument.requestId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    assert.equal(argument.actionPrefix, args.action ?? null);
+    ids.push(argument.requestId);
+  }
+  assert.notEqual(ids[0], ids[1], "a fresh request ID per call");
 });
 
 test("authentication: one bearer header only, cookies ignored, identical 401s", async (t) => {

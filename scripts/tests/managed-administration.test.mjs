@@ -114,6 +114,7 @@ const targeted = [
 test("administration actions are a separate registry, never content or session actions", () => {
   assert.deepEqual([...ADMINISTRATION_ACTIONS].sort(), [
     "admin.announcements.manage",
+    "admin.audit.read",
     "admin.design-defaults.manage",
     "admin.directory.search",
     "admin.email-invitation.manage",
@@ -1050,6 +1051,7 @@ test("administration text and response models are strict", () => {
       JSON.stringify(change),
     );
   assert.deepEqual(Object.values(ADMIN_AUDIT_ACTIONS).sort(), [
+    "admin.audit.read",
     "admin.email-invitation.accept",
     "admin.email-invitation.cancel",
     "admin.email-invitation.create",
@@ -1269,4 +1271,66 @@ test("administration services refuse malformed requests before any store work", 
     () => createAdminServices({ store, tenantId, credentialRevocations: {} }),
     /credential revocation registry/,
   );
+});
+
+// DG-499: the audit export's filters and position are checked before any
+// store work; a refused input reaches no transaction and writes no audit row.
+test("DG-499: the audit export refuses bad filters, limits and positions before any store work", async () => {
+  const tenantId = "00000000-0000-4000-8000-000000000001",
+    actor = { id: "00000000-0000-4000-8000-000000000003", tenantId };
+  let touched = 0;
+  const reached = new Error("store reached");
+  const store = {
+    read: async () => {
+      touched++;
+      throw reached;
+    },
+    transaction: async () => {
+      touched++;
+      throw reached;
+    },
+  };
+  const services = createAdminServices({ store, tenantId });
+  const from = "2026-11-01T00:00:00Z",
+    id = "00000000-0000-4000-8000-00000000c001";
+  for (const change of [
+    { from: undefined },
+    { from: "2026-11-01" },
+    { from: "yesterday" },
+    { from: "2026-13-01T00:00:00Z" },
+    { to: "2026-10-31T23:59:59Z" },
+    { actionPrefix: "" },
+    { actionPrefix: "x".repeat(129) },
+    { actionPrefix: "admin\nuser" },
+    { actionPrefix: 7 },
+    { actorId: "nobody" },
+    { limit: 0 },
+    { limit: 101 },
+    { limit: 1.5 },
+    { position: { createdAt: from, id } },
+    { position: { createdAt: from, id: "x", until: from } },
+    { position: { createdAt: "now", id, until: from } },
+    { position: { createdAt: from, id, until: from, extra: 1 } },
+  ])
+    await assert.rejects(
+      services.listAudit({ actor, from, requestId: "r", ...change }),
+      (e) => e.name === "StoreError" && e.code === "invalid-input",
+      JSON.stringify(change),
+    );
+  assert.equal(touched, 0);
+  // A good request reaches the store.
+  await assert.rejects(
+    services.listAudit({
+      actor,
+      from,
+      to: "2026-12-01T00:00:00.123456+01:00",
+      actionPrefix: "admin._x%\\",
+      actorId: actor.id,
+      position: { createdAt: "2026-11-02T00:00:00.000001Z", id, until: from },
+      limit: 100,
+      requestId: "r",
+    }),
+    reached,
+  );
+  assert.equal(touched, 1);
 });

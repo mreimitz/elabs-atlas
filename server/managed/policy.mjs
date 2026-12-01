@@ -96,6 +96,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-399 D7a: read, test and save the enterprise single sign-on settings
   // after setup (untargeted).
   "admin.sign-in.manage",
+  // DG-499: read and export the audit record by time range (untargeted);
+  // every page read writes its own `admin.audit.read` audit row.
+  "admin.audit.read",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

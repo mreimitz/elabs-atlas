@@ -21,6 +21,7 @@ import {
   adminRoutes,
 } from "../../server/managed/routes/admin.mjs";
 import {
+  AUDIT_EXPORT_SETTLE_MS,
   createAdminServices,
   validateAdministrationModel,
 } from "../../server/managed/admin-services.mjs";
@@ -1865,6 +1866,238 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
       // Only the read requests' idle touches changed nothing counted here.
       assert.deepEqual(after, before);
       outages.delete(gail.objectId);
+    },
+  );
+
+  await t.test(
+    "DG-499 audit export: literal action prefix, oldest first across microsecond ties, the settle clamp, cursors bound to the reader and the filters, one audit row per page",
+    async () => {
+      const audits = "/api/v1/admin/audit";
+      const fixture = async (action, createdAt, id = randomUUID()) => {
+        await db.query(
+          "INSERT INTO audit(id,actor_id,action,resource_id,request_id,details,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)",
+          [
+            id,
+            leo.actor.id,
+            action,
+            randomUUID(),
+            `fixture-${id}`,
+            { fixture: true },
+            createdAt,
+          ],
+        );
+        return id;
+      };
+      const readRows = async () =>
+        (
+          await db.query(
+            "SELECT actor_id,details FROM audit WHERE action='admin.audit.read' ORDER BY created_at,id",
+          )
+        ).rows;
+
+      // A day long ago that holds only these rows.
+      const day = "2020-01-01T00:00:00Z",
+        dayEnd = "2020-01-02T00:00:00Z";
+      for (const action of [
+        "admin._x",
+        "adminYzx",
+        "pct%1",
+        "pctZ1",
+        "back\\slash",
+        "backXslash",
+      ])
+        await fixture(action, "2020-01-01T01:00:00Z");
+      const actions = async (prefix) => {
+        const page = await get(
+          gail,
+          `${audits}?from=${day}&to=${dayEnd}&action=${encodeURIComponent(prefix)}`,
+        );
+        assert.equal(page.status, 200, page.body);
+        return page.json.items.map((item) => item.action);
+      };
+      // The prefix is literal: no LIKE wildcard or escape character.
+      assert.deepEqual(await actions("admin._x"), ["admin._x"]);
+      assert.deepEqual(await actions("admin_"), []);
+      assert.deepEqual(await actions("pct%"), ["pct%1"]);
+      assert.deepEqual(await actions("back\\"), ["back\\slash"]);
+      assert.deepEqual((await actions("admin")).sort(), [
+        "admin._x",
+        "adminYzx",
+      ]);
+
+      // Oldest first in (created_at, id) order, with three rows sharing one
+      // microsecond split across a page boundary.
+      const tie = "2020-01-01T02:00:00.000001Z";
+      const tied = [];
+      for (let i = 0; i < 3; i++) tied.push(await fixture("tie.row", tie));
+      const later = await fixture("tie.row", "2020-01-01T02:00:00.000002Z");
+      const earlier = await fixture("tie.row", "2020-01-01T02:00:00Z");
+      const expected = [earlier, ...tied.sort(), later];
+      const before = await snapshot();
+      const seen = [];
+      let cursor = null,
+        pages = 0,
+        firstCursor = null;
+      const base = `${audits}?from=${day}&to=${dayEnd}&action=tie.&limit=2`;
+      do {
+        const page = await get(
+          gail,
+          `${base}${cursor ? `&cursor=${cursor}` : ""}`,
+        );
+        assert.equal(page.status, 200, page.body);
+        validateAdministrationModel("AuditRecordPage", page.json);
+        assert.equal(page.json.to, "2020-01-02T00:00:00.000Z");
+        seen.push(...page.json.items);
+        cursor = page.json.nextCursor;
+        firstCursor ??= cursor;
+        pages++;
+      } while (cursor);
+      assert.deepEqual(
+        seen.map((item) => item.id),
+        expected,
+      );
+      assert.equal(pages, 3);
+      assert.equal(seen[1].createdAt, "2020-01-01T02:00:00.000001Z");
+      assert.deepEqual(seen[0].actor, {
+        id: leo.actor.id,
+        displayName: "Leo",
+      });
+      assert.deepEqual(seen[0].details, { fixture: true });
+      assert.equal(seen[0].resourceVersion, null);
+      assert.equal(seen[0].apiKeyId, null);
+      // One admin.audit.read row per page, by the reader, with its filters.
+      const after = await snapshot();
+      assert.equal(after.audit, before.audit + pages);
+      const reads = (await readRows()).slice(-pages);
+      assert.ok(reads.every((r) => r.actor_id === gail.actor.id));
+      assert.deepEqual(
+        reads.map((r) => [r.details.returned, r.details.continued]),
+        [
+          [2, false],
+          [2, true],
+          [1, true],
+        ],
+      );
+      assert.deepEqual(reads[0].details, {
+        from: "2020-01-01T00:00:00.000Z",
+        to: "2020-01-02T00:00:00.000Z",
+        action: "tie.",
+        actorId: null,
+        returned: 2,
+        continued: false,
+      });
+
+      // The cursor is bound to the reader and to every filter.
+      assert.equal((await get(alice, "/api/v1/admin/users")).status, 200);
+      const quiet = await snapshot();
+      for (const [who, query] of [
+        [alice, base],
+        [gail, base.replace("action=tie.", "action=tie.r")],
+        [gail, base.replace(`to=${dayEnd}`, "to=2020-01-03T00:00:00Z")],
+        [gail, `${base}&actorId=${leo.actor.id}`],
+        [gail, base.replace("limit=2", "limit=3")],
+      ])
+        expectError(
+          await get(who, `${query}&cursor=${firstCursor}`),
+          400,
+          "invalid-cursor",
+        );
+      assert.deepEqual(await snapshot(), quiet);
+
+      // The person filter narrows to one actor.
+      const byActor = async (id) => {
+        const page = await get(
+          gail,
+          `${audits}?from=${day}&to=${dayEnd}&actorId=${id}`,
+        );
+        assert.equal(page.status, 200, page.body);
+        return page.json.items.length;
+      };
+      assert.equal(await byActor(gail.actor.id), 0);
+      assert.equal(await byActor(leo.actor.id), 11);
+
+      // Without `to`, the page ends AUDIT_EXPORT_SETTLE_MS before now, and a
+      // later `to` is clamped to the same point.
+      const recent = await fixture(
+        "settle.row",
+        new Date(now - 6 * 60000).toISOString(),
+      );
+      await fixture("settle.row", new Date(now - 60000).toISOString());
+      const settled = new Date(now - AUDIT_EXPORT_SETTLE_MS).toISOString();
+      for (const query of [
+        `from=${new Date(now - 10 * 60000).toISOString()}`,
+        `from=${new Date(now - 10 * 60000).toISOString()}&to=${new Date(now + 60000).toISOString()}`,
+      ]) {
+        const page = await get(gail, `${audits}?${query}&action=settle.`);
+        assert.equal(page.status, 200, page.body);
+        assert.equal(page.json.to, settled);
+        assert.deepEqual(
+          page.json.items.map((item) => item.id),
+          [recent],
+        );
+      }
+
+      // Anyone else gets the unknown-person 404 and nothing is written.
+      const untouched = await snapshot();
+      expectError(await get(sam, `${audits}?from=${day}`), 404, "not-found");
+      expectError(
+        await get(gail, `${audits}?from=${day}`, noGroupPort),
+        404,
+        "not-found",
+      );
+      assert.deepEqual(await snapshot(), untouched);
+
+      // A page whose own audit row cannot be written returns no rows.
+      const failing = {
+        ...store,
+        transaction: (fn, options) =>
+          store.transaction(
+            (tx) =>
+              fn(
+                new Proxy(tx, {
+                  get(target, key) {
+                    if (key !== "audit") return target[key];
+                    return new Proxy(target.audit, {
+                      get(audit, name) {
+                        if (name !== "append") {
+                          const value = audit[name];
+                          return typeof value === "function"
+                            ? value.bind(audit)
+                            : value;
+                        }
+                        return async (record) => {
+                          if (record.action === "admin.audit.read")
+                            throw Error("audit append failed");
+                          return audit.append(record);
+                        };
+                      },
+                    });
+                  },
+                }),
+              ),
+            options,
+          ),
+      };
+      const broken = createAdminServices({
+        ...settings,
+        store: failing,
+        administratorEvidence: groupSeam,
+        credentialRevocations,
+      });
+      const beforeFailure = await snapshot();
+      await assert.rejects(
+        broken.listAudit({
+          actor: await actorOf(gail),
+          from: day,
+          to: dayEnd,
+          actionPrefix: "tie.",
+          requestId: randomUUID(),
+        }),
+        // The store reports any failure inside its transaction as
+        // store-unavailable; the page's rows never leave.
+        /store-unavailable/,
+      );
+      assert.deepEqual(await snapshot(), beforeFailure);
     },
   );
 });

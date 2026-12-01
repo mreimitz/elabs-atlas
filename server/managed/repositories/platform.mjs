@@ -843,6 +843,64 @@ export function platformRepositories(tx) {
           )
         ).rows.map(row);
       },
+      /**
+       * DG-499: one page of the audit record for the administrators' export,
+       * oldest first in (created_at, id) order, `from` inclusive and `to`
+       * exclusive, after the position `{createdAt, id}` of the previous page.
+       * Only rows whose actor is a person of `tenantId`. `actionPrefix` is
+       * compared with starts_with, never LIKE, so `%`, `_` and `\` in it are
+       * plain characters. `createdAt` keeps the stored microseconds, so a
+       * position never skips a row that shares a millisecond with the last.
+       */
+      async page({
+        tenantId,
+        from,
+        to,
+        actionPrefix = null,
+        actorId = null,
+        after = null,
+        limit,
+      }) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 101)
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query(
+            `SELECT a.id,
+                to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+                a.action, a.actor_id, s.display_name AS actor_name, a.resource_id,
+                a.resource_version::text AS resource_version, a.request_id, a.api_key_id, a.details
+              FROM audit a JOIN subjects s ON s.id=a.actor_id
+              WHERE s.tenant_id=$1 AND a.created_at>=$2::timestamptz AND a.created_at<$3::timestamptz
+                AND ($4::text IS NULL OR starts_with(a.action,$4::text))
+                AND ($5::uuid IS NULL OR a.actor_id=$5::uuid)
+                AND ($6::timestamptz IS NULL OR (a.created_at,a.id)>($6::timestamptz,$7::uuid))
+              ORDER BY a.created_at,a.id LIMIT $8`,
+            [
+              tenantId,
+              from,
+              to,
+              actionPrefix,
+              actorId,
+              after?.createdAt ?? null,
+              after?.id ?? null,
+              limit,
+            ],
+          )
+        ).rows.map((value) => ({
+          id: value.id,
+          createdAt: value.created_at,
+          action: value.action,
+          actor: { id: value.actor_id, displayName: value.actor_name },
+          resourceId: value.resource_id,
+          resourceVersion:
+            value.resource_version === null
+              ? null
+              : Number(value.resource_version),
+          requestId: value.request_id,
+          apiKeyId: value.api_key_id ?? null,
+          details: value.details ?? {},
+        }));
+      },
     },
     outbox: {
       enqueue(event) {

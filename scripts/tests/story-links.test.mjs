@@ -233,7 +233,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
   // 1.55.0 (DG-509) the methods answer says whether email and password are
   // offered to everyone.
-  assert.equal(contract.info.version, "1.55.0");
+  // 1.56.0 (DG-499) the audit record export.
+  assert.equal(contract.info.version, "1.56.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

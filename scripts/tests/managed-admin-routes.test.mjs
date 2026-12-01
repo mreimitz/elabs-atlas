@@ -74,6 +74,20 @@ const actors = {
   },
 };
 
+// DG-499: the stub audit record.
+const AUDIT_UNTIL = "2026-11-30T23:55:00.000Z";
+const AUDIT_ROWS = [1, 2, 3].map((n) => ({
+  id: `00000000-0000-4000-8000-00000000c00${n}`,
+  createdAt: `2026-11-30T10:00:00.00000${n}Z`,
+  action: "admin.user.suspend",
+  actor: { id: "00000000-0000-4000-8000-0000000000a1", displayName: "Ada" },
+  resourceId: "00000000-0000-4000-8000-000000000002",
+  resourceVersion: n,
+  requestId: `00000000-0000-4000-8000-00000000d00${n}`,
+  apiKeyId: null,
+  details: { reason: "Left the company" },
+}));
+
 /** Stub administration services and folder services; records every call. */
 function services() {
   const calls = [];
@@ -130,6 +144,21 @@ function services() {
         value: { items: [] },
       })),
       invite: record("invite", () => ({ value: user(), etag: TAG })),
+      // DG-499: the audit record export; three rows, paged by position.
+      listAudit: record("listAudit", ({ position, limit }) => {
+        const start = position ? position.index : 0;
+        const items = AUDIT_ROWS.slice(start, start + limit);
+        const exhausted = start + limit >= AUDIT_ROWS.length;
+        return {
+          items,
+          nextPosition: exhausted
+            ? null
+            : { index: start + limit, until: AUDIT_UNTIL },
+          exhausted,
+          policyVersion: "1",
+          to: AUDIT_UNTIL,
+        };
+      }),
       // DG-397 B3: invitations by email address.
       listEmailInvitations: record("listEmailInvitations", () => ({
         items: [emailInvitation],
@@ -424,6 +453,8 @@ const requests = [
     unsafe: true,
     body: { people: [SUBJECT] },
   },
+  // DG-499: the audit record export.
+  { path: "/api/v1/admin/audit?from=2026-11-01T00:00:00Z" },
   // DG-325: an administrator sets the tenant's default document design.
   {
     path: "/api/v1/admin/design-defaults",
@@ -914,6 +945,81 @@ test("administration listings use sealed cursors bound to the actor and the stat
   });
   assert.equal(orphans.status, 200);
   assert.deepEqual(orphans.json, { items: [], nextCursor: null });
+});
+
+// DG-499: the audit export route passes its filters through, pages with a
+// cursor bound to the actor and every filter, keeps the service's `to`, and
+// gives the service one server-made request ID per page.
+test("DG-499 audit export: filters, the applied to, a cursor bound to every filter, a server request ID per page", async (t) => {
+  const stub = services();
+  const port = await serve(t, dependencies(stub));
+  const base =
+    "/api/v1/admin/audit?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&action=admin._x&actorId=00000000-0000-4000-8000-0000000000a1";
+  const get = (path, who = "admin") =>
+    call(port, path, { headers: headersFor(who) });
+  const first = await get(`${base}&limit=2`);
+  assert.equal(first.status, 200, first.body);
+  assert.deepEqual(Object.keys(first.json).sort(), [
+    "items",
+    "nextCursor",
+    "to",
+  ]);
+  assert.equal(first.json.to, AUDIT_UNTIL);
+  assert.deepEqual(
+    first.json.items.map((item) => item.id),
+    AUDIT_ROWS.slice(0, 2).map((item) => item.id),
+  );
+  const [, input] = stub.calls.find(([name]) => name === "listAudit");
+  assert.equal(input.from, "2026-11-01T00:00:00Z");
+  assert.equal(input.to, "2026-12-01T00:00:00Z");
+  assert.equal(input.actionPrefix, "admin._x");
+  assert.equal(input.actorId, "00000000-0000-4000-8000-0000000000a1");
+  assert.equal(input.position, null);
+  assert.equal(input.actor.id, actors.admin.id);
+  const second = await get(`${base}&limit=2&cursor=${first.json.nextCursor}`);
+  assert.equal(second.status, 200, second.body);
+  assert.deepEqual(
+    second.json.items.map((item) => item.id),
+    [AUDIT_ROWS[2].id],
+  );
+  assert.equal(second.json.nextCursor, null);
+  const ids = stub.calls
+    .filter(([name]) => name === "listAudit")
+    .map(([, call]) => call.requestId);
+  assert.equal(ids.length, 2);
+  for (const id of ids) assert.match(id, /^[0-9a-f-]{36}$/);
+  assert.notEqual(ids[0], ids[1]);
+  // The cursor is bound to each filter, the page size and the actor.
+  for (const query of [
+    base.replace("action=admin._x", "action=admin.") + "&limit=2",
+    base.replace("from=2026-11-01", "from=2026-11-02") + "&limit=2",
+    base.replace("to=2026-12-01T00:00:00Z", "to=2026-12-01T00:00:01Z") +
+      "&limit=2",
+    base.replace("&actorId=00000000-0000-4000-8000-0000000000a1", "") +
+      "&limit=2",
+    `${base}&limit=3`,
+  ])
+    expectError(
+      await get(`${query}&cursor=${first.json.nextCursor}`),
+      400,
+      "invalid-cursor",
+    );
+  // `from` is required; unknown and repeated keys and a bad person ID are refused.
+  for (const query of [
+    "",
+    "?to=2026-12-01T00:00:00Z",
+    "?from=2026-11-01T00:00:00Z&from=2026-11-02T00:00:00Z",
+    "?from=2026-11-01T00:00:00Z&actorId=nobody",
+    "?from=2026-11-01T00:00:00Z&prefix=admin",
+  ])
+    expectError(
+      await get(`/api/v1/admin/audit${query}`),
+      400,
+      "invalid-request",
+    );
+  assert.equal(stub.calls.filter(([name]) => name === "listAudit").length, 2);
+  // A non-administrator learns nothing, not even that `from` is missing.
+  expectError(await get("/api/v1/admin/audit", "employee"), 404, "not-found");
 });
 
 test("the administration adapter refuses incomplete services", () => {

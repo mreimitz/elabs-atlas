@@ -139,6 +139,10 @@ const VALID_INPUT = Object.freeze({
   "GET folder-principals-search": { query: "query=ada" },
   "GET documents-search": { query: "query=ada" },
   "GET admin-directory-search": { query: "query=ada" },
+  // DG-499: `from` is required; `to` is optional (clamped by the service).
+  "GET admin-audit-list": {
+    query: "from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z",
+  },
   "GET documents-compare": {
     query: `baseRevisionId=${SOME_ID}&targetRevisionId=${SOME_ID}`,
   },

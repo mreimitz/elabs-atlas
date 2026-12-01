@@ -583,6 +583,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/auth/csrf",
     "GET /api/auth/login",
     "GET /api/session",
+    "GET /api/v1/admin/audit",
     "GET /api/v1/admin/directory",
     "GET /api/v1/admin/email-invitations",
     "GET /api/v1/admin/orphaned-folders",
@@ -5275,7 +5276,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.25.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5350,11 +5351,12 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.50.0 (the optional Idempotency-Key on the five creates) follows, and
   // DG-508's 1.51.0 (the sharing summary on listed folders and documents)
   // follows, DG-507's 1.52.0 (the people list carries the stored sign-in
-  // address) follows, and DG-506's 1.53.0 (inherited grants and General
+  // address) follows, DG-506's 1.53.0 (inherited grants and General
   // access) follows, DG-399's 1.54.0 (the administrator's sign-in settings
-  // routes; the methods answer names the protocol) follows, and DG-509's
-  // 1.55.0 (the methods answer names password) is the file's version.
-  assert.equal(contract.info.version, "1.55.0");
+  // routes; the methods answer names the protocol) follows, DG-509's 1.55.0
+  // (the methods answer names password) follows, and DG-499's 1.56.0 (the
+  // audit record export) is the file's version.
+  assert.equal(contract.info.version, "1.56.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5957,8 +5959,8 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
-  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
+  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.25.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6005,8 +6007,8 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   assert.ok(admin.operations.includes("inviteEmail"));
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
-  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.24.0");
+  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.25.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6064,7 +6066,7 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
     "product-update",
   ]);
   const mcp = contract["x-managed-mcp"];
-  assert.equal(mcp.serverInfo.version, "4.24.0");
+  assert.equal(mcp.serverInfo.version, "4.25.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-2), ["listNeeds", "listSince"]);
   assert.match(inbox.authorization, /since never moves the Home mark/);

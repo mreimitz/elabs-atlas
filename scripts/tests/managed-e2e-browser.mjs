@@ -3751,9 +3751,9 @@ async function adminWalk(browser, origin, bea) {
   // DG-190: Updates and GitHub backup need the deployment's operations service, which this one
   // does not have (the server answers its route 404): neither tab is offered.
   check(
-    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308) and Announcements (DG-312), and no Updates or GitHub backup tab",
+    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312) and Audit (DG-499), and no Updates or GitHub backup tab",
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Audit",
     names.join("|"),
   );
   await verify("Alex: Settings shows no red error text", async () => {
@@ -56502,6 +56502,204 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21x4b2 (DG-499): Administration › Audit. The administrator shows the last seven days of
+ * `admin.` actions in the table, downloads them, and the file is NDJSON (every line one JSON
+ * object with id, createdAt and action; nothing CSV), and the record holds `admin.audit.read`
+ * rows for the reads.
+ *
+ * The server leaves the last five minutes out of every read (`to` is clamped to now − 5 min), so
+ * the step first waits, through the API, until some `admin.` row is old enough. A full walk has
+ * such rows from its earlier administrator steps and goes on at once; a `--only auditExportWalk`
+ * run on a fresh database waits for its own first read (itself an `admin.audit.read` row) to
+ * settle, about five minutes.
+ */
+async function auditExportWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: Administration › Audit (DG-499)`;
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const readAudit = (action) =>
+    api(
+      admin,
+      "GET",
+      `/api/v1/admin/audit?from=${encodeURIComponent(weekAgo)}&action=${encodeURIComponent(action)}&limit=1`,
+    );
+  /** Polls until the record shows a row of `action` (the settle clamp), at most ~6.5 minutes. */
+  const waitForRow = async (action) => {
+    const deadline = Date.now() + 390000;
+    let answer = await readAudit(action);
+    while (
+      answer.status === 200 &&
+      (answer.body?.items?.length ?? 0) === 0 &&
+      Date.now() < deadline
+    ) {
+      await admin.waitForTimeout(20000);
+      answer = await readAudit(action);
+    }
+    return answer;
+  };
+
+  const settled = await waitForRow("admin.");
+  check(
+    `${who}: the API lists an "admin." row older than five minutes (200)`,
+    settled.status === 200 && settled.body.items.length === 1,
+    `${settled.status} ${settled.body?.code ?? ""} ${settled.body?.items?.length ?? ""} to ${settled.body?.to ?? ""}`,
+  );
+
+  await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+  await freshHome(admin, origin, adminName);
+  await openSidebar(admin);
+  const settings = await openSettings(admin, adminName);
+  await settings.getByRole("tab", { name: "Audit", exact: true }).click();
+  const section = settings.locator('[data-settings-section="admin-audit"]');
+  await verify(
+    `${who}: the tab opens idle, with From, To and "Action starts with" and nothing read yet`,
+    async () => {
+      await expect(
+        section.locator('[data-slot="admin-audit-idle"]'),
+      ).toBeVisible({ timeout: 15000 });
+      await expect(section.getByLabel("From", { exact: true })).toBeVisible();
+      await expect(section.getByLabel("To", { exact: true })).toBeVisible();
+      await expect(
+        section.getByLabel("Action starts with", { exact: true }),
+      ).toBeVisible();
+    },
+  );
+  // The default range is the last seven days; the action prefix is typed, Show is pressed by key.
+  const from = await section.getByLabel("From", { exact: true }).inputValue();
+  // Seven days back in the browser's own time zone, as the field shows it.
+  const expectedFrom = await admin.evaluate(() => {
+    const day = new Date();
+    day.setDate(day.getDate() - 7);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  });
+  check(
+    `${who}: From opens seven days back and To is empty (up to now)`,
+    from === expectedFrom &&
+      (await section.getByLabel("To", { exact: true }).inputValue()) === "",
+    `${from}, expected ${expectedFrom}`,
+  );
+  await section
+    .getByLabel("Action starts with", { exact: true })
+    .fill("admin.");
+  await section
+    .getByLabel("Action starts with", { exact: true })
+    .press("Enter");
+  const rows = section.locator('[data-slot="admin-audit-row"]');
+  await verify(
+    `${who}: Show lists "admin." rows, oldest first, with the "Rows up to" notice`,
+    async () => {
+      await expect(rows.first()).toBeVisible({ timeout: 20000 });
+      await expect(
+        section.locator('[data-slot="admin-audit-until"]'),
+      ).toContainText("the last five minutes are not shown yet");
+    },
+  );
+  const shown = await rows.evaluateAll((list) =>
+    list.map((row) => ({
+      action: row.getAttribute("data-action") ?? "",
+      details:
+        row
+          .querySelector('[data-slot="admin-audit-details"]')
+          ?.getAttribute("title") ?? "",
+    })),
+  );
+  check(
+    `${who}: every row's action starts with "admin." and its details read as one JSON object`,
+    shown.length > 0 &&
+      shown.every((row) => {
+        if (!row.action.startsWith("admin.")) return false;
+        try {
+          const details = JSON.parse(row.details);
+          return (
+            details !== null &&
+            typeof details === "object" &&
+            !Array.isArray(details)
+          );
+        } catch {
+          return false;
+        }
+      }),
+    `${shown.length} rows: ${[...new Set(shown.map((row) => row.action))].join(", ")}`,
+  );
+  check(
+    `${who}: the tab offers no CSV`,
+    !/\bCSV\b/i.test(await section.innerText()),
+  );
+  await shot(admin, "audit-tab");
+
+  // Download: NDJSON, the same filters, every page.
+  const [download] = await Promise.all([
+    admin.waitForEvent("download", { timeout: 60000 }),
+    section.locator('[data-slot="admin-audit-download"]').click(),
+  ]);
+  const name = download.suggestedFilename();
+  const text = readFileSync(await download.path(), "utf8");
+  const lines = text.split("\n");
+  const parsed = [];
+  let unreadable = 0;
+  for (const line of lines.slice(0, -1)) {
+    try {
+      parsed.push(JSON.parse(line));
+    } catch {
+      unreadable += 1;
+    }
+  }
+  check(
+    `${who}: Download saves atlas-audit-<from>-<to>.ndjson`,
+    /^atlas-audit-\d{4}-\d{2}-\d{2}T\d{6}Z-\d{4}-\d{2}-\d{2}T\d{6}Z\.ndjson$/.test(
+      name,
+    ),
+    name,
+  );
+  check(
+    `${who}: the file is NDJSON: every line one JSON object with id, createdAt and an "admin." action, ending in a line break`,
+    parsed.length > 0 &&
+      unreadable === 0 &&
+      lines.at(-1) === "" &&
+      parsed.every(
+        (row) =>
+          row !== null &&
+          typeof row === "object" &&
+          !Array.isArray(row) &&
+          typeof row.id === "string" &&
+          typeof row.createdAt === "string" &&
+          typeof row.action === "string" &&
+          row.action.startsWith("admin."),
+      ),
+    `${parsed.length} rows, ${unreadable} unreadable, ${text.length} characters`,
+  );
+  check(
+    `${who}: the file holds no CSV (no header row, every line starts with "{")`,
+    lines.slice(0, -1).every((line) => line.startsWith("{")) &&
+      !/^id,|,createdAt,/m.test(text),
+  );
+  check(
+    `${who}: the file holds at least the rows the table showed`,
+    parsed.length >= shown.length,
+    `${parsed.length} in the file, ${shown.length} on the table's first page`,
+  );
+  await verify(`${who}: the download says how many rows it saved`, () =>
+    expect(
+      section.locator(
+        '[data-slot="admin-audit-download-status"][data-state="done"]',
+      ),
+    ).toContainText(/^Saved /, { timeout: 15000 }),
+  );
+  await closeSettings(admin, settings);
+
+  // Reading the record is recorded: the API (same session) lists `admin.audit.read` rows.
+  const reads = await waitForRow("admin.audit.read");
+  check(
+    `${who}: the record holds an "admin.audit.read" row of ${adminName}`,
+    reads.status === 200 &&
+      reads.body.items.length === 1 &&
+      reads.body.items[0].action === "admin.audit.read" &&
+      typeof reads.body.items[0].actor?.id === "string",
+    `${reads.status} ${reads.body?.items?.[0]?.action ?? reads.body?.code ?? ""}`,
+  );
+}
+
+/**
  * Step 21x4c (DG-188): the shell's rules on the migrated dialogs the other steps open without
  * measuring them in full (size, first focus, the body's Tab-stop rule and the footer's order;
  * `shellDialogProof`): Settings, Create an API key with its one-time secret, Revoke key, the
@@ -96004,6 +96202,10 @@ function walkSteps(origin) {
     // Step 21x4b (DG-190): Settings hides the operations tabs this deployment lacks; a failing
     // operations service shows "Could not load" with Retry, never red.
     admin(adminTabStatesWalk),
+    // Step 21x4b2 (DG-499): Administration › Audit shows "admin." rows, Download saves NDJSON (no
+    // CSV), and reading is recorded as "admin.audit.read". Waits up to ~6.5 minutes for rows to
+    // pass the server's five-minute settle clamp when no older administrator rows exist.
+    admin(auditExportWalk),
     // Step 21x4c (DG-188): the shell's rules on the dialogs other steps open without measuring
     // them in full. Chris's and Dana's rows must exist: both sign in first.
     step(dialogShellWalk, async (w) => {

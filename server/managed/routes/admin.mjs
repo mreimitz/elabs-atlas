@@ -94,6 +94,8 @@ const OPTIONAL_METHODS = Object.freeze([
   "listEmailInvitations",
   "inviteEmail",
   "cancelEmailInvitation",
+  // DG-499: the audit record export.
+  "listAudit",
 ]);
 
 const ADAPTER_METHODS = Object.freeze([
@@ -605,6 +607,64 @@ const bulkSignOut = adminRoute(
   }),
 );
 
+/**
+ * DG-499: GET /api/v1/admin/audit?from&to&action&actorId&cursor&limit →
+ * AuditRecordPage, oldest first. `from` is required; `to` defaults to now
+ * and is clamped to five minutes before now (the page's `to` says where the
+ * export stops). `action` is a plain prefix (no wildcards). Every page writes
+ * one `admin.audit.read` row with a server-generated request ID, though the
+ * route is a read: an administrator reading the record leaves a trace in it.
+ */
+const listAudit = adminRoute(
+  {
+    methods: ["listAudit"],
+    query: {
+      from: (value) => value,
+      to: (value) => value,
+      action: (value) => value,
+      actorId: queryValue.uuid,
+      cursor: queryValue.cursor,
+      limit: queryValue.limit,
+    },
+  },
+  async ({ actor, query, admin }) => {
+    if (query.from === undefined) throw invalid();
+    const filters = {
+      from: query.from,
+      to: query.to ?? null,
+      action: query.action ?? null,
+      actorId: query.actorId ?? null,
+    };
+    const requestId = randomUUID();
+    let to;
+    const page = await paginate({
+      actor,
+      reads: admin,
+      purpose: "admin.audit.read",
+      filters,
+      query,
+      list: async ({ position, limit }) => {
+        const result = await admin.listAudit({
+          actor,
+          from: filters.from,
+          to: filters.to,
+          actionPrefix: filters.action,
+          actorId: filters.actorId,
+          position,
+          limit,
+          requestId,
+        });
+        to = result.to;
+        const { to: _to, ...rest } = result;
+        return rest;
+      },
+    });
+    return {
+      body: validateAdministrationModel("AuditRecordPage", { ...page, to }),
+    };
+  },
+);
+
 /** GET /api/v1/admin/orphaned-folders?cursor&limit → OrphanedFolderPage. */
 const listOrphanedFolders = adminRoute(
   { query: { cursor: queryValue.cursor, limit: queryValue.limit } },
@@ -798,6 +858,12 @@ export const adminRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/admin/users",
     handler: listUsers,
+  },
+  {
+    name: "admin-audit-list",
+    method: "GET",
+    path: "/api/v1/admin/audit",
+    handler: listAudit,
   },
   {
     name: "admin-users-get",

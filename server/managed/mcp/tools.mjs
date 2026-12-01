@@ -4217,6 +4217,75 @@ export function createManagedTools({
           ),
       }),
       adminTool({
+        name: "admin_audit_list",
+        whenNot: "a person's own history; use the document history tools.",
+        errors: ["invalid-request", "not-found", "invalid-cursor"],
+        result: "`AuditRecordPage`",
+        operation: "`listAuditRecords`",
+        example: { from: "2026-11-01T00:00:00Z" },
+        title: "Administration: audit record",
+        description:
+          "Administrators only: one page of the audit record, oldest first, from `from` up to `to` (default and latest: five minutes ago; the page's `to` is the bound applied). action keeps rows whose action starts with that text, literally; actorId one person's rows. Every page is itself audited.",
+        properties: {
+          from: {
+            type: "string",
+            description: "ISO 8601 time; earliest row, inclusive.",
+          },
+          to: {
+            type: "string",
+            description: "ISO 8601 time; latest row, exclusive.",
+          },
+          action: {
+            type: "string",
+            minLength: 1,
+            maxLength: 128,
+            description:
+              "Keep rows whose action starts with this text, literally.",
+          },
+          actorId: uuid("Keep rows written by this person."),
+          ...paging(),
+        },
+        required: ["from"],
+        run: async ({ actor, args }) => {
+          // A read tool gets no audit request ID from the protocol, but
+          // every page appends its own admin.audit.read row: the ID is made
+          // here, server-side, one per call, as the HTTP route does.
+          const requestId = randomUUID();
+          const filters = {
+            from: args.from,
+            to: args.to ?? null,
+            action: args.action ?? null,
+            actorId: args.actorId ?? null,
+          };
+          let to;
+          const page = await pageOf(
+            admin,
+            actor,
+            "admin.audit.read",
+            filters,
+            args,
+            async ({ position, limit }) => {
+              const { to: bound, ...rest } = await admin.listAudit({
+                actor,
+                from: filters.from,
+                to: filters.to,
+                actionPrefix: filters.action,
+                actorId: filters.actorId,
+                position,
+                limit,
+                requestId,
+              });
+              to = bound;
+              return rest;
+            },
+          );
+          return validateAdministrationModel("AuditRecordPage", {
+            ...page,
+            to,
+          });
+        },
+      }),
+      adminTool({
         name: "admin_recover_owner",
         whenNot: "finding orphaned folders; use admin_orphaned_folders.",
         errors: [

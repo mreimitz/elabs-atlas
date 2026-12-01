@@ -4,7 +4,7 @@ title: "Audit record export route for administrators"
 description: "Give administrators an audited, server-authorized way to read and export the audit record through Atlas itself, in the browser and over hosted MCP, replacing the database-level reader role and its copy recipe for routine use."
 tags: ["roadmap", "DG-499"]
 timestamp: "2026-11-30T22:31:19Z"
-status: "planned"
+status: "active"
 mcp: "in-item"
 ---
 

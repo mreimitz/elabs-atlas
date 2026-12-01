@@ -1117,8 +1117,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // bootstrap apply, and DG-198 bulk suspension and bulk sign-out (each
     // gates directly with c.authenticate(tx)), and the email invitation and
     // email invitation cancel (DG-397 B3, each via manageEmailInvitations ->
-    // c.authenticate).
-    "admin-services.mjs": 12,
+    // c.authenticate), and (DG-499) the audit record export's page, whose
+    // audit row is written after c.authenticate(tx) and the admin.audit.read
+    // decision.
+    "admin-services.mjs": 13,
     // Key create and revoke, and (DG-334) saving the key's MCP tool groups
     // (each gates directly with c.authenticate(tx)); key authentication's
     // last-use/evidence record and its loss revocation (reviewed API key

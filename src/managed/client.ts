@@ -152,6 +152,8 @@ import {
   parseAdminDirectory,
   parseAdminUser,
   parseAdminUserPage,
+  parseAuditRecordPage,
+  type AuditRecordPage,
   parseEmailInvitation,
   parseEmailInvitationCreated,
   parseEmailInvitationPage,
@@ -536,6 +538,17 @@ export interface ListOptions {
   cursor?: string | null;
   limit?: number;
   signal?: AbortSignal;
+}
+
+/**
+ * DG-499: the filters of `GET /api/v1/admin/audit`. `from` and `to` are ISO 8601 date-times;
+ * `action` is a literal prefix of the row's action; `actorId` a person's subject ID.
+ */
+export interface AuditQuery {
+  from: string;
+  to?: string | null;
+  action?: string | null;
+  actorId?: string | null;
 }
 
 export type DocumentView = "mine" | "shared-drafts";
@@ -1547,6 +1560,12 @@ export interface ManagedClient {
   listAdminUsers(
     query?: { status?: AdminUserFilter | "invited" } & ListOptions,
   ): Promise<Page<AdminUser>>;
+  /**
+   * DG-499 `GET /admin/audit`: one page of the audit record, oldest first, `from` inclusive and
+   * `to` exclusive (the server clamps `to` to five minutes before now and answers the value it
+   * used). A cursor goes back with the same filters. Each read writes an `admin.audit.read` row.
+   */
+  listAuditRecords(query: AuditQuery & ListOptions): Promise<AuditRecordPage>;
   getAdminUser(
     subjectId: string,
     signal?: AbortSignal,
@@ -3397,6 +3416,20 @@ export function createManagedClient(
       get(
         `${V1}/admin/users${query({ cursor, limit, status })}`,
         parseAdminUserPage,
+        signal,
+      ),
+    listAuditRecords: async ({
+      from,
+      to,
+      action,
+      actorId,
+      cursor,
+      limit,
+      signal,
+    }) =>
+      get(
+        `${V1}/admin/audit${query({ from, to, action, actorId, cursor, limit })}`,
+        parseAuditRecordPage,
         signal,
       ),
     getAdminUser: async (subjectId, signal) =>

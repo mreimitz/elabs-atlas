@@ -17,8 +17,9 @@ import { inputObject } from "./schemas.mjs";
 // folder_list, folder_get and document_list carry each item's sharing summary) to 4.22.0,
 // DG-507 (admin_users_list and admin_user_get carry the stored sign-in address) to 4.23.0,
 // DG-506 (folder_access_get and asset_access_get list inherited and generalAccess;
-// folder_access_set takes generalAccess) to 4.24.0.
-export const MCP_CONTRACT_VERSION = "4.24.0";
+// folder_access_set takes generalAccess) to 4.24.0,
+// DG-499 (admin_audit_list, the audit record export) to 4.25.0.
+export const MCP_CONTRACT_VERSION = "4.25.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

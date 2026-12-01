@@ -2172,7 +2172,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
   // 1.55.0 (DG-509) the methods answer says whether email and password are
   // offered to everyone.
-  assert.equal(contract.info.version, "1.55.0");
+  // 1.56.0 (DG-499) the audit record export.
+  assert.equal(contract.info.version, "1.56.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

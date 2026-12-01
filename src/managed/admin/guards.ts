@@ -8,6 +8,7 @@
  *   decision 2026-10-11: the fixed invitation from the administrator's own mailbox)
  * - `GET /api/v1/admin/orphaned-folders` → `OrphanedFolderPage` (metadata only, no content)
  * - `POST /api/v1/recovery/{resourceId}/owner` → `Recovery` (components.schemas.Recovery)
+ * - `GET /api/v1/admin/audit` → `AuditRecordPage` (DG-499: the audit record, oldest first)
  *
  * A non-administrator gets 404 from every one of them, like an unknown path. Exact keys,
  * enums and bounds: a deviating body is refused as a whole.
@@ -17,6 +18,7 @@ import {
   boolean,
   dateTime,
   etagValue,
+  fail,
   integer,
   nullable,
   oneOf,
@@ -322,6 +324,92 @@ export const parseAdminUserPage: (value: unknown) => Page<AdminUser> = pageOf(
   100,
   1,
 );
+
+/**
+ * DG-499: one row of the audit record as `GET /api/v1/admin/audit` answers it. `details` is the
+ * row's free JSON, user data: the Audit tab shows it as text, never as markup.
+ */
+export interface AuditRecord {
+  id: string;
+  createdAt: string;
+  action: string;
+  actor: { id: string; displayName: string | null };
+  resourceId: string;
+  resourceVersion: number | null;
+  requestId: string;
+  apiKeyId: string | null;
+  details: Record<string, unknown>;
+}
+
+/** `AuditRecordPage`: up to 100 rows, the next page's cursor, and the effective upper bound. */
+export interface AuditRecordPage {
+  items: AuditRecord[];
+  nextCursor: string | null;
+  /** The `to` the server used: at most five minutes before now. */
+  to: string;
+}
+
+/** `AuditRecordPage.items` maxItems: the route's largest `limit`. */
+export const AUDIT_PAGE_MAX = 100;
+
+export function parseAuditRecord(
+  value: unknown,
+  where = "AuditRecord",
+): AuditRecord {
+  const v = shape(value, where, [
+    "id",
+    "createdAt",
+    "action",
+    "actor",
+    "resourceId",
+    "resourceVersion",
+    "requestId",
+    "apiKeyId",
+    "details",
+  ]);
+  const actor = shape(v.actor, `${where}.actor`, ["id", "displayName"]);
+  const details = v.details;
+  if (details === null || typeof details !== "object" || Array.isArray(details))
+    fail(`${where}.details`);
+  return {
+    id: uuid(v.id, `${where}.id`, 36),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    action: string(v.action, `${where}.action`, { min: 1 }),
+    actor: {
+      id: uuid(actor.id, `${where}.actor.id`, 36),
+      displayName: nullable(
+        actor.displayName,
+        `${where}.actor.displayName`,
+        (t, w) => string(t, w, { max: 256 }),
+      ),
+    },
+    resourceId: uuid(v.resourceId, `${where}.resourceId`, 36),
+    resourceVersion: nullable(
+      v.resourceVersion,
+      `${where}.resourceVersion`,
+      (t, w) => integer(t, w, 0, COUNT_MAX),
+    ),
+    requestId: string(v.requestId, `${where}.requestId`, { min: 1 }),
+    apiKeyId: nullable(v.apiKeyId, `${where}.apiKeyId`, (t, w) =>
+      uuid(t, w, 36),
+    ),
+    details: details as Record<string, unknown>,
+  };
+}
+
+export function parseAuditRecordPage(
+  value: unknown,
+  where = "AuditRecordPage",
+): AuditRecordPage {
+  const v = shape(value, where, ["items", "nextCursor", "to"]);
+  return {
+    items: array(v.items, `${where}.items`, AUDIT_PAGE_MAX, parseAuditRecord),
+    nextCursor: nullable(v.nextCursor, `${where}.nextCursor`, (c, w) =>
+      string(c, w, { min: 1 }),
+    ),
+    to: dateTime(v.to, `${where}.to`, 64),
+  };
+}
 
 /** DG-109 step 2b: the tenant's starter content (`StarterContent`). */
 /** DG-382: whether this deployment's render service is set up and answers (administrators only). */

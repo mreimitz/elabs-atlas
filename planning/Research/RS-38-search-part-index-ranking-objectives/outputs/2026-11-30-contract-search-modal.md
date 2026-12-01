@@ -107,6 +107,7 @@ A row:
 - Line 3, only for stage `any`: "Missing:" and the lacking words struck through.
 - 36 px for one line, 54 px for two. The selected row has the hover wash and the 2 px green bar;
   nothing else changes on selection.
+- 2026-12-01: two-line evidence row is 58 px (build spec), measured light and dark (DG-482).
 
 Marks use the search-hit yellow at reduced strength with the ink unchanged; neighbouring marked
 words join into one mark. A title mark is also semibold, so the hit does not rest on colour.

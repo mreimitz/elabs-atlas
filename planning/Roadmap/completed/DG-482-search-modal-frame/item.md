@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search modal: frame, results and preview"
 description: "Cmd/Ctrl+K opens the one search surface of RS-38 contract 4: question row, kind tabs with counts, ranked result rows with part and snippet evidence and owner avatar, the preview with figure and outline, all states, built to the prototype and its build specification."
 tags: ["roadmap", "DG-482"]
-timestamp: "2026-11-30T22:48:16Z"
-status: "planned"
+timestamp: "2026-12-01T18:53:55Z"
+status: "done"
 depends_on: ["DG-480", "DG-500"]
-release: "unscheduled"
 mcp: "n/a: browser surface; the same answer reaches agents through find"
+release: "unscheduled"
 ---
 
 # Search modal: frame, results and preview
@@ -22,11 +22,11 @@ The current palette shows unranked groups of five without telling where a match 
 
 ## Milestones
 
-- [ ] Frame, rows and preview match the state images within 2 px, light and dark
-- [ ] All stages and states of contract 4 section 8 render from the real answer
-- [ ] Keyboard, focus and screen reader rules of contract 4 sections 9 and 10 hold
-- [ ] Sidebar and Home search callers use the same surface. 2026-12-01 (owner decision, Filter in place): the Home library filter and the explorer tree filter keep narrowing in place, with matches and order from the search window's find answer.
-- [ ] The preview shows the result's cover through the shared cover component of DG-490 (`AssetCover` in `src/home/asset-cover.tsx`, model `src/home/asset-cover-model.ts`), not a new one; moved here from DG-490
+- [x] Frame, rows and preview match the state images within 2 px, light and dark
+- [x] All stages and states of contract 4 section 8 render from the real answer
+- [x] Keyboard, focus and screen reader rules of contract 4 sections 9 and 10 hold
+- [x] Sidebar and Home search callers use the same surface. 2026-12-01 (owner decision, Filter in place): the Home library filter and the explorer tree filter keep narrowing in place, with matches and order from the search window's find answer.
+- [x] The preview shows the result's cover through the shared cover component of DG-490 (`AssetCover` in `src/home/asset-cover.tsx`, model `src/home/asset-cover-model.ts`), not a new one; moved here from DG-490
 
 ## Linked research
 
@@ -36,7 +36,7 @@ The current palette shows unranked groups of five without telling where a match 
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first, in this order.** The [build specification](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md) (sizes, type, tokens, components, strings, icons, state list); [contract 4](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) sections 1 to 6 and 8 to 13 (behaviour); the prototype (open `planning/Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.html` in a browser and walk review paths 1 to 6 of its [source reference](../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md)); the state images `scripts/spikes/rs38/states/01` to `09`, `17` to `19`, `24`, `30`, `31`, `40` to `42`; then today's code: `src/shell/command-palette.tsx`, `src/shell/palette-model.ts`, `src/shell/search-store.ts`, `src/shell/search-evidence.tsx`, `src/managed/full-text-search.ts`, `src/shell/dialog-shell.tsx`, `src/shell/dialog-sizes.ts`, `DESIGN.md`, `.claude/rules/` for the shell and UI.
+1. **Read first, in this order.** The [build specification](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md) (sizes, type, tokens, components, strings, icons, state list); [contract 4](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) sections 1 to 6 and 8 to 13 (behaviour); the prototype (open `planning/Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.html` in a browser and walk review paths 1 to 6 of its [source reference](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md)); the state images `scripts/spikes/rs38/states/01` to `09`, `17` to `19`, `24`, `30`, `31`, `40` to `42`; then today's code: `src/shell/command-palette.tsx`, `src/shell/palette-model.ts`, `src/shell/search-store.ts`, `src/shell/search-evidence.tsx`, `src/managed/full-text-search.ts`, `src/shell/dialog-shell.tsx`, `src/shell/dialog-sizes.ts`, `DESIGN.md`, `.claude/rules/` for the shell and UI.
 2. **Baseline.** `node scripts/spikes/rs38/capture-states.mjs` re-makes the state images without a diff (`git status` clean under `scripts/spikes/rs38/states/`). If it cannot run on this machine, say so and continue; the committed images are the target.
 3. **Model first, pure and tested.** New folder `src/shell/search-modal/`. `model.ts` with no React: `sectionsOf(answer, tab)` (the sections and rows of contract 4 section 5 from the answer of contract 3), `tabsOf(answer)` (tabs with counts, a count of 0 disabled), `nextSelection(rows, index, key)` (wrapping), `nextPart(hit, part, direction)` (Alt+Up and Alt+Down), `enterHint(state)`, `keyHints(state)`. Unit test `scripts/tests/search-modal-model.test.mjs` with answers built from `tests/fixtures/search/cases.json` shapes: every stage (`all`, `infix`, `corrected`, `any`, `none`), Recent, Actions.
 4. **Data.** In `src/managed/full-text-search.ts`: one request per question to the new answer, objective `find` (never a separate `jump` request: the named hits are the head of the same answer, contract 3 section 1); wait 60 ms after the last key (contract 4 section 12, in place of today's 150 ms); a newer question cancels the older request; tab switches and "Titles only" and "Newest first" follow the contract on whether they ask again. No matching, ranking or snippet cutting in the browser: marks come from the answer's ranges, drawn by `HighlightedText`.
@@ -51,10 +51,10 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [Build specification](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md): the exact sizes, type, token map, component map, strings, icons and the list of states with their images.
-- [Prototype](../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md) (the HTML beside it) with an address for every state; state images and `measurements.json` under `scripts/spikes/rs38/states/`; `scripts/spikes/rs38/capture-states.mjs`.
-- [Contract 4](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) (binding for behaviour), [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (the answer).
-- [Owner review notes](../../Research/RS-38-search-part-index-ranking-objectives/notes/2026-11-30-owner-review-of-the-modal.md).
+- [Build specification](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md): the exact sizes, type, token map, component map, strings, icons and the list of states with their images.
+- [Prototype](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md) (the HTML beside it) with an address for every state; state images and `measurements.json` under `scripts/spikes/rs38/states/`; `scripts/spikes/rs38/capture-states.mjs`.
+- [Contract 4](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) (binding for behaviour), [contract 3](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (the answer).
+- [Owner review notes](../../../Research/RS-38-search-part-index-ranking-objectives/notes/2026-11-30-owner-review-of-the-modal.md).
 
 ## Decisions already taken
 
@@ -79,4 +79,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Search: order and how one orchestrator runs it](../plans/2026-11-30-search-plan.md).
+[Search: order and how one orchestrator runs it](../../plans/2026-11-30-search-plan.md).

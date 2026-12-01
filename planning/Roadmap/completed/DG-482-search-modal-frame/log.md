@@ -1,5 +1,9 @@
 # Search modal: frame, results and preview Update Log
 
+## 2026-12-01
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 5 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -42,3 +46,9 @@
 * **Built (owner decision 2026-12-01, "Filter in place")**: the Home library filter and the explorer's tree filter still narrow their list in place, but take their matches and their order from the search window's own answer (`useFilterHits` over `useFindAnswer`, objective find). Home lists the answer's hits in the answer's order, catalog items after them; the tree lists them in order, then local folders, then catalog entries, at most 50 rows. Home follows up to four pages of 50, the tree one. While the answer is pending or failed, the loaded titles stand in, as before; an older query's answer is no longer shown for a newer one. `useHostedSearch`, its shared cache and the tests of that cache are gone.
 * **Measured** at 1440 by 900 against `measurements.json`, light and dark, on an ephemeral `pnpm dev`: dialog, question, kind, body, key rows, list, preview, section heading and one-line rows all at 0 px. A row with evidence is 58 high: the build spec's value (row section), while contract 4 says 54; the two documents disagree, the CSS follows the build spec. In the browser, both filters sent `objective=find&typing=true&limit=50`; the explorer listed the hits in the window's order, then a folder and a catalog entry; the Diagrams collection listed its hits in the answer's order.
 * **Not verified**: the walk (no step types into the Home library filter; the lead runs the steps that reach the search code).
+
+## 2026-12-01 (landed, debounce coverage)
+
+* **Landed**: the search window as f02c1d19, the filters in place as f562140b (full gate green, 842 s; `searchModalWalk`, `fullTextSearchWalk` and `commentSearchWalk` green on f562140b).
+* **Debounce coverage**: the deleted `scripts/tests/workspace-search-requests.test.mjs` asserted the old 150 ms wait of `useHostedSearch`. The filters now wait `FIND_DEBOUNCE_MS` (60 ms), owned by the search window's answer (`useFindAnswer`) and asserted in `scripts/tests/search-modal-find.test.mjs` ("one request per question, 60 ms after the last key, objective find"). The stale-answer half is covered by `scripts/tests/search-filter-answer.test.mjs` ("pending or failed: no hits, and an older query's answer never stands for a newer one") and by `search-modal-find.test.mjs` ("a newer question stops the older request and its late answer is never drawn").
+* **Row height**: a row with evidence is 58 px, the build spec's value; contract 4 said 54 and carries a dated amendment (supervisor ruling 2026-12-01).

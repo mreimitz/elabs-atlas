@@ -357,6 +357,7 @@
 * [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
 * [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
+* [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.

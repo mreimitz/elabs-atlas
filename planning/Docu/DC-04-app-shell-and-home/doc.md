@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T15:21:54Z"
+timestamp: "2026-12-01T18:53:55Z"
 status: "current"
 ---
 
@@ -526,6 +526,22 @@ Completed 2026-11-23. Roadmap item: [DG-422](/Roadmap/completed/DG-422-phone-hea
 
 - `src/shell/`
 - `src/feedback/`
+
+### DG-482 — Search modal: frame, results and preview
+
+Completed 2026-12-01. Roadmap item: [DG-482](/Roadmap/completed/DG-482-search-modal-frame/item.md).
+
+**Shipped:** Cmd/Ctrl+K opens one search window: question row, kind tabs with counts, ranked rows with part and snippet evidence and owner avatar, a preview with cover, part sheet or slide, outline and actions; the old command palette is gone (f02c1d19). The Home library filter and the explorer tree filter narrow in place with the window's matches and order (f562140b; full gate green, searchModalWalk, fullTextSearchWalk and commentSearchWalk green on f562140b; 2 px comparison against measurements.json at 1440x900, light and dark, all measures at 0 px)
+
+**Planned vs delivered:** Four fix rounds; the fourth was granted by the supervisor for a walk timing race and an unreproduced toolbar Escape failure (toolbarsWalk red once in two lead runs, green in four other runs including base; not root-caused); The preview outline shows the answer's parts (up to 3) plus '+n more'; no route lists a document's full parts; Evidence row 58 px; contract 4 line 108 says 54; the build spec governs, contract 4 amended; Owner decision 2026-12-01 (Filter in place): the Home library filter and the explorer tree filter keep narrowing their list in place instead of opening the window; the old hosted search and its 30 s shared cache are gone
+
+**Known gaps:** Folder rows and catalog-entry search are no longer reachable through Cmd+K; 'Used in N' and the full outline need contract-3 server fields; Overlay blur comes from the ui package and is not the build spec's; 'Element outlined' is not drawn for drawing-figure hits; Snippet marks are fill-only per the build spec (WCAG 1.4.1 note for the owner); No walk step types into the Home library filter; the story thumbnail route answered 503 in the walk (the preview falls back to the card sketch), not compared with base
+
+**Where the code lives:**
+
+- `src/shell/search-modal/`
+- `src/managed/full-text-search.ts`
+- `src/home/browser-model.ts`
 
 ### DG-487 — Home reads: recent work kept on the server
 

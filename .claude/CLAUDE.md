@@ -42,6 +42,9 @@ Path-scoped rules in `.claude/rules/` carry each area's detail.
 - Before dispatching, record the base SHA (`main` or the batch's `wp/` integration branch) and pass it to every agent. The agent confirms its worktree `HEAD` equals that SHA and stops if it does not.
 - Start any run longer than about a minute (a gate, CI, a background agent) with `run_in_background`. Post one line: what runs and how long it usually takes (`pnpm gate` prints that). Then stay quiet until its completion notice: no status turns, no reading its output file, no `Monitor` polling. Each extra turn re-sends the whole context (about 0.9B tokens over three weeks, measured 2026-10-24).
 - This Mac has no `timeout` or `gtimeout`, and a foreground `sleep` is blocked: bound a command with the Bash tool's `timeout` parameter.
+- Before assigning a roadmap item, confirm every item in its `depends_on` is retired (in `planning/Roadmap/completed/`), from the tree on `main`, not from memory. Never start a dependent item early.
+- A message to another session can be held for approval or never arrive. After every handoff (READY, merged, blocked, an owner decision relayed), also print one line the owner can paste into that session by hand.
+- After a UI or server change lands, say whether the owner's running server on port 6181 needs a restart, or restart it yourself. A release always ships with release notes (`/release`, step 1a).
 
 ## Checks
 
@@ -50,6 +53,9 @@ How the gate selects work, stamps trees, narrows DB suites and queues runs: `doc
 - Iterate with `pnpm gate` (changed-file checks and the unit tests they reach). While debugging one test, run it directly (`node --test <file>`).
 - Proof runs belong to the test supervisor only (owner decision 2026-11-01): `pnpm gate --full`, `pnpm gate --db all` or more than 8 suites, the walk without `--only`, and the whole unit suite (`pnpm check`, `pnpm test`). The supervisor runs each once, on merged main, marked `ATLAS_PROOF=1`; the whole walk (about 75 minutes) and `--db all` (about 30) only from 22:00 to 07:00, or when `pnpm gate --status` shows nothing queued. Without the mark the scripts exit 2 and the Bash hook blocks the command; never add the mark yourself.
 - A builder runs `pnpm gate`, plus the DB suites (`pnpm gate --db`, or one named suite with `node scripts/test-managed-db.mjs --suite <name>[,<name>]`; `pnpm gate` has no `--suite`) and walk steps (`pnpm gate --walk -- --only <step>`) its change reaches, commits one squash commit on main's head, and sends READY (SHA, what ran) to the supervisor, who lands it.
+- Before running any verification, list the checks you plan to run with a time estimate for each, and choose the smallest set that proves the change. Run the full browser walk (about 75 minutes) only when the owner approves it or when it is the proof that concludes a roadmap item (owner decision 2026-11-30).
+- `pnpm words:check` (the organization-words guard, the gate's first step) fails on an organization's name anywhere outside that organization's pack folder; the neutral pack holds the former organization's name only as a hash. Never write that name, not in a test, fixture, comment or instruction, and never weaken the guard: reword the text. Run it before READY whenever a change adds text, and on every change brought in from another repository.
+- Main stays green: there is no list of tolerated failing tests. A failure is fixed, or reported as a problem with its cause.
 - Check `pnpm gate --status` instead of starting a run. Never re-run a gate on a tree that has not changed since it failed; fix first (`--force` only when the machine or Docker caused the failure). Walk exit 75 ("walk did not start") is the machine, not a test: change no code for it. Docker silent for 60 s: restart Docker Desktop.
 - Never pipe a gate through `tail` or `head`: it hides the exit code.
 

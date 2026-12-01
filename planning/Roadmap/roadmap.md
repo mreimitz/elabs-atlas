@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T15:15:23Z"
+timestamp: "2026-12-01T15:16:33Z"
 status: "active"
 ---
 
@@ -125,7 +125,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
 * [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `planned`
 * [DG-506-access-dialog-inherited-and-general-access](DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `active`
-* [DG-507-users-admin-settings-redesign](DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `active`
 * [DG-508-personal-shared-mark](DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `planned`
 * [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
@@ -500,6 +499,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-500-search-exact-counts-from](completed/DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`
+* [DG-507-users-admin-settings-redesign](completed/DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

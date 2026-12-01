@@ -92,7 +92,6 @@
 * [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
 * [The organization's name set at setup everywhere it is shown](DG-505-organization-name-everywhere/) - Browse the organization's name set at setup everywhere it is shown.
 * [Who has access: inherited people shown, one General access choice](DG-506-access-dialog-inherited-and-general-access/) - Browse who has access: inherited people shown, one general access choice.
-* [Users administration in Settings: list, filters and detail panel](DG-507-users-admin-settings-redesign/) - Browse users administration in settings: list, filters and detail panel.
 * [Shared mark in Personal](DG-508-personal-shared-mark/) - Browse shared mark in personal.
 * [Stored email-and-password setting applied at server start](DG-509-email-password-setting-at-start/) - Browse stored email-and-password setting applied at server start.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.

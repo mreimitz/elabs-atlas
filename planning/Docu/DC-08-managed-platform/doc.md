@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T13:05:02Z"
+timestamp: "2026-12-01T15:16:33Z"
 status: "current"
 ---
 
@@ -2746,6 +2746,22 @@ Completed 2026-12-01. Roadmap item: [DG-501](/Roadmap/completed/DG-501-search-re
 - `server/managed/search-text.mjs`
 - `server/managed/composition.mjs`
 - `server/managed/postgres.mjs`
+
+### DG-507 — Users administration in Settings: list, filters and detail panel
+
+Completed 2026-12-01. Roadmap item: [DG-507](/Roadmap/completed/DG-507-users-admin-settings-redesign/item.md).
+
+**Shipped:** The Users tab in Settings is one list with counted status chips (Everyone, Active, Suspended, Administrators, Not signed in yet, Needs new owner), three columns (person with stored sign-in address, role, last sign-in with a status dot) and a details panel holding every action; Select mode shows checkboxes and the bulk bar; Invite is the one accent. AdminUser carries email (API 1.51.0, MCP admin_users_list and admin_user_get, MCP 4.22.0). Landed as e25edad8 on main; settings-browser, users-tab-flow, administration DB suite and the inviteWalk and handoverWalk steps green on the merged result (supervisor).
+
+**Planned vs delivered:** Email is shown only where Atlas already stores it (personal sign-in account); company directory and development sign-in rows show the name alone. Chip counts cover the people loaded so far (50+ while more pages exist), no server change. Panel actions keep the three-word labels Hand over folders and Sign out everywhere (recorded exception).
+
+**Known gaps:** Storing the sign-in address at every sign-in (company directory, development sign-in) is a later item.
+
+**Where the code lives:**
+
+- `src/managed/admin/`
+- `server/managed/repositories/administration.mjs`
+- `server/managed/admin-services.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

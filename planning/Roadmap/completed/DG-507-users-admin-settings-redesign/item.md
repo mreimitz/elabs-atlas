@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Users administration in Settings: list, filters and detail panel"
 description: "The Users tab in the Settings window shows three columns (person with email, role, last sign-in with a status dot), counted filter chips, Invite as the accent action, and a detail panel beside the list."
 tags: ["roadmap", "DG-507"]
-timestamp: "2026-12-01T11:19:39Z"
-status: "active"
+timestamp: "2026-12-01T15:16:33Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,9 +20,9 @@ Owner, 2026-11-30: the admin UI for managing users is terrible. Owner chose to k
 
 ## Milestones
 
-- [ ] Server list answer carries last sign-in and status for each person, if not already present
-- [ ] Users tab redesigned with columns, counted filter chips, accent Invite and a side detail panel, using the shared people picker
-- [ ] settings-browser and users-tab-flow tests plus the inviteWalk and handoverWalk steps pass on the new layout
+- [x] Server list answer carries last sign-in and status for each person, if not already present
+- [x] Users tab redesigned with columns, counted filter chips, accent Invite and a side detail panel, using the shared people picker
+- [x] settings-browser and users-tab-flow tests plus the inviteWalk and handoverWalk steps pass on the new layout
 
 ## Linked research
 

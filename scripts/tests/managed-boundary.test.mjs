@@ -156,6 +156,26 @@ test("only the operator restore service uses the restore repository", () => {
   assert.deepEqual(violations, []);
 });
 
+// DG-125 permanent Trash purge (owner decision 2026-12-01: built and switched
+// off): a migration-credential CLI, never an HTTP route, job or MCP tool. Only
+// scripts/purge-managed.mjs and tests load the purge module.
+const PURGE_ONLY = "server/managed/trash-purge.mjs";
+
+test("no server or app module imports the Trash purge", () => {
+  const violations = [];
+  for (const file of [
+    ...sources(join(root, "server")),
+    ...sources(join(root, "src")),
+  ]) {
+    const self = relative(root, file).split("\\").join("/");
+    if (self === PURGE_ONLY) continue;
+    for (const [, specifier] of readFileSync(file, "utf8").matchAll(SPECIFIER))
+      if (specifier.startsWith(".") && resolved(file, specifier) === PURGE_ONLY)
+        violations.push(`${self} -> ${PURGE_ONLY}`);
+  }
+  assert.deepEqual(violations, []);
+});
+
 // Everything the backup modules load, transitively, inside the repository.
 function backupImportClosure() {
   const seen = new Set(),

@@ -180,6 +180,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-neutral-receipts-migration.test.mjs",
   "scripts/integration/managed-job-permission-change.test.mjs",
   "scripts/integration/managed-audit-rollback.test.mjs",
+  "scripts/integration/managed-trash-purge.test.mjs",
 ];
 
 /**

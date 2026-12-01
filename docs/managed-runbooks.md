@@ -366,9 +366,30 @@ Every secret is in [Key Vault secrets](managed-deployment.md#key-vault-secrets).
 - **Database engine:** PostgreSQL 16 minor versions are applied by Azure (10c).
 - **Patch cadence and who watches advisories:** _owner sets (DG-456, G-OPS)_.
 
+## 11. Permanently purging old Trash entries (switched off)
+
+**Switched off.** The purge is built and switched off (owner decision 2026-12-01, DG-125). It never runs without a retention period, and **no retention period may be set until gate G-RETENTION records one**. Until then this runbook is not to be followed: without `ATLAS_TRASH_PURGE_AFTER_DAYS` the tool refuses with `purge-period-unset` before it connects. Purged data stays in the backups until backup retention ends: the database's point-in-time backups for `postgresBackupRetentionDays` (runbook 8b) and the nightly git backup's history (runbook 8a), so a purge does not remove a document from them ([managed-data-handling.md](managed-data-handling.md#permanent-purge-built-and-switched-off)).
+
+**Preconditions.** G-RETENTION has recorded a retention period for deleted documents, and the person who set it has written down the value. You hold the migration credential (`atlas-migration-database-url`, with the server's CA certificate if TLS uses a private one) and your own Atlas person ID; that person must hold an active Atlas administrator grant and not be suspended (membership of the company administrator group alone is not enough: the tool cannot see groups). You have a checkout of this repository at the release the server runs, with `pnpm install` done. The tool is not in the operations image, so there is no Azure job for it.
+
+**Steps.**
+
+1. Tell the people concerned: what is in the Trash longer than the period is gone from Atlas for good after this run; restore anything that should stay first.
+2. Preview, which writes nothing: `ATLAS_TRASH_PURGE_AFTER_DAYS=<days> ATLAS_MIGRATION_DATABASE_URL=<url> node scripts/purge-managed.mjs --actor <your Atlas person ID>`. The cutoff is the database's now() minus the period.
+3. Read every entry. `purge` will go; `skip` stays, with a reason: `referenced:<key>` (another document still uses a revision, publication or image of this entry, or names it), `shared:<key>` (a row of this entry also belongs to a kept document, for example a proposal between the two), `contains-other-entry` or `permanent-folder` (an area folder or Personal root, which is never purged). A skipped entry stays in the Trash and is offered again on the next run.
+4. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2>`. If the due entries changed since the preview, it refuses with `precondition-failed` and removes nothing; preview again. Each entry is removed in its own transaction; an entry restored meanwhile is skipped (`not-in-trash-or-not-due`). A failed entry is rolled back alone and does not stop the others; the exit code is 1 when any entry failed.
+5. Rerun the same steps if it stopped half way: purged entries are gone from the plan, the rest are offered again.
+
+**Expected audit record.** One row per due entry, with you as actor, the entry's ID as `resource_id` and `purge-<run ID>` as `request_id`: `operator.trash.purge` (with the rows removed per table and the number of images), `operator.trash.purge-skipped` (with the reason) or `operator.trash.purge-failed` (with the error code). Each purged entry also has an undeletable receipt in `trash_purges`.
+
+**Verify.** `SELECT action, count(*) FROM audit WHERE request_id = 'purge-<run ID>' GROUP BY action` matches the report's counts; `SELECT count(*) FROM trash_purges WHERE run_id = '<run ID>'` equals the purged count; the purged entries no longer appear in anyone's Trash.
+
+**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-trash-purge.test.mjs`), as the test database's owner in place of the migration role. It has never run on Azure.
+
 ## What these runbooks do not cover
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas (DG-499; today through the reader role above), and break-glass access to content: not implemented.
+- A scheduled Trash purge, and any retention period for it (runbook 11, switched off until G-RETENTION).
 - A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
 - A rehearsed alert: no alert has fired on a deployment yet, and no owner or escalation path is named (DG-456).
 - Measured restore times, and a restore run by an operator other than the runbook's author: DG-456 (pilot acceptance).

@@ -71,7 +71,22 @@ function managedSources() {
 const allSources = managedSources();
 const isBackupModule = (s) =>
   BACKUP_ONLY_MODULES.includes(`server/managed/${s.file}`);
-const sources = allSources.filter((s) => !isBackupModule(s));
+// DG-125: the Trash purge runs only from scripts/purge-managed.mjs with the
+// migration credential (owner of the tables), never with the runtime's; the
+// runtime holds no privilege on trash_purges and no DELETE on what it removes.
+// scripts/tests/managed-boundary.test.mjs keeps every server module from
+// importing it.
+const MIGRATION_CREDENTIAL_MODULES = ["trash-purge.mjs"];
+const sources = allSources.filter(
+  (s) => !isBackupModule(s) && !MIGRATION_CREDENTIAL_MODULES.includes(s.file),
+);
+test("the migration-credential modules exist", () => {
+  for (const file of MIGRATION_CREDENTIAL_MODULES)
+    assert.ok(
+      allSources.some((s) => s.file === file),
+      `server/managed/${file}`,
+    );
+});
 const backupSources = allSources.filter(isBackupModule);
 const code = sources.map((s) => s.text).join("\n");
 const known = new Set(TABLES);
@@ -297,7 +312,7 @@ const hasUpdate = (table, column) =>
 test("every table of the migrations has an explicit runtime decision", () => {
   const decided = [...Object.keys(grants.tables), ...grants.noGrant].sort();
   assert.deepEqual(decided, TABLES);
-  assert.deepEqual(grants.noGrant, ["backup_runs"]);
+  assert.deepEqual(grants.noGrant, ["backup_runs", "trash_purges"]);
   for (const column of Object.keys(grants.columns))
     assert.ok(known.has(column.split(".")[0]), column);
   assert.equal(grants.schemaUsage, true);

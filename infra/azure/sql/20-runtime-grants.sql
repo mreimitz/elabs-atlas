@@ -225,6 +225,11 @@ GRANT UPDATE (seen_at) ON public.asset_presence TO atlas_runtime;
 -- (30-backup-role.sql); no runtime module touches the table.
 -- public.backup_runs: no privilege.
 
+-- Trash purge receipts (schema 124, DG-125): written only by the operator
+-- purge tool with the migration credential. Without SELECT here the runtime
+-- role can never satisfy the purge unlock in forbid_immutable_change().
+-- public.trash_purges: no privilege.
+
 -- Hosted catalog (schema 12). versions: the seed claims a tenant's row, every
 -- change locks it (FOR UPDATE, hence UPDATE) and bumps the version. sources:
 -- current texts, inserted for a new vendor file and updated on every change;

@@ -41,7 +41,7 @@ This concept is the live project-level index of roadmap items and research topic
 ## Roadmap Items
 
 * [DG-113-retire-local-file-mode](DG-113-retire-local-file-mode/item.md) — Retire local file mode and guard hosted parity · `active`
-* [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `planned`
+* [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `active`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`

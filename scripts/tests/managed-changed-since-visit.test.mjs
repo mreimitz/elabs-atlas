@@ -171,8 +171,10 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // markHomeSeen; markHomeSeen excluded from MCP (family home-mark, owner 2026-11-30).
   // 1.45.0 (DG-480, landed after DG-488's 1.44.0; 1.33.0 became DG-399 A's)
   // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
-  // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup.
-  assert.equal(managedContract.info.version, "1.46.0");
+  // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup;
+  // 1.47.0 (DG-504 milestone 1) the optional Idempotency-Key of the three
+  // email writes.
+  assert.equal(managedContract.info.version, "1.47.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

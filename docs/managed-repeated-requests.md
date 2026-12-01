@@ -11,9 +11,11 @@ listed below exactly once, so a new write cannot be added without saying what it
 
 - **`Idempotency-Key`.** The operations that declare the header keep the first answer under the
   key and answer a repeat with it, so the write happens once: `submitFeedback`,
-  `sendAnnouncement`, `approveProposal`, `approveFolderPublication` and `promoteImage` (the test
-  reads this list from the contract and compares it with this one). Every other route refuses the
-  header (400), so a client cannot believe it is protected when it is not.
+  `sendAnnouncement`, `approveProposal`, `approveFolderPublication` and `promoteImage` require
+  it; `sendShareEmail`, `sendDocumentShareEmail` and `sendInvitationEmail` take it optionally
+  (DG-504 milestone 1, contract 1.47.0; see below). The test reads this list from the contract and
+  compares it with this one. Every other route refuses the header (400), so a client cannot
+  believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
   trash, restore and grant change) answers a repeat with 412 `precondition-failed`, because the
   first arrival changed the ETag. The client reloads and sees the change already made. The test
@@ -23,6 +25,33 @@ listed below exactly once, so a new write cannot be added without saying what it
   (`retry: false` or `idempotent: true`); a repeat with the same key and arguments answers the first
   result again with `replayed: true`. A tool call without a key is as unprotected as the HTTP
   operation it reaches. `docs/managed-mcp.md` lists the argument per tool.
+
+### The optional key on the email writes (DG-504)
+
+The sharing emails for a folder and for one document, and the invitation email, take an optional
+`Idempotency-Key` (one UUID; any other value is 400). Without it each request sends again, as
+listed below before contract 1.47.0. With it:
+
+- The key is claimed (table `email_request_keys`, migration 119) in its own committed transaction
+  after the caller's authorization and before any email leaves. Two servers see the claim at once.
+- A repeat with the same key and the same request after the send finished answers the first answer
+  again, after checking the caller may still send it. No email leaves and no audit row is written.
+- The same key with another request is 409 `idempotency-conflict`.
+- While the first request is still sending, a repeat is 409 `idempotency-in-progress`.
+- **A claim stuck in sending.** If the server stops mid-send (a crash, a restart), or cannot store
+  the answer after an email left, the claim stays in sending. A repeat with that key answers 409
+  `idempotency-in-progress`, because Atlas cannot tell whether an email left. The claim frees 24
+  hours after it was made; the next request with the key then sends again. A client that needs to
+  send sooner uses a new key.
+- A request that sent nothing (email not available, every recipient refused or limited, consent
+  missing, or any refusal before the first email) gives its claim back, so the same key can be sent
+  again at once.
+- Every claim is deleted 24 hours after it was made: each new claim deletes up to 100 expired rows,
+  and an expired row it did not delete is ignored and replaced. A claim may hold an invited
+  person's email address in its stored answer, so no claim is kept longer.
+
+The MCP tools that send these emails are owner exclusions (the sharing emails, DG-133; the
+administration tools, RS-29 decision 4), so this key is HTTP only.
 
 ## Safe to repeat
 
@@ -115,14 +144,12 @@ nothing. The client shows the refusal; the change was made once.
 
 ## Repeated: a second record or email
 
-A repeat does the work twice. None of these takes a key today; the most harmful come first.
+A repeat does the work twice. None of these takes a key today; the most harmful come first. The
+three email writes that did (sharing a folder, sharing a document, inviting) take an optional key
+since contract 1.47.0 (above); without it they still send again.
 
 Emails a person receives twice:
 
-- `sendShareEmail`: the sharing email goes out again to every recipient.
-- `sendDocumentShareEmail`: as `sendShareEmail`, for one document.
-- `sendInvitationEmail`: a second invitation email, unless the repeat falls inside the limit of one
-  email per person per 10 minutes, which is kept in memory per process.
 - `betterAuthRequestPasswordReset`: a second reset email.
 - `testFeedbackSettings`: a second test email to the administrator.
 - `testAnnouncement`: a second test email to the administrator.

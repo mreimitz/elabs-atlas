@@ -220,8 +220,10 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // markHomeSeen excluded from MCP (family home-mark, owner 2026-11-30).
   // 1.45.0 (DG-480, landed after DG-488's 1.44.0; 1.33.0 became DG-399 A's)
   // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
-  // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup.
-  assert.equal(contract.info.version, "1.46.0");
+  // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup;
+  // 1.47.0 (DG-504 milestone 1) the optional Idempotency-Key of the three
+  // email writes.
+  assert.equal(contract.info.version, "1.47.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

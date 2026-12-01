@@ -1113,6 +1113,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // with c.authenticate(tx); create, reply and resolve/reopen/re-attach go
     // through the DG-210 `notifying` forwarding wrapper (gated at each caller).
     "comment-services.mjs": 6,
+    // DG-504: an email request key's claim, its stored answer and its give
+    // back, each gating directly with c.authenticate(tx).
+    "email-keys.mjs": 3,
     // DG-212: the summary edit; gates with c.authenticate(tx).
     "history-services.mjs": 1,
     // DG-488: Home's mark-seen write; gates with c.authenticate(tx).

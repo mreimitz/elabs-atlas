@@ -149,6 +149,14 @@ function fakeWrites(state) {
         etag: ETAG,
       };
     },
+    sendShareEmail: async (input) => {
+      record("sendShareEmail", input);
+      return { value: { results: [] } };
+    },
+    sendAssetShareEmail: async (input) => {
+      record("sendAssetShareEmail", input);
+      return { value: { results: [] } };
+    },
     renameFolder: async (input) => {
       record("renameFolder", input);
       if (state.fail) throw state.fail;
@@ -679,6 +687,46 @@ test("the streaming reader bounds chunked bodies and rejects bad encodings", asy
     readJsonBody(aborted, 100),
     (error) => error.status === 400,
   );
+});
+
+// DG-504 milestone 1: the two sharing emails take an optional Idempotency-Key.
+test("the sharing emails pass an optional Idempotency-Key to the service and refuse a malformed one", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const emails = {
+    sendShareEmail: {
+      method: "POST",
+      path: `/api/v1/folders/${id}/grants/email`,
+    },
+    sendAssetShareEmail: {
+      method: "POST",
+      path: `/api/v1/documents/${id}/access/email`,
+    },
+  };
+  const key = randomUUID();
+  for (const [name, route] of Object.entries(emails)) {
+    state.calls = [];
+    const keyed = await write(port, route, {
+      headers: { "Idempotency-Key": key },
+    });
+    assert.equal(keyed.status, 200, keyed.body);
+    assert.equal(state.calls.length, 1, name);
+    assert.equal(state.calls[0].name, name);
+    assert.equal(state.calls[0].idempotencyKey, key, name);
+    // Without the header nothing changes: no key reaches the service.
+    const plain = await write(port, route);
+    assert.equal(plain.status, 200, plain.body);
+    assert.equal(state.calls.length, 2, name);
+    assert.equal("idempotencyKey" in state.calls[1], false, name);
+    // Not a canonical UUID: 400 before the service runs.
+    for (const bad of ["not-a-key", key.toUpperCase(), `${key}0`])
+      assertError(
+        await write(port, route, { headers: { "Idempotency-Key": bad } }),
+        400,
+        "invalid-request",
+      );
+    assert.equal(state.calls.length, 2, name);
+  }
 });
 
 test("If-Match and Idempotency-Key follow the contract per operation", async (t) => {

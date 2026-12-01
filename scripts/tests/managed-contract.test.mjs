@@ -4633,9 +4633,15 @@ test("the administration contract is exactly what the server mounts and validate
     if (ifMatch) assert.ok(op.responses[412] && op.responses[428], name);
     // No administration command takes an Idempotency-Key, except the
     // announcement send (DG-312): a retried or doubled send to everyone must
-    // never send twice.
+    // never send twice; and (DG-504) the invitation email, where it is
+    // optional.
     assert.equal(
       parameters.some((p) => p.name === "Idempotency-Key"),
+      ["sendAnnouncement", "sendInvitationEmail"].includes(name),
+      name,
+    );
+    assert.equal(
+      parameters.some((p) => p.name === "Idempotency-Key" && p.required),
       name === "sendAnnouncement",
       name,
     );
@@ -5320,8 +5326,9 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
   // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
   // (ranked search; 1.33.0 became DG-399 A's) after it; 1.46.0 is slice
-  // C2's (the test's callback returns to /setup) and the file's version.
-  assert.equal(contract.info.version, "1.46.0");
+  // C2's (the test's callback returns to /setup), and DG-504's 1.47.0
+  // (optional Idempotency-Key on the email writes) is the file's version.
+  assert.equal(contract.info.version, "1.47.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

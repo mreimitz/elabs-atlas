@@ -300,7 +300,7 @@ async function setup(t, { mailEnabled = true, mailAdapter } = {}) {
     call(port, path, {
       headers: { Cookie: `__Host-atlas_session=${who.token}` },
     });
-  function send(who, method, path, { body, ifMatch } = {}) {
+  function send(who, method, path, { body, ifMatch, headers = {} } = {}) {
     const text = body === undefined ? undefined : JSON.stringify(body);
     return call(port, path, {
       method,
@@ -309,6 +309,7 @@ async function setup(t, { mailEnabled = true, mailAdapter } = {}) {
         Origin: ORIGIN,
         "X-CSRF-Token": who.csrf,
         ...(ifMatch ? { "If-Match": ifMatch } : {}),
+        ...headers,
         ...(text === undefined
           ? {}
           : {
@@ -1389,6 +1390,245 @@ test("sharing email: every person not sent where the directory cannot send mail 
     409,
     "conflict",
   );
+});
+
+// DG-504 milestone 1: an optional Idempotency-Key on the three email writes.
+// A repeat with the same key and request answers the first answer and sends
+// and audits nothing; another request under the key is 409
+// idempotency-conflict; a claim left sending (a crash mid-send) is 409
+// idempotency-in-progress until it is 24 hours old; expired claims are
+// deleted by the next claim.
+test("DG-504 email request keys: the same key sends once on every email write, conflicts, stuck claims and expiry", async (t) => {
+  const {
+    db,
+    mail,
+    adminGroup,
+    signIn,
+    person,
+    get,
+    send,
+    invite,
+    auditsFor,
+    advance,
+  } = await setup(t);
+  const gail = await signIn(
+    person("Gail Admin", {
+      groupIds: [groupId, adminGroup],
+      mail: "gail@example.invalid",
+    }),
+  );
+  const bob = await signIn(person("Bob Member"));
+  const carol = await signIn(person("Carol Member"));
+  const eve = person("Eve Newcomer", {
+    groupIds: [],
+    mail: "eve@example.invalid",
+  });
+  const keyed = (key) => (key ? { "Idempotency-Key": key } : {});
+  const claims = async (key) =>
+    (
+      await db.query(
+        "SELECT actor_id,operation,state,result IS NOT NULL AS stored FROM email_request_keys WHERE key=$1",
+        [key],
+      )
+    ).rows;
+  const age = (key, hours) =>
+    db.query(
+      `UPDATE email_request_keys SET created_at=created_at-interval '${hours} hours' WHERE key=$1`,
+      [key],
+    );
+
+  // 1. The invitation email.
+  const invited = await invite(gail, eve);
+  assert.equal(invited.status, 201, invited.body);
+  const eveId = invited.json.id;
+  const invitation = (subjectId, key) =>
+    send(gail, "POST", `/api/v1/admin/users/${subjectId}/invitation/email`, {
+      headers: keyed(key),
+    });
+  const k1 = randomUUID();
+  const first = await invitation(eveId, k1);
+  assert.equal(first.status, 200, first.body);
+  assert.equal(mail.calls.length, 1);
+  assert.deepEqual(await claims(k1), [
+    {
+      actor_id: gail.id,
+      operation: "sendInvitationEmail",
+      state: "done",
+      stored: true,
+    },
+  ]);
+  // The repeat answers the same body (inside the 10-minute limit, which a
+  // second send would hit) and sends and audits nothing.
+  const again = await invitation(eveId, k1);
+  assert.equal(again.status, 200, again.body);
+  assert.deepEqual(again.json, first.json);
+  assert.equal(mail.calls.length, 1);
+  assert.equal(
+    (await auditsFor(eveId, "admin.user.invitation-email")).length,
+    1,
+  );
+  // The same key for another person: 409, nothing sent.
+  expectError(await invitation(gail.id, k1), 409, "idempotency-conflict");
+  assert.equal(mail.calls.length, 1);
+  // A malformed key is 400 before anything happens.
+  expectError(await invitation(eveId, "not-a-key"), 400, "invalid-request");
+  // Without a key the limit answers, as before.
+  expectError(await invitation(eveId), 429, "capacity-exceeded");
+  assert.equal(mail.calls.length, 1);
+
+  // A claim left sending (the server stopped mid-send): 409
+  // idempotency-in-progress, nothing sent, until it is 24 hours old.
+  advance(600001);
+  const k2 = randomUUID();
+  assert.equal((await invitation(eveId, k2)).status, 200);
+  assert.equal(mail.calls.length, 2);
+  await db.query(
+    "UPDATE email_request_keys SET state='sending',result=NULL WHERE key=$1",
+    [k2],
+  );
+  advance(600001);
+  expectError(await invitation(eveId, k2), 409, "idempotency-in-progress");
+  assert.equal(mail.calls.length, 2);
+  await age(k2, 23);
+  expectError(await invitation(eveId, k2), 409, "idempotency-in-progress");
+  assert.equal(mail.calls.length, 2);
+  // Past 24 hours the claim is gone and the key sends again.
+  await age(k2, 2);
+  const freed = await invitation(eveId, k2);
+  assert.equal(freed.status, 200, freed.body);
+  assert.equal(mail.calls.length, 3);
+  assert.equal((await claims(k2))[0].state, "done");
+  // An expired finished claim is deleted by the next claim of anyone.
+  await age(k1, 25);
+  advance(600001);
+  assert.equal((await invitation(eveId, randomUUID())).status, 200);
+  assert.deepEqual(await claims(k1), []);
+  assert.equal(mail.calls.length, 4);
+  // A request that sent nothing gives its claim back (consent missing).
+  advance(600001);
+  const k3 = randomUUID();
+  mail.answer = new IdentityError("consent-required");
+  expectError(await invitation(eveId, k3), 403, "consent-required");
+  assert.deepEqual(await claims(k3), []);
+  mail.answer = undefined;
+  assert.equal((await invitation(eveId, k3)).status, 200);
+  assert.equal((await claims(k3))[0].state, "done");
+
+  // 2. The folder sharing email.
+  const user = (p) => ({ type: "user", tenantId, objectId: p.objectId });
+  const area = await get(gail, "/api/v1/personal");
+  assert.equal(area.status, 200, area.body);
+  const created = await send(gail, "POST", "/api/v1/folders", {
+    body: {
+      parentId: area.json.root.id,
+      name: "Plans",
+      accessMode: "restricted",
+      owners: [user(gail)],
+      grants: [{ principal: user(gail), role: "folder-owner" }],
+    },
+  });
+  assert.equal(created.status, 201, created.body);
+  const plans = created.json.id;
+  const shared = await send(gail, "PUT", `/api/v1/folders/${plans}/grants`, {
+    body: {
+      accessMode: "restricted",
+      owners: [user(gail)],
+      grants: [
+        { principal: user(gail), role: "folder-owner" },
+        { principal: user(bob), role: "reader" },
+        { principal: user(carol), role: "reader" },
+      ],
+    },
+    ifMatch: (await get(gail, `/api/v1/folders/${plans}`)).headers.etag,
+  });
+  assert.equal(shared.status, 200, shared.body);
+  const folderEmail = (recipients, key) =>
+    send(gail, "POST", `/api/v1/folders/${plans}/grants/email`, {
+      body: { recipients: recipients.map(user) },
+      headers: keyed(key),
+    });
+  const mailed = mail.calls.length;
+  const k4 = randomUUID();
+  const toBob = await folderEmail([bob], k4);
+  assert.equal(toBob.status, 200, toBob.body);
+  assert.deepEqual(
+    toBob.json.items.map((item) => item.status),
+    ["sent"],
+  );
+  assert.equal(mail.calls.length, mailed + 1);
+  const repeated = await folderEmail([bob], k4);
+  assert.equal(repeated.status, 200, repeated.body);
+  assert.deepEqual(repeated.json, toBob.json);
+  assert.equal(mail.calls.length, mailed + 1);
+  assert.equal((await auditsFor(plans, "folder.share-email")).length, 1);
+  expectError(await folderEmail([carol], k4), 409, "idempotency-conflict");
+  assert.equal(mail.calls.length, mailed + 1);
+  // Without a key the email goes out again (past the per-person limit).
+  advance(600001);
+  assert.equal((await folderEmail([bob])).status, 200);
+  assert.equal((await folderEmail([bob])).json.items[0].status, "not-sent");
+  advance(600001);
+  assert.equal((await folderEmail([bob])).json.items[0].status, "sent");
+  assert.equal(mail.calls.length, mailed + 3);
+  assert.equal((await auditsFor(plans, "folder.share-email")).length, 3);
+  // Every recipient limited: nothing left, so the claim is given back.
+  const k5 = randomUUID();
+  assert.equal((await folderEmail([bob], k5)).json.items[0].status, "not-sent");
+  assert.deepEqual(await claims(k5), []);
+
+  // 3. The document sharing email.
+  const document = await send(gail, "POST", "/api/v1/documents", {
+    body: {
+      folderId: area.json.root.id,
+      title: "Overview",
+      kind: "diagram",
+      yaml: 'diagram: "1"\nnodes:\n  - id: root\nedges: []\n',
+      schemaVersion: "1",
+      dependencySelections: [],
+    },
+  });
+  assert.equal(document.status, 201, document.body);
+  const documentId = document.json.id;
+  const access = `/api/v1/documents/${documentId}/access`;
+  const granted = await send(gail, "PUT", access, {
+    body: {
+      grants: [
+        { principal: user(bob), role: "reader" },
+        { principal: user(carol), role: "reader" },
+      ],
+    },
+    ifMatch: (await get(gail, access)).headers.etag,
+  });
+  assert.equal(granted.status, 200, granted.body);
+  const documentEmail = (recipients, key) =>
+    send(gail, "POST", `${access}/email`, {
+      body: { recipients: recipients.map(user) },
+      headers: keyed(key),
+    });
+  const before = mail.calls.length;
+  const k6 = randomUUID();
+  const toCarol = await documentEmail([carol], k6);
+  assert.equal(toCarol.status, 200, toCarol.body);
+  assert.deepEqual(
+    toCarol.json.items.map((item) => item.status),
+    ["sent"],
+  );
+  assert.equal(mail.calls.length, before + 1);
+  const replayed = await documentEmail([carol], k6);
+  assert.equal(replayed.status, 200, replayed.body);
+  assert.deepEqual(replayed.json, toCarol.json);
+  assert.equal(mail.calls.length, before + 1);
+  assert.equal((await auditsFor(documentId, "document.share-email")).length, 1);
+  expectError(await documentEmail([bob], k6), 409, "idempotency-conflict");
+  assert.equal(mail.calls.length, before + 1);
+  // The key is the caller's: the folder email's key k4 is another operation.
+  const otherOperation = await documentEmail([bob], k4);
+  assert.equal(otherOperation.status, 200, otherOperation.body);
+  assert.equal(mail.calls.length, before + 2);
+  assert.deepEqual((await claims(k4)).map((row) => row.operation).sort(), [
+    "sendDocumentShareEmail",
+    "sendShareEmail",
+  ]);
 });
 
 test("DG-198 users table: a non-administrator gets 404 on every administration route, and nothing changes", async (t) => {

@@ -264,6 +264,8 @@ const LOCK_SITES = {
   "repositories/folder-publications.mjs": ["folder_publications"],
   // DG-308: the filing worker's claim of due feedback rows (SKIP LOCKED).
   "repositories/feedback.mjs": ["feedback"],
+  // DG-504: expired email request keys, skipped when another claim holds them.
+  "repositories/email-request-keys.mjs": ["email_request_keys"],
   "repositories/document-media.mjs": [
     "document_folders",
     "document_folders",
@@ -1027,6 +1029,9 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "held_directory_tokens.hold_until": "UPDATE",
     "held_directory_tokens.sealed": "UPDATE",
     "held_directory_tokens.updated_at": "UPDATE",
+    // DG-504: an email request key's claim is finished in place.
+    "email_request_keys.result": "UPDATE",
+    "email_request_keys.state": "UPDATE",
     // DG-488: a person's Home mark moves forward in place (an upsert).
     "home_visits.seen_at": "UPDATE",
     "login_attempts.expires_at": "UPDATE",

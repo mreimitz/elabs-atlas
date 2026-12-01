@@ -13,6 +13,7 @@ import {
   UUID,
   conflict,
   invalid,
+  optionalKey,
   paginate,
   parseQuery,
   queryValue,
@@ -236,11 +237,14 @@ function adminRoute(
     status = 200,
     query = {},
     methods = [],
+    idempotency = "forbidden",
   },
   run,
 ) {
   if (!["required", "forbidden"].includes(ifMatch))
     throw new Error("Invalid administration precondition mode.");
+  if (!["optional", "forbidden"].includes(idempotency))
+    throw new Error("Invalid administration idempotency mode.");
   return async ({
     req,
     res,
@@ -276,9 +280,10 @@ function adminRoute(
       for (const value of Object.values(params))
         if (!UUID.test(value)) throw invalid();
       const parsed = parseQuery(req.url, query);
-      let precondition, input;
+      let precondition, input, idempotencyKey;
       if (unsafe) {
-        if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+        // DG-504: refused, except where declared optional.
+        idempotencyKey = optionalKey(req, idempotency);
         precondition = singleHeader(req, "if-match");
         if (ifMatch === "forbidden" && precondition !== undefined)
           throw invalid();
@@ -303,6 +308,7 @@ function adminRoute(
         requestId: auditRequestId,
         admin,
         dependencies,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
       if (unsafe && logger)
         logSafely(logger, {
@@ -515,12 +521,13 @@ const cancelInvitation = adminRoute(
  * If-Match) → InvitationEmailResult. Owner decision 2026-10-11.
  */
 const sendInvitationEmail = adminRoute(
-  { unsafe: true, methods: ["sendInvitationEmail"] },
-  async ({ actor, params, requestId, admin }) => {
+  { unsafe: true, methods: ["sendInvitationEmail"], idempotency: "optional" },
+  async ({ actor, params, requestId, admin, idempotencyKey }) => {
     const { value } = await admin.sendInvitationEmail({
       actor,
       subjectId: params.subjectId,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value };
   },

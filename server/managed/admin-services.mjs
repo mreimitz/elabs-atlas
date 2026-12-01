@@ -21,6 +21,7 @@ import {
 import { evaluateAdministration } from "./policy.mjs";
 import { normaliseInvitationEmail } from "./repositories/administration.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
+import { createEmailKeys, unsent } from "./email-keys.mjs";
 import { validateIfMatch } from "./preconditions.mjs";
 import {
   PRINCIPAL_SEARCH,
@@ -800,6 +801,8 @@ export function createAdminServices(config) {
   const mailer = mailOf({ mail: configuredMail }, directory);
   const c = createServiceContext({ ...serviceConfig, administratorEvidence }),
     { store, settings } = c,
+    // DG-504: the optional Idempotency-Key of the invitation email.
+    emailKeys = createEmailKeys(c),
     tenantId = settings.tenantId,
     administrators = createAdministratorAuthority({
       tenantId,
@@ -1541,7 +1544,7 @@ export function createAdminServices(config) {
      * `{value:InvitationEmailResult}`; audited `admin.user.invitation-email`
      * (no message, no address) once Graph accepted the email.
      */
-    async sendInvitationEmail({ actor, subjectId, requestId }) {
+    async sendInvitationEmail({ actor, subjectId, requestId, idempotencyKey }) {
       requireUuid(subjectId);
       const audit = commandAudit(
         actor,
@@ -1571,71 +1574,95 @@ export function createAdminServices(config) {
         if (!person || !inviter) throw new StoreError("not-found");
         return { objectId: person.objectId, inviterName: inviter.displayName };
       });
-      // DG-403 B2 (contract E1 criterion 3): with `ATLAS_MAIL=none` nothing
-      // is sent, limited or audited; the answer is the address the person
-      // signs in at, for the administrator to pass on (Copy invitation).
-      if (mailOff(mailer) && invitationOrigin)
-        return {
-          value: validateAdministrationModel("InvitationEmailResult", {
-            status: "not-sent",
-            link: invitationOrigin,
-          }),
-        };
-      if (!canSendMail(mailer)) throw new StoreError("unavailable");
-      let message;
-      try {
-        message = invitationEmail({
-          inviterName: target.inviterName,
-          origin: invitationOrigin,
-        });
-      } catch (error) {
-        throw new StoreError("unavailable", { cause: error });
-      }
-      const release = emailLimit.reserve({
-        administrator: actor.id,
-        invitee: subjectId,
-      });
-      if (!release) throw new StoreError("capacity-exceeded");
-      let outcome;
-      try {
-        outcome = await sendThroughMail(mailer, {
-          from: senderFor(mailer, actor.id),
-          to: { objectId: target.objectId },
-          message,
-        });
-      } catch (error) {
-        if (error?.code === "consent-required") {
-          release();
-          throw error;
-        }
-        // Unknown whether it left: the reservation stays taken.
-        throw new StoreError("unavailable", {
-          cause: new StoreError("mail-uncertain", { cause: error }),
-        });
-      }
-      if (outcome?.status !== "sent" || typeof outcome.address !== "string") {
-        const status = MAIL_OUTCOMES.has(outcome?.status)
-          ? outcome.status
-          : "invalid";
-        if (status !== "uncertain") release();
-        if (status === "unknown" || status === "ineligible")
-          throw new StoreError("conflict");
-        // The request-failed log names the outcome, never its content.
-        throw new StoreError("unavailable", {
-          cause: new StoreError(`mail-${status}`),
-        });
-      }
-      const value = validateAdministrationModel("InvitationEmailResult", {
-        recipient: outcome.address,
-      });
-      // The audit write is gated like every write. If the administrator lost
-      // access while Graph was sending, the gate refuses and the email goes
-      // unaudited here (it stays in the sender's Sent Items).
-      await store.transaction(async (tx) => {
-        await c.authenticate(tx, actor);
-        await tx.audit.append({ ...audit, resourceId: subjectId, details: {} });
+      // DG-504: an optional key, claimed after the check above and before
+      // anything is sent (email-keys.mjs). Every refusal below that is
+      // raised before an email could leave is `unsent`, so the key is free
+      // again; an outcome Graph did not settle keeps the claim.
+      const value = await emailKeys.keyed({
+        actor,
+        operation: "sendInvitationEmail",
+        key: idempotencyKey,
+        request: { subjectId },
+        send: ({ keep }) => sendInvitation(keep),
       });
       return { value };
+      async function sendInvitation(keep) {
+        // DG-403 B2 (contract E1 criterion 3): with `ATLAS_MAIL=none` nothing
+        // is sent, limited or audited; the answer is the address the person
+        // signs in at, for the administrator to pass on (Copy invitation).
+        if (mailOff(mailer) && invitationOrigin)
+          return {
+            value: validateAdministrationModel("InvitationEmailResult", {
+              status: "not-sent",
+              link: invitationOrigin,
+            }),
+            sent: false,
+          };
+        if (!canSendMail(mailer)) throw unsent(new StoreError("unavailable"));
+        let message;
+        try {
+          message = invitationEmail({
+            inviterName: target.inviterName,
+            origin: invitationOrigin,
+          });
+        } catch (error) {
+          throw unsent(new StoreError("unavailable", { cause: error }));
+        }
+        const release = emailLimit.reserve({
+          administrator: actor.id,
+          invitee: subjectId,
+        });
+        if (!release) throw unsent(new StoreError("capacity-exceeded"));
+        let outcome;
+        try {
+          outcome = await sendThroughMail(mailer, {
+            from: senderFor(mailer, actor.id),
+            to: { objectId: target.objectId },
+            message,
+          });
+        } catch (error) {
+          if (error?.code === "consent-required") {
+            release();
+            throw unsent(error);
+          }
+          // Unknown whether it left: the reservation stays taken.
+          throw new StoreError("unavailable", {
+            cause: new StoreError("mail-uncertain", { cause: error }),
+          });
+        }
+        if (outcome?.status !== "sent" || typeof outcome.address !== "string") {
+          const status = MAIL_OUTCOMES.has(outcome?.status)
+            ? outcome.status
+            : "invalid";
+          // Only an unsettled outcome may have left.
+          const mark = status === "uncertain" ? (e) => e : unsent;
+          if (status !== "uncertain") release();
+          if (status === "unknown" || status === "ineligible")
+            throw mark(new StoreError("conflict"));
+          // The request-failed log names the outcome, never its content.
+          throw mark(
+            new StoreError("unavailable", {
+              cause: new StoreError(`mail-${status}`),
+            }),
+          );
+        }
+        const value = validateAdministrationModel("InvitationEmailResult", {
+          recipient: outcome.address,
+        });
+        await keep?.(value);
+        // The audit write is gated like every write. If the administrator lost
+        // access while Graph was sending, the gate refuses and the email goes
+        // unaudited here (it stays in the sender's Sent Items).
+        await store.transaction(async (tx) => {
+          await c.authenticate(tx, actor);
+          await tx.audit.append({
+            ...audit,
+            resourceId: subjectId,
+            details: {},
+          });
+        });
+        return { value, sent: true };
+      }
     },
     /**
      * Forced sign-out without suspension: revokes every session and every

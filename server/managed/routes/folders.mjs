@@ -121,13 +121,14 @@ export const SHARE_EMAIL_BODY_BYTES = 16 * 1024;
  * 403, like the invitation email.
  */
 const sendShareEmail = protectedWrite(
-  {},
-  async ({ actor, params, body, requestId, writes }) => {
+  { idempotency: "optional" },
+  async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.sendShareEmail({
       actor,
       folderId: params.folderId,
       input: body,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value };
   },
@@ -207,13 +208,14 @@ const unreadableParts = protectedWrite(
  * email naming the document, to people holding a direct grant on it.
  */
 const sendAssetShareEmail = protectedWrite(
-  {},
-  async ({ actor, params, body, requestId, writes }) => {
+  { idempotency: "optional" },
+  async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.sendAssetShareEmail({
       actor,
       documentId: params.documentId,
       input: body,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value };
   },

@@ -69,6 +69,10 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- per-person state; after a restore each person's next Home read starts
 -- again from 7 days back. The backup does not read it.
 
+-- public.email_request_keys (schema 119, DG-504): no access. A claim of an
+-- email write's Idempotency-Key lives 24 hours; after a restore a repeat of
+-- a request sent before it is a new request. The backup does not read it.
+
 -- Comments of the exported documents (DG-203, owner decision 2026-10-24):
 -- threads, entries (deleted ones as their stored tombstones), participants
 -- and the pictures entries use, read inside the snapshot; picture bytes are

@@ -458,8 +458,14 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
       folderServices.inspectGrants({ actor, folderId }),
     previewFolderGrants: ({ actor, folderId, input }) =>
       folderServices.previewGrants({ actor, folderId, input }),
-    sendShareEmail: ({ actor, folderId, input, requestId }) =>
-      folderServices.sendShareEmail({ actor, folderId, input, requestId }),
+    sendShareEmail: ({ actor, folderId, input, requestId, idempotencyKey }) =>
+      folderServices.sendShareEmail({
+        actor,
+        folderId,
+        input,
+        requestId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      }),
     // DG-301: one document's own sharing.
     getAssetGrants: ({ actor, documentId }) =>
       folderServices.getAssetGrants({ actor, documentId }),
@@ -473,12 +479,19 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
       }),
     unreadableParts: ({ actor, documentId, input }) =>
       folderServices.unreadableParts({ actor, documentId, input }),
-    sendAssetShareEmail: ({ actor, documentId, input, requestId }) =>
+    sendAssetShareEmail: ({
+      actor,
+      documentId,
+      input,
+      requestId,
+      idempotencyKey,
+    }) =>
       folderServices.sendAssetShareEmail({
         actor,
         documentId,
         input,
         requestId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       }),
     searchPrincipals: ({
       actor,

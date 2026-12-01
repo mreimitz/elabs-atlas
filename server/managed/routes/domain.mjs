@@ -458,6 +458,18 @@ export const ASSET_GRANTS_REFUSED = Object.freeze({
 export const STORY_CREATE_ELSEWHERE =
   'A story (kind "story") is created with POST /api/v1/stories (the MCP tool story, verb create), never with POST /api/v1/documents.';
 
+/**
+ * DG-504: the `Idempotency-Key` header of a route that declares it optional:
+ * undefined when absent, else one canonical UUID (400 for any other value
+ * or a repeated header). `"forbidden"`: any value is 400.
+ */
+export function optionalKey(req, idempotency) {
+  const key = singleHeader(req, "idempotency-key");
+  if (key === undefined) return undefined;
+  if (idempotency !== "optional" || !UUID.test(key)) throw invalid();
+  return key;
+}
+
 export function writeError(error) {
   switch (error?.name === "StoreError" ? error.code : undefined) {
     case "precondition-required":
@@ -475,6 +487,19 @@ export function writeError(error) {
     case "conflict":
     case "stale-base":
       return withRule(conflict(), error);
+    // DG-504: the optional Idempotency-Key of the email writes.
+    case "idempotency-conflict":
+      return new TransportError(
+        409,
+        "idempotency-conflict",
+        "This request key was already used for another request. Send a new key for a new request.",
+      );
+    case "idempotency-in-progress":
+      return new TransportError(
+        409,
+        "idempotency-in-progress",
+        "A request with this key is still being sent, or stopped before it finished. Wait for its answer; it is not sent again with this key.",
+      );
     case "document-in-use":
       return new TransportError(409, "conflict", DOCUMENT_IN_USE_MESSAGE);
     case "merge-conflict":
@@ -930,8 +955,10 @@ export function protectedDelete(
  *    never substituted): any mismatch is 403 `csrf-invalid`;
  * 4. identity recheck (eligibility evidence);
  * 5. path parameters (canonical UUIDs) and an empty query string;
- * 6. headers: `Idempotency-Key` is refused because no mounted command declares
- *    it; `If-Match` is required (absent is 428) where `ifMatch: "required"`
+ * 6. headers: `Idempotency-Key` is refused, except where `idempotency:
+ *    "optional"` (DG-504, the two sharing emails): absent passes, present
+ *    must be one canonical UUID (else 400) and reaches the run as
+ *    `idempotencyKey`; `If-Match` is required (absent is 428) where `ifMatch: "required"`
  *    and refused where `"forbidden"`; its format and freshness are the
  *    service's (malformed 400, stale 412);
  * 7. `Content-Type: application/json`, then the streamed, byte-bounded body;
@@ -947,11 +974,18 @@ export function protectedDelete(
  * entry links the two (the response request ID and the audit request ID).
  */
 export function protectedWrite(
-  { status = 200, ifMatch = "forbidden", mapError = writeError },
+  {
+    status = 200,
+    ifMatch = "forbidden",
+    mapError = writeError,
+    idempotency = "forbidden",
+  },
   run,
 ) {
   if (!["required", "forbidden"].includes(ifMatch))
     throw new Error("Invalid protected write precondition mode.");
+  if (!["optional", "forbidden"].includes(idempotency))
+    throw new Error("Invalid protected write idempotency mode.");
   return async ({
     req,
     res,
@@ -980,7 +1014,7 @@ export function protectedWrite(
       for (const value of Object.values(params))
         if (!UUID.test(value)) throw invalid();
       parseQuery(req.url);
-      if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+      const idempotencyKey = optionalKey(req, idempotency);
       const precondition = singleHeader(req, "if-match");
       if (ifMatch === "forbidden" && precondition !== undefined)
         throw invalid();
@@ -997,6 +1031,7 @@ export function protectedWrite(
         requestId: auditRequestId,
         writes,
         reads,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
       if (logger)
         logSafely(logger, {

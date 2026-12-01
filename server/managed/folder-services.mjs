@@ -45,6 +45,7 @@ import { assetShareEmail, shareEmail } from "./atlas-email.mjs";
 import { computeLockout } from "./move-lockout.mjs";
 import { createInvitationEmailLimit } from "./invitation-email.mjs";
 import { trashFolderTree } from "./folder-trash.mjs";
+import { createEmailKeys, unsent } from "./email-keys.mjs";
 import { folderProduct, folderProfile } from "./profile-checks.mjs";
 import { profileOf } from "./project-release.mjs";
 import {
@@ -1044,6 +1045,8 @@ export function createFolderServices(config) {
     // through `directory`.
     mailer = mailOf(config),
     { store, settings, clock } = c,
+    // DG-504: the optional Idempotency-Key of the two sharing emails.
+    emailKeys = createEmailKeys(c),
     // Per-credential and process-wide bound on directory searches; the
     // composition shares one instance with the administration directory
     // search (DG-130), so both draw on the same limits.
@@ -2778,10 +2781,14 @@ export function createFolderServices(config) {
     limitKey,
     audit,
     resourceId,
+    keep,
   }) {
     const items = [];
     let sent = 0,
-      stopped = false;
+      stopped = false,
+      // Whether any email may have left: sent, or an outcome Graph did not
+      // settle (DG-504: a keyed request then keeps its claim).
+      maybe = false;
     for (const [index, { objectId }] of recipients.entries()) {
       const release = stopped
         ? null
@@ -2803,8 +2810,8 @@ export function createFolderServices(config) {
       } catch (error) {
         if (error?.code === "consent-required") {
           release();
-          if (sent === 0) throw error;
-        }
+          if (sent === 0) throw maybe ? error : unsent(error);
+        } else maybe = true;
         // Otherwise unknown whether it left: the reservation stays taken.
         stopped = true;
         items.push({ objectId, status: "not-sent" });
@@ -2812,6 +2819,7 @@ export function createFolderServices(config) {
       }
       if (outcome?.status === "sent") {
         sent += 1;
+        maybe = true;
         items.push({ objectId, status: "sent" });
         continue;
       }
@@ -2819,10 +2827,13 @@ export function createFolderServices(config) {
         ? outcome.status
         : "invalid";
       if (status !== "uncertain") release();
+      else maybe = true;
       if (MAIL_OUTAGES.has(status)) stopped = true;
       items.push({ objectId, status: "not-sent" });
     }
     const value = validateManagedModel("ShareEmailResult", { items });
+    // DG-504: a keyed request stores its answer before the audit write.
+    if (maybe && keep) await keep(value);
     // The audit write is gated like every write. If the caller lost
     // access while Graph was sending, the gate refuses and the emails go
     // unaudited here (they stay in the sender's Sent Items).
@@ -2831,7 +2842,7 @@ export function createFolderServices(config) {
         await c.authenticate(tx, actor);
         await tx.audit.append({ ...audit, resourceId, details: { sent } });
       });
-    return { value };
+    return { value, sent: maybe };
   }
   return {
     /**
@@ -3096,7 +3107,13 @@ export function createFolderServices(config) {
      * Returns `{value:ShareEmailResult}`; audited `folder.share-email` with
      * the count only (no names, message or address) once anything was sent.
      */
-    async sendShareEmail({ actor, folderId, input, requestId }) {
+    async sendShareEmail({
+      actor,
+      folderId,
+      input,
+      requestId,
+      idempotencyKey,
+    }) {
       requireUuid(folderId);
       validateRequest("ShareEmailRequest", input);
       const audit = commandAudit(actor, SHARE_EMAIL_AUDIT_ACTION, requestId);
@@ -3159,30 +3176,44 @@ export function createFolderServices(config) {
             status: "not-sent",
           })),
         }),
+        sent: false,
       });
-      if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
-      let messages;
-      try {
-        messages = target.recipients.map((r) =>
-          shareEmail({
-            sharerName: target.sharerName,
-            folderName: target.folderName,
-            role: r.role,
-            place: target.place,
-            origin: shareEmailOrigin,
-          }),
-        );
-      } catch {
-        return notSent();
-      }
-      return deliverShareMessages({
+      // DG-504: an optional key, claimed after the check above and before
+      // anything is sent (email-keys.mjs).
+      const value = await emailKeys.keyed({
         actor,
-        recipients: target.recipients,
-        messages,
-        limitKey: folderId,
-        audit,
-        resourceId: folderId,
+        operation: "sendShareEmail",
+        key: idempotencyKey,
+        request: { folderId, input },
+        send: ({ keep }) => sendFolderShare(target, keep),
       });
+      return { value };
+      async function sendFolderShare(target, keep) {
+        if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
+        let messages;
+        try {
+          messages = target.recipients.map((r) =>
+            shareEmail({
+              sharerName: target.sharerName,
+              folderName: target.folderName,
+              role: r.role,
+              place: target.place,
+              origin: shareEmailOrigin,
+            }),
+          );
+        } catch {
+          return notSent();
+        }
+        return deliverShareMessages({
+          actor,
+          recipients: target.recipients,
+          messages,
+          limitKey: folderId,
+          audit,
+          resourceId: folderId,
+          keep,
+        });
+      }
     },
     /**
      * Directory search for the people (and, where configured, groups) a
@@ -3475,7 +3506,13 @@ export function createFolderServices(config) {
      * direct user grant on the document itself. The message names the
      * asset, not its folder. Audited `document.share-email`.
      */
-    async sendAssetShareEmail({ actor, documentId, input, requestId }) {
+    async sendAssetShareEmail({
+      actor,
+      documentId,
+      input,
+      requestId,
+      idempotencyKey,
+    }) {
       requireUuid(documentId);
       validateRequest("ShareEmailRequest", input);
       const audit = commandAudit(
@@ -3521,30 +3558,43 @@ export function createFolderServices(config) {
             status: "not-sent",
           })),
         }),
+        sent: false,
       });
-      if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
-      let messages;
-      try {
-        messages = target.recipients.map((r) =>
-          assetShareEmail({
-            sharerName: target.sharerName,
-            assetName: target.assetName,
-            noun: target.noun,
-            role: r.role,
-            origin: shareEmailOrigin,
-          }),
-        );
-      } catch {
-        return notSent();
-      }
-      return deliverShareMessages({
+      // DG-504: as sendShareEmail.
+      const value = await emailKeys.keyed({
         actor,
-        recipients: target.recipients,
-        messages,
-        limitKey: documentId,
-        audit,
-        resourceId: documentId,
+        operation: "sendDocumentShareEmail",
+        key: idempotencyKey,
+        request: { documentId, input },
+        send: ({ keep }) => sendAssetShare(target, keep),
       });
+      return { value };
+      async function sendAssetShare(target, keep) {
+        if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
+        let messages;
+        try {
+          messages = target.recipients.map((r) =>
+            assetShareEmail({
+              sharerName: target.sharerName,
+              assetName: target.assetName,
+              noun: target.noun,
+              role: r.role,
+              origin: shareEmailOrigin,
+            }),
+          );
+        } catch {
+          return notSent();
+        }
+        return deliverShareMessages({
+          actor,
+          recipients: target.recipients,
+          messages,
+          limitKey: documentId,
+          audit,
+          resourceId: documentId,
+          keep,
+        });
+      }
     },
     /**
      * DG-301 POST /documents/{documentId}/access/unreadable-parts: the parts

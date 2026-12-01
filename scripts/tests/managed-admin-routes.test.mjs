@@ -710,6 +710,45 @@ test("bulk suspension and sign-out: no If-Match, a bounded body, the whole list 
   assert.notEqual(outInput.requestId, input.requestId);
 });
 
+// DG-504 milestone 1: the invitation email takes an optional Idempotency-Key;
+// every other administration command still refuses it.
+test("the invitation email passes an optional Idempotency-Key to the service; other commands refuse it", async (t) => {
+  const stub = services();
+  const port = await serve(t, dependencies(stub));
+  const invitation = requests.find((r) => r.path.endsWith("/invitation/email"));
+  const sent = () =>
+    stub.calls.filter(([name]) => name === "sendInvitationEmail");
+  const key = randomUUID();
+  const keyed = await send(port, "admin", invitation, {
+    headers: { "Idempotency-Key": key },
+  });
+  assert.equal(keyed.status, 200, keyed.body);
+  assert.equal(sent().length, 1);
+  assert.equal(sent()[0][1].idempotencyKey, key);
+  assert.equal(sent()[0][1].subjectId, SUBJECT);
+  const plain = await send(port, "admin", invitation);
+  assert.equal(plain.status, 200, plain.body);
+  assert.equal(sent().length, 2);
+  assert.equal("idempotencyKey" in sent()[1][1], false);
+  for (const bad of ["not-a-key", key.toUpperCase(), `${key}0`])
+    expectError(
+      await send(port, "admin", invitation, {
+        headers: { "Idempotency-Key": bad },
+      }),
+      400,
+      "invalid-request",
+    );
+  assert.equal(sent().length, 2);
+  for (const r of requests.filter((r) => r.unsafe && r !== invitation))
+    expectError(
+      await send(port, "admin", r, {
+        headers: { "Idempotency-Key": randomUUID() },
+      }),
+      400,
+      "invalid-request",
+    );
+});
+
 test("administration errors: 409 for refused rules, 412/428 preconditions, 503 read-only grace", async (t) => {
   for (const [error, status, code] of [
     [new StoreError("conflict"), 409, "conflict"],

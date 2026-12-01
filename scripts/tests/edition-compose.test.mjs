@@ -488,3 +488,81 @@ test("the backup runs daily at 02:00 UTC from the host: a systemd timer or a cro
     /backupSchedule\s+string\s*=\s*'0 2 \* \* \*'/,
   );
 });
+
+// DG-64 S3c: the development sign-in (server/managed/dev-identity.mjs, test identities and
+// no password) loads only with its harness flag. The flag names are read from the module's
+// source (importing it outside the harness throws), so a renamed flag fails here too.
+const devIdentitySource = readFileSync(
+  join(root, "server/managed/dev-identity.mjs"),
+  "utf8",
+);
+const DEV_SIGN_IN_FLAGS = [
+  ...devIdentitySource.matchAll(
+    /^export const DEVELOPMENT_[A-Z_]+_FLAG = "([A-Z0-9_]+)";$/gm,
+  ),
+].map((m) => m[1]);
+/** Every file of the kit's deploy folder, the entry and every target, as `[path, text]`. */
+function deployFiles(dir = join(root, "edition-template/deploy")) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? deployFiles(join(dir, entry.name))
+      : [[join(dir, entry.name), readFileSync(join(dir, entry.name), "utf8")]],
+  );
+}
+
+test("DG-64: no development sign-in flag reaches the kit's app: not in any service's environment, not by env_file or an interpolated variable, and no deploy file names one", () => {
+  assert.deepEqual(DEV_SIGN_IN_FLAGS, [
+    "ATLAS_DEV_IDENTITY",
+    "ATLAS_DEV_IDENTITY_CONTAINER",
+  ]);
+  const forbidden = (name) =>
+    DEV_SIGN_IN_FLAGS.includes(name) || /^ATLAS_DEV_/.test(name);
+  for (const [name, service] of Object.entries(services)) {
+    // An env_file would hand the container every key of the file, a dev flag included.
+    assert.equal(service.env_file, undefined, `${name} has no env_file`);
+    const environment = Array.isArray(service.environment)
+      ? Object.fromEntries(
+          service.environment.map((line) => {
+            const at = line.indexOf("=");
+            return at < 0
+              ? [line, null]
+              : [line.slice(0, at), line.slice(at + 1)];
+          }),
+        )
+      : (service.environment ?? {});
+    for (const [key, value] of Object.entries(environment)) {
+      assert.ok(!forbidden(key), `${name} sets ${key}`);
+      for (const m of String(value ?? "").matchAll(/\$\{?([A-Z_][A-Z0-9_]*)/g))
+        assert.ok(!forbidden(m[1]), `${name}'s ${key} reads ${m[1]}`);
+    }
+    // The development sign-in refuses to load in production; nothing may lift that.
+    if (name === "atlas" || name === "candidate")
+      assert.ok(
+        environment.NODE_ENV === undefined ||
+          environment.NODE_ENV === "production",
+        `${name} keeps NODE_ENV=production`,
+      );
+  }
+  assert.ok(
+    interpolated.every((v) => !forbidden(v.key)),
+    "compose.yaml interpolates no development flag",
+  );
+  assert.ok(Object.keys(example).every((key) => !forbidden(key)));
+  // The edition image runs in production, so the module refuses even with a flag.
+  assert.match(
+    readFileSync(join(root, "edition-template/Dockerfile"), "utf8"),
+    /^ENV NODE_ENV=production\b/m,
+  );
+  // The deploy files, and the image and the scripts that build, push and
+  // smoke-test it: none names a development flag.
+  const files = [
+    ...deployFiles(),
+    ...["Dockerfile", "build.sh", "push.sh", "smoke.sh"].map((name) => [
+      `edition-template/${name}`,
+      readFileSync(join(root, "edition-template", name), "utf8"),
+    ]),
+  ];
+  assert.ok(files.length > 14, "the kit's deploy and image files were read");
+  for (const [path, body] of files)
+    assert.doesNotMatch(body, /ATLAS_DEV_/, `${path} names a development flag`);
+});

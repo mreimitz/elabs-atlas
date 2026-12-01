@@ -832,6 +832,97 @@ test("deploy.sh: a previous EDITION_IMAGE that is no digest is rolled back by ha
   }
 });
 
+// DG-64 S3c: the env file holds the deployment's secrets. Before deploy.sh reads it, any
+// permission it grants its group or others is removed (chmod go=), and the script says so; an
+// owner-only file is left as it is. The checks stop before docker is ever called (a file
+// without an EDITION_IMAGE line is refused right after the mode check), so the mode seen
+// afterwards is the one the check left, not the switch's rewrite.
+const OPEN_TO_OTHERS =
+  /was open to its group or others; now only its owner can read or change it/;
+
+test("DG-64: deploy.sh restricts an env file open to its group or others to its owner before it reads it, and says so", () => {
+  for (const [before, after] of [
+    [0o644, 0o600],
+    [0o640, 0o600],
+    [0o604, 0o600],
+    [0o660, 0o600],
+    [0o666, 0o600],
+    [0o444, 0o400],
+  ]) {
+    const label = before.toString(8);
+    const { dir, repo } = edition({ env: "EDITION_PORT=8080\n" });
+    const env = join(repo, "deploy/compose/.env");
+    chmodSync(env, before);
+    const { bin, log } = stubs(dir);
+    const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+    assert.equal(result.status, 2, `${label} ${result.stderr}`);
+    assert.match(result.stderr, OPEN_TO_OTHERS, label);
+    // Restricted before it was read: the refusal that reads the file came after.
+    assert.match(result.stderr, /has 0 EDITION_IMAGE lines/, label);
+    assert.ok(
+      result.stderr.indexOf("was open") <
+        result.stderr.indexOf("EDITION_IMAGE lines"),
+      label,
+    );
+    assert.equal(statSync(env).mode & 0o777, after, label);
+    assert.deepEqual(calls(log), [], label);
+  }
+  // A rollout whose candidate fails never rewrites the env file, so the 600 is the check's.
+  const { dir, repo } = edition();
+  const env = join(repo, "deploy/compose/.env");
+  chmodSync(env, 0o644);
+  const { bin } = stubs(dir, { fail: [['*" up --wait candidate"', 1]] });
+  const result = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, OPEN_TO_OTHERS);
+  assert.equal(readFileSync(env, "utf8"), ENV);
+  assert.equal(statSync(env).mode & 0o777, 0o600);
+});
+
+test("DG-64: deploy.sh leaves an owner-only env file as it is and says nothing about its mode", () => {
+  for (const mode of [0o600, 0o400]) {
+    const { dir, repo } = edition();
+    const env = join(repo, "deploy/compose/.env");
+    chmodSync(env, mode);
+    const { bin } = stubs(dir, { fail: [['*" up --wait candidate"', 1]] });
+    const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+    assert.equal(result.status, 1, result.stderr);
+    assert.doesNotMatch(result.stderr, /open to its group or others/);
+    assert.equal(statSync(env).mode & 0o777, mode);
+  }
+});
+
+test("DG-64: deploy.sh refuses an env file open to others that it cannot restrict, before docker", () => {
+  const { dir, repo } = edition();
+  const env = join(repo, "deploy/compose/.env");
+  chmodSync(env, 0o644);
+  const { bin, log } = stubs(dir);
+  // A chmod that fails, as it does for a file another account owns.
+  writeFileSync(join(bin, "chmod"), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(bin, "chmod"), 0o755);
+  const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(
+    result.stderr,
+    /is open to its group or others and could not be restricted; run chmod 600 on it as its owner/,
+  );
+  assert.deepEqual(calls(log), []);
+  assert.equal(readFileSync(env, "utf8"), ENV);
+});
+
+test("DG-64: the kit's first step creates the env file owner-only (install -m 600), never with a plain cp", () => {
+  const sources = {
+    "docs/edition-repository.md": join(root, "docs/edition-repository.md"),
+    "compose.yaml": join(template, "deploy/compose/compose.yaml"),
+    "env.example": join(template, "deploy/compose/env.example"),
+  };
+  for (const [name, path] of Object.entries(sources)) {
+    const text = readFileSync(path, "utf8");
+    assert.match(text, /install -m 600 env\.example \.env/, name);
+    assert.doesNotMatch(text, /\bcp\s+\S*env\.example\b/, name);
+  }
+});
+
 test("deploy.sh refuses an env file that is a symbolic link, and changes neither it nor its target", () => {
   const { dir, repo } = edition({ env: null, files: { "../real.env": ENV } });
   symlinkSync(join(dir, "real.env"), join(repo, "deploy/compose/.env"));

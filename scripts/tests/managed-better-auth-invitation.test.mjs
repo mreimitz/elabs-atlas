@@ -1176,3 +1176,73 @@ test("DG-509: with email and password the owner's alone, the invitation accept r
   assert.equal(code(answer), "not-found");
   assert.equal(f.db.user.length, users);
 });
+
+// DG-64 S3c: with single sign-on on, the reset gate (passwordResetGate, the
+// verification hook) keeps the reset to the owner, the break-glass account.
+// The mail hook filters nothing here (passwordOffForOthers is false with
+// single sign-on), so the gate is the only defence: a person who still holds
+// a password account from before single sign-on gets no reset token and no
+// email, and every address gets the engine's same answer.
+const SSO_ON = {
+  issuer: "https://idp.example",
+  clientId: "atlas-sso-test",
+  clientSecret: "sso-secret",
+  admissionGroups: ["atlas-users"],
+  administratorGroups: ["atlas-admins"],
+};
+
+test("DG-64: with single sign-on on, a reset token and email go only to the owner; a person with a password account gets neither, and every address gets the same answer", async (t) => {
+  const mail = recordingMail();
+  const f = await setup({ mail: mail.port, sso: SSO_ON });
+  t.after(() => f.engine.close());
+  assert.equal(f.config.admissionPolicy, "directory-groups");
+  const now = new Date();
+  const id = randomUUID();
+  f.db.user.push({
+    id,
+    name: "Pat Password",
+    email: "pat@example.test",
+    emailVerified: true,
+    atlasOwner: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+  f.db.account.push({
+    id: randomUUID(),
+    userId: id,
+    providerId: "credential",
+    accountId: id,
+    password: "not-a-real-hash",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const answers = [];
+  for (const email of [
+    "pat@example.test",
+    "nobody@example.test",
+    OWNER.email,
+  ]) {
+    const answer = await f.call("POST", `${PREFIX}/request-password-reset`, {
+      body: { email },
+    });
+    answers.push([answer.status, answer.body]);
+  }
+  assert.deepEqual(answers, [
+    [200, "{}"],
+    [200, "{}"],
+    [200, "{}"],
+  ]);
+  // The engine's answer is the same for all three; give the sends a moment.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The gate dropped the person's token: only the owner's reset row exists.
+  const resetRows = f.db.verification.filter((v) =>
+    v.identifier.startsWith("reset-password:"),
+  );
+  assert.deepEqual(
+    resetRows.map((v) => v.value),
+    [f.ownerAccount.id],
+    "only the owner's reset token is stored",
+  );
+  assert.equal(mail.sent.length, 1, "only the owner gets a reset email");
+  assert.deepEqual(mail.sent[0].to, { objectId: f.ownerAccount.id });
+});

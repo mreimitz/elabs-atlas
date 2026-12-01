@@ -24,11 +24,14 @@
 # default .env beside this script; settings.json names only the target and holds no address.
 # Only its EDITION_IMAGE line changes, replaced in one step (the file is rewritten, mode 600,
 # owned by the caller; CRLF lines stay CRLF; a symbolic link is refused); the previous value is
-# printed. No value of the env file other than the two images is printed.
+# printed. No value of the env file other than the two images is printed. The env file holds
+# the deployment's secrets, so before it is read it is restricted to its owner: a file that
+# grants its group or others anything (a plain cp under the usual umask 022 leaves 644) loses
+# those bits (chmod go=, so 644 becomes 600) and the script says so on stderr.
 # The last line printed is the digest. Exit 0 rolled out; 1 a failed step (the candidate, or
 # docker compose up, the image check, the port, a request after the switch); 2 wrong usage: no
-# digest, not a digest, no env file, an env file that is a symbolic link or without exactly one
-# EDITION_IMAGE line, or no curl.
+# digest, not a digest, no env file, an env file that is a symbolic link, that cannot be
+# restricted to its owner, or without exactly one EDITION_IMAGE line, or no curl.
 set -eu
 caller=$PWD
 cd "$(dirname "$0")"
@@ -74,7 +77,14 @@ case $env_file in
 esac
 # The env file is replaced by a new file (see below); a link would be replaced, not followed.
 [ ! -L "$env_file" ] || usage "$env_file is a symbolic link; point ATLAS_ENV_FILE at the file itself"
-[ -f "$env_file" ] || usage "no env file at $env_file: copy env.example there and fill it in, or set ATLAS_ENV_FILE"
+[ -f "$env_file" ] || usage "no env file at $env_file: create it from env.example with mode 600 (install -m 600 env.example .env in deploy/compose) and fill it in, or set ATLAS_ENV_FILE"
+# Its secrets are its owner's only (DG-64): any group or other bit is removed before it is read.
+open_bits=$(find "$env_file" -prune \( -perm -040 -o -perm -020 -o -perm -010 -o -perm -004 -o -perm -002 -o -perm -001 \) -print) ||
+  usage "cannot read the mode of $env_file"
+if [ -n "$open_bits" ]; then
+  chmod go= "$env_file" || usage "$env_file is open to its group or others and could not be restricted; run chmod 600 on it as its owner"
+  echo "deploy.sh: $env_file was open to its group or others; now only its owner can read or change it (chmod go=). Rotate its secrets if anyone else could read it." >&2
+fi
 lines=$(grep -c '^EDITION_IMAGE=' "$env_file" || true)
 [ "$lines" = 1 ] || usage "$env_file has $lines EDITION_IMAGE lines; keep exactly one"
 command -v curl >/dev/null 2>&1 || usage 'curl not found; the checks after the rollout need it'

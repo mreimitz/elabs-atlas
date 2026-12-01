@@ -136,7 +136,7 @@ The in-build check runs without a release manifest. A wrong `atlas.builder` dige
 
 ```sh
 cd deploy/compose
-cp env.example .env        # then fill it in; .env is git-ignored and never committed
+install -m 600 env.example .env   # owner-only from the start; fill it in; .env is git-ignored
 docker compose up --wait
 curl -fsS http://127.0.0.1:$EDITION_PORT/health/ready
 ```
@@ -206,7 +206,7 @@ One command for every target (DG-402). `<target>` is a folder of `deploy/` (C4) 
 
 It rolls the edition out by digest on the machine it runs on, and switches the app only to an image that answered first:
 
-1. It checks the env file (`deploy/compose/.env`, or `ATLAS_ENV_FILE`, taken from where the command was started): a symbolic link is refused (the rewrite below would replace the link, not its target), and so is a file with no or several `EDITION_IMAGE` lines. It prints the previous value.
+1. It checks the env file (`deploy/compose/.env`, or `ATLAS_ENV_FILE`, taken from where the command was started): a symbolic link is refused (the rewrite below would replace the link, not its target), and so is a file with no or several `EDITION_IMAGE` lines. Before it reads the file, it removes any permission the file grants its group or others (`chmod go=`, so `644` becomes `600`) and says so; a file it cannot restrict is refused (exit 2). It prints the previous value.
 2. **The candidate.** `docker compose --env-file <env file> -f compose.yaml --profile rollout up --wait [options] candidate`, with `EDITION_IMAGE` set to the digest in its own environment (it wins over the env file's) and `COMPOSE_PROJECT_NAME` and `EDITION_PORT` removed, so the env file's project and port are used. The candidate's dependencies start first, so the migration and the grants run with the env file's operations image before the candidate starts. The running app is not touched. It reads the release the image's labels name (`org.opencontainers.image.version`, `org.atlas.build`, `org.opencontainers.image.revision`; `docker image inspect`) and checks that the candidate container runs the digest (`docker inspect`, `.Config.Image`), that `/api/version` on its port answers exactly that release (`"release":{"version":…,"build":…,"commit":…}`) and that `/health/ready` answers. It then removes the candidate.
 3. If anything in step 2 fails, or the command is interrupted (HUP, INT, TERM) before the switch, it removes the candidate and exits 1 saying that the app was not switched: the app keeps running its image, and the env file is unchanged. The migration and the grants may already have run with the env file's operations image, and the render service follows the env file's `ATLAS_RENDER_IMAGE`, as on every `docker compose up`.
 4. **The switch.** It replaces the one `EDITION_IMAGE` line of the env file with the digest, through a temporary file renamed over it, so the file is never half written. The rewritten file is a new file: mode 600, owned by the user who ran the command. Every other line stays as it was, and a file with CRLF lines keeps them. `settings.json` names only the target; the env file is where Docker Compose reads the image.

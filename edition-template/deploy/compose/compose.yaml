@@ -2,7 +2,7 @@
 # core's operations (atlas-ops) and render (atlas-render) images of the same Atlas release, and
 # PostgreSQL 16, on one machine. Step 3 of contract C5:
 #
-#   cp env.example .env            then fill it in (.env is never committed)
+#   install -m 600 env.example .env    then fill it in (owner-only; .env is never committed)
 #   docker compose up --wait       from this folder
 #   curl -fsS http://127.0.0.1:${EDITION_PORT}/health/ready
 #

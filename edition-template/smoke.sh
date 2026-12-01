@@ -58,7 +58,7 @@ case $env_file in
   /*) ;;
   *) env_file=$caller/$env_file ;;
 esac
-[ -f "$env_file" ] || usage "no env file at $env_file: copy deploy/compose/env.example there and fill it in, or set ATLAS_ENV_FILE"
+[ -f "$env_file" ] || usage "no env file at $env_file: create it from env.example with mode 600 (install -m 600 env.example .env in deploy/compose) and fill it in, or set ATLAS_ENV_FILE"
 command -v curl >/dev/null 2>&1 || usage 'curl not found; the smoke request needs it'
 
 # A project name as Docker Compose reads it: blanks and a carriage return removed, a quoted

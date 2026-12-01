@@ -186,6 +186,68 @@ test("an empty query reads every page and offers the most recently changed first
   );
 });
 
+test("an empty query offers a diagram just made even past the pages the lists read", async () => {
+  // 2026-12-01 night walk: a person with more shared drafts than five pages of 100 (the lists
+  // come in id order) had the diagram just made on none of the pages read, so the Diagrams filter
+  // left it out. What the person changed last, newest first, offers it.
+  const fresh = doc(1, "Just made");
+  const client = fakeClient();
+  client.listDocuments = async (o) => {
+    client.calls.mine.push(o);
+    if (o.view !== "shared-drafts") return page([]);
+    const at = o.cursor ? Number(o.cursor) : 0;
+    return {
+      items: Array.from({ length: 100 }, (_, n) => ({
+        ...doc(1000 + at * 100 + n, `Older ${at}-${n}`),
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      })),
+      nextCursor: `${at + 1}`,
+    };
+  };
+  client.listRecent = async () => ({
+    items: [
+      {
+        documentId: id(2),
+        kind: "diagram",
+        title: "Only opened",
+        lastAction: "opened",
+        at: "2026-12-01T23:00:00.000Z",
+      },
+      {
+        documentId: fresh.id,
+        kind: "diagram",
+        title: fresh.title,
+        lastAction: "edited",
+        at: "2026-12-01T22:00:00.000Z",
+      },
+      {
+        documentId: id(3),
+        kind: "doc",
+        title: "A document",
+        lastAction: "edited",
+        at: "2026-12-01T22:30:00.000Z",
+      },
+    ],
+    nextCursor: null,
+  });
+  const found = await items.loadCandidates(
+    readsOf(client),
+    "diagram",
+    "",
+    never,
+  );
+  assert.equal(found[0].title, "Just made");
+  assert.equal(found[0].documentId, fresh.id);
+  assert.ok(!found.some((c) => c.title === "Only opened"));
+  assert.ok(!found.some((c) => c.title === "A document"));
+  assert.equal(found.length, items.ITEM_LIMIT);
+  assert.equal(
+    client.calls.mine.filter((o) => o.view === "shared-drafts").length,
+    5,
+    "the lists still stop after five pages",
+  );
+});
+
 test("a typed query uses the full-text search once and offers only its hits", async () => {
   const client = fakeClient({
     search: [doc(5, "Data platform"), doc(6, "Runbook", "doc")],

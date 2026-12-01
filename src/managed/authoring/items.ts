@@ -1,7 +1,8 @@
 /**
  * DG-139 step 2: what the reference completion may offer, built only from reads the app already
  * has. A typed query goes through the full-text search (`GET /api/v1/search`, one page); an empty
- * query lists what the person has (`listDocuments` mine, `listLibrary`); catalog entries come
+ * query lists what the person has (`listDocuments` mine, `listLibrary`, and what they changed last,
+ * `listRecent`); catalog entries come
  * from the catalog read the palette uses. The server decides what each read returns; nothing is
  * filtered here for permission and nothing is added that a read did not return. No Monaco, no
  * React; the reads are injected so tests pass a fake client.
@@ -42,7 +43,7 @@ export interface CatalogChoice {
 export interface ReferenceReads {
   client: Pick<
     ManagedClient,
-    "searchDocuments" | "listDocuments" | "listLibrary"
+    "searchDocuments" | "listDocuments" | "listLibrary" | "listRecent"
   >;
   /** The catalog entries the person's catalog view holds. */
   catalog(): readonly CatalogChoice[] | Promise<readonly CatalogChoice[]>;
@@ -192,6 +193,18 @@ async function documentCandidates(
       allPages((cursor) =>
         reads.client.listLibrary({ limit: LIST_LIMIT, cursor, signal }),
       ),
+      // The lists stop after `LIST_PAGES` pages in id order, so for a person with more documents
+      // than that a diagram just made may be on none of them (2026-12-01 night walk): what they
+      // changed last, newest first, offers it all the same.
+      (async (): Promise<ListedItem[]> =>
+        (await reads.client.listRecent({ limit: ITEM_LIMIT, signal })).items
+          .filter((row) => row.lastAction !== "opened")
+          .map((row) => ({
+            id: row.documentId,
+            title: row.title,
+            kind: row.kind,
+            updatedAt: row.at,
+          })))(),
     ]);
     if (signal.aborted) return [];
     // The lists come in id order, so their first page is an arbitrary part of what the person

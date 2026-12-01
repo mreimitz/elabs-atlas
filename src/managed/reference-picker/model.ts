@@ -582,7 +582,11 @@ export function defaultForm(
 /** The reads the picker needs of the client. */
 export type PickerClient = Pick<
   ManagedClient,
-  "listFolders" | "listDocuments" | "listLibrary" | "searchDocuments"
+  | "listFolders"
+  | "listDocuments"
+  | "listLibrary"
+  | "listRecent"
+  | "searchDocuments"
 >;
 
 /**

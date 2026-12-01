@@ -1926,11 +1926,15 @@ async function menuChoice(page, name) {
 }
 
 /**
- * A sidebar tree row's menu items after Show in Explorer, which every one starts with (DG-153,
- * owner 2026-10-17); null when the menu does not start with it.
+ * A sidebar folder row's own actions: the menu items after the two personal ones every folder
+ * menu starts with, Show in Explorer (DG-153, owner 2026-10-17) and then Pin to Home or Unpin
+ * from Home (DG-493); null when the menu does not start with both.
  */
 function afterShowInExplorer(items) {
-  return items[0] === "Show in Explorer" ? items.slice(1) : null;
+  return items[0] === "Show in Explorer" &&
+    (items[1] === "Pin to Home" || items[1] === "Unpin from Home")
+    ? items.slice(2)
+    : null;
 }
 
 // ---------------------------------------------------------------------------

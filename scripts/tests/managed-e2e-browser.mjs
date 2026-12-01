@@ -104573,6 +104573,57 @@ async function workspaceTabStrip(
     `${where} (12 tabs): after revealing it the shown tabs are still in order and bounded`,
     await strip().then((facts) => inOrder(facts) && bounded(facts)),
   );
+  // The overflow control's width is reserved from its measure, so it must not change with its
+  // count: Inter's "5" is narrower than its "4", and the strip swapped between a window of
+  // seven and one of eight tabs on every frame (night walk 2026-12-01). Every one-digit count
+  // draws the control at one width.
+  const moreWidths = await page
+    .locator('[data-slot="doc-tabs"] [aria-label^="More open tabs"]')
+    .evaluate((button) => {
+      const widths = [];
+      for (let count = 1; count <= 9; count += 1) {
+        const copy = button.cloneNode(true);
+        copy.removeAttribute("id");
+        copy.querySelector('[aria-hidden="true"]').textContent = String(count);
+        copy.style.position = "absolute";
+        copy.style.visibility = "hidden";
+        button.parentElement.append(copy);
+        widths.push(copy.getBoundingClientRect().width);
+        copy.remove();
+      }
+      return widths;
+    });
+  check(
+    `${where} (12 tabs): the More control is one width whatever its count (1 to 9)`,
+    moreWidths.length === 9 &&
+      Math.max(...moreWidths) - Math.min(...moreWidths) < 0.01,
+    JSON.stringify(moreWidths),
+  );
+  // Revealed, the strip holds still: the same tabs at the same widths over ten frames.
+  const frames = await page.evaluate(async () => {
+    const seen = [];
+    for (let frame = 0; frame < 10; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      seen.push(
+        [
+          ...document.querySelectorAll(
+            '[data-slot="doc-tabs"] [data-slot="document-tab"]',
+          ),
+        ]
+          .map(
+            (tab) =>
+              `${tab.textContent}@${Math.round(tab.getBoundingClientRect().left)}`,
+          )
+          .join("|"),
+      );
+    }
+    return seen;
+  });
+  check(
+    `${where} (12 tabs): after revealing it the strip holds still (ten frames, one window)`,
+    new Set(frames).size === 1,
+    JSON.stringify([...new Set(frames)].slice(0, 3)),
+  );
 
   // Closing the shown tab selects and focuses its neighbour.
   const before = await strip();

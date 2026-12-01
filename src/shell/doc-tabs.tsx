@@ -488,7 +488,11 @@ export function DocTabs() {
                 ref={overflowRef}
                 variant="ghost"
                 size="sm"
-                className="shrink-0 gap-1 text-meta"
+                // Tabular digits: the control's width is reserved from its measure, so it must
+                // not change with the count. Inter's "5" is narrower than its "4"; one more
+                // hidden tab could give back the room for one more shown tab, and the strip
+                // swapped between the two windows on every frame.
+                className="shrink-0 gap-1 text-meta tabular-nums"
                 aria-label={TAB_LABELS.more(overflowDocs.length)}
                 title={TAB_LABELS.more(overflowDocs.length)}
               >

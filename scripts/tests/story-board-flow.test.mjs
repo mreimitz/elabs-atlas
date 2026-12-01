@@ -356,6 +356,9 @@ test("DG-413 reading: Flow is the third tab; it draws the chosen route with the 
         }),
       ),
     );
+    // Radix's roving focus moves focus in a setTimeout(0) after the keydown; wait one task so
+    // that timer (queued first) has run before the check, instead of racing it under load.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     assert.equal(document.activeElement, ui.q('[data-board-tab="flow"]'));
   } finally {
     await ui.close();

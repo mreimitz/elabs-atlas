@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T08:50:30Z"
+timestamp: "2026-12-01T09:02:05Z"
 status: "current"
 ---
 
@@ -606,6 +606,20 @@ Completed 2026-11-05. Roadmap item: [DG-151](/Roadmap/completed/DG-151-attached-
 - `server/managed/`
 - `src/managed/editing/`
 - `infra/azure/sql/`
+
+### DG-152 — Policy lock waits no longer fail requests under load
+
+Completed 2026-12-01. Roadmap item: [DG-152](/Roadmap/completed/DG-152-policy-lock-wait-under-load/item.md).
+
+**Shipped:** A transaction whose wait for the policy row lock times out (PostgreSQL 55P03, stage policy-lock) is retried up to three times with a short random pause before its work runs, so concurrent long reads no longer turn a folder create or a queued read into a 503; three full hosted walks on 2026-11-30 (4d2d7952, fd2ff75b, b21868ed) passed the 5xx sweep with no policy-lock 503 (code proven at landing 2026-11-01, managed-store subtest with fail-without-fix proof).
+
+**Planned vs delivered:** Chosen design is a bounded server-side retry, compared against a longer lock timeout, a narrower or absent read lock, and shorter holds (log 2026-11-01).; Milestone 3 read literally (supervisor 2026-12-01): the 5xx sweep of consecutive full walks passed while those walks were red on unrelated order-dependent UI steps; the whole unit suite was not re-run for the retirement (supervisor proof run).
+
+**Known gaps:** Contention lasting longer than about three lock timeouts still answers 503 transaction-retry-required, as before.; No server.log was kept for walk fd2ff75b; its walk log shows no policy-lock line.
+
+**Where the code lives:**
+
+- `server/managed/postgres.mjs`
 
 ### DG-153 — Resizable sidebar and the file explorer
 

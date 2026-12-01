@@ -1,5 +1,10 @@
 # Policy lock waits no longer fail requests under load Update Log
 
+## 2026-12-01
+
+* **Milestone 3 met (supervisor go, reading the milestone literally: the 5xx sweep of two consecutive full walks on main)**: the supervisor's full hosted walks of 2026-11-30 on `4d2d7952`, `fd2ff75b` and `b21868ed` each passed the sweep "no server error (5xx) on any /api/ request" 18 of 18, and none logged a policy-lock 503: their walk logs, and the `server.log` kept for `4d2d7952` and `b21868ed`, hold no `policy-lock`, `55P03` or `transaction-retry-required` line (no `server.log` was kept for `fd2ff75b`). The 503 lines in those logs are `render-unavailable` (no render service in the walk) and one `service-unavailable` from the announcement test email. All three walks were red on other steps, order-dependent UI steps unrelated to this item and outside the sweep. The code was proven when it landed on 2026-11-01 (the `managed-store` subtest with fail-without-fix proof, below). The whole unit suite was not re-run for this retirement (a supervisor proof run); tonight's whole walk re-proves the sweep.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 1 milestone(s) ticked. (task board waived)
+
 ## 2026-11-01
 
 * **Built**: A bounded server-side retry in `server/managed/postgres.mjs`. A transaction whose policy row lock wait ends in `55P03` (stage `policy-lock`) is asked again, up to three times, with a random pause of at most 50 ms times the attempt that lets queued readers through. The callback has not run at that point, so nothing repeats. Transactions with their own `bounds`, a closing store, and lock timeouts inside the callback are unchanged.

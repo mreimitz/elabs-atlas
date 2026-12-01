@@ -3,13 +3,13 @@ type: "Roadmap Item"
 title: "Policy lock waits no longer fail requests under load"
 description: "Under concurrent use, no hosted request answers 503 because its transaction waited for the policy row lock, and the full hosted browser walk's 5xx sweep passes with no policy-lock failures."
 tags: ["roadmap", "DG-152", "v2", "V2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-12-01T09:02:05Z"
+status: "done"
 deferred_by: "V2 parallel authoring track; fix planned at the owner's request on 2026-10-16 when DG-137, DG-138, DG-139, DG-140 and DG-143 retired with the policy-lock 503 recorded as a gap"
-milestone: "V2"
-release: "v2"
 depends_on: []
 mcp: "n/a: performance fix, no new capability"
+milestone: "V2"
+release: "v2"
 ---
 
 # Policy lock waits no longer fail requests under load
@@ -26,7 +26,7 @@ Every managed transaction takes the single policy_state row lock (FOR SHARE for 
 
 - [x] A database test reproduces the failure (concurrent long reads plus a folder create) and records the policy lock wait, and fails before the fix
 - [x] Ordinary reads and policy changes no longer fail on the policy lock under that load; the chosen design (shorter lock holds, a narrower lock, or a bounded server-side retry) is compared against at least one alternative and recorded
-- [ ] The full hosted browser walk on main passes its 5xx sweep with no policy-lock 503 in two consecutive runs
+- [x] The full hosted browser walk on main passes its 5xx sweep with no policy-lock 503 in two consecutive runs
 - [x] docs/managed-storage.md describes the policy lock's behaviour under contention
 
 ## Linked research

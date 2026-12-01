@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T08:57:38Z"
+timestamp: "2026-12-01T09:06:17Z"
 status: "active"
 ---
 
@@ -44,7 +44,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `planned`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
-* [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
@@ -200,6 +199,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-149-canvas-undo-save-ids](completed/DG-149-canvas-undo-save-ids/item.md) — Canvas undo joins save-time ids to the edit · `done`
 * [DG-15-manual-layout-and-reparenting](completed/DG-15-manual-layout-and-reparenting/item.md) — layout: manual — first-drag prompt, positions written back, drag re-parenting between zones · `done`
 * [DG-151-attached-image-housekeeping](completed/DG-151-attached-image-housekeeping/item.md) — Attached image housekeeping: backup export, unused uploads and read limits · `done`
+* [DG-152-policy-lock-wait-under-load](completed/DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `done`
 * [DG-153-sidebar-sash-and-explorer](completed/DG-153-sidebar-sash-and-explorer/item.md) — Resizable sidebar and the file explorer · `done`
 * [DG-154-explorer-sort-group-dates-multiselect](completed/DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `done`
 * [DG-155-image-asset-exports](completed/DG-155-image-asset-exports/item.md) — Image assets in document exports · `done`

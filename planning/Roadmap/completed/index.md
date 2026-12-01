@@ -63,6 +63,7 @@
 * [Canvas undo joins save-time ids to the edit](DG-149-canvas-undo-save-ids/) - Browse canvas undo joins save-time ids to the edit.
 * [layout: manual — first-drag prompt, positions written back, drag re-parenting between zones](DG-15-manual-layout-and-reparenting/) - Browse layout: manual — first-drag prompt, positions written back, drag re-parenting between zones.
 * [Attached image housekeeping: backup export, unused uploads and read limits](DG-151-attached-image-housekeeping/) - Browse attached image housekeeping: backup export, unused uploads and read limits.
+* [Policy lock waits no longer fail requests under load](DG-152-policy-lock-wait-under-load/) - Browse policy lock waits no longer fail requests under load.
 * [Resizable sidebar and the file explorer](DG-153-sidebar-sash-and-explorer/) - Browse resizable sidebar and the file explorer.
 * [Explorer grouping, Home times, multi-select and phone menus](DG-154-explorer-sort-group-dates-multiselect/) - Browse explorer grouping, home times, multi-select and phone menus.
 * [Image assets in document exports](DG-155-image-asset-exports/) - Browse image assets in document exports.

@@ -88225,9 +88225,18 @@ async function storyKeyboardWalk(origin, { admin }) {
     const detour = (manifest.body?.connections ?? []).find(
       (c) => c.meaning === "explore" && route.stops.includes(c.from),
     );
+    // Home left the focus on the line's stop just read, after Start in the same row: search
+    // back to it. Forward, the search would wrap through every sidebar row earlier steps left
+    // (the night walk of 2026-12-01 ran out of presses there and Enter opened a folder).
+    await expect(
+      opening.locator(
+        `[data-board-route="${route.id}"] [data-board-frame][data-scene="${second}"]`,
+      ),
+    ).toBeFocused();
     ok = await reach(
       "start for the whole route",
       '[data-slot="explore-opening"] [data-board-route][data-main] [data-explore="start"]',
+      "Shift+Tab",
     );
     await admin.keyboard.press("Enter");
     const walked = [];

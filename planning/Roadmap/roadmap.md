@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T08:20:24Z"
+timestamp: "2026-12-01T08:45:05Z"
 status: "active"
 ---
 
@@ -88,7 +88,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
-* [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
+* [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `active`
 * [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `active`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
@@ -117,7 +117,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
-* [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `planned`
+* [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `active`
 * [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
 * [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
@@ -128,7 +128,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
 * [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `planned`
 * [DG-500-search-exact-counts-from](DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `planned`
-* [DG-501-search-rebuild-unbuilt-rows](DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -492,6 +491,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
+* [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: rows without vectors are rebuilt without a restart"
 description: "A search row stored without the content engine (no vectors, no part rows) is rebuilt seconds after its write commits, and a daily job rebuilds whatever is left, so the ranked search finds the document again without a server restart."
 tags: ["roadmap", "DG-501"]
-timestamp: "2026-12-01T08:20:23Z"
-status: "active"
+timestamp: "2026-12-01T08:45:04Z"
+status: "done"
 depends_on: ["DG-479"]
 mcp: "n/a: search index repair, no new capability"
 ---

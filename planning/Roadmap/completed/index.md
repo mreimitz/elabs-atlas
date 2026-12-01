@@ -354,6 +354,7 @@
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
+* [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

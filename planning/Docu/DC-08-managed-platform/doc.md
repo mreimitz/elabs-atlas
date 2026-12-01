@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T21:24:52Z"
+timestamp: "2026-12-01T08:45:04Z"
 status: "current"
 ---
 
@@ -2652,6 +2652,22 @@ Completed 2026-11-30. Roadmap item: [DG-479](/Roadmap/completed/DG-479-search-pa
 - `server/managed/search-text.mjs`
 - `server/managed/migrations/`
 - `src/spec/search-parts.ts`
+
+### DG-501 — Search: rows without vectors are rebuilt without a restart
+
+Completed 2026-12-01. Roadmap item: [DG-501](/Roadmap/completed/DG-501-search-rebuild-unbuilt-rows/item.md).
+
+**Shipped:** A search row stored without the content engine (a save, publication or rename while the engine could not load) is rebuilt by a bounded repair pass seconds after its write commits, on the store that wrote, at most one pass waiting and one running per store, logging counts or a code only; a daily search-index-repair job, after db-telemetry, rebuilds what is left under the backfill lock. The platform contract lists every daily job.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/search-text.mjs`
+- `server/managed/composition.mjs`
+- `server/managed/postgres.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

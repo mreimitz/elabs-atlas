@@ -94,6 +94,10 @@
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
 * [The organization's name set at setup everywhere it is shown](DG-505-organization-name-everywhere/) - Browse the organization's name set at setup everywhere it is shown.
+* [Who has access: inherited people shown, one General access choice](DG-506-access-dialog-inherited-and-general-access/) - Browse who has access: inherited people shown, one general access choice.
+* [Users administration in Settings: list, filters and detail panel](DG-507-users-admin-settings-redesign/) - Browse users administration in settings: list, filters and detail panel.
+* [Shared mark in Personal](DG-508-personal-shared-mark/) - Browse shared mark in personal.
+* [Stored email-and-password setting applied at server start](DG-509-email-password-setting-at-start/) - Browse stored email-and-password setting applied at server start.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

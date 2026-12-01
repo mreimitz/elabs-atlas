@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T09:49:26Z"
+timestamp: "2026-12-01T11:19:44Z"
 status: "active"
 ---
 
@@ -125,8 +125,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-500-search-exact-counts-from](DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `planned`
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `planned`
-* [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `planned`
+* [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
 * [DG-505-organization-name-everywhere](DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `planned`
+* [DG-506-access-dialog-inherited-and-general-access](DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `planned`
+* [DG-507-users-admin-settings-redesign](DG-507-users-admin-settings-redesign/item.md) — Users administration in Settings: list, filters and detail panel · `planned`
+* [DG-508-personal-shared-mark](DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `planned`
+* [DG-509-email-password-setting-at-start](DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

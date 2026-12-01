@@ -26,7 +26,9 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 | 5 | [DG-482](../completed/DG-482-search-modal-frame/item.md) Search modal: frame, results and preview | DG-480, DG-500 | Contract 4: the one search surface, built to the wireframes. | n/a |
 | 6 | [DG-483](../DG-483-search-modal-filters/item.md) Search modal: tags, time range and scope filters | DG-482 | Tags chip with counts, the timeline with the Updated/Created switch, the In chip. | n/a |
 | 7 | [DG-484](../DG-484-search-open-and-open-tab/item.md) Search modal: Open and Open tab | DG-482 | Open lands on the first finding and marks it; Open tab keeps the search open. | n/a |
-| 8 | [DG-485](../DG-485-search-reference-lookup/item.md) Search modal: reference lookup (insert mode) | DG-482 | The picker and the editors' insert commands use the modal; parts as rows. | n/a |
+| 7a | [DG-515](../DG-515-search-reference-target/item.md) Reference lookup knows its target | DG-480 | The reference objective takes `target` (no self-reference, no cycle), answers whole documents, and its directive carries the part (supervisor 2026-12-01, after DG-485 stopped). | in-item |
+| 8 | [DG-485](../DG-485-search-reference-lookup/item.md) Search modal: reference lookup (insert mode) | DG-482, DG-515 | The picker and the editors' insert commands use the modal; parts as rows. | n/a |
+| 8a | [DG-516](../DG-516-search-catalog-icon-pickers/item.md) Catalog and icon pickers through the modal | DG-485 | The two pickers DG-485 leaves with their own search move to the modal. | n/a |
 | 9 | [DG-486](../DG-486-search-comments-ranked/item.md) Comments in the ranked list | DG-480, DG-482 | Comment hits use the shared grammar, ladder and evidence; `find` returns them. | in-item |
 
 ```text
@@ -52,6 +54,7 @@ Each item is written to be built without a design decision left open: files to r
 | 3b | `/next-wp DG-503` | Alone or beside DG-481: the policy page check and its reads; it changes nothing that DG-482 to DG-486 build on. |
 | 4 | `/next-wp DG-481 DG-482` | Parallel: server MCP files against browser shell files; they share nothing but the answer of DG-480. |
 | 5 | `/next-wp DG-483 DG-484` | Parallel: each owns new files (`scope-chip`, `tags-chip`, `time-range-popover` against `find-marks`, `pending-finding`); their edits to `search-modal.tsx` and `model.ts` are additions. Merge one at a time. |
+| 5a | `/next-wp DG-515` | Alone on the server search files; agree regions with DG-514, which also changes `search-query.mjs` and `read-services.mjs`. |
 | 6 | `/next-wp DG-485` | Alone: it changes what the modal is opened for and removes the picker's search. |
 | 7 | `/next-wp DG-486` | Last: it touches the comment search, the modal and `find`, and raises the tool contract version after DG-481. |
 

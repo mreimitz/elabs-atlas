@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Search modal: reference lookup (insert mode)"
 description: "The reference picker and the editors' insert commands open the search modal in insert mode: part types as tabs, parts as rows, the directive shown before it is written, as contract 4 section 7 of RS-38 defines."
 tags: ["roadmap", "DG-485"]
-timestamp: "2026-11-30T12:43:34Z"
+timestamp: "2026-12-01T20:01:37Z"
 status: "planned"
-depends_on: ["DG-482"]
+depends_on: ["DG-482", "DG-515"]
 release: "unscheduled"
 mcp: "n/a: browser surface; the reference objective reaches agents through find partTypes in the MCP item"
 ---

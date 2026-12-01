@@ -123,7 +123,11 @@ import {
 import { createAuthoringServices } from "./authoring-services.mjs";
 import { createHostedCatalogProvider } from "./hosted-catalog-provider.mjs";
 import { seedCatalogIfEmpty } from "./hosted-catalog-seed.mjs";
-import { backfillSearchText } from "./search-text.mjs";
+import {
+  backfillSearchText,
+  retrySearchRepair,
+  SEARCH_REPAIR_DAILY_BATCHES,
+} from "./search-text.mjs";
 import { adoptProjectTags } from "./tag-adoption.mjs";
 import { createProfileServices } from "./profile-services.mjs";
 import { createComponentServices } from "./component-services.mjs";
@@ -830,6 +834,8 @@ function composeWith({
   // only for an `external` setting; otherwise it is absent and the route
   // answers 404, so an in-process deployment never runs a job twice.
   if (dailyJobs.adapter === "external") dependencies.scheduler = dailyJobs;
+  // DG-501: set where the daily jobs register (the search repair retry).
+  let searchRetry = null;
   /**
    * DG-245: search index rows for documents that predate it (and rows
    * stored without the content engine), in bounded batches; the entry
@@ -1664,6 +1670,22 @@ function composeWith({
           log: (event) => logSafely(logger ?? (() => {}), event),
         }),
       );
+      // DG-501: a search row stored without the content engine is rebuilt
+      // without a restart: one bounded repair pass shortly after the write
+      // commits, and this daily pass, under the repair's advisory lock, for
+      // what that one left (counts only in the log; search-text.mjs).
+      searchRetry = retrySearchRepair(store, {
+        log: (event) => logSafely(logger ?? (() => {}), event),
+      });
+      dailyJobs.register("search-index-repair", async () => {
+        const result = await backfillSearchText(store, {
+          maxBatches: SEARCH_REPAIR_DAILY_BATCHES,
+        });
+        logSafely(logger ?? (() => {}), {
+          event: "search-index-repair",
+          ...result,
+        });
+      });
       // DG-308 user feedback: always saved; filed to GitHub by the worker
       // once an administrator set a repository and token. A GitHub API base
       // other than the default or a loopback test server disables filing
@@ -2310,6 +2332,7 @@ function composeWith({
       eventHub?.close();
       closing ??= Promise.all([
         dailyJobs.stop(),
+        searchRetry?.stop(),
         feedbackWorker?.stop(),
         Promise.resolve().then(() => closeIdentity()),
       ]).then(() => (ownsStore ? store.close?.() : undefined));

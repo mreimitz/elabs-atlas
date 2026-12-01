@@ -126,9 +126,11 @@ export function createPostgresStore(options = {}) {
       // never fails the committed transaction: each callback owns its errors.
       // They belong to the committed write, not to the call that wrote it,
       // so a timed-out call's abort never cuts their reads (call-scope.mjs).
+      // Each gets this store, so a module without one (the search index's
+      // retry, DG-501) opens its own transaction on the store that wrote.
       for (const callback of after)
         try {
-          await outsideCallScope(() => callback());
+          await outsideCallScope(() => callback(store));
         } catch {
           // Deliberately ignored; the callback logs its own failure.
         }
@@ -509,7 +511,7 @@ export function createPostgresStore(options = {}) {
   }
   // A readiness request's statements count like a transaction's (DG-336).
   const probe = (sql) => measureStatement(() => pool.query(sql));
-  return {
+  const store = {
     async ready() {
       if (!pool || closed) return false;
       try {
@@ -607,4 +609,5 @@ export function createPostgresStore(options = {}) {
       await pool?.end();
     },
   };
+  return store;
 }

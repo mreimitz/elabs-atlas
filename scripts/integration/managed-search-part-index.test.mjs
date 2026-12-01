@@ -18,6 +18,8 @@ import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import {
   BACKFILL_LOCK,
   backfillSearchText,
+  retrySearchRepair,
+  useSearchRetryTimer as setRetryTimer,
   useSearchTextEngine as setSearchEngine,
   useSearchTextLogger as setSearchLogger,
 } from "../../server/managed/search-text.mjs";
@@ -946,4 +948,62 @@ test("DG-498: a dry run writes the staged part rows before its constraint check,
   );
   assert.deepEqual(await h.lexicon(words), words.toSorted());
   assert.equal(await count(db), 400);
+});
+
+test("DG-501: a row stored without the engine is rebuilt by the retry after its commit, without a restart; a row a later save rebuilt is left alone", async (t) => {
+  const h = await harness(t, "retry");
+  const timers = [];
+  setRetryTimer((run, ms) => timers.push({ run, ms }));
+  t.after(() => {
+    setRetryTimer((run, ms) => setTimeout(run, ms).unref?.());
+    setSearchEngine(loadEngine);
+  });
+  const log = [];
+  const retry = retrySearchRepair(h.store, { log: (e) => log.push(e) });
+  t.after(() => retry.stop());
+  const book = await h.create("Handbook", "doc", HANDBOOK);
+  // A built write asks for nothing.
+  assert.equal(timers.length, 0);
+
+  // Without the engine the save stores the row unbuilt and, once it has
+  // committed, asks for one pass; the pass after the engine is back
+  // rebuilds the row and the document is found again.
+  setSearchEngine(() => Promise.reject(new Error("no engine")));
+  await h.save(book, HANDBOOK.replace("duty manager", "night lead"));
+  const unbuilt = await h.searchRow(book, "head");
+  assert.deepEqual([unbuilt.extracted, unbuilt.full], [false, null]);
+  assert.equal(await h.hits(book, "head", "tsv", "'night' & 'lead'"), null);
+  assert.equal(timers.length, 1);
+  setSearchEngine(loadEngine);
+  await timers[0].run();
+  await h.assertParts(book, "retried");
+  assert.equal(await h.hits(book, "head", "tsv", "'night' & 'lead'"), true);
+  assert.deepEqual(log, [
+    {
+      level: "info",
+      event: "search-index-retry",
+      backfilled: 0,
+      repaired: 1,
+      done: true,
+    },
+  ]);
+
+  // A save without the engine, then a save with it before the pass runs:
+  // the pass finds nothing to rebuild and leaves the newer row as it is.
+  setSearchEngine(() => Promise.reject(new Error("no engine")));
+  await h.save(book, HANDBOOK.replace("duty manager", "shift lead"));
+  assert.equal(timers.length, 2);
+  setSearchEngine(loadEngine);
+  await h.save(book, HANDBOOK.replace("duty manager", "floor lead"));
+  const newer = await h.snapshot();
+  await timers[1].run();
+  assert.deepEqual(await h.snapshot(), newer);
+  assert.equal(await h.hits(book, "head", "tsv", "'floor' & 'lead'"), true);
+  assert.deepEqual(log.at(-1), {
+    level: "info",
+    event: "search-index-retry",
+    backfilled: 0,
+    repaired: 0,
+    done: true,
+  });
 });

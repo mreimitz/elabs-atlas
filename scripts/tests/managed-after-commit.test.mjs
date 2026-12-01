@@ -83,3 +83,14 @@ test("a policy-lock retry runs the callbacks of the committed attempt only", asy
   assert.equal(calls, 1);
   assert.deepEqual(ran, [1]);
 });
+
+test("DG-501: each afterCommit callback gets the store that committed", async (t) => {
+  const { store } = fakeStore(t);
+  const got = [];
+  await store.transaction(async (tx) => {
+    tx.write();
+    tx.afterCommit((committed) => got.push(committed));
+  });
+  assert.equal(got.length, 1);
+  assert.equal(got[0], store);
+});

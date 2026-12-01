@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T08:17:00Z"
+timestamp: "2026-12-01T08:20:24Z"
 status: "active"
 ---
 
@@ -128,6 +128,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
 * [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `planned`
 * [DG-500-search-exact-counts-from](DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `planned`
+* [DG-501-search-rebuild-unbuilt-rows](DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

@@ -39,6 +39,10 @@ import { historySchema } from "./repositories/common.mjs";
  * no part rows, and the start-up repair rebuilds it. A database before 111
  * gets the 044 row only.
  *
+ * DG-501: where composition enables it (`retrySearchRepair`), such a row is
+ * also rebuilt without a restart: a bounded repair pass a few seconds after
+ * the write commits, and the daily `search-index-repair` job for the rest.
+ *
  * Text is user data: folded and stored, never interpreted.
  */
 
@@ -291,12 +295,14 @@ export async function indexPublication(tx, documentId, publicationId) {
     publicationId,
     ...text,
   });
+  if (!text.extracted) retryAfterCommit(tx);
 }
 
 /**
  * Rewrites the head row's title after a rename. DG-479: the title is in both
  * vectors, so from schema 111 the head row is rebuilt from the head
- * revision (W1); without the engine it waits, unbuilt, for the repair.
+ * revision (W1); without the engine it waits, unbuilt, for the repair
+ * (DG-501: the retry after commit, the daily job or the next start).
  */
 export async function refreshHeadTitle(tx, documentId, title) {
   const schema = await historySchema(tx);
@@ -306,6 +312,7 @@ export async function refreshHeadTitle(tx, documentId, title) {
       documentId,
     });
     await tx.searchText.retitle({ documentId, titleText, extracted });
+    if (!extracted) retryAfterCommit(tx);
     return;
   }
   const head = (
@@ -322,6 +329,7 @@ export async function refreshHeadTitle(tx, documentId, title) {
   });
   if (!text.extracted) {
     await tx.searchText.unbuild({ documentId, titleText: text.titleText });
+    retryAfterCommit(tx);
     return;
   }
   await tx.searchText.upsert({
@@ -331,6 +339,109 @@ export async function refreshHeadTitle(tx, documentId, title) {
     publicationId: null,
     ...text,
   });
+}
+
+/**
+ * DG-501: a row stored without the engine is rebuilt soon after, not only at
+ * the next start. A write that stores one asks, once per transaction and
+ * only once it commits (`tx.afterCommit`, which hands over the store that
+ * wrote), for one repair pass on that store `SEARCH_RETRY_DELAY_MS` later:
+ * `backfillSearchText` with at most `SEARCH_RETRY_BATCHES` batches, under
+ * its advisory lock, so it rebuilds this row and any other unbuilt one
+ * (each only while it still names its revision). Bounded per store: at most
+ * one pass waits and one runs; a write while one waits is covered by it, a
+ * write while one runs asks for one more after it. A pass that stops at its
+ * budget logs the overflow (counts only) and the daily job, or the next
+ * start, rebuilds the rest; a pass without the engine leaves its rows for
+ * them too. Only a store composition enabled retries, so a test store never
+ * runs a timer of its own.
+ */
+export const SEARCH_RETRY_DELAY_MS = 5_000;
+export const SEARCH_RETRY_BATCHES = 2;
+/** The daily job's budget (`search-index-repair`, composition): rows = batches × 50. */
+export const SEARCH_REPAIR_DAILY_BATCHES = 100;
+const retryStores = new WeakMap();
+const retryAsked = new WeakSet();
+let retryTimer = (run, ms) => setTimeout(run, ms).unref?.();
+/** Tests replace the retry timer (`(run, ms)`; `run` returns the pass). */
+export function useSearchRetryTimer(timer) {
+  if (typeof timer !== "function") throw new TypeError("Invalid retry timer.");
+  retryTimer = timer;
+}
+/**
+ * Composition enables the retry for its store; `log` gets counts only.
+ * Returns `stop()`: no pass starts after it, and it waits for one running.
+ */
+export function retrySearchRepair(store, { log } = {}) {
+  if (!store || typeof store.transaction !== "function")
+    throw new TypeError("Invalid store.");
+  if (typeof log !== "function") throw new TypeError("Invalid logger.");
+  const state = {
+    log,
+    waiting: false,
+    running: null,
+    again: false,
+    stopped: false,
+  };
+  retryStores.set(store, state);
+  return {
+    stop() {
+      state.stopped = true;
+      if (retryStores.get(store) === state) retryStores.delete(store);
+      return Promise.resolve(state.running);
+    },
+  };
+}
+/** Asks, after `tx` commits, for one repair pass on the store that wrote. */
+function retryAfterCommit(tx) {
+  if (typeof tx.afterCommit !== "function" || retryAsked.has(tx)) return;
+  retryAsked.add(tx);
+  tx.afterCommit((store) => {
+    const state = store && retryStores.get(store);
+    if (!state || state.waiting) return;
+    state.waiting = true;
+    retryTimer(() => {
+      state.waiting = false;
+      return runRetry(store, state);
+    }, SEARCH_RETRY_DELAY_MS);
+  });
+}
+function runRetry(store, state) {
+  if (state.stopped) return Promise.resolve();
+  if (state.running) {
+    state.again = true;
+    return state.running;
+  }
+  state.running = retryPass(store, state.log).finally(() => {
+    state.running = null;
+    if (state.again && !state.stopped) {
+      state.again = false;
+      return runRetry(store, state);
+    }
+  });
+  return state.running;
+}
+/** One bounded pass; never throws (logs a code). */
+async function retryPass(store, log) {
+  try {
+    const result = await backfillSearchText(store, {
+      maxBatches: SEARCH_RETRY_BATCHES,
+    });
+    log({
+      level: result.skipped === "budget" ? "warn" : "info",
+      event:
+        result.skipped === "budget"
+          ? "search-index-retry-overflow"
+          : "search-index-retry",
+      ...result,
+    });
+  } catch (error) {
+    log({
+      level: "warn",
+      event: "search-index-retry-failed",
+      code: typeof error?.code === "string" ? error.code : "retry-failed",
+    });
+  }
 }
 
 registerRevisionHook({
@@ -353,6 +464,7 @@ registerRevisionHook({
       publicationId: null,
       ...text,
     });
+    if (!text.extracted) retryAfterCommit(tx);
   },
 });
 

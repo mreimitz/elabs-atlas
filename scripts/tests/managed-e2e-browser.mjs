@@ -94475,15 +94475,44 @@ async function setupWizardWalk(browser) {
     await wizard
       .getByLabel("Send the test to", { exact: true })
       .fill(FAKE_ENTRA.person.email);
+    // DG-64 S3d: the address guard refuses the link-local metadata address before any
+    // connection; no provider answered, so no "Provider's code" line is shown.
+    await wizard
+      .getByLabel("Server address", { exact: true })
+      .fill("169.254.169.254");
     await wizard
       .getByRole("button", { name: "Send test message", exact: true })
       .click();
-    await verify("setup walk: an unreachable mail server fails the test", () =>
-      expect(wizard.locator('[data-slot="setup-test-result"]')).toHaveAttribute(
-        "data-result",
-        "failure",
-        { timeout: 60_000 },
-      ),
+    await verify(
+      "setup walk: a refused mail address says Atlas did not connect, with no provider code",
+      async () => {
+        const refused = wizard.locator('[data-slot="setup-test-result"]');
+        await expect(refused).toHaveAttribute("data-result", "failure", {
+          timeout: 60_000,
+        });
+        await expect(refused).toContainText("Atlas does not connect");
+        await expect(refused).not.toContainText("Provider’s code");
+      },
+    );
+    await wizard
+      .getByLabel("Server address", { exact: true })
+      .fill("127.0.0.1");
+    await wizard
+      .getByRole("button", { name: "Send test message", exact: true })
+      .click();
+    // The refused result above is also a failure, so the check waits for this test's own
+    // answer (could not reach), not the earlier one.
+    await verify(
+      "setup walk: an unreachable mail server fails the test",
+      async () => {
+        const unreachable = wizard.locator('[data-slot="setup-test-result"]');
+        await expect(unreachable).toContainText("could not reach", {
+          timeout: 60_000,
+        });
+        await expect(unreachable).toHaveAttribute("data-result", "failure", {
+          timeout: 60_000,
+        });
+      },
     );
     await verify(
       "setup walk: without a passed test, email cannot continue",

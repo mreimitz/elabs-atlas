@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Managed threat model and cross-surface security hardening"
 description: "Managed threat model and cross-surface security hardening"
 tags: ["roadmap","DG-64","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-12-01T18:00:00Z"
+timestamp: "2026-12-01T22:00:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -50,6 +50,19 @@ The localhost guard and existing export defenses are useful delivered behavior, 
 Negative API/integration suite, browser CSP/XSS/CSRF cases, resource exhaustion limits, cache/event leakage probes, and reviewed threat-model evidence. Do not claim an LLM can never follow injected text based on one transcript.
 
 Record the tested commit/image/environment and actual outcomes. Do not label pending CI, mocked corporate integration, or unexercised recovery as verified. UI changes need browser evidence; data/security changes need direct negative and transaction tests. Preserve the current local-mode workflow.
+
+## State and retirement preconditions (2026-12-01, wind-down)
+
+Delivered on main: the threat model rows for the surfaces added since 2026-11-24 (S1, `ce57d94c`), the custom release role in place of Contributor with a static test of its action list (S2, `472caa18`), the edition kit's owner-only env file and the single sign-on reset limit tests (S3c, `0fc86557`), and the cross-person Idempotency-Key and unreadable-evidence tests (S3b, `49969059`). In landing: the connection-test address guard (S3a, `f2acca90`) and the "address refused" result without a provider code, with its setup walk step (S3d).
+
+Retire with `/complete-roadmap --no-task-board` only when all of these hold:
+
+1. S3a and S3d are on main, and the setup walk step `setupWizardWalk` (with S3d's refused-address check) is green on main.
+2. The narrower deployer role milestone above is finished. It is parked at the 2026-12-01 wind-down with its plan and draft branch in the log ("S2 narrower deployer role: parked"); that work also settles the milestone's before-state text (`deployerContributor`) and the DG-456 release-role line.
+3. A follow-up item exists (allocated by `/new-roadmap` once this stack has landed) for the two findings in the log: stored request answers are never pruned, and the running mailer and the enterprise sign-in engine connect without the address guard. Both go into `--gap`.
+4. `docs/managed-threat-model.md` cites the S3b suites (`managed-mcp-request-keys`, `managed-search-ranked`) on the Idempotency-Key and search rows; today those rows name older suites only.
+
+Moved to DG-456 (pilot acceptance), named under `--gap`: every check against a deployed environment and the ingress limit in front of `/mcp`, the log sink and its retention, the deployer role's live proof (a full `/release`), and the owner decisions of 2026-11-23 plus trusted proxies.
 
 ## Prerequisites and stop conditions
 

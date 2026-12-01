@@ -350,3 +350,14 @@ export const SETUP_LABELS = {
     providerCode: (code: string) => `Provider’s code: ${code}`,
   },
 } as const;
+
+/** The provider-code line of a failed test, or null when no provider answered: Atlas's own address guard refused before connecting. */
+export function providerCodeLine(result: {
+  kind: string;
+  providerCode?: string;
+}): string | null {
+  if (result.kind !== "failure" || !result.providerCode) return null;
+  if (result.providerCode === "address-refused") return null;
+
+  return SETUP_LABELS.test.providerCode(result.providerCode);
+}

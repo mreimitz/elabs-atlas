@@ -33,7 +33,7 @@ import {
 } from "../../shell/sign-in-art";
 import { organizationShortName } from "../../pack/wording";
 import type { ProbeResult, SetupSetting } from "./setup-fixtures";
-import { SETUP_LABELS } from "./setup-labels";
+import { SETUP_LABELS, providerCodeLine } from "./setup-labels";
 import { fixedKey } from "./setup-model";
 
 /**
@@ -392,9 +392,9 @@ export function TestResult({ result }: { result: ProbeResult }) {
       </AlertTitle>
       <AlertDescription>
         <p>{result.message}</p>
-        {result.kind === "failure" && result.providerCode ? (
+        {providerCodeLine(result) ? (
           <p className="mt-1 font-mono text-caption opacity-80">
-            {SETUP_LABELS.test.providerCode(result.providerCode)}
+            {providerCodeLine(result)}
           </p>
         ) : null}
       </AlertDescription>

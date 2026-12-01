@@ -1271,3 +1271,18 @@ test("the single sign-on protocol's error is tied to its radio group", async () 
     `described by: ${described}`,
   );
 });
+
+// DG-64 S3d: a test the address guard refused never reached a provider, so no provider's code is shown.
+test("a refused address shows no provider's code, a provider's own code is shown", async () => {
+  const { providerCodeLine } = await load("src/managed/setup/setup-labels.ts");
+  assert.equal(
+    providerCodeLine({ kind: "failure", providerCode: "address-refused" }),
+    null,
+  );
+  assert.equal(
+    providerCodeLine({ kind: "failure", providerCode: "invalid_client" }),
+    "Provider’s code: invalid_client",
+  );
+  assert.equal(providerCodeLine({ kind: "failure" }), null);
+  assert.equal(providerCodeLine({ kind: "success", providerCode: "x" }), null);
+});

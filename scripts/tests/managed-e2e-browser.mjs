@@ -75949,28 +75949,33 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
   );
-  const figure = await apiAgain(admin, "POST", "/api/v1/documents", {
-    folderId: diagramsFolder?.id,
-    title: `E2E document comments ${suffix} figure`,
-    kind: "diagram",
-    yaml: readFileSync(TEMPLATE_FIXTURE, "utf8").replace(
-      /^title: .*$/m,
-      `title: E2E document comments ${suffix} figure`,
-    ),
-    schemaVersion: "1",
-    dependencySelections: [],
-  });
-  check(
-    `Setup: ${adminName} writes a diagram for the figure`,
-    figure.status === 201 && Boolean(figure.body?.id),
-    `${figure.status} ${figure.body?.code ?? ""}`,
-  );
-  const figureId = figure.body?.id;
+  // Each theme's document embeds a diagram of its own: a figure shared by both would carry the
+  // light pass's thread into the dark one, and its two threads' chips would cluster.
+  const writeFigure = async (tag) => {
+    const name = `E2E document comments ${suffix} figure ${tag}`;
+    const figure = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: diagramsFolder?.id,
+      title: name,
+      kind: "diagram",
+      yaml: readFileSync(TEMPLATE_FIXTURE, "utf8").replace(
+        /^title: .*$/m,
+        `title: ${name}`,
+      ),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    check(
+      `Setup: ${adminName} writes a diagram for the figure (${tag})`,
+      figure.status === 201 && Boolean(figure.body?.id),
+      `${figure.status} ${figure.body?.code ?? ""}`,
+    );
+    return figure.body?.id;
+  };
   // Long enough to wrap across two lines or more in the editor's column.
   const sentence = `The review of release ${suffix} covers every service, the order store, the payment gateway, the reporting jobs and the nightly exports, and it lists what each team still owes before the date.`;
   // Four threads through the page's own entry points and sixteen seeded: twenty on the document.
   const POINTS = 17;
-  const source = (title) =>
+  const source = (title, figureId) =>
     [
       `# ${title} {#dc-title}`,
       "",
@@ -76195,11 +76200,12 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
   for (const theme of [LIGHT, DARK]) {
     const tag = theme === DARK ? "dark" : "light";
     const title = `E2E document comments ${suffix} ${tag}`;
+    const figureId = await writeFigure(tag);
     const made = await apiAgain(admin, "POST", "/api/v1/documents", {
       folderId: diagramsFolder?.id,
       title,
       kind: "doc",
-      yaml: source(title),
+      yaml: source(title, figureId),
       schemaVersion: "1",
       dependencySelections: [],
     });
@@ -76375,8 +76381,23 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
       () => expect(chipOf(onFigure.id)).toBeVisible({ timeout: 20000 }),
     );
 
-    // The figure thread's chip opens the diagram alone, on that thread.
-    await chipOf(onFigure.id).click();
+    // The figure thread's chip opens the diagram alone, on that thread: its own chip, not a
+    // cluster led by another thread.
+    const figureChip = admin.locator(
+      `[data-comment-chip][data-thread="${onFigure.id}"]`,
+    );
+    await verify(
+      `${who} (${theme}): the figure thread has a chip of its own`,
+      async () => {
+        await expect(figureChip).toBeVisible({ timeout: 20000 });
+        await expect(
+          admin.locator(
+            `[data-comment-chip][data-threads~="${onFigure.id}"]:not([data-threads="${onFigure.id}"])`,
+          ),
+        ).toHaveCount(0);
+      },
+    );
+    await figureChip.click();
     await verify(
       `${who} (${theme}): the figure thread's chip opens the diagram alone on that thread`,
       async () => {
@@ -76385,9 +76406,11 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
             timeout: 15000,
           })
           .toContain(figureId);
-        await expect(
-          panel.locator('[data-slot="comment-thread"]'),
-        ).toContainText(figureBody, { timeout: 30000 });
+        const opened = panel.locator('[data-slot="comment-thread"]');
+        await expect(opened).toHaveAttribute("data-thread", onFigure.id, {
+          timeout: 30000,
+        });
+        await expect(opened).toContainText(figureBody, { timeout: 30000 });
       },
     );
 
@@ -76459,7 +76482,7 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
       seeded.every((r) => r.status === 201) && own === 20,
       `${seeded.map((r) => r.status).join(" ")}; ${own} threads`,
     );
-    // The figure's diagram is shared by both themes: in dark it carries light's thread too.
+    // The figure's own open threads are drawn beside the document's.
     const figureOwn = (await threadsOf(figureId)).filter(
       (t) => t.status === "open",
     ).length;

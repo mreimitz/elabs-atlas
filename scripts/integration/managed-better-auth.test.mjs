@@ -2287,4 +2287,156 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       }
     },
   );
+
+  // DG-509: the setup wizard's email-and-password choice, stored off, is
+  // read from PostgreSQL at start (configWithStoredSetup, as the runtime
+  // role, exactly as startManagedServer reads it) and reaches the engine:
+  // without single sign-on only the owner's password sign-in starts an
+  // engine session, recorded as break-glass by the existing gate; anyone
+  // else's is refused and recorded nowhere. The environment still wins.
+  // Last subtest: a completed setup is permanent (guard_setup_state).
+  await t.test(
+    "DG-509: email and password stored off by setup: the start reads it as the runtime role, then only the owner signs in with a password, audited",
+    async () => {
+      const keyring = `k1:${Buffer.alloc(32, 9).toString("base64url")}`;
+      const seal = createDeploymentSettingSeal(parseCursorKeyring(keyring));
+      const setting = (key, value, sealed = false) =>
+        db.query(
+          "INSERT INTO public.deployment_settings (key, value, sealed) VALUES ($1, $2, $3) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, sealed = EXCLUDED.sealed",
+          [key, sealed ? seal.seal({ key, value }) : value, sealed],
+        );
+      await setting("sign-in.provider", "better-auth");
+      await setting("google.client-id", "atlas-google-db");
+      await setting("google.client-secret", "google-db-secret", true);
+      await setting("personal.email-password", "false");
+      await db.query(
+        "INSERT INTO public.setup_state (singleton) VALUES (true) ON CONFLICT (singleton) DO NOTHING",
+      );
+      await db.query(
+        "UPDATE public.setup_state SET completed_at = now() WHERE singleton",
+      );
+      const input = betterAuthInput();
+      const env = {
+        ATLAS_DATABASE_URL: runtimeUrl,
+        ATLAS_DATABASE_TLS: "disable",
+        ATLAS_CURSOR_KEYS: keyring,
+        ATLAS_AUTH_SECRET: input.secret,
+        ATLAS_PUBLIC_ORIGIN: input.origin,
+        ATLAS_SESSION_ABSOLUTE_MS: String(input.absoluteSessionMs),
+        ATLAS_SESSION_IDLE_MS: String(input.idleSessionMs),
+        ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS: String(input.evidenceMaxAgeMs),
+        ATLAS_LOGIN_ATTEMPT_TTL_MS: String(input.attemptTtlMs),
+      };
+      const started = await configWithStoredSetup(env, { retryFor: 0 });
+      assert.equal(started.services.identityProvider, "better-auth");
+      assert.equal(
+        started.services.identity.emailPassword,
+        false,
+        "the stored choice is applied at start",
+      );
+      // The environment wins over the stored choice.
+      assert.equal(
+        (
+          await configWithStoredSetup(
+            { ...env, ATLAS_AUTH_EMAIL_PASSWORD: "true" },
+            { retryFor: 0 },
+          )
+        ).services.identity.emailPassword,
+        true,
+      );
+      // As composition validates it and builds the engine.
+      const offConfig = validateBetterAuthIdentityConfig(
+        started.services.identity,
+      );
+      assert.equal(offConfig.emailPassword, false);
+      assert.equal(offConfig.tenantId, config.tenantId);
+      const offEngine = createBetterAuthEngine({
+        config: offConfig,
+        database: { connectionString: runtimeUrl, ssl: false },
+        breakGlass: createBreakGlassAudit({
+          store,
+          tenantId: offConfig.tenantId,
+        }),
+      });
+      cleanups.push(() => offEngine.close());
+      const offIdentity = createBetterAuthIdentity({
+        config: offConfig,
+        store,
+        clock,
+        readinessCacheMs: 0,
+        engine: offEngine,
+      });
+      const route = (method, path, options = {}) => {
+        clients += 1;
+        return callRoute(offIdentity, method, path, {
+          address: `203.0.113.${clients % 250}`,
+          ...options,
+        });
+      };
+      const methods = await route("GET", "/api/identity/better-auth/methods");
+      assert.equal(methods.status, 200, methods.body);
+      assert.equal(JSON.parse(methods.body).password, false);
+
+      const breakGlass = async () =>
+        (
+          await db.query(
+            "SELECT details FROM public.audit WHERE action = 'auth.break-glass.sign-in' ORDER BY created_at",
+          )
+        ).rows.map((row) => row.details);
+      const raeId = randomUUID();
+      await db.query(
+        `INSERT INTO "auth"."user" ("id", "name", "email", "emailVerified", "updatedAt") VALUES ($1, 'Rae Password', 'rae.password@example.test', true, now())`,
+        [raeId],
+      );
+      await db.query(
+        `INSERT INTO "auth"."account" ("id", "userId", "providerId", "accountId", "password", "updatedAt") VALUES ($1, $2, 'credential', $3, $4, now())`,
+        [randomUUID(), raeId, raeId, await hashPassword("person-password-123")],
+      );
+      const password = (email, secretValue) =>
+        route("POST", "/api/identity/better-auth/sign-in/email", {
+          headers: {
+            origin: [ORIGIN],
+            "content-type": ["application/json"],
+          },
+          body: JSON.stringify({ email, password: secretValue }),
+        });
+      const auditBefore = await breakGlass();
+      const rae = await password(
+        "rae.password@example.test",
+        "person-password-123",
+      );
+      assert.notEqual(rae.status, 200, rae.body);
+      assert.equal(await engineSessions(raeId), 0);
+      assert.deepEqual(await breakGlass(), auditBefore);
+      const ownerId = (
+        await db.query('SELECT "id" FROM "auth"."user" WHERE "atlasOwner"')
+      ).rows[0].id;
+      await db.query(
+        `UPDATE "auth"."account" SET "password" = $1 WHERE "userId" = $2 AND "providerId" = 'credential'`,
+        [await hashPassword(OWNER.password), ownerId],
+      );
+      const ownerAnswer = await password(OWNER.email, OWNER.password);
+      assert.equal(ownerAnswer.status, 200, ownerAnswer.body);
+      assert.deepEqual(await breakGlass(), [
+        ...auditBefore,
+        { method: "password" },
+      ]);
+      // The query docs/managed-identity.md gives for "check who still signs
+      // in with a password before turning it off" (owner 2026-12-01), run
+      // exactly as written there: it names Rae and never the owner.
+      const identityDoc = await readFile(
+        new URL("../../docs/managed-identity.md", import.meta.url),
+        "utf8",
+      );
+      const documented = /`(SELECT u\.email FROM auth\."account"[^`]*)`/.exec(
+        identityDoc,
+      )?.[1];
+      assert.ok(documented, "the docs give the password-users query");
+      const passwordUsers = (await db.query(documented)).rows.map(
+        (row) => row.email,
+      );
+      assert.ok(passwordUsers.includes("rae.password@example.test"));
+      assert.ok(!passwordUsers.includes(OWNER.email));
+    },
+  );
 });

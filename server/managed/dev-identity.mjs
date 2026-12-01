@@ -856,6 +856,7 @@ export async function createDevelopmentBetterAuthAdapter({
   listenHost,
   origin,
   secret,
+  overrides = {},
 } = {}) {
   assertDevelopmentIdentityAllowed({
     env,
@@ -864,9 +865,12 @@ export async function createDevelopmentBetterAuthAdapter({
   });
   if (!isLoopbackHost(listenHost))
     throw new DevelopmentIdentityRefusedError("non-loopback-host");
-  const identityInput = Object.freeze(
-    developmentBetterAuthInput(origin, secret),
-  );
+  // `overrides` (DG-509, `--owner-only-password`): further identity settings, validated
+  // below like the rest.
+  const identityInput = Object.freeze({
+    ...developmentBetterAuthInput(origin, secret),
+    ...overrides,
+  });
   // Throws for an origin that is not a loopback http(s) origin, or a short secret.
   validateDevelopmentBetterAuthIdentityConfig(identityInput);
   const { betterAuthIdentityAdapter } =

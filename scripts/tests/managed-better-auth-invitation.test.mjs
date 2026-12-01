@@ -196,6 +196,8 @@ async function setup({
   owner = true,
   sso,
   defaultIdentity = false,
+  // DG-509: more identity input (Google, email and password off).
+  input = {},
 } = {}) {
   setups += 1;
   const ownAddress = `203.0.113.${setups}`;
@@ -204,7 +206,7 @@ async function setup({
   const faults = { account: false, user: null, revoke: false };
   // With `sso` the deployment admits by directory groups, not by invitation.
   const config = validateBetterAuthIdentityConfig(
-    betterAuthInput(sso ? { sso } : {}),
+    betterAuthInput({ ...(sso ? { sso } : {}), ...input }),
   );
   const invitations = invitationStore();
   const base = memoryStore(Date.now);
@@ -616,6 +618,7 @@ test("reset: a password account gets one email from the system sender in the Atl
   assert.deepEqual(JSON.parse(methods.body), {
     google: false,
     passkey: true,
+    password: true,
     passwordReset: true,
     sso: null,
   });
@@ -1099,4 +1102,77 @@ test("messages: the engine's sendVerificationEmail and sendResetPassword callbac
   });
   assert.equal(mail.sent.length, 2);
   assert.equal(messages.available(), false);
+});
+
+// DG-509 (owner ruling 2026-12-01, option b): with email and password the
+// owner's alone (no single sign-on, so Google is set up), "Forgot password?"
+// answers everyone the same, but only the owner gets a reset email; and an
+// invitation has no accept route, since the password it sets could not sign
+// in.
+const PASSWORD_OFF = {
+  google: { clientId: "google-client", clientSecret: "google-secret" },
+  emailPassword: false,
+};
+
+test("DG-509: with email and password the owner's alone, a reset email goes only to the owner; every address gets the same answer", async (t) => {
+  const mail = recordingMail();
+  const f = await setup({ mail: mail.port, input: PASSWORD_OFF });
+  t.after(() => f.engine.close());
+  const now = new Date();
+  const id = randomUUID();
+  f.db.user.push({
+    id,
+    name: "Pat Password",
+    email: "pat@example.test",
+    emailVerified: true,
+    atlasOwner: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+  f.db.account.push({
+    id: randomUUID(),
+    userId: id,
+    providerId: "credential",
+    accountId: id,
+    password: "not-a-real-hash",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const methods = JSON.parse((await f.call("GET", `${PREFIX}/methods`)).body);
+  assert.equal(methods.password, false);
+  assert.equal(methods.passwordReset, true);
+  for (const email of [
+    "pat@example.test",
+    "nobody@example.test",
+    OWNER.email,
+  ]) {
+    const answer = await f.call("POST", `${PREFIX}/request-password-reset`, {
+      body: { email },
+    });
+    assert.equal(answer.status, 200, answer.body);
+    assert.equal(answer.body, "{}", email);
+  }
+  // The engine's answer is the same for all three; give the sends a moment.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(mail.sent.length, 1, "only the owner");
+  assert.equal(
+    JSON.stringify(mail.sent[0]).includes(f.ownerAccount.id.toLowerCase()),
+    true,
+    JSON.stringify(mail.sent[0]).slice(0, 300),
+  );
+});
+
+test("DG-509: with email and password the owner's alone, the invitation accept route is 404 and creates nobody", async (t) => {
+  const f = await setup({ input: PASSWORD_OFF });
+  t.after(() => f.engine.close());
+  assert.equal(f.config.admissionPolicy, "invitation");
+  const users = f.db.user.length;
+  const invited = f.invitations.invite("nina@example.test");
+  const answer = await accept(f, {
+    invitation: invited.link,
+    password: "nina-password-12",
+  });
+  assert.equal(answer.status, 404, answer.body);
+  assert.equal(code(answer), "not-found");
+  assert.equal(f.db.user.length, users);
 });

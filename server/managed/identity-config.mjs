@@ -352,6 +352,12 @@ function validateBetterAuth(input, development) {
       google = Object.freeze({ clientId, clientSecret });
     }
     const sso = validateSso(input.sso, development);
+    // DG-509: email and password for everyone (`true`, the default) or the
+    // owner alone (`false`). Off without single sign-on needs Google, or
+    // nobody but the owner could sign in (config.mjs says so in words).
+    const emailPassword = input.emailPassword ?? true;
+    if (typeof emailPassword !== "boolean") throw 0;
+    if (!emailPassword && !sso && !google) throw 0;
     // DG-398 (owner 2026-11-21): the one admission form this configuration
     // enforces; absent is that form, any other value is refused.
     const admissionPolicy = sso ? "directory-groups" : "invitation";
@@ -394,6 +400,7 @@ function validateBetterAuth(input, development) {
       poolMax,
       google,
       sso,
+      emailPassword,
       admissionPolicy,
       tenantId: BETTER_AUTH_ORGANIZATION_PLACEHOLDER,
       absoluteSessionMs: input.absoluteSessionMs,

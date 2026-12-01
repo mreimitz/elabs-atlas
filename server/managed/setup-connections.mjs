@@ -154,7 +154,11 @@ const FIELDS = Object.freeze([
     group: "personal",
     field: "emailPassword",
     key: "personal.email-password",
+    // DG-509: applied at start like the others; `false` leaves email and
+    // password to the owner alone (unset or empty is `true`, config.mjs).
+    env: "ATLAS_AUTH_EMAIL_PASSWORD",
     kind: "boolean",
+    fromEnvironment: (value) => value !== "false",
   },
   {
     group: "personal",
@@ -310,10 +314,10 @@ export const CONNECTION_SETTING_KEYS = Object.freeze(
  * DG-401 slice C1: the environment a completed setup's stored settings
  * stand for, `{ [environment key]: value }`, each in the spelling the
  * environment uses (nested groups `transitive` or `direct`, people search
- * `true` or `false`, the SMTP security `tls` as `implicit`). `stored` maps
- * a stored key to its value, secrets opened. A field without an
- * environment key (admission, domains, the personal sign-in choices) has
- * none here.
+ * and email and password `true` or `false`, the SMTP security `tls` as
+ * `implicit`). `stored` maps a stored key to its value, secrets opened. A
+ * field without an environment key (admission, domains, verified email)
+ * has none here.
  *
  * DG-399 D1: a stored `enterprise-sso` stands for
  * ATLAS_IDENTITY_PROVIDER=better-auth plus the stored single sign-on keys.

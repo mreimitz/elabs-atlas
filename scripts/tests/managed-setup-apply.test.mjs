@@ -97,6 +97,97 @@ test("only allowlisted keys are filled, and an environment value always wins", (
   );
 });
 
+// DG-509: the wizard's email-and-password choice is applied at start like the
+// other sign-in values; the environment's ATLAS_AUTH_EMAIL_PASSWORD wins, and
+// unset or empty is on (true).
+test("a stored email-and-password choice fills ATLAS_AUTH_EMAIL_PASSWORD at start; the environment wins", async () => {
+  const keyring = keyringText();
+  const env = {
+    ATLAS_DATABASE_URL: "postgres://atlas@db.example.test/atlas",
+    ATLAS_CURSOR_KEYS: keyring,
+    ATLAS_AUTH_SECRET: "s".repeat(40),
+    ATLAS_PUBLIC_ORIGIN: "https://atlas.example.test",
+  };
+  const rows = (choice) => [
+    { key: "sign-in.provider", value: "better-auth", sealed: false },
+    { key: "google.client-id", value: "google-client", sealed: false },
+    sealed(keyring, "google.client-secret", "google-secret"),
+    { key: "personal.email-password", value: choice, sealed: false },
+  ];
+  const start = (environment, choice) =>
+    configWithStoredSetup(environment, {
+      connect: async () => ({
+        query: fakeQuery({ rows: rows(choice) }).query,
+        close: async () => {},
+      }),
+    });
+  const off = await start(env, "false");
+  assert.equal(
+    off.services.setup.environment.ATLAS_AUTH_EMAIL_PASSWORD,
+    "false",
+  );
+  assert.equal(off.services.identity.emailPassword, false);
+  const on = await start(env, "true");
+  assert.equal(on.services.identity.emailPassword, true);
+  const overridden = await start(
+    { ...env, ATLAS_AUTH_EMAIL_PASSWORD: "true" },
+    "false",
+  );
+  assert.equal(overridden.services.identity.emailPassword, true);
+  assert.ok(STORED_SETUP_ALLOWLIST.includes("ATLAS_AUTH_EMAIL_PASSWORD"));
+});
+
+// DG-509: "off needs Google or single sign-on" is checked once the stored
+// settings are in: the environment may say personal sign-in with email and
+// password off while Google was saved only in the wizard. Without a
+// completed setup the environment alone must still satisfy it.
+test("email and password off in the environment with Google saved only by the wizard starts; without that setup it stops", async () => {
+  const keyring = keyringText();
+  const env = {
+    ATLAS_DATABASE_URL: "postgres://atlas@db.example.test/atlas",
+    ATLAS_CURSOR_KEYS: keyring,
+    ATLAS_AUTH_SECRET: "s".repeat(40),
+    ATLAS_PUBLIC_ORIGIN: "https://atlas.example.test",
+    ATLAS_IDENTITY_PROVIDER: "better-auth",
+    ATLAS_AUTH_EMAIL_PASSWORD: "false",
+  };
+  // Through the process's own entry point (start.mjs), which reaches
+  // configWithStoredSetup only with a database configured.
+  const start = (rows, options = {}) =>
+    startupConfig(env, {
+      connect: async () => ({
+        query: fakeQuery({ rows, ...options }).query,
+        close: async () => {},
+      }),
+    });
+  const config = await start([
+    { key: "google.client-id", value: "google-client", sealed: false },
+    sealed(keyring, "google.client-secret", "google-secret"),
+  ]);
+  assert.equal(config.services.identity.emailPassword, false);
+  assert.equal(config.services.identity.google.clientId, "google-client");
+  await assert.rejects(
+    start([], { completed: false }),
+    (error) =>
+      error instanceof ManagedConfigError &&
+      /ATLAS_AUTH_EMAIL_PASSWORD is false, but neither sign-in with Google nor single sign-on/.test(
+        error.message,
+      ),
+  );
+  await assert.rejects(
+    start([], { missing: true }),
+    (error) => error instanceof ManagedConfigError,
+  );
+  // Without a database the environment alone decides, and it has no Google.
+  const { ATLAS_DATABASE_URL: _url, ...noDatabase } = env;
+  await assert.rejects(
+    startupConfig(noDatabase),
+    (error) =>
+      error instanceof ManagedConfigError &&
+      /neither sign-in with Google nor single sign-on/.test(error.message),
+  );
+});
+
 test("without a completed setup or setup tables nothing is read or applied", async () => {
   const unmigrated = fakeQuery({ missing: true });
   assert.equal(

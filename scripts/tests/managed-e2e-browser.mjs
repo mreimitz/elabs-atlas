@@ -94044,6 +94044,136 @@ async function setupPasswordWalk(browser) {
 }
 
 /**
+ * DG-509 (owner ruling 2026-12-01, option b): email and password for the owner alone. Its own
+ * throwaway hosted mode with personal sign-in and `--owner-only-password`: the sign-in page puts
+ * Google first, words the password form for the owner without naming anyone, refuses another
+ * person's right password, and signs the owner in with theirs.
+ */
+async function ownerOnlyPasswordWalk(browser) {
+  const harness = startDevManagedHarness(
+    ["--identity", "better-auth", "--owner-only-password"],
+    { logFile: join(out, "owner-only-password-walk-server.log") },
+  );
+  try {
+    const started = await waitForHarnessEvent(
+      harness,
+      (event) => event.event === "dev-managed-ready",
+      "the owner-only password walk's readiness",
+    );
+    const { origin, owner, person: other } = started;
+    check(
+      "owner-only password walk: the hosted mode started with an owner and another person",
+      started.identity === "better-auth" &&
+        typeof owner?.password === "string" &&
+        typeof other?.password === "string",
+      JSON.stringify({
+        identity: started.identity,
+        owner: owner?.email,
+        other: other?.email,
+      }),
+    );
+    const page = (await person(browser, "owner-only-password")).page;
+    pages.push(page);
+    const RETURN = "/?signin-return=1";
+    await page.goto(`${origin}${RETURN}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const signIn = page.locator('[data-slot="personal-sign-in"]');
+    const form = signIn.locator('[data-slot="personal-sign-in-form"]');
+    await verify(
+      "owner-only password walk: a signed-out visit lands on the sign-in form",
+      () => expect(form).toBeVisible({ timeout: 120_000 }),
+    );
+    await verify(
+      "owner-only password walk: the form is worded for the owner",
+      async () => {
+        await expect(
+          signIn.getByRole("heading", { name: "Owner sign-in", exact: true }),
+        ).toBeVisible();
+        await expect(
+          signIn.getByText(
+            "Email and password are for this Atlas's owner only.",
+            {
+              exact: true,
+            },
+          ),
+        ).toBeVisible();
+      },
+    );
+    const order = await signIn.evaluate((root) => {
+      const google = root.querySelector('[data-method="google"]');
+      const formNode = root.querySelector(
+        '[data-slot="personal-sign-in-form"]',
+      );
+      return {
+        google: google !== null,
+        first:
+          google !== null &&
+          formNode !== null &&
+          Boolean(
+            google.compareDocumentPosition(formNode) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+      };
+    });
+    check(
+      "owner-only password walk: Sign in with Google comes first, before the password form",
+      order.google && order.first,
+      JSON.stringify(order),
+    );
+    const text = await signIn.innerText();
+    check(
+      "owner-only password walk: the page names nobody",
+      !text.includes(owner.email) && !text.includes("Olive"),
+      text,
+    );
+
+    // Another person's right password: refused, still on the sign-in page.
+    await form.getByLabel("Email address").fill(other.email);
+    await form.getByLabel("Password").fill(other.password);
+    await page.keyboard.press("Enter");
+    await verify(
+      "owner-only password walk: another person's password sign-in is refused",
+      () => expect(signIn.getByRole("alert")).toBeVisible({ timeout: 30_000 }),
+    );
+    check(
+      "owner-only password walk: the refused person stays signed out",
+      new URL(page.url()).pathname === "/sign-in" &&
+        (await page.locator('[data-slot="personal-sign-in-form"]').count()) ===
+          1,
+      page.url(),
+    );
+
+    // The owner's own password: signed in, back where the owner was headed.
+    await form.getByLabel("Email address").fill(owner.email);
+    await form.getByLabel("Password").fill(owner.password);
+    await page.keyboard.press("Enter");
+    await verify(
+      "owner-only password walk: the owner signs in with their password",
+      async () => {
+        await page.waitForURL(
+          (url) => `${url.pathname}${url.search}` === RETURN,
+          {
+            timeout: 60_000,
+          },
+        );
+        await expect(
+          page.locator('[data-slot="personal-sign-in"]'),
+        ).toHaveCount(0);
+      },
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(harness);
+    record(
+      "owner-only password walk: its hosted mode stopped cleanly",
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+  }
+}
+
+/**
  * DG-508 (owner decision 4, 2026-11-30): the shared mark in Personal. The administrator shares a
  * folder in Personal with Chris, gives one diagram in it Dana of its own, and leaves a second
  * one shared only through the folder. The side bar marks the folder (no restricted lock), the
@@ -96086,6 +96216,8 @@ function walkSteps(origin) {
     step(ssoSignInWalk, async () => ssoSignInWalk(browser)),
     // DG-399 D7b: Settings → Administration → Sign-in, for the administrator only.
     step(ssoSignInSettingsWalk, async () => ssoSignInSettingsWalk(browser)),
+    // DG-509: email and password for the owner alone, on its own personal sign-in server.
+    step(ownerOnlyPasswordWalk, async () => ownerOnlyPasswordWalk(browser)),
   ];
 }
 

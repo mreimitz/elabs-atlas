@@ -728,9 +728,15 @@ export function createBetterAuthIdentityParts({
         engine,
         google: !!config.google,
         sso: !!config.sso,
+        // DG-509: whether email and password are offered to everyone (the
+        // methods answer's `password`); false only without single sign-on.
+        password: !passwordOffForOthers(config),
         // DG-398: the invitation accept route is mounted only while the
-        // deployment admits by invitation.
-        invitations: config.admissionPolicy === "invitation",
+        // deployment admits by invitation, and (DG-509) while the invited
+        // person could sign in with the password it sets.
+        invitations:
+          config.admissionPolicy === "invitation" &&
+          !passwordOffForOthers(config),
         // DG-399 B1: which single sign-on routes answer (oidc or saml).
         ssoProtocol: config.sso?.protocol ?? null,
       }),
@@ -1325,6 +1331,9 @@ export const betterAuthRoutes = Object.freeze({
         const text = JSON.stringify({
           google: extras.google === true,
           passkey: true,
+          // DG-509 (contract 1.55.0): false when email and password are the
+          // owner's alone; the page then words its form for the owner.
+          password: extras.password !== false,
           // DG-398: whether the page offers "Forgot password" (a usable
           // system sender; owner decision 2026-11-30).
           passwordReset: extras.engine.passwordReset?.() === true,
@@ -2254,17 +2263,32 @@ export function passwordResetSignOutHook(signOut) {
 }
 
 /**
+ * DG-509: whether email and password are off for everyone but the owner
+ * (`ATLAS_AUTH_EMAIL_PASSWORD=false`, or the setup wizard's stored choice)
+ * on a deployment without single sign-on. With single sign-on nothing
+ * changes: the gate below already keeps them to the owner.
+ */
+export const passwordOffForOthers = (config) =>
+  config.emailPassword === false && !config.sso;
+
+/**
  * DG-399: the engine's session hook for the local sign-ins. With single
  * sign-on on, a password or passkey sign-in starts an engine session only
  * for the owner account (the break-glass administrator), and only after
  * `breakGlass.record` wrote its audit record; an audit failure refuses the
- * sign-in. Without single sign-on it changes nothing.
+ * sign-in. DG-509: the same rule holds for a password sign-in with email
+ * and password off for everyone but the owner (passwordOffForOthers); a
+ * passkey sign-in is then everyone's as before. Otherwise it changes
+ * nothing.
  */
 export function localSignInGate(config, breakGlass) {
   return async (session, context) => {
-    if (!config.sso) return;
     const method = LOCAL_SIGN_IN_METHODS[context?.path];
     if (!method) return;
+    // Without single sign-on only email and password can be the owner's
+    // alone (DG-509); a passkey stays everyone's.
+    if (!config.sso && !(method === "password" && passwordOffForOthers(config)))
+      return;
     const user = await context.context.internalAdapter.findUserById(
       session?.userId,
     );
@@ -2814,6 +2838,11 @@ export function betterAuthOptions(
       resetPasswordTokenExpiresIn: PASSWORD_RESET_TTL_SECONDS,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async (data) => {
+        // DG-509: with email and password off for everyone but the owner,
+        // only the owner gets a reset link. The answer is the same either
+        // way (the engine's), so it tells no one who the owner is.
+        if (passwordOffForOthers(config) && data?.user?.atlasOwner !== true)
+          return;
         messages?.passwordReset(data);
       },
     },

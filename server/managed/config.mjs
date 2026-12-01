@@ -55,6 +55,16 @@ export const BETTER_AUTH_GOOGLE_ENVIRONMENT = Object.freeze({
   clientSecret: "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
 });
 /**
+ * DG-509: whether the Better Auth kind offers email and password to
+ * everyone (`true`, the default when unset or empty) or only to the owner,
+ * the break-glass account (`false`). The setup wizard's stored choice fills
+ * it at start when the environment does not set it (setup-apply.mjs). With
+ * single sign-on it changes nothing: there email and password are already
+ * the owner's alone (localSignInGate). Read only with that kind.
+ */
+export const BETTER_AUTH_EMAIL_PASSWORD_ENVIRONMENT =
+  "ATLAS_AUTH_EMAIL_PASSWORD";
+/**
  * The Better Auth kind's optional single sign-on provider (DG-399). Since
  * D1 the setup wizard may store them (SETUP_ENVIRONMENT); each key set here
  * wins over the stored one, key by key, and the merged keys pass the same
@@ -260,6 +270,7 @@ export const SETUP_ENVIRONMENT = Object.freeze({
     groupVariable,
     "ATLAS_ENTRA_PRINCIPAL_SEARCH",
     BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId,
+    BETTER_AUTH_EMAIL_PASSWORD_ENVIRONMENT,
     // DG-399 D1: single sign-on; the SAML signing certificate is public.
     BETTER_AUTH_SSO_ENVIRONMENT.protocol,
     BETTER_AUTH_SSO_ENVIRONMENT.issuer,
@@ -373,6 +384,10 @@ function servicesFrom(env) {
           clientId: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId],
           clientSecret: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret],
         };
+      // DG-509: email and password for everyone unless set to `false`
+      // (loadManagedConfig already refused any other value).
+      identity.emailPassword =
+        env[BETTER_AUTH_EMAIL_PASSWORD_ENVIRONMENT] !== "false";
       // DG-399: single sign-on, when the protocol's four required keys are
       // set (a partial set already stopped the start in loadManagedConfig).
       const protocol = ssoProtocol(env);
@@ -613,7 +628,10 @@ export function admissionPolicyFor(env = process.env) {
 }
 
 /** Environment config is deployment metadata, never identity or readiness proof. */
-export function loadManagedConfig(env = process.env) {
+export function loadManagedConfig(
+  env = process.env,
+  { storedSetupFollows = false } = {},
+) {
   const host = env.ATLAS_HOST ?? "127.0.0.1";
   const portText = env.PORT ?? "6181";
   if (!/^[a-zA-Z0-9.:-]{1,253}$/.test(host))
@@ -670,6 +688,35 @@ export function loadManagedConfig(env = process.env) {
         `${missing} is not set. Sign-in with Google needs both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET; set ${missing}, or unset ${set[0]} for email and password only.`,
       );
     }
+    // DG-509: `true` or `false` (unset or empty is `true`); and email and
+    // password off for everyone but the owner needs another way for them
+    // to sign in, Google or single sign-on, as the setup wizard requires.
+    const passwordKey = BETTER_AUTH_EMAIL_PASSWORD_ENVIRONMENT;
+    const passwordValue = env[passwordKey];
+    if (
+      present(passwordValue) &&
+      passwordValue !== "true" &&
+      passwordValue !== "false"
+    )
+      throw new ManagedConfigError(
+        `${passwordKey} is set to ${JSON.stringify(passwordValue)}. Set it to true or false, or unset it for email and password for everyone.`,
+        { setting: passwordKey, value: passwordValue },
+      );
+    // Checked on the environment the server runs with: a start that still
+    // reads the stored setup (`storedSetupFollows`, setup-apply.mjs) checks
+    // it after the stored Google or single sign-on settings are in.
+    if (
+      !storedSetupFollows &&
+      passwordValue === "false" &&
+      set.length === 0 &&
+      !Object.values(BETTER_AUTH_SSO_ENVIRONMENT).some((name) =>
+        present(env[name]),
+      )
+    )
+      throw new ManagedConfigError(
+        `${passwordKey} is false, but neither sign-in with Google nor single sign-on is set up, so only the owner could sign in. Set up sign-in with Google (ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET), or unset ${passwordKey}.`,
+        { setting: passwordKey, value: passwordValue },
+      );
     // DG-399: single sign-on needs its protocol's four required keys
     // together; an optional key alone is a half-done setup too. Names the
     // first missing required key, never a value.

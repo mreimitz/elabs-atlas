@@ -2070,6 +2070,10 @@ function composeWith({
           // DG-399 B2: with single sign-on, an email invitation is usable
           // only through a Google sign-in; without one it is refused (409).
           googleSignIn: !!identityConfig.google,
+          // DG-509: without single sign-on, email and password may be the
+          // owner's alone; an email invitation then carries no link.
+          passwordSignIn:
+            identityConfig.emailPassword !== false || !!identityConfig.sso,
           // DG-309: one limit shared with the fix notice email.
           invitationEmailLimit,
         }),

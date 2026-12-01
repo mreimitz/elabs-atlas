@@ -277,6 +277,25 @@ test("DG-397: --identity better-auth only with --ephemeral, and no other kind", 
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });
 
+// DG-509: email and password for the owner alone is a setting of personal sign-in.
+test("DG-509: --owner-only-password only beside --identity better-auth", () => {
+  const options = parseDevArgs([
+    "--ephemeral",
+    "--identity",
+    "better-auth",
+    "--owner-only-password",
+    "--json",
+  ]);
+  assert.equal(options.ownerOnlyPassword, true);
+  assert.equal(parseDevArgs([]).ownerOnlyPassword, undefined);
+  for (const argv of [
+    ["--owner-only-password"],
+    ["--ephemeral", "--owner-only-password"],
+    ["--ephemeral", "--setup-walk", "--owner-only-password"],
+  ])
+    assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
+});
+
 test("DG-401: --setup-walk only with --ephemeral, without example content or another identity", () => {
   const options = parseDevArgs(["--ephemeral", "--setup-walk", "--json"]);
   assert.equal(options.setupWalk, true);

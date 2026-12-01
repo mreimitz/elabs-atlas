@@ -1,9 +1,15 @@
 /**
  * The personal sign-in page (DG-397): `/sign-in?state=…` on a deployment of the `better-auth`
- * identity kind. Email and password are always offered; a passkey when the deployment offers
+ * identity kind. Email and password are always offered (to the owner alone where the deployment
+ * says so, DG-509); a passkey when the deployment offers
  * it and this browser can use one; Google only when the server says Google is on. The
  * requests and their plain-word errors live in `personal-sign-in.ts`; this file draws them on
  * the sign-in sheet (`SignInFrame`).
+ *
+ * DG-509 (owner ruling 2026-12-01, option b): where email and password are the owner's alone
+ * (`password: false` in the methods answer), the form stays, under owner wording, below Google
+ * and a passkey, which then come first, Google as the page's accent. The words never say who
+ * the owner is.
  *
  * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
  * its fragment, and offers "Forgot password?" where the deployment sends reset links
@@ -71,21 +77,32 @@ export const PERSONAL_SIGN_IN_LABELS = {
   breakGlass: "Administrator access",
   breakGlassBody:
     "If single sign-on is unavailable, the Atlas administrator signs in here with email and password. Everyone else uses single sign-on.",
+  ownerHeading: "Owner sign-in",
+  ownerBody: "Email and password are for this Atlas's owner only.",
   expired:
     "This sign-in page is no longer valid. Start again to get a new one.",
   startAgain: "Start again",
 } as const;
 
-/** The buttons beside email and password, in order: what the deployment and browser allow. */
+/**
+ * The buttons beside email and password, in order: what the deployment and browser allow.
+ * Google comes first where email and password are the owner's alone (DG-509).
+ */
 export function otherSignInMethods(
   methods: SignInMethods,
   supportsPasskey: boolean,
 ): ("passkey" | "google")[] {
-  return [
-    ...(methods.passkey && supportsPasskey ? (["passkey"] as const) : []),
-    ...(methods.google ? (["google"] as const) : []),
-  ];
+  const passkey =
+    methods.passkey && supportsPasskey ? (["passkey"] as const) : [];
+  const google = methods.google ? (["google"] as const) : [];
+  return ownerOnlyPassword(methods)
+    ? [...google, ...passkey]
+    : [...passkey, ...google];
 }
+
+/** Whether email and password are the owner's alone here (DG-509, `password: false`). */
+export const ownerOnlyPassword = (methods: SignInMethods) =>
+  methods.password === false;
 
 const leave = (url: string) => window.location.replace(url);
 const startAgain = () =>
@@ -162,12 +179,16 @@ function PasswordSignIn({
   const [error, setError] = useState<PersonalSignInError | null>(initialError);
   const [passkeyOk] = useState(() => supportsPasskey ?? safeSupportsWebAuthn());
   const others = otherSignInMethods(methods, passkeyOk);
+  // DG-509: email and password are the owner's alone; Google leads.
+  // Under single sign-on the break-glass section speaks for the owner instead.
+  const ownerOnly = !sso && ownerOnlyPassword(methods);
   const [forgot, setForgot] = useState(initialForgot);
   useEffect(() => {
     if (forgot) return;
     if (sso) ssoButton.current?.focus();
-    else email.current?.focus();
-  }, [forgot, sso]);
+    // Where the form is the owner's alone, focus stays at the top of the page.
+    else if (!ownerOnly) email.current?.focus();
+  }, [forgot, sso, ownerOnly]);
   // The back/forward cache restores this page after a cancelled Google sign-in.
   useEffect(() => {
     const restore = () => setPending(false);
@@ -240,7 +261,7 @@ function PasswordSignIn({
         <Button
           type="submit"
           size="lg"
-          variant={sso ? "secondary" : undefined}
+          variant={sso || ownerOnly ? "secondary" : undefined}
           className="mt-4 w-full"
           disabled={pending}
         >
@@ -292,11 +313,13 @@ function PasswordSignIn({
         </>
       ) : (
         <>
-          <Text as="p" tone="muted" className="mt-4 text-pretty">
-            {sso
-              ? PERSONAL_SIGN_IN_LABELS.ssoBody
-              : PERSONAL_SIGN_IN_LABELS.body}
-          </Text>
+          {ownerOnly ? null : (
+            <Text as="p" tone="muted" className="mt-4 text-pretty">
+              {sso
+                ? PERSONAL_SIGN_IN_LABELS.ssoBody
+                : PERSONAL_SIGN_IN_LABELS.body}
+            </Text>
+          )}
           {error ? (
             <Alert
               variant="destructive"
@@ -377,6 +400,67 @@ function PasswordSignIn({
                 </div>
               ) : null}
             </section>
+          ) : ownerOnly ? (
+            <>
+              {others.length ? (
+                <div
+                  className="mt-6 flex flex-col gap-3"
+                  data-slot="personal-sign-in-others"
+                >
+                  {others.map((method) =>
+                    method === "passkey" ? (
+                      <Button
+                        key={method}
+                        variant="secondary"
+                        size="lg"
+                        className="w-full"
+                        data-method="passkey"
+                        disabled={pending}
+                        onClick={() =>
+                          void run(() => signInWithPasskey(state, ceremony))
+                        }
+                      >
+                        <KeyRound aria-hidden="true" />
+                        {PERSONAL_SIGN_IN_LABELS.passkey}
+                      </Button>
+                    ) : (
+                      // Google is the page's accent where the form is the owner's alone.
+                      <Button
+                        key={method}
+                        size="lg"
+                        className="w-full"
+                        data-method="google"
+                        disabled={pending}
+                        onClick={() => void run(() => signInWithGoogle(state))}
+                      >
+                        {PERSONAL_SIGN_IN_LABELS.google}
+                      </Button>
+                    ),
+                  )}
+                </div>
+              ) : null}
+              <div
+                aria-hidden="true"
+                className="mt-6 flex items-center gap-3 text-meta text-muted-foreground"
+              >
+                <span className="h-px flex-1 bg-rule" />
+                {PERSONAL_SIGN_IN_LABELS.or}
+                <span className="h-px flex-1 bg-rule" />
+              </div>
+              <Heading level={2} size="subtitle" className="mt-6">
+                {PERSONAL_SIGN_IN_LABELS.ownerHeading}
+              </Heading>
+              <Text
+                as="p"
+                tone="muted"
+                className="mt-2 text-pretty"
+                data-slot="personal-sign-in-owner"
+              >
+                {PERSONAL_SIGN_IN_LABELS.ownerBody}
+              </Text>
+              {passwordForm}
+              {forgotLink}
+            </>
           ) : (
             <>
               {passwordForm}

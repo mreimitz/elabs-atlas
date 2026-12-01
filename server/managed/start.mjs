@@ -100,8 +100,10 @@ export async function composeFromConfig(config, logger, compose) {
  * as before.
  */
 export async function startupConfig(env = process.env, options = {}) {
-  const base = loadManagedConfig(env);
-  if (!base.services?.store) return base;
+  // DG-509: a check that the stored settings can satisfy (email and
+  // password off needs Google or single sign-on) waits for them.
+  const base = loadManagedConfig(env, { storedSetupFollows: true });
+  if (!base.services?.store) return loadManagedConfig(env);
   const { configWithStoredSetup } = await import("./setup-apply.mjs");
   return configWithStoredSetup(env, options);
 }

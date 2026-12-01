@@ -446,7 +446,9 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
   assert.equal(answer.additionalProperties, false);
   // Since 1.36.0 (DG-398) the answer also names passwordReset, whether "Forgot password"
   // works on this deployment; since 1.48.0 (DG-399 B2) sso, whether single sign-on is configured
-  // (since DG-399 D5 its protocol, "oidc" or "saml", or null).
+  // (since DG-399 D5 its protocol, "oidc" or "saml", or null); since 1.55.0 (DG-509) the
+  // optional password, false when email and password are the owner's alone (an older answer
+  // has none).
   assert.deepEqual(answer.required, [
     "google",
     "passkey",
@@ -456,10 +458,11 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
   assert.deepEqual(Object.keys(answer.properties), [
     "google",
     "passkey",
+    "password",
     "passwordReset",
     "sso",
   ]);
-  for (const name of ["google", "passkey", "passwordReset"])
+  for (const name of ["google", "passkey", "password", "passwordReset"])
     assert.equal(answer.properties[name].type, "boolean", name);
   assert.deepEqual(answer.properties.sso.type, ["string", "null"]);
   assert.deepEqual(answer.properties.sso.enum, ["oidc", "saml", null]);
@@ -5348,10 +5351,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // DG-508's 1.51.0 (the sharing summary on listed folders and documents)
   // follows, DG-507's 1.52.0 (the people list carries the stored sign-in
   // address) follows, and DG-506's 1.53.0 (inherited grants and General
-  // access) follows, and DG-399's 1.54.0 (the administrator's sign-in
-  // settings routes; the methods answer names the protocol) is the file's
-  // version.
-  assert.equal(contract.info.version, "1.54.0");
+  // access) follows, DG-399's 1.54.0 (the administrator's sign-in settings
+  // routes; the methods answer names the protocol) follows, and DG-509's
+  // 1.55.0 (the methods answer names password) is the file's version.
+  assert.equal(contract.info.version, "1.55.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

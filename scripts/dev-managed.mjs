@@ -111,7 +111,7 @@ const LABEL = "atlas.dev";
 export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
-       pnpm dev:managed --ephemeral --identity better-auth [--sso oidc|saml] [--port <n>] [--json]
+       pnpm dev:managed --ephemeral --identity better-auth [--sso oidc|saml] [--owner-only-password] [--port <n>] [--json]
        pnpm dev:managed --ephemeral --setup-walk [--sso oidc|saml] [--port <n>] [--json]
        node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
@@ -136,6 +136,11 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
                   on the provider's address (printed at start) picks who signs in next.
                   With --setup-walk it is the setup wizard's provider to test against,
                   and the wizard accepts its plain-http 127.0.0.1 address
+  --owner-only-password
+                  With --identity better-auth: email and password for the owner alone
+                  (ATLAS_AUTH_EMAIL_PASSWORD=false, DG-509), beside a made-up Google
+                  client that never signs anyone in. Also creates one person who is not
+                  the owner with a password; both sign-ins are only in the --json ready line
   --setup-walk    The setup wizard on an empty database, its test sign-in answered by a
                   stand-in Microsoft Entra (scripts/dev-entra-fake.mjs); only with
                   --ephemeral. Creates no example content; the setup token is logged
@@ -243,6 +248,10 @@ export function parseDevArgs(argv) {
         plain();
         options.setupWalk = true;
         break;
+      case "--owner-only-password":
+        plain();
+        options.ownerOnlyPassword = true;
+        break;
       case "--external-database":
         plain();
         options.externalDatabase = true;
@@ -291,6 +300,11 @@ export function parseDevArgs(argv) {
   if (options.sso && options.identity !== "better-auth" && !options.setupWalk)
     throw new DevUsageError(
       "--sso works only with --identity better-auth or --setup-walk: the test users' sign-in has no single sign-on.",
+    );
+  // DG-509: a setting of personal sign-in, so only beside it.
+  if (options.ownerOnlyPassword && options.identity !== "better-auth")
+    throw new DevUsageError(
+      "--owner-only-password works only with --identity better-auth.",
     );
   // The setup walk makes its first administrator through a stand-in provider; the shared
   // development database must never keep one.
@@ -1587,6 +1601,8 @@ export async function createDevBetterAuthEngine({
     config,
     database: { connectionString, ssl: false },
     admission: createEmailInvitationAdmission({ store, tenantId }),
+    // As createBetterAuthIdentity: an owner sign-in the local sign-in gate keeps to the
+    // owner (DG-399 single sign-on, DG-509 --owner-only-password) is recorded first.
     breakGlass: createBreakGlassAudit({ store, tenantId }),
     signOut: createPasswordResetSignOut({ store, tenantId }),
   });
@@ -1607,6 +1623,47 @@ async function createDevOwnerAccount(engine) {
   const password = randomBytes(18).toString("base64url");
   await engine.createOwnerAccount({ ...DEV_OWNER, password });
   return { email: DEV_OWNER.email, password };
+}
+
+/** DG-509: the person of `--owner-only-password` who is not the owner. */
+export const DEV_PASSWORD_PERSON = Object.freeze({
+  email: "pat@example.test",
+  name: "Pat Person",
+});
+/**
+ * DG-509: a person with a password who is not the owner, for `--owner-only-password`:
+ * the engine creates no such user itself (sign-up is off and that setting turns
+ * invitation links off), so the rows go straight into the throwaway database, as the DB
+ * suite writes them. The password is made up for this run and shown only in the --json
+ * ready line.
+ */
+async function createDevPasswordPerson(connectionString) {
+  const [{ hashPassword }, { default: pg }] = await Promise.all([
+    import("better-auth/crypto"),
+    import("pg"),
+  ]);
+  const password = randomBytes(18).toString("base64url");
+  const id = randomUUID();
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "auth"."user" ("id", "name", "email", "emailVerified", "updatedAt") VALUES ($1, $2, $3, true, now())`,
+      [id, DEV_PASSWORD_PERSON.name, DEV_PASSWORD_PERSON.email],
+    );
+    await client.query(
+      `INSERT INTO "auth"."account" ("id", "userId", "providerId", "accountId", "password", "updatedAt") VALUES ($1, $2, 'credential', $3, $4, now())`,
+      [randomUUID(), id, id, await hashPassword(password)],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    await client.end().catch(() => {});
+  }
+  return { email: DEV_PASSWORD_PERSON.email, password };
 }
 
 /**
@@ -2167,6 +2224,19 @@ export async function startDevManaged(
             listenHost,
             origin,
             secret: await devAuthSecret(runDir),
+            // DG-509: email and password for the owner alone need another sign-in
+            // method; this Google client is made up and never signs anyone in.
+            ...(options.ownerOnlyPassword
+              ? {
+                  overrides: {
+                    google: {
+                      clientId: "dev-owner-only-password",
+                      clientSecret: "dev-owner-only-password-secret",
+                    },
+                    emailPassword: false,
+                  },
+                }
+              : {}),
           })
         : null;
     // DG-399 D6: `--sso` starts the stand-in identity provider and gives the engine's identity
@@ -2384,6 +2454,9 @@ export async function startDevManaged(
     // (DG-401). Its password is made up here, kept in memory and shown only in the --json
     // ready line.
     const owner = engine ? await createDevOwnerAccount(engine) : null;
+    const person = options.ownerOnlyPassword
+      ? await createDevPasswordPerson(connectionString)
+      : null;
     let seed = null;
     // The example content is signed in as the test users, whom personal sign-in does not have.
     if (options.seed && !personal) {
@@ -2463,6 +2536,8 @@ export async function startDevManaged(
         })),
         // DG-397: the only place the owner's sign-in is shown.
         ...(owner ? { owner } : {}),
+        // DG-509: the person who is not the owner, with --owner-only-password only.
+        ...(person ? { person } : {}),
         seed,
       });
     else

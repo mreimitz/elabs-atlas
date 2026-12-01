@@ -2170,7 +2170,9 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.52.0 (DG-507) the people list carries the stored sign-in address.
   // 1.53.0 (DG-506) inherited grants and General access.
   // 1.54.0 (DG-399) the sign-in settings routes; the methods answer names the protocol.
-  assert.equal(contract.info.version, "1.54.0");
+  // 1.55.0 (DG-509) the methods answer says whether email and password are
+  // offered to everyone.
+  assert.equal(contract.info.version, "1.55.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

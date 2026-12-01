@@ -320,6 +320,16 @@ test("delivery: an email invitation gets a link only when the deployment admits 
       { invitationOrigin: undefined, admissionPolicy: "invitation" },
       "no origin",
     ],
+    // DG-509: email and password are the owner's alone, so the link's form
+    // would set a password nobody else may sign in with.
+    [
+      {
+        invitationOrigin: ORIGIN,
+        admissionPolicy: "invitation",
+        passwordSignIn: false,
+      },
+      "email and password off",
+    ],
   ])
     assert.equal(newInvitationToken(input), null, why);
   assert.deepEqual(

@@ -95,7 +95,7 @@ const GROUPS = {
 };
 let setups = 0;
 
-async function setup(t, { sso = true, breakGlass } = {}) {
+async function setup(t, { sso = true, breakGlass, input = {} } = {}) {
   setups += 1;
   // The engine limits sign-in starts per client address; a test that
   // signs in more often moves to another address (`f.at`).
@@ -116,6 +116,7 @@ async function setup(t, { sso = true, breakGlass } = {}) {
       ...(sso
         ? { sso: { issuer: provider.issuer, ...CLIENT, ...GROUPS } }
         : {}),
+      ...input,
     }),
   );
   const recorded = [];
@@ -454,8 +455,26 @@ test("sso: the routes exist only with single sign-on, and only the two Atlas all
 // that providerId), and without single sign-on the key is null.
 test("sso: GET methods names oidc with OIDC single sign-on configured and null without it", async (t) => {
   for (const [sso, expected] of [
-    [true, { google: false, passkey: true, passwordReset: false, sso: "oidc" }],
-    [false, { google: false, passkey: true, passwordReset: false, sso: null }],
+    [
+      true,
+      {
+        google: false,
+        passkey: true,
+        password: true,
+        passwordReset: false,
+        sso: "oidc",
+      },
+    ],
+    [
+      false,
+      {
+        google: false,
+        passkey: true,
+        password: true,
+        passwordReset: false,
+        sso: null,
+      },
+    ],
   ]) {
     const f = await setup(t, { sso });
     const answer = await f.call("GET", `${PREFIX}/methods`);
@@ -712,6 +731,116 @@ test("sso: without single sign-on a non-owner password sign-in still works and n
   assert.deepEqual(f.recorded, []);
 });
 
+// DG-509: email and password off for everyone but the owner (the stored
+// setup choice or ATLAS_AUTH_EMAIL_PASSWORD=false). Without single sign-on
+// it needs Google; the owner keeps the password as break-glass through the
+// same session hook (localSignInGate), and the methods answer says so.
+const GOOGLE_KEYS = {
+  clientId: "google-client",
+  clientSecret: "google-secret",
+};
+
+test("DG-509: with email and password off and no single sign-on, only the owner signs in with a password, recorded as break-glass", async (t) => {
+  const f = await setup(t, {
+    sso: false,
+    input: { google: GOOGLE_KEYS, emailPassword: false },
+  });
+  await f.engine.createOwnerAccount({
+    email: "owner@example.test",
+    password: "owner-password-123",
+    name: "Owner",
+  });
+  await passwordPerson(f, "pat@example.test");
+  const refused = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "pat@example.test",
+    password: "person-password-123",
+  });
+  assert.notEqual(refused.status, 200, refused.body);
+  assert.deepEqual(f.db.session, []);
+  assert.deepEqual(f.recorded, []);
+  const owner = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "owner@example.test",
+    password: "owner-password-123",
+  });
+  assert.equal(owner.status, 200, owner.body);
+  assert.equal(f.db.session.length, 1);
+  assert.deepEqual(
+    f.recorded.map((entry) => [entry.method, entry.id]),
+    [["password", f.db.user.find((u) => u.atlasOwner).id]],
+  );
+  const methods = await f.call("GET", `${PREFIX}/methods`);
+  assert.equal(
+    methods.body,
+    JSON.stringify({
+      google: true,
+      passkey: true,
+      password: false,
+      passwordReset: false,
+      sso: null,
+    }),
+  );
+});
+
+test("DG-509: with single sign-on, email and password off changes nothing (owner only either way, methods say password true)", async (t) => {
+  const f = await setup(t, { input: { emailPassword: false } });
+  await f.engine.createOwnerAccount({
+    email: "owner@example.test",
+    password: "owner-password-123",
+    name: "Owner",
+  });
+  await passwordPerson(f, "pat@example.test");
+  const refused = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "pat@example.test",
+    password: "person-password-123",
+  });
+  assert.notEqual(refused.status, 200, refused.body);
+  const owner = await f.post(`${PREFIX}/sign-in/email`, {
+    email: "owner@example.test",
+    password: "owner-password-123",
+  });
+  assert.equal(owner.status, 200, owner.body);
+  assert.equal(f.recorded.length, 1);
+  const methods = JSON.parse((await f.call("GET", `${PREFIX}/methods`)).body);
+  assert.equal(methods.password, true);
+  assert.equal(methods.sso, "oidc");
+});
+
+test("DG-509: with email and password off and no single sign-on, a passkey stays everyone's", async () => {
+  const config = validateBetterAuthIdentityConfig(
+    betterAuthInput({ google: GOOGLE_KEYS, emailPassword: false }),
+  );
+  const recorded = [];
+  const gate = localSignInGate(config, {
+    record: async (entry) => recorded.push(entry),
+  });
+  const other = {
+    id: "0a000000-0000-4000-8000-000000000002",
+    atlasOwner: false,
+  };
+  const context = (path) => ({
+    path,
+    context: { internalAdapter: { findUserById: async () => other } },
+  });
+  assert.equal(
+    await gate({ userId: other.id }, context("/sign-in/email")),
+    false,
+  );
+  assert.equal(
+    await gate({ userId: other.id }, context("/passkey/verify-authentication")),
+    undefined,
+  );
+  assert.deepEqual(recorded, []);
+  // On (the default), nobody is gated without single sign-on.
+  const open = localSignInGate(
+    validateBetterAuthIdentityConfig(betterAuthInput({})),
+    { record: async (entry) => recorded.push(entry) },
+  );
+  assert.equal(
+    await open({ userId: other.id }, context("/sign-in/email")),
+    undefined,
+  );
+});
+
 test("sso: the passkey sign-in follows the same gate (owner recorded as break-glass, anyone else refused)", async () => {
   const config = validateBetterAuthIdentityConfig(
     betterAuthInput({
@@ -859,5 +988,48 @@ test("sso: the configuration refuses a plain-http or credentialed issuer, no adm
         ),
       (error) => error?.code === "identity-unavailable",
       JSON.stringify(change),
+    );
+});
+
+test("DG-509: ATLAS_AUTH_EMAIL_PASSWORD is true, false or unset; false needs Google or single sign-on", () => {
+  const key = "ATLAS_AUTH_EMAIL_PASSWORD";
+  const GOOGLE_ENV = {
+    ATLAS_AUTH_GOOGLE_CLIENT_ID: "google-client",
+    ATLAS_AUTH_GOOGLE_CLIENT_SECRET: "google-secret",
+  };
+  assert.equal(loadManagedConfig(ENV).services.identity.emailPassword, true);
+  assert.equal(
+    loadManagedConfig({ ...ENV, [key]: "true" }).services.identity
+      .emailPassword,
+    true,
+  );
+  assert.equal(
+    loadManagedConfig({ ...ENV, ...GOOGLE_ENV, [key]: "false" }).services
+      .identity.emailPassword,
+    false,
+  );
+  assert.equal(
+    loadManagedConfig({ ...ENV, ...SSO_ENV, [key]: "false" }).services.identity
+      .emailPassword,
+    false,
+  );
+  assert.throws(
+    () => loadManagedConfig({ ...ENV, [key]: "no" }),
+    /^ManagedConfigError: ATLAS_AUTH_EMAIL_PASSWORD is set to "no"\. Set it to true or false/,
+  );
+  assert.throws(
+    () => loadManagedConfig({ ...ENV, [key]: "false" }),
+    /^ManagedConfigError: ATLAS_AUTH_EMAIL_PASSWORD is false, but neither sign-in with Google nor single sign-on is set up/,
+  );
+  // The identity configuration holds the same line on its own.
+  assert.equal(
+    validateBetterAuthIdentityConfig(betterAuthInput({})).emailPassword,
+    true,
+  );
+  for (const input of [{ emailPassword: "false" }, { emailPassword: false }])
+    assert.throws(
+      () => validateBetterAuthIdentityConfig(betterAuthInput(input)),
+      (error) => error?.code === "identity-unavailable",
+      JSON.stringify(input),
     );
 });

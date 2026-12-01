@@ -669,11 +669,29 @@ test("google: an email that already signs in with a password is refused with a p
 // DG-398 (1.36.0) added `passwordReset` to the exact answer: false here, where no mail port is
 // attached (managed-better-auth-invitation.test.mjs covers true). DG-399 (1.48.0) added `sso`:
 // null here, where no single sign-on is configured (the SSO and SAML tests cover oidc and saml).
-test("B2: GET methods names exactly google, passkey, passwordReset and sso, no-store; Google follows the keys", async (t) => {
+test("B2: GET methods names exactly google, passkey, password, passwordReset and sso, no-store; Google follows the keys", async (t) => {
   stubGoogle(t, { current: {} });
   for (const [google, expected] of [
-    [GOOGLE, { google: true, passkey: true, passwordReset: false, sso: null }],
-    [null, { google: false, passkey: true, passwordReset: false, sso: null }],
+    [
+      GOOGLE,
+      {
+        google: true,
+        passkey: true,
+        password: true,
+        passwordReset: false,
+        sso: null,
+      },
+    ],
+    [
+      null,
+      {
+        google: false,
+        passkey: true,
+        password: true,
+        passwordReset: false,
+        sso: null,
+      },
+    ],
   ]) {
     const f = setup({ google });
     t.after(() => f.engine.close());

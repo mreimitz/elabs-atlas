@@ -72,7 +72,7 @@ test("methods: exactly the contract's 200 body is personal sign-in, anything els
     [401, { error: "x", code: "authentication-required" }],
     [503, { error: "x", code: "service-unavailable" }],
     [200, { google: true }],
-    [200, { google: true, passkey: true, password: true }],
+    [200, { google: true, passkey: true, secret: true }],
     [200, { google: "yes", passkey: true }],
     [200, [true, true]],
     new TypeError("Failed to fetch"),
@@ -98,7 +98,7 @@ test("methods: the passwordReset key is read when present, and only as a boolean
   for (const body of [
     { ...BOTH, passwordReset: "yes" },
     { ...BOTH, passwordReset: null },
-    { ...BOTH, passwordReset: true, password: true },
+    { ...BOTH, passwordReset: true, pass: true },
     { google: true, passwordReset: true },
   ])
     assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
@@ -230,6 +230,91 @@ test("the page offers Google only when the server says it is on", () => {
     ui.otherSignInMethods({ google: false, passkey: false }, true),
     [],
   );
+});
+
+// DG-509 (contract 1.55.0): the answer may say email and password are the owner's alone. An
+// answer without the key (before 1.55.0) reads as offered to everyone.
+test("methods: the password key is read when present, only as a boolean", async () => {
+  for (const password of [true, false])
+    assert.deepEqual(
+      await ui.loadSignInMethods(stub([200, { ...BOTH, password }]).fetch),
+      { ...BOTH, password },
+    );
+  for (const body of [
+    { ...BOTH, password: "false" },
+    { ...BOTH, password: null },
+  ])
+    assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
+  assert.equal(ui.ownerOnlyPassword(BOTH), false);
+  assert.equal(ui.ownerOnlyPassword({ ...BOTH, password: true }), false);
+  assert.equal(ui.ownerOnlyPassword({ ...BOTH, password: false }), true);
+});
+
+// DG-509 (owner ruling 2026-12-01, option b): the form stays for the owner, under owner wording
+// that names nobody, below Google, which comes first and is the page's one accent; "Forgot
+// password?" stays.
+test("email and password the owner's alone: Google first as the accent, then the owner's form", () => {
+  const labels = ui.PERSONAL_SIGN_IN_LABELS;
+  const page = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: { ...BOTH, password: false, passwordReset: true },
+    supportsPasskey: true,
+  });
+  assert.deepEqual(ui.otherSignInMethods({ ...BOTH, password: false }, true), [
+    "google",
+    "passkey",
+  ]);
+  const google = page.indexOf('data-method="google"');
+  const passkey = page.indexOf('data-method="passkey"');
+  const owner = page.indexOf(labels.ownerHeading);
+  const form = page.indexOf('data-slot="personal-sign-in-form"');
+  assert.ok(google > 0 && google < passkey && passkey < owner && owner < form);
+  assert.ok(page.includes(labels.ownerBody.replace("'", "&#x27;")));
+  assert.ok(!page.includes(labels.body));
+  assert.match(
+    page,
+    /data-slot="personal-sign-in-forgot-link"[^>]*>Forgot password\?<\/button>/,
+  );
+  // One accent: Google; the owner's Sign in is the gray plate.
+  const button = (pattern) => page.match(pattern)?.[0] ?? "";
+  const googleButton = button(/<button[^>]*data-method="google"[^>]*>/);
+  const submit = button(/<button[^>]*type="submit"[^>]*>/);
+  assert.notEqual(googleButton, "");
+  assert.notEqual(submit, "");
+  const classOf = (tag) => /class="([^"]*)"/.exec(tag)?.[1] ?? "";
+  assert.notEqual(classOf(googleButton), classOf(submit).replace("mt-4 ", ""));
+  // Offered to everyone (the default), nothing changes: the form first, no owner words.
+  const everyone = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: BOTH,
+    supportsPasskey: true,
+  });
+  // The two buttons swap kinds: Google takes the accent the default page
+  // gives its Sign in, and the owner's Sign in takes Google's gray plate.
+  const plain = (tag) => classOf(tag).replace("mt-4 ", "");
+  const everyoneGoogle =
+    /<button[^>]*data-method="google"[^>]*>/.exec(everyone)?.[0] ?? "";
+  const everyoneSubmit =
+    /<button[^>]*type="submit"[^>]*>/.exec(everyone)?.[0] ?? "";
+  assert.equal(plain(googleButton), plain(everyoneSubmit));
+  assert.equal(plain(submit), plain(everyoneGoogle));
+  assert.ok(!everyone.includes(labels.ownerHeading));
+  assert.ok(everyone.includes(labels.body));
+  assert.ok(
+    everyone.indexOf('data-slot="personal-sign-in-form"') <
+      everyone.indexOf('data-method="passkey"'),
+  );
+  // Under single sign-on (DG-399) the break-glass section already speaks for
+  // the owner: the owner wording never doubles it.
+  const sso = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: { ...BOTH, password: false, sso: "oidc" },
+    supportsPasskey: true,
+  });
+  assert.ok(sso.includes('data-slot="personal-sign-in-break-glass"'));
+  assert.ok(sso.includes(labels.ssoBody.replace("'", "&#x27;")));
+  assert.ok(!sso.includes(labels.ownerHeading));
+  assert.ok(!sso.includes('data-slot="personal-sign-in-owner"'));
 });
 
 test("the passkey button needs both the deployment and a browser that can use one", () => {

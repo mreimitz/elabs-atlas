@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.54.0",
+    "version": "1.55.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -18726,6 +18726,10 @@
                       "type": "boolean",
                       "description": "Always true with this provider: the passkey sign-in routes are always mounted (a passkey is optional for the owner, so a person may have none)."
                     },
+                    "password": {
+                      "type": "boolean",
+                      "description": "Since contract 1.55.0 (DG-509): false when email and password are the owner's alone (ATLAS_AUTH_EMAIL_PASSWORD=false, or the setup wizard's stored choice, on a deployment without single sign-on, which then needs Google): a password sign-in starts a session only for the owner, recorded as auth.break-glass.sign-in, a reset link is mailed only to the owner (the answer is the same for every address), and an email invitation carries no link. The page keeps the form under owner wording and puts Google first. True otherwise, including with single sign-on, where email and password are the owner's alone already. Sent in every answer since 1.55.0; an older answer has no password key, which the page reads as true."
+                    },
                     "passwordReset": {
                       "type": "boolean",
                       "description": "Since contract 1.36.0 (DG-398): true when \"Forgot password\" works here, that is when the deployment has a usable system sender (ATLAS_MAIL smtp with ATLAS_MAIL_FROM); then betterAuthRequestPasswordReset and betterAuthResetPassword are mounted. False otherwise: the page shows no Forgot link and both routes answer 404."
@@ -18745,7 +18749,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity adapter configuration read (contract D6): tells the sign-in page which methods to offer, before any session; names no person, no secret and grants no authority.",
-        "description": "DG-397 B2 (contract 1.29.0). Answered by the Better Auth adapter itself, never the engine: the sign-in page (/sign-in?state=, where beginLogin sends a better-auth deployment) asks which methods to offer. Public, no cookie read or set, Cache-Control no-store; a query string is ignored. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google. With another kind (entra, development) the path is not an Atlas route: the foundation answers it as any unknown /api/ path without a session, 401 authentication-required, and the page reads any answer but 200 as no personal sign-in methods (not a Better Auth deployment). Since contract 1.36.0 (DG-398) the answer also names passwordReset, since contract 1.48.0 (DG-399) sso."
+        "description": "DG-397 B2 (contract 1.29.0). Answered by the Better Auth adapter itself, never the engine: the sign-in page (/sign-in?state=, where beginLogin sends a better-auth deployment) asks which methods to offer. Public, no cookie read or set, Cache-Control no-store; a query string is ignored. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google. With another kind (entra, development) the path is not an Atlas route: the foundation answers it as any unknown /api/ path without a session, 401 authentication-required, and the page reads any answer but 200 as no personal sign-in methods (not a Better Auth deployment). Since contract 1.36.0 (DG-398) the answer also names passwordReset, since contract 1.48.0 (DG-399) sso, since contract 1.55.0 (DG-509) password."
       }
     },
     "/api/identity/better-auth/request-password-reset": {

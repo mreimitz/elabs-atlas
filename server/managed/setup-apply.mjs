@@ -166,9 +166,12 @@ export async function configWithStoredSetup(
     now = Date.now,
   } = {},
 ) {
-  const base = loadManagedConfig(env);
+  // DG-509: the checks that need the stored settings (email and password
+  // off needs Google or single sign-on) wait for them; every return below
+  // loads the configuration again with them in force.
+  const base = loadManagedConfig(env, { storedSetupFollows: true });
   const store = base.services?.store;
-  if (!store) return base;
+  if (!store) return loadManagedConfig(env);
   const deadline = now() + retryFor;
   let stored;
   for (;;) {
@@ -182,7 +185,7 @@ export async function configWithStoredSetup(
       break;
     } catch (error) {
       if (error instanceof ManagedConfigError) throw error;
-      if (invalidStore(error)) return base;
+      if (invalidStore(error)) return loadManagedConfig(env);
       if (now() + SETUP_READ_PAUSE_MS > deadline)
         throw new ManagedConfigError(UNREADABLE, {
           setting: "ATLAS_DATABASE_URL",
@@ -193,7 +196,7 @@ export async function configWithStoredSetup(
     }
     await sleep(SETUP_READ_PAUSE_MS);
   }
-  if (stored === null) return base;
+  if (stored === null) return loadManagedConfig(env);
   const filled = storedEnvironment(stored, env);
   let config;
   try {

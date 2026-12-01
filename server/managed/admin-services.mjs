@@ -710,10 +710,19 @@ export const EMAIL_INVITATIONS_OFF = "email-invitations-off";
  * DG-398: a new email invitation's link token (256 random bits, base64url),
  * or null when there is no link: no public origin to link to, or a
  * deployment that does not admit by invitation (`admissionPolicy`; single
- * sign-on admits by directory groups and has no accept route).
+ * sign-on admits by directory groups and has no accept route). DG-509: also
+ * null while email and password are the owner's alone (`passwordSignIn`
+ * false): the link's form sets a password nobody else may sign in with, so
+ * the invited person signs in with Google under that address instead.
  */
-export function newInvitationToken({ invitationOrigin, admissionPolicy }) {
-  return invitationOrigin && admissionPolicy === "invitation"
+export function newInvitationToken({
+  invitationOrigin,
+  admissionPolicy,
+  passwordSignIn = true,
+}) {
+  return invitationOrigin &&
+    admissionPolicy === "invitation" &&
+    passwordSignIn !== false
     ? randomBytes(INVITATION_TOKEN_BYTES).toString("base64url")
     : null;
 }
@@ -813,6 +822,9 @@ export function createAdminServices(config) {
     // (`admissionPolicy` directory-groups) an email invitation has no link,
     // and only a Google sign-in with that address can ever use it.
     googleSignIn = false,
+    // DG-509: whether email and password are offered to everyone; false
+    // leaves them to the owner, and an email invitation then has no link.
+    passwordSignIn = true,
     // DG-397 (DG-396 carry-over 4): the composed identity's kind, recorded
     // as `identity_provider` of a person an invitation creates. Absent: the
     // repository default (`entra`).
@@ -1117,6 +1129,7 @@ export function createAdminServices(config) {
         const token = newInvitationToken({
           invitationOrigin,
           admissionPolicy,
+          passwordSignIn,
         });
         const created = await store.transaction(async (tx) => {
           await manageEmailInvitations(tx, actor);

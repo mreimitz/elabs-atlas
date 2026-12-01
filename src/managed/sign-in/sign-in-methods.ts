@@ -1,9 +1,10 @@
 /**
  * Which personal sign-in methods this deployment offers (DG-397). A deployment of the
  * `better-auth` identity kind answers `GET /api/identity/better-auth/methods` with 200
- * `{"google": boolean, "passkey": boolean, "passwordReset": boolean, "sso": "oidc" | "saml" | null}`
- * (`passwordReset` since contract 1.36.0, DG-398; `sso` since 1.48.0, DG-399, naming the
- * protocol rather than a boolean since DG-399 D5; an answer without either still reads). Any other answer (the foundation's 401 on a
+ * `{"google": boolean, "passkey": boolean, "password": boolean, "passwordReset": boolean,
+ * "sso": "oidc" | "saml" | null}` (`passwordReset` since contract 1.36.0, DG-398; `sso` since
+ * 1.48.0, DG-399, naming the protocol rather than a boolean since DG-399 D5; `password` since
+ * 1.55.0, DG-509; an answer without any of them still reads). Any other answer (the foundation's 401 on a
  * deployment without the adapter, a 404 or 503, a malformed body, a network failure or no answer
  * within five seconds) means "not personal
  * sign-in": the screens keep the organization sign-in flow and wording.
@@ -18,6 +19,12 @@ import { createContext, useContext } from "react";
 export type SignInMethods = {
   readonly google: boolean;
   readonly passkey: boolean;
+  /**
+   * Whether email and password are offered to everyone (contract 1.55.0, DG-509). `false`: they
+   * are the owner's alone, and the page words its form for the owner and puts Google first.
+   * Absent in an older answer, which means they are offered to everyone.
+   */
+  readonly password?: boolean;
   /**
    * Whether "Forgot password" works here (contract 1.36.0, DG-398): only with a usable system
    * sender. Absent in an older answer, which means it does not.
@@ -41,7 +48,7 @@ export const SIGN_IN_METHODS_URL = "/api/identity/better-auth/methods";
 export const SIGN_IN_METHODS_TIMEOUT_MS = 5000;
 
 /** The keys an answer may carry besides `google` and `passkey`. */
-const OPTIONAL_KEYS = ["passwordReset", "sso"] as const;
+const OPTIONAL_KEYS = ["password", "passwordReset", "sso"] as const;
 
 /** The methods an answer names, or `null` when it is not exactly the contract's shape. */
 export function parseSignInMethods(
@@ -59,12 +66,15 @@ export function parseSignInMethods(
   const methods: {
     google: boolean;
     passkey: boolean;
+    password?: boolean;
     passwordReset?: boolean;
     sso?: SsoProtocol | null;
   } = { google: record.google, passkey: record.passkey };
-  if ("passwordReset" in record) {
-    if (typeof record.passwordReset !== "boolean") return null;
-    methods.passwordReset = record.passwordReset;
+  for (const key of ["password", "passwordReset"] as const) {
+    if (!(key in record)) continue;
+    const value = record[key];
+    if (typeof value !== "boolean") return null;
+    methods[key] = value;
   }
   if ("sso" in record) {
     const sso = record.sso;

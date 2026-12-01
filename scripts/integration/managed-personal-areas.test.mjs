@@ -1689,4 +1689,60 @@ test("Personal and Shared areas on PostgreSQL", async (t) => {
       assert.equal(asOwner.json.sharing.people, 3);
     },
   );
+  await t.test(
+    "DG-510: a Personal page of a shared root and 100 shared children names every one (202 people, read in batches of 200)",
+    async () => {
+      const una = await employee("Una");
+      const people = [];
+      for (let i = 0; i < 202; i++) people.push(await employee(`Person ${i}`));
+      const root = (await ensure(una)).value;
+      await setGrants(
+        una,
+        root.id,
+        [una],
+        [
+          grant(una, "folder-owner"),
+          grant(people[200], "reader"),
+          grant(people[201], "reader"),
+        ],
+        "restricted",
+      );
+      const expected = new Map();
+      for (let i = 0; i < 100; i++) {
+        const made = await folders.create({
+          actor: una.actor,
+          input: {
+            parentId: root.id,
+            name: `Shared ${String(i).padStart(3, "0")}`,
+            accessMode: "restricted",
+            owners: [selection(una)],
+            grants: [
+              grant(una, "folder-owner"),
+              grant(people[2 * i], "reader"),
+              grant(people[2 * i + 1], "reader"),
+            ],
+          },
+          requestId: randomUUID(),
+        });
+        expected.set(made.value.id, [`Person ${2 * i}`, `Person ${2 * i + 1}`]);
+      }
+      const personal = await get("/api/v1/personal?limit=100", una);
+      assert.equal(personal.status, 200, personal.body);
+      validateManagedModel("PersonalArea", personal.json);
+      // Before DG-510 the one read of 202 people was refused and every item
+      // on the page lost its names silently.
+      assert.deepEqual(personal.json.root.sharing.names.toSorted(), [
+        "Person 200",
+        "Person 201",
+      ]);
+      const items = personal.json.children.items;
+      assert.equal(items.length, 100);
+      for (const item of items)
+        assert.deepEqual(
+          item.sharing.names.toSorted(),
+          expected.get(item.id),
+          item.name,
+        );
+    },
+  );
 });

@@ -1153,6 +1153,8 @@ function composeWith({
       roleMaps,
       // DG-111 step 6: full-text search matches with the content engine.
       loadEngine,
+      // DG-510: a failed sharing names read is logged, never swallowed.
+      logger: (event) => logSafely(logger ?? (() => {}), event),
     });
     // Personal profile: the name is the person's own only where the provider allows it.
     dependencies.profiles = createProfileServices({

@@ -548,6 +548,8 @@ export function createManagedReadServices(config) {
     commentSearchService,
     // DG-337: the tree and role map cache of the process (composition).
     roleMaps = roleMapsFor(config.store),
+    // DG-510: where a failed sharing names read is logged.
+    logger = (entry) => console.log(JSON.stringify(entry)),
     ...rest
   } = config;
   if (
@@ -1120,9 +1122,10 @@ export function createManagedReadServices(config) {
   const sharedFolder = (dto, facts, actor, now) =>
     withSharing(dto, folderSharing({ facts, actor, now, folderId: dto.id }));
   /**
-   * DG-508: the people names of every sharing summary on `dtos`, from ONE
-   * batched people read for the whole response, after its other reads (a
-   * read model without it, an older test double, names nobody).
+   * DG-508: the people names of every sharing summary on `dtos`, from one
+   * batched people read per 200 people (DG-510: a Personal area page can
+   * pick 202) for the whole response, after its other reads (a read model
+   * without it, an older test double, names nobody).
    */
   async function nameListing(tx, dtos) {
     const subjects = tx.readModels?.subjects;
@@ -1131,6 +1134,7 @@ export function createManagedReadServices(config) {
       dtos.map((dto) => dto?.sharing),
       (objectIds) =>
         subjects.displayNames({ tenantId: settings.tenantId, objectIds }),
+      { log: logger },
     );
   }
   async function policyScan(tx, scan) {
@@ -2390,7 +2394,7 @@ export function createManagedReadServices(config) {
           // DG-319: documents and Public library items carry their tags.
           if (namespace === "documents" || collection === "library")
             await attachTags(tx, "document", page.items ?? []);
-          // DG-508: one people read names the page's sharing summaries.
+          // DG-508: batched people reads (DG-510) name the page's sharing summaries.
           if (namespace === "documents")
             await nameListing(tx, page.items ?? []);
           return page;

@@ -9,7 +9,8 @@ import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 // DG-508 (owner decision 4, 2026-11-30): a listed item's sharing summary,
 // present only for whoever may change its sharing, counted from the grants
-// its own policy check loaded, and named from ONE people read per listing.
+// its own policy check loaded, and named from one people read per listing
+// (DG-510: per 200 people the listing picks).
 
 const group = { tenantId: "T", type: "group", objectId: "group-1" };
 const everyone = { tenantId: "T", type: "everyone-signed-in", objectId: "T" };
@@ -195,4 +196,69 @@ test("a person the read does not know is left out, and the picks never reach a r
     inherited: true,
     names: ["Carol"],
   });
+});
+
+// DG-510: a Personal area page (its root and up to 100 children) can pick
+// more people than one names read takes (the read model refuses more than
+// 200 ids), so the names go in batches and every shared item keeps them.
+test("more than 100 shared items on one page are all named, at most 200 people a read; a failed read is logged", async () => {
+  const f = shared();
+  const person = (n) => ({
+    principal: { tenantId: "T", type: "user", objectId: `p-${n}` },
+    role: "reader",
+  });
+  const own = f.facts.grants["alice-projects"];
+  const listing = [];
+  for (let i = 0; i < 101; i++) {
+    f.facts.grants["alice-projects"] = [
+      person(2 * i),
+      person(2 * i + 1),
+      ...own,
+    ];
+    listing.push(folderOf(f, "alice", "alice-projects"));
+  }
+  f.facts.grants["alice-projects"] = own;
+  const calls = [];
+  const logged = [];
+  // As `subjects.displayNames` does: more than 200 ids is refused.
+  const readNames = async (ids) => {
+    if (ids.length > 200) throw new TypeError("objectIds");
+    calls.push(ids.length);
+    return new Map(ids.map((id) => [id, `Name ${id}`]));
+  };
+  await nameSharing(listing, readNames, { log: (e) => logged.push(e) });
+  assert.deepEqual(calls, [200, 2]);
+  assert.deepEqual(logged, []);
+  assert.equal(listing.length, 101);
+  listing.forEach((summary, i) =>
+    assert.deepEqual(summary.names, [`Name p-${2 * i}`, `Name p-${2 * i + 1}`]),
+  );
+
+  // A failed batch is logged (no id, no name) and leaves its items unnamed;
+  // the other batch still names its own.
+  const again = listing.map(() => null);
+  for (let i = 0; i < 101; i++) {
+    f.facts.grants["alice-projects"] = [
+      person(2 * i),
+      person(2 * i + 1),
+      ...own,
+    ];
+    again[i] = folderOf(f, "alice", "alice-projects");
+  }
+  f.facts.grants["alice-projects"] = own;
+  let read = 0;
+  await nameSharing(
+    again,
+    async (ids) => {
+      if (read++ === 1) throw Object.assign(new Error("down"), { code: "X1" });
+      return readNames(ids);
+    },
+    { log: (e) => logged.push(e) },
+  );
+  assert.deepEqual(logged, [
+    { level: "warn", event: "sharing-names-failed", code: "X1", people: 2 },
+  ]);
+  assert.deepEqual(again[0].names, ["Name p-0", "Name p-1"]);
+  assert.equal(again[100].names, undefined);
+  assert.equal(again[100].people, 5);
 });

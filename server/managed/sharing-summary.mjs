@@ -108,21 +108,43 @@ export const MAX_NAMES = 2;
 const PICKS = new WeakMap();
 
 /**
- * Adds `names` to every summary of one listing from ONE batched read:
- * `readNames(objectIds)` resolves the distinct people the summaries pick (at
- * most two each) to a `Map` of object id to display name. Nothing is read
- * when no summary picks anyone. When the read fails, the summaries keep their
- * counts and carry no `names`; a person the read does not know is left out.
+ * The most people one names read may ask for: the read model's
+ * `subjects.displayNames` refuses more (DG-510).
  */
-export async function nameSharing(summaries, readNames) {
+export const NAMES_PER_READ = 200;
+
+/**
+ * Adds `names` to every summary of one listing from as few batched reads as
+ * the listing needs: `readNames(objectIds)` resolves at most `NAMES_PER_READ`
+ * of the distinct people the summaries pick (at most two each) to a `Map` of
+ * object id to display name. A Personal area page (its root and up to 100
+ * children) can pick 202 people, so the ids go in batches (DG-510). Nothing is
+ * read when no summary picks anyone. A batch whose read fails is logged
+ * through `log` (`sharing-names-failed`, never an id or a name) and the
+ * summaries it would have named keep their counts without those names; a
+ * person the read does not know is left out.
+ */
+export async function nameSharing(summaries, readNames, { log } = {}) {
   const listed = summaries.filter((s) => s && PICKS.has(s));
   const ids = [...new Set(listed.flatMap((s) => PICKS.get(s)))];
   if (!ids.length) return;
-  let names;
-  try {
-    names = await readNames(ids);
-  } catch {
-    return;
+  const names = new Map();
+  for (let at = 0; at < ids.length; at += NAMES_PER_READ) {
+    const batch = ids.slice(at, at + NAMES_PER_READ);
+    try {
+      for (const [id, name] of await readNames(batch)) names.set(id, name);
+    } catch (error) {
+      try {
+        log?.({
+          level: "warn",
+          event: "sharing-names-failed",
+          code: String(error?.code ?? error?.name ?? "error").slice(0, 64),
+          people: batch.length,
+        });
+      } catch {
+        /* Telemetry cannot change a listing. */
+      }
+    }
   }
   for (const s of listed) {
     const found = PICKS.get(s)

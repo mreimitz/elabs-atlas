@@ -48,6 +48,13 @@ const USAGE =
   "Usage: node scripts/restore-managed.mjs --backup <dir> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--apply --expect-plan <digest>] [--json]";
 // A backup manifest lists every file; 64 MiB covers the largest supported backup.
 const MANIFEST_MAX_BYTES = 64 * 1024 * 1024;
+/**
+ * DG-80 (lead decision 2026-12-01): the operator's session must have been
+ * created at most this long ago. In the Azure restore job the session token
+ * is readable by whoever may read job executions, so a restore only accepts a
+ * fresh sign-in, and the runbook signs out right after.
+ */
+export const RESTORE_SESSION_MAX_AGE_MS = 15 * 60 * 1000;
 
 export function parseRestoreArgs(argv) {
   const out = {
@@ -138,19 +145,30 @@ export function loadRestoreEnvironment(env) {
       "database-config-required",
       "ATLAS_RESTORE_DATABASE_TLS must be verify or disable.",
     );
-  const identityConfigPath = env.ATLAS_RESTORE_IDENTITY_CONFIG,
+  const identityConfigPath = env.ATLAS_RESTORE_IDENTITY_CONFIG || null,
+    identityConfigJson = env.ATLAS_RESTORE_IDENTITY_CONFIG_JSON || null,
     clientSecret = env.ATLAS_RESTORE_CLIENT_SECRET,
     sessionToken = env.ATLAS_RESTORE_SESSION_TOKEN;
-  if (!identityConfigPath || !clientSecret || !sessionToken)
+  if (
+    (identityConfigPath === null) === (identityConfigJson === null) ||
+    !clientSecret ||
+    !sessionToken
+  )
     throw new RestoreCliError(
       "identity-required",
-      "Set ATLAS_RESTORE_IDENTITY_CONFIG, ATLAS_RESTORE_CLIENT_SECRET and ATLAS_RESTORE_SESSION_TOKEN. The operator must hold a signed-in administrator session; the restore never invents an identity.",
+      "Set ATLAS_RESTORE_IDENTITY_CONFIG (a file) or ATLAS_RESTORE_IDENTITY_CONFIG_JSON (its JSON), not both, and ATLAS_RESTORE_CLIENT_SECRET and ATLAS_RESTORE_SESSION_TOKEN. The operator must hold a signed-in administrator session; the restore never invents an identity.",
+    );
+  if (identityConfigJson !== null && identityConfigJson.length > 65536)
+    throw new RestoreCliError(
+      "identity-required",
+      "Identity configuration is unreadable.",
     );
   return Object.freeze({
     connectionString,
     caPath: env.ATLAS_RESTORE_DATABASE_CA || null,
     tls,
     identityConfigPath,
+    identityConfigJson,
     clientSecret,
     sessionToken,
   });
@@ -321,7 +339,12 @@ const printable = (value) =>
     })
     .join("");
 
-export function formatRestoreReport(report) {
+/**
+ * The terminal report. `{ titles: false }` (the Azure restore job, whose
+ * console log goes to Log Analytics) names each item by its document ID
+ * instead of its backup path and title, so no title reaches the log.
+ */
+export function formatRestoreReport(report, { titles = true } = {}) {
   const lines = [
     `Atlas restore ${report.mode} of backup manifest ${report.manifestHash}`,
     `Plan digest: ${report.planDigest}`,
@@ -343,8 +366,11 @@ export function formatRestoreReport(report) {
     ]
       .filter(Boolean)
       .join(", ");
+    const name = titles
+      ? `${printable(item.path)}  "${printable(item.title)}"`
+      : `document ${printable(String(item.sourceDocumentId))}`;
     lines.push(
-      `  ${item.action}${outcome}  ${printable(item.path)}  "${printable(item.title)}"${detail ? `  (${detail})` : ""}`,
+      `  ${item.action}${outcome}  ${name}${detail ? `  (${detail})` : ""}`,
     );
   }
   lines.push(
@@ -364,6 +390,7 @@ export async function runRestoreCli({
   env,
   cwd = process.cwd(),
   deps = {},
+  now = () => Date.now(),
 }) {
   const args = parseRestoreArgs(argv);
   const config = loadRestoreEnvironment(env);
@@ -390,7 +417,8 @@ export async function runRestoreCli({
   let identityInput;
   try {
     identityInput = JSON.parse(
-      await readFile(resolve(cwd, config.identityConfigPath), "utf8"),
+      config.identityConfigJson ??
+        (await readFile(resolve(cwd, config.identityConfigPath), "utf8")),
     );
   } catch {
     throw new RestoreCliError(
@@ -432,6 +460,23 @@ export async function runRestoreCli({
       throw new RestoreCliError(
         "actor-mismatch",
         "The signed-in session does not belong to --actor.",
+      );
+    const at = now();
+    const session = await store.transaction((tx) =>
+      tx.sessions.getValid({
+        id: actor.sessionId,
+        version: actor.sessionVersion,
+        now: new Date(at),
+      }),
+    );
+    const createdAt = Date.parse(session?.createdAt ?? "");
+    if (
+      !Number.isFinite(createdAt) ||
+      at - createdAt > RESTORE_SESSION_MAX_AGE_MS
+    )
+      throw new RestoreCliError(
+        "session-too-old",
+        `A restore needs a session signed in within the last ${RESTORE_SESSION_MAX_AGE_MS / 60000} minutes. Sign out, sign in again and pass the new session.`,
       );
     const restores = (deps.createRestoreServices ?? createRestoreServices)({
       store,

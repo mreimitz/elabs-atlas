@@ -1368,6 +1368,9 @@ export const OPS_SCRIPTS = Object.freeze([
   "scripts/import-managed.mjs",
   "scripts/managed-output.mjs",
   "scripts/migrate-managed.mjs",
+  // DG-80: the restore job's command and the restore it runs.
+  "scripts/restore-job.mjs",
+  "scripts/restore-managed.mjs",
 ]);
 
 /**

@@ -54,6 +54,7 @@ RUN node scripts/build-managed.mjs --stage-runtime /runtime
 FROM build AS ops-build
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
+COPY scripts/restore-job.mjs scripts/restore-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 RUN node scripts/build-managed.mjs --stage-ops /ops
 
@@ -73,6 +74,7 @@ COPY pack/neutral/ ./pack/neutral/
 COPY test-kit/ ./test-kit/
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
+COPY scripts/restore-job.mjs scripts/restore-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 # The atlas command and its imports; the Dockerfile names the runtime base `atlas version` prints.
 COPY Dockerfile ./

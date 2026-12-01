@@ -117,6 +117,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A timed restore of the live database into a test copy meets the one-hour and four-hour targets (from DG-80)
 - [ ] An operator other than the runbook's author follows the restore runbook (from DG-80)
 - [ ] A live backup run is observed (from DG-80)
+- [ ] The owner adds a second, read-only deploy key to the backup repository, stores its private key as the Key Vault secret `atlas-backup-git-read-key`, deploys with `restoreJob=true`, and one restore preview runs through `scripts/deploy/start-restore.sh` with the operator signed out of Atlas afterwards (from DG-80; runbook 8a precondition)
 - [ ] A backup run and a restore on both edition targets: compose (`deploy/compose/backup.sh` from the cron line or the systemd timer) and Azure (the scheduled `atlas-backup` job), following `docs/managed-runbooks.md` section 8 (from DG-402)
 - [ ] Restore evidence for pictures on the live Azure database is recorded (from DG-74)
 - [ ] The retention periods (G-RETENTION) and the operations gate (G-OPS) are decided by the owner (from DG-65)

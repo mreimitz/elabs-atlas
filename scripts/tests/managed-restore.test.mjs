@@ -415,6 +415,30 @@ test("CLI environment: explicit database and identity only", () => {
     assert.throws(() => loadRestoreEnvironment({ ...env, [key]: "" }), {
       code: "identity-required",
     });
+  // DG-80: the identity settings as JSON (the Azure job), never both forms.
+  const json = {
+    ...env,
+    ATLAS_RESTORE_IDENTITY_CONFIG: "",
+    ATLAS_RESTORE_IDENTITY_CONFIG_JSON: "{}",
+  };
+  assert.equal(loadRestoreEnvironment(json).identityConfigJson, "{}");
+  assert.equal(loadRestoreEnvironment(json).identityConfigPath, null);
+  assert.throws(
+    () =>
+      loadRestoreEnvironment({
+        ...env,
+        ATLAS_RESTORE_IDENTITY_CONFIG_JSON: "{}",
+      }),
+    { code: "identity-required" },
+  );
+  assert.throws(
+    () =>
+      loadRestoreEnvironment({
+        ...json,
+        ATLAS_RESTORE_IDENTITY_CONFIG_JSON: "x".repeat(65537),
+      }),
+    { code: "identity-required" },
+  );
   // Import's variables never configure a restore.
   assert.throws(
     () =>
@@ -577,4 +601,115 @@ test("the terminal report escapes control and bidi characters and names the reru
   assert.match(text, /private draft/);
   assert.match(text, /Not restored: blocks, images\./);
   assert.match(text, new RegExp(`--apply --expect-plan ${DIGEST}`));
+});
+
+// DG-80: the CLI with every seam stubbed: the session's age decides.
+const IDENTITY_JSON = JSON.stringify({
+  tenantId: T,
+  clientId: "44444444-4444-4444-8444-444444444444",
+  origin: "https://atlas.example.test",
+  callbackUrl: "https://atlas.example.test/api/auth/callback",
+  eligibilityGroupIds: [G],
+  membershipMode: "direct",
+  readinessObjectId: "66666666-6666-4666-8666-666666666666",
+  absoluteSessionMs: 3600000,
+  idleSessionMs: 1800000,
+  evidenceMaxAgeMs: 300000,
+  attemptTtlMs: 600000,
+  networkTimeoutMs: 5000,
+  maxGraphPages: 10,
+  maxGraphResults: 1000,
+  maxGraphResponseBytes: 1048576,
+});
+async function stubbedRestore(t, { createdAt, at }) {
+  const b = writeBackup({ "team/a.yaml": "a\n" });
+  t.after(() => rmSync(b.dir, { recursive: true, force: true }));
+  const calls = { sessions: [], previews: 0, closed: 0 };
+  const run = runRestoreCli({
+    argv: ["--backup", b.dir, "--actor", A, "--all"],
+    env: {
+      ATLAS_RESTORE_DATABASE_URL: "postgres://x",
+      ATLAS_RESTORE_IDENTITY_CONFIG_JSON: IDENTITY_JSON,
+      ATLAS_RESTORE_CLIENT_SECRET: "s",
+      ATLAS_RESTORE_SESSION_TOKEN: "t",
+    },
+    now: () => at,
+    deps: {
+      createStore: () => ({
+        ready: async () => true,
+        close: async () => {
+          calls.closed++;
+        },
+        transaction: async (fn) =>
+          fn({
+            sessions: {
+              getValid: async (input) => {
+                calls.sessions.push(input);
+                return createdAt === null
+                  ? null
+                  : { id: R, createdAt: new Date(createdAt).toISOString() };
+              },
+            },
+          }),
+      }),
+      createIdentity: () => ({
+        authenticate: async () => ({
+          id: A,
+          sessionId: R,
+          sessionVersion: "3",
+        }),
+      }),
+      createRestoreServices: () => ({
+        preview: async () => {
+          calls.previews++;
+          return { mode: "preview", items: [] };
+        },
+      }),
+    },
+  });
+  return { run, calls };
+}
+
+test("a restore refuses a session signed in more than 15 minutes ago", async (t) => {
+  const at = Date.parse("2026-12-01T10:00:00Z");
+  const fresh = await stubbedRestore(t, {
+    createdAt: at - 15 * 60 * 1000,
+    at,
+  });
+  assert.equal((await fresh.run).mode, "preview");
+  assert.equal(fresh.calls.previews, 1);
+  assert.deepEqual(fresh.calls.sessions, [
+    { id: R, version: "3", now: new Date(at) },
+  ]);
+  for (const createdAt of [at - 15 * 60 * 1000 - 1, null]) {
+    const old = await stubbedRestore(t, { createdAt, at });
+    await assert.rejects(old.run, { code: "session-too-old" });
+    assert.equal(old.calls.previews, 0);
+    assert.equal(old.calls.closed, 1);
+  }
+});
+
+test("the job's report names documents by ID, never by path or title", () => {
+  const report = {
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: ["blocks"] },
+    summary: { create: 1 },
+    items: [
+      {
+        action: "create",
+        sourceDocumentId: A,
+        path: "team/Secret plans.yaml",
+        title: "Secret plans",
+        folderSource: "original",
+        folderId: F,
+        visibility: "private",
+      },
+    ],
+  };
+  const text = formatRestoreReport(report, { titles: false });
+  assert.match(text, new RegExp(`create  document ${A}`));
+  assert.equal(text.includes("Secret"), false);
+  assert.match(formatRestoreReport(report), /Secret plans/);
 });

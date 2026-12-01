@@ -629,6 +629,7 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     "render-release.sh",
     "rollout.sh",
     "start-admin-bootstrap.sh",
+    "start-restore.sh",
   ]);
   for (const name of names) {
     const text = readFileSync(join(root, "scripts/deploy", name), "utf8");
@@ -1319,6 +1320,372 @@ test(
         );
         for (const job of Object.values(h.state().jobs))
           assert.deepEqual(job.executions, [], title);
+      } finally {
+        h.close();
+      }
+    }
+  },
+);
+
+// --- Restore from a nightly backup (start-restore.sh, DG-80) ----------------
+
+const COMMIT = "d".repeat(40);
+const DOCUMENT = "00000000-0000-4000-8000-0000000000d3";
+const RESTORE_IDENTITY_JSON = JSON.stringify({ tenantId: "t", clientId: "r" });
+const restoreJob = (extra = {}, migrate = {}) => ({
+  jobs: {
+    "atlas-restore": {
+      // A stale image: the restore runs the one atlas-migrate runs.
+      image: "cr.example/atlas-ops@sha256:00",
+      triggerType: "Manual",
+      result: "Succeeded",
+      executions: [],
+      container: {
+        command: ["node", "scripts/restore-job.mjs"],
+        env: [
+          { name: "ATLAS_RESTORE_DATABASE_URL", secretRef: "database-url" },
+          {
+            name: "ATLAS_RESTORE_CLIENT_SECRET",
+            secretRef: "entra-client-secret",
+          },
+          { name: "ATLAS_RESTORE_GIT_URL", secretRef: "backup-git-url" },
+          {
+            name: "ATLAS_RESTORE_GIT_SSH_KEY",
+            secretRef: "backup-git-read-key",
+          },
+          {
+            name: "ATLAS_RESTORE_IDENTITY_CONFIG_JSON",
+            value: RESTORE_IDENTITY_JSON,
+          },
+          // A leftover token in the job's own template is replaced.
+          { name: "ATLAS_RESTORE_SESSION_TOKEN", value: "old" },
+        ],
+        resources: { cpu: 0.5, memory: "1Gi", ephemeralStorage: "2Gi" },
+      },
+      ...extra,
+    },
+    "atlas-migrate": {
+      image: "cr.example/atlas-ops@sha256:bb",
+      result: "Succeeded",
+      executions: [],
+      container: { command: ["node", "scripts/migrate-managed.mjs"] },
+      ...migrate,
+    },
+  },
+});
+const restoreArgs = [
+  "--resource-group",
+  "rg-atlas",
+  "--actor",
+  ACTOR,
+  "--commit",
+  COMMIT,
+];
+
+test(
+  "start-restore.sh: preview runs the migrate job's image with the restore job's template; token only in the execution template",
+  { skip: !hasTools },
+  () => {
+    const h = harness(restoreJob());
+    try {
+      const result = h.run(
+        "start-restore.sh",
+        [
+          ...restoreArgs,
+          "--document",
+          DOCUMENT,
+          "--path",
+          "Team A/diagrams/a b.yaml",
+          "--fallback-folder",
+          OBJECT,
+        ],
+        {},
+        `${TOKEN}\n`,
+      );
+      // Exactly one selection: --document with --path is refused ...
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /exactly one of --document, --path or --all/);
+      assert.deepEqual(h.state().calls, []);
+    } finally {
+      h.close();
+    }
+    const p = harness(restoreJob());
+    try {
+      // ... and one selection previews.
+      const result = p.run(
+        "start-restore.sh",
+        [
+          ...restoreArgs,
+          "--path",
+          "Team A/diagrams/a b.yaml",
+          "--path",
+          "--looks-like-an-option.yaml",
+          "--fallback-folder",
+          OBJECT,
+        ],
+        {},
+        `${TOKEN}\n`,
+      );
+      assert.equal(
+        result.status,
+        1,
+        "a --path value starting with -- is refused",
+      );
+      const ok = p.run(
+        "start-restore.sh",
+        [
+          ...restoreArgs,
+          "--path",
+          "Team A/diagrams/a b.yaml",
+          "--path",
+          "Team A/notes/é.md",
+          "--fallback-folder",
+          OBJECT,
+        ],
+        {},
+        `${TOKEN}\n`,
+      );
+      assert.equal(ok.status, 0, ok.stderr);
+      assertTokenContained(p, ok);
+      const [execution] = p.state().jobs["atlas-restore"].executions;
+      assert.equal(execution.mode, 0o600);
+      assert.equal(execution.directoryMode, 0o700);
+      assert.equal(existsSync(execution.directory), false);
+      assert.deepEqual(execution.template, {
+        containers: [
+          {
+            name: "atlas-restore",
+            image: "cr.example/atlas-ops@sha256:bb",
+            command: ["node", "scripts/restore-job.mjs"],
+            args: [
+              "--commit",
+              COMMIT,
+              "--actor",
+              ACTOR,
+              "--path",
+              "Team A/diagrams/a b.yaml",
+              "--path",
+              "Team A/notes/é.md",
+              "--fallback-folder",
+              OBJECT,
+            ],
+            env: [
+              { name: "ATLAS_RESTORE_DATABASE_URL", secretRef: "database-url" },
+              {
+                name: "ATLAS_RESTORE_CLIENT_SECRET",
+                secretRef: "entra-client-secret",
+              },
+              { name: "ATLAS_RESTORE_GIT_URL", secretRef: "backup-git-url" },
+              {
+                name: "ATLAS_RESTORE_GIT_SSH_KEY",
+                secretRef: "backup-git-read-key",
+              },
+              {
+                name: "ATLAS_RESTORE_IDENTITY_CONFIG_JSON",
+                value: RESTORE_IDENTITY_JSON,
+              },
+              { name: "ATLAS_RESTORE_SESSION_TOKEN", value: TOKEN },
+            ],
+            resources: { cpu: 0.5, memory: "1Gi" },
+          },
+        ],
+      });
+      const calls = azCalls(p.state());
+      // A preview never needs the app check; only the jobs are read.
+      assert.ok(!calls.some((c) => c.startsWith("containerapp show")));
+      assert.ok(
+        calls.some((c) =>
+          /^containerapp job start --name atlas-restore --resource-group rg-atlas --yaml \S+ --output json$/.test(
+            c,
+          ),
+        ),
+        calls.join("\n"),
+      );
+      assert.deepEqual(p.state().jobs["atlas-migrate"].executions, []);
+      assert.match(
+        ok.stdout,
+        /Execution atlas-restore-exec1 of atlas-restore: Succeeded\./,
+      );
+      assert.match(ok.stdout, /Sign out of Atlas now/);
+    } finally {
+      p.close();
+    }
+  },
+);
+
+test(
+  "start-restore.sh: apply needs the reviewed digest and the app's name twice; a failed execution fails",
+  { skip: !hasTools },
+  () => {
+    const h = harness(restoreJob({ result: "Failed" }));
+    try {
+      const result = h.run(
+        "start-restore.sh",
+        [
+          ...restoreArgs,
+          "--all",
+          "--apply",
+          "--expect-plan",
+          PLAN,
+          "--confirm",
+          "atlas",
+          "--confirm",
+          "atlas",
+        ],
+        {},
+        `__Host-atlas_session=${TOKEN}\r\n`,
+      );
+      assert.equal(result.status, 1);
+      assertTokenContained(h, result);
+      const calls = azCalls(h.state());
+      assert.ok(
+        calls.some((c) =>
+          c.startsWith(
+            "containerapp show --name atlas --resource-group rg-atlas",
+          ),
+        ),
+        calls.join("\n"),
+      );
+      const [execution] = h.state().jobs["atlas-restore"].executions;
+      assert.deepEqual(execution.template.containers[0].args, [
+        "--commit",
+        COMMIT,
+        "--actor",
+        ACTOR,
+        "--all",
+        "--apply",
+        "--expect-plan",
+        PLAN,
+      ]);
+      assert.match(result.stdout, /: Failed\./);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "start-restore.sh: refuses bad input, a missing restore job and the wrong job before starting anything",
+  { skip: !hasTools },
+  () => {
+    const all = [...restoreArgs, "--all"];
+    const apply = [...all, "--apply", "--expect-plan", PLAN];
+    const cases = [
+      ["bad token", all, "not-a-token\n", restoreJob()],
+      ["empty token", all, "", restoreJob()],
+      ["token as an argument", [...all, TOKEN], `${TOKEN}\n`, restoreJob()],
+      ["no selection", restoreArgs, `${TOKEN}\n`, restoreJob()],
+      [
+        "short commit",
+        all.map((a) => (a === COMMIT ? "d".repeat(39) : a)),
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "uppercase commit",
+        all.map((a) => (a === COMMIT ? "D".repeat(40) : a)),
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "path with a line break",
+        [...restoreArgs, "--path", "a.yaml\n--all"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "uppercase document",
+        [...restoreArgs, "--document", DOCUMENT.toUpperCase()],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      ["apply without plan", [...all, "--apply"], `${TOKEN}\n`, restoreJob()],
+      ["apply without confirm", apply, `${TOKEN}\n`, restoreJob()],
+      [
+        "apply confirmed once",
+        [...apply, "--confirm", "atlas"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "apply confirmed with another name",
+        [...apply, "--confirm", "atlas", "--confirm", "atlas-old"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "apply for an app the resource group does not hold",
+        [
+          ...apply,
+          "--app",
+          "atlas-two",
+          "--confirm",
+          "atlas-two",
+          "--confirm",
+          "atlas-two",
+        ],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "confirm without apply",
+        [...all, "--confirm", "atlas", "--confirm", "atlas"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "plan without apply",
+        [...all, "--expect-plan", PLAN],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "no restore job (deployed without restoreJob)",
+        all,
+        `${TOKEN}\n`,
+        { jobs: { "atlas-migrate": restoreJob().jobs["atlas-migrate"] } },
+      ],
+      [
+        "another job",
+        [...all, "--job", "atlas-migrate"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a scheduled restore job",
+        all,
+        `${TOKEN}\n`,
+        restoreJob({ triggerType: "Schedule" }),
+      ],
+      [
+        "a volume mount",
+        all,
+        `${TOKEN}\n`,
+        restoreJob({
+          container: {
+            command: ["node", "scripts/restore-job.mjs"],
+            volumeMounts: [{ volumeName: "key", mountPath: "/mnt" }],
+          },
+        }),
+      ],
+      ["no migrate image", all, `${TOKEN}\n`, restoreJob({}, { image: "" })],
+    ];
+    for (const [title, args, input, state] of cases) {
+      const h = harness(state);
+      try {
+        const result = h.run("start-restore.sh", args, {}, input);
+        assert.equal(result.status, 1, title);
+        assertTokenContained(h, result);
+        assert.ok(
+          !azCalls(h.state()).some((c) =>
+            c.startsWith("containerapp job start"),
+          ),
+          title,
+        );
+        for (const job of Object.values(h.state().jobs))
+          assert.deepEqual(job.executions, [], title);
+        if (title.startsWith("no restore job"))
+          assert.match(result.stderr, /atlas-backup-git-read-key/);
       } finally {
         h.close();
       }

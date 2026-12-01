@@ -531,6 +531,37 @@ try {
       1,
       /"backup":"failed","code":"git-url-invalid"/,
     ],
+    [
+      "restore usage",
+      ["scripts/restore-managed.mjs"],
+      {},
+      2,
+      /--backup is required/,
+    ],
+    [
+      "restore job usage",
+      ["scripts/restore-job.mjs"],
+      {},
+      2,
+      /Usage: node scripts\/restore-job\.mjs/,
+    ],
+    [
+      "restore job without the read-only key",
+      [
+        "scripts/restore-job.mjs",
+        "--commit",
+        "a".repeat(40),
+        "--actor",
+        actor,
+        "--all",
+      ],
+      {
+        ATLAS_RESTORE_GIT_URL: "git@github.com:example/atlas-backup.git",
+        ATLAS_BACKUP_GIT_SSH_KEY: `-----BEGIN OPENSSH PRIVATE KEY-----\n${sentinel}\n-----END OPENSSH PRIVATE KEY-----\n`,
+      },
+      1,
+      /atlas-backup-git-read-key.*\(git-read-key-required\)/,
+    ],
   ];
   for (const [title, command, env, code, pattern] of cliCases)
     usage(await inOps(name, env, "node", ...command), code, pattern, title);
@@ -640,10 +671,12 @@ try {
     return report;
   };
   const roles = await dbRoles("roles");
+  // The NOLOGIN audit reader (DG-81) is created after the three login roles.
   assert.deepEqual(roles.changes.rolesCreated, [
     "atlas_migrator",
     "atlas_runtime",
     "atlas_backup",
+    "atlas_audit_reader",
   ]);
   assert.equal(roles.changes.migratorMembership, true);
   assert.equal(roles.changes.databaseCreated, true);
@@ -680,6 +713,7 @@ try {
       "10-database-and-schema.sql",
       "20-runtime-grants.sql",
       "30-backup-role.sql",
+      "40-audit-reader.sql",
     ],
   );
   for (const file of grants.files)
@@ -706,7 +740,7 @@ try {
   assert.equal((await dbRoles("roles")).changed, false);
   await dbRoles("grants", grantsEnv);
   checks.push(
-    "db-roles-grants-phase-10-20-30-at-latest-schema",
+    "db-roles-grants-phase-10-20-30-40-at-latest-schema",
     "db-roles-idempotent",
   );
 

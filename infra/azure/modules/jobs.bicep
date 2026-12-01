@@ -1,10 +1,12 @@
 // Container Apps jobs running the atlas-ops image (the Dockerfile's `ops`
 // target): database grants and roles, migrations, the nightly backup and
-// the one-time administrator bootstrap. None has ingress, none retries an
+// the one-time administrator bootstrap, and (restoreJob = true) the manual
+// restore of a backup commit into the running database. None has ingress, none retries an
 // execution on its own, and each runs one replica at a time. No job needs an
 // argument override to start: each has fixed arguments, and only the
-// administrator bootstrap receives its arguments with an execution template
-// (scripts/deploy/start-admin-bootstrap.sh).
+// administrator bootstrap and the restore receive their arguments with an
+// execution template (scripts/deploy/start-admin-bootstrap.sh,
+// scripts/deploy/start-restore.sh).
 //
 // Each job runs as its own user-assigned identity (the two database role jobs
 // share one) and pulls and reads its Key Vault secrets through that identity
@@ -19,13 +21,17 @@ param tags object
 @description('Container Apps environment resource ID.')
 param environmentId string
 
-@description('Resource IDs of the jobs\' user-assigned identities (AcrPull; Key Vault Secrets User on their own secrets only): dbRoles, migrate, admin, backup.')
+@description('Resource IDs of the jobs\' user-assigned identities (AcrPull; Key Vault Secrets User on their own secrets only): dbRoles, migrate, admin, backup, restore.')
 param identityIds {
   dbRoles: string
   migrate: string
   admin: string
   backup: string
+  restore: string
 }
+
+@description('Deploy the manual restore job (DG-80). Its Key Vault secret, the backup repository\'s read-only deploy key, must exist first.')
+param restoreJob bool
 
 @description('Registry login server.')
 param registryServer string
@@ -318,10 +324,77 @@ resource admin 'Microsoft.App/jobs@2025-01-01' = {
   }
 }
 
-output names array = [
-  dbRoles[0].name
-  dbRoles[1].name
-  migrate.name
-  backup.name
-  admin.name
-]
+// The restore (DG-80, owner decisions of 2026-11-24 and 2026-12-01): one
+// backup commit restored into the running database, never overwriting a
+// document (scripts/restore-managed.mjs). Manual only, never scheduled or
+// triggered by an event. The operator's own session token (signed in within
+// the last 15 minutes) and the CLI arguments arrive in an execution template
+// (scripts/deploy/start-restore.sh). The repository is read with its own
+// read-only deploy key, never the backup job's push key; a missing key
+// refuses the run (scripts/restore-job.mjs). The database credential is the
+// runtime's: the restore runs the same content services as the app.
+resource restore 'Microsoft.App/jobs@2025-01-01' = if (restoreJob) {
+  name: jobNames.restore
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${identityIds.restore}': {}
+    }
+  }
+  properties: {
+    environmentId: environmentId
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 3600
+      replicaRetryLimit: 0
+      manualTriggerConfig: manual
+      registries: [
+        {
+          server: registryServer
+          identity: identityIds.restore
+        }
+      ]
+      secrets: [
+        kvSecret('database-url', secretNames.databaseUrl, keyVaultUri, identityIds.restore)
+        kvSecret('entra-client-secret', secretNames.entraClientSecret, keyVaultUri, identityIds.restore)
+        kvSecret('backup-git-url', secretNames.backupGitUrl, keyVaultUri, identityIds.restore)
+        kvSecret('backup-git-read-key', secretNames.backupGitReadKey, keyVaultUri, identityIds.restore)
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: jobNames.restore
+          image: image
+          command: [
+            'node'
+            'scripts/restore-job.mjs'
+          ]
+          env: [
+            { name: 'ATLAS_RESTORE_DATABASE_URL', secretRef: 'database-url' }
+            { name: 'ATLAS_RESTORE_CLIENT_SECRET', secretRef: 'entra-client-secret' }
+            { name: 'ATLAS_RESTORE_GIT_URL', secretRef: 'backup-git-url' }
+            { name: 'ATLAS_RESTORE_GIT_SSH_KEY', secretRef: 'backup-git-read-key' }
+            // Not a secret: the public identity settings, without the client secret.
+            { name: 'ATLAS_RESTORE_IDENTITY_CONFIG_JSON', value: string(adminIdentityConfig) }
+          ]
+          resources: resources
+        }
+      ]
+    }
+  }
+}
+
+output names array = concat(
+  [
+    dbRoles[0].name
+    dbRoles[1].name
+    migrate.name
+    backup.name
+    admin.name
+  ],
+  restoreJob ? [jobNames.restore] : []
+)

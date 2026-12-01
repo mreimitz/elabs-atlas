@@ -174,22 +174,37 @@ DG-80. Four recovery paths exist; pick by what was lost. The restore inventory b
 
 ### 8a. Documents from the nightly git backup
 
-**Preconditions.** You are an Atlas administrator with a signed-in browser session. You have a database credential for the server, the identity settings (as for the import CLI) and a checkout of this repository at the release the server runs, with `pnpm install` done. The restore tool is not in the operations image (`OPS_SCRIPTS` in `scripts/build-managed.mjs`), so there is no Azure job for it: run it from a machine that reaches the private database, as the import CLI is run.
+**Preconditions.**
+
+- The restore job `atlas-restore` exists. It is deployed only with `restoreJob=true` ([managed-deployment.md](managed-deployment.md#key-vault-secrets)), which needs the Key Vault secret `atlas-backup-git-read-key`: the private half of a **read-only** deploy key on the backup repository, added by the owner (DG-456, pilot acceptance). The job never falls back to the nightly job's push key; without the read key there is no job and the start script refuses.
+- You are an Atlas administrator. You sign in to Atlas in a browser **no more than 15 minutes** before each run: the restore refuses an older session (`session-too-old`).
+- You are signed in with `az login` as someone who may read and start jobs in the resource group, on a machine with `bash`, `jq` and a checkout of this repository.
 
 **Steps.**
 
-1. Clone the backup repository (`atlas-backup-git-url`) and check out the commit to restore from: the last nightly run before the damage, or a later one after an 8b restore (step 9 there). Each commit is one nightly run; `backup_runs` names the commit of each recorded run.
-2. Preview, which writes nothing: `node scripts/restore-managed.mjs --backup <checkout> --actor <your Atlas person ID> --document <id>…` (or `--path <backup path>…`, or `--all`), with the environment described in [managed-storage.md](managed-storage.md), "Restore into a running server (DG-80)". A whole-backup preview is the usual first run; name documents afterwards when only some should come back.
+1. Pick the commit to restore from: the last nightly run before the damage, or a later one after an 8b restore (step 9 there). Each commit of the backup repository is one nightly run; `backup_runs` names the commit of each recorded run. The job takes the full 40-character SHA and fetches exactly that commit.
+2. Preview, which writes nothing:
+
+   ```sh
+   bash scripts/deploy/start-restore.sh --resource-group <rg> --actor <your Atlas person ID> \
+     --commit <40-character SHA> (--document <id>… | --path <backup path>… | --all) [--fallback-folder <folderId>]
+   ```
+
+   Paste the value of your `__Host-atlas_session` cookie at the hidden prompt. The script starts one execution of `atlas-restore` on the image `atlas-migrate` runs (the live release), waits, and prints where its console log is. The log holds the report: one decision per item, documents named by ID only (no titles or paths reach Log Analytics), and the plan digest. A whole-backup preview is the usual first run; name documents afterwards when only some should come back.
+
 3. Read every decision. `append` adds the backed-up bytes as a new version of a live document; `create` brings back a deleted or absent one in its original owner's original folder; `skip-identical` needs nothing. For each `rejected` item the reason says why: `folder-missing` needs `--fallback-folder <folderId>` (a team folder, or the owner's own Personal area), `invalid-content-on-shared-document` needs the owner to fix the text by hand, `kind-not-restorable` has no restore path (see the inventory).
 4. Tell the owners of the documents that will change before you apply: an `append` becomes the document's current version, and a restored private draft comes back private to its owner.
-5. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2>`. If anything changed since the preview, it refuses with `precondition-failed` and writes nothing; preview again. A failed item does not stop the others; the exit code is 1 when any item failed.
+5. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2> --confirm <app> --confirm <app>`, naming the Container App (`atlas` unless you deployed another name) twice. There is no target parameter: the job writes into the database of the server it belongs to. If anything changed since the preview, it refuses with `precondition-failed` and writes nothing; preview again. A failed item does not stop the others; the execution fails when any item failed.
 6. Rerun the same command if it stopped half way: what was written is skipped (`skip-identical`, `restored-earlier`).
+7. **Sign out of Atlas** right after the last run. The session token is part of the execution's template, which anyone who may read job executions (a release identity among them) can read until the session ends.
+
+Without the job (a deployment that has not added the read key), the same restore runs from a machine that reaches the private database: `node scripts/restore-managed.mjs --backup <checkout of the commit> …` with the environment in [managed-storage.md](managed-storage.md), "Restore into a running server (DG-80)". The same rules apply, including the 15-minute session.
 
 **Expected audit record.** One `operator.restore.append` or `operator.restore.create` row per written document, with you as actor and the backed-up document and revision IDs, content hash, path, manifest hash and plan digest in `details`.
 
 **Verify.** Every applied item reports success; the restored documents open for their owners; `SELECT count(*) FROM audit WHERE action LIKE 'operator.restore.%' AND details->>'planDigest' = '<digest>'` equals the number of written items.
 
-**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-restore.test.mjs`). Whether the runtime role's grants suffice for it is not checked; the test ran as the test database's owner.
+**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-restore.test.mjs`), as the runtime role with the production grants; the job and the start script are tested with stand-ins for `git` and `az`. No restore job has been deployed or started on Azure: that is DG-456 (pilot acceptance), together with adding the read-only deploy key.
 
 ### 8b. Point-in-time restore of the database
 

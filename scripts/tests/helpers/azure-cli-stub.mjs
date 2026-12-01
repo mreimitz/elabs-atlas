@@ -235,9 +235,13 @@ function az() {
     const job = state.jobs[option("--name")];
     if (!job) refuse("unknown job");
     // `container` adds the rest of a job's container (command, args, env,
-    // resources, volumeMounts) for the administrator bootstrap tests.
+    // resources, volumeMounts) for the administrator bootstrap tests;
+    // `triggerType` the configuration the restore tests check (DG-80).
     return print({
       properties: {
+        ...(job.triggerType
+          ? { configuration: { triggerType: job.triggerType } }
+          : {}),
         template: {
           containers: [
             { name: option("--name"), image: job.image, ...job.container },

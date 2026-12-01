@@ -11,8 +11,9 @@
 //   deployWorkloads = true   additionally each workload identity's read access
 //                            to exactly its own Key Vault secrets (one role
 //                            assignment per secret, never on the vault), then
-//                            the Container App `atlas`, the five jobs and,
-//                            with renderService, the private render service
+//                            the Container App `atlas`, the five jobs (with
+//                            restoreJob, the manual restore job as a sixth)
+//                            and, with renderService, the private render service
 //                            `atlas-render` (modules/render.bicep) and, with
 //                            convertService, the private convert service
 //                            `atlas-convert` (modules/convert.bicep).
@@ -216,6 +217,9 @@ param backupSchedule string = '0 2 * * *'
 @description('Optional branch of the backup repository (ATLAS_BACKUP_GIT_BRANCH).')
 param backupGitBranch string = ''
 
+@description('Deploy the manual restore job atlas-restore (DG-80; started only by scripts/deploy/start-restore.sh). Needs the Key Vault secret atlas-backup-git-read-key: the private key of a read-only deploy key of the backup repository, never the backup job\'s push key. Off until the owner has added that key.')
+param restoreJob bool = false
+
 // ---------------------------------------------------------------------------
 // Identity (docs/managed-identity.md). No defaults: these are decisions.
 
@@ -326,6 +330,7 @@ var secretNames = {
   backupDatabaseUrl: 'atlas-backup-database-url'
   backupGitUrl: 'atlas-backup-git-url'
   backupGitSshKey: 'atlas-backup-git-ssh-key'
+  backupGitReadKey: 'atlas-backup-git-read-key'
   renderServiceToken: 'atlas-render-service-token'
   convertServiceToken: 'atlas-convert-service-token'
 }
@@ -336,6 +341,7 @@ var jobNames = {
   migrate: 'atlas-migrate'
   backup: 'atlas-backup'
   admin: 'atlas-admin'
+  restore: 'atlas-restore'
 }
 
 var suffix = uniqueString(resourceGroup().id)
@@ -391,6 +397,14 @@ resource adminIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11
 
 resource backupIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
   name: 'id-${namePrefix}-backup'
+  location: location
+  tags: tags
+}
+
+// The restore job (DG-80): the runtime credential, the identity settings'
+// client secret and the backup repository's read-only deploy key.
+resource restoreIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
+  name: 'id-${namePrefix}-restore'
   location: location
   tags: tags
 }
@@ -455,6 +469,7 @@ module registry 'modules/registry.bicep' = {
       migrateIdentity.properties.principalId
       adminIdentity.properties.principalId
       backupIdentity.properties.principalId
+      restoreIdentity.properties.principalId
       renderIdentity.properties.principalId
       convertIdentity.properties.principalId
     ]
@@ -582,6 +597,7 @@ var workloadPrincipalIds = {
   migrate: migrateIdentity.properties.principalId
   admin: adminIdentity.properties.principalId
   backup: backupIdentity.properties.principalId
+  restore: restoreIdentity.properties.principalId
   render: renderIdentity.properties.principalId
   convert: convertIdentity.properties.principalId
 }
@@ -636,6 +652,15 @@ var secretAccess = [
     ]
   }
   {
+    identity: 'restore'
+    secrets: [
+      secretNames.databaseUrl
+      secretNames.entraClientSecret
+      secretNames.backupGitUrl
+      secretNames.backupGitReadKey
+    ]
+  }
+  {
     identity: 'render'
     secrets: [
       secretNames.renderServiceToken
@@ -651,14 +676,16 @@ var secretAccess = [
 
 // Without the render service (renderService = false) no identity reads its
 // token, so the secret need not exist, and the render identity reads nothing;
-// the same for the convert service (convertService = false).
+// the same for the convert service (convertService = false). Without the
+// restore job (restoreJob = false) the restore identity reads nothing, so
+// the read-only key's secret need not exist.
 var grantedSecretAccess = filter(
   map(secretAccess, access => {
     identity: access.identity
     secrets: filter(
       access.secrets,
       name =>
-        (renderService || name != secretNames.renderServiceToken) && (convertService || name != secretNames.convertServiceToken)
+        (renderService || name != secretNames.renderServiceToken) && (convertService || name != secretNames.convertServiceToken) && (restoreJob || access.identity != 'restore')
     )
   }),
   access => !empty(access.secrets)
@@ -835,7 +862,9 @@ module jobs 'modules/jobs.bicep' = if (deployWorkloads) {
       migrate: migrateIdentity.id
       admin: adminIdentity.id
       backup: backupIdentity.id
+      restore: restoreIdentity.id
     }
+    restoreJob: restoreJob
     registryServer: registry.outputs.loginServer
     image: opsImage
     keyVaultUri: vault.outputs.uri
@@ -902,6 +931,7 @@ output jobIdentityClientIds object = {
   migrate: migrateIdentity.properties.clientId
   admin: adminIdentity.properties.clientId
   backup: backupIdentity.properties.clientId
+  restore: restoreIdentity.properties.clientId
 }
 output containerAppFqdn string = deployWorkloads ? app!.outputs.fqdn : ''
 output renderServiceUrl string = deployWorkloads && renderService ? 'https://${render!.outputs.fqdn}' : ''

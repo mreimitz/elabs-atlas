@@ -49,6 +49,12 @@ test("operator restore of a nightly backup into a running server against actual 
     connection = new URL(url);
   connection.pathname = `/${db}`;
   let client, store, temp;
+  // DG-80: the CLI connects as a runtime role holding exactly the reviewed
+  // production grants (infra/azure/sql/20-runtime-grants.sql), as the Azure
+  // restore job does with the runtime credential.
+  const runtimeRole = `atlas_rt_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
+    runtimePassword = randomUUID();
+  let runtimeCreated = false;
   const now = Date.now(),
     tenantId = randomUUID(),
     members = randomUUID(),
@@ -61,6 +67,20 @@ test("operator restore of a nightly backup into a running server against actual 
       await migrateManaged({ connectionString: connection.href, ssl: false }),
       FRESH_MIGRATION,
     );
+    await admin.query(
+      `CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${runtimePassword}'`,
+    );
+    runtimeCreated = true;
+    const grantsSql = (
+      await readFile(
+        new URL("../../infra/azure/sql/20-runtime-grants.sql", import.meta.url),
+        "utf8",
+      )
+    ).replaceAll("atlas_runtime", runtimeRole);
+    await client.query(`BEGIN; ${grantsSql}; COMMIT;`);
+    const runtimeConnection = new URL(connection.href);
+    runtimeConnection.username = runtimeRole;
+    runtimeConnection.password = runtimePassword;
     store = createPostgresStore({
       connectionString: connection.href,
       ssl: false,
@@ -358,30 +378,28 @@ test("operator restore of a nightly backup into a running server against actual 
       ).rows[0];
 
     // --- The CLI: identity and database from explicit configuration. ---
-    await writeFile(
-      join(temp, "identity.json"),
-      JSON.stringify({
-        tenantId,
-        clientId: "44444444-4444-4444-8444-444444444444",
-        origin: "https://atlas.example.test",
-        callbackUrl: "https://atlas.example.test/api/auth/callback",
-        eligibilityGroupIds: [members],
-        membershipMode: "direct",
-        readinessObjectId: "66666666-6666-4666-8666-666666666666",
-        absoluteSessionMs: 3600000,
-        idleSessionMs: 1800000,
-        evidenceMaxAgeMs: 300000,
-        attemptTtlMs: 600000,
-        networkTimeoutMs: 5000,
-        maxGraphPages: 10,
-        maxGraphResults: 1000,
-        maxGraphResponseBytes: 1048576,
-      }),
-    );
+    // The identity settings as JSON, as the Azure restore job passes them.
+    const identityJson = JSON.stringify({
+      tenantId,
+      clientId: "44444444-4444-4444-8444-444444444444",
+      origin: "https://atlas.example.test",
+      callbackUrl: "https://atlas.example.test/api/auth/callback",
+      eligibilityGroupIds: [members],
+      membershipMode: "direct",
+      readinessObjectId: "66666666-6666-4666-8666-666666666666",
+      absoluteSessionMs: 3600000,
+      idleSessionMs: 1800000,
+      evidenceMaxAgeMs: 300000,
+      attemptTtlMs: 600000,
+      networkTimeoutMs: 5000,
+      maxGraphPages: 10,
+      maxGraphResults: 1000,
+      maxGraphResponseBytes: 1048576,
+    });
     const env = {
-      ATLAS_RESTORE_DATABASE_URL: connection.href,
+      ATLAS_RESTORE_DATABASE_URL: runtimeConnection.href,
       ATLAS_RESTORE_DATABASE_TLS: "disable",
-      ATLAS_RESTORE_IDENTITY_CONFIG: join(temp, "identity.json"),
+      ATLAS_RESTORE_IDENTITY_CONFIG_JSON: identityJson,
       ATLAS_RESTORE_CLIENT_SECRET: "secret",
       ATLAS_RESTORE_SESSION_TOKEN: "token",
     };
@@ -401,8 +419,17 @@ test("operator restore of a nightly backup into a running server against actual 
         },
       });
 
+    // A session signed in more than 15 minutes ago is refused before any
+    // plan (DG-80: the job's token is readable by execution readers).
+    const stale = await person("Stale operator", [members, administrators]);
+    await client.query(
+      "UPDATE sessions SET created_at = created_at - interval '16 minutes' WHERE id=$1",
+      [stale.sessionId],
+    );
     // Only an administrator may restore; the refusal writes nothing.
     const before = await counts();
+    await assert.rejects(cli(stale, ["--all"]), { code: "session-too-old" });
+    assert.deepEqual(await counts(), before);
     await assert.rejects(cli(bob, ["--all"]), {
       code: "administrator-required",
     });
@@ -678,6 +705,7 @@ test("operator restore of a nightly backup into a running server against actual 
     await client?.end();
     if (temp) await rm(temp, { recursive: true, force: true });
     await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    if (runtimeCreated) await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);
     await admin.end();
   }
 });

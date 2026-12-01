@@ -28,6 +28,8 @@
 !scripts/import-managed.mjs
 !scripts/managed-output.mjs
 !scripts/migrate-managed.mjs
+!scripts/restore-job.mjs
+!scripts/restore-managed.mjs
 # The atlas command of the builder target (contract A3, DG-390) and the modules it imports.
 !scripts/atlas.mjs
 !scripts/pack-checks.mjs

@@ -201,6 +201,17 @@ const SECRET_ACCESS = {
       "atlas-backup-git-url",
     ],
   },
+  // The manual restore (DG-80): the backup repository's read-only deploy
+  // key, never the backup job's push key.
+  "id-<p>-restore": {
+    workloads: ["atlas-restore"],
+    secrets: [
+      "atlas-backup-git-read-key",
+      "atlas-backup-git-url",
+      "atlas-database-url",
+      "atlas-entra-client-secret",
+    ],
+  },
   "id-<p>-render": {
     workloads: ["atlas-render"],
     secrets: ["atlas-render-service-token"],
@@ -374,7 +385,7 @@ test("render service (DG-382): internal-only Container App with one warm replica
   // Without the service nobody may read its token, so it need not exist.
   assert.match(
     main,
-    /secrets: filter\(\n\s+access\.secrets,\n\s+name =>\n\s+\(renderService \|\| name != secretNames\.renderServiceToken\) && \(convertService \|\| name != secretNames\.convertServiceToken\)\n/,
+    /secrets: filter\(\n\s+access\.secrets,\n\s+name =>\n\s+\(renderService \|\| name != secretNames\.renderServiceToken\) && \(convertService \|\| name != secretNames\.convertServiceToken\)(?: && \(restoreJob \|\| access\.identity != 'restore'\))?\n/,
   );
   assert.match(main, /access => !empty\(access\.secrets\)/);
   // No literal secret anywhere in the templates or the example parameters.
@@ -662,7 +673,7 @@ test("Key Vault secrets: one list in the template, the same list in the contract
   ]
     .map((m) => m[1])
     .sort();
-  assert.equal(names.length, 14);
+  assert.equal(names.length, 15);
   const section = contract.slice(
     contract.indexOf("## Key Vault secrets"),
     contract.indexOf("## Jobs"),
@@ -1209,7 +1220,7 @@ test("Key Vault access: each workload identity can read exactly the secrets its 
   const jobResources = declarations(jobs).filter(
     (d) => d.type === "Microsoft.App/jobs",
   );
-  assert.equal(jobResources.length, 4);
+  assert.equal(jobResources.length, 5);
   for (const job of jobResources) {
     const keys = new Set(
       [...job.body.matchAll(/identityIds\.(\w+)/g)].map((m) => m[1]),
@@ -1300,15 +1311,16 @@ test("jobs: contract names, ops image, no retries, nightly backup, fixed phases,
       ["dbRoles", "atlas-db-roles"],
       ["dbRolesInit", "atlas-db-roles-init"],
       ["migrate", "atlas-migrate"],
+      ["restore", "atlas-restore"],
     ],
   );
-  // Four job resources, the first a loop over the two database role jobs.
+  // Five job resources, the first a loop over the two database role jobs.
   assert.equal(
     [...jobs.matchAll(/^resource \w+ 'Microsoft\.App\/jobs@/gm)].length,
-    4,
+    5,
   );
-  assert.equal([...jobs.matchAll(/replicaRetryLimit: 0/g)].length, 4);
-  assert.equal([...jobs.matchAll(/image: image/g)].length, 4);
+  assert.equal([...jobs.matchAll(/replicaRetryLimit: 0/g)].length, 5);
+  assert.equal([...jobs.matchAll(/image: image/g)].length, 5);
   assert.match(
     jobs,
     /resource dbRoles 'Microsoft\.App\/jobs@[0-9-]+' = \[\s+for job in dbRolesJobs:/,
@@ -1327,7 +1339,7 @@ test("jobs: contract names, ops image, no retries, nightly backup, fixed phases,
   );
   assert.match(
     jobs,
-    /output names array = \[\s+dbRoles\[0\]\.name\s+dbRoles\[1\]\.name\s+migrate\.name\s+backup\.name\s+admin\.name\s+\]/,
+    /output names array = concat\(\s+\[\s+dbRoles\[0\]\.name\s+dbRoles\[1\]\.name\s+migrate\.name\s+backup\.name\s+admin\.name\s+\],\s+restoreJob \? \[jobNames\.restore\] : \[\]\s+\)/,
   );
   assert.match(main, /output jobNames object = jobNames/);
   // The administrator bootstrap: identity settings as a value (an execution
@@ -1351,6 +1363,7 @@ test("jobs: contract names, ops image, no retries, nightly backup, fixed phases,
     "scripts/migrate-managed.mjs",
     "scripts/backup-nightly.mjs",
     "scripts/admin-managed.mjs",
+    "scripts/restore-job.mjs",
   ])
     assert.ok(jobs.includes(`'${script}'`), script);
   assert.match(jobs, /'--phase=grants'/);
@@ -1366,9 +1379,70 @@ test("jobs: contract names, ops image, no retries, nightly backup, fixed phases,
     "ATLAS_BACKUP_GIT_SSH_KEY",
     "ATLAS_ADMIN_DATABASE_URL",
     "ATLAS_ADMIN_CLIENT_SECRET",
+    "ATLAS_RESTORE_DATABASE_URL",
+    "ATLAS_RESTORE_CLIENT_SECRET",
+    "ATLAS_RESTORE_GIT_URL",
+    "ATLAS_RESTORE_GIT_SSH_KEY",
   ])
     assert.match(jobs, new RegExp(`name: '${name}', secretRef: '`), name);
   assert.match(jobs, /name: 'ATLAS_BACKUP_TENANT_ID', value: tenantId/);
+});
+
+test("restore job (DG-80): manual only, off by default, read-only deploy key, never the push key", () => {
+  const restore = declaration(jobs, "restore");
+  assert.equal(restore.type, "Microsoft.App/jobs");
+  // Deployed only on request: the owner adds the read-only key first.
+  assert.match(main, /param restoreJob bool = false/);
+  assert.match(jobs, /^param restoreJob bool$/m);
+  assert.match(
+    restore.body,
+    /^resource restore 'Microsoft\.App\/jobs@[0-9-]+' = if \(restoreJob\) \{/,
+  );
+  assert.match(
+    declaration(main, "jobs").body,
+    /\n {4}restoreJob: restoreJob\n/,
+  );
+  // Its identity reads nothing while the job is off.
+  const granted = main.slice(
+    main.indexOf("var grantedSecretAccess = filter("),
+    main.indexOf("\n)\n", main.indexOf("var grantedSecretAccess = filter(")),
+  );
+  assert.match(granted, /&& \(restoreJob \|\| access\.identity != 'restore'\)/);
+  // Manual only: no schedule, no event trigger, one replica, no retry.
+  assert.match(restore.body, /triggerType: 'Manual'\n/);
+  assert.match(restore.body, /manualTriggerConfig: manual\n/);
+  assert.doesNotMatch(
+    restore.body,
+    /scheduleTriggerConfig|eventTriggerConfig|cronExpression|triggerType: '(?!Manual)/,
+  );
+  assert.match(restore.body, /replicaRetryLimit: 0\n/);
+  assert.match(
+    restore.body,
+    /command: \[\n\s+'node'\n\s+'scripts\/restore-job\.mjs'\n\s+\]/,
+  );
+  assert.doesNotMatch(restore.body, /\bargs:/);
+  // The read-only deploy key, never the backup job's push key or its
+  // database role.
+  assert.match(main, /backupGitReadKey: 'atlas-backup-git-read-key'\n/);
+  assert.match(
+    restore.body,
+    /kvSecret\('backup-git-read-key', secretNames\.backupGitReadKey, keyVaultUri, identityIds\.restore\)/,
+  );
+  assert.match(
+    restore.body,
+    /name: 'ATLAS_RESTORE_GIT_SSH_KEY', secretRef: 'backup-git-read-key'/,
+  );
+  assert.doesNotMatch(
+    restore.body,
+    /backupGitSshKey|backup-git-ssh-key|ATLAS_BACKUP_|backupDatabaseUrl/,
+  );
+  // The session token and arguments arrive only with an execution.
+  assert.match(
+    restore.body,
+    /name: 'ATLAS_RESTORE_IDENTITY_CONFIG_JSON', value: string\(adminIdentityConfig\)/,
+  );
+  assert.doesNotMatch(restore.body, /ATLAS_RESTORE_SESSION_TOKEN/);
+  assert.match(main, /restore: restoreIdentity\.properties\.clientId\n/);
 });
 
 test("PostgreSQL: version 16, private access, TLS required, retention placeholder", () => {

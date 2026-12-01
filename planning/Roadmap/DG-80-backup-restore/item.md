@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Protected backups and verified one-hour/four-hour recovery"
 description: "Protected backups and verified one-hour/four-hour recovery"
 tags: ["roadmap","DG-80","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-12-01T21:30:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -81,9 +81,9 @@ release: internal-v1
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
 - There is no restore runbook or restore inventory (schema versions, pictures, keys, grants, sessions). Since 2026-11-24: runbook 8 in `docs/managed-runbooks.md`, not yet followed live (DG-456).
-- There is no tool to bring many documents back from the git backup on Azure. Since 2026-11-24 the restore tool exists (`scripts/restore-managed.mjs`), but not as an Azure job: it is not in the operations image.
+- There is no tool to bring many documents back from the git backup on Azure. Since 2026-11-24 the restore tool exists (`scripts/restore-managed.mjs`); since 2026-12-01 it runs as the manual Azure job `atlas-restore` (`scripts/restore-job.mjs`, started by `scripts/deploy/start-restore.sh`, deployed only with `restoreJob=true` once the owner has added the read-only deploy key: DG-456). Not yet deployed or run live.
 - Nobody has restored the database to a test copy and timed it, and no live Azure backup run is evidenced.
-- No alert fires when a backup fails or gets old (with DG-81), and the backup leaves out permissions, proposals and publications.
+- No alert fires when a backup fails or gets old (with DG-81), and the backup leaves out permissions, proposals and publications. Closed in code: DG-81's alerts fire on a failed backup (`infra/azure/modules/monitoring.bicep:59`, the `job-failed` alert at line 90) and on a backup older than 26 hours (`backup-stale`, line 100); proposals and publications are in the backup since 2026-11-24; permissions stay out by owner decision (1) of 2026-11-24. Not seen firing live.
 
 ## Release scope (2026-10-26)
 

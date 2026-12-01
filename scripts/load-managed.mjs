@@ -46,13 +46,25 @@
  * (inside the load test, before each is sent; the server is untouched) to prove that the budget
  * check fails a slow route; such a run is marked `injectedDelay` and is never a measurement.
  *
+ * DG-62 slice 2: the mix also publishes (a proposal of the session's own document and its own
+ * approval), copies a publication into the session's folder, and downloads a document (the
+ * server's part of a download: the revision or publication read and the export record; the file
+ * itself is drawn in the browser, which this does not measure). Each session also seeds one
+ * document with `--history-revisions` saves (setup) and walks its history page by page; a page
+ * with more entries than it asked for fails the run. Each session runs every new operation once
+ * before its random mix, so a short run covers them. An `--ephemeral` run also samples
+ * `pg_stat_activity` of the throwaway database during the run (read only, with that database's
+ * own credential) and reports the connections in use (`connections`).
+ *
  * Options: --ephemeral or --origin http://localhost:<port> (one is required), --sessions (10) --minutes
  * (3) --users (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
- * --stream-seconds (2) --json <file> --keep --inject-delay METHOD:/api/path-prefix:ms.
+ * --stream-seconds (2) --history-revisions (60) --json <file> --keep
+ * --inject-delay METHOD:/api/path-prefix:ms.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import os from "node:os";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -64,6 +76,9 @@ import {
   findDataLoss,
   findLeaks,
   guardedStep,
+  HISTORY_PAGE_SIZE,
+  historyPageGuard,
+  historyWalkFindings,
   injectedDelay,
   listedIds,
   loadTarget,
@@ -72,6 +87,7 @@ import {
   runPhases,
   SETUP_PREFIX,
   setUpAll,
+  summarizeConnections,
   summarizeRoutes,
   summarizeServerLog,
   verdict,
@@ -79,7 +95,7 @@ import {
 } from "./load-managed-checks.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
+  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--history-revisions 60] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
 
 function options(argv) {
   const { values } = parseArgs({
@@ -94,6 +110,7 @@ function options(argv) {
       "p95-ms": { type: "string", default: "1000" },
       "think-ms": { type: "string", default: "400" },
       "stream-seconds": { type: "string", default: "2" },
+      "history-revisions": { type: "string", default: "60" },
       json: { type: "string" },
       keep: { type: "boolean", default: false },
       "inject-delay": { type: "string" },
@@ -137,6 +154,10 @@ function options(argv) {
     p95Ms: number("p95-ms", 1, 60000),
     thinkMs: number("think-ms", 0, 10000),
     streamMs: number("stream-seconds", 0.1, 30) * 1000,
+    // More than one page, so the walk follows a cursor; at most 500 saves per session in setup.
+    historyRevisions: Math.round(
+      number("history-revisions", HISTORY_PAGE_SIZE + 1, 500),
+    ),
     json: values.json,
     keep: values.keep,
     inject: parseInjectDelay(values["inject-delay"]),
@@ -185,14 +206,27 @@ function recorder() {
       streamsOpened: 0,
       streamsDisabled: false,
       streamFrames: 0,
+      proposals: 0,
+      publications: 0,
+      copies: 0,
+      downloads: 0,
     },
+    historyWalks: [],
   };
 }
 
 class SignInError extends Error {}
 
 /** One signed-in person in one browser-like session. */
-function session({ origin, run, index, person, rec, inject = null }) {
+function session({
+  origin,
+  run,
+  index,
+  person,
+  rec,
+  inject = null,
+  historyRevisions = HISTORY_PAGE_SIZE + 1,
+}) {
   const jar = cookieJar();
   let csrf = null;
   const label = `s${String(index + 1).padStart(2, "0")}`;
@@ -308,8 +342,11 @@ function session({ origin, run, index, person, rec, inject = null }) {
       throw new SignInError(`${person}: no CSRF token`);
   }
 
-  /** This session's folder and documents. */
-  const own = { folder: null, documents: [] };
+  /**
+   * This session's folder and documents; `history` is the document seeded with a long history
+   * for the paged walk (never saved during the mix), `copies` the copies the mix made.
+   */
+  const own = { folder: null, documents: [], history: null, copies: [] };
 
   async function setUp() {
     const personal = await call(
@@ -387,9 +424,95 @@ function session({ origin, run, index, person, rec, inject = null }) {
         version: 0,
         lockedAt: 0,
         revisionTag: null,
+        publicationId: null,
+        publishedRevisionId: null,
       });
     }
+    await seedHistory();
   }
+
+  /**
+   * DG-62 slice 2: one document with `historyRevisions` revisions (its first and the saves after
+   * it), for the paged history walk. Recorded under setup routes: no latency budget.
+   */
+  async function seedHistory() {
+    const title = `E2E load ${run} ${label} history`;
+    const created = await call(
+      `${SETUP_PREFIX}POST documents (history)`,
+      "/api/v1/documents",
+      {
+        method: "POST",
+        unsafe: true,
+        expect: [201],
+        body: {
+          folderId: own.folder,
+          title,
+          kind: "diagram",
+          yaml: diagram(title, 0),
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+      },
+    );
+    if (created.status !== 201)
+      throw new SignInError(
+        `${label}: creating its history document answered ${created.status}`,
+      );
+    const id = created.json.id;
+    rec.owners.set(id, person);
+    rec.created.documents.push({ id, session: label });
+    own.history = { id, title, revisions: 1 };
+    await call(
+      `${SETUP_PREFIX}POST lock (history)`,
+      `/api/v1/documents/${id}/lock`,
+      {
+        method: "POST",
+        unsafe: true,
+      },
+    );
+    let head = created.json.headRevisionId;
+    let etag = null;
+    for (let n = 1; n < historyRevisions; n++) {
+      if (!etag) {
+        const read = await call(
+          `${SETUP_PREFIX}GET documents/{id} (history)`,
+          `/api/v1/documents/${id}`,
+        );
+        etag = read.headers.get("etag");
+        head = read.json?.headRevisionId ?? head;
+      }
+      const saved = await call(
+        `${SETUP_PREFIX}POST revisions (history)`,
+        `/api/v1/documents/${id}/revisions`,
+        {
+          method: "POST",
+          unsafe: true,
+          expect: [201],
+          headers: { "if-match": etag },
+          body: {
+            expectedRevisionId: head,
+            yaml: diagram(title, n),
+            schemaVersion: "1",
+            summary: `Load test history ${n}`,
+          },
+        },
+      );
+      if (saved.status !== 201)
+        throw new SignInError(
+          `${label}: seeding its history answered ${saved.status}`,
+        );
+      head = saved.json.id;
+      etag = saved.headers.get("etag");
+      own.history.revisions++;
+    }
+  }
+
+  /**
+   * DG-62 slice 2: the review base a save sends, as the editor's saves do (DG-469): the
+   * document's current publication once it has one, so the next proposal is based on it.
+   */
+  const reviewBase = (doc) =>
+    doc.publicationId ? { reviewBasePublicationId: doc.publicationId } : {};
 
   /** Reads a document's ETag and head, as the editor does when it opens one. */
   async function open(doc) {
@@ -400,6 +523,7 @@ function session({ origin, run, index, person, rec, inject = null }) {
     if (read.status === 200) {
       doc.etag = read.headers.get("etag");
       doc.head = read.json.headRevisionId;
+      doc.publicationId = read.json.publicationId ?? null;
     }
     return read.status === 200;
   }
@@ -468,8 +592,7 @@ function session({ origin, run, index, person, rec, inject = null }) {
     );
   }
 
-  async function save() {
-    const doc = pick(own.documents);
+  async function save(doc = pick(own.documents)) {
     if (!(await open(doc))) return;
     // The editor holds the draft lock and renews it every 20 seconds.
     if (Date.now() - doc.lockedAt > 20000) {
@@ -494,6 +617,7 @@ function session({ origin, run, index, person, rec, inject = null }) {
           yaml,
           schemaVersion: "1",
           summary: `Load test save ${doc.version + 1}`,
+          ...reviewBase(doc),
         },
       },
     );
@@ -511,13 +635,22 @@ function session({ origin, run, index, person, rec, inject = null }) {
   }
 
   /** One save under this session's cookies; the race step sends it as a sibling tab. */
-  function postRevision(docId, { etag, head, yaml, summary, route, expect }) {
+  function postRevision(
+    docId,
+    { etag, head, yaml, summary, route, expect, base = {} },
+  ) {
     return call(route, `/api/v1/documents/${docId}/revisions`, {
       method: "POST",
       unsafe: true,
       expect,
       headers: { "if-match": etag },
-      body: { expectedRevisionId: head, yaml, schemaVersion: "1", summary },
+      body: {
+        expectedRevisionId: head,
+        yaml,
+        schemaVersion: "1",
+        summary,
+        ...base,
+      },
     });
   }
 
@@ -548,6 +681,7 @@ function session({ origin, run, index, person, rec, inject = null }) {
           ...before,
           yaml: tab.yaml,
           summary: `Load test race ${n}`,
+          base: reviewBase(doc),
           route: "POST revisions (race)",
           expect: [201, 409, 412],
         }),
@@ -609,6 +743,159 @@ function session({ origin, run, index, person, rec, inject = null }) {
       "GET documents/{id}/compare",
       `/api/v1/documents/${doc.id}/compare?baseRevisionId=${doc.first}&targetRevisionId=${doc.head}`,
     );
+  }
+
+  /**
+   * DG-62 slice 2: a proposal of this session's document and its own approval, as an author
+   * publishing their own diagram does (submit, read the proposal for its ETag, approve). A head
+   * that is already the published revision is saved once first, so there is something to publish.
+   */
+  async function publish(doc = pick(own.documents)) {
+    if (!(await open(doc))) return false;
+    if (doc.publishedRevisionId === doc.head) {
+      await save(doc);
+      if (!(await open(doc))) return false;
+      if (doc.publishedRevisionId === doc.head) return false;
+    }
+    const submitted = await call("POST proposals", "/api/v1/proposals", {
+      method: "POST",
+      unsafe: true,
+      expect: [201],
+      body: {
+        targetDocumentId: doc.id,
+        submittedDocumentId: doc.id,
+        submittedRevisionId: doc.head,
+        expectedPublicationId: doc.publicationId,
+        summary: `Load test publication ${doc.version}`,
+      },
+    });
+    if (submitted.status !== 201) return false;
+    rec.counts.proposals++;
+    const proposal = await call(
+      "GET proposals/{id}",
+      `/api/v1/proposals/${submitted.json.id}`,
+    );
+    if (proposal.status !== 200) return false;
+    const approved = await call(
+      "POST proposals/{id}/approve",
+      `/api/v1/proposals/${submitted.json.id}/approve`,
+      {
+        method: "POST",
+        unsafe: true,
+        expect: [200, 201],
+        headers: {
+          "if-match": proposal.headers.get("etag"),
+          "idempotency-key": randomUUID(),
+        },
+        body: {
+          expectedPublicationId: proposal.json.expectedPublicationId ?? null,
+          submittedRevisionId: proposal.json.submittedRevisionId,
+          comment: "Approved by its author (load test).",
+        },
+      },
+    );
+    if (approved.status !== 200 && approved.status !== 201) return false;
+    doc.publicationId = approved.json.id;
+    doc.publishedRevisionId = approved.json.revisionId;
+    rec.counts.publications++;
+    return true;
+  }
+
+  /** DG-62 slice 2: a copy of one of this session's publications into its own folder. */
+  async function copy() {
+    let doc = own.documents.find((d) => d.publicationId);
+    if (!doc) {
+      doc = pick(own.documents);
+      if (!(await publish(doc))) return;
+    }
+    const copied = await call("POST copies", "/api/v1/copies", {
+      method: "POST",
+      unsafe: true,
+      expect: [201],
+      body: {
+        sourcePublicationId: doc.publicationId,
+        destinationFolderId: own.folder,
+        title: `${doc.title} copy ${own.copies.length + 1}`,
+      },
+    });
+    if (copied.status !== 201) return;
+    own.copies.push({ id: copied.json.documentId });
+    rec.owners.set(copied.json.documentId, person);
+    rec.created.documents.push({ id: copied.json.documentId, session: label });
+    rec.counts.copies++;
+  }
+
+  /**
+   * DG-62 slice 2: the server's part of a diagram download, as the editor or the reading page
+   * does it: read the text (the head revision, or the current publication's snapshot) and write
+   * the export record (`acknowledgeUngoverned`). The file is drawn in the browser, not here.
+   */
+  async function download() {
+    const doc = pick(own.documents);
+    if (!(await open(doc))) return;
+    const published = doc.publicationId && Math.random() < 0.5;
+    const read = published
+      ? await call(
+          "GET publications/{pid}/snapshot (download)",
+          `/api/v1/publications/${doc.publicationId}/snapshot`,
+        )
+      : await call(
+          "GET revisions/{rid} (download)",
+          `/api/v1/documents/${doc.id}/revisions/${doc.head}`,
+        );
+    if (read.status !== 200) return;
+    const recorded = await call(
+      "POST export-records (download)",
+      `/api/v1/documents/${doc.id}/export-records`,
+      {
+        method: "POST",
+        unsafe: true,
+        expect: [201],
+        body: published
+          ? {
+              acknowledgeUngoverned: true,
+              format: "html",
+              publicationId: doc.publicationId,
+            }
+          : {
+              acknowledgeUngoverned: true,
+              format: "svg",
+              revisionId: doc.head,
+            },
+      },
+    );
+    if (recorded.status === 201) rec.counts.downloads++;
+  }
+
+  /**
+   * DG-62 slice 2: reads the seeded document's history page by page, following `nextCursor`, as
+   * the history panel does when scrolled to the end. Every page is a measured request; the walk
+   * stops at the page guard so an unbounded cursor cannot run forever.
+   */
+  async function historyWalk() {
+    const doc = own.history;
+    const walk = {
+      documentId: doc.id,
+      expected: doc.revisions,
+      pageSizes: [],
+      ids: [],
+      complete: false,
+    };
+    rec.historyWalks.push(walk);
+    const guard = historyPageGuard(doc.revisions);
+    let cursor = null;
+    do {
+      if (walk.pageSizes.length >= guard) return;
+      const page = await call(
+        "GET documents/{id}/history (paged walk)",
+        `/api/v1/documents/${doc.id}/history?limit=${HISTORY_PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+      if (page.status !== 200 || !Array.isArray(page.json?.items)) return;
+      walk.pageSizes.push(page.json.items.length);
+      walk.ids.push(...page.json.items.map((entry) => entry.id));
+      cursor = page.json.nextCursor;
+    } while (cursor);
+    walk.complete = true;
   }
 
   /** Another person's private document, folder and revision must stay hidden. */
@@ -739,15 +1026,32 @@ function session({ origin, run, index, person, rec, inject = null }) {
 
   /** The weighted mix, as a share of 100 steps. */
   const MIX = [
-    [25, "navigate", () => navigate()],
-    [18, "read", () => read()],
-    [10, "history", () => history()],
+    [21, "navigate", () => navigate()],
+    [16, "read", () => read()],
+    [8, "history", () => history()],
     [12, "save", () => save()],
     [4, "race", (c) => race(c.siblings)],
     [6, "staleSave", () => staleSave()],
-    [9, "compare", () => compare()],
-    [10, "probe", (c) => probe(c.foreign)],
-    [6, "stream", (c) => stream(c.streamMs)],
+    [7, "compare", () => compare()],
+    [9, "probe", (c) => probe(c.foreign)],
+    [5, "stream", (c) => stream(c.streamMs)],
+    [3, "publish", () => publish()],
+    [3, "copy", () => copy()],
+    [4, "download", () => download()],
+    [2, "historyWalk", () => historyWalk()],
+  ];
+
+  /**
+   * DG-62 slice 2: run once each before the random mix, so a short run covers them all (a save
+   * and a stale save too: the opening steps take a few seconds of a short run).
+   */
+  const FIRST = [
+    ["publish", () => publish()],
+    ["copy", () => copy()],
+    ["download", () => download()],
+    ["historyWalk", () => historyWalk()],
+    ["save", () => save()],
+    ["staleSave", () => staleSave()],
   ];
 
   /**
@@ -755,6 +1059,10 @@ function session({ origin, run, index, person, rec, inject = null }) {
    * that throws is recorded as an unexpected answer and the session goes on.
    */
   async function work(context) {
+    for (const [name, step] of FIRST) {
+      if (Date.now() >= context.deadline) break;
+      await guardedStep(`step ${name}`, () => step(context), rec.records);
+    }
     while (Date.now() < context.deadline) {
       let roll = Math.random() * 100;
       let [, name, step] = MIX.at(-1);
@@ -805,7 +1113,13 @@ function session({ origin, run, index, person, rec, inject = null }) {
   async function cleanUp() {
     const left = [];
     const unsafe = { origin, "x-csrf-token": csrf };
-    for (const doc of own.documents) {
+    // Copies first: a copy whose source is in the trash can no longer be read, so not deleted.
+    const all = [
+      ...own.copies.map((c) => ({ id: c.id, title: `copy ${c.id}` })),
+      ...(own.history ? [own.history] : []),
+      ...own.documents,
+    ];
+    for (const doc of all) {
       await send(`/api/v1/documents/${doc.id}/lock`, {
         method: "DELETE",
         headers: unsafe,
@@ -936,7 +1250,7 @@ async function startEphemeral() {
     }
   });
   try {
-    const origin = await new Promise((done, fail) => {
+    const ready = await new Promise((done, fail) => {
       const timer = setTimeout(
         () => fail(new Error("the server was not ready within 5 minutes")),
         300000,
@@ -945,7 +1259,7 @@ async function startEphemeral() {
         const said = devLifecycle(line);
         if (said?.origin) {
           clearTimeout(timer);
-          done(said.origin);
+          done(said);
         } else if (said?.failed) {
           clearTimeout(timer);
           fail(new Error(`the server did not start: ${said.failed}`));
@@ -960,11 +1274,89 @@ async function startEphemeral() {
         );
       });
     });
-    return { origin, stop, serverLog };
+    return {
+      origin: ready.origin,
+      stop,
+      serverLog,
+      database: { port: ready.databasePort, stateDir: ready.stateDir },
+    };
   } catch (error) {
     await stop();
     throw error;
   }
+}
+
+/**
+ * DG-62 slice 2: samples the connections of the throwaway database during an `--ephemeral` run,
+ * every `intervalMs`, with that database's own credential (the password the dev server wrote to
+ * its run directory) over one read-only connection of its own, which the counts leave out.
+ * Nothing is written. Returns `{ start, stop }`; `stop` resolves to the samples and an error
+ * message when the readout could not run (the run then reports it instead of numbers).
+ */
+async function connectionSampler({ port, stateDir }, intervalMs = 250) {
+  const samples = [];
+  let client = null;
+  let timer = null;
+  let error = null;
+  let pending = Promise.resolve();
+  const sample = async () => {
+    const result = await client.query(
+      `select coalesce(nullif(application_name, ''), '(none)') as app,
+              count(*)::int as n,
+              count(*) filter (where state = 'active')::int as active
+         from pg_stat_activity
+        where datname = current_database() and pid <> pg_backend_pid()
+        group by 1`,
+    );
+    const byApplication = Object.fromEntries(
+      result.rows.map((r) => [r.app, r.n]),
+    );
+    samples.push({
+      total: result.rows.reduce((sum, r) => sum + r.n, 0),
+      active: result.rows.reduce((sum, r) => sum + r.active, 0),
+      byApplication,
+    });
+  };
+  return {
+    async start() {
+      try {
+        if (!Number.isInteger(port) || !stateDir)
+          throw new Error(
+            "the ready line named no database port or run directory",
+          );
+        const { databasePassword } = JSON.parse(
+          readFileSync(join(stateDir, "secrets.json"), "utf8"),
+        );
+        // The throwaway database's own role and name (dev-managed.mjs): no other credential.
+        const { DEV_DEFAULTS } = await import("./dev-managed.mjs");
+        const { default: pg } = await import("pg");
+        client = new pg.Client({
+          host: "127.0.0.1",
+          port,
+          user: DEV_DEFAULTS.user,
+          database: DEV_DEFAULTS.database,
+          password: databasePassword,
+          application_name: "atlas-load-readout",
+          options: "-c default_transaction_read_only=on",
+        });
+        await client.connect();
+        await sample();
+        timer = setInterval(() => {
+          pending = pending.then(sample).catch((e) => {
+            error ??= e.message;
+          });
+        }, intervalMs);
+      } catch (e) {
+        error = e.message;
+      }
+    },
+    async stop() {
+      if (timer) clearInterval(timer);
+      await pending;
+      await client?.end().catch(() => {});
+      return { samples, error, intervalMs };
+    },
+  };
 }
 
 async function main() {
@@ -998,6 +1390,7 @@ async function main() {
       ...o,
       origin: server.origin,
       serverLog: server.serverLog,
+      sampler: await connectionSampler(server.database),
     });
   } finally {
     process.off("SIGINT", interrupt);
@@ -1021,7 +1414,15 @@ async function runLoad(o) {
   }
   const rec = recorder();
   const sessions = people.map((person, index) =>
-    session({ origin: o.origin, run, index, person, rec, inject: o.inject }),
+    session({
+      origin: o.origin,
+      run,
+      index,
+      person,
+      rec,
+      inject: o.inject,
+      historyRevisions: o.historyRevisions,
+    }),
   );
   /** Cleans every session up, also when one cleanup fails; returns what was left behind. */
   const cleanUpAll = async (list) =>
@@ -1084,6 +1485,8 @@ async function runLoad(o) {
   const deadline = Date.now() + o.minutes * 60000;
   let durationMs = null;
   const finals = new Map();
+  await o.sampler?.start();
+  let readout = null;
   const { fatal, left } = await runPhases({
     work: async () => {
       try {
@@ -1105,13 +1508,23 @@ async function runLoad(o) {
       }
     },
     readBack: () => Promise.all(sessions.map((s) => s.readBack(finals))),
-    cleanUp: async () =>
-      o.keep ? ["kept on purpose (--keep)"] : cleanUpAll(sessions),
+    cleanUp: async () => {
+      // The readout covers the mix and the read back, not the cleanup.
+      readout = (await o.sampler?.stop()) ?? null;
+      return o.keep ? ["kept on purpose (--keep)"] : cleanUpAll(sessions);
+    },
   });
 
   const routes = summarizeRoutes(rec.records);
   const leaks = findLeaks(rec.observations, rec.owners);
   const losses = findDataLoss(rec.documents, finals);
+  const operations = {
+    proposals: rec.counts.proposals,
+    publications: rec.counts.publications,
+    copies: rec.counts.copies,
+    downloads: rec.counts.downloads,
+  };
+  const history = historyWalkFindings(rec.historyWalks);
   const failures = verdict({
     routes,
     leaks,
@@ -1122,6 +1535,8 @@ async function runLoad(o) {
     conflicts: rec.counts.conflicts,
     races: racing ? rec.counts.races : null,
     racesWithoutWinner: rec.counts.racesWithoutWinner,
+    operations,
+    history,
   });
   if (fatal) {
     failures.push(`the run ended early: ${fatal.message ?? fatal}`);
@@ -1157,16 +1572,42 @@ async function runLoad(o) {
       documents: rec.documents,
       sessions: o.sessions,
       people,
+      operations,
+      history: {
+        count: sessions.filter((s) => s.own.history).length,
+        revisionsEach: o.historyRevisions,
+      },
     }),
     serverRoutes: o.serverLog
       ? summarizeServerLog(o.serverLog.slice(serverLogStart))
       : "not read: only an --ephemeral run reads the server's log",
+    // DG-62 slice 2: the database connections in use during the mix and the read back.
+    connections: !readout
+      ? "not read: only an --ephemeral run samples its own database"
+      : readout.error && !readout.samples.length
+        ? `not read: ${readout.error}`
+        : {
+            ...summarizeConnections(readout.samples, {
+              intervalMs: readout.intervalMs,
+            }),
+            ...(readout.error ? { stoppedEarly: readout.error } : {}),
+            note: "Connections to the run's own database in pg_stat_activity, the readout's own left out; atlas-managed is the server's pool (10 at most unless ATLAS_DATABASE_POOL_MAX says otherwise).",
+          },
+    history: {
+      walks: history.walks,
+      pagesRead: history.pagesRead,
+      entriesRead: history.entriesRead,
+      pageSize: history.pageSize,
+      unit: "pages; entries per page",
+      findings: history.findings,
+    },
     requests: rec.records.length,
     saves: rec.counts.saves,
     conflicts: rec.counts.conflicts,
     races: rec.counts.races,
     racesWithoutWinner: rec.counts.racesWithoutWinner,
     leakProbes: rec.counts.leakProbes,
+    ...operations,
     stream: rec.counts.streamsDisabled
       ? "off (503 events-disabled)"
       : { opened: rec.counts.streamsOpened, frames: rec.counts.streamFrames },
@@ -1184,7 +1625,7 @@ async function runLoad(o) {
   if (o.json) writeFileSync(o.json, `${json}\n`);
   console.log(`\n${routeTable(routes)}\n`);
   console.log(
-    `${summary.requests} requests, ${summary.saves} saves, ${summary.conflicts} conflicts, ${summary.leakProbes} leak probes, ${leaks.length} leaks, ${losses.length} data-loss findings.`,
+    `${summary.requests} requests, ${summary.saves} saves, ${summary.conflicts} conflicts, ${summary.publications} publications, ${summary.copies} copies, ${summary.downloads} downloads, ${history.pagesRead} history pages, ${summary.leakProbes} leak probes, ${leaks.length} leaks, ${losses.length} data-loss findings.`,
   );
   if (o.inject)
     console.log(

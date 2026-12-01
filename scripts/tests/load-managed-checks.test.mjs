@@ -407,7 +407,11 @@ test("--ephemeral reads the throwaway server's origin from its ready line and ig
     origin: "http://localhost:51234",
     apiOrigin: "http://127.0.0.1:51235",
   });
-  assert.deepEqual(devLifecycle(ready), { origin: "http://localhost:51234" });
+  assert.deepEqual(devLifecycle(ready), {
+    origin: "http://localhost:51234",
+    databasePort: null,
+    stateDir: null,
+  });
   assert.deepEqual(
     devLifecycle(
       JSON.stringify({

@@ -215,6 +215,9 @@ export function findDataLoss(documents, finals) {
  * still fail on a server error or an unexpected answer. A run that saved nothing or met no
  * conflict did not exercise the mix and fails too, and so does a run where same-document races
  * were possible (`races` is a number) but none ran. A race that no save won fails as well.
+ * DG-62 slice 2: `operations` (`{ publications, copies, downloads }`, each a count) fails a run
+ * where one of them never succeeded; `history` (the result of `historyWalkFindings`) fails a run
+ * that read no history page and every finding of its walks (an unbounded page among them).
  */
 export function verdict({
   routes,
@@ -226,6 +229,8 @@ export function verdict({
   conflicts,
   races = null,
   racesWithoutWinner = 0,
+  operations = null,
+  history = null,
 }) {
   const failures = [];
   if (leaks.length)
@@ -247,6 +252,16 @@ export function verdict({
     failures.push(
       `${racesWithoutWinner} same-document race(s) where neither save was accepted`,
     );
+  if (operations) {
+    if (!operations.publications)
+      failures.push("no proposal was approved into a publication");
+    if (!operations.copies) failures.push("no copy was made");
+    if (!operations.downloads) failures.push("no download was recorded");
+  }
+  if (history) {
+    if (!history.pagesRead) failures.push("no history page was read");
+    failures.push(...history.findings);
+  }
   return failures;
 }
 
@@ -295,7 +310,14 @@ export function devLifecycle(line) {
     return null;
   }
   if (event?.event === "dev-managed-ready" && typeof event.origin === "string")
-    return { origin: event.origin };
+    return {
+      origin: event.origin,
+      // DG-62 slice 2: where the connection readout finds the throwaway database.
+      databasePort: Number.isInteger(event.database?.port)
+        ? event.database.port
+        : null,
+      stateDir: typeof event.stateDir === "string" ? event.stateDir : null,
+    };
   if (event?.event === "dev-managed-failed")
     return { failed: String(event.message ?? "no message") };
   return null;
@@ -370,7 +392,13 @@ export function injectedDelay(inject, method, path) {
  * or more people than it had. `documents` is the recorder's map (`created` and `saves`, each
  * with `bytes`); `sessions` and `people` are the session count and the person per session.
  */
-export function workloadRecord({ documents, sessions, people }) {
+export function workloadRecord({
+  documents,
+  sessions,
+  people,
+  operations = null,
+  history = null,
+}) {
   const bytes = [];
   const revisions = [];
   for (const doc of documents.values()) {
@@ -390,6 +418,10 @@ export function workloadRecord({ documents, sessions, people }) {
     yamlBytes: bytes.length
       ? { min: Math.min(...bytes), max: Math.max(...bytes) }
       : null,
+    // DG-62 slice 2: how many of each operation succeeded (counts), and the documents seeded
+    // with a long history for the paged history walk.
+    ...(operations ? { operations } : {}),
+    ...(history ? { historyDocuments: history } : {}),
   };
 }
 
@@ -431,4 +463,95 @@ export function summarizeServerLog(entries) {
     };
   }
   return routes;
+}
+
+/**
+ * DG-62 slice 2: the page size the history walk asks for (`?limit=`). The server's history page
+ * holds at most 100 entries (`HistoryPage`); the walk asks for fewer, so a page with more than
+ * it asked for shows the limit was not honoured.
+ */
+export const HISTORY_PAGE_SIZE = 20;
+
+/**
+ * DG-62 slice 2: the history walks of a run, each reading one seeded document's revision history
+ * page by page (`GET /api/v1/documents/{id}/history?limit=HISTORY_PAGE_SIZE`, following
+ * `nextCursor`). `walks`: `{ documentId, expected, pageSizes, ids, complete }`, where `expected` is
+ * the number of revisions the document has, `pageSizes` the entry count of every page read, `ids`
+ * every entry id read in order and `complete` whether the walk reached a page without a cursor
+ * (a walk that stopped on an error or on its page guard is not complete). Returns
+ * `{ walks, pagesRead, entriesRead, pageSize, findings }`; each finding is one sentence and fails
+ * the run: a page with more entries than the page size (the limit is not honoured), a walk that
+ * did not end, an entry read twice, or a complete walk that did not return every revision.
+ */
+export function historyWalkFindings(walks, pageSize = HISTORY_PAGE_SIZE) {
+  const findings = [];
+  let pagesRead = 0;
+  let entriesRead = 0;
+  for (const walk of walks) {
+    pagesRead += walk.pageSizes.length;
+    entriesRead += walk.ids.length;
+    walk.pageSizes.forEach((size, i) => {
+      if (size > pageSize)
+        findings.push(
+          `${walk.documentId}: history page ${i + 1} returned ${size} entries, over the page size ${pageSize} (the limit is not honoured)`,
+        );
+    });
+    if (!walk.complete) {
+      findings.push(
+        `${walk.documentId}: the history walk did not reach its last page (${walk.pageSizes.length} page(s) read)`,
+      );
+      continue;
+    }
+    const distinct = new Set(walk.ids).size;
+    if (distinct !== walk.ids.length)
+      findings.push(
+        `${walk.documentId}: the history walk read ${walk.ids.length - distinct} entry(ies) twice`,
+      );
+    if (distinct !== walk.expected)
+      findings.push(
+        `${walk.documentId}: the history walk returned ${distinct} of ${walk.expected} revisions`,
+      );
+  }
+  return {
+    walks: walks.length,
+    pagesRead,
+    entriesRead,
+    pageSize,
+    findings,
+  };
+}
+
+/**
+ * DG-62 slice 2: the most pages a walk over `expected` entries may take before it is cut off as
+ * unbounded: every page full, plus two (an empty last page, and one more for rounding).
+ */
+export function historyPageGuard(expected, pageSize = HISTORY_PAGE_SIZE) {
+  return Math.ceil(Math.max(0, expected) / pageSize) + 2;
+}
+
+/**
+ * DG-62 slice 2: the database connections an `--ephemeral` run used, from samples of
+ * `pg_stat_activity` for the app's database taken during the run (the sampler's own connection
+ * left out). `samples`: `{ total, active, byApplication: { name: count } }` per sample. Returns
+ * the counts in connections: `max`, `p95` and `maxActive` (in a statement at that moment) over
+ * the samples, and the most each application name held at once; `null` numbers for no samples.
+ */
+export function summarizeConnections(samples, { intervalMs = null } = {}) {
+  const totals = samples.map((s) => s.total).filter(Number.isFinite);
+  const active = samples.map((s) => s.active).filter(Number.isFinite);
+  const byApplication = {};
+  for (const s of samples)
+    for (const [name, n] of Object.entries(s.byApplication ?? {}))
+      byApplication[name] = Math.max(byApplication[name] ?? 0, n);
+  return {
+    unit: "connections",
+    samples: samples.length,
+    intervalMs,
+    max: totals.length ? Math.max(...totals) : null,
+    p95: totals.length ? percentile(totals, 95) : null,
+    maxActive: active.length ? Math.max(...active) : null,
+    maxByApplication: Object.fromEntries(
+      Object.entries(byApplication).sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  };
 }

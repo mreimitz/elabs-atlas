@@ -492,19 +492,23 @@ export function PersonRow({
  * The people who reach it through a folder above (DG-197, DG-506), after the people listed here:
  * one row per principal, never edited here. The name, one muted line saying which folder it comes
  * through (a link to that folder's own Access dialog when `onManage` is given and the folder is
- * named), and the role as plain text; no role menu and no Remove. A folder whose people the
- * person may not read is one row saying so.
+ * named), and the role as plain text; no Remove. A folder whose people the person may not read
+ * is one row saying so. DG-512: where `makeOwner` gives a row an action, its role is a quiet menu
+ * holding Make owner alone: the row stays not removable here, and staging writes no grant.
  */
 export function InheritedRows({
   rows,
   unreadable = [],
   ownerSubjectId,
   onManage,
+  makeOwner,
 }: {
   rows: readonly InheritedRow[];
   unreadable?: readonly Pick<ManagedFolder, "id" | "name">[];
   ownerSubjectId?: string | null;
   onManage?: (folderId: string) => void;
+  /** DG-512: this row's Make owner, or undefined where it is not offered (`makeOwnerOffered`). */
+  makeOwner?: (row: InheritedRow) => (() => void) | undefined;
 }) {
   return (
     <>
@@ -512,6 +516,7 @@ export function InheritedRows({
         const name = row.principal.displayName;
         const through = throughLine(row.through);
         const folderName = row.through.name;
+        const onMakeOwner = makeOwner?.(row);
         return (
           <li
             key={row.key}
@@ -557,11 +562,37 @@ export function InheritedRows({
                 ) : null}
               </Text>
             </div>
-            <Text variant="meta" tone="muted" className="shrink-0">
-              {/* Inside Public a row passed down is a Co-owner, or a hidden Public folder's
-                  Reader (`inheritedRows`). */}
-              {ROLE_LABELS[row.role]}
-            </Text>
+            {onMakeOwner ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-slot="access-inherited-menu"
+                    // The visible role is part of the name (label in name).
+                    aria-label={`${SHARE_LABELS.role(name)}: ${ROLE_LABELS[row.role]}`}
+                  >
+                    {ROLE_LABELS[row.role]}
+                    <ChevronDown aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-72">
+                  <DropdownMenuItem
+                    data-slot="access-make-owner"
+                    onSelect={onMakeOwner}
+                  >
+                    <UserCog aria-hidden="true" />
+                    {PEOPLE_LABELS.makeOwner}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Text variant="meta" tone="muted" className="shrink-0">
+                {/* Inside Public a row passed down is a Co-owner, or a hidden Public folder's
+                    Reader (`inheritedRows`). */}
+                {ROLE_LABELS[row.role]}
+              </Text>
+            )}
           </li>
         );
       })}

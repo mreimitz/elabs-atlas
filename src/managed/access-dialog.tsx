@@ -1567,6 +1567,10 @@ export function AccessDialog({
   );
 
   let body: ReactNode = null;
+  // DG-506: where a row's menu may offer Make owner (a diagram whose owner the server gave, outside
+  // Public, Catalog and Design); DG-512 holds the inherited rows to the same rule.
+  const rowMakeOwner =
+    shownTarget?.kind === "document" && Boolean(ready?.owner) && !curated;
   if (shownTarget && ready && editable)
     body = (
       <>
@@ -1629,10 +1633,7 @@ export function AccessDialog({
                     // DG-506: hand the diagram to a listed person from the row's menu, one
                     // just added too.
                     makeOwnerOffered({
-                      offered:
-                        shownTarget.kind === "document" &&
-                        Boolean(ready.owner) &&
-                        !curated,
+                      offered: rowMakeOwner,
                       row,
                       ownerSubjectId,
                       staged: stagedOwner,
@@ -1651,6 +1652,21 @@ export function AccessDialog({
                   unreadable={ready.through.unreadable}
                   ownerSubjectId={ownerSubjectId}
                   onManage={manage}
+                  makeOwner={(row) =>
+                    // DG-512: a person who reaches it through a folder above may be made owner
+                    // too, under the same rule as a listed row; no grant is written to do it.
+                    makeOwnerOffered({
+                      offered: rowMakeOwner,
+                      row,
+                      ownerSubjectId,
+                      staged: stagedOwner,
+                    })
+                      ? () => {
+                          setStagedOwner(row.principal);
+                          setOwnerError(null);
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
             </ul>

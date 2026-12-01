@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Access dialog: Make owner on an inherited person's row"
 description: "Outside Public, Catalog and Design, where the viewer may change a diagram's owner, the role menu of an inherited row for a person (someone who reaches the diagram through a folder above) offers Make owner. Choosing it stages that person as the new owner and writes no grant; the row stays not removable, and groups and everyone signed in never get it. The server already accepts such a person: the document.owner.manage rule checks the new owner with the same folder walk the inherited rows come from (grants of the folders above, up to the first restricted folder), so a person granted on a folder above is allowed and one behind a restricted folder is denied (checked on main 60181ddb)."
 tags: ["roadmap", "DG-512"]
-timestamp: "2026-12-01T16:57:17Z"
-status: "planned"
+timestamp: "2026-12-01T17:39:44Z"
+status: "active"
 mcp: "n/a: UI only; the owner change already exists in MCP and its rule is unchanged"
 ---
 

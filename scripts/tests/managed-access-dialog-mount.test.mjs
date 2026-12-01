@@ -4,6 +4,8 @@
 // make them owner would grant them the whole folder first. Elsewhere Make owner in a row's role
 // menu stages the new owner. DG-511: in every area the corner Close stays until a new owner is
 // staged (through the search or a row's menu); while one is staged the dialog hides it.
+// DG-512: there a person who reaches the diagram through a folder above may be made owner from
+// their inherited row too, which offers nothing else and writes no grant.
 // A stylesheet a package imports (brand-ui's) loads as nothing, as under `pnpm test`.
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -107,11 +109,16 @@ const bea = grant({ role: "reader" }, { displayName: "Bea Author" });
  */
 function server(entries, documents, byPrefix = {}) {
   const table = {};
-  for (const { folder: f, grants } of entries) {
+  for (const { folder: f, grants, inherited } of entries) {
     table[`GET /api/v1/folders/${f.id}`] = () =>
       respond(200, f, { ETag: ETAG });
+    // DG-506: a server from DG-506 on also says who reaches the folder from above.
     table[`GET /api/v1/folders/${f.id}/grants`] = () =>
-      respond(200, page(grants), { ETag: ETAG });
+      respond(
+        200,
+        { ...page(grants), ...(inherited ? { inherited } : {}) },
+        { ETag: ETAG },
+      );
   }
   for (const d of documents) {
     table[`GET /api/v1/documents/${d.id}`] = () =>
@@ -341,4 +348,79 @@ test("DG-506 Outside Public, Make owner in a row's menu stages the owner and the
   const staged = window.document.querySelector("[data-slot=managed-access]");
   assert.match(staged.textContent, /New owner: Bea Author/);
   assert.equal(hidesCornerClose(staged), true, staged.className);
+});
+
+test("DG-512 Outside Public, an inherited person's row offers Make owner alone and staging writes nothing", async () => {
+  const division = folder({ name: "Division", ownerIds: [] });
+  const team = folder({
+    name: "Team",
+    parentId: division.id,
+    ownerIds: [SUBJECT],
+  });
+  const doc = documentBody({ folderId: team.id, ownerId: OTHER });
+  const through = { folderId: division.id, name: "Division" };
+  const carl = grant(
+    { role: "contributor" },
+    { displayName: "Carl Colleague" },
+  ).principal;
+  const designers = grant(
+    {},
+    { type: "group", displayName: "Design Team", subjectId: null },
+  ).principal;
+  const { fetcher, unexpected } = server(
+    [
+      { folder: division, grants: [] },
+      {
+        folder: team,
+        grants: [me, bea],
+        inherited: [
+          { principal: carl, role: "contributor", through },
+          { principal: designers, role: "reader", through },
+        ],
+      },
+    ],
+    [doc],
+  );
+  const content = await open(fetcher, doc);
+  const inheritedRow = (name) =>
+    [...content.querySelectorAll("[data-slot=managed-grant-inherited]")].find(
+      (li) => li.textContent.includes(name),
+    );
+  assert.ok(inheritedRow("Carl Colleague"), "Carl is listed through Division");
+  assert.ok(
+    inheritedRow("Design Team"),
+    "the group is listed through Division",
+  );
+  // A group never becomes owner: its row keeps its role as plain text.
+  assert.equal(
+    inheritedRow("Design Team").querySelector(
+      "[data-slot=access-inherited-menu]",
+    ),
+    null,
+    "no menu on the group's inherited row",
+  );
+  const trigger = inheritedRow("Carl Colleague").querySelector(
+    "[data-slot=access-inherited-menu]",
+  );
+  assert.ok(trigger, "Carl's inherited row has a role menu");
+  assert.match(trigger.getAttribute("aria-label"), /Contributor/);
+  // Make owner alone: the inherited row is never removed or re-roled from here.
+  const menu = await roleMenu(trigger);
+  assert.deepEqual(menu.texts, ["Make owner"]);
+  await act(async () => menu.items[0].click());
+  const staged = window.document.querySelector("[data-slot=managed-access]");
+  assert.match(staged.textContent, /New owner: Carl Colleague/);
+  assert.equal(hidesCornerClose(staged), true, staged.className);
+  // Staged, not offered again; and nothing was written to stage it.
+  assert.equal(
+    inheritedRow("Carl Colleague").querySelector(
+      "[data-slot=access-inherited-menu]",
+    ),
+    null,
+    "the staged person's row no longer offers Make owner",
+  );
+  assert.deepEqual(
+    unexpected.filter((request) => !request.startsWith("GET ")),
+    [],
+  );
 });

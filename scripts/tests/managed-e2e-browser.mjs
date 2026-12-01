@@ -72141,6 +72141,141 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     danaOwns.body?.ownerId === danaId,
     danaOwns.body?.ownerId,
   );
+
+  // DG-512: a person who reaches a diagram through a folder above is made owner from that
+  // inherited row; no grant is written for it. Dana's diagram, published in a folder inside the
+  // owner-transfer folder, where Chris is a contributor (granted above).
+  await owner.setViewportSize({ width: 1280, height: 800 });
+  const innerTitle = "Owner transfer inherited proof";
+  const inner = await apiAgain(owner, "POST", "/api/v1/folders", {
+    parentId: folder.body?.id,
+    name: "DG512 Inner",
+    accessMode: "inherited",
+    // Outside the caller's own Personal area a new folder names its owners.
+    owners: [self],
+    grants: [{ principal: self, role: "folder-owner" }],
+  });
+  const innerDoc = await apiAgain(dana, "POST", "/api/v1/documents", {
+    folderId: inner.body?.id,
+    title: innerTitle,
+    kind: "diagram",
+    yaml: base.replace(/^title: .*$/m, `title: ${innerTitle}`),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const innerId = innerDoc.body?.id;
+  const innerProposal = await apiAgain(dana, "POST", "/api/v1/proposals", {
+    targetDocumentId: innerId,
+    submittedDocumentId: innerId,
+    submittedRevisionId: innerDoc.body?.headRevisionId,
+    expectedPublicationId: null,
+    summary: "Published for the inherited owner proof.",
+  });
+  const innerReview = await apiAgain(
+    owner,
+    "GET",
+    `/api/v1/proposals/${innerProposal.body?.id}`,
+  );
+  const innerApproval = await apiAgain(
+    owner,
+    "POST",
+    `/api/v1/proposals/${innerProposal.body?.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: innerDoc.body?.headRevisionId,
+      comment: "Approved by the folder owner (inherited owner proof).",
+    },
+    { "If-Match": innerReview.etag, "Idempotency-Key": randomUUID() },
+  );
+  check(
+    "Setup (inherited): Dana's diagram is published in a folder inside the owner-transfer folder",
+    [inner, innerDoc, innerProposal, innerApproval].every(
+      (a) => a.status === 201,
+    ),
+    [inner, innerDoc, innerProposal, innerApproval]
+      .map((a) => `${a.status}${a.body?.code ? ` ${a.body.code}` : ""}`)
+      .join(", "),
+  );
+  await owner.goto(`${origin}/#m/doc/${innerId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await owner.reload({ waitUntil: "domcontentloaded" });
+  await expect(
+    owner.getByRole("heading", { level: 1, name: innerTitle }),
+  ).toBeVisible({ timeout: 120000 });
+  await fileMenu(owner, "Access…");
+  const innerDialog = owner.getByRole("dialog", {
+    name: `Share “${innerTitle}”`,
+  });
+  const chrisInherited = innerDialog.locator(
+    '[data-slot="managed-grant-inherited"]',
+    { hasText: "Chris Colleague" },
+  );
+  await verify(
+    "Owner (inherited): Chris is listed through the folder above, with a role menu",
+    () =>
+      expect(
+        chrisInherited.locator('[data-slot="access-inherited-menu"]'),
+      ).toBeVisible({ timeout: 30000 }),
+  );
+  await chrisInherited.locator('[data-slot="access-inherited-menu"]').click();
+  await verify(
+    "Owner (inherited): Chris's inherited row offers Make owner and nothing that removes him",
+    async () => {
+      await expect(
+        owner.getByRole("menuitem", { name: "Make owner", exact: true }),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(owner.getByRole("menuitem")).toHaveCount(1);
+    },
+  );
+  await owner
+    .getByRole("menuitem", { name: "Make owner", exact: true })
+    .click();
+  await verify("Owner (inherited): Make owner stages Chris until Done", () =>
+    expect(innerDialog.locator('[data-slot="owner-confirm"]')).toContainText(
+      "Chris Colleague will become this diagram’s owner when you press Done",
+      { timeout: 30000 },
+    ),
+  );
+  await shot(owner, "owner-transfer-inherited-confirm");
+  const innerDone = innerDialog
+    .locator('[data-slot="dialog-footer"]')
+    .getByRole("button", { name: "Done", exact: true });
+  const innerChanged = await doneUntil(
+    owner,
+    innerDialog,
+    innerDone,
+    answers("PUT", (path) => path === `/api/v1/documents/${innerId}/owner`),
+  );
+  check(
+    "Owner (inherited): a person who reaches it through a folder above is made owner (200)",
+    innerChanged.status() === 200,
+    innerChanged.status(),
+  );
+  const innerAfter = await api(owner, "GET", `/api/v1/documents/${innerId}`);
+  const innerAccess = await api(
+    owner,
+    "GET",
+    `/api/v1/documents/${innerId}/access`,
+  );
+  const innerFolderGrants = await api(
+    owner,
+    "GET",
+    `/api/v1/folders/${inner.body?.id}/grants`,
+  );
+  const grantsFor = (read) =>
+    (read.body?.items ?? []).filter(
+      (g) => g.principal?.objectId === chrisOwner?.objectId,
+    ).length;
+  check(
+    "Owner (inherited): the server holds Chris as owner, and no grant was written for him on the diagram or its folder",
+    innerAfter.body?.ownerId === chrisId &&
+      innerAccess.status === 200 &&
+      innerFolderGrants.status === 200 &&
+      grantsFor(innerAccess) === 0 &&
+      grantsFor(innerFolderGrants) === 0,
+    `${innerAfter.body?.ownerId} ${innerAccess.status}:${grantsFor(innerAccess)} ${innerFolderGrants.status}:${grantsFor(innerFolderGrants)}`,
+  );
   await leave(owner, dana, chris);
 }
 

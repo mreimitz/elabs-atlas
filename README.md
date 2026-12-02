@@ -1,6 +1,16 @@
 # Atlas
 
-An architecture diagram workspace. Draw systems, data movement, ownership, and security flows from YAML; browse reusable components and a product catalog; switch between technical and visual views; and publish self-contained HTML views. Atlas runs as one hosted web server: people sign in, keep private work, propose changes and publish reviewed diagrams with their full history. AI assistants work through the hosted MCP endpoint, acting as the person whose API key they use.
+**One home for the diagrams, illustrations, documents and stories that people and AI assistants make together: in your company's design, under your access control, and outside any single AI tool.**
+
+Atlas is an open-source workspace you host yourself. People create architecture, data and process diagrams, illustrations, written documents and presentable stories, share them folder by folder with colleagues on the same server, review changes and publish them with their full history. AI assistants work on the same assets through Atlas's MCP endpoint, each one acting as the person whose API key it uses.
+
+### Why Atlas
+
+- **Spend tokens on content, not layout.** Diagrams and illustrations are short declarative YAML and documents are Markdown: you, or your assistant, say what exists and how it connects, and Atlas does the layout and the styling. An assistant writes a few dozen lines instead of coordinates, colors and fonts, so the same budget buys more substance.
+- **One design across every asset.** The organization's theme, fonts, logo and document designs apply to every diagram, document and story automatically. Whoever wrote it, person or model, it looks like it came from the same company.
+- **Your work lives outside the AI tool.** Assets are not trapped in one chat, one assistant or one vendor's canvas. They sit in your Atlas with permissions, history and review, and any MCP client can open them.
+- **The right model for each job.** Because the asset lives in Atlas rather than in the assistant, several clients and models can work on the same diagram or document: one drafts, another reviews, a person finishes. Atlas itself calls no model and stores no model key.
+- **No lock-in.** The source is plain text you can read, compare and download. Published views export as self-contained HTML, SVG or PNG that open without Atlas, and the code is Apache 2.0.
 
 Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and the [icon notice](THIRD_PARTY_ICONS.md) for third-party material.
 
@@ -14,7 +24,7 @@ Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) 
 - **Tell a story.** Arrange diagrams, slides and figures into scenes and routes, present them live with a presenter and an audience screen, or print them as a PDF.
 - **Work together.** Keep drafts private, share folders, propose a change, review it and publish it with its history. Comments sit on the diagram or document they are about.
 - **Publish anywhere.** Export a self-contained interactive HTML page, SVG or PNG that opens without Atlas.
-- **Let an AI assistant help.** Connect any MCP client with a personal API key; it reads and writes diagrams as you, under your permissions. Atlas itself calls no model.
+- **Let an AI assistant help.** Connect any MCP client with a personal API key; it reads and writes diagrams, documents and stories as you, under your permissions.
 
 ![A diagram's YAML on the left and the drawn canvas on the right](docs/images/readme-yaml-and-canvas.png)
 

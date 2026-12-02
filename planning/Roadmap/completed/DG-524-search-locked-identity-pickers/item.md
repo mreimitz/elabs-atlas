@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search modal: locked and identity reference pickers"
 description: "The reference pickers DG-485 left on the picker's own search, the ones locked to a folder and the identity pickers, find through the server's reference search too, so the picker's old search path (searchPicks) can be removed."
 tags: ["roadmap", "DG-524"]
-timestamp: "2026-12-02T12:00:00Z"
-status: "active"
+timestamp: "2026-12-02T11:49:53Z"
+status: "done"
 depends_on: ["DG-485"]
-release: "unscheduled"
 mcp: "n/a: browser pickers; the identity picker uses the existing reference search, and no lock argument was added (supervisor 2026-12-02), so no API or MCP contract change"
+release: "unscheduled"
 ---
 
 # Search modal: locked and identity reference pickers
@@ -23,7 +23,7 @@ DG-485 moved every other reference picker and both @ mention menus to the refere
 ## Milestones
 
 - [x] Design question settled with the supervisor: how the server answers a picker locked to a folder (a lock argument in contract 3 or another filter) and how a search row expresses an identity choice, or which of them keeps its own search by recorded decision
-- [ ] Locked pickers search through the reference objective, with the lock enforced by the server, a test and fail-without-fix proof (not built: closed by the recorded deviation of 2026-12-02 in the log, decision Q2)
+- [x] Locked pickers keep their own search of their loaded folder by recorded decision (supervisor 2026-12-02, log decision Q2); search by words inside them is a known gap
 - [x] Identity pickers search through the reference objective, with a test and fail-without-fix proof
 - [x] searchPicks and its now unused helpers are removed, with their tests moved or removed
 
@@ -33,7 +33,7 @@ DG-485 moved every other reference picker and both @ mention menus to the refere
 
 ## Boundaries
 
-- The catalog entry and icon pickers are [DG-516](../DG-516-search-catalog-icon-pickers/item.md), not this item.
+- The catalog entry and icon pickers are [DG-516](../../DG-516-search-catalog-icon-pickers/item.md), not this item.
 - The `@` mention menus moved in DG-485; they are not reopened here.
 - No change to the directive grammar or to the reference rules a save applies.
 

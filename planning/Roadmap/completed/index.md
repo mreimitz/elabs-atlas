@@ -407,6 +407,7 @@
 * [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
 * [Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version](DG-522-edition-compose-rollout-hardening/) - Browse edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version.
 * [Folders holding a legacy over-long title answer unavailable](DG-523-folders-holding-a-legacy/) - Browse folders holding a legacy over-long title answer unavailable.
+* [Search modal: locked and identity reference pickers](DG-524-search-locked-identity-pickers/) - Browse search modal: locked and identity reference pickers.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

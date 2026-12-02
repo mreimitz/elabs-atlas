@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-02T10:33:43Z"
+timestamp: "2026-12-02T11:49:53Z"
 status: "current"
 ---
 
@@ -1074,6 +1074,21 @@ Completed 2026-12-02. Roadmap item: [DG-485](/Roadmap/completed/DG-485-search-re
 - `src/managed/reference-picker/`
 - `src/document-editor/`
 - `server/managed/search-query.mjs`
+
+### DG-524 — Search modal: locked and identity reference pickers
+
+Completed 2026-12-02. Roadmap item: [DG-524](/Roadmap/completed/DG-524-search-locked-identity-pickers/item.md).
+
+**Shipped:** The element edit modal's identity picker (Change…) finds diagrams, components and products through the server's reference search with the edited diagram as target, so the diagram itself and every document that includes it are never offered; catalog entries stay local; the search is debounced, newest wins, gives up at the picker's deadline and says loading and failure once in its result area; the picker's old search (searchPicks) is gone, an empty kind view lists the person's lists and the Catalog view searches the catalog locally (landed as 8b11b367; gate green 534 s, 329 unit files; DB suite managed-subject-key-migration green; walk elementEditIdentityWalk and elementEditProductIdentityWalk 36/36, earlier six picker steps green)
+
+**Planned vs delivered:** Pickers locked to a folder (product draft, project pick) keep their own complete title search of their loaded folder by recorded decision (supervisor 2026-12-02, log decision Q2) instead of the server's reference search; milestone 2 was reworded to that decision; Behaviour change: the identity picker used to leave out nothing (it opened with no document); it now leaves out the edited diagram and every document that includes it (lead fix after the walk caught it, test element-edit-identity-target)
+
+**Known gaps:** No search by words inside a product or project picker; a lock argument on the reference search would add it (contract and MCP); The element edit modal's add-node chooser still opens with no document, so the search window it hands over to sends no target and can offer an includer of the open diagram (new follow-up item)
+
+**Where the code lives:**
+
+- `src/managed/reference-picker/`
+- `src/interaction/element-edit-modal.tsx`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

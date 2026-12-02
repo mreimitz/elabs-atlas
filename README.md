@@ -129,7 +129,7 @@ Details: [local Docker stack with Entra sign-in](docs/managed-server.md#local-do
 - Azure: [Deploy Atlas to Azure](docs/deploy-to-azure.md), with the full reference in [managed deployment](docs/managed-deployment.md). Deployment values (tenant, groups, registry, resource names) come from the repository's deploy settings (`deploy/azure/settings.json`), never from code or the pack.
 - Your own servers: build the images with `pnpm image:managed` and `pnpm image:ops` and run them as in [the managed server guide](docs/managed-server.md); operations are in [runbooks](docs/managed-runbooks.md).
 
-The GitHub Actions workflows in `.github/workflows/` are switched off for this repository.
+On GitHub, the CI workflow in `.github/workflows/` checks every push and pull request; the release workflows are switched off.
 
 ## Make it yours
 

@@ -45,13 +45,64 @@ flows:
 
 The canvas updates as you type. When you drag things around, Atlas edits the text for you and keeps your comments, blank lines and key order.
 
-- **Reuse parts instead of redrawing them.** Pull a cloud service or a product from the catalog (`ref: catalog/aws/glue` above), or embed another diagram as a component; when the source changes, every diagram that uses it can follow.
+- **Reuse parts instead of redrawing them.** Pull a cloud service or a product from the catalog (`ref: catalog/aws/glue` above). Whole diagrams are reused the same way; see the next section.
 - **Show the same system two ways.** A technical view for engineers and a visual view for everyone else, both drawn from one file, so they never drift apart.
 - **Tell a story.** Arrange diagrams, slides and figures into scenes and routes, present them live with a presenter and an audience screen, or print them as a PDF.
 - **Work together.** Keep drafts private, share folders, propose a change, review it and publish it with its history. Comments sit on the diagram or document they are about.
 - **Publish anywhere.** Export a self-contained interactive HTML page, SVG or PNG that opens without Atlas.
 
 ![A story with two routes, each a row of scenes, ready to present](docs/images/readme-story.png)
+
+## Maintain once, reuse everywhere
+
+Draw a diagram once and use it wherever it is needed: as a figure in a document, as a scene in a story, or as a link from another diagram. Every place names the same diagram by its id (the editor's chooser writes it for you), so there is one copy to keep right, not three that drift apart.
+
+In a **document**, one line draws it between your paragraphs:
+
+```markdown
+::diagram{ref=ws/<id> lens=visual}
+```
+
+In a **story**, it becomes a scene you present, with its own explanation and speaker notes:
+
+```yaml
+story:
+  scenes:
+    - type: diagram
+      id: architecture
+      title: How orders flow
+      ref: ws/<id>
+      lens: technical
+```
+
+In **another diagram**, a node links to it, and readers open it from there:
+
+```yaml
+- id: orders
+  title: Order pipeline
+  links: [{ to: ws/<id>, title: Order pipeline in detail }]
+```
+
+When you publish a new version, the owners of the documents and stories that use it get a note in their inbox, and the diagram's **Used in** list shows every place it appears.
+
+## Present right from Atlas
+
+No export to slides, no second tool. Open a story, choose **Present**, and your screen becomes the presenter view: the current scene, the next one, the detours you can take from here, your notes and a timer. The audience window, on a projector or a shared screen, shows only the scene and follows every step you take.
+
+<table>
+<tr>
+<td width="58%" valign="top"><img src="docs/images/readme-presenter.png" alt="Presenter view with the current slide, the next slide, detours, speaker notes, a timer and the story map"><br><b>What you see.</b> Scene, next press, detours, notes, timer and the map of the story.</td>
+<td width="42%" valign="top"><img src="docs/images/readme-audience.png" alt="Audience window showing only the slide"><br><b>What the room sees.</b> Only the scene, nothing else.</td>
+</tr>
+</table>
+
+Step with a clicker or the keyboard, hold the right mouse button to point at something on the slide, or press `B` to show a waiting screen while you find the next scene in private. Diagrams stay diagrams on stage, not pictures of them.
+
+## One design system for every asset
+
+A theme sets the colours every slide, page, diagram and illustration uses, and checks their contrast as you choose them. The editor redraws a slide, a document page, a diagram and an illustration from the theme while you change it, and a theme change goes through review like any other change.
+
+![The theme editor: colours with contrast checks on the left, a slide, a document page, a diagram and an illustration drawn from the theme on the right](docs/images/readme-design-system.png)
 
 ## Connect your AI assistant
 
@@ -88,8 +139,10 @@ Every picture is a real Atlas diagram or document, drawn in the hosted app. Atla
 <td width="50%" valign="top"><img src="docs/images/readme-capability-map.png" alt="Capability map in the visual view, with its YAML beside it"><br><b>Marketecture.</b> A capability map for a non-technical audience, with its YAML beside it.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/readme-illustration.png" alt="Isometric illustration of a data platform as five stacked layers"><br><b>Illustration.</b> Isometric figures with numbered steps a reader walks through one at a time.</td>
-<td width="50%" valign="top"><img src="docs/images/readme-document.png" alt="A solution design document being edited, with its formatted preview beside it"><br><b>Document.</b> A solution design in Markdown from a template, with guidance per section and the formatted page beside the editor.</td>
+<td colspan="2" valign="top"><img src="docs/images/readme-illustrations.png" alt="Nine isometric illustrations: an AI model fed by data sources, an analytics dashboard, a cloud platform, a data warehouse fed from a server, a stack of platform layers, a developer workstation calling an API, an edge device, a compute node beside a data store, and a gauge"><br><b>Illustrations.</b> Isometric figures for documents, stories and slides, drawn in the theme's colours, with labels, a highlighted part and steps a reader can walk through.</td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><img src="docs/images/readme-document.png" alt="A solution design document being edited, with its formatted preview beside it"><br><b>Document.</b> A solution design in Markdown from a template, with guidance per section and the formatted page beside the editor.</td>
 </tr>
 </table>
 

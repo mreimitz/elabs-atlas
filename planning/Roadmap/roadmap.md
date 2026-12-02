@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T10:54:24Z"
+timestamp: "2026-12-02T10:55:17Z"
 status: "active"
 ---
 
@@ -97,7 +97,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `active`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
-* [DG-514-search-timeline-and-tag](DG-514-search-timeline-and-tag/item.md) — Search: timeline and tag facets counted before the date range and per kind · `active`
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
 * [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
@@ -508,6 +507,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-511-access-dialog-the-corner](completed/DG-511-access-dialog-the-corner/item.md) — Access dialog: the corner Close stays until a new owner is staged · `done`
 * [DG-512-make-owner-inherited-row](completed/DG-512-make-owner-inherited-row/item.md) — Access dialog: Make owner on an inherited person's row · `done`
 * [DG-513-revert-proof-uses-dependencies](completed/DG-513-revert-proof-uses-dependencies/item.md) — Revert proof uses dependencies that match the tree under test · `done`
+* [DG-514-search-timeline-and-tag](completed/DG-514-search-timeline-and-tag/item.md) — Search: timeline and tag facets counted before the date range and per kind · `done`
 * [DG-515-search-reference-target](completed/DG-515-search-reference-target/item.md) — Search: reference lookup knows its target, answers whole documents, and writes the part's line · `done`
 * [DG-517-search-arrow-keys-keep](completed/DG-517-search-arrow-keys-keep/item.md) — Search: arrow keys keep the selected row in view · `done`
 * [DG-519-migration-108-fails-on](completed/DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `done`

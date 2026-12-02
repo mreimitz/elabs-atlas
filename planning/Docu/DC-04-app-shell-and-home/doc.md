@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T10:33:43Z"
+timestamp: "2026-12-02T10:55:16Z"
 status: "current"
 ---
 
@@ -738,6 +738,22 @@ Completed 2026-12-01. Roadmap item: [DG-508](/Roadmap/completed/DG-508-personal-
 - `server/managed/`
 - `server/managed/mcp/`
 - `src/managed/`
+
+### DG-514 — Search: timeline and tag facets counted before the date range and per kind
+
+Completed 2026-12-02. Roadmap item: [DG-514](/Roadmap/completed/DG-514-search-timeline-and-tag/item.md).
+
+**Shipped:** The search answer's timeline and tag counts are counted before the date range, whichever ladder stage answers, and per kind (timeline.byKind, at most 64 kinds), so the search window's bars stay put while the range moves and sum to the open kind tab's count; find returns the same values to agents (API 1.63.0, MCP 4.29.0). Landed as ad792ef2 (36dca105); supervisor gate on 36dca105: 1289 unit tests, typecheck, UI audit green; DB managed-search-ranked 4/4; walk searchTimelineWalk and searchTagsWalk green.
+
+**Planned vs delivered:** The DG-483 client stopgap src/shell/search-modal/kept-timeline.ts is deleted; the window now picks the open tab's series with timelineOfTab, and a test fails if a client timeline cache returns. The DC-04 known-gap line naming that stopgap is superseded by this increment.; find's tool text kept main's wording to stay inside the default tools/list budget; the per-kind explanation lives in the guide and docs/managed-mcp.md.
+
+**Known gaps:** With more than 64 kinds in one answer the per-kind series no longer add up to the totals (accepted by the review as an edge case beyond today's kinds).
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/shell/search-modal/`
+- `schema/`
 
 ### DG-517 — Search: arrow keys keep the selected row in view
 

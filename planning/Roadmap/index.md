@@ -64,7 +64,6 @@
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Featured publications and the announcement line on Home](DG-494-home-featured-and-announcement/) - Browse featured publications and the announcement line on home.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
-* [Search: timeline and tag facets counted before the date range and per kind](DG-514-search-timeline-and-tag/) - Browse search: timeline and tag facets counted before the date range and per kind.
 * [Search modal: catalog and icon pickers search through the modal](DG-516-search-catalog-icon-pickers/) - Browse search modal: catalog and icon pickers search through the modal.
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Search marks on a story, and the hover tooltip outlives the marks' Escape](DG-520-search-marks-on-story/) - Browse search marks on a story, and the hover tooltip outlives the marks' escape.

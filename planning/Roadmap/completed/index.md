@@ -398,6 +398,7 @@
 * [Access dialog: the corner Close stays until a new owner is staged](DG-511-access-dialog-the-corner/) - Browse access dialog: the corner close stays until a new owner is staged.
 * [Access dialog: Make owner on an inherited person's row](DG-512-make-owner-inherited-row/) - Browse access dialog: make owner on an inherited person's row.
 * [Revert proof uses dependencies that match the tree under test](DG-513-revert-proof-uses-dependencies/) - Browse revert proof uses dependencies that match the tree under test.
+* [Search: timeline and tag facets counted before the date range and per kind](DG-514-search-timeline-and-tag/) - Browse search: timeline and tag facets counted before the date range and per kind.
 * [Search: reference lookup knows its target, answers whole documents, and writes the part's line](DG-515-search-reference-target/) - Browse search: reference lookup knows its target, answers whole documents, and writes the part's line.
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.

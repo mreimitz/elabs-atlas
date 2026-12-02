@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: timeline and tag facets counted before the date range and per kind"
 description: "The search answer's timeline and tag counts describe what the question finds before any date range, whichever stage of the ladder finds the rows, and per kind, so the search window's bars stay put while the range moves and sum to the open kind tab's count, as contract 3 of RS-38 defines."
 tags: ["roadmap", "DG-514"]
-timestamp: "2026-12-02T09:16:30Z"
-status: "active"
+timestamp: "2026-12-02T10:55:16Z"
+status: "done"
 depends_on: ["DG-483"]
 mcp: "in-item"
 ---
@@ -32,6 +32,6 @@ The DG-483 review found that the server computes facets only after a stage finds
 
 ## Defect evidence
 
-- Found by the DG-483 review on 2026-12-01 (DG-483 log). DG-480 built the facets ([DG-480](../completed/DG-480-search-ranked-query/item.md)).
+- Found by the DG-483 review on 2026-12-01 (DG-483 log). DG-480 built the facets ([DG-480](../DG-480-search-ranked-query/item.md)).
 - Contract 3 of RS-38: the timeline is counted before the date range. The server computes facets after a stage finds rows, so (a) a range that keeps nothing returns no timeline, (b) a range can move the ladder to another stage with a different timeline, (c) the timeline spans all kinds while a kind tab shows one kind.
 - Supervisor decision 2026-12-01: DG-483 lands with a marked temporary client cache; this item removes it. Built by a platform engineer after DG-483 lands.

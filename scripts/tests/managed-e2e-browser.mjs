@@ -5531,11 +5531,36 @@ const sidebarFolderMenu = (page, folderId) =>
     .first()
     .locator("button[data-menu-items]");
 
-/** DG-489: opens a folder's sidebar "…" menu, its row shown first; returns the button. */
+/**
+ * DG-489: opens a folder's sidebar "…" menu, its row shown first; returns the button. The side
+ * bar settles first: no "Loading…" row left and the row still. In the night walk of 2026-12-02
+ * the Personal documents answered after the click, pushed the Shared row below the window, and
+ * its open menu went with it, so Share… could never be clicked. The menu must open on screen.
+ */
 async function openSidebarFolderMenu(page, folderId, options = {}) {
-  await revealSidebarFolder(page, folderId, options);
+  const row = await revealSidebarFolder(page, folderId, options);
+  await expect(
+    page
+      .locator('[data-sidebar="sidebar"]')
+      .getByText("Loading…", { exact: true })
+      .filter({ visible: true }),
+  ).toHaveCount(0, { timeout: 30000 });
+  await row.scrollIntoViewIfNeeded();
+  await expect
+    .poll(
+      async () => {
+        const before = JSON.stringify(await row.boundingBox());
+        await page.waitForTimeout(150);
+        return before === JSON.stringify(await row.boundingBox());
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true);
   const button = sidebarFolderMenu(page, folderId);
   await button.click({ timeout: 30000 });
+  await expect(page.getByRole("menu").first()).toBeInViewport({
+    timeout: 10000,
+  });
   return button;
 }
 

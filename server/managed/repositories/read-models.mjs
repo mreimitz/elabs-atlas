@@ -277,20 +277,32 @@ export const EXCLUDE_IDS_MAX = 20;
  * fallback "Published document" its item shows). The order key is that
  * title lower-cased under the collation `public.atlas_title` of migration
  * 108 (natural numbers, case- and accent-blind where ICU is available),
- * which the documents' indexes of migration 108 cover.
+ * which the documents' indexes of migration 108 cover, of the title's first
+ * 512 characters (`titleKey`, DG-519).
  */
 const TITLE_ORDER = {
   documents: "title",
   publications:
     "COALESCE((SELECT m.title FROM publication_display_metadata m WHERE m.publication_id=publications.id AND m.status='recorded'),'Published document')",
 };
-const titleKey = (title) => `lower(${title}) COLLATE public.atlas_title`;
-/** The longest title a title-ordered position may carry (a stored title is at most 512). */
+/**
+ * The longest title a title-ordered position may carry, and the length of
+ * the title prefix the order key reads (DG-519). Atlas writes titles of at
+ * most 512 characters, so for those the key is the whole title; an older
+ * longer title sorts by its first 512 characters, then id. Migration 108's
+ * indexes key on the same expression: one row of a btree index must fit in
+ * 2704 bytes, and a whole older title need not.
+ */
 const POSITION_TITLE_MAX = 512;
+const titlePrefix = (title) => `left(${title}, ${POSITION_TITLE_MAX})`;
+const titleKey = (title) =>
+  `lower(${titlePrefix(title)}) COLLATE public.atlas_title`;
 /**
  * DG-477: a title-ordered candidate position, `{title, id}`: the stored title
  * of the last candidate (at most 512 characters, no control characters) and
- * its id. Anything else is invalid input.
+ * its id. Anything else is invalid input. Characters are counted as
+ * PostgreSQL's `left` counts them, by code point (DG-519): a title of 512
+ * characters outside the Basic Multilingual Plane is 1024 UTF-16 units.
  */
 export function titlePosition(v) {
   if (
@@ -299,7 +311,8 @@ export function titlePosition(v) {
     Object.getPrototypeOf(v) !== Object.prototype ||
     Object.keys(v).sort().join() !== "id,title" ||
     typeof v.title !== "string" ||
-    v.title.length > POSITION_TITLE_MAX ||
+    v.title.length > 2 * POSITION_TITLE_MAX ||
+    [...v.title].length > POSITION_TITLE_MAX ||
     // eslint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f]/.test(v.title)
   )
@@ -438,7 +451,8 @@ const perRow = {
   /**
    * The candidate query of `candidates`: ids after `v.after`, by id; with
    * `v.order` "title" (DG-477), after the position `v.after` (`{title, id}`)
-   * by the title key, then id, each row with its stored title (`sort_title`).
+   * by the title key, then id, each row with its stored title's first 512
+   * characters (`sort_title`, the order key's prefix).
    */
   candidates(table, v, filters, active) {
     const byTitle = v.order === "title";
@@ -553,7 +567,7 @@ const perRow = {
       }
     return byTitle
       ? [
-          `SELECT id,${TITLE_ORDER[table]} AS sort_title FROM ${table} WHERE ${clauses.join(" AND ")} ORDER BY ${titleKey(TITLE_ORDER[table])},id LIMIT $2`,
+          `SELECT id,${titlePrefix(TITLE_ORDER[table])} AS sort_title FROM ${table} WHERE ${clauses.join(" AND ")} ORDER BY ${titleKey(TITLE_ORDER[table])},id LIMIT $2`,
           values,
         ]
       : [

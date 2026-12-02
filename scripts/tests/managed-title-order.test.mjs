@@ -33,6 +33,11 @@ test("a title position is exactly {title, id}: a stored title and a document id"
   });
   assert.deepEqual(titlePosition({ id, title: "" }), { id, title: "" });
   titlePosition({ title: "é".repeat(512), id });
+  // DG-519: counted by code point, as PostgreSQL's left() counts: 512
+  // characters outside the Basic Multilingual Plane (1024 UTF-16 units) are
+  // a stored title's key prefix, 513 are not.
+  titlePosition({ title: "\u{20000}".repeat(512), id });
+  titlePosition({ title: "a\u{1F600}".repeat(256), id });
   for (const v of [
     null,
     id,
@@ -43,6 +48,8 @@ test("a title position is exactly {title, id}: a stored title and a document id"
     { title: 2, id },
     { title: "Doc", id: "not-an-id" },
     { title: "x".repeat(513), id },
+    { title: "\u{20000}".repeat(513), id },
+    { title: "\u{20000}".repeat(511) + "xx", id },
     { title: "a\u0000b", id },
     { title: "line\nbreak", id },
     { title: "del\u007f", id },
@@ -72,18 +79,18 @@ test("a folder's title-ordered page continues after {title, id} by the title key
   const [{ text, values }] = sent;
   assert.match(
     text,
-    /^SELECT id,title AS sort_title FROM documents WHERE /,
-    "each row carries its stored title",
+    /^SELECT id,left\(title, 512\) AS sort_title FROM documents WHERE /,
+    "each row carries its stored title's first 512 characters, the key's prefix",
   );
   assert.ok(
     text.includes(
-      "($1::uuid IS NULL OR (lower(title) COLLATE public.atlas_title,id)>(lower($3::text) COLLATE public.atlas_title,$1::uuid))",
+      "($1::uuid IS NULL OR (lower(left(title, 512)) COLLATE public.atlas_title,id)>(lower(left($3::text, 512)) COLLATE public.atlas_title,$1::uuid))",
     ),
     text,
   );
   assert.ok(
     text.endsWith(
-      "ORDER BY lower(title) COLLATE public.atlas_title,id LIMIT $2",
+      "ORDER BY lower(left(title, 512)) COLLATE public.atlas_title,id LIMIT $2",
     ),
     text,
   );
@@ -107,10 +114,12 @@ test("the library's title order is its shown title, the recorded display title",
   });
   const title =
     "COALESCE((SELECT m.title FROM publication_display_metadata m WHERE m.publication_id=publications.id AND m.status='recorded'),'Published document')";
-  assert.ok(sent[0].text.startsWith(`SELECT id,${title} AS sort_title `));
+  assert.ok(
+    sent[0].text.startsWith(`SELECT id,left(${title}, 512) AS sort_title `),
+  );
   assert.ok(
     sent[0].text.endsWith(
-      `ORDER BY lower(${title}) COLLATE public.atlas_title,id LIMIT $2`,
+      `ORDER BY lower(left(${title}, 512)) COLLATE public.atlas_title,id LIMIT $2`,
     ),
   );
 });

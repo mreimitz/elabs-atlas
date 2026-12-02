@@ -7,7 +7,9 @@
 // side is the last step of scripts/integration/managed-db-roles.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareApplied } from "../migrate-managed.mjs";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { SUPERSEDED_CHECKSUMS, compareApplied } from "../migrate-managed.mjs";
 import {
   SUPPORTED_SCHEMA_VERSION,
   schemaStateColumns,
@@ -100,6 +102,76 @@ test("drift at or below this build's migrations is refused, newer rows or not", 
   // A gap among the newer rows is drift, never an accepted newer schema.
   assert.throws(
     () => compareApplied([...rows(3), row(5, "add-only")], files(3)),
+    code("migration-checksum-drift"),
+  );
+});
+
+test("DG-519: only migration 108's first checksum is accepted in place of its current one", async () => {
+  // The pin is exactly one triple: version 108, its file name, and the
+  // checksum of its first text (kept as a fixture, which the DB suite
+  // managed-folder-title-order migrates a database with).
+  assert.deepEqual(JSON.parse(JSON.stringify(SUPERSEDED_CHECKSUMS)), {
+    108: {
+      name: "108-folder-title-order.sql",
+      checksums: [
+        "fa5d3bfd9bdbe5f38f2e9f4725a5db4e662c0a25b65f7801884a51120bf0bff0",
+      ],
+    },
+  });
+  const sha = async (path) =>
+    createHash("sha256")
+      .update(await readFile(new URL(path, import.meta.url), "utf8"))
+      .digest("hex");
+  const first = await sha(
+    "../fixtures/migrations/108-folder-title-order.first.sql",
+  );
+  const current = await sha(
+    "../../server/managed/migrations/108-folder-title-order.sql",
+  );
+  assert.equal(first, SUPERSEDED_CHECKSUMS[108].checksums[0]);
+  assert.notEqual(current, first);
+
+  // A build's files 1..110 with 108 as it is today; a database that ran
+  // the first 108 migrates on, one that ran today's does too.
+  const build = files(110).map((f) =>
+    f.version === 108
+      ? { ...f, file: "108-folder-title-order.sql", checksum: current }
+      : f,
+  );
+  const applied = (version, name, checksum, n = 110) =>
+    build
+      .slice(0, n)
+      .map((f) => ({ version: f.version, name: f.file, checksum: f.checksum }))
+      .map((r) => (r.version === version ? { ...r, name, checksum } : r));
+  for (const checksum of [first, current])
+    assert.deepEqual(
+      compareApplied(
+        applied(108, "108-folder-title-order.sql", checksum, 109),
+        build,
+      ),
+      { pending: [build[109]], newer: 0 },
+    );
+  // Any other checksum on 108, the first checksum under another name or on
+  // another version, still drifts.
+  for (const [version, name, checksum] of [
+    [108, "108-folder-title-order.sql", "f".repeat(64)],
+    [108, "108-folder-title-order.sql", first.toUpperCase()],
+    [108, "108-renamed.sql", first],
+    [107, build[106].file, first],
+    [109, build[108].file, first],
+  ])
+    assert.throws(
+      () => compareApplied(applied(version, name, checksum), build),
+      code("migration-checksum-drift"),
+      `${version} ${name} ${checksum.slice(0, 8)}`,
+    );
+  // The first checksum is accepted only where the build's 108 is that file:
+  // a build whose 108 is something else refuses it.
+  const otherBuild = build.map((f) =>
+    f.version === 108 ? { ...f, file: "108-m108.sql" } : f,
+  );
+  assert.throws(
+    () => compareApplied(applied(108, "108-m108.sql", first), otherBuild),
     code("migration-checksum-drift"),
   );
 });

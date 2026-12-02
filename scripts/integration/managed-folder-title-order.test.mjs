@@ -7,14 +7,24 @@
 // pages A to Z (natural numbers, case- and accent-blind, ties by id) with no
 // duplicate and no gap, for drafts and the published library alike; a cursor
 // position from the id order is refused as an invalid cursor.
+//
+// DG-519: migration 108 first indexed the whole title, which failed on a
+// database holding a title longer than the btree row limit (an older title,
+// written before the application capped titles). The last two tests migrate
+// such a database, and one that ran the first 108, to this build's schema.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { indexPublication } from "../../server/managed/search-text.mjs";
-import { migrateManaged } from "../migrate-managed.mjs";
+import { SUPERSEDED_CHECKSUMS, migrateManaged } from "../migrate-managed.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 const connectionString = process.env.ATLAS_DB_TEST_URL;
@@ -26,29 +36,98 @@ if (
 )
   throw Error("Run only via scripts/test-managed-db.mjs");
 
-/** A fresh migrated database, dropped after the test. */
-async function database(t) {
+/** The stores open on each test database, closed before it is dropped. */
+const openStores = new Map();
+
+/**
+ * A fresh empty database, dropped after the test (its stores closed first).
+ * Returns its connection string.
+ */
+async function emptyDatabase(t) {
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   const name = `atlas_order_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE DATABASE ${name}`);
   const url = new URL(connectionString);
   url.pathname = `/${name}`;
-  await migrateManaged({ connectionString: url.href, ssl: false });
-  const store = createPostgresStore({ connectionString: url.href, ssl: false });
+  openStores.set(url.href, []);
   t.after(async () => {
-    await store.close();
+    for (const store of openStores.get(url.href)) await store.close();
+    openStores.delete(url.href);
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.end();
   });
+  return url.href;
+}
+
+/** A store on the test database `url`, closed before the database drops. */
+function storeOn(url) {
+  const store = createPostgresStore({ connectionString: url, ssl: false });
+  openStores.get(url).push(store);
   return store;
 }
 
+/** A fresh migrated database, dropped after the test. */
+async function database(t) {
+  const url = await emptyDatabase(t);
+  await migrateManaged({ connectionString: url, ssl: false });
+  return storeOn(url);
+}
+
+const migrations = fileURLToPath(
+  new URL("../../server/managed/migrations/", import.meta.url),
+);
+
+/**
+ * A migration folder holding this build's migrations 1 to `through`, and,
+ * when `last` is given, that file as the next one (`as` its name): the
+ * schema of an older database.
+ */
+async function olderMigrations(t, through, last) {
+  const dir = await mkdtemp(join(tmpdir(), "atlas-older-migrations-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const file of await readdir(migrations))
+    if (
+      /^\d{3}-[a-z0-9-]+\.sql$/.test(file) &&
+      Number(file.slice(0, 3)) <= through
+    )
+      await copyFile(join(migrations, file), join(dir, file));
+  if (last) await copyFile(fileURLToPath(last.from), join(dir, last.as));
+  return dir;
+}
+
+/**
+ * `prefix` and `length` random characters: lower-case Latin letters, or,
+ * with `wide`, characters outside the Basic Multilingual Plane (four bytes
+ * each in UTF-8, and random, so no compression shrinks an index row).
+ */
+const randomTitle = (prefix, length, { wide = false } = {}) =>
+  prefix +
+  Array.from({ length }, () =>
+    wide
+      ? String.fromCodePoint(0x20000 + randomInt(0, 0xa000))
+      : String.fromCharCode(0x61 + randomInt(0, 26)),
+  ).join("");
+
+/** The definitions of migration 108's two title indexes. */
+async function titleIndexes(url) {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      "SELECT c.relname AS name, pg_get_indexdef(c.oid) AS def FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('documents_folder_title_scan','documents_visibility_title_scan') ORDER BY 1",
+    );
+    return rows;
+  } finally {
+    await client.end();
+  }
+}
+
 /** A signed-in employee with a stored session. */
-async function employee(store, displayName) {
+async function employee(store, displayName, objectId = randomUUID()) {
   const now = Date.now();
   const subject = await store.transaction((tx) =>
-    tx.subjects.upsert({ tenantId, objectId: randomUUID(), displayName }),
+    tx.subjects.upsert({ tenantId, objectId, displayName }),
   );
   const session = await store.transaction((tx) =>
     tx.sessions.create({
@@ -79,6 +158,16 @@ const audit = (actor) => ({
   requestId: randomUUID(),
 });
 
+/** Grants `owner` the folder-owner role on `folderId`, in `tx`. */
+const ownerGrant = (tx, owner, folderId) =>
+  tx.grants.add({
+    folderId,
+    tenantId,
+    principalType: "user",
+    objectId: owner.objectId,
+    role: "folder-owner",
+  });
+
 /** A restricted folder owned by `owner` alone. */
 function folder(store, owner, name) {
   return store.transaction(
@@ -89,13 +178,7 @@ function folder(store, owner, name) {
         ownerIds: [owner.id],
         accessMode: "restricted",
       });
-      await tx.grants.add({
-        folderId: f.id,
-        tenantId,
-        principalType: "user",
-        objectId: owner.objectId,
-        role: "folder-owner",
-      });
+      await ownerGrant(tx, owner, f.id);
       return f;
     },
     { policyMutation: true },
@@ -421,4 +504,217 @@ test("a folder's published library pages A to Z by its shown title", async (t) =
     }),
     (e) => e.code === "invalid-cursor",
   );
+});
+
+/**
+ * Writes `title` on the document `id` directly, as Atlas wrote titles before
+ * it capped them, with the audit entry every document change needs.
+ */
+async function retitle(tx, actor, id, title) {
+  const { rows } = await tx.query(
+    "UPDATE documents SET title=$2,version=version+1 WHERE id=$1 RETURNING version",
+    [id, title],
+  );
+  await tx.audit.append({
+    ...audit(actor),
+    resourceId: id,
+    resourceVersion: String(rows[0].version),
+  });
+}
+
+/**
+ * DG-519: an older database, created at schema `through` through the store
+ * of that time, with titles written directly, as Atlas wrote them before it
+ * capped them. The folder `team` holds `titles(20)`, two of them replaced by
+ * the longest titles a reader can still be shown (the API's 512 characters,
+ * at most 2048 bytes): 512 Latin characters, and 512 characters of four
+ * bytes each. The folder `attic` holds two titles no index row can hold
+ * whole (past 2704 bytes); it is never listed, since no reader can be shown
+ * them. Returns the documents and the folder owner's object id.
+ */
+async function olderFolders(t, url, through) {
+  await migrateManaged({
+    connectionString: url,
+    ssl: false,
+    directory: await olderMigrations(t, through),
+  });
+  const older = storeOn(url);
+  const objectId = randomUUID();
+  const author = await older.transaction((tx) =>
+    tx.subjects.upsert({ tenantId, objectId, displayName: "Owner" }),
+  );
+  const folders = await older.transaction(
+    async (tx) => {
+      const made = [];
+      for (const name of ["Older team", "Older attic"])
+        made.push(
+          await tx.folders.create({
+            audit: audit(author),
+            name,
+            ownerIds: [author.id],
+            accessMode: "restricted",
+          }),
+        );
+      return made;
+    },
+    { policyMutation: true },
+  );
+  const long = [
+    randomTitle("Legacy ", 505),
+    randomTitle("", 512, { wide: true }),
+  ];
+  const oversized = [
+    randomTitle("Attic ", 1000, { wide: true }),
+    randomTitle("attic ", 700, { wide: true }),
+  ];
+  for (const title of oversized)
+    assert.ok(Buffer.byteLength(title) > 2704, "past the btree row limit");
+  const made = await older.transaction(async (tx) => {
+    const docs = [];
+    for (const title of titles(20, "older"))
+      docs.push(await createIn(tx, author, folders[0].id, title, "shared"));
+    for (const [i, title] of long.entries()) {
+      await retitle(tx, author, docs[i].id, title);
+      docs[i] = { ...docs[i], title };
+    }
+    for (const title of oversized) {
+      const doc = await createIn(tx, author, folders[1].id, "Attic", "shared");
+      await retitle(tx, author, doc.id, title);
+    }
+    return docs;
+  });
+  return { made, team: folders[0], objectId, long, oversized };
+}
+
+/** Every page of the folder `team`'s shared drafts for `owner`, A to Z. */
+async function assertFolderPages(store, owner, team, made) {
+  const reads = createManagedReadServices({ store, tenantId });
+  for (const limit of [1, 3, 50]) {
+    const { items } = await allPages((position) =>
+      reads.scan({
+        actor: owner,
+        collection: "documents",
+        filters: { visibility: "shared", folderId: team.id },
+        position,
+        limit,
+      }),
+    );
+    assertTitleOrder(
+      items,
+      made.map((d) => d.id),
+      `folder, limit ${limit}`,
+    );
+    // Each title is listed whole, not cut to the key's 512 characters.
+    assert.deepEqual(
+      items.map((item) => item.title).sort(),
+      made.map((d) => d.title).sort(),
+    );
+  }
+}
+
+/** Both title indexes key on the title's first 512 characters. */
+async function assertBoundedIndexes(url) {
+  const indexes = await titleIndexes(url);
+  assert.deepEqual(
+    indexes.map((i) => i.name),
+    ["documents_folder_title_scan", "documents_visibility_title_scan"],
+  );
+  for (const { name, def } of indexes)
+    assert.match(
+      def,
+      /, \(?lower\("?left"?\(title, 512\)\)\)? COLLATE (?:public\.)?atlas_title, id\) WHERE \(deleted_at IS NULL\)$/,
+      name,
+    );
+}
+
+/** The stored titles of documents in `url` longer than `bytes`. */
+async function titlesPast(url, bytes) {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      "SELECT title FROM documents WHERE octet_length(title)>$1",
+      [bytes],
+    );
+    return rows.map((r) => r.title).sort();
+  } finally {
+    await client.end();
+  }
+}
+
+test("DG-519: a database with titles past the index row limit migrates, and a folder of long titles pages A to Z", async (t) => {
+  const url = await emptyDatabase(t);
+  const { made, team, objectId, oversized } = await olderFolders(t, url, 107);
+  // Migration 108 as it first landed refused this database: "index row
+  // size ... exceeds btree version 4 maximum 2704".
+  await migrateManaged({ connectionString: url, ssl: false });
+  await assertBoundedIndexes(url);
+  assert.deepEqual(await titlesPast(url, 2704), [...oversized].sort());
+  const store = storeOn(url);
+  const owner = await employee(store, "Owner", objectId);
+  await store.transaction((tx) => ownerGrant(tx, owner, team.id), {
+    policyMutation: true,
+  });
+  // A page that ends on a 512-character title continues: its position is
+  // the whole title, the order key's prefix, counted by code point.
+  await assertFolderPages(store, owner, team, made);
+});
+
+test("DG-519: a database that ran migration 108 as it first landed migrates on without drift", async (t) => {
+  const url = await emptyDatabase(t);
+  // Schema 108 with the first text of migration 108 (whole-title indexes).
+  await migrateManaged({
+    connectionString: url,
+    ssl: false,
+    directory: await olderMigrations(t, 107, {
+      from: new URL(
+        "../fixtures/migrations/108-folder-title-order.first.sql",
+        import.meta.url,
+      ),
+      as: "108-folder-title-order.sql",
+    }),
+  });
+  const before = await titleIndexes(url);
+  assert.equal(before.length, 2);
+  for (const { def } of before) assert.doesNotMatch(def, /512/);
+  const result = await migrateManaged({ connectionString: url, ssl: false });
+  assert.equal(result.version, SUPPORTED_SCHEMA_VERSION);
+  await assertBoundedIndexes(url);
+  // The row of 108 keeps the checksum it recorded, and the run is repeatable.
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      "SELECT checksum FROM schema_migrations WHERE version=108",
+    );
+    assert.deepEqual(rows, [
+      { checksum: SUPERSEDED_CHECKSUMS[108].checksums[0] },
+    ]);
+  } finally {
+    await client.end();
+  }
+  assert.deepEqual(
+    await migrateManaged({ connectionString: url, ssl: false }),
+    { version: SUPPORTED_SCHEMA_VERSION, applied: 0 },
+  );
+  // A title past the row limit can be stored again, and a folder of long
+  // titles pages A to Z.
+  const store = storeOn(url);
+  const owner = await employee(store, "Owner");
+  const team = await folder(store, owner, "Team");
+  const attic = await folder(store, owner, "Attic");
+  const oversized = randomTitle("Attic ", 1000, { wide: true });
+  const made = await store.transaction(async (tx) => {
+    const docs = [];
+    for (const title of titles(8, "after"))
+      docs.push(await createIn(tx, owner, team.id, title, "shared"));
+    const title = randomTitle("Legacy ", 505);
+    await retitle(tx, owner, docs[0].id, title);
+    docs[0] = { ...docs[0], title };
+    const doc = await createIn(tx, owner, attic.id, "Attic", "shared");
+    await retitle(tx, owner, doc.id, oversized);
+    return docs;
+  });
+  assert.deepEqual(await titlesPast(url, 2704), [oversized]);
+  await assertFolderPages(store, owner, team, made);
 });

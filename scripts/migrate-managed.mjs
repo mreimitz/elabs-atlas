@@ -9,6 +9,36 @@ const defaultDirectory = fileURLToPath(
   new URL("../server/managed/migrations/", import.meta.url),
 );
 /**
+ * Earlier checksums of a migration whose text was changed after it landed,
+ * by version: `{ name, checksums }`. A database that applied the earlier
+ * text migrates on instead of refusing with `migration-checksum-drift`; a
+ * later migration brings it to what the changed text builds. Each entry
+ * needs a reason no release carried the earlier text: a rollback from a
+ * release with the changed text to one with the earlier text would drift.
+ *
+ * - 108 (DG-519): the first text indexed the whole title, which fails on an
+ *   older live title past the btree row limit. It landed 2026-11-30 and was
+ *   changed before any release carried it (the newest release then was
+ *   1.261107.185743, 2026-11-07); migration 125 rebuilds the indexes on a
+ *   database that ran it.
+ */
+export const SUPERSEDED_CHECKSUMS = Object.freeze({
+  108: Object.freeze({
+    name: "108-folder-title-order.sql",
+    checksums: Object.freeze([
+      "fa5d3bfd9bdbe5f38f2e9f4725a5db4e662c0a25b65f7801884a51120bf0bff0",
+    ]),
+  }),
+});
+const superseded = (version, name, checksum) => {
+  const entry = Object.hasOwn(SUPERSEDED_CHECKSUMS, version)
+    ? SUPERSEDED_CHECKSUMS[version]
+    : null;
+  return Boolean(
+    entry && entry.name === name && entry.checksums.includes(checksum),
+  );
+};
+/**
  * What a migration run does with the rows `schema_migrations` already holds
  * (`applied`, by version) and this build's migration files (`migrations`).
  * Every row this build has a file for must match it (version, name,
@@ -19,6 +49,10 @@ const defaultDirectory = fileURLToPath(
  * add-only migration migrates cleanly (DG-496); any other newer row (unmarked
  * or no-rollback) refuses with `migration-schema-newer`, and a gap among them
  * with `migration-checksum-drift`.
+ *
+ * One exception, `SUPERSEDED_CHECKSUMS`: a migration changed after it landed
+ * also matches the checksum its earlier text recorded. Only these exact
+ * (version, name, checksum) triples are accepted.
  */
 export function compareApplied(applied, migrations) {
   const shared = Math.min(applied.length, migrations.length);
@@ -28,7 +62,8 @@ export function compareApplied(applied, migrations) {
     if (
       old.version !== next.version ||
       old.name !== next.file ||
-      old.checksum !== next.checksum
+      (old.checksum !== next.checksum &&
+        !superseded(old.version, old.name, old.checksum))
     )
       throw new StoreError("migration-checksum-drift");
   }

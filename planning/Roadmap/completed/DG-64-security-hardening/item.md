@@ -2,25 +2,24 @@
 type: "Roadmap Item"
 title: "Managed threat model and cross-surface security hardening"
 description: "Managed threat model and cross-surface security hardening"
-tags: ["roadmap","DG-64","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-12-01T22:00:00Z"
-status: "active"
+tags: ["roadmap", "DG-64", "internal-v1", "azure-internal", "M4", "P0"]
+timestamp: "2026-12-02T08:23:20Z"
+status: "done"
+depends_on: ["DG-72", "DG-73", "DG-75", "DG-76", "DG-58"]
+effort: "L (estimate; revalidate before implementation)"
+mcp: "n/a: security hardening, no new capability"
+milestone: "M4"
 priority: "P0"
 release: "internal-v1"
-milestone: "M4"
-track: "azure-internal"
-effort: "L (estimate; revalidate before implementation)"
-depends_on: ["DG-72","DG-73","DG-75","DG-76","DG-58"]
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
-mcp: "n/a: security hardening, no new capability"
+track: "azure-internal"
 ---
-
 
 # DG-64 — Managed threat model and cross-surface security hardening
 
 **Internal V1 priority: professional organization employee platform.** No deferred V2 item is a release prerequisite.
 
-Planning only. Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. This item is not implementation or deployment authorization.
+Planning only. Read [CURRENT.md](../../plans/current.md), the [deployment concept](../../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. This item is not implementation or deployment authorization.
 
 ## Finding and scope
 

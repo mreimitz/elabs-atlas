@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Deploy kit with the compose and Azure targets"
 description: "One tool rolls out an edition from its deploy folder: resolve the image to a digest, migrate, switch the app, check the version and readiness. Docker Compose and Azure are the two supported targets."
 tags: ["roadmap", "DG-402"]
-timestamp: "2026-11-30T18:00:00Z"
-status: "active"
+timestamp: "2026-12-02T08:15:32Z"
+status: "done"
 depends_on: ["DG-391", "DG-393"]
 mcp: "n/a: deployment tooling, no hosted capability"
 ---

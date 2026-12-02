@@ -41,6 +41,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner confirms the read-limit numbers (4 concurrent, 500 waiting, 60 s) for attached images (from DG-151)
 - [ ] The owner decides workload sizes for the load test, so the proposed 1000 ms p95 budget can be confirmed (from DG-62)
 - [ ] The owner decides HSTS subdomain scope, icon allowlist, media cache lifetime, `/api/version` contents and the prompt-injection stance (from DG-64)
+- [ ] The owner decides which proxies the sign-in limiters trust for the client address: behind the edition kit's proxy or the Azure ingress every client shares one bucket, so one client can throttle every sign-in, the break-glass sign-in included (accepted risk until then; `docs/managed-threat-model.md`, password guessing row) (from DG-64)
 - [ ] The owner confirms the corporate decisions that are still open (retention, operations and the other named gates) and records each with its accountable owner (from DG-71, DG-65)
 - [ ] Three colleagues not briefed on the pilot story find the takeaway, enter a topic, return and name the next action, on desktop and phone, and the result is written as a finding (from DG-292)
 - [ ] The reviewer of 2026-11-20 gives the steps for "Inspect does not work" on the story map, and the report is reproduced or closed (from DG-385)
@@ -111,6 +112,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A run of an edition's registry task (`deploy/azure/release-task.yaml`), checking that the task runs the copied release scripts (`deploy/azure/release.sh` and the others, byte-identical to Atlas's `scripts/deploy/`); watch the first live `/release` after DG-402 run Atlas's `scripts/deploy/azure-release.sh` the same way (from DG-402)
 - [ ] The edition template's smoke step (`edition-template/smoke.sh`) on a working Docker engine: the built tag's throwaway `deploy/compose` stack answers `/health/ready` and is torn down (DG-393 acceptance 5; the local run stopped at a hung certificate container) (from DG-393)
 - [ ] The edition template's push and deploy steps live: `push.sh` pushes a C6 tag to a registry and prints its digest, and `deploy/compose/deploy.sh` deploys by that digest; the app container's image reference equals the `<image>@sha256:` reference the script compares, so far seen only with a stubbed docker (from DG-393)
+- [ ] The edition template's compose stack with its host port published and the render service's outbound route open (the local proof made both networks internal, so neither was exercised), and build step 1 with a builder pulled by its registry digest, which needs a published builder (from DG-393)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 

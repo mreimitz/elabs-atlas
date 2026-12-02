@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Pack contract 2 and the pack test kit"
 description: "Organization packs declare the Atlas versions they work with, carry no deployment settings, and test themselves only through a published test kit."
 tags: ["roadmap", "DG-392"]
-timestamp: "2026-11-29T18:49:35Z"
-status: "active"
+timestamp: "2026-12-02T08:14:55Z"
+status: "done"
 depends_on: ["DG-390"]
 mcp: "n/a: pack format and build tooling, no hosted capability"
 ---
@@ -21,10 +21,10 @@ A pack that names deployment hosts cannot be public or reused, and a pack whose 
 
 ## Milestones
 
-- [ ] Loader accepts contracts 1 and 2; the atlas range is required in 2 and checked at build and at atlas pack check
-- [ ] deploy.* leaves the pack; local.*, guard.* and fork.json remain only for source forks
-- [ ] Pack test kit that the neutral pack's checks run on alone
-- [ ] Documentation and schema of contract 2, compared by a test
+- [x] Loader accepts contracts 1 and 2; the atlas range is required in 2 and checked at build and at atlas pack check
+- [x] deploy.* leaves the pack; local.*, guard.* and fork.json remain only for source forks
+- [x] Pack test kit that the neutral pack's checks run on alone
+- [x] Documentation and schema of contract 2, compared by a test
 
 ## Acceptance
 

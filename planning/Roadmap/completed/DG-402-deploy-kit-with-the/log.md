@@ -1,5 +1,9 @@
 # Deploy kit with the compose and Azure targets Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Built (wp/DG-402-a)**: `edition-template/deploy/deploy.sh <target>`, one entry for every target, checks that `deploy/<target>/settings.json` names its folder and runs that target's `deploy.sh`. The compose target now starts the digest as a `candidate` service first (same image, environment and checks as the app, the migration and grants run before it), checks the running image, `/api/version` against the image's release labels and `/health/ready`, and only then switches `EDITION_IMAGE`; a failed candidate is removed and the app is not switched. The azure target holds today's release and rollout scripts as byte-identical copies of Atlas's `scripts/deploy/` (regular files, compared by a test; an earlier draft linked them, replaced before landing because a registry task's clone or an archive may drop a link), adds an edition mode to `release.sh` (three images by digest from the registry), an edition `release-task.yaml`, and a `deploy.sh` that starts the task and waits for its run. Backup: a `backup` service and `backup.sh` with a cron line and a systemd timer for compose (02:00 UTC, the Azure job's schedule); both targets documented in Atlas's `docs/edition-repository.md`.

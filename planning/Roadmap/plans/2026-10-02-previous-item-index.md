@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "apps/diagram — roadmap"
 description: "Superseded roadmap index from before the 2026-10-02 replan."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-01T20:09:09Z"
+timestamp: "2026-12-02T08:23:20Z"
 status: "archived"
 ---
 
@@ -117,7 +117,7 @@ v1 (DG-01 … DG-19) is done. Track 2 turns the MVP into **Atlas**. Same rules: 
 | [DG-61](../completed/DG-61-product-ci/item.md) | 4 | Product CI: separate workflow for the app (later server) — contract, corpus, local-mode smoke, browser tests; library gates untouched | DG-21, DG-60 | N9, N2 | planned |
 | [DG-62](../DG-62-performance-harness/item.md) | 4 | Performance budgets + harness (N4) in the app's CI | DG-30, DG-38, DG-23 | N4 | planned |
 | [DG-63](../DG-63-first-library-harvest/item.md) | 4 | First library harvest track (P4) proposed from the inventory; app re-pointed at library versions as they land | DG-27, DG-28, DG-19 | N10 | planned |
-| [DG-64](../DG-64-security-hardening/item.md) | 4 | Security hardening: markdown without raw HTML, SVG sanitising, limits, CSP, MCP 'text is data' | DG-25, DG-35, DG-43 | N5 | planned |
+| [DG-64](../completed/DG-64-security-hardening/item.md) | 4 | Security hardening: markdown without raw HTML, SVG sanitising, limits, CSP, MCP 'text is data' | DG-25, DG-35, DG-43 | N5 | planned |
 | [DG-65](../completed/DG-65-data-classification-retention/item.md) | 5 | Data classification & retention; DPA-ready data-handling doc | DG-57, DG-56 | N8 | planned |
 | [DG-34](../DG-34-closure/item.md) | 4    | Closure: examples rebuilt as Atlas showcases (one composite landscape, one story with 6 steps, one phased migration), harvest inventory v2, plan §9 assumptions confirmed, maintainer acceptance | all incl. DG-36…42 | — | planned |
 

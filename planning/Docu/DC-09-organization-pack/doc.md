@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-12-01T15:55:51Z"
+timestamp: "2026-12-02T08:14:55Z"
 status: "current"
 ---
 
@@ -243,6 +243,20 @@ Completed 2026-11-23. Roadmap item: [DG-359](/Roadmap/completed/DG-359-neutral-p
 **Where the code lives:**
 
 - `scripts/tests/`
+
+### DG-392 — Pack contract 2 and the pack test kit
+
+Completed 2026-12-02. Roadmap item: [DG-392](/Roadmap/completed/DG-392-pack-contract-2-and/item.md).
+
+**Shipped:** Organization packs use contract 2: the atlas version range is required and checked at load, at atlas pack check and before every build step; deploy settings left the pack for deploy/azure/settings.json, and local and guard stay for source forks only. Pack checks run on the pack test kit alone, and a test compares the contract 2 schema with the docs.
+
+**Planned vs delivered:** The loader reads contract 2 only and refuses a contract 1 pack with the steps to convert it, instead of accepting both (owner decision 2026-11-29); acceptance 1 and 4 are replaced accordingly
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-460 — An organization pack adds its own release entries
 

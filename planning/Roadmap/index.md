@@ -44,14 +44,11 @@
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
-* [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
-* [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
 * [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
 * [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
 * [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [SCIM provisioning](DG-400-scim-provisioning/) - Browse scim provisioning.
-* [Deploy kit with the compose and Azure targets](DG-402-deploy-kit-with-the/) - Browse deploy kit with the compose and azure targets.
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
@@ -81,7 +78,6 @@
 * [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
-* [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.
 * [Protected backups and verified one-hour/four-hour recovery](DG-80-backup-restore/) - Browse protected backups and verified one-hour/four-hour recovery.
 * [Operational telemetry, audit, alerting, and service ownership](DG-81-managed-observability/) - Browse operational telemetry, audit, alerting, and service ownership.

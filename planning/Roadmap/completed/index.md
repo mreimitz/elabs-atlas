@@ -292,10 +292,13 @@
 * [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Builder image and the atlas command](DG-390-builder-image-and-the/) - Browse builder image and the atlas command.
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
+* [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
+* [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
 * [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
 * [Team sign-in: invite anyone by email](DG-398-team-sign-in-invite/) - Browse team sign-in: invite anyone by email.
 * [Enterprise single sign-on over OIDC or SAML](DG-399-enterprise-single-sign-on/) - Browse enterprise single sign-on over oidc or saml.
 * [Setup wizard on an empty database](DG-401-setup-wizard-on-an/) - Browse setup wizard on an empty database.
+* [Deploy kit with the compose and Azure targets](DG-402-deploy-kit-with-the/) - Browse deploy kit with the compose and azure targets.
 * [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
@@ -396,6 +399,7 @@
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.
 * [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
+* [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
 * [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.

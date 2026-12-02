@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T08:17:16Z"
+timestamp: "2026-12-02T08:23:20Z"
 status: "active"
 ---
 
@@ -77,14 +77,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
-* [DG-392-pack-contract-2-and](DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `active`
-* [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `active`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `active`
-* [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
@@ -114,7 +111,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-521-prune-stored-request-answers](DG-521-prune-stored-request-answers/item.md) — Prune stored request answers and guard the mailer and sign-in engine addresses · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
-* [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`
 * [DG-80-backup-restore](DG-80-backup-restore/item.md) — Protected backups and verified one-hour/four-hour recovery · `active`
 * [DG-81-managed-observability](DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `active`
@@ -412,10 +408,13 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-389-release-versions-image-labels](completed/DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `done`
 * [DG-390-builder-image-and-the](completed/DG-390-builder-image-and-the/item.md) — Builder image and the atlas command · `done`
 * [DG-391-release-scripts-channels-and](completed/DG-391-release-scripts-channels-and/item.md) — Release scripts, channels and the upgrade check · `done`
+* [DG-392-pack-contract-2-and](completed/DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `done`
+* [DG-393-edition-repository-template](completed/DG-393-edition-repository-template/item.md) — Edition repository template · `done`
 * [DG-397-personal-sign-in-with](completed/DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `done`
 * [DG-398-team-sign-in-invite](completed/DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `done`
 * [DG-399-enterprise-single-sign-on](completed/DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `done`
 * [DG-401-setup-wizard-on-an](completed/DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `done`
+* [DG-402-deploy-kit-with-the](completed/DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `done`
 * [DG-403-mail-scheduler-and-storage](completed/DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
@@ -516,6 +515,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
+* [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`
 * [DG-69-catalog-update-new-entries](completed/DG-69-catalog-update-new-entries/item.md) — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it · `done`

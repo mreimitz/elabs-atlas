@@ -1,5 +1,9 @@
 # Edition repository template Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 2 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **The five C5 steps as plain commands and a disabled workflow (milestone 4, branch wp/DG-393-e)**: `edition-template/smoke.sh` (step 3) starts the built tag as a throwaway `deploy/compose` stack under its own project (`<COMPOSE_PROJECT_NAME>-smoke`, refusing the deployment's own), runs `up --wait`, requests `/health/ready` on the published port, and always ends with `down -v`; `push.sh` (step 4) pushes only a C6 tag and prints `<image>@sha256:...`; `deploy/compose/deploy.sh` (step 5, the compose deploy kit) refuses a tag, replaces the one `EDITION_IMAGE` line of the env file through a temporary file renamed over it, runs `up --wait` with `EDITION_IMAGE` removed from its own environment, checks the app container runs the digest and answers `/api/version` and `/health/ready`, and on failure prints the command that rolls back. `build.sh` now records its tag. Milestone 4 stays for the lead to tick.

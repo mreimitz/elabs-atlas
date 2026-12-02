@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T07:50:09Z"
+timestamp: "2026-12-02T08:23:20Z"
 status: "current"
 ---
 
@@ -2236,6 +2236,34 @@ Completed 2026-11-29. Roadmap item: [DG-391](/Roadmap/completed/DG-391-release-s
 
 - `scripts/release/`
 
+### DG-392 — Pack contract 2 and the pack test kit
+
+Completed 2026-12-02. Roadmap item: [DG-392](/Roadmap/completed/DG-392-pack-contract-2-and/item.md).
+
+**Shipped:** Organization packs use contract 2: the atlas version range is required and checked at load, at atlas pack check and before every build step; deploy settings left the pack for deploy/azure/settings.json, and local and guard stay for source forks only. Pack checks run on the pack test kit alone, and a test compares the contract 2 schema with the docs.
+
+**Planned vs delivered:** The loader reads contract 2 only and refuses a contract 1 pack with the steps to convert it, instead of accepting both (owner decision 2026-11-29); acceptance 1 and 4 are replaced accordingly
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-393 — Edition repository template
+
+Completed 2026-12-02. Roadmap item: [DG-393](/Roadmap/completed/DG-393-edition-repository-template/item.md).
+
+**Shipped:** An edition repository template declares its edition in atlas.edition.json, checked by atlas pack check --edition; it builds the organization's image in the Atlas builder with the contract labels and tag scheme, ships a one-machine compose setup of edition, operations, render and PostgreSQL whose sign-in needs no cloud account (a sign-in on that stack was not shown: the proof ran before the setup wizard, DG-401, shipped), and runs the release steps as plain commands with a matching workflow left disabled.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A smoke run of the compose stack reaching readiness on a working Docker engine, with the published host port and the render service's outbound route, moved to DG-456 (pilot acceptance); Release step 5 by digest after a registry push, and step 1 with a builder pulled by registry digest, moved to DG-456 (pilot acceptance)
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-397 — Personal sign-in with Better Auth
 
 Completed 2026-11-30. Roadmap item: [DG-397](/Roadmap/completed/DG-397-personal-sign-in-with/item.md).
@@ -2303,6 +2331,20 @@ Completed 2026-12-01. Roadmap item: [DG-401](/Roadmap/completed/DG-401-setup-wiz
 
 - `server/managed/`
 - `src/managed/setup/`
+
+### DG-402 — Deploy kit with the compose and Azure targets
+
+Completed 2026-12-02. Roadmap item: [DG-402](/Roadmap/completed/DG-402-deploy-kit-with-the/item.md).
+
+**Shipped:** An edition deploys with one kit that reads deploy/<target>/settings.json: the compose target starts the new digest as a candidate, checks its image, version and readiness and only then switches, and the azure target carries today's registry task and rollout scripts. Backup schedules are documented and ready-made for both targets.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A live compose rollout on a real Docker engine, an Azure target rollout, an edition registry task run, and a backup and restore on both targets moved to DG-456 (pilot acceptance); Follow-ups not built and not yet filed as an item: a lock against two compose rollouts at once, checking the candidate without a loopback port, and the edition's own version in /api/version
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-403 — Mail, scheduler and storage ports
 
@@ -3075,6 +3117,20 @@ Completed 2026-12-01. Roadmap item: [DG-61](/Roadmap/completed/DG-61-product-ci/
 - `scripts/deploy/release-commit.sh`
 - `infra/azure/release-task.yaml`
 - `.claude/commands/release.md`
+
+### DG-64 — Managed threat model and cross-surface security hardening
+
+Completed 2026-12-02. Roadmap item: [DG-64](/Roadmap/completed/DG-64-security-hardening/item.md).
+
+**Shipped:** The hosted platform has a reviewed threat model covering every surface added up to 2026-12-01, each row with its defence and the test that proves it or a named disposition, and hardening across the API and /mcp: HSTS, a JSON depth limit, hostile SVG refusals, YAML resource bounds at every write, the address guard on connection tests with an 'address refused' result, cross-person Idempotency-Key and unreadable-evidence tests, the edition kit's owner-only env file and the single sign-on reset limits. The two release identities no longer hold Contributor: three custom release roles are assigned only on the resources a release touches, so neither reaches the restore job or its executions (static test with revert proof).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Stored request answers are never pruned, and the running mailer and the enterprise sign-in engine connect without the address guard: DG-521; Every check against a deployed environment, the ingress limit in front of /mcp, the log sink and its retention, and a full /release under the release roles (with the group-wide app list, the secret-list actions and the role replication delay) moved to DG-456 (pilot acceptance); Owner decisions moved to DG-456: HSTS subdomain scope, icon allowlist, media cache lifetime, /api/version contents, the prompt-injection stance, and which proxies the sign-in limiters trust; Not closed by the release roles: a release identity sets the atlas-migrate image, which a restore copies; mitigated by the 15-minute session check and signing out (threat model, DG-80 rows)
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-65 — Data lifecycle, deletion recovery, and approved retention
 

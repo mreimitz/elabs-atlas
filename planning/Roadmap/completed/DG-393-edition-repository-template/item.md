@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Edition repository template"
 description: "A small template repository, holding no Atlas source, from which an organization builds its own edition: a declaration file, a Dockerfile on the builder image, the pack, and one deploy folder per target."
 tags: ["roadmap", "DG-393"]
-timestamp: "2026-11-30T21:00:00Z"
-status: "active"
+timestamp: "2026-12-02T08:15:13Z"
+status: "done"
 depends_on: ["DG-390", "DG-391", "DG-392"]
 mcp: "n/a: build and packaging, no hosted capability"
 ---
@@ -23,8 +23,8 @@ Today an edition is a fork that merges from upstream. A template that pins a rel
 
 - [x] atlas.edition.json with its schema and the check atlas pack check --edition
 - [x] Template Dockerfile, labels of contract C3 and the tag scheme of C6
-- [ ] deploy/compose as the reference target: edition, operations, render and PostgreSQL on one machine
-- [ ] The five steps of contract C5 as plain commands, plus a workflow file that runs the same ones, left disabled
+- [x] deploy/compose as the reference target: edition, operations, render and PostgreSQL on one machine
+- [x] The five steps of contract C5 as plain commands, plus a workflow file that runs the same ones, left disabled
 
 ## Acceptance
 

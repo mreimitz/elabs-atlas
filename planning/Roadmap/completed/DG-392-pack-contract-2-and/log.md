@@ -1,5 +1,9 @@
 # Pack contract 2 and the pack test kit Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08, DC-09. 4 milestone(s) ticked. (task board waived)
+
 ## 2026-11-29
 
 * **Landed (lead)**: Reviewer PASS after fix rounds (schema v2 and the test kit in the images; every checks script scanned, `node:module` refused; symbolic links under checks refused). Evidence on 4414f714: `pnpm build:managed && pnpm image:managed && pnpm smoke:managed` exit 0, 32 of 32 checks, migrations 101 of 101; `pnpm image:builder && pnpm smoke:builder` exit 0: `atlas pack check --pack acme` and `atlas build --pack acme --ops` pass in the builder image with no network (contract B criterion 3); DB suite hosted-catalog-store exit 0 (2 pass, 4 skipped because the neutral pack seeds no curated catalog collection, as at base). The full proof runs once on the merged batch.

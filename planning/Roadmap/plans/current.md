@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-02T05:29:40Z"
+timestamp: "2026-12-02T10:27:01Z"
 status: "active"
 ---
 
@@ -158,7 +158,7 @@ scene adapters), [DG-290](../completed/DG-290-native-scene-adapters/item.md) (na
 (Explore), [DG-293](../DG-293-story-studio/item.md) (studio),
 [DG-294](../DG-294-reusable-sections/item.md) (reusable sections),
 [DG-295](../DG-295-story-readiness-and-recovery/item.md) (readiness and recovery) and
-[DG-296](../DG-296-story-follow-up/item.md) (follow-up). The eight planned deck items DG-223 to
+[DG-296](../completed/DG-296-story-follow-up/item.md) (follow-up). The eight planned deck items DG-223 to
 DG-230 carry an amendment section each, approved with the plan; their brief of 2026-10-24 stays
 binding as amended. Every item stays planned until briefed. Order: RS-26 studies 1, 9 and 10, then
 DG-287 → DG-288 → DG-289, then scenes (DG-223, DG-290, DG-224), modes (DG-291, DG-292),

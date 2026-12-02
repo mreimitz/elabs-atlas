@@ -20,7 +20,6 @@
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.
 * [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.
-* [Follow-up from a session: the scenes covered, as live references in a reviewed document](DG-296-story-follow-up/) - Browse follow-up from a session: the scenes covered, as live references in a reviewed document.
 * [Atlas authoring package and canonical skill distribution](DG-302-atlas-authoring-package/) - Browse atlas authoring package and canonical skill distribution.
 * [Discover authoring capabilities and version compatibility](DG-303-atlas-authoring-capabilities/) - Browse discover authoring capabilities and version compatibility.
 * [Focused Atlas authoring skills with shared workflow rules](DG-304-atlas-focused-authoring-skills/) - Browse focused atlas authoring skills with shared workflow rules.

@@ -210,6 +210,7 @@
 * [Story navigation controller and the scene adapter contract](DG-289-story-navigation-and-scene-adapters/) - Browse story navigation controller and the scene adapter contract.
 * [Native scene adapters: diagram, illustration, document excerpt, image, demo and video](DG-290-native-scene-adapters/) - Browse native scene adapters: diagram, illustration, document excerpt, image, demo and video.
 * [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
+* [Follow-up from a session: the scenes covered, as live references in a reviewed document](DG-296-story-follow-up/) - Browse follow-up from a session: the scenes covered, as live references in a reviewed document.
 * [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
 * [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.
 * [Catalog as its own top-level area](DG-299-catalog-top-level-area/) - Browse catalog as its own top-level area.

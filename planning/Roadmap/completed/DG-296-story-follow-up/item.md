@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Follow-up from a session: the scenes covered, as live references in a reviewed document"
 description: "After presenting, turn the session history held in the tab into a draft document in the presenter's personal area that lists the scenes covered with live references and deep links, for review before sharing with colleagues who can read the story; nothing is stored about the session beyond the draft the presenter chose to create."
 tags: ["roadmap", "DG-296"]
-timestamp: "2026-11-24T13:15:19Z"
-status: "active"
+timestamp: "2026-12-02T10:27:00Z"
+status: "done"
 depends_on: ["DG-291", "DG-292", "DG-224"]
 effort: "S (2 days)"
-priority: "P1"
 mcp: "n/a: creates its document through existing document calls"
+priority: "P1"
 ---
 
 # Follow-up from a session: the scenes covered, as live references in a reviewed document

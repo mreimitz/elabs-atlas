@@ -1,5 +1,9 @@
 # Follow-up from a session: the scenes covered, as live references in a reviewed document Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-24
 
 - **Acceptance audit, second half (browser, database, walk) — all three milestones ticked**:

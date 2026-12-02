@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-02T05:29:39Z"
+timestamp: "2026-12-02T10:27:00Z"
 status: "current"
 ---
 
@@ -365,6 +365,21 @@ Completed 2026-11-24. Roadmap item: [DG-292](/Roadmap/completed/DG-292-explore-m
 **Where the code lives:**
 
 - `src/story/`
+
+### DG-296 — Follow-up from a session: the scenes covered, as live references in a reviewed document
+
+Completed 2026-12-02. Roadmap item: [DG-296](/Roadmap/completed/DG-296-story-follow-up/item.md).
+
+**Shipped:** A reader creates a follow-up draft from the story reader's More menu (Create follow-up draft): one document in their personal Documents area listing the covered scenes in session order with live ::scene references and Explore deep links, detours nested and labelled, a revisit once at its first position, restricted scenes without title, no notes, timings or path; nothing else about the session is stored. Built under DG-412 and audited 2026-11-24 (commit 11d54f0e). Re-verified on main 56c787c9 on 2026-12-02: unit story-follow-up, story-follow-up-session, story-page-follows-head, document-print-view and document-export-markdown 87/87; DB suite managed-story-follow-up 6/6 (criteria 5, 6, 8, 10); hosted walk step storyFollowUpWalk passed (15 s).
+
+**Planned vs delivered:** Owner ruling 2026-11-22 (DG-412): the follow-up starts from the reader (its bar's More menu), not from the presenter view; milestone 1 keeps its planned wording. The presenter-side entry waits for Present mode (DG-291, still active); nothing delivered here relies on it.
+
+**Known gaps:** Criterion 6's browser half: no browser test shows a restricted entry; the two-principal DB test and the unit test are the evidence.; A live follow-up on the owner's story stays an owner step under DG-456 if the owner asks.
+
+**Where the code lives:**
+
+- `src/managed/`
+- `src/story-player/`
 
 ### DG-30 — Flow particles
 

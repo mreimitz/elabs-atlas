@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T10:07:59Z"
+timestamp: "2026-12-02T10:33:18Z"
 status: "active"
 ---
 
@@ -53,7 +53,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `blocked`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
-* [DG-296-story-follow-up](DG-296-story-follow-up/item.md) — Follow-up from a session: the scenes covered, as live references in a reviewed document · `active`
 * [DG-302-atlas-authoring-package](DG-302-atlas-authoring-package/item.md) — Atlas authoring package and canonical skill distribution · `active`
 * [DG-303-atlas-authoring-capabilities](DG-303-atlas-authoring-capabilities/item.md) — Discover authoring capabilities and version compatibility · `active`
 * [DG-304-atlas-focused-authoring-skills](DG-304-atlas-focused-authoring-skills/item.md) — Focused Atlas authoring skills with shared workflow rules · `active`
@@ -104,8 +103,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
 * [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
-* [DG-522-edition-compose-rollout-hardening](DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `planned`
-* [DG-523-folders-holding-a-legacy](DG-523-folders-holding-a-legacy/item.md) — Folders holding a legacy over-long title answer unavailable · `planned`
+* [DG-522-edition-compose-rollout-hardening](DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `active`
+* [DG-523-folders-holding-a-legacy](DG-523-folders-holding-a-legacy/item.md) — Folders holding a legacy over-long title answer unavailable · `active`
 * [DG-524-search-locked-identity-pickers](DG-524-search-locked-identity-pickers/item.md) — Search modal: locked and identity reference pickers · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -324,6 +323,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-289-story-navigation-and-scene-adapters](completed/DG-289-story-navigation-and-scene-adapters/item.md) — Story navigation controller and the scene adapter contract · `done`
 * [DG-290-native-scene-adapters](completed/DG-290-native-scene-adapters/item.md) — Native scene adapters: diagram, illustration, document excerpt, image, demo and video · `done`
 * [DG-292-explore-mode](completed/DG-292-explore-mode/item.md) — Explore mode: independent exploration with orientation, explanations and endings · `done`
+* [DG-296-story-follow-up](completed/DG-296-story-follow-up/item.md) — Follow-up from a session: the scenes covered, as live references in a reviewed document · `done`
 * [DG-297-free-form-personal](completed/DG-297-free-form-personal/item.md) — Free-form Personal and kind-free placement · `done`
 * [DG-298-public-five-sections](completed/DG-298-public-five-sections/item.md) — Public's five sections: Products, Assets, Projects, Templates, Examples · `done`
 * [DG-299-catalog-top-level-area](completed/DG-299-catalog-top-level-area/item.md) — Catalog as its own top-level area · `done`

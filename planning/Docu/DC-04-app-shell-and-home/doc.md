@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T04:58:14Z"
+timestamp: "2026-12-02T08:01:50Z"
 status: "current"
 ---
 
@@ -570,6 +570,23 @@ Completed 2026-12-02. Roadmap item: [DG-483](/Roadmap/completed/DG-483-search-mo
 **Where the code lives:**
 
 - `src/shell/search-modal/`
+
+### DG-484 — Search modal: Open and Open tab, landing on the first finding
+
+Completed 2026-12-02. Roadmap item: [DG-484](/Roadmap/completed/DG-484-search-open-and-open-tab/item.md).
+
+**Shipped:** A search result opens two ways: Open shows the asset in a tab, closes the search and lands on the first finding with the found words marked and a find bar (n of m, previous, next, clear); Open tab adds the asset as a background tab while the search keeps its question, selection and scroll, marks the row and announces the count; links carry find= and land the same way. Landed a27b7001 (main 7825cd91); walk steps searchOpenFindingWalk, searchOpenTabWalk and searchFindLinkWalk green light and dark (2026-12-01 22:07); 2026-12-02 night proof green on main (6bec6c14).
+
+**Planned vs delivered:** Stories land on the slide without marks: the scene text sits in a shadow root and the story player drops find= from the address; the Escape order on a story is proven by unit tests only. Both gaps and the story board's tooltip closing on the marks' Escape moved to DG-520.; The preview's Open tab button stays an outline button against the ui-controls rule's no-outline-buttons line; owner decision 2026-12-02 (Keep the outline), recorded as an exception in .claude/rules/ui-controls.md.
+
+**Known gaps:** Search marks and the hover-tooltip Escape order on stories (DG-520).
+
+**Where the code lives:**
+
+- `src/shell/search-modal/`
+- `src/shell/find-marks/`
+- `src/shell/pending-finding.ts`
+- `src/routes/use-hash.ts`
 
 ### DG-487 — Home reads: recent work kept on the server
 

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search modal: Open and Open tab, landing on the first finding"
 description: "A result opens two ways: Open shows the asset in a tab, closes the search and lands on the first finding with the findings marked; Open tab adds the asset as a tab behind the search, which stays open so several assets can be opened, as contract 4 section 6a of RS-38 defines."
 tags: ["roadmap", "DG-484"]
-timestamp: "2026-11-30T12:43:23Z"
-status: "active"
+timestamp: "2026-12-02T08:01:50Z"
+status: "done"
 depends_on: ["DG-482"]
-release: "unscheduled"
 mcp: "n/a: browser navigation; a hit's link and part id already reach agents through find"
+release: "unscheduled"
 ---
 
 # Search modal: Open and Open tab, landing on the first finding
@@ -34,7 +34,7 @@ Owner request of 2026-11-30. Finding the passage is only useful when opening the
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end.
 
-1. **Read first.** Section 6a, the key table (section 9) and the two Open lines of section 13 in [contract 4](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md); section 4 of [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (`&find=`); build spec sections "Preview" (action row), "Key row" and "After Open" in the [build specification](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md); state images `20-open-tab`, `21-open`, `35-dark-open`; prototype review path 13. Then the code this builds on: `src/shell/mode-store.ts` (`modeActions.addTab`, `openPaths`), `src/shell/doc-tabs.tsx` (the strip), `src/managed/tabs-persistence.ts` (how a tab is added without showing it and learns its title: `addTab(managedPath(id))` then `updateExternalDocument(path, { title, kind, folderId })`), `src/state/managed-path.ts`, `src/state/external-documents.ts`, `src/routes/use-hash.ts` (`focus`, `section`, `navigate`, `toHash`), `src/interaction/use-focus-on-open.ts` (a diagram lands on an element), `src/managed/markdown-document-workspace.tsx` and `src/managed/document-section-link.tsx` (a document lands on a section), `src/document-editor/engine/highlight.ts` (the authored highlight this must not be confused with).
+1. **Read first.** Section 6a, the key table (section 9) and the two Open lines of section 13 in [contract 4](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md); section 4 of [contract 3](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) (`&find=`); build spec sections "Preview" (action row), "Key row" and "After Open" in the [build specification](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md); state images `20-open-tab`, `21-open`, `35-dark-open`; prototype review path 13. Then the code this builds on: `src/shell/mode-store.ts` (`modeActions.addTab`, `openPaths`), `src/shell/doc-tabs.tsx` (the strip), `src/managed/tabs-persistence.ts` (how a tab is added without showing it and learns its title: `addTab(managedPath(id))` then `updateExternalDocument(path, { title, kind, folderId })`), `src/state/managed-path.ts`, `src/state/external-documents.ts`, `src/routes/use-hash.ts` (`focus`, `section`, `navigate`, `toHash`), `src/interaction/use-focus-on-open.ts` (a diagram lands on an element), `src/managed/markdown-document-workspace.tsx` and `src/managed/document-section-link.tsx` (a document lands on a section), `src/document-editor/engine/highlight.ts` (the authored highlight this must not be confused with).
 2. **Route.** `find` in `use-hash.ts` beside `focus` and `section`: the question's folded words joined by `+`, URL-encoded, at most 200 characters and 16 words; malformed or over-long is dropped and the link still opens. `toHash` writes it, the parser reads it. Unit tests in the file's existing test: round trip, the limits, a link without it unchanged.
 3. **Open tab** (the smaller half, do it first). In `src/shell/search-modal/`: `openInTab(hit)` adds the tab as `tabs-persistence.ts` does, without navigating; the modal keeps question, filters, tab, scroll position and selection, and focus returns to the field. Triggers: Shift+Enter, the "Open tab" outline button, Cmd/Ctrl+click and middle click on a row. Feedback: the tab mark on every row whose asset has a tab (read `openPaths`), and the status text "Opened in a tab · n open" or "Already open in a tab · n open" (n counts tabs opened from this modal session), announced politely. Insert mode shows "Open tab" as an icon button. Model test: `afterOpenTab(state, hit)` leaves every field of the state but the opened list unchanged.
 4. **Pending finding.** New `src/shell/pending-finding.ts`: a map from tab path to `{ link, words }`, written by `openInTab`, read and removed the first time that tab is shown (subscribe where the shown tab changes), then applied as step 5 applies it. In memory only; closing the tab forgets it. Unit test with a fake store.
@@ -46,9 +46,9 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [Contract 4](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) section 6a (binding), [contract 3](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) section 4.
-- [Build specification](../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md); state images `20`, `21`, `35` under `scripts/spikes/rs38/states/`; the [prototype](../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md) (addresses `?go=tab` and `?go=open`).
-- [Owner review notes](../../Research/RS-38-search-part-index-ranking-objectives/notes/2026-11-30-owner-review-of-the-modal.md).
+- [Contract 4](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-modal.md) section 6a (binding), [contract 3](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-contract-search-api-and-mcp.md) section 4.
+- [Build specification](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/2026-11-30-search-modal-build-spec.md); state images `20`, `21`, `35` under `scripts/spikes/rs38/states/`; the [prototype](../../../Research/RS-38-search-part-index-ranking-objectives/outputs/search-modal-prototype.md) (addresses `?go=tab` and `?go=open`).
+- [Owner review notes](../../../Research/RS-38-search-part-index-ranking-objectives/notes/2026-11-30-owner-review-of-the-modal.md).
 
 ## Decisions already taken
 
@@ -71,4 +71,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Search: order and how one orchestrator runs it](../plans/2026-11-30-search-plan.md).
+[Search: order and how one orchestrator runs it](../../plans/2026-11-30-search-plan.md).

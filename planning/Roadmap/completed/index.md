@@ -401,6 +401,7 @@
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
 * [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
+* [Folders holding a legacy over-long title answer unavailable](DG-523-folders-holding-a-legacy/) - Browse folders holding a legacy over-long title answer unavailable.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

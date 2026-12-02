@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Folders holding a legacy over-long title answer unavailable"
 description: "A folder, view or search result that holds a document whose stored title is longer than Atlas now writes (over 512 characters or 2048 bytes, written before the cap) lists and opens instead of answering unavailable, in the browser and through MCP."
 tags: ["roadmap", "DG-523"]
-timestamp: "2026-12-02T08:59:45Z"
-status: "active"
+timestamp: "2026-12-02T10:33:58Z"
+status: "done"
 mcp: "n/a: no new hosted capability; MCP shares the fixed read services"
 ---
 

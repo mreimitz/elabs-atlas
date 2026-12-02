@@ -9,4 +9,4 @@
 * **Release note wording (for `/release`)**: "Folders list their documents A to Z by title on every page, and the update now installs on sites with very long titles from earlier versions of Atlas." Not added to `src/settings/release-notes.ts`: a hand-added core draft breaks `pack-release-entries.test.mjs`, and `/release` step 1a drafts the entry.
 * **Gap found, not fixed here**: the read services refuse a title over 512 characters (the API schema's `maxLength`) or 2048 bytes (`projections.mjs`, `title-bytes`), so a folder holding such a legacy title answers `unavailable`. Follow-up candidate.
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
-* **Follow-up**: the gap (folders holding a legacy title over 512 characters or 2048 bytes answer unavailable) is [DG-523](/Roadmap/DG-523-folders-holding-a-legacy/item.md).
+* **Follow-up**: the gap (folders holding a legacy title over 512 characters or 2048 bytes answer unavailable) is [DG-523](/Roadmap/completed/DG-523-folders-holding-a-legacy/item.md).

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T09:56:16Z"
+timestamp: "2026-12-02T10:33:58Z"
 status: "current"
 ---
 
@@ -3074,6 +3074,23 @@ Completed 2026-12-02. Roadmap item: [DG-521](/Roadmap/completed/DG-521-prune-sto
 - `server/managed/guarded-fetch.mjs`
 - `server/managed/mail-smtp.mjs`
 - `server/managed/identity-port/better-auth.mjs`
+
+### DG-523 — Folders holding a legacy over-long title answer unavailable
+
+Completed 2026-12-02. Roadmap item: [DG-523](/Roadmap/completed/DG-523-folders-holding-a-legacy/item.md).
+
+**Shipped:** A document whose stored title is over 512 characters or 2048 bytes (a legacy title) no longer makes its folder, view or search listing answer unavailable: every read surface (listings, open, search, proposals, publications and library, Trash, Home pins, MCP) shows its first 511 characters and an ellipsis through one helper (server/managed/shown-title.mjs), the stored value untouched. The mutation header's title bound alone is widened to a fixed 64 KiB (HEADER_TITLE_BYTES), so such a document saves, renames and moves to the Trash; a rename echoing the shown form keeps the stored title, any other rename caps at 512, and proposing it is refused (invalid-request) until renamed. Landed as 24874cba; landing gate green on the stack with DB suite managed-legacy-title 1/1; each fix failed its test when reverted alone.
+
+**Planned vs delivered:** The plan covered reads only; the DB test showed the DG-342 mutation header also refused every write to such a document, so the supervisor added W1 (title-only header bound 64 KiB) and P2 (proposals refused until renamed, no new error code or schema change). W2 and P1 were rejected.
+
+**Known gaps:** Four gaps moved to DG-525: a specific refusal sentence for a refused proposal (contract change); folder publication holding a legacy title (migration 037 CHECK); the used-in listing never lists a source over 512 characters or 2048 bytes; the folder-trash blocker message quotes titles unvalidated and untested.
+
+**Where the code lives:**
+
+- `server/managed/shown-title.mjs`
+- `server/managed/projections.mjs`
+- `server/managed/repositories/content.mjs`
+- `scripts/integration/managed-legacy-title.test.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

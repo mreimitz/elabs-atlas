@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T10:55:16Z"
+timestamp: "2026-12-02T14:27:16Z"
 status: "current"
 ---
 
@@ -2769,6 +2769,24 @@ Completed 2026-12-01. Roadmap item: [DG-480](/Roadmap/completed/DG-480-search-ra
 - `server/managed/search-query.mjs`
 - `server/managed/read-services.mjs`
 - `server/managed/postgres.mjs`
+
+### DG-486 — Search: comments in the ranked list
+
+Completed 2026-12-02. Roadmap item: [DG-486](/Roadmap/completed/DG-486-search-comments-ranked/item.md).
+
+**Shipped:** Search finds comment threads with the same words, spelling correction and fallback ladder as documents (contract 2), on its own index (migration 129, partial GIN expression indexes) and its unchanged comment policy; the answer's comments carry the anchored part, marked snippet ranges, thread link, stage, corrected/missing words and the document's folder (null when the caller cannot read it); the search window lists them in a Comments section after assets and catalog, with folder path, the whole thread in the preview (matched entry marked), Open and Open tab landing on the thread; MCP find takes comments: true (contract 1.65.0 / 4.31.0). Landed as 06aea88b (phase A: gate green 1346 s, DB managed-comment-search 1/1, managed-mcp-comments 9/9) and a05c3298 (phase B: gate green 519 s, walk searchCommentsWalk, catalogChooserWalk, iconBrowserWalk passed).
+
+**Planned vs delivered:** MCP asks for comments only with comments: true; no kind comment value, which would have pushed tools/list past its 61,440-byte budget (61,435 modern / 61,265 classic as shipped).; Contract 4 section 5 'a comment shows the thread' read as: the preview loads the whole thread through the comments panel's existing route after the 120 ms settle and marks the matched entry; the matched entry alone is the fallback while loading, on refusal or when the entry is gone (supervisor decision, option 2).; Added after planning: folderId on each comment hit (folder.read over the facts the thread's access already loaded, no extra read) so comment rows draw the folder path like asset rows; no Copy link and no Show in folder for comment rows.; The walk step is searchCommentsWalk, step 24g (DG-520 took 24f).
+
+**Known gaps:** Search highlights are faint in the dark theme (pre-existing, all search highlights, not only comments); follow-up to be allocated by the supervisor.; At phone width the preview is hidden but the thread read still runs, as the cover read does for asset rows.; tools/list has 5 bytes of headroom under its budget after this item.
+
+**Where the code lives:**
+
+- `server/managed/comment-search.mjs`
+- `server/managed/read-services.mjs`
+- `server/managed/mcp/`
+- `server/managed/migrations/129-comment-search-vector.sql`
+- `src/shell/search-modal/`
 
 ### DG-496 — Rollback through the release workflow after an add-only migration
 

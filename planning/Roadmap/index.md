@@ -58,7 +58,6 @@
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
-* [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.

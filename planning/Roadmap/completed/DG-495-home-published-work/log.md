@@ -1,5 +1,9 @@
 # Your published work on Home Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 3 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -48,3 +52,10 @@ Rebased `wp/DG-495` onto main `531a5d42`. Main had meanwhile gained the Settings
 - **Dev check (`pnpm dev:managed:check`, ephemeral):** the throwaway hosted server starts, stops on Ctrl+C and SIGTERM and cleans up; the full run then fails at "seed created the example content", because one seeded example now imports as shared while the check expects two private drafts. The same failure happens on main `fdab9801` without this branch, so it is main's, reported to the supervisor.
 - **Carry-overs, not blocking:** the API-key test uses its own pepper; `home-published` is named in the docs paragraph, not in a table row; one contract-test failure the reviewer saw once and could not reproduce.
 - **Rebased onto main `fdab9801`** and squashed for landing; contract version `1.61.0` is the placeholder the supervisor confirms.
+
+## 2026-12-02 — landed; dev check in light and dark; retired
+
+- **Landed** on main as `9c90d7db` (inside `6075cadb`); the supervisor's gate on the landing stack was green (910 of 1282 unit files reached).
+- **Dev check** (the last open end check), on main `6075cadb`: `pnpm dev:managed --ephemeral --port 0` at 1440x900, in the neutral pack's one shipped theme, light and dark. Alex Admin published two documents in a folder read by Chris Colleague; Chris opened one. Home's "Your published work" showed three rows: "Payments platform overview" with "1 view in the last 30 days", then two catalog entries with no figure line (zeros left out). "Statistics" opened `#settings&tab=activity` on Activity. Chris, with nothing published, had no block. No page errors, no sideways scroll in either scheme. Screenshots on the lead's machine, `.local/evidence/DG-495/`.
+- **Not checked:** other organization packs' themes (only the neutral pack ships here), as for DG-493.
+- Every step's check is met; retired under the owner decision of 2026-10-11.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T08:54:59Z"
+timestamp: "2026-12-02T08:55:07Z"
 status: "active"
 ---
 
@@ -100,7 +100,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `active`
-* [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `active`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-514-search-timeline-and-tag](DG-514-search-timeline-and-tag/item.md) — Search: timeline and tag facets counted before the date range and per kind · `planned`
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
@@ -491,6 +490,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
 * [DG-492-home-reader](completed/DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `done`
 * [DG-493-home-pins](completed/DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `done`
+* [DG-495-home-published-work](completed/DG-495-home-published-work/item.md) — Your published work on Home · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-497-release-proves-workflow-rollback](completed/DG-497-release-proves-workflow-rollback/item.md) — The release task proves a workflow rollback by default · `done`
 * [DG-498-search-part-index-hardening](completed/DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `done`

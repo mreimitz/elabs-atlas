@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T08:40:38Z"
+timestamp: "2026-12-02T08:47:14Z"
 status: "current"
 ---
 
@@ -673,6 +673,21 @@ Completed 2026-12-02. Roadmap item: [DG-493](/Roadmap/completed/DG-493-home-pins
 
 - `src/managed/home/`
 - `server/managed/`
+
+### DG-495 — Your published work on Home
+
+Completed 2026-12-02. Roadmap item: [DG-495](/Roadmap/completed/DG-495-home-published-work/item.md).
+
+**Shipped:** Home's side column shows Your published work: the person's three most-viewed publications in the last 30 days, each with views by people, MCP reads, open comments and where it is used (a zero figure left out), read from GET /api/v1/me/published in one bounded query per figure; Statistics opens Settings on Activity; absent for a person with nothing published. The read stays off MCP (exclusion home-published, owner 2026-12-01); images and brand templates are listed beside every other kind (owner 2026-12-02). DB suite managed-home-published, walk step homePublishedWorkCountsWalk.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Only the neutral pack's theme was checked in light and dark; other organization packs' themes were not.
+
+**Where the code lives:**
+
+- `src/managed/home/published-slot.tsx`
+- `server/managed/routes/home-published.mjs`
 
 ### DG-502 — Home row details the reads do not carry yet
 

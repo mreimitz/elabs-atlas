@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-30T02:44:49Z"
+timestamp: "2026-12-02T10:33:01Z"
 status: "current"
 ---
 
@@ -814,6 +814,22 @@ Completed 2026-11-30. Roadmap item: [DG-471](/Roadmap/completed/DG-471-line-look
 - `src/illustration/inline/tokens.ts`
 - `server/managed/mcp/authoring-capabilities.mjs`
 - `scripts/tests/helpers/line-illustration-walk.mjs`
+
+### DG-474 — Live figures: assembly, hero response, turn and zoom
+
+Completed 2026-12-02. Roadmap item: [DG-474](/Roadmap/completed/DG-474-live-figures-assembly-hero/item.md).
+
+**Shipped:** A figure model (atlas-figure/1) draws live over its still on the canvas and in a published page: it assembles (stack, draw or none intro), its hero answers hover, click and leave, and it turns and zooms within limits, with keyboard part walk, touch and reduced motion; the engine and three 0.160.0 are bundled and load only where a figure is shown; print, exports and a page without WebGL keep the still. Landed as 41df61b6 (walk test fix 8cdabc28). Parity 12 of 12 cases within tolerance (docs/findings/2026-11-30-live-figure-parity.md). Re-verified on main 56c787c9 on 2026-12-02: unit illustration-live-adapter, -boundary, -host, -mount, -runtime, check-live-build and audit-ui 86/86; hosted walk step liveFigureWalk green in 328 s (an earlier run that day, beside another session's gate, failed only the reduced-motion intro comparison for one fixture, a screenshot timing race; the re-run passed).
+
+**Planned vs delivered:** Built while DG-472 (figure model) stays active: the live runtime draws the figure model code already on main (src/illustration/figure/); DG-472's open milestones (six real models, the dialect figure body, hosted MCP build) do not hold anything DG-474 delivers.
+
+**Known gaps:** Frame time on a named real phone is an owner step, moved to DG-456.; Known limits: the engine keeps its zoom private, so after an engine-side zoom reset the runtime did not see, one Escape may be swallowed; the managed image build does not run the live build check (the ordinary production build does); the development viewer plugin can pair template and live files from different builds (development only).; The walk's reduced-motion check compares the first drawn frame with the settled one by screenshot and can fail under machine load when the intro finishes before the first screenshot.
+
+**Where the code lives:**
+
+- `src/illustration/live/`
+- `src/nodes/illustration/use-live-figure.ts`
+- `scripts/check-live-build.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

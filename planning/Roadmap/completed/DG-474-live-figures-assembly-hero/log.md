@@ -1,5 +1,9 @@
 # Live figures: assembly, hero response, turn and zoom Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-02, DC-06. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Built** (one squash commit on main, `feat(DG-474)`): all seven milestones.

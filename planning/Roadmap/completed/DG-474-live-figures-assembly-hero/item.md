@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Live figures: assembly, hero response, turn and zoom"
 description: "A figure file is live in the canvas and the published viewer: it assembles, its hero answers hover and click, and the viewer can turn and zoom it. The reference engine draws it from the model; the kit still shows wherever no engine can run. A page without a figure loads nothing new."
 tags: ["roadmap", "DG-474"]
-timestamp: "2026-11-30T19:41:25Z"
-status: "active"
+timestamp: "2026-12-02T10:33:01Z"
+status: "done"
 depends_on: ["DG-472"]
-release: "unscheduled"
 mcp: "n/a: screen behaviour only; the hosted preview frames of a figure ship with the figure model item"
+release: "unscheduled"
 ---
 
 # Live figures: assembly, hero response, turn and zoom
@@ -44,8 +44,8 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 
 ## Inputs
 
-- [Live figure engine concept](../../Research/RS-15-illustration-assets/outputs/2026-11-29-live-figure-engine-concept.md): "Runtime behaviour" (every starting value), "Host contract", "Safety and limits" and the spikes table (the adapter, parity, bundle and frame checks are milestones 2, 3, 1 and 7 here).
-- [Direction and evidence note](../../Research/RS-15-illustration-assets/notes/2026-11-29-line-figure-direction-and-evidence.md): what the engine was seen to do, and the limits of that evidence.
+- [Live figure engine concept](../../../Research/RS-15-illustration-assets/outputs/2026-11-29-live-figure-engine-concept.md): "Runtime behaviour" (every starting value), "Host contract", "Safety and limits" and the spikes table (the adapter, parity, bundle and frame checks are milestones 2, 3, 1 and 7 here).
+- [Direction and evidence note](../../../Research/RS-15-illustration-assets/notes/2026-11-29-line-figure-direction-and-evidence.md): what the engine was seen to do, and the limits of that evidence.
 
 ## Decisions already taken (owner, 2026-11-29)
 
@@ -64,4 +64,4 @@ Stop and ask if the adapter cannot drive the engine without figure code, or if p
 
 ## Delivery track
 
-[Line figures and live figures: order and how one orchestrator runs it](../plans/2026-11-29-line-figures-plan.md).
+[Line figures and live figures: order and how one orchestrator runs it](../../plans/2026-11-29-line-figures-plan.md).

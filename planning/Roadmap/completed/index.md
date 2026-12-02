@@ -365,6 +365,7 @@
 * [Stale embed pins are shown to the author and can be updated](DG-469-stale-embed-pins/) - Browse stale embed pins are shown to the author and can be updated.
 * [Illustration kit: camera as a parameter and exact curves](DG-470-illustration-kit-camera-as/) - Browse illustration kit: camera as a parameter and exact curves.
 * [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
+* [Live figures: assembly, hero response, turn and zoom](DG-474-live-figures-assembly-hero/) - Browse live figures: assembly, hero response, turn and zoom.
 * [Folder listings in alphabetical order](DG-477-folder-listings-in-alphabetical/) - Browse folder listings in alphabetical order.
 * [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.

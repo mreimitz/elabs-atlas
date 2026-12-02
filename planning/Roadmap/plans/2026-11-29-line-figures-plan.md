@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Line figures and live figures: order and how one orchestrator runs it"
 description: "Delivery order of DG-470 to DG-476 (kit camera and curves, line look profile, figure model, skill, live figures, stories, styles), their dependencies, the batches one orchestrator can run, the single owner prerequisite, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-30T02:44:49Z"
+timestamp: "2026-12-02T10:33:01Z"
 status: "planned"
 ---
 
@@ -21,7 +21,7 @@ Research: [RS-15](../../Research/RS-15-illustration-assets/topic.md), in particu
 | [DG-471](../completed/DG-471-line-look-profile-for/item.md) | A still object figure in the line look is a valid asset in the canvas, a document, print and the published viewer | DG-470 |
 | [DG-472](../DG-472-figure-model-an-object/item.md) | A figure written as data validates, derives its still and is built through hosted MCP | DG-471 |
 | [DG-473](../DG-473-illustration-skill-object-figures/item.md) | An external client sends a plan message with three concepts and produces an object figure | None for stage 0; later stages wait for DG-471, DG-472, DG-474, DG-476 |
-| [DG-474](../DG-474-live-figures-assembly-hero/item.md) | A figure assembles, its hero answers, and it turns and zooms, in the canvas and the published viewer | DG-472; the engine files in place |
+| [DG-474](../completed/DG-474-live-figures-assembly-hero/item.md) | A figure assembles, its hero answers, and it turns and zooms, in the canvas and the published viewer | DG-472; the engine files in place |
 | [DG-475](../DG-475-figures-in-stories-and/item.md) | A story beat drives a figure; a slide embeds one | DG-474, DG-290 |
 | [DG-476](../DG-476-figure-styles-on-screen/item.md) | Five styles on screen, each printing and exporting as itself | DG-474 |
 

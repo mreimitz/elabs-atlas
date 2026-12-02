@@ -1,5 +1,9 @@
 # DC-02 log
 
+## 2026-12-02
+
+* **Increment**: Recorded DG-474 delivery in [doc.md](doc.md).
+
 ## 2026-11-30
 
 * **Increment**: Recorded DG-471 delivery in [doc.md](doc.md).

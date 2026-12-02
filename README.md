@@ -20,6 +20,44 @@ Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) 
 
 ![A story with two routes, each a row of scenes, ready to present](docs/images/readme-story.png)
 
+## What you can build
+
+Every picture below is a real Atlas diagram or document, drawn from its YAML or Markdown in the hosted app.
+
+**Architecture: a data platform in five stages.** Zones for sources, ingestion, storage, transformation and visualization, with the flows between them.
+
+![Architecture diagram of a data platform: sources, ingestion, storage, transformation and dashboards](docs/images/readme-data-platform.png)
+
+**Architecture with catalog products: real-time analytics.** A streaming pipeline from an operational database through change capture and Kafka into ClickHouse Cloud, using products from the catalog.
+
+![Architecture diagram of a real-time analytics pipeline built from catalog products](docs/images/readme-realtime-analytics.png)
+
+**Data model.** An entity-relationship diagram of an order-to-cash domain, grouped into areas, with keys and relationships.
+
+![Entity-relationship diagram of customers, orders, payments and products](docs/images/readme-data-model.png)
+
+**Process.** A swimlane flow with a role per lane, decisions and loops: here, releasing a data model change.
+
+![Swimlane process diagram for releasing a data model change, with three roles](docs/images/readme-process.png)
+
+**Sequence.** Messages between participants over time: here, the OAuth 2.0 authorization code flow with PKCE.
+
+![Sequence diagram of the OAuth 2.0 authorization code flow with PKCE](docs/images/readme-sequence.png)
+
+**Marketecture.** A capability map for a non-technical audience, edited as YAML on the left and drawn on the right.
+
+![Capability map in the visual view, with its YAML beside it](docs/images/readme-capability-map.png)
+
+**Illustration.** Isometric figures with numbered steps that a reader can walk through one at a time.
+
+![Isometric illustration of a data platform as five stacked layers, with the top layer highlighted](docs/images/readme-illustration.png)
+
+**Document.** A solution design written in Markdown from a template, with guidance for each section and the formatted page beside the editor.
+
+![A solution design document being edited, with its formatted preview beside it](docs/images/readme-document.png)
+
+Atlas also draws trees, and tells stories from any of these; **New asset** lists every kind with a starter.
+
 ## Try it in five minutes
 
 You need Node.js 20 or newer, Docker, and Chrome or Edge.

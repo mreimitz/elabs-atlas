@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-11-24T12:00:18Z"
+timestamp: "2026-12-02T04:57:26Z"
 status: "review"
 ---
 
@@ -46,7 +46,7 @@ landed).
 | --- | --- | --- | --- | --- |
 | [DG-287](../../../Roadmap/completed/DG-287-story-kind-and-envelope/item.md) | Story kind rename; envelope with scenes, sections, connections, routes; story diagnostics | DG-221, DG-222 (done); RS-26 studies 1, 9 | 1, 2 | M |
 | [DG-288](../../../Roadmap/completed/DG-288-story-resolver-and-session-manifest/item.md) | Resolver, follow pins, placeholders, notifications, session manifest, revocation | DG-287; RS-26 studies 3, 6 | 6, 7 | M |
-| [DG-289](../../../Roadmap/DG-289-story-navigation-and-scene-adapters/item.md) | Navigation controller (pure), adapter contract, tab-only state, keyboard map | DG-288; RS-26 studies 2, 10 | 3, 4, 5 | M |
+| [DG-289](../../../Roadmap/completed/DG-289-story-navigation-and-scene-adapters/item.md) | Navigation controller (pure), adapter contract, tab-only state, keyboard map | DG-288; RS-26 studies 2, 10 | 3, 4, 5 | M |
 | [DG-290](../../../Roadmap/DG-290-native-scene-adapters/item.md) | Diagram, illustration, document excerpt, image, demo, video adapters | DG-289; RS-26 studies 5, 7 | 4 | M |
 | [DG-291](../../../Roadmap/DG-291-present-mode/item.md) | Present: presenter view, audience window, interruptions, return, fallbacks | DG-289, DG-290, DG-223 (amended); RS-26 studies 4, 8 | 3, 4 | L |
 | [DG-292](../../../Roadmap/completed/DG-292-explore-mode/item.md) | Explore: opening, map, explanations, endings, phone, accessibility | DG-289, DG-290, DG-223 (amended); RS-26 study 8 | 5 | M |
@@ -60,7 +60,7 @@ landed).
 | Item | Recommendation | Kept scope | Proposed change |
 | --- | --- | --- | --- |
 | [DG-223](../../../Roadmap/completed/DG-223-renderer-on-reveal-js/item.md) | Amend | Slide rendering, fragments and stepping as beats, fonts, measured lint L-201..L-203 | Presenter window and deep links move to DG-291/DG-289; renderer ownership (reveal.js under the controller) decided by RS-26 study 10 |
-| [DG-224](../../../Roadmap/DG-224-embeds-and-parts-diagram/item.md) | Amend (keep in-slide scope) | In-slide embeds (diagram modes, document parts), `::scene`/`::section` parts in documents, restricted placeholders, wizard step | Full-stage scenes are DG-290, not here; "presentation parts" become story parts |
+| [DG-224](../../../Roadmap/completed/DG-224-embeds-and-parts-diagram/item.md) | Amend (keep in-slide scope) | In-slide embeds (diagram modes, document parts), `::scene`/`::section` parts in documents, restricted placeholders, wizard step | Full-stage scenes are DG-290, not here; "presentation parts" become story parts |
 | [DG-225](../../../Roadmap/DG-225-editors-source-split-and/item.md) | Amend (split) | Slide editor: source/split/slides, slot editing, box drag, layout picker, validation tab | Sorter becomes the default-route view inside DG-293's outline; the story map, routes and sections are DG-293 |
 | [DG-226](../../../Roadmap/completed/DG-226-export-and-visual-gate/item.md) | Amend | Server-side PNG and PDF, measured rules, thumbnails | PDF covers the default route (S18, P24) with static substitutes for native scenes; thumbnails must not leak restricted parts |
 | [DG-227](../../../Roadmap/DG-227-mcp-tools-spec-guide/item.md) | Amend | Tools over the shared compiler, byte-exact operations, guide, skill | Tools renamed `story_*`; operations cover scenes, connections, sections and routes; `spec_guide kind story`; same validation and permissions as the studio |

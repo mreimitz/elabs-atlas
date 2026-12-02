@@ -140,6 +140,7 @@
 * [Registry entry, source grammar, compiler and validator](DG-221-registry-entry-source-grammar/) - Browse registry entry, source grammar, compiler and validator.
 * [Brand template asset, manifest, class vocabulary and `.potx` importer](DG-222-brand-template-asset-manifest/) - Browse brand template asset, manifest, class vocabulary and `.potx` importer.
 * [Slide renderer: static renderer with Atlas stepping and the slide scene adapter](DG-223-renderer-on-reveal-js/) - Browse slide renderer: static renderer with atlas stepping and the slide scene adapter.
+* [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.
 * [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.
 * [Home: recents with thumbnails, folder tree + components, health tiles, start-from, search](DG-23-home/) - Browse home: recents with thumbnails, folder tree + components, health tiles, start-from, search.
@@ -206,6 +207,7 @@
 * [Edit diagram elements in a modal](DG-286-element-edit-modal/) - Browse edit diagram elements in a modal.
 * [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
 * [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.
+* [Story navigation controller and the scene adapter contract](DG-289-story-navigation-and-scene-adapters/) - Browse story navigation controller and the scene adapter contract.
 * [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
 * [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
 * [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.
@@ -258,6 +260,7 @@
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
+* [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
 * [Story page: one storyline strip, a route picker and a scene inspector](DG-363-story-page-storyline-strip/) - Browse story page: one storyline strip, a route picker and a scene inspector.
 * [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
@@ -284,6 +287,7 @@
 * [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
 * [Story status stamp: Draft on exports of an unpublished version](DG-386-story-status-stamp/) - Browse story status stamp: draft on exports of an unpublished version.
 * [Compare versions: scenes at full size](DG-387-compare-scenes-full-size/) - Browse compare versions: scenes at full size.
+* [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
 * [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Builder image and the atlas command](DG-390-builder-image-and-the/) - Browse builder image and the atlas command.
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
@@ -298,6 +302,7 @@
 * [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
+* [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Diagram theme fills and outlines](DG-415-diagram-theme-fills-outlines/) - Browse diagram theme fills and outlines.
 * [Dark diagram canvas and presentation density](DG-416-dark-canvas-presentation-density/) - Browse dark diagram canvas and presentation density.
@@ -339,6 +344,7 @@
 * [Folder restore answer shows the folder's parent](DG-451-folder-restore-answer-shows/) - Browse folder restore answer shows the folder's parent.
 * [MCP Media changes on Public documents need editLive](DG-452-mcp-media-changes-on/) - Browse mcp media changes on public documents need editlive.
 * [MCP file import into a Personal draft](DG-453-mcp-file-import-into/) - Browse mcp file import into a personal draft.
+* [One asset bar for every asset view](DG-454-one-asset-bar-for/) - Browse one asset bar for every asset view.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
 * [Render grants for people in many directory groups](DG-458-render-grant-many-groups/) - Browse render grants for people in many directory groups.
 * [Starter run survives a renamed product that holds its catalog entry](DG-459-starter-product-catalog-bound/) - Browse starter run survives a renamed product that holds its catalog entry.
@@ -358,17 +364,21 @@
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
 * [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
 * [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.
+* [Search modal: tags, time range and scope filters](DG-483-search-modal-filters/) - Browse search modal: tags, time range and scope filters.
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
+* [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.
+* [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
 * [Audit record export route for administrators](DG-499-audit-export-route/) - Browse audit record export route for administrators.
 * [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.
 * [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.
+* [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
 * [The organization's name set at setup everywhere it is shown](DG-505-organization-name-everywhere/) - Browse the organization's name set at setup everywhere it is shown.
 * [Who has access: inherited people shown, one General access choice](DG-506-access-dialog-inherited-and-general-access/) - Browse who has access: inherited people shown, one general access choice.
 * [Users administration in Settings: list, filters and detail panel](DG-507-users-admin-settings-redesign/) - Browse users administration in settings: list, filters and detail panel.

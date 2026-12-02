@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story page: one storyline strip, a route picker and a scene inspector"
 description: "The story page fits one screen in reading and in Edit: a searchable route picker, one storyline strip (thumbnails over the chosen route and one comparison route, detours stacked under their scene, a grid for arranging), and an inspector for the picked scene with one click to its editor. A scene's number is its position on the chosen route everywhere."
 tags: ["roadmap", "DG-363"]
-timestamp: "2026-11-24T03:00:10Z"
+timestamp: "2026-12-02T04:57:39Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -41,7 +41,7 @@ Measured on 2026-11-21: the page in Edit carries 49 controls in 9 heights and 9 
 - Design: `scripts/spikes/rs32/design/` (`story-page-reading.html`, `story-page-editing.html`
   and its README) holds the source of the design canvas. It is a reference for structure, order
   and type sizes; colours and components come from the active theme and brand-ui.
-- Takes over: what is still open of [DG-361](../../DG-361-story-page-route-map/item.md) (the page
+- Takes over: what is still open of [DG-361](../DG-361-story-page-route-map/item.md) (the page
   and its edit tools) and the sorter role that
   [DG-225](../../DG-225-editors-source-split-and/item.md) handed to
   [DG-293](../../DG-293-story-studio/item.md). The Map canvas of DG-293 stays reachable from the

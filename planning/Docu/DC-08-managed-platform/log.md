@@ -1,5 +1,11 @@
 # DC-08 log
 
+## 2026-12-02
+
+* **Increment**: Recorded DG-388 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-498 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-504 delivery in [doc.md](doc.md).
+
 ## 2026-12-01
 
 * **Increment**: Recorded DG-501 delivery in [doc.md](doc.md).

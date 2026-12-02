@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story player v2: one bar, the pad and two-direction navigation"
 description: "Reading and presenting look like the v2 target: one bar above the scene and one line below, a pad that shows the four directions (along the route, down into a detour, up out of it), and a presenter view without panels or splitters."
 tags: ["roadmap", "DG-412"]
-timestamp: "2026-11-24T03:00:10Z"
+timestamp: "2026-12-02T04:57:56Z"
 status: "done"
 depends_on: ["DG-411"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
@@ -35,7 +35,7 @@ Measured on 2026-11-22 at 1440x900: the reader stacks five bars and shows the dr
 ## Contract, fixtures and scope
 
 - Target (binding): `scripts/spikes/rs32/design/v2/player.html` and `target-20` to `target-28`, with `scripts/spikes/rs32/design/v2/README.md` sections "Navigation: two directions", "The player" and "Controls".
-- The flow area in the presenter targets is drawn by hand; it stands for the existing flow component and is built in [DG-413](../../DG-413-flow-component-navigator-routes/item.md). Until then the presenter keeps its current map in that place.
+- The flow area in the presenter targets is drawn by hand; it stands for the existing flow component and is built in [DG-413](../DG-413-flow-component-navigator-routes/item.md). Until then the presenter keeps its current map in that place.
 - Rule: `.claude/rules/ui-controls.md`.
 - Owner decisions still open, built as the default until he says otherwise: right inside a detour returns to its scene; the flow in the reader opens on demand; "Create follow-up draft" moves into the More menu; the end-of-route card becomes one line.
 - Acceptance is visual and runs once, at the end, as in DG-411.

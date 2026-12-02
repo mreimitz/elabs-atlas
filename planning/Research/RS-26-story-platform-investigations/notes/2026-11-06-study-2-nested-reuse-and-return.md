@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 2: nested reuse, contextual return and repeated instances"
 description: "A pure navigation prototype over four story fixtures compares an explicit tab-local return stack against return derived from the path and structure (and, analytically, return edges authored per connection): the same linked section twice, two linked levels, the concept's decisive test, Explore against Go to and Continue, exit mapping, deep links and reload. The stack reaches every expected scene; the derived model fails each walk. Decision sentence for DG-289 and DG-294, two choices awaiting the owner."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:37:13Z"
+timestamp: "2026-12-02T04:57:15Z"
 status: "final"
 ---
 
@@ -222,7 +222,7 @@ DG-289 keeps an explicit, tab-local return stack of frames `{origin, beat, captu
 
 - [Study plan, study 2](../outputs/2026-10-31-study-plan.md) — question, alternatives (a)–(c), evidence rules.
 - [Study 1 note](2026-11-01-study-1-identity-and-envelope.md) — runtime identity and the `story:` envelope this builds on.
-- [DG-289 item](../../../Roadmap/DG-289-story-navigation-and-scene-adapters/item.md) — acceptance 2–5 the walks check.
+- [DG-289 item](../../../Roadmap/completed/DG-289-story-navigation-and-scene-adapters/item.md) — acceptance 2–5 the walks check.
 - [DG-294 item](../../../Roadmap/DG-294-reusable-sections/item.md) — depth budget, runtime identity, exits.
 - [Interactive storytelling concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-31-interactive-storytelling-concept.md) — §4 connection meanings and controls, §5 the decisive test.
 - [Story authoring and reuse](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-31-story-authoring-and-reuse.md) — §7 repeated and nested instances.

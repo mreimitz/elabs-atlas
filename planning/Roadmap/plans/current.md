@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-29T17:40:00Z"
+timestamp: "2026-12-02T04:57:56Z"
 status: "active"
 ---
 
@@ -152,7 +152,7 @@ questions are the ten bounded studies of
 
 Ten items were allocated and approved on 2026-10-31 (owner decision S23): [DG-287](../completed/DG-287-story-kind-and-envelope/item.md)
 (kind and envelope), [DG-288](../completed/DG-288-story-resolver-and-session-manifest/item.md) (resolver and
-session manifest), [DG-289](../DG-289-story-navigation-and-scene-adapters/item.md) (navigation and
+session manifest), [DG-289](../completed/DG-289-story-navigation-and-scene-adapters/item.md) (navigation and
 scene adapters), [DG-290](../DG-290-native-scene-adapters/item.md) (native adapters),
 [DG-291](../DG-291-present-mode/item.md) (Present), [DG-292](../completed/DG-292-explore-mode/item.md)
 (Explore), [DG-293](../DG-293-story-studio/item.md) (studio),
@@ -239,4 +239,4 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 ## Stories UI v2 (2026-11-22)
 
-[RS-32 stories UI v2](../../Research/RS-32-stories-rework/outputs/2026-11-22-stories-ui-v2.md): the story page, the player and the flow component rebuilt to a rendered target with visual acceptance, after the owner rejected the first round. Order: [DG-411](../completed/DG-411-story-page-v2-routes-scenes/item.md) (story page), [DG-412](../completed/DG-412-story-player-v2-pad-navigation/item.md) (player), [DG-413](../DG-413-flow-component-navigator-routes/item.md) (flow component; its last two milestones wait for the owner). They take over the look of DG-363 and DG-364 and the Map entry of DG-293.
+[RS-32 stories UI v2](../../Research/RS-32-stories-rework/outputs/2026-11-22-stories-ui-v2.md): the story page, the player and the flow component rebuilt to a rendered target with visual acceptance, after the owner rejected the first round. Order: [DG-411](../completed/DG-411-story-page-v2-routes-scenes/item.md) (story page), [DG-412](../completed/DG-412-story-player-v2-pad-navigation/item.md) (player), [DG-413](../completed/DG-413-flow-component-navigator-routes/item.md) (flow component; its last two milestones wait for the owner). They take over the look of DG-363 and DG-364 and the Map entry of DG-293.

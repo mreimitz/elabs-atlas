@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-29T10:45:38Z"
+timestamp: "2026-12-02T04:57:56Z"
 status: "current"
 ---
 
@@ -182,6 +182,20 @@ Completed 2026-11-18. Roadmap item: [DG-223](/Roadmap/completed/DG-223-renderer-
 
 - `src/story-player/slide`
 
+### DG-224 — Embeds and parts: diagram modes, document parts, presentation parts
+
+Completed 2026-12-02. Roadmap item: [DG-224](/Roadmap/completed/DG-224-embeds-and-parts-diagram/item.md).
+
+**Shipped:** Diagrams embed on slides and in documents in figure, stepping, expand and live modes; a document can embed a presentation as thumbnails, and a story can embed another story's slide or scene, drawn from the resolved references. The reference dialog has a How it appears step with a live preview, and restricted or withdrawn parts show placeholders (main a04962ff).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** About 200 sequential reference lookups on a large story remain a performance follow-up with no acceptance criterion
+
+**Where the code lives:**
+
+- `src/managed/`
+
 ### DG-228 — Kinds, starters, template pin and compare, migration
 
 Completed 2026-11-24. Roadmap item: [DG-228](/Roadmap/completed/DG-228-kinds-starters-template-pin/item.md).
@@ -309,6 +323,20 @@ Completed 2026-11-24. Roadmap item: [DG-288](/Roadmap/completed/DG-288-story-res
 
 - `src/story/`
 
+### DG-289 — Story navigation controller and the scene adapter contract
+
+Completed 2026-12-02. Roadmap item: [DG-289](/Roadmap/completed/DG-289-story-navigation-and-scene-adapters/item.md).
+
+**Shipped:** Stories are navigated by a React-free controller with Continue, Explore, Return, Back and Map, nested detours, and a typed scene adapter contract whose capability flags decide which controls show. The keyboard map and reduced-motion behaviour are documented, and the reading position survives a reload in the same tab without writing anything to the server (main 97ebf91c).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/`
+
 ### DG-292 — Explore mode: independent exploration with orientation, explanations and endings
 
 Completed 2026-11-24. Roadmap item: [DG-292](/Roadmap/completed/DG-292-explore-mode/item.md).
@@ -431,6 +459,21 @@ Completed 2026-11-19. Roadmap item: [DG-360](/Roadmap/completed/DG-360-story-ope
 - `src/story-player/explore/`
 - `src/story-player/page/`
 - `src/managed/story-library-title.ts`
+
+### DG-361 — Story page as a route map: compare routes, preview scenes, and edit routes on the map
+
+Completed 2026-12-02. Roadmap item: [DG-361](/Roadmap/completed/DG-361-story-page-route-map/item.md).
+
+**Shipped:** The story page is a route map: a route chooser with Start or Continue, a preview stage, a map of every route's stops and detours, scene cards, a reader progress rail and an ending that lists unseen detours and scenes. Routes and stops are edited on the page with undo, each edit maps to a story_write operation (new setRouteAudience, contract 3.5.0), and phones show the chosen route as a vertical line (main 708af2ee).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/`
+- `server/managed/`
 
 ### DG-363 — Story page: one storyline strip, a route picker and a scene inspector
 
@@ -657,6 +700,21 @@ Completed 2026-11-23. Roadmap item: [DG-412](/Roadmap/completed/DG-412-story-pla
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-413 — Flow component: compact navigator, any route on the canvas, the Flow tab
+
+Completed 2026-12-02. Roadmap item: [DG-413](/Roadmap/completed/DG-413-flow-component-navigator-routes/item.md).
+
+**Shipped:** The story Flow component shows compact scene nodes, follows the current scene while playing and draws the route being played or selected, with a navigate mode in reader and presenter. Flow is the story page's third tab, where any route is built on the canvas and a selected connection is edited in an inspector beside it; the Map and Arrange entries are gone (main 427bd661).
+
+**Planned vs delivered:** The Flow route chooser also offers Whole story, which shows the free story map (owner decision 2026-11-24)
+
+**Known gaps:** No reviewer has compared the five Flow tab walk screenshots with their target images
+
+**Where the code lives:**
+
+- `src/story-player/`
+- `src/story-studio/`
 
 ### DG-418 — Story design tokens, outlines, arrows, icons and contrast conditions
 

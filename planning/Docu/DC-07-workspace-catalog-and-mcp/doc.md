@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-29T10:45:52Z"
+timestamp: "2026-12-02T04:58:30Z"
 status: "current"
 ---
 
@@ -454,6 +454,21 @@ Completed 2026-11-24. Roadmap item: [DG-384](/Roadmap/completed/DG-384-import-re
 - `server/managed/mcp/`
 - `mcp/skills/atlas/references/`
 
+### DG-388 — File import in the app through a convert service
+
+Completed 2026-12-02. Roadmap item: [DG-388](/Roadmap/completed/DG-388-file-import-convert-service/item.md).
+
+**Shipped:** One Import file entry takes YAML, PDF, Word, PowerPoint and Excel files and routes each by its type: YAML through the YAML import, PDF and Office files through a private Docling convert service into a Personal draft with its pictures, an import report and the source file kept beside it. MCP file_import covers the same path, and without the service the app says converting is not set up (main 08efd462, convert service 62d81d17).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Measuring the convert service size on Azure and watching its traffic during a live import moved to DG-456 (pilot acceptance)
+
+**Where the code lives:**
+
+- `src/managed/`
+- `server/managed/`
+
 ### DG-420 — Admin MCP access to story designs and themes
 
 Completed 2026-11-23. Roadmap item: [DG-420](/Roadmap/completed/DG-420-admin-mcp-designs-themes/item.md).
@@ -513,6 +528,35 @@ Completed 2026-11-29. Roadmap item: [DG-466](/Roadmap/completed/DG-466-mcp-schem
 
 - `server/managed/mcp/design-tools.mjs`
 - `schema/story-template.v1.json`
+
+### DG-493 — Pins: a person's own shortcuts on Home
+
+Completed 2026-12-02. Roadmap item: [DG-493](/Roadmap/completed/DG-493-home-pins/item.md).
+
+**Shipped:** A person pins up to eight folders and documents to Home from any item or folder menu; Home shows them as a Pinned row under Continue with an Edit pins dialog to reorder and remove, pins are stored per person on the server and drop silently when access ends, and MCP reads and sets them on the inbox facade (MCP 4.27.0, API 1.59.0, migration 123; main a493f785).
+
+**Planned vs delivered:** The Pinned heading uses Home's shared section heading, the same size as Continue, rather than the smaller label in the state image; the owner may change it
+
+**Known gaps:** The Pinned row was not checked in shipped themes other than the default pack theme
+
+**Where the code lives:**
+
+- `src/managed/home/`
+- `server/managed/`
+
+### DG-504 — Optional Idempotency-Key on repeated HTTP writes, emails first
+
+Completed 2026-12-02. Roadmap item: [DG-504](/Roadmap/completed/DG-504-idempotency-key-repeated-writes/item.md).
+
+**Shipped:** The sharing and invitation emails and the creation of comment threads, replies, documents, stories and folders accept an optional Idempotency-Key, so a repeated request with the same key answers the first result and sends no second email or record; the matching MCP tools pass the same key through (contract 4.21.0; main 0898889c, 6a33cf1d, d0a8d931).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

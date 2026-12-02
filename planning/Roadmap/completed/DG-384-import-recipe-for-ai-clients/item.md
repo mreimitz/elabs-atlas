@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Import recipe for AI clients"
 description: "An AI client that follows Atlas's served guidance turns a PDF or an Office file into a well-structured Atlas document: a converter chosen by file type, the heading tree repaired, pictures attached, the source named."
 tags: ["roadmap", "DG-384"]
-timestamp: "2026-11-24T09:49:38Z"
+timestamp: "2026-12-02T04:57:42Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -34,4 +34,4 @@ The review of 2026-11-20 asks for PDF import and notes it is doable through Clau
 - Solution: [RS-34 solutions paper](../../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), section 3.1, step 1.
 - Files: `server/managed/mcp/document-guide.mjs`, the document authoring skill under `mcp/skills/`, `docs/managed-mcp.md`.
 - Order: any time. Pictures follow [DG-313](../DG-313-mcp-picture-upload/item.md).
-- Not in this item: any conversion on the server ([DG-388](../../DG-388-file-import-convert-service/item.md)).
+- Not in this item: any conversion on the server ([DG-388](../DG-388-file-import-convert-service/item.md)).

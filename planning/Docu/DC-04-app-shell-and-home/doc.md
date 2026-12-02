@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T19:45:07Z"
+timestamp: "2026-12-02T04:58:14Z"
 status: "current"
 ---
 
@@ -527,6 +527,20 @@ Completed 2026-11-23. Roadmap item: [DG-422](/Roadmap/completed/DG-422-phone-hea
 - `src/shell/`
 - `src/feedback/`
 
+### DG-454 — One asset bar for every asset view
+
+Completed 2026-12-02. Roadmap item: [DG-454](/Roadmap/completed/DG-454-one-asset-bar-for/item.md).
+
+**Shipped:** Document, diagram and story views share one asset bar with breadcrumb, state, view switch and action slots; Edit, comments and Export are bare icon buttons with the name and shortcut in the tooltip, and the story bar shows the same folder breadcrumb as the other kinds (main feb93200).
+
+**Planned vs delivered:** The folder breadcrumb is plain text, not clickable, and does not end with the asset's name (owner decision 2026-11-24)
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/shell/`
+
 ### DG-482 — Search modal: frame, results and preview
 
 Completed 2026-12-01. Roadmap item: [DG-482](/Roadmap/completed/DG-482-search-modal-frame/item.md).
@@ -542,6 +556,20 @@ Completed 2026-12-01. Roadmap item: [DG-482](/Roadmap/completed/DG-482-search-mo
 - `src/shell/search-modal/`
 - `src/managed/full-text-search.ts`
 - `src/home/browser-model.ts`
+
+### DG-483 — Search modal: tags, time range and scope filters
+
+Completed 2026-12-02. Roadmap item: [DG-483](/Roadmap/completed/DG-483-search-modal-filters/item.md).
+
+**Shipped:** The search window narrows results by area (In), by tags (a chip with counts, tags shown on the preview) and by time, chosen on a bar-chart timeline with range handles, quick ranges and an Updated or Created switch (main d47831cb).
+
+**Planned vs delivered:** The timeline's range handles sit below the bars, not over them (owner decision Handles below bars)
+
+**Known gaps:** The server's timeline and tag facet counts are corrected in DG-514; until then a client stopgap in src/shell/search-modal/kept-timeline.ts keeps the timeline steady
+
+**Where the code lives:**
+
+- `src/shell/search-modal/`
 
 ### DG-487 — Home reads: recent work kept on the server
 
@@ -613,6 +641,21 @@ Completed 2026-12-01. Roadmap item: [DG-492](/Roadmap/completed/DG-492-home-read
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-493 — Pins: a person's own shortcuts on Home
+
+Completed 2026-12-02. Roadmap item: [DG-493](/Roadmap/completed/DG-493-home-pins/item.md).
+
+**Shipped:** A person pins up to eight folders and documents to Home from any item or folder menu; Home shows them as a Pinned row under Continue with an Edit pins dialog to reorder and remove, pins are stored per person on the server and drop silently when access ends, and MCP reads and sets them on the inbox facade (MCP 4.27.0, API 1.59.0, migration 123; main a493f785).
+
+**Planned vs delivered:** The Pinned heading uses Home's shared section heading, the same size as Continue, rather than the smaller label in the state image; the owner may change it
+
+**Known gaps:** The Pinned row was not checked in shipped themes other than the default pack theme
+
+**Where the code lives:**
+
+- `src/managed/home/`
+- `server/managed/`
 
 ### DG-502 — Home row details the reads do not carry yet
 

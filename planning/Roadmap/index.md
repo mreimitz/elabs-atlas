@@ -12,11 +12,9 @@
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
-* [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
-* [Story navigation controller and the scene adapter contract](DG-289-story-navigation-and-scene-adapters/) - Browse story navigation controller and the scene adapter contract.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.
 * [Native scene adapters: diagram, illustration, document excerpt, image, demo and video](DG-290-native-scene-adapters/) - Browse native scene adapters: diagram, illustration, document excerpt, image, demo and video.
 * [Present mode: presenter view, audience window, interruptions, detail and return](DG-291-present-mode/) - Browse present mode: presenter view, audience window, interruptions, detail and return.
@@ -44,10 +42,8 @@
 * [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
-* [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
-* [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
 * [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
@@ -61,9 +57,7 @@
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
-* [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
-* [One asset bar for every asset view](DG-454-one-asset-bar-for/) - Browse one asset bar for every asset view.
 * [A follower device and a phone remote for a story](DG-455-phone-presenter-remote/) - Browse a follower device and a phone remote for a story.
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
@@ -73,21 +67,19 @@
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
-* [Search modal: tags, time range and scope filters](DG-483-search-modal-filters/) - Browse search modal: tags, time range and scope filters.
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
 * [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
 * [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
-* [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.
 * [Featured publications and the announcement line on Home](DG-494-home-featured-and-announcement/) - Browse featured publications and the announcement line on home.
 * [Your published work on Home](DG-495-home-published-work/) - Browse your published work on home.
-* [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
-* [Optional Idempotency-Key on repeated HTTP writes, emails first](DG-504-idempotency-key-repeated-writes/) - Browse optional idempotency-key on repeated http writes, emails first.
 * [Search: timeline and tag facets counted before the date range and per kind](DG-514-search-timeline-and-tag/) - Browse search: timeline and tag facets counted before the date range and per kind.
 * [Search: reference lookup knows its target, answers whole documents, and writes the part's line](DG-515-search-reference-target/) - Browse search: reference lookup knows its target, answers whole documents, and writes the part's line.
 * [Search modal: catalog and icon pickers search through the modal](DG-516-search-catalog-icon-pickers/) - Browse search modal: catalog and icon pickers search through the modal.
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
+* [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
+* [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.

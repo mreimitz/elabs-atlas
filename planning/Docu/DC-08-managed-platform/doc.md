@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T20:09:08Z"
+timestamp: "2026-12-02T04:58:30Z"
 status: "current"
 ---
 
@@ -2171,6 +2171,21 @@ Completed 2026-11-23. Roadmap item: [DG-387](/Roadmap/completed/DG-387-compare-s
 - `src/history/story-scene-tiles.tsx`
 - `src/managed/document-view.tsx`
 
+### DG-388 — File import in the app through a convert service
+
+Completed 2026-12-02. Roadmap item: [DG-388](/Roadmap/completed/DG-388-file-import-convert-service/item.md).
+
+**Shipped:** One Import file entry takes YAML, PDF, Word, PowerPoint and Excel files and routes each by its type: YAML through the YAML import, PDF and Office files through a private Docling convert service into a Personal draft with its pictures, an import report and the source file kept beside it. MCP file_import covers the same path, and without the service the app says converting is not set up (main 08efd462, convert service 62d81d17).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Measuring the convert service size on Azure and watching its traffic during a live import moved to DG-456 (pilot acceptance)
+
+**Where the code lives:**
+
+- `src/managed/`
+- `server/managed/`
+
 ### DG-389 — Release versions, image labels and the release manifest
 
 Completed 2026-11-24. Roadmap item: [DG-389](/Roadmap/completed/DG-389-release-versions-image-labels/item.md).
@@ -2761,6 +2776,20 @@ Completed 2026-12-01. Roadmap item: [DG-497](/Roadmap/completed/DG-497-release-p
 - `scripts/release/release.mjs`
 - `scripts/release/upgrade-check.mjs`
 
+### DG-498 — Search: write-path hardening of the part index
+
+Completed 2026-12-02. Roadmap item: [DG-498](/Roadmap/completed/DG-498-search-part-index-hardening/item.md).
+
+**Shipped:** The search part-index writer checks staged part and lexicon rows in a dry run, resets or refuses a stage after its flush, flushes the backfill in size-bounded chunks and calls the write guard directly from beforeCommit, with a test for a last write that has no index (main 463f0563).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A row whose vectors are left NULL by a failed write stays unfindable until a restart runs the repair
+
+**Where the code lives:**
+
+- `server/managed/`
+
 ### DG-499 — Audit record export route for administrators
 
 Completed 2026-12-01. Roadmap item: [DG-499](/Roadmap/completed/DG-499-audit-export-route/item.md).
@@ -2812,6 +2841,20 @@ Completed 2026-12-01. Roadmap item: [DG-501](/Roadmap/completed/DG-501-search-re
 - `server/managed/search-text.mjs`
 - `server/managed/composition.mjs`
 - `server/managed/postgres.mjs`
+
+### DG-504 — Optional Idempotency-Key on repeated HTTP writes, emails first
+
+Completed 2026-12-02. Roadmap item: [DG-504](/Roadmap/completed/DG-504-idempotency-key-repeated-writes/item.md).
+
+**Shipped:** The sharing and invitation emails and the creation of comment threads, replies, documents, stories and folders accept an optional Idempotency-Key, so a repeated request with the same key answers the first result and sends no second email or record; the matching MCP tools pass the same key through (contract 4.21.0; main 0898889c, 6a33cf1d, d0a8d931).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
 
 ### DG-507 — Users administration in Settings: list, filters and detail panel
 

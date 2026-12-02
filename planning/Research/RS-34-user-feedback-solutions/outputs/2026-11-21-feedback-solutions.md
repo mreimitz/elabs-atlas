@@ -3,7 +3,7 @@ type: "Research Output"
 title: "User feedback of 20 November: cause and best solution per item"
 description: "The ten items of the first outside review of Atlas (a colleague building a story through Claude Desktop and the Atlas MCP), each with its cause, the options, the recommended solution with acceptance criteria and its roadmap home; what was verified in the hosted app and what was not; a proposed order and the decisions left to the owner."
 tags: ["research", "output", "RS-34"]
-timestamp: "2026-11-24T12:00:37Z"
+timestamp: "2026-12-02T04:57:41Z"
 status: "review"
 ---
 
@@ -407,7 +407,7 @@ names the milestone its decision gates.
 | 9 | [DG-385](../../../Roadmap/completed/DG-385-story-map-card-details-button/item.md) |
 | 8 | [DG-386](../../../Roadmap/completed/DG-386-story-status-stamp/item.md) |
 | 10, full size | [DG-387](../../../Roadmap/completed/DG-387-compare-scenes-full-size/item.md) |
-| 1, in the app | [DG-388](../../../Roadmap/DG-388-file-import-convert-service/item.md) |
+| 1, in the app | [DG-388](../../../Roadmap/completed/DG-388-file-import-convert-service/item.md) |
 
 # Citations
 

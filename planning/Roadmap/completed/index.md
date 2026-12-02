@@ -373,6 +373,7 @@
 * [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.
 * [Search modal: tags, time range and scope filters](DG-483-search-modal-filters/) - Browse search modal: tags, time range and scope filters.
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
+* [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.

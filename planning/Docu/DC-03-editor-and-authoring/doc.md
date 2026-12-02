@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-24T07:12:14Z"
+timestamp: "2026-12-02T10:33:43Z"
 status: "current"
 ---
 
@@ -1057,6 +1057,23 @@ Completed 2026-11-23. Roadmap item: [DG-436](/Roadmap/completed/DG-436-twelve-do
 - `scripts/tests/managed-e2e-browser.mjs`
 - `src/managed/figures/diagram-figure.tsx`
 - `src/explorer/explorer-browser.tsx`
+
+### DG-485 — Search modal: reference lookup (insert mode)
+
+Completed 2026-12-02. Roadmap item: [DG-485](/Roadmap/completed/DG-485-search-reference-lookup/item.md).
+
+**Shipped:** The search window has an insert mode (f374248e): the reference picker, the block form's Replace step and the unlocked choose-only pickers open it with the chip 'Insert into <title>', part-type tabs, 'Whole assets' and 'Parts' sections and a preview showing the exact line before Insert writes it; the request is objective reference with partTypes and target, so nothing the target may not reference is listed. The @ mention menus of the visual and source editors search through the same reference search (8104b77e), debounced, never showing an older query's answer, with an inline waiting or failed line at the picker's deadline; catalog entries stay local and a bare @ reads no documents. Walk steps referencePickerWalk, referencePickerInsertWalk, referencePickerSourceWalk, blockEditorShellWalk, documentBlocksWalk, mentionMenuWalk, referenceMentionSourceWalk and documentAuthoringWalk green; DB suite managed-search-ranked green; landing gates green on f374248e and on the 46bf5b71 stack.
+
+**Planned vs delivered:** Server change against the item's boundary, by lead decision 2026-12-02: partTypes ["asset"] alone now answers whole documents only (referenceStatement, unit test in search-query.test.mjs, tightened managed-search-ranked block), as contract 3 already states; no API or MCP contract bump.; Milestone 3 (the picker's old search path is removed) is met for the insert picker, the unlocked choose-only pickers, the block form and the @ mention menus; searchPicks stays for the locked pickers (stop condition 2) and the identity pickers (stop condition 1), which move in DG-524 (supervisor decisions 2026-12-02).; The @ mention menus take option A (supervisor 2026-12-02): typed text through the reference search, catalog entries local; options B (drop the Catalog group and the bare-@ list) and C (a contract change so the reference objective answers catalog entries and an empty query) were rejected. A bare @ now lists Recent and catalog entries only, and typed queries also list parts.
+
+**Known gaps:** No 'Used recently in your documents' section in insert mode.; No tab counts and no load more in insert mode.; No match snippets under part rows (the server sends none).; The insert-mode preview is hidden below 901 px.; The legacy search (part index not built) ignores target.; The catalog entry and icon pickers keep their own search (DG-516).
+
+**Where the code lives:**
+
+- `src/shell/search-modal/`
+- `src/managed/reference-picker/`
+- `src/document-editor/`
+- `server/managed/search-query.mjs`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

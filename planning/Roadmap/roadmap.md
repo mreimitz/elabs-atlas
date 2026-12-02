@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T10:39:23Z"
+timestamp: "2026-12-02T10:39:40Z"
 status: "active"
 ---
 
@@ -93,7 +93,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `active`
-* [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `active`
@@ -485,6 +484,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-482-search-modal-frame](completed/DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `done`
 * [DG-483-search-modal-filters](completed/DG-483-search-modal-filters/item.md) — Search modal: tags, time range and scope filters · `done`
 * [DG-484-search-open-and-open-tab](completed/DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `done`
+* [DG-485-search-reference-lookup](completed/DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `done`
 * [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
 * [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
 * [DG-489-home-page-frame](completed/DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `done`

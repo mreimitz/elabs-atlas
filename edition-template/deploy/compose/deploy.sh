@@ -6,12 +6,18 @@
 #
 #   deploy/deploy.sh compose [<image>@sha256:<digest>] [docker compose up options]
 #
+# 0. The lock (DG-522): one rollout at a time per env file folder. A second rollout started
+#    while one runs is refused (exit 1) with the running one's process, start and digest. The
+#    lock is released however the rollout ends, interrupted (HUP, INT, TERM) included; only a
+#    rollout killed outright (KILL, a power loss) leaves it, and the next rollout then says that
+#    its process no longer runs and how to remove it.
 # 1. The candidate: the app's service on the digest (compose service `candidate`, profile
-#    rollout), beside the running app, on a port Docker picks on 127.0.0.1. `up --wait` starts
-#    the database jobs first, so the migration runs before the candidate starts. The candidate
+#    rollout), beside the running app, publishing no port (DG-522). `up --wait` starts the
+#    database jobs first, so the migration runs before the candidate starts. The candidate
 #    must run the digest, answer /api/version with the release its image's labels name
 #    (org.opencontainers.image.version, org.atlas.build, org.opencontainers.image.revision),
-#    and answer /health/ready. It is then removed. If any of this fails, or the rollout is
+#    and answer /health/ready, both asked from inside its own container (docker compose exec,
+#    the image's node). It is then removed. If any of this fails, or the rollout is
 #    interrupted (HUP, INT, TERM), the candidate is removed and the app is not switched: the
 #    app keeps running its image and the env file keeps its EDITION_IMAGE. The migration and
 #    the grants may already have run, and the render service follows the env file's
@@ -28,8 +34,9 @@
 # the deployment's secrets, so before it is read it is restricted to its owner: a file that
 # grants its group or others anything (a plain cp under the usual umask 022 leaves 644) loses
 # those bits (chmod go=, so 644 becomes 600) and the script says so on stderr.
-# The last line printed is the digest. Exit 0 rolled out; 1 a failed step (the candidate, or
-# docker compose up, the image check, the port, a request after the switch); 2 wrong usage: no
+# The last line printed is the digest. Exit 0 rolled out; 1 another rollout holds the lock, or
+# a failed step (the candidate, or docker compose up, the image check, the port, a request
+# after the switch); 2 wrong usage: no
 # digest, not a digest, no env file, an env file that is a symbolic link, that cannot be
 # restricted to its owner, or without exactly one EDITION_IMAGE line, or no curl.
 set -eu
@@ -89,6 +96,36 @@ lines=$(grep -c '^EDITION_IMAGE=' "$env_file" || true)
 [ "$lines" = 1 ] || usage "$env_file has $lines EDITION_IMAGE lines; keep exactly one"
 command -v curl >/dev/null 2>&1 || usage 'curl not found; the checks after the rollout need it'
 
+# 0. The lock: a folder beside the env file, made in one step (mkdir fails when it exists),
+# holding the running rollout's process, start and digest. It is taken before the env file's
+# image is read, so a second rollout can neither read nor write it while this one runs.
+lock=$(cd "$(dirname "$env_file")" && pwd)/.atlas-rollout.lock
+locked=
+release_lock() {
+  [ -z "$locked" ] || rm -rf "$lock"
+}
+trap 'release_lock' EXIT
+trap 'exit 1' HUP INT TERM
+if ! mkdir "$lock" 2>/dev/null; then
+  holder=$(sed -n 's/^pid=//p' "$lock/owner" 2>/dev/null || true)
+  since=$(sed -n 's/^started=//p' "$lock/owner" 2>/dev/null || true)
+  rolling=$(sed -n 's/^digest=//p' "$lock/owner" 2>/dev/null || true)
+  running_one="process ${holder:-unknown}, started ${since:-unknown}, rolling out ${rolling:-unknown}"
+  case $holder in
+    "" | *[!0-9]*) ;;
+    *)
+      if command -v ps >/dev/null 2>&1 && ! ps -p "$holder" >/dev/null 2>&1; then
+        echo "deploy.sh: a rollout left its lock at $lock ($running_one), and that process no longer runs. If no rollout is running, remove the lock (rm -r $lock) and run again." >&2
+        exit 1
+      fi
+      ;;
+  esac
+  echo "deploy.sh: another rollout is running ($running_one); nothing was changed. Run again once it has ended." >&2
+  exit 1
+fi
+locked=1
+printf 'pid=%s\nstarted=%s\ndigest=%s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$digest" >"$lock/owner"
+
 # An env file with CRLF lines keeps them: the value ends before a carriage return.
 cr=$(printf '\r')
 previous=$(sed -n 's/^EDITION_IMAGE=//p' "$env_file" | tr -d '\r')
@@ -106,6 +143,19 @@ candidate() {
   EDITION_IMAGE=$digest docker compose --env-file "$env_file" -f compose.yaml --profile rollout "$@"
 }
 
+# The candidate publishes no port (DG-522): it is asked from inside its own container, by the
+# image's node, on its port 8080. Prints the body; a status other than 2xx exits 22, as curl -f.
+probe='const r=await fetch("http://127.0.0.1:8080"+process.argv[1],{signal:AbortSignal.timeout(10000)});const t=await r.text();if(!r.ok){console.error("HTTP "+r.status);process.exit(22)}process.stdout.write(t)'
+# get <service> <how> <path>: the body of GET <path> on the service: the candidate from inside,
+# the app on the port it publishes on 127.0.0.1 ($address).
+get() {
+  if [ "$1" = candidate ]; then
+    $2 exec -T "$1" node --input-type=module -e "$probe" "$3"
+  else
+    curl -fsS --max-time 10 "http://$address$3"
+  fi
+}
+
 # check <service> <how>: the service runs the digest and answers the release and readiness.
 check() {
   container=$($2 ps -q "$1") || {
@@ -120,12 +170,19 @@ check() {
     why="the image check: $1 runs $running, not $digest"
     return 1
   fi
-  address=$($2 port "$1" 8080) || {
-    why="docker compose port $1 8080 (status $?)"
-    return 1
-  }
-  answer=$(curl -fsS --max-time 10 "http://$address/api/version") || {
-    why="the request to http://$address/api/version (status $?)"
+  if [ "$1" = candidate ]; then
+    where=
+    inside=" inside the candidate"
+  else
+    address=$($2 port "$1" 8080) || {
+      why="docker compose port $1 8080 (status $?)"
+      return 1
+    }
+    where="http://$address"
+    inside=
+  fi
+  answer=$(get "$1" "$2" /api/version) || {
+    why="the request to $where/api/version$inside (status $?)"
     return 1
   }
   case $answer in
@@ -135,8 +192,8 @@ check() {
       return 1
       ;;
   esac
-  ready=$(curl -fsS --max-time 10 "http://$address/health/ready") || {
-    why="the request to http://$address/health/ready (status $?)"
+  ready=$(get "$1" "$2" /health/ready) || {
+    why="the request to $where/health/ready$inside (status $?)"
     return 1
   }
   echo "deploy.sh: $1 runs $digest, answers $answer and $ready" >&2
@@ -165,7 +222,7 @@ candidate rm -fsv candidate >/dev/null || not_switched "removing the checked can
 # 2. The switch. A temporary file beside the env file, renamed over it: the env file is never
 # half written.
 next=$(mktemp "$(dirname "$env_file")/.env.deploy.XXXXXX")
-trap 'rm -f "$next"' EXIT
+trap 'rm -f "$next"; release_lock' EXIT
 trap 'exit 1' HUP INT TERM
 sed "s|^EDITION_IMAGE=[^$cr]*|EDITION_IMAGE=$digest|" "$env_file" >"$next"
 mv "$next" "$env_file"

@@ -168,9 +168,10 @@ function edition({ env = ENV, files = {} } = {}) {
  * Fake docker and curl in `dir/bin`. Each call is logged with the EDITION_IMAGE,
  * EDITION_PORT and COMPOSE_PROJECT_NAME it saw. `fail` is a list of `[shell pattern, status]`;
  * `curlFail` a pattern. The app (atlas, container cid1, port 6391) runs `running`, the
- * candidate (cid2, port 6392) `candidate`; the image's labels are `labels`, and /api/version
- * answers `version` (on port 6392 `candidateVersion`). A docker call matching `hang`, or a
- * curl call matching `curlHang`, touches `dir/hung` and sleeps 30 s.
+ * candidate (cid2, no port, asked by docker compose exec) `candidate`; the image's labels are
+ * `labels`, and /api/version answers `version` (inside the candidate `candidateVersion`). A
+ * docker call matching `hang`, or a curl call matching `curlHang`, touches `dir/hung` and
+ * sleeps 30 s.
  */
 function stubs(
   dir,
@@ -211,8 +212,9 @@ case "$*" in
   *" port atlas 8080") echo 127.0.0.1:6391 ;;
   *" ps -q atlas") echo cid1 ;;
   "inspect --format {{.Config.Image}} cid1") cat "${dir}/running.out" ;;
-  *" port candidate 8080") echo 127.0.0.1:6392 ;;
   *" ps -q candidate") echo cid2 ;;
+  *" exec -T candidate node --input-type=module -e "*" /api/version") cat "${dir}/candidate-version.out" ;;
+  *" exec -T candidate node --input-type=module -e "*" /health/ready") printf '{"status":"ready"}' ;;
   "inspect --format {{.Config.Image}} cid2") cat "${dir}/candidate.out" ;;
   "image inspect --format {{index .Config.Labels "*) cat "${dir}/labels.out" ;;
   "push "*) cat "${dir}/push.out" ;;
@@ -229,7 +231,6 @@ echo "$*" >> "${curlLog}"
 ${curlFail ? `case "$*" in ${curlFail}) exit 22 ;; esac` : ""}
 ${curlHang ? `case "$*" in ${curlHang}) : > "${dir}/hung"; exec sleep 30 ;; esac` : ""}
 case "$*" in
-  *6392/api/version) cat "${dir}/candidate-version.out" ;;
   */api/version) cat "${dir}/version.out" ;;
   *) printf '{"status":"ready"}' ;;
 esac
@@ -545,13 +546,32 @@ const UNSET = [
   "COMPOSE_PROJECT_NAME=<unset>",
 ];
 const AS_CANDIDATE = [`EDITION_IMAGE=${DIGEST}`, ...UNSET.slice(1)];
+/** DG-522: the script the candidate's own node runs for each request, read from deploy.sh. */
+const PROBE = readFileSync(
+  join(template, "deploy/compose/deploy.sh"),
+  "utf8",
+).match(/^probe='([^']+)'$/m)?.[1];
+/** DG-522: a request to the candidate, from inside its container. */
+const inside = (path) => [
+  ...AS_CANDIDATE,
+  ...CANDIDATE,
+  "exec",
+  "-T",
+  "candidate",
+  "node",
+  "--input-type=module",
+  "-e",
+  PROBE,
+  path,
+];
 /** The calls of a rollout whose candidate passed, then of the switch. */
 const CANDIDATE_CALLS = [
   [...AS_CANDIDATE, ...CANDIDATE, "up", "--wait", "candidate"],
   [...UNSET, "image", "inspect", "--format", LABEL_FORMAT, DIGEST],
   [...AS_CANDIDATE, ...CANDIDATE, "ps", "-q", "candidate"],
   [...UNSET, "inspect", "--format", "{{.Config.Image}}", "cid2"],
-  [...AS_CANDIDATE, ...CANDIDATE, "port", "candidate", "8080"],
+  inside("/api/version"),
+  inside("/health/ready"),
   [...AS_CANDIDATE, ...CANDIDATE, "rm", "-fsv", "candidate"],
 ];
 const SWITCH_CALLS = [
@@ -585,9 +605,8 @@ test("deploy/deploy.sh compose: the candidate runs the digest and answers its re
   // The candidate first (its up starts the migration jobs before it), removed once checked;
   // only then the app.
   assert.deepEqual(calls(log), [...CANDIDATE_CALLS, ...SWITCH_CALLS]);
+  // DG-522: the candidate publishes no port; only the app is asked through one.
   assert.deepEqual(curls(curlLog), [
-    "-fsS --max-time 10 http://127.0.0.1:6392/api/version",
-    "-fsS --max-time 10 http://127.0.0.1:6392/health/ready",
     "-fsS --max-time 10 http://127.0.0.1:6391/api/version",
     "-fsS --max-time 10 http://127.0.0.1:6391/health/ready",
   ]);
@@ -637,15 +656,17 @@ test("deploy.sh: a candidate that fails at any check is removed; the app is not 
       ),
     ],
     [
-      { fail: [['*" port candidate 8080"', 1]] },
-      /docker compose port candidate 8080 \(status 1\)/,
+      { fail: [['*" /api/version"', 22]] },
+      /the request to \/api\/version inside the candidate \(status 22\)/,
     ],
-    [{ curlFail: "*6392/api/version" }, /6392\/api\/version \(status 22\)/],
     [
       { candidateVersion: VERSION.replace("0123abc", "fedcba9") },
       /the version check: candidate answered .*fedcba9.*, not "release":\{"version":"1\.4\.2","build":"260101\.120000","commit":"0123abc"\}/,
     ],
-    [{ curlFail: "*6392/health/ready" }, /6392\/health\/ready \(status 22\)/],
+    [
+      { fail: [['*" /health/ready"', 1]] },
+      /the request to \/health\/ready inside the candidate \(status 1\)/,
+    ],
   ];
   for (const [stub, message] of cases) {
     const { dir, repo } = edition();
@@ -665,7 +686,7 @@ test("deploy.sh: a candidate that fails at any check is removed; the app is not 
     // The candidate's own up first, its removal last; nothing without the rollout profile
     // touches the stack, and nothing names the app.
     assert.deepEqual(seen[0], CANDIDATE_CALLS[0], label);
-    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS[5], label);
+    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS.at(-1), label);
     for (const call of seen) {
       if (call.includes("compose"))
         assert.ok(call.includes("--profile"), `${label} ${call.join(" ")}`);
@@ -708,8 +729,8 @@ function interrupt(repo, args, { bin, dir, signal }) {
 test("deploy.sh: a rollout interrupted (HUP, INT, TERM) while the candidate starts or is checked removes the candidate; the app is not switched and the env file is unchanged", async () => {
   const cases = [
     [{ hang: '*" up --wait candidate"' }, "SIGTERM"],
-    [{ curlHang: "*6392/api/version" }, "SIGTERM"],
-    [{ curlHang: "*6392/health/ready" }, "SIGINT"],
+    [{ hang: '*" /api/version"' }, "SIGTERM"],
+    [{ hang: '*" /health/ready"' }, "SIGINT"],
     [{ hang: '*" up --wait candidate"' }, "SIGHUP"],
   ];
   for (const [stub, signal] of cases) {
@@ -736,12 +757,152 @@ test("deploy.sh: a rollout interrupted (HUP, INT, TERM) while the candidate star
     assert.equal(read(repo, "deploy/compose/.env"), ENV, label);
     const seen = calls(log);
     assert.deepEqual(seen[0], CANDIDATE_CALLS[0], label);
-    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS[5], label);
+    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS.at(-1), label);
     for (const call of seen) {
       if (call.includes("compose"))
         assert.ok(call.includes("--profile"), `${label} ${call.join(" ")}`);
       assert.ok(!call.includes("atlas"), `${label} ${call.join(" ")}`);
     }
+  }
+});
+
+// DG-522: one rollout at a time ----------------------------------------------------------------
+
+/** The lock folder deploy.sh takes beside the default env file. */
+const LOCK = "deploy/compose/.atlas-rollout.lock";
+const OTHER = `registry.example/acme/acme-atlas@sha256:${"d".repeat(64)}`;
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/** Starts the kit in its own process group, without waiting for it. */
+function start(repo, args, { bin }) {
+  const child = spawn("/bin/sh", [join(repo, "deploy/deploy.sh"), ...args], {
+    cwd: dirname(repo),
+    env: { PATH: `${bin}:/usr/bin:/bin` },
+    detached: true,
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  child.stdout.resume();
+  const closed = new Promise((resolve) =>
+    child.on("close", (status, signal) => resolve({ status, signal, stderr })),
+  );
+  return { child, closed };
+}
+
+async function until(condition, what) {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > 10000)
+      throw new Error(`not within 10 s: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** Stubs of their own in a new folder of `dir`, for a second run beside a first. */
+function moreStubs(dir, name, options) {
+  const other = join(dir, name);
+  mkdirSync(other);
+  return stubs(other, options);
+}
+
+test("DG-522: a second rollout while one runs is refused, naming the running one, and changes nothing; the first releases the lock when interrupted", async () => {
+  const { dir, repo } = edition();
+  const { bin } = stubs(dir, { hang: '*" up --wait candidate"' });
+  const first = start(repo, ["compose", DIGEST], { bin });
+  try {
+    await until(
+      () => existsSync(join(dir, "hung")),
+      "the first rollout's candidate",
+    );
+    // The lock names the running rollout: its process, start (UTC) and digest.
+    assert.match(
+      read(repo, `${LOCK}/owner`),
+      new RegExp(
+        `^pid=${first.child.pid}\nstarted=\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ\ndigest=${escaped(DIGEST)}\n$`,
+      ),
+    );
+    const second = moreStubs(dir, "second");
+    const result = run(repo, "deploy/deploy.sh", ["compose", OTHER], {
+      bin: second.bin,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      new RegExp(
+        `another rollout is running \\(process ${first.child.pid}, started \\d{4}-[^,]+Z, rolling out ${escaped(DIGEST)}\\); nothing was changed\\. Run again once it has ended\\.`,
+      ),
+    );
+    // Refused before it read the env file's image or ran anything.
+    assert.doesNotMatch(result.stderr, /EDITION_IMAGE is/);
+    assert.deepEqual(calls(second.log), []);
+    assert.equal(read(repo, "deploy/compose/.env"), ENV);
+    // The refused run leaves the running one's lock in place.
+    assert.ok(existsSync(join(repo, LOCK, "owner")));
+  } finally {
+    process.kill(-first.child.pid, "SIGTERM");
+  }
+  const ended = await first.closed;
+  assert.equal(ended.status, 1, ended.stderr);
+  assert.match(ended.stderr, /the rollout was interrupted/);
+  assert.equal(existsSync(join(repo, LOCK)), false);
+  // The interrupted rollout released the lock: the next one runs.
+  const third = moreStubs(dir, "third");
+  const next = run(repo, "deploy/deploy.sh", ["compose", DIGEST], {
+    bin: third.bin,
+  });
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(lastLine(next.stdout), DIGEST);
+});
+
+test("DG-522: a lock whose process no longer runs is named with how to remove it; nothing changes until it is removed", () => {
+  const { dir, repo } = edition();
+  const { bin, log } = stubs(dir);
+  // A process that has ended.
+  const gone = spawnSync("/bin/sh", ["-c", "echo $$"], {
+    encoding: "utf8",
+  }).stdout.trim();
+  const lock = join(repo, LOCK);
+  mkdirSync(lock);
+  writeFileSync(
+    join(lock, "owner"),
+    `pid=${gone}\nstarted=2026-12-01T10:00:00Z\ndigest=${OLD}\n`,
+  );
+  const result = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(
+    result.stderr.includes(
+      `a rollout left its lock at ${lock} (process ${gone}, started 2026-12-01T10:00:00Z, rolling out ${OLD}), and that process no longer runs. If no rollout is running, remove the lock (rm -r ${lock}) and run again.`,
+    ),
+    result.stderr,
+  );
+  assert.deepEqual(calls(log), []);
+  assert.equal(read(repo, "deploy/compose/.env"), ENV);
+  assert.ok(existsSync(join(lock, "owner")), "a refused run removes no lock");
+  // Removed as the message says, the rollout runs.
+  rmSync(lock, { recursive: true });
+  const next = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(lastLine(next.stdout), DIGEST);
+});
+
+test("DG-522: the lock is released however a rollout ends: rolled out, the candidate failed, or failed after the switch", () => {
+  for (const stub of [
+    {},
+    { labels: "" },
+    { fail: [['*" /health/ready"', 22]] },
+    { fail: [['*"compose.yaml up --wait"', 1]] },
+    { curlFail: "*6391/health/ready" },
+  ]) {
+    const { dir, repo } = edition();
+    const { bin } = stubs(dir, stub);
+    const result = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+    const label = JSON.stringify(stub);
+    assert.equal(
+      result.status,
+      label === "{}" ? 0 : 1,
+      `${label} ${result.stderr}`,
+    );
+    assert.equal(existsSync(join(repo, LOCK)), false, label);
   }
 });
 
@@ -975,7 +1136,7 @@ test("deploy/deploy.sh compose prints no value of the env file but the images, w
   assert.ok(ENV.includes(`ATLAS_AUTH_SECRET=${secret}`));
   for (const stub of [
     {},
-    { curlFail: "*6392/health/ready" },
+    { fail: [['*" /health/ready"', 22]] },
     { fail: [['*"compose.yaml up --wait"', 1]] },
   ]) {
     const { dir, repo } = edition();

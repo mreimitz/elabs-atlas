@@ -2481,7 +2481,7 @@ export async function startDevManaged(
     const [
       { startManagedServer },
       { shutdownManagedServer },
-      { releaseFromEnv },
+      { releaseFromEnv, editionFromEnv },
     ] = await Promise.all([
       import("../server/managed/start.mjs"),
       import("../server/managed/app.mjs"),
@@ -2502,6 +2502,8 @@ export async function startDevManaged(
         releaseCommit: null,
         // DG-389: the image's version, build and commit, as the hosted image names them.
         release: releaseFromEnv(process.env),
+        // DG-522: an edition's id and version; none in development.
+        edition: editionFromEnv(process.env),
       },
       logger: output.logger,
       dependencies: composed.dependencies,

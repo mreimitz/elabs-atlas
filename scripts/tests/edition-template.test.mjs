@@ -151,7 +151,15 @@ test("the template's runtime stage runs the app as the core's runtime stage does
       .replace("${ATLAS_VERSION}", "${LABEL_VERSION}")
       .replace("${ATLAS_BUILD}", "${LABEL_BUILD}")
       .replace("${ATLAS_COMMIT}", "${LABEL_REVISION}");
-  assert.deepEqual(keep(edition), keep(core).map(rename));
+  // DG-522: the edition's own id and version, for GET /api/version; the core has no edition.
+  const EDITION_ENV =
+    "ENV ATLAS_EDITION=${LABEL_EDITION} ATLAS_EDITION_VERSION=${LABEL_EDITION_VERSION}";
+  assert.equal(edition.filter((l) => l === EDITION_ENV).length, 1);
+  assert.deepEqual(
+    keep(edition).filter((l) => l !== EDITION_ENV),
+    keep(core).map(rename),
+  );
+  assert.ok(!keep(core).some((l) => l.includes("ATLAS_EDITION")));
   assert.equal(
     stage("runtime").from,
     "${ATLAS_RUNTIME}",

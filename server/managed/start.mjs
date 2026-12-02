@@ -150,6 +150,7 @@ export async function startManagedServer({
     releaseVersion: config.releaseVersion ?? null,
     releaseCommit: config.releaseCommit ?? null,
     release: config.release ?? null,
+    edition: config.edition ?? null,
   });
   return server;
 }

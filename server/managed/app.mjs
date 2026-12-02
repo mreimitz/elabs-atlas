@@ -264,6 +264,12 @@ export async function createManagedServer({
               build: config.release?.build ?? null,
               commit: config.release?.commit ?? null,
             },
+            // DG-522: an edition image's own id and version beside the Atlas
+            // release; Atlas's own image answers nulls, never a missing member.
+            edition: {
+              name: config.edition?.name ?? null,
+              version: config.edition?.version ?? null,
+            },
           });
         }
         // Contract D1 `routes` (DG-397): an identity adapter's own paths,

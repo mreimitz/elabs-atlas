@@ -4,7 +4,7 @@ title: "Edition compose rollout hardening: a rollout lock, a candidate check wit
 description: "The edition deploy kit's compose rollout refuses a second rollout while one runs, checks the candidate without publishing a port on the host's loopback address, and reports the edition's own version beside the Atlas release in /api/version."
 tags: ["roadmap", "DG-522"]
 timestamp: "2026-12-02T08:50:37Z"
-status: "planned"
+status: "active"
 mcp: "n/a: edition deploy tooling; /api/version gains a field but no hosted capability"
 ---
 
@@ -20,9 +20,9 @@ DG-402's review left three gaps in the compose rollout: two rollouts started at 
 
 ## Milestones
 
-- [ ] A lock refuses a second compose rollout while one runs, with a message naming the running one, and an interrupted rollout releases it
-- [ ] The candidate's image, /api/version and /health/ready are checked from inside the compose network, with no port published on the host
-- [ ] /api/version reports the edition's own version (from the image's edition labels) beside the Atlas release, documented in the edition repository contract
+- [x] A lock refuses a second compose rollout while one runs, with a message naming the running one, and an interrupted rollout releases it
+- [x] The candidate's image, /api/version and /health/ready are checked from inside the compose network, with no port published on the host
+- [x] /api/version reports the edition's own version (from the image's edition labels) beside the Atlas release, documented in the edition repository contract
 
 ## Notes
 

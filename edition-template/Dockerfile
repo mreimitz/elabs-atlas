@@ -67,6 +67,8 @@ LABEL org.opencontainers.image.version="${LABEL_VERSION}" \
       org.atlas.edition.atlas-range="${LABEL_EDITION_ATLAS_RANGE}"
 # The app reads these (GET /api/version), as in the core's runtime image.
 ENV ATLAS_VERSION=${LABEL_VERSION} ATLAS_BUILD=${LABEL_BUILD} ATLAS_COMMIT=${LABEL_REVISION}
+# And the edition's own id and version, beside the Atlas release (DG-522); the core sets neither.
+ENV ATLAS_EDITION=${LABEL_EDITION} ATLAS_EDITION_VERSION=${LABEL_EDITION_VERSION}
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

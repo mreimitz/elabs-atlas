@@ -134,13 +134,12 @@ test("the stack is the edition, atlas-ops, atlas-render and PostgreSQL, in order
 
 test("only the app is published, on 127.0.0.1; its health check is readiness, not liveness", () => {
   for (const [name, service] of Object.entries(services))
-    if (name !== "atlas" && name !== "candidate")
-      assert.equal(service.ports, undefined, name);
+    if (name !== "atlas") assert.equal(service.ports, undefined, name);
   assert.deepEqual(services.atlas.ports, [
     "127.0.0.1:${EDITION_PORT:?set EDITION_PORT in .env}:8080",
   ]);
-  // The candidate on a port Docker picks, on 127.0.0.1 too.
-  assert.deepEqual(services.candidate.ports, ["127.0.0.1::8080"]);
+  // DG-522: the candidate publishes no port; the kit checks it from inside its container.
+  assert.equal(services.candidate.ports, undefined);
   const probe = services.atlas.healthcheck.test.join(" ");
   assert.match(probe, /\/health\/ready/);
   assert.doesNotMatch(probe, /\/health\/live/);

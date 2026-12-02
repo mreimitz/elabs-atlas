@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.61.0",
+    "version": "1.62.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -31254,6 +31254,24 @@
             },
             "required": ["version", "build", "commit"],
             "additionalProperties": false
+          },
+          "edition": {
+            "description": "DG-522 (API contract 1.62.0): the edition image's own id and version beside the Atlas release (docs/edition-repository.md, contract C3). `name` is the edition's id (ATLAS_EDITION, the image's `org.atlas.edition` label), `version` the edition's own version (ATLAS_EDITION_VERSION, its `org.atlas.edition.version` label). Atlas's own image is no edition: both are null, as they are for an edition image whose Dockerfile does not set them.",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": ["string", "null"],
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              },
+              "version": {
+                "type": ["string", "null"],
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              }
+            },
+            "required": ["name", "version"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -31261,7 +31279,8 @@
           "mode",
           "releaseVersion",
           "releaseCommit",
-          "release"
+          "release",
+          "edition"
         ],
         "additionalProperties": false
       },

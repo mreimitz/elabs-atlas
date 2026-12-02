@@ -221,14 +221,13 @@ services:
 
   # The rollout's candidate (deploy/deploy.sh compose, DG-402): the app's service on the new
   # image, which the kit passes as EDITION_IMAGE in its own shell for this service only. It
-  # starts after the database jobs (the migration runs first), beside the running app, on a
-  # port Docker picks on 127.0.0.1, and is removed once checked; the app switches only after.
+  # starts after the database jobs (the migration runs first), beside the running app, and
+  # publishes no port (DG-522): the kit checks it from inside its own container. It is removed
+  # once checked; the app switches only after.
   candidate:
     <<: *app
     profiles: [rollout]
     restart: "no"
-    ports:
-      - 127.0.0.1::8080
 
   # The nightly backup (contract E2: an operations job, not part of the app): the current
   # YAML of every document, committed to a separate private Git repository over SSH

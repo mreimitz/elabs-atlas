@@ -598,6 +598,21 @@ export function releaseFromEnv(env = process.env) {
   });
 }
 
+/**
+ * DG-522 (API contract 1.62.0): the edition `GET /api/version` names beside the Atlas release,
+ * each member a string or null. An edition image (edition-template/Dockerfile) bakes
+ * ATLAS_EDITION (the edition's id, its `org.atlas.edition` label) and ATLAS_EDITION_VERSION
+ * (the edition's own version, its `org.atlas.edition.version` label); Atlas's own image sets
+ * neither, so both are null. An empty value counts as unset.
+ * @returns {{name: string|null, version: string|null}}
+ */
+export function editionFromEnv(env = process.env) {
+  return Object.freeze({
+    name: releaseMetadata(env, "ATLAS_EDITION"),
+    version: releaseMetadata(env, "ATLAS_EDITION_VERSION"),
+  });
+}
+
 /** DG-398: the setting that names how people are admitted. */
 export const ADMISSION_POLICY_ENVIRONMENT = "ATLAS_ADMISSION_POLICY";
 /**
@@ -666,6 +681,7 @@ export function loadManagedConfig(
     releaseVersion: releaseMetadata(env, "ATLAS_RELEASE_VERSION"),
     releaseCommit: releaseMetadata(env, "ATLAS_RELEASE_COMMIT"),
     release: releaseFromEnv(env),
+    edition: editionFromEnv(env),
   };
   // DG-403: storage is the one port whose bad setting stops the server.
   if (

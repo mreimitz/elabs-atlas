@@ -2742,6 +2742,7 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
     "releaseVersion",
     "releaseCommit",
     "release",
+    "edition",
   ]);
   assert.equal(schemas.Version.properties.version.const, 1);
   // DG-389 (contract A2): the release is always there, each member a name or null.
@@ -2750,6 +2751,18 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
   assert.deepEqual(release.required, ["version", "build", "commit"]);
   for (const name of release.required)
     assert.deepEqual(release.properties[name].type, ["string", "null"]);
+  // DG-522 (contract 1.62.0): the edition beside the release, always there, each member a
+  // name or null (null for Atlas's own image).
+  const edition = schemas.Version.properties.edition;
+  assert.equal(edition.additionalProperties, false);
+  assert.deepEqual(edition.required, ["name", "version"]);
+  for (const name of edition.required) {
+    assert.deepEqual(edition.properties[name].type, ["string", "null"]);
+    assert.equal(
+      edition.properties[name].pattern,
+      release.properties.version.pattern,
+    );
+  }
   assert.equal(schemas.Live.properties.status.const, "live");
   assert.equal(schemas.Ready.properties.status.const, "ready");
   // Readiness names the hosted MCP state (the operator switch), nothing more.
@@ -5380,8 +5393,9 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // DG-502's 1.58.0 (the Home row details) follows, and DG-493's 1.59.0
   // (getMyPins and setMyPins) follows, and DG-515's 1.60.0 (the reference
   // search's target) follows, and DG-495's 1.61.0 (the Home read
-  // listMyPublished) is the file's version.
-  assert.equal(contract.info.version, "1.61.0");
+  // listMyPublished) follows, and DG-522's 1.62.0 (the version answer
+  // names the edition) is the file's version.
+  assert.equal(contract.info.version, "1.62.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

@@ -1,2 +1,5 @@
 # The filled-in copy of env.example holds secrets; it is never committed.
 .env
+# The lock of a running rollout (deploy.sh); a lock left by a rollout that was killed outright
+# is removed by hand, as deploy.sh says.
+.atlas-rollout.lock/

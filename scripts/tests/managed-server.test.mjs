@@ -223,6 +223,30 @@ test("DG-389: the release names the image's version, build and commit; the deplo
       );
 });
 
+test("DG-522: the edition names an edition image's id and version; none is null, an empty value is unset, a malformed one refused", () => {
+  const edition = { ATLAS_EDITION: "acme", ATLAS_EDITION_VERSION: "2.3.0" };
+  const config = loadManagedConfig(edition);
+  assert.deepEqual(config.edition, { name: "acme", version: "2.3.0" });
+  assert.ok(Object.isFrozen(config.edition));
+  assert.deepEqual(managedConfig.editionFromEnv(edition), config.edition);
+  // Atlas's own image sets neither.
+  assert.deepEqual(loadManagedConfig({}).edition, {
+    name: null,
+    version: null,
+  });
+  assert.deepEqual(
+    loadManagedConfig({ ...edition, ATLAS_EDITION_VERSION: "" }).edition,
+    { name: "acme", version: null },
+  );
+  for (const name of ["ATLAS_EDITION", "ATLAS_EDITION_VERSION"])
+    for (const value of ["acme\nX-Injected: 1", "<b>1</b>", "x".repeat(129)])
+      assert.throws(
+        () => loadManagedConfig({ [name]: value }),
+        /Invalid release metadata/,
+        `${name}=${JSON.stringify(value)}`,
+      );
+});
+
 test("real server exposes liveness and release metadata while session, all local APIs, and MCP stay closed", async (t) => {
   const { port } = await running(t);
   const live = await call(port, "/health/live");
@@ -234,6 +258,8 @@ test("real server exposes liveness and release metadata while session, all local
     releaseVersion: null,
     releaseCommit: null,
     release: { version: null, build: null, commit: null },
+    // DG-522: Atlas's own image is no edition; the member is there, with nulls.
+    edition: { name: null, version: null },
   });
   for (const path of [
     "/api",
@@ -1043,6 +1069,8 @@ test("executable starts without Vite or adapters, reports sanitized release info
         ATLAS_VERSION: "0.1.0",
         ATLAS_BUILD: "1.260105.30507",
         ATLAS_COMMIT: "0123456789abcdef0123456789abcdef01234567",
+        ATLAS_EDITION: "acme",
+        ATLAS_EDITION_VERSION: "2.3.0-rc.1",
         ENTRA_TENANT_ID: "configured-but-unverified",
         DATABASE_URL: "secret-unverified",
       },
@@ -1066,6 +1094,8 @@ test("executable starts without Vite or adapters, reports sanitized release info
     releaseCommit: "abc123",
     // DG-389: the deploy-time name and commit win over the image's build and commit.
     release: { version: "0.1.0", build: "1.2.3", commit: "abc123" },
+    // DG-522: an edition image's own id and version, beside the Atlas release.
+    edition: { name: "acme", version: "2.3.0-rc.1" },
   });
   assertError(await call(port, "/health/ready"), 503, "service-unavailable");
   const exited = waitForExit(child, { output: () => logs });

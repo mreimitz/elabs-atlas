@@ -15,6 +15,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -117,13 +118,32 @@ const calls = (log) =>
     .filter(Boolean)
     .map((call) => call.split("\0"));
 
-function run(repo, script, args, { bin, env = {} } = {}) {
+function run(
+  repo,
+  script,
+  args,
+  { bin, system = "/usr/bin:/bin", env = {} } = {},
+) {
   return spawnSync("/bin/sh", [join(repo, script), ...args], {
     encoding: "utf8",
     cwd: dirname(repo),
-    env: { PATH: `${bin}:/usr/bin:/bin`, ...env },
+    env: { PATH: `${bin}:${system}`, ...env },
     timeout: 60_000,
   });
+}
+// The system directories without one tool. GitHub's Ubuntu runners install the Azure CLI in
+// /usr/bin, so "no az" needs a PATH that shadows those directories minus az.
+function systemWithout(tool, dir) {
+  const system = ["/usr/bin", "/bin"];
+  if (!system.some((place) => existsSync(join(place, tool))))
+    return system.join(":");
+  const shadow = join(dir, "system-without-" + tool);
+  mkdirSync(shadow);
+  for (const place of system)
+    for (const name of readdirSync(place))
+      if (name !== tool && !existsSync(join(shadow, name)))
+        symlinkSync(join(place, name), join(shadow, name));
+  return shadow;
 }
 const lastLine = (stdout) => stdout.trim().split("\n").at(-1);
 
@@ -388,7 +408,11 @@ test("deploy/deploy.sh azure refuses a tag, the template's placeholders, a missi
     const { dir, repo } = edition(files);
     const { bin, log } = stubs(dir);
     if (setup.noAz) rmSync(join(bin, "az"));
-    const result = run(repo, "deploy/deploy.sh", ["azure", ...args], { bin });
+    const system = setup.noAz ? systemWithout("az", dir) : undefined;
+    const result = run(repo, "deploy/deploy.sh", ["azure", ...args], {
+      bin,
+      system,
+    });
     assert.equal(result.status, 2, `${message} ${result.stderr}`);
     assert.match(result.stderr, message);
     assert.deepEqual(calls(log), [], String(message));

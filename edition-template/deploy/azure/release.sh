@@ -102,8 +102,11 @@ server="$(az acr show --name "${registry}" --query loginServer --output tsv)"
 if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}" ]]; then
   # An edition's release: the images it names, each in this registry by digest.
   for name in ATLAS_APP_IMAGE ATLAS_OPS_IMAGE ATLAS_RENDER_IMAGE; do
-    in_registry "${server}" "${!name:-}" ||
-      fail "${name} is not ${server}/<repository>@sha256:<64 hex> (\"${!name:0:200}\"); production is unchanged."
+    # One expansion with a default: under set -u, bash 5 refuses "${!name:0:200}" for an unset
+    # name before fail can say which image is missing.
+    image="${!name:-}"
+    in_registry "${server}" "${image}" ||
+      fail "${name} is not ${server}/<repository>@sha256:<64 hex> (\"${image:0:200}\"); production is unchanged."
   done
   app_image="${ATLAS_APP_IMAGE}"
   ops_image="${ATLAS_OPS_IMAGE}"

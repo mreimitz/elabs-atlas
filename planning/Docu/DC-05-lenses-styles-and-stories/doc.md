@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-02T04:57:56Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "current"
 ---
 
@@ -336,6 +336,21 @@ Completed 2026-12-02. Roadmap item: [DG-289](/Roadmap/completed/DG-289-story-nav
 **Where the code lives:**
 
 - `src/story-player/`
+
+### DG-290 — Native scene adapters: diagram, illustration, document excerpt, image, demo and video
+
+Completed 2026-12-02. Roadmap item: [DG-290](/Roadmap/completed/DG-290-native-scene-adapters/item.md).
+
+**Shipped:** A story scene of any native kind (diagram, illustration, document excerpt, image, demo, video) draws in the story player with captions, beats, placeholders, print fallbacks and a privacy-safe demo and video frame; an already-loaded scene comes back within the warm budget (45 ms) and a canvas-to-canvas switch within 105 ms (story-scene-visible-timing.mjs exit 0 on main b2be85f1; milestones 1-4 evidence in the 2026-11-23 log; full gate green on 92c01983, check 895 s)
+
+**Planned vs delivered:** Owner decision 2026-11-07: a canvas-to-canvas switch remounts the one live canvas and has its own derived budget (105 ms) instead of 45 ms; The final timing run was green at a 1-minute load average of 16 to 19, above study 8's 12; the budgets are unchanged; The timing harness's first page load got a 180 s bound (b2be85f1) after the media harness grew to 688 modules
+
+**Known gaps:** The demo poster's outline-style Leave demo button and the empty next-scene preview for a demo scene were seen and left as follow-ups
+
+**Where the code lives:**
+
+- `src/story-player/`
+- `scripts/tests/story-scene-visible-timing.mjs`
 
 ### DG-292 — Explore mode: independent exploration with orientation, explanations and endings
 

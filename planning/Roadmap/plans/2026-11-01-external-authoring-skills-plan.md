@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "External Atlas authoring: one server, focused skills and shared tooling"
 description: "Dependency-ordered authoring package, capabilities, specialist skills, illustration build parity and cross-client evidence."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-23T15:13:19Z"
+timestamp: "2026-12-02T05:29:40Z"
 status: "active"
 ---
 
@@ -38,7 +38,7 @@ DG-302 is first actionable; DG-303 can proceed independently. Freeze the evaluat
 - Keep the existing pure native illustration renderer and validator. The three newly authored recipes and analytical-engine HTML study are inputs to DG-305, not evidence that its package, theme integration or hosted build path already exists.
 - [DG-227](../DG-227-mcp-tools-spec-guide/item.md) retains story tool contracts, operations, guide and authoring-skill behavior. DG-304 supplies the package convention; DG-227 plugs in its story skill when supported. This is a coordination boundary, not a new circular hard dependency or duplicate story implementation.
 - [DG-239](../completed/DG-239-illustration-motion-playback/item.md) retains native reveal/step playback and its skill dry-run proof. This track reports implemented motion honestly; it does not smuggle the HTML study controller into native SVG. Its broader confirmation behavior must be reconciled with existing owner authorization during briefing, not silently overridden by a copied skill.
-- [DG-290](../DG-290-native-scene-adapters/item.md) retains illustration/story adapter integration. Illustrations remain standalone; a story dependency is not added to the toolkit or hosted builder.
+- [DG-290](../completed/DG-290-native-scene-adapters/item.md) retains illustration/story adapter integration. Illustrations remain standalone; a story dependency is not added to the toolkit or hosted builder.
 - Preserve completed presentation/illustration/compiler delivery records and existing story release boundaries. No lifecycle state changes to those items.
 - No new model orchestration service, client credential collection, arbitrary code execution, general CAD, external library installation mandate or new public-sharing entitlement.
 

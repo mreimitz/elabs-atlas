@@ -4,6 +4,7 @@
 
 - **Criterion 11, green on main `6bec6c14` plus the harness fix below**: `node scripts/tests/story-scene-visible-timing.mjs` exit 0 at a 1-minute load average of 16.4 to 18.8 (above study 8's 12, so a heavier machine than the budgets assume). Warm switches worst 29.5 to 31.1 ms against 45; diagram from the illustration worst 97.6 ms (median 80.5) and illustration from the diagram worst 65.3 ms against 105; canvas after a non-canvas scene worst 32.6 and 33.3 ms against 45; script worst 1.2 ms or less against 5. Budgets unchanged.
 - **Harness fix**: two runs earlier that night failed before measuring anything: the media harness's first page load passed Playwright's 30 s default (`page.goto: Timeout 30000ms exceeded`). Measured: at `4ca4038a` the harness loaded in 9.4 s (190 requests); on `6bec6c14` it took 76 s (688 requests) at load 4, because `3ce873a9` (DG-448, DG-449) made the harness import the presenter previews and scene pictures, and every run starts Vite with an empty dependency cache. The page load now has a 180 s bound; nothing is timed before the harness reports ready, and that wait (60 s) and every budget are unchanged.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-23
 

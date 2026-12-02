@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Figures in stories and slides"
 description: "A story beat or a scroll position drives a figure through its assembly and its hero move, a slide embeds a figure by reference, and a figure that leaves the stage stops."
 tags: ["roadmap", "DG-475"]
-timestamp: "2026-11-29T16:57:31Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "planned"
 depends_on: ["DG-474", "DG-290"]
-release: "unscheduled"
 mcp: "in-item"
+release: "unscheduled"
 ---
 
 # Figures in stories and slides
@@ -44,7 +44,7 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 
 ## Boundaries
 
-- [DG-290](../DG-290-native-scene-adapters/item.md) owns the illustration scene adapter. This item extends it; it does not build a second one. It is a dependency, so this item is not ready until DG-290 is retired.
+- [DG-290](../completed/DG-290-native-scene-adapters/item.md) owns the illustration scene adapter. This item extends it; it does not build a second one. It is a dependency, so this item is not ready until DG-290 is retired.
 - A story references a figure; it never copies it, changes its source or invents part ids.
 - Only the outgoing and the incoming figure exist on a stage; every other one is stopped and hidden.
 

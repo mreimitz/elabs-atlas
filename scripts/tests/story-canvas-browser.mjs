@@ -5,7 +5,7 @@
  * nothing outside its evidence folder (default .local/review/story/DG-290a/, ATLAS_EVIDENCE) unless
  * ATLAS_UPDATE_BASELINES=1, which rewrites the committed baselines.
  *
- * Criteria (planning/Roadmap/DG-290-native-scene-adapters/item.md):
+ * Criteria (planning/Roadmap/completed/DG-290-native-scene-adapters/item.md):
  *  1. diagram: the walkthrough steps are the beats; Continue advances one beat with that step's
  *     callouts; Continue at the last beat leaves the scene; Return after a detour restores camera
  *     and step; a deep link opens the beat with the step's own camera (never a restored one);

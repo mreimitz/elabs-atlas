@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Technical illustrations: primitives, assemblies, themes and standalone behavior"
 description: "Revised standalone-first illustration concept and bounded research plan, with verified current coverage, brand-ui token mapping and proposed skill contract."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-23T15:13:19Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "review"
 ---
 
@@ -152,7 +152,7 @@ Evidence boundary: the Anatomy skill and craft/motion guides were read; the Iso-
 - [App theme registration](../../../../src/main.tsx)
 - organization light (in the source repository) and organization dark (in the source repository)
 - [Existing motion work](../../../Roadmap/completed/DG-239-illustration-motion-playback/item.md)
-- [Native scene adapters](../../../Roadmap/DG-290-native-scene-adapters/item.md)
+- [Native scene adapters](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md)
 - [Story investigations](../../RS-26-story-platform-investigations/outputs/2026-10-31-study-plan.md)
 - [Owner-supplied references](../sources/2026-11-01-primitive-design-references.md)
 

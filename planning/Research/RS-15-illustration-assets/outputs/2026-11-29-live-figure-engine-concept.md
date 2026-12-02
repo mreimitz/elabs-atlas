@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Live figures: a declarative object model and the engine that draws it"
 description: "Concept for the live half of the line-figure direction of 2026-11-29: a declarative figure model that replaces figure code, three engine options compared (bundle the reference, an own GPU engine, an own engine on the existing kit), the recommendation as revised after the owner confirmed the shader styles, the runtime behaviour with starting values, static fallbacks, safety limits, the MCP path and the spikes to run before any build."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-30T03:06:00Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "review"
 ---
 
@@ -287,5 +287,5 @@ Still open, and not blocking:
 - [Hosted response headers](../../../../server/managed/http.mjs)
 - [Story page rendering](../../../../server/managed/story-render.mjs)
 - [Render service](../../../../services/render/service.mjs)
-- [Scene adapters item](../../../Roadmap/DG-290-native-scene-adapters/item.md)
+- [Scene adapters item](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md)
 - [Hosted illustration builder item](../../../Roadmap/DG-306-atlas-hosted-illustration-builder/item.md)

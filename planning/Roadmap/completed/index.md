@@ -208,6 +208,7 @@
 * [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
 * [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.
 * [Story navigation controller and the scene adapter contract](DG-289-story-navigation-and-scene-adapters/) - Browse story navigation controller and the scene adapter contract.
+* [Native scene adapters: diagram, illustration, document excerpt, image, demo and video](DG-290-native-scene-adapters/) - Browse native scene adapters: diagram, illustration, document excerpt, image, demo and video.
 * [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
 * [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
 * [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.

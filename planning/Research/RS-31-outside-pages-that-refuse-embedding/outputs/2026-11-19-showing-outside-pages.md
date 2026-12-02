@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Showing outside pages that refuse to be embedded: cause, options and a recommended ladder"
 description: "Measured on 47 real pages: 28 refuse framing by their own response headers, and the two documentation sites behind about 93 % of the workspace's outside links both refuse. No client-side setting can change that. Six ways to still show something are compared; the recommendation is a ladder (live frame, provider embed address, reading view of the fetched text, link card) plus a side window for live use, with a server-made page picture as a later, separate step and relaying pages through Atlas rejected. One defect found in the shipped framing rule."
 tags: ["research", "output", "RS-31"]
-timestamp: "2026-11-19T15:10:00Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "review"
 ---
 
@@ -170,7 +170,7 @@ two main documentation sites: the text is present in the HTML, but no extraction
 - Prior work: [RS-26 study 7](../../RS-26-story-platform-investigations/notes/2026-11-06-study-7-media-and-demo-frames.md)
   (a refused frame still fires `load` in Chromium; the no-answer gap),
   [DG-283](../../../Roadmap/completed/DG-283-atlas-links-stay-in-atlas/item.md) (owner decisions
-  of 2026-10-31 on outside pages), [DG-290](../../../Roadmap/DG-290-native-scene-adapters/item.md)
+  of 2026-10-31 on outside pages), [DG-290](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md)
   (demo scene).
 - Outside sources, read 2026-11-19: OWASP Clickjacking Defense Cheat Sheet (a proxy that strips
   `X-Frame-Options` removes the site's protection; `frame-ancestors` takes precedence where both

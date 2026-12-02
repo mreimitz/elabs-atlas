@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T04:59:02Z"
+timestamp: "2026-12-02T05:29:40Z"
 status: "active"
 ---
 
@@ -49,7 +49,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-227-mcp-tools-spec-guide](DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `active`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
-* [DG-290-native-scene-adapters](DG-290-native-scene-adapters/item.md) — Native scene adapters: diagram, illustration, document excerpt, image, demo and video · `active`
 * [DG-291-present-mode](DG-291-present-mode/item.md) — Present mode: presenter view, audience window, interruptions, detail and return · `active`
 * [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `blocked`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
@@ -329,6 +328,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-287-story-kind-and-envelope](completed/DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `done`
 * [DG-288-story-resolver-and-session-manifest](completed/DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `done`
 * [DG-289-story-navigation-and-scene-adapters](completed/DG-289-story-navigation-and-scene-adapters/item.md) — Story navigation controller and the scene adapter contract · `done`
+* [DG-290-native-scene-adapters](completed/DG-290-native-scene-adapters/item.md) — Native scene adapters: diagram, illustration, document excerpt, image, demo and video · `done`
 * [DG-292-explore-mode](completed/DG-292-explore-mode/item.md) — Explore mode: independent exploration with orientation, explanations and endings · `done`
 * [DG-297-free-form-personal](completed/DG-297-free-form-personal/item.md) — Free-form Personal and kind-free placement · `done`
 * [DG-298-public-five-sections](completed/DG-298-public-five-sections/item.md) — Public's five sections: Products, Assets, Projects, Templates, Examples · `done`

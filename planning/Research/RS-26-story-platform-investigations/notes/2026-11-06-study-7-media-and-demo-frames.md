@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 7: video sources and the demo-frame lifecycle under Atlas's security policies"
 description: "CSP trace of the hosted app, the static slide render, the offline viewer and assets; a Chromium spike with one https video and one sandboxed demo page measuring which video sources play, activation on Start, the 10-second fallback, a refused frame and dispose on scene exit. The demo-frame rules are decided; the owner chose the video source model on 2026-11-06: outside link with a poster first, uploads later."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:47:18Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "final"
 ---
 
@@ -149,7 +149,7 @@ estimates.
 # Citations
 
 - [Study plan, study 7](../outputs/2026-10-31-study-plan.md) — question, alternatives, decision template.
-- [DG-290 item](../../../Roadmap/DG-290-native-scene-adapters/item.md) — demo and video adapters, acceptance criteria 6 to 8.
+- [DG-290 item](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md) — demo and video adapters, acceptance criteria 6 to 8.
 - [Study 7 spike](../outputs/2026-11-06-study-7-media-spike.mjs) — the measurements above.
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S17 (no steering of outside frames) and S18 (PDF handout of the default route only).
 - [http.mjs](../../../../server/managed/http.mjs), [presentation-render.mjs](../../../../server/managed/story-render.mjs), [html.ts](../../../../src/viewer/html.ts), [asset-validation.mjs](../../../../server/managed/asset-validation.mjs) — the four policies.

@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 5: diagram walkthrough steps as the beats of a diagram scene"
 description: "A browser probe mounts the shipped CanvasPane in a 1280x720 stage with a walkthrough fixture and drives the walkthrough store from an outside controller; beats, camera, callouts, hash writes, key ownership and lens switches measured in Chromium. Steps map one to one onto beats, but neither existing pane mode gives the scene state, so DG-290 adds one scene-context prop."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:44:42Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "final"
 ---
 
@@ -114,7 +114,7 @@ through the browser history; the cost of the scene prop.
 # Citations
 
 - [Study plan, study 5](../outputs/2026-10-31-study-plan.md) — question, alternatives, decision template.
-- [DG-290 item](../../../Roadmap/DG-290-native-scene-adapters/item.md) — diagram adapter scope, module boundaries, acceptance criteria 1 and 2.
+- [DG-290 item](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md) — diagram adapter scope, module boundaries, acceptance criteria 1 and 2.
 - [Study 5 probe](../outputs/2026-11-06-study-5-scene-probe.mjs) and [entry](../outputs/2026-11-06-study-5-scene-probe-entry.tsx) — the measurements above.
 - [scene-walkthrough.yaml](../../../../tests/fixtures/stories/scene-walkthrough.yaml) — the fixture.
 - [story-store.ts](../../../../src/story/story-store.ts), [use-story-session.ts](../../../../src/story/use-story-session.ts), [story-bar.tsx](../../../../src/story/story-bar.tsx), [use-story-camera.ts](../../../../src/story/use-story-camera.ts), [resolve-story.ts](../../../../src/story/resolve-story.ts) — the walkthrough contract.

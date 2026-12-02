@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line figures and live figures: proposed item split and order"
 description: "Proposed work packages for the owner's line-figure direction of 2026-11-29, both halves: spikes first, then the kit camera and curves, the line look profile, the figure model with its hosted build, the live engine, the skill, story integration and the styles; dependencies, MCP disposition, acceptance evidence, links to open roadmap items and the decisions the owner must take before intake."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-30T02:44:49Z"
+timestamp: "2026-12-02T05:29:39Z"
 status: "review"
 ---
 
@@ -105,7 +105,7 @@ Details and pass conditions are in the [engine concept](2026-11-29-live-figure-e
 - **Proof.** One story with a figure scene: beats step the assembly and the hero; going back shows the settled figure; a figure that leaves the stage is stopped.
 - **MCP.** Follows the story tools' existing rules; decided at intake.
 - **Depends on.** E.
-- **Touches open items.** [Scene adapters](../../../Roadmap/DG-290-native-scene-adapters/item.md) owns the adapter; this package must be reconciled with it, not built beside it.
+- **Touches open items.** [Scene adapters](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md) owns the adapter; this package must be reconciled with it, not built beside it.
 
 ### G. Styles
 

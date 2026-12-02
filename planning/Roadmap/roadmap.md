@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T13:02:11Z"
+timestamp: "2026-12-02T13:36:56Z"
 status: "active"
 ---
 
@@ -94,7 +94,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
-* [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
 * [DG-525-legacy-over-long-titles](DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -507,6 +506,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-513-revert-proof-uses-dependencies](completed/DG-513-revert-proof-uses-dependencies/item.md) — Revert proof uses dependencies that match the tree under test · `done`
 * [DG-514-search-timeline-and-tag](completed/DG-514-search-timeline-and-tag/item.md) — Search: timeline and tag facets counted before the date range and per kind · `done`
 * [DG-515-search-reference-target](completed/DG-515-search-reference-target/item.md) — Search: reference lookup knows its target, answers whole documents, and writes the part's line · `done`
+* [DG-516-search-catalog-icon-pickers](completed/DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `done`
 * [DG-517-search-arrow-keys-keep](completed/DG-517-search-arrow-keys-keep/item.md) — Search: arrow keys keep the selected row in view · `done`
 * [DG-519-migration-108-fails-on](completed/DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `done`
 * [DG-520-search-marks-on-story](completed/DG-520-search-marks-on-story/item.md) — Search marks on a story, and one Escape closes the board's hover tip and clears them · `done`

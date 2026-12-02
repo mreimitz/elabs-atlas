@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Search: order and how one orchestrator runs it"
 description: "Delivery order of DG-478 to DG-486 (index the missing text, the part index, the ranked query, MCP find with evidence, the search modal in four items, ranked comments), their dependencies, the batches one orchestrator can run, the wireframe package the modal items build to, the points the owner has not yet confirmed, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-02T10:33:44Z"
+timestamp: "2026-12-02T13:36:56Z"
 status: "planned"
 ---
 
@@ -28,7 +28,7 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 | 7 | [DG-484](../completed/DG-484-search-open-and-open-tab/item.md) Search modal: Open and Open tab | DG-482 | Open lands on the first finding and marks it; Open tab keeps the search open. | n/a |
 | 7a | [DG-515](../completed/DG-515-search-reference-target/item.md) Reference lookup knows its target | DG-480 | The reference objective takes `target` (no self-reference, no cycle), answers whole documents, and its directive carries the part (supervisor 2026-12-01, after DG-485 stopped). | in-item |
 | 8 | [DG-485](../completed/DG-485-search-reference-lookup/item.md) Search modal: reference lookup (insert mode) | DG-482, DG-515 | The picker and the editors' insert commands use the modal; parts as rows. | n/a |
-| 8a | [DG-516](../DG-516-search-catalog-icon-pickers/item.md) Catalog and icon pickers through the modal | DG-485 | The two pickers DG-485 leaves with their own search move to the modal. | n/a |
+| 8a | [DG-516](../completed/DG-516-search-catalog-icon-pickers/item.md) Catalog and icon pickers through the modal | DG-485 | The two pickers DG-485 leaves with their own search move to the modal. | n/a |
 | 9 | [DG-486](../DG-486-search-comments-ranked/item.md) Comments in the ranked list | DG-480, DG-482 | Comment hits use the shared grammar, ladder and evidence; `find` returns them. | in-item |
 
 ```text

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search modal: catalog and icon pickers search through the modal"
 description: "The catalog entry picker and the icon picker find what they offer through the search modal, so the reference picker keeps no search of its own, as contract 4 section 1 of RS-38 (one surface) asks."
 tags: ["roadmap", "DG-516"]
-timestamp: "2026-12-01T21:00:00Z"
-status: "active"
+timestamp: "2026-12-02T13:36:56Z"
+status: "done"
 depends_on: ["DG-485"]
-release: "unscheduled"
 mcp: "n/a: browser surface; any server read it needs is named in contract 3 with its own MCP disposition"
+release: "unscheduled"
 ---
 
 # Search modal: catalog and icon pickers search through the modal
@@ -22,8 +22,8 @@ DG-485 moves the body-insert callers to the modal's insert mode, but the server'
 
 ## Milestones
 
-- [ ] The server answers catalog entries and icons to a reference search, or the contract names the read the modal uses for them
-- [ ] The catalog and icon pickers open the modal and the picker's own search field and result list are removed
+- [x] The server answers catalog entries and icons to a reference search, or the contract names the read the modal uses for them
+- [x] The catalog entry and icon choosers (a new product from an entry, a product's icon, an element's icon, a catalog-only identity) open the search modal and the reference picker's search for them is removed; the insert pickers keep their own Catalog and Icons views, by recorded decision (log, Q3)
 
 ## Linked research
 
@@ -39,4 +39,3 @@ DG-485 moves the body-insert callers to the modal's insert mode, but the server'
 ## Boundaries
 
 - The directive grammar does not change.
-

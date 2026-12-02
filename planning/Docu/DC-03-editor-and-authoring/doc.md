@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-02T12:24:33Z"
+timestamp: "2026-12-02T13:36:56Z"
 status: "current"
 ---
 
@@ -1074,6 +1074,22 @@ Completed 2026-12-02. Roadmap item: [DG-485](/Roadmap/completed/DG-485-search-re
 - `src/managed/reference-picker/`
 - `src/document-editor/`
 - `server/managed/search-query.mjs`
+
+### DG-516 — Search modal: catalog and icon pickers search through the modal
+
+Completed 2026-12-02. Roadmap item: [DG-516](/Roadmap/completed/DG-516-search-catalog-icon-pickers/item.md).
+
+**Shipped:** The catalog entry and icon choosers open the search window (landed f3f957ca; gate green 502 s; walk catalogChooserWalk + iconBrowserWalk 35/35 on c67d0a5b). They cover a new product from a catalog entry, a product's icon, an element's icon, and an element identity that names catalog entries only. Catalog entries are ranked as the palette ranks them and grouped by vendor while nothing is typed; icons appear as a named glyph grid with a vendor select and Recent first, navigated with the arrow keys. The client reads /api/catalog/all; MCP n/a.
+
+**Planned vs delivered:** Milestone 1: the contract names a browser read (/api/catalog/all) instead of a server reference search answering catalog entries and icons (decision Q1).; The modal takes its own catalog source, not insert mode, and shows no tab row; Escape clears the query first; a click chooses at once.; Milestone 2 reworded: the insert pickers keep their own Catalog and Icons views (decision Q3).; The reference picker's catalog-only identity mode and its workspace switch were removed as dead code once their callers moved.
+
+**Known gaps:** The insert pickers (authoring aids, visual-editor panel) keep their own Catalog and Icons views and search (decision Q3, no item allocated).; Below 901 px the catalog chooser hides its preview, as the search window's other previews do.
+
+**Where the code lives:**
+
+- `src/shell/search-modal/`
+- `src/managed/reference-picker/`
+- `src/catalog/icon-grid.tsx`
 
 ### DG-524 — Search modal: locked and identity reference pickers
 

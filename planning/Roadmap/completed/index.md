@@ -403,6 +403,7 @@
 * [Revert proof uses dependencies that match the tree under test](DG-513-revert-proof-uses-dependencies/) - Browse revert proof uses dependencies that match the tree under test.
 * [Search: timeline and tag facets counted before the date range and per kind](DG-514-search-timeline-and-tag/) - Browse search: timeline and tag facets counted before the date range and per kind.
 * [Search: reference lookup knows its target, answers whole documents, and writes the part's line](DG-515-search-reference-target/) - Browse search: reference lookup knows its target, answers whole documents, and writes the part's line.
+* [Search modal: catalog and icon pickers search through the modal](DG-516-search-catalog-icon-pickers/) - Browse search modal: catalog and icon pickers search through the modal.
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
 * [Search marks on a story, and one Escape closes the board's hover tip and clears them](DG-520-search-marks-on-story/) - Browse search marks on a story, and one escape closes the board's hover tip and clears them.

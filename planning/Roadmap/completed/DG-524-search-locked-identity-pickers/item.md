@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Search modal: locked and identity reference pickers"
 description: "The reference pickers DG-485 left on the picker's own search, the ones locked to a folder and the identity pickers, find through the server's reference search too, so the picker's old search path (searchPicks) can be removed."
 tags: ["roadmap", "DG-524"]
-timestamp: "2026-12-02T11:49:53Z"
+timestamp: "2026-12-02T13:36:56Z"
 status: "done"
 depends_on: ["DG-485"]
 mcp: "n/a: browser pickers; the identity picker uses the existing reference search, and no lock argument was added (supervisor 2026-12-02), so no API or MCP contract change"
@@ -33,7 +33,7 @@ DG-485 moved every other reference picker and both @ mention menus to the refere
 
 ## Boundaries
 
-- The catalog entry and icon pickers are [DG-516](../../DG-516-search-catalog-icon-pickers/item.md), not this item.
+- The catalog entry and icon pickers are [DG-516](../DG-516-search-catalog-icon-pickers/item.md), not this item.
 - The `@` mention menus moved in DG-485; they are not reopened here.
 - No change to the directive grammar or to the reference rules a save applies.
 

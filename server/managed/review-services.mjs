@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import { TITLE_TOO_LONG_RULE, titleTooLong } from "./shown-title.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
   closedInput,
@@ -860,6 +861,21 @@ export function createReviewServices(config) {
         throw Object.assign(new StoreError("dependency-unpublished"), {
           reference,
         });
+      // A change to an existing document keeps that document's title: the
+      // publication's title comes from here, and a Personal copy's title
+      // ("Flow (copy)") would otherwise rename the Public document for its
+      // readers (DG-315).
+      const submittedTitle =
+        input.targetDocumentId !== undefined && current.target
+          ? current.target.title
+          : current.d.title;
+      // DG-525: a legacy title (past 512 characters or 2048 bytes) cannot
+      // be submitted and is never shortened on the way in; the person
+      // renames the document first (rule `title-too-long`, 400).
+      if (titleTooLong(submittedTitle))
+        throw Object.assign(new StoreError("invalid-input"), {
+          rule: TITLE_TOO_LONG_RULE,
+        });
       const p = await tx.proposals.insert({
         ...(input.targetFolderId !== undefined
           ? { targetFolderId: input.targetFolderId }
@@ -869,14 +885,7 @@ export function createReviewServices(config) {
         expectedPublicationId: input.expectedPublicationId,
         authorId: actor.id,
         tenantId: c.settings.tenantId,
-        // A change to an existing document keeps that document's title: the
-        // publication's title comes from here, and a Personal copy's title
-        // ("Flow (copy)") would otherwise rename the Public document for
-        // its readers (DG-315).
-        submittedTitle:
-          input.targetDocumentId !== undefined && current.target
-            ? current.target.title
-            : current.d.title,
+        submittedTitle,
         submittedKind: current.d.kind,
         submissionSummary: input.summary,
         audit: commandAudit(actor, "proposal.submit", requestId),

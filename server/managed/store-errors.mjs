@@ -127,11 +127,15 @@ export function storeError(error, stage) {
  * `public-projects-only`: the top of Public/Projects takes only a project
  * (asset-kinds.mjs `OWN_SLOT_RULES`; 400). `revision-already-proposed`: a
  * revision already in a pending proposal is refused a second one
- * (review-services.mjs `REVISION_PROPOSED_RULE`; 409).
+ * (review-services.mjs `REVISION_PROPOSED_RULE`; 409). `title-too-long`
+ * (DG-525): a document whose stored title is past 512 characters or 2048
+ * bytes (a legacy title) is refused a proposal until it is renamed
+ * (shown-title.mjs `TITLE_TOO_LONG_RULE`; 400).
  */
 export const REFUSAL_RULES = Object.freeze({
   "public-projects-only": 400,
   "revision-already-proposed": 409,
+  "title-too-long": 400,
 });
 
 /** `error`'s listed rule (REFUSAL_RULES) when it is answered with `status`, else undefined. */

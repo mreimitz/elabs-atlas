@@ -307,6 +307,9 @@ test("DG-523: a legacy title over 512 characters is shown shortened on every rea
   );
   assert.equal(refusedProposal.status, 400, refusedProposal.body);
   assert.equal(refusedProposal.json.code, "invalid-request");
+  // DG-525 M1: the refusal names its rule, so the browser and MCP can say
+  // to rename the document.
+  assert.equal(refusedProposal.json.rule, "title-too-long");
   assert.equal(
     (
       await w.db.query(

@@ -519,4 +519,29 @@ test("Home: your published work", async (t) => {
       assert.equal(after.title, "Delta");
     },
   );
+
+  await t.test(
+    "a source with a legacy title over 512 characters is counted (DG-525)",
+    async () => {
+      // Written directly, as Atlas wrote titles before it capped them: the
+      // version advances and the audit row is in the same transaction.
+      const legacyTitle = (id, title, actorId) =>
+        w.store.transaction(async (tx) => {
+          const { rows } = await tx.query(
+            "UPDATE documents SET title=$2,version=version+1 WHERE id=$1 RETURNING version",
+            [id, title],
+          );
+          await tx.audit.append({
+            actorId,
+            action: "legacy-title.fixture",
+            requestId: randomUUID(),
+            resourceId: id,
+            resourceVersion: String(rows[0].version),
+          });
+        });
+      await legacyTitle(usesA.id, `Uses ${"u".repeat(600)}`, owner.actor.id);
+      const row = (await published(author)).find((r) => r.documentId === a.id);
+      assert.equal(row?.usedIn, 1);
+    },
+  );
 });

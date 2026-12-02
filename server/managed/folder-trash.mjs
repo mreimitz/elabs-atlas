@@ -38,6 +38,7 @@ import { StoreError } from "./store-errors.mjs";
 import { recordPartWithdrawn } from "./notification-services.mjs";
 import { profilesPlaceable } from "./profile-placement.mjs";
 import { isProfileKind } from "./profile-checks.mjs";
+import { shownTitle } from "./shown-title.mjs";
 import {
   catalogPlace,
   claimCatalogSlot,
@@ -106,8 +107,10 @@ function refusal(name, b, restoring = false) {
   });
 }
 
+// A legacy title over 512 characters is quoted shortened (DG-525), so the
+// refusal stays readable and within the error body's limits.
 const quoted = (names) => {
-  const shown = names.slice(0, NAMED).map((n) => `“${n}”`);
+  const shown = names.slice(0, NAMED).map((n) => `“${shownTitle(n)}”`);
   const more = names.length - shown.length;
   return more > 0
     ? `${shown.join(", ")} and ${more} more`

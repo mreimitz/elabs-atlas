@@ -631,6 +631,61 @@ test("errors map the contract envelope; read-only grace pauses editing", async (
   assert.equal(explainedConflict(new Error(taken)), null);
 });
 
+test("a refusal that names its rule keeps it and says what to do (DG-525)", async () => {
+  const tooLong = {
+    ...errorBody("invalid-request", "Invalid request."),
+    rule: "title-too-long",
+  };
+  const proposed = {
+    ...errorBody("conflict", "Request conflicts with current state."),
+    rule: "revision-already-proposed",
+  };
+  // The contract's Error envelope carries the rule, and the guard keeps it.
+  assert.equal(
+    valid("Error", tooLong, guards.parseErrorBody).rule,
+    "title-too-long",
+  );
+  assert.equal(
+    valid("Error", proposed, guards.parseErrorBody).rule,
+    "revision-already-proposed",
+  );
+  let answer = tooLong;
+  const { fetcher } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    "POST /api/v1/proposals": () =>
+      respond(answer === tooLong ? 400 : 409, answer),
+  });
+  const client = createManagedClient(fetcher);
+  const input = {
+    targetDocumentId: uuid(),
+    submittedDocumentId: uuid(),
+    submittedRevisionId: uuid(),
+    expectedPublicationId: null,
+    summary: "",
+  };
+  const refusedTitle = await client.submitProposal(input).catch((e) => e);
+  assert.equal(refusedTitle.status, 400);
+  assert.equal(refusedTitle.code, "invalid-request");
+  assert.equal(refusedTitle.rule, "title-too-long");
+  assert.equal(
+    managedErrorMessage(refusedTitle),
+    "This document's title is longer than Atlas allows (512 characters). Rename it, then propose it again.",
+  );
+  answer = proposed;
+  const twice = await client.submitProposal(input).catch((e) => e);
+  assert.equal(twice.code, "conflict");
+  assert.equal(twice.rule, "revision-already-proposed");
+  assert.equal(explainedConflict(twice), null);
+  assert.match(managedErrorMessage(twice), /already waiting for review/);
+  // An unknown rule falls back to its code's sentence.
+  assert.equal(
+    managedErrorMessage(
+      new ManagedApiError(400, "invalid-request", "x", "req-1", [], "made-up"),
+    ),
+    MANAGED_ERROR_MESSAGES["invalid-request"],
+  );
+});
+
 test("commands send the in-memory CSRF token and If-Match; the token is fetched once", async () => {
   const d = documentBody();
   const r = revision({ documentId: d.id, restoredFromRevisionId: uuid() });

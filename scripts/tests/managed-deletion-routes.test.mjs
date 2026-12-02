@@ -19,6 +19,7 @@ import { StoreError } from "../../server/managed/store-errors.mjs";
 import { compileRoutes } from "../../server/managed/routes/table.mjs";
 import { documentRoutes } from "../../server/managed/routes/documents.mjs";
 import { folderRoutes } from "../../server/managed/routes/folders.mjs";
+import { folderBlockedMessage } from "../../server/managed/folder-trash.mjs";
 import {
   RESTORE_BODY_BYTES,
   deletionAdapter,
@@ -795,4 +796,33 @@ test("GitHub #16: folders in the Trash: list, detail and restore with a blocking
     state.fail = new StoreError(code);
     assert.equal((await post()).status, status, code);
   }
+});
+
+test("a folder refusal quotes a legacy over-long title shortened (DG-525)", () => {
+  const long = "T".repeat(600),
+    shown = `${"T".repeat(511)}…`;
+  // Moving to the Trash: a document the caller can't delete, and one still
+  // used elsewhere.
+  const trash = folderBlockedMessage({
+    name: "Box",
+    documents: [
+      { title: long, inUse: false },
+      { title: long, inUse: true },
+    ],
+  });
+  assert.ok(!trash.includes(long), "the full title is never quoted");
+  assert.equal(
+    trash,
+    `Atlas can't move “Box” to the Trash: you can't delete the document “${shown}”; “${shown}” is still used by a published document elsewhere.`,
+  );
+  // Restoring: a document that uses something gone.
+  const restore = folderBlockedMessage({
+    name: "Box",
+    restoring: true,
+    unrestorable: [long],
+  });
+  assert.equal(
+    restore,
+    `Atlas can't restore “Box”: the document “${shown}” uses something that is gone or no longer open to you or to its readers.`,
+  );
 });

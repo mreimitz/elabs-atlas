@@ -15,8 +15,14 @@ import {
 import * as tags from "./preconditions.mjs";
 import {
   validateManagedModel,
+  validateShownModel,
   ProjectionValidationError,
 } from "./projections.mjs";
+import {
+  shownTitle,
+  titleTooLong,
+  TITLE_TOO_LONG_RULE,
+} from "./shown-title.mjs";
 import { boundedMetadata } from "./source-selection.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { assetKind } from "./asset-kinds.mjs";
@@ -619,6 +625,12 @@ export function createFolderPublicationServices(config) {
           blockers.push({ code: "copy-moved", ...named });
           continue;
         }
+        // DG-525: a legacy title (its own, or its Public copy's) is never
+        // published or shortened on the way in; the person renames it.
+        if (titleTooLong(d.title) || titleTooLong(copy?.title)) {
+          blockers.push({ code: TITLE_TOO_LONG_RULE, ...named });
+          continue;
+        }
         const next = {
           sourceDocumentId: d.id,
           sourceRevisionId: d.headRevisionId,
@@ -879,9 +891,15 @@ export function createFolderPublicationServices(config) {
           !copy.publicationId)
       )
         blocker = { code: "copy-moved", ...named };
+      // DG-525: a legacy title (over 512 characters or 2048 bytes, its own
+      // or its Public copy's) is left out, never published under a shortened
+      // one (owner decision 2026-12-02); the person renames it first.
+      else if (titleTooLong(d.title) || titleTooLong(copy?.title))
+        blocker = { code: TITLE_TOO_LONG_RULE, ...named };
       if (blocker) {
         blockers.push(blocker);
-        leftOut.set(d.id, d.title);
+        // A `uses-left-out` blocker quotes this title: its shown form.
+        leftOut.set(d.id, shownTitle(d.title));
         continue;
       }
       eligible.push({
@@ -927,7 +945,7 @@ export function createFolderPublicationServices(config) {
         );
       if (!newly.length) break;
       for (const b of newly) {
-        leftOut.set(b.documentId, b.title);
+        leftOut.set(b.documentId, shownTitle(b.title));
         if (
           !blockers.some(
             (x) => x.documentId === b.documentId && x.code === b.code,
@@ -1132,7 +1150,9 @@ export function createFolderPublicationServices(config) {
         "blockers",
       ].map((k) => [k, p[k]]),
     );
-    return validateManagedModel("FolderPublicationPreview", value);
+    // DG-525: a blocker or a removed copy may name a legacy title; it is
+    // answered in its shown form (shown-title.mjs), never refused.
+    return validateShownModel("FolderPublicationPreview", value);
   };
   const person = (s) => ({
     subjectId: s.subjectId ?? s.id,

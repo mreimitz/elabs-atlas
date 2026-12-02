@@ -124,6 +124,7 @@ const COMMENTS_SQL = `SELECT t.document_id,
 /**
  * $1 the rows' documents, $2 the source kinds: per row, the live sources whose
  * current publication pins it, at most USED_IN_COUNTED, lowest id first.
+ * A source with a legacy title counts too, as Used in lists it (DG-525).
  */
 const USED_IN_SQL = `SELECT t.id AS target_id, s.id AS source_id, s.publication_id
     FROM unnest($1::uuid[]) AS t(id)
@@ -135,7 +136,6 @@ const USED_IN_SQL = `SELECT t.id AS target_id, s.id AS source_id, s.publication_
          AND e.publication_id = d.publication_id
          AND d.deleted_at IS NULL AND d.id <> t.id
          AND d.kind = ANY($2::text[])
-         AND length(d.title) <= 512 AND octet_length(d.title) <= 2048
        ORDER BY d.id
        LIMIT ${USED_IN_COUNTED}) s`;
 

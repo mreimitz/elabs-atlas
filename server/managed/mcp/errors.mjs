@@ -31,6 +31,8 @@ export const RULE_HINTS = Object.freeze({
     "Refused by rule public-projects-only: the top of Public/Projects takes only a project. Put this document inside a project's folder (workspace_tree lists them), or create a project there with project_create.",
   "revision-already-proposed":
     "Refused by rule revision-already-proposed: this revision is already in a pending proposal (proposal_list status submitted). Wait for its decision, or save a new revision and propose that one.",
+  "title-too-long":
+    "Refused by rule title-too-long: the title this would publish under (the document's, or for a change to a Public document, that document's) is longer than Atlas allows (512 characters or 2048 bytes). Rename that document with diagram_rename to at most 512 characters (or ask its owner to), then propose again.",
 });
 
 /** Invalid tool arguments; `issues` are bounded, value-free messages. */

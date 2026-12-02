@@ -337,6 +337,8 @@ export interface ErrorBody {
   code: string;
   requestId: string;
   problems?: RefusedProblem[];
+  /** DG-343/DG-525: the named refusal rule (`REFUSAL_RULES`) the refusal met. */
+  rule?: string;
 }
 
 /** Thrown when a body does not match the contract; carries the failing location only. */
@@ -1858,7 +1860,7 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       value,
       "Error",
       ["error", "code", "requestId"],
-      ["problems"],
+      ["problems", "rule"],
     );
     return {
       error: string(v.error, "Error.error", { min: 1 }),
@@ -1889,6 +1891,15 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
                     ? null
                     : integer(p.line, `${where}.line`, 1, 100_000_000),
               };
+            }),
+          }
+        : {}),
+      ...("rule" in v
+        ? {
+            rule: string(v.rule, "Error.rule", {
+              min: 1,
+              max: 64,
+              pattern: /^[a-z0-9][a-z0-9-]*$/,
             }),
           }
         : {}),

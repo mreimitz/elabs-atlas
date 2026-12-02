@@ -77,6 +77,7 @@ export const FOLDER_PUBLICATION_BLOCKERS = [
   "published-elsewhere",
   "copy-deleted",
   "copy-moved",
+  "title-too-long",
   "reference-cycle",
   "stale-reference",
   "unpublished-reference",
@@ -817,6 +818,9 @@ export function blockerText(blocker: FolderPublicationBlocker): string {
       return `The Public copy of ${name ?? "a document in this folder"} was deleted.`;
     case "copy-moved":
       return `The Public copy of ${name ?? "a document in this folder"} was moved or changed in Public.`;
+    case "title-too-long":
+      // DG-525: the long title is the document's own or its Public copy's.
+      return `${document}, or its Public copy, has a title longer than Atlas allows (512 characters).`;
     case "reference-cycle":
       return `${document} refers to itself, or to a document that refers back to it.`;
     case "stale-reference":
@@ -869,6 +873,8 @@ export function blockerFix(blocker: FolderPublicationBlocker): string {
       return "Ask an administrator to restore the Public copy, or move the document out of this folder.";
     case "copy-moved":
       return "Ask an owner of Public to move the copy back, or move the document out of this folder.";
+    case "title-too-long":
+      return "Rename the one whose title is too long, this document or its Public copy, then publish the folder again.";
     case "reference-cycle":
       return "Open it and remove the reference that leads back to it.";
     case "stale-reference":
@@ -944,6 +950,11 @@ export function fileProblem(blocker: FolderPublicationBlocker): {
       return {
         label: "Public copy moved",
         why: "Its Public copy was moved or changed in Public.",
+      };
+    case "title-too-long":
+      return {
+        label: "Title too long",
+        why: "Its title, or its Public copy's, is longer than Atlas allows; rename the one that is too long, then publish again.",
       };
     case "reference-cycle":
       return {

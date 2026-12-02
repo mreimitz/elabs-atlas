@@ -657,6 +657,58 @@ test("Used in lists the readable documents that pin a document on PostgreSQL", a
     },
   );
 
+  await t.test(
+    "a legacy title over 512 characters is listed shortened and pages in order (DG-525)",
+    async () => {
+      // The two share their first 512 characters, so they tie on the order key
+      // and the id decides; a page of 1 crosses between them.
+      const pocketTitle = `Pocket ${"p".repeat(600)}`,
+        copyTitle = `Pocket ${"p".repeat(600)}x`;
+      // Written directly, as Atlas wrote titles before it capped them: the
+      // version advances and the audit row is in the same transaction.
+      const legacyTitle = (id, title, actorId) =>
+        store.transaction(async (tx) => {
+          const { rows } = await tx.query(
+            "UPDATE documents SET title=$2,version=version+1 WHERE id=$1 RETURNING version",
+            [id, title],
+          );
+          await tx.audit.append({
+            actorId,
+            action: "legacy-title.fixture",
+            requestId: randomUUID(),
+            resourceId: id,
+            resourceVersion: String(rows[0].version),
+          });
+        });
+      await legacyTitle(pocket.id, pocketTitle, alice.id);
+      await legacyTitle(copy.id, copyTitle, alice.id);
+      const shown = `Pocket ${"p".repeat(504)}…`;
+      assert.equal([...shown].length, 512);
+      const tied = [
+        entry(pocket, "doc", shown, true, false),
+        entry(copy, "doc", shown, true, false),
+      ].sort((a, b) => (a.documentId < b.documentId ? -1 : 1));
+      const expected = [
+        MAP,
+        BOTH,
+        DRAFT_OWNER,
+        NOTES_OWNER,
+        ...tied,
+        LEAFLET_OWNER,
+      ];
+      assert.deepEqual((await get(alice, at(part.id))).body, {
+        items: expected,
+        nextCursor: null,
+      });
+      const pages = await walk(alice, part.id, 1);
+      assert.deepEqual(
+        pages.flatMap((p) => p.items),
+        expected,
+        "no duplicate and no gap across the tie",
+      );
+    },
+  );
+
   await t.test("only cursor and limit are accepted", async () => {
     for (const query of [
       "view=live",

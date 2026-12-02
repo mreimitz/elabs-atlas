@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.65.0",
+    "version": "1.66.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -30259,8 +30259,12 @@
           },
           "rule": {
             "type": "string",
-            "enum": ["public-projects-only", "revision-already-proposed"],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. Absent for every other refusal."
+            "enum": [
+              "public-projects-only",
+              "revision-already-proposed",
+              "title-too-long"
+            ],
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -49339,7 +49343,7 @@
       },
       "FolderPublicationBlocker": {
         "type": "object",
-        "description": "Why a document cannot go, or why the folder cannot be published now. documentId/folderId name the source item, title its title, reference the reference that blocks it (unpublished-reference, stale-reference). Owner request 2026-11-06: a blocker that names a document (documentId) leaves that document out, and CreateFolderPublication with leaveOut publishes the rest; a blocker without documentId refuses the publication. DG-341: publishing is a publication of this folder still publishing (continue or stop it first); too-many-folders is more than 250 folders, too-many-documents more than 1000 documents.",
+        "description": "Why a document cannot go, or why the folder cannot be published now. documentId/folderId name the source item, title its title, reference the reference that blocks it (unpublished-reference, stale-reference). Owner request 2026-11-06: a blocker that names a document (documentId) leaves that document out, and CreateFolderPublication with leaveOut publishes the rest; a blocker without documentId refuses the publication. DG-341: publishing is a publication of this folder still publishing (continue or stop it first); too-many-folders is more than 250 folders, too-many-documents more than 1000 documents. DG-525 (API contract 1.66.0): title-too-long is a document whose title, or its Public copy's, is a legacy title longer than 512 characters or 2048 bytes; it is left out (never published under a shortened title) until it is renamed, and title answers it shortened (its first 511 characters and an ellipsis).",
         "properties": {
           "code": {
             "type": "string",
@@ -49359,6 +49363,7 @@
               "published-elsewhere",
               "copy-deleted",
               "copy-moved",
+              "title-too-long",
               "reference-cycle",
               "stale-reference",
               "unpublished-reference",
@@ -51707,7 +51712,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.31.0"
+      "version": "4.32.0"
     },
     "limits": {
       "bodyBytes": 4259840,

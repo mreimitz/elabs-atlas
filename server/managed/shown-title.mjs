@@ -15,6 +15,18 @@
 /** Characters (code points) a shown title holds at most. */
 export const SHOWN_TITLE_LIMIT = 512;
 
+/** UTF-8 bytes a stored title holds at most (migration 037's CHECK). */
+export const STORED_TITLE_BYTES = 2048;
+
+/**
+ * DG-525: the refusal rule (store-errors.mjs `REFUSAL_RULES`, 400) and the
+ * folder-publication blocker code of a write that would copy a legacy title
+ * into a place bounded by the contract (a proposal's submitted title, a
+ * published copy). The person renames the document first; nothing is ever
+ * written with the shown, shortened form (owner decision 2026-12-02).
+ */
+export const TITLE_TOO_LONG_RULE = "title-too-long";
+
 /** The marker that ends a shortened title. */
 export const SHOWN_TITLE_MARKER = "…";
 
@@ -32,6 +44,18 @@ export function shownTitle(title) {
   const points = [...title];
   if (points.length <= SHOWN_TITLE_LIMIT) return title;
   return points.slice(0, SHOWN_TITLE_LIMIT - 1).join("") + SHOWN_TITLE_MARKER;
+}
+
+/**
+ * True when a stored title is past the write bound (512 characters or 2048
+ * UTF-8 bytes): a legacy title no proposal or publication may carry.
+ */
+export function titleTooLong(title) {
+  return (
+    typeof title === "string" &&
+    ([...title].length > SHOWN_TITLE_LIMIT ||
+      Buffer.byteLength(title, "utf8") > STORED_TITLE_BYTES)
+  );
 }
 
 /**

@@ -423,6 +423,7 @@ test("every blocker is one plain sentence that names what it is about", () => {
     "published-elsewhere",
     "copy-deleted",
     "copy-moved",
+    "title-too-long",
     "reference-cycle",
     "stale-reference",
     "unpublished-reference",
@@ -441,6 +442,18 @@ test("every blocker is one plain sentence that names what it is about", () => {
     }),
     `“B doc” refers to ws/${outside}, which is outside this folder and not in Public yet.`,
   );
+  // DG-525: the long title may be the Public copy's, so both are named.
+  const tooLong = {
+    code: "title-too-long",
+    documentId: docA,
+    title: "Payments",
+  };
+  assert.equal(
+    fp.blockerText(tooLong),
+    "“Payments”, or its Public copy, has a title longer than Atlas allows (512 characters).",
+  );
+  assert.match(fp.blockerFix(tooLong), /this document or its Public copy/);
+  assert.match(fp.fileProblem(tooLong).why, /or its Public copy's/);
   // not-owner carries no title: the sentence still reads.
   assert.equal(
     fp.blockerText({ code: "not-owner", documentId: docA }),

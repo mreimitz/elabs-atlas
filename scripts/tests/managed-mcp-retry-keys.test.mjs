@@ -375,6 +375,29 @@ test("a second proposal of one revision names the rule in the MCP answer", async
   assert.match(answer.value.idempotencyKey, UUID);
 });
 
+test("a proposal under a legacy over-long title names the rule and says to rename (DG-525)", async () => {
+  const { tools } = recorded({
+    submit: () => {
+      throw refusal("invalid-input", "title-too-long");
+    },
+  });
+  const answer = await call(tools, "proposal_submit", {
+    targetDocumentId: documentId,
+    submittedRevisionId: revisionId,
+    expectedPublicationId: null,
+  });
+  assert.equal(answer.isError, true);
+  assert.equal(answer.value.code, "invalid-request");
+  assert.equal(answer.value.rule, "title-too-long");
+  assert.match(answer.value.hint, /title-too-long/);
+  assert.match(answer.value.hint, /diagram_rename/);
+  const invalid = domain.domainError(
+    refusal("invalid-input", "title-too-long"),
+  );
+  assert.equal(transport.publicError(invalid).status, 400);
+  assert.equal(transport.publicError(invalid).rule, "title-too-long");
+});
+
 test("only a listed rule on its own status rides along", async () => {
   const { tools } = recorded({
     create: () => {
@@ -396,6 +419,7 @@ test("only a listed rule on its own status rides along", async () => {
   assert.deepEqual(storeErrors.REFUSAL_RULES, {
     "public-projects-only": 400,
     "revision-already-proposed": 409,
+    "title-too-long": 400,
   });
   assert.deepEqual(
     Object.values(assetKinds.OWN_SLOT_RULES).filter(

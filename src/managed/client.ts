@@ -301,6 +301,8 @@ export class ManagedApiError extends Error {
     readonly requestId: string | null = null,
     /** A refused story save's problems, each naming its slide (`RefusedProblem`). */
     readonly problems: readonly RefusedProblem[] = [],
+    /** DG-525: the named refusal rule the server answered (`rule`), else null. */
+    readonly rule: string | null = null,
   ) {
     super(message);
     this.name = "ManagedApiError";
@@ -356,6 +358,19 @@ export const MANAGED_ERROR_MESSAGES = {
     "This document cannot hold more blocks. Delete blocks it no longer needs, then try again.",
   "block-in-use":
     "This block is used in the document's saved text. Remove it from the text and save, then delete it.",
+} as const;
+
+/**
+ * DG-525: the sentence for a refusal that names its rule (the contract's `Error.rule`). Each says
+ * what the person does next, which the code's own sentence ("Reload and try again") would not.
+ */
+export const MANAGED_RULE_MESSAGES = {
+  "public-projects-only":
+    "The top of Public/Projects holds only projects. Put this in a project's folder, or create a project.",
+  "revision-already-proposed":
+    "This version is already waiting for review. Wait for the decision, or save a new version and propose that.",
+  "title-too-long":
+    "This document's title is longer than Atlas allows (512 characters). Rename it, then propose it again.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */
@@ -422,6 +437,15 @@ export function needsDirectorySignIn(error: unknown): boolean {
  */
 export function managedErrorMessage(error: unknown): string {
   if (isManagedApiError(error)) {
+    // A named rule says what to do about it (DG-525).
+    const ruled =
+      typeof error.rule === "string" &&
+      Object.hasOwn(MANAGED_RULE_MESSAGES, error.rule)
+        ? MANAGED_RULE_MESSAGES[
+            error.rule as keyof typeof MANAGED_RULE_MESSAGES
+          ]
+        : null;
+    if (ruled) return ruled;
     // 422 carries the server's own non-leaking validation sentence.
     if (error.code === "validation-failed" && error.message)
       return error.message;
@@ -1995,6 +2019,7 @@ function refusal(
     body?.error ?? statusText,
     body?.requestId ?? null,
     body?.problems ?? [],
+    body?.rule ?? null,
   );
   // DG-278: a session that ended goes to the sign-in screen, once per page (`session-end.ts`).
   noteAuthRefusal(error.status, error.code);

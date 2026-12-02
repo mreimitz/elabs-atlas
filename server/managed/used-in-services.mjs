@@ -7,6 +7,7 @@ import {
   evaluatePolicy,
 } from "./policy.mjs";
 import { requireUuid } from "./facts.mjs";
+import { SHOWN_TITLE_LIMIT, shownTitle } from "./shown-title.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import { boundEntryReferences } from "./product-catalog.mjs";
 
@@ -22,9 +23,9 @@ import { boundEntryReferences } from "./product-catalog.mjs";
  *   or unreadable target is the same `not-found`.
  * - Source: never trashed, of kind diagram, component or doc (and, for a
  *   document's own Used in, DG-256, a product whose defaults or children pin
- *   it; a project's uses keep the three), with a title
- *   inside the authoring bound (512 code points, 2048 bytes; a longer legacy
- *   title is never listed). First, from metadata only (its folder's chain
+ *   it; a project's uses keep the three). A source with a legacy title
+ *   (over 512 code points or 2048 bytes) is listed too, its title shown
+ *   shortened (DG-525, shown-title.mjs). First, from metadata only (its folder's chain
  *   and grants), a source whose folder the caller cannot reach is skipped
  *   before any of its content loads. `latest` when a `head` edge exists, the
  *   caller may author the source (the authoring rule of GET
@@ -36,7 +37,9 @@ import { boundEntryReferences } from "./product-catalog.mjs";
  *   the response.
  * - Title: the head's title for a `latest` source, otherwise the
  *   publication's recorded display title (as document-resolution `title`).
- * - Order: lower(title), then id, of the source document row; a page
+ * - Order: lower(left(title, 512)), then id, of the source document row
+ *   (DG-525: the bounded key, so a position never holds more than 512
+ *   characters of title; the order of titles up to 512 is unchanged); a page
  *   examines at most `USED_IN_PAGE_CANDIDATES` sources, so it may hold fewer
  *   than `limit` items while a continuation remains. A continuation is
  *   reported only when another readable source exists (`limit + 1`
@@ -73,9 +76,13 @@ const budgetStop = (e) =>
 const refused = (e) =>
   e?.name === "StoreError" && ["not-found", "invalid-input"].includes(e.code);
 
-/** The internal position: the last source's title (UTF-8, base64url) and id. */
+/**
+ * The internal position: the last source's order key (its title's first 512
+ * characters, as left(title, 512); UTF-8, base64url) and id.
+ */
 function encodePosition(row) {
-  return { i: row.id, t: Buffer.from(row.title, "utf8").toString("base64url") };
+  const key = [...row.title].slice(0, SHOWN_TITLE_LIMIT).join("");
+  return { i: row.id, t: Buffer.from(key, "utf8").toString("base64url") };
 }
 function decodePosition(position) {
   if (position === null || position === undefined) return null;
@@ -296,10 +303,9 @@ export function createUsedIn(config) {
                     AND d.folder_id NOT IN (SELECT id FROM down) END)
           AND d.deleted_at IS NULL
           AND d.kind=ANY($2::text[])
-          AND length(d.title) <= 512 AND octet_length(d.title) <= 2048
-          AND ($3::text IS NULL OR (lower(d.title), d.id) > (lower($3::text), $4::uuid))
+          AND ($3::text IS NULL OR (lower(left(d.title, 512)), d.id) > (lower($3::text), $4::uuid))
         GROUP BY d.id
-        ORDER BY lower(d.title), d.id
+        ORDER BY lower(left(d.title, 512)), d.id
         LIMIT $5`,
       [
         target.documentId ?? null,
@@ -348,7 +354,7 @@ export function createUsedIn(config) {
     return {
       documentId: row.id,
       kind: row.kind,
-      title: latest ? row.title : displayTitle(publication),
+      title: shownTitle(latest ? row.title : displayTitle(publication)),
       latest,
       published: Boolean(publication),
     };
@@ -400,11 +406,10 @@ export function createUsedIn(config) {
          JOIN public.documents d ON d.id=u.source
         WHERE d.deleted_at IS NULL
           AND d.kind=ANY($7::text[])
-          AND length(d.title) <= 512 AND octet_length(d.title) <= 2048
           AND d.folder_id NOT IN (SELECT id FROM tree)
-          AND ($8::text IS NULL OR (lower(d.title), d.id, u.rank, u.product) > (lower($8::text), $9::uuid, $10::int, $11::uuid))
+          AND ($8::text IS NULL OR (lower(left(d.title, 512)), d.id, u.rank, u.product) > (lower($8::text), $9::uuid, $10::int, $11::uuid))
         GROUP BY d.id, u.rank, u.product
-        ORDER BY lower(d.title), d.id, u.rank, u.product
+        ORDER BY lower(left(d.title, 512)), d.id, u.rank, u.product
         LIMIT $12`,
       [
         set.root,

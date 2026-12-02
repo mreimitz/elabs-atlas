@@ -1864,6 +1864,100 @@ test("folder publications on PostgreSQL", async (t) => {
     },
   );
 
+  await t.test(
+    "DG-525: a document with a legacy title over 512 characters is left out with its blocker; the rest publishes",
+    async () => {
+      const destination = await newFolder(
+        erin,
+        pub["public-assets"],
+        "Team legacy",
+        { owner: dana },
+      );
+      const folder = await newFolder(
+        alice,
+        alicePersonal["personal-diagrams"],
+        "Legacy titles",
+      );
+      const fine = await create(
+        alice,
+        folder.id,
+        "Fine diagram",
+        "diagram",
+        diagram("Fine"),
+      );
+      const long = await create(
+        alice,
+        folder.id,
+        "Long diagram",
+        "diagram",
+        diagram("Long"),
+      );
+      // Written directly, as Atlas wrote titles before it capped them: the
+      // version advances and the audit row is in the same transaction.
+      const legacyTitle = (id, title, actorId) =>
+        store.transaction(async (tx) => {
+          const { rows } = await tx.query(
+            "UPDATE documents SET title=$2,version=version+1 WHERE id=$1 RETURNING version",
+            [id, title],
+          );
+          await tx.audit.append({
+            actorId,
+            action: "legacy-title.fixture",
+            requestId: randomUUID(),
+            resourceId: id,
+            resourceVersion: String(rows[0].version),
+          });
+        });
+      const longTitle = `Long ${"l".repeat(600)}`;
+      await legacyTitle(long.id, longTitle, alice.actor.id);
+      const plan = await preview(alice, folder.id, {
+        destinationFolderId: destination.id,
+      });
+      assert.deepEqual(
+        plan.items.map((i) => [i.title, i.action]),
+        [["Fine diagram", "create"]],
+      );
+      // The blocker names it by its shown title, never the stored one.
+      assert.deepEqual(plan.blockers, [
+        {
+          code: "title-too-long",
+          documentId: long.id,
+          title: `Long ${"l".repeat(506)}…`,
+          sourceFolderId: folder.id,
+          kept: false,
+        },
+      ]);
+      const ask = (leaveOut) =>
+        publications.create({
+          actor: alice.actor,
+          input: {
+            sourceFolderId: folder.id,
+            destinationFolderId: destination.id,
+            ...(leaveOut ? { leaveOut: true } : {}),
+          },
+          requestId: randomUUID(),
+        });
+      // Without leaving it out the whole folder is refused.
+      const before = await counts();
+      await rejectsWith(ask(false), ["conflict"]);
+      assert.deepEqual(await counts(), before);
+      // Left out, the rest goes; the legacy document is untouched.
+      const done = await approve(dana, await ask(true));
+      assert.equal(done.value.status, "approved");
+      assert.deepEqual(
+        done.value.items.map((i) => i.sourceDocumentId),
+        [fine.id],
+      );
+      assert.ok((await row(fine.id)).published_as);
+      assert.equal((await row(long.id)).published_as, null);
+      assert.equal(
+        (await db.query("SELECT title FROM documents WHERE id=$1", [long.id]))
+          .rows[0].title,
+        longTitle,
+      );
+    },
+  );
+
   // DG-341 (owner decision 2026-11-10): a big folder publishes in batches.
   // Small batches here (12 units: 12 created folders, or 4 changed
   // documents) and at most 2 batches per call, so about 60 documents in

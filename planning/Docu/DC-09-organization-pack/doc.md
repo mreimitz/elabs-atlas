@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-12-02T08:51:10Z"
+timestamp: "2026-12-02T11:03:50Z"
 status: "current"
 ---
 
@@ -286,6 +286,24 @@ Completed 2026-11-29. Roadmap item: [DG-460](/Roadmap/completed/DG-460-pack-rele
 
 - `server/organization-pack-plugin.mjs`
 - `src/settings/release-notes.ts`
+
+### DG-462 — Core tests pass under an organization pack
+
+Completed 2026-12-02. Roadmap item: [DG-462](/Roadmap/completed/DG-462-core-tests-under-pack/item.md).
+
+**Shipped:** Core unit tests pass with an organization pack other than neutral active: the MCP coverage inventory no longer reads planning/, six drawing and document tests follow the active pack, the MCP tool reference is generated and compared under the neutral pack, a slides-only story's first envelope puts hidden slides on the Backup route rt-backup, and two DB tests tolerate load; landed as 15b9b4ae and 7124c004, verified on 47b160cf under neutral and a throwaway proof pack (118 of 118 each, built and unbuilt; premise reproduced on 4da0401f; studio browser 15 of 15).
+
+**Planned vs delivered:** Milestone 3 took the first option: the reference is pinned to the neutral pack in a child process rather than rendered per pack. Milestone 4 followed the owner decision of 2026-11-30 (backup route); upstream has no example fixtures with hidden slides, so the fork converts its own.
+
+**Known gaps:** Whole unit suite not yet run under a non-neutral pack; command: ATLAS_PACK=<pack> pnpm test equivalent (node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/*.test.mjs with the pack's checks). The supervisor runs it with the proof pack in a quiet window and appends the result here.; Milestone 5 (load hardening) not tried under real machine load.; .claude/skills/next-wp/scripts/revert-proof.mjs:81 adds the test loader only for files under scripts/, so a revert proof of pack/*/checks cannot resolve @atlas/pack-test-kit.; src/spec/story-ops/slide-element-ops.ts:376 keeps its own seededRandomId beside the shared one.
+
+**Where the code lives:**
+
+- `scripts/tests/`
+- `pack/neutral/checks/`
+- `scripts/generate-mcp-reference.mjs`
+- `server/managed/story-envelope.mjs`
+- `src/spec/story-ops/`
 
 ### DG-505 — The organization's name set at setup everywhere it is shown
 

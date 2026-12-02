@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T10:55:17Z"
+timestamp: "2026-12-02T11:03:50Z"
 status: "active"
 ---
 
@@ -87,7 +87,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
-* [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `active`
 * [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `active`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
@@ -465,6 +464,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-459-starter-product-catalog-bound](completed/DG-459-starter-product-catalog-bound/item.md) — Starter run survives a renamed product that holds its catalog entry · `done`
 * [DG-460-pack-release-entries](completed/DG-460-pack-release-entries/item.md) — An organization pack adds its own release entries · `done`
 * [DG-461-red-tests-after-dg343](completed/DG-461-red-tests-after-dg343/item.md) — Tests red on main after DG-343 and recent landings · `done`
+* [DG-462-core-tests-under-pack](completed/DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `done`
 * [DG-463-marketecture-presentation-density-filling](completed/DG-463-marketecture-presentation-density-filling/item.md) — Marketecture presentation density: filling pillars, full bullets, readable chevrons · `done`
 * [DG-464-story-slide-layout-stretching](completed/DG-464-story-slide-layout-stretching/item.md) — Story slide layout: stretching columns, middle tiles, region-fit diagrams · `done`
 * [DG-465-story-render-first-call](completed/DG-465-story-render-first-call/item.md) — Story render: first call answers, image links last their lifetime · `done`

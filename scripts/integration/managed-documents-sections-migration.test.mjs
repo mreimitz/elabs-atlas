@@ -19,7 +19,9 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
+  addFixtureFolderGrantTime,
   addFixtureSubjectColumns,
+  dropFixtureFolderGrantTime,
   dropFixtureSubjectColumns,
   prefixMigration,
 } from "./migration-expectations.mjs";
@@ -110,6 +112,8 @@ test("migration 036: Documents sections in Public and every Personal area on Pos
 
   // Today's session recheck reads the subject's comment marker colour (see addFixtureSubjectColumns).
   await addFixtureSubjectColumns(db);
+  // ...and the grant time the folder tree reads (see addFixtureFolderGrantTime).
+  await addFixtureFolderGrantTime(db);
 
   // Fixtures at schema 35. The areas are written with the repository calls
   // the schema-35 provisioning made (today's provisioning would also create
@@ -324,6 +328,7 @@ test("migration 036: Documents sections in Public and every Personal area on Pos
   );
   assert.equal(UP_TO_RELEASE.length, 58);
   await dropFixtureSubjectColumns(db);
+  await dropFixtureFolderGrantTime(db);
   for (const file of UP_TO_RELEASE.slice(position))
     await writeFile(
       join(prefixDirectory, file),

@@ -22,6 +22,8 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
+  addFixtureFolderGrantTime,
+  dropFixtureFolderGrantTime,
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
@@ -108,6 +110,10 @@ test("migration free-form Personal: Personal fixed folders become ordinary folde
     }),
     prefixMigration(BEFORE),
   );
+  // Today's services read the grant time in the folder tree (see
+  // addFixtureFolderGrantTime); 059 leaves the columns alone, so they stay
+  // until the later migrations add them as on every upgraded server.
+  await addFixtureFolderGrantTime(db);
 
   const now = Date.now();
   async function employee(displayName) {
@@ -469,6 +475,7 @@ test("migration free-form Personal: Personal fixed folders become ordinary folde
   await t.test(
     "the later migrations apply, then a rerun applies nothing; a former fixed folder is then moved and deleted like any folder",
     async () => {
+      await dropFixtureFolderGrantTime(db);
       assert.deepEqual(
         await migrateManaged({ connectionString: url.href, ssl: false }),
         migratedFrom(position + 1),

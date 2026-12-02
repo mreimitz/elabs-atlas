@@ -23,10 +23,12 @@ import {
   prefixMigration,
   addFixtureAccessMarks,
   addFixtureDesignTables,
+  addFixtureFolderGrantTime,
   addFixtureSubjectColumns,
   addFixtureTagTables,
   dropFixtureAccessMarks,
   dropFixtureDesignTables,
+  dropFixtureFolderGrantTime,
   dropFixtureSubjectColumns,
   dropFixtureTagTables,
   fixturePublisherOwnsCopy,
@@ -216,6 +218,8 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   await addFixtureSubjectColumns(db);
   // ...and the access mark an approval writes (see addFixtureAccessMarks).
   await addFixtureAccessMarks(db);
+  // ...and the grant time the folder tree reads (see addFixtureFolderGrantTime).
+  await addFixtureFolderGrantTime(db);
   // ...and own an approved copy as its publisher (see fixturePublisherOwnsCopy).
   await fixturePublisherOwnsCopy(db);
   const publicArea = await folders.ensurePublicArea({
@@ -339,6 +343,7 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   await dropFixtureDesignTables(db);
   await dropFixtureSubjectColumns(db);
   await dropFixtureAccessMarks(db);
+  await dropFixtureFolderGrantTime(db);
   assert.deepEqual(
     await migrateManaged({ connectionString: url.href, ssl: false }),
     migratedFrom(position),

@@ -78,6 +78,7 @@
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
+* [Search marks on a story, and the hover tooltip outlives the marks' Escape](DG-520-search-marks-on-story/) - Browse search marks on a story, and the hover tooltip outlives the marks' escape.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.

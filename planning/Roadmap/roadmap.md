@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T07:50:10Z"
+timestamp: "2026-12-02T07:58:16Z"
 status: "active"
 ---
 
@@ -111,6 +111,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-517-search-arrow-keys-keep](DG-517-search-arrow-keys-keep/item.md) — Search: arrow keys keep the selected row in view · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `planned`
 * [DG-519-migration-108-fails-on](DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `planned`
+* [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`

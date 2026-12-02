@@ -1,5 +1,9 @@
 # Search modal: Open and Open tab, landing on the first finding Update Log
 
+## 2026-12-02
+
+* **Follow-up allocated**: the story gaps of 2026-12-01 are now [DG-520](../DG-520-search-marks-on-story/item.md): search marks never appear on a story (the scene text is hidden from marks, and the story player drops `&find=` from the address), and the story board's hover tooltip closes on the same Escape that clears the marks. With that recorded, DG-484 waits only on the owner's answer on the "Open tab" button style (outline against gray plate); it retires with `/complete-roadmap --no-task-board` once that answer is in and applied.
+
 ## 2026-12-01
 
 * **Delivered (rounds 1 and 2)**: Open lands on the first finding with marks and the find bar, with the source unchanged. Open tab keeps the question, the selection and the scroll, with the tab mark and the status. Links carry `find=`. Escape on a story goes overlay, map, marks, leave (`src/story-player/explore/story-escape.ts`). The round-2 re-review passed on 2b76ba0f.

@@ -72702,6 +72702,95 @@ async function elementEditAddNodeWalk(browser, origin, { name }) {
     .locator(".react-flow__node")
     .filter({ hasText: "Cache" });
 
+  // DG-526: a word typed into the chooser asks the reference search with the open diagram as its
+  // target, so a diagram that includes it (adding it as a node would be a cycle) is never
+  // offered; a diagram with the same word in its title is.
+  const openId = /#m\/doc\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? null;
+  const openHead = openId
+    ? await api(page, "GET", `/api/v1/documents/${openId}`)
+    : null;
+  const area = await api(page, "GET", "/api/v1/personal?limit=50");
+  const areaFolderId = area.body?.children?.items?.find(
+    (folder) => folder.slot === "personal-diagrams",
+  )?.id;
+  const suffix = randomUUID().slice(0, 8);
+  const word = `addnode${suffix.replace(/\d/g, (digit) => "abcdefghij"[digit])}`;
+  const includerTitle = `E2E add node includer ${word}`;
+  const includer = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: areaFolderId,
+    title: includerTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${includerTitle}\nnodes:\n  - { id: inner, ref: ws/${openId} }\n`,
+    schemaVersion: "1",
+    dependencySelections: [
+      {
+        kind: "diagram",
+        reference: `ws/${openId}`,
+        source: {
+          type: "revision",
+          documentId: openId,
+          revisionId: openHead?.body?.headRevisionId,
+        },
+      },
+    ],
+  });
+  const freeTitle = `E2E add node free ${word}`;
+  const free = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: areaFolderId,
+    title: freeTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${freeTitle}\nnodes:\n  - { id: api }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    "Setup: a diagram that includes the open one, and one that does not, both titled with one word (DG-526)",
+    Boolean(openId) &&
+      openHead?.status === 200 &&
+      includer.status === 201 &&
+      free.status === 201,
+    `${openHead?.status} ${includer.status} ${includer.body?.code ?? ""} ${free.status} ${free.body?.code ?? ""}`,
+  );
+  {
+    const point = await emptySheetPoint();
+    check("Setup: an empty point on the sheet (DG-526)", point !== null);
+    await page.mouse.click(point.x, point.y, { button: "right" });
+    await expect(menu).toBeVisible({ timeout: 10000 });
+    await menu.locator('[data-menu-entry="add-node"]').click();
+    await expect(picker).toBeVisible({ timeout: 10000 });
+    await picker.locator('[data-slot="reference-search"]').fill(word);
+    // The chooser asks the reference search itself (DG-524) and lists the answer in place.
+    const found = picker.locator('[data-slot="reference-results"]');
+    await verify(
+      "a word typed into the Add node chooser finds a diagram whose title holds it (DG-526)",
+      () =>
+        expect(
+          found.locator(`[data-tree-id="ws:${free.body?.id}"]`),
+        ).toBeVisible({ timeout: 30000 }),
+    );
+    await verify(
+      "the Add node chooser leaves out the open diagram and a diagram that includes it (DG-526)",
+      async () => {
+        await expect(
+          found.locator(`[data-tree-id="ws:${includer.body?.id}"]`),
+        ).toHaveCount(0);
+        await expect(
+          found.locator(`[data-tree-id="ws:${openId}"]`),
+        ).toHaveCount(0);
+      },
+    );
+    await shot(page, "element-edit-add-node-no-includer");
+    for (let tries = 0; tries < 3 && (await picker.count()) > 0; tries++) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+    }
+    await expect(picker).toHaveCount(0, { timeout: 10000 });
+    check(
+      "the chooser closed adds nothing: the text is unchanged (DG-526)",
+      (await editorText(page)) === opened,
+    );
+  }
+
   await addNodeHere();
   await shot(page, "element-edit-add-node");
   await modal.locator('[data-slot="element-edit-cancel"]').click();
@@ -72730,6 +72819,14 @@ async function elementEditAddNodeWalk(browser, origin, { name }) {
     await expect.poll(() => editorText(page), { timeout: 30000 }).toBe(opened);
     await expect(cacheNodes).toHaveCount(0, { timeout: 30000 });
   });
+  // The DG-526 diagrams go to Trash, the includer first.
+  for (const id of [includer.body?.id, free.body?.id]) {
+    if (!id) continue;
+    const current = await api(page, "GET", `/api/v1/documents/${id}`);
+    await api(page, "DELETE", `/api/v1/documents/${id}`, undefined, {
+      "If-Match": current.etag,
+    });
+  }
   return page;
 }
 

@@ -1,9 +1,12 @@
 // One module graph for DG-285's N05 test: the element edit modal, the diagram it edits, the
-// edit-access store the hosted editor writes and the hosted editor's shell mirror.
+// edit-access store the hosted editor writes and the hosted editor's shell mirror. DG-524 and
+// DG-526 reuse it for the identity picker and the add-node chooser.
 export {
   ElementEditHost,
+  elementEditStore,
   openElementEdit,
 } from "../../../src/interaction/element-edit-modal";
+export { recentStore } from "../../../src/managed/recent-store";
 export { diagramActions, diagramStore } from "../../../src/state/diagram-store";
 export {
   editAccessActions,

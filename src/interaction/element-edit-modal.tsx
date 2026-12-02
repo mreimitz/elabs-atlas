@@ -661,6 +661,9 @@ export function ElementEditHost() {
   );
   const close = () => elementEditStore.set({ open: null });
   const place = state.choosingNode;
+  // DG-526: the open diagram is the chooser's target, so the reference search leaves out the
+  // diagram itself and every diagram that includes it (adding one as a node would be a cycle).
+  const openId = managedDocumentId(useDiagram((s) => s.path));
   const chooseNode = (plan: NewNodePlan, supplied?: SuppliedValues) =>
     elementEditStore.set({ choosingNode: null, newNode: { plan, supplied } });
   return (
@@ -668,7 +671,7 @@ export function ElementEditHost() {
       {place ? (
         <ReferencePickerDialog
           open
-          selfId={null}
+          selfId={openId}
           onClose={() => {
             // A pick closes the chooser after it opened the modal: only a Cancel lands here.
             if (elementEditStore.get().newNode === null)

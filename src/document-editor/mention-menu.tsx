@@ -124,6 +124,17 @@ export function mentionEmptyText(status: MentionResults["status"]): string {
 }
 
 /**
+ * DG-485: the line the menu shows above its hint while it lists something but the search for
+ * the query has not answered ("loading") or failed: the rows are then the recent parts and the
+ * catalog entries matching the query, never an earlier query's answer. Null when the list is
+ * the answer, or empty (its empty row says it then).
+ */
+export function mentionStatusText(results: MentionResults): string | null {
+  if (results.status === "ready" || results.items.length === 0) return null;
+  return mentionEmptyText(results.status);
+}
+
+/**
  * The `@` menu for `query` (null while closed), standing at `rect` with the keys of
  * `keyTarget`: the page's list for the query (`results`) in the shared popover.
  */
@@ -157,6 +168,7 @@ export function MentionPopover({
         label: MENTION_MENU_LABELS.label,
         empty: mentionEmptyText(results.status),
         hint: MENTION_MENU_LABELS.hint,
+        status: mentionStatusText(results) ?? undefined,
       }}
       slot="atlas-mention-menu"
     />

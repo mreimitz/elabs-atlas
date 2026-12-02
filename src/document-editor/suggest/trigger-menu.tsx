@@ -26,6 +26,11 @@ export interface TriggerMenuLabels {
   empty: string;
   /** The line under the list. */
   hint: string;
+  /**
+   * DG-485: a line above the hint while the list is not yet (or could not be made) the answer
+   * to the query, read out politely; absent, none.
+   */
+  status?: string;
 }
 
 interface TriggerListProps<V> {
@@ -103,6 +108,15 @@ export function TriggerPopover<V>({
           className="flex-1"
           listClassName="max-h-none px-1"
         />
+        {labels.status ? (
+          <p
+            role="status"
+            data-slot={`${slot}-status`}
+            className="shrink-0 px-3 pt-1.5 text-caption text-muted-foreground"
+          >
+            {labels.status}
+          </p>
+        ) : null}
         <p className="shrink-0 px-3 pb-1.5 pt-1 text-caption text-muted-foreground">
           {labels.hint}
         </p>

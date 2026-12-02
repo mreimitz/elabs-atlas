@@ -2,7 +2,7 @@
  * DG-191: the visual editor's `@` reference menu. The `@` run opens at a word start only (never
  * mid-word as in an address, never inside inline code); Escape keeps the typed text and keeps
  * the menu closed for that `@word`; the list puts the recent parts first and narrows to the
- * query; a search that does not answer in the picker's time ends as "failed"; and choosing a
+ * query (the search itself: reference-picker-mention-search.test.mjs); and choosing a
  * diagram, a document or a catalog entry writes exactly the directive the picker dialog
  * inserts for it with its default form, which the document parser reads back unchanged.
  */
@@ -275,79 +275,6 @@ test("DG-258: a product found by @ is under Products, after Projects and before 
     name: "product",
     attributes: { ref: `ws/${uuid(306)}` },
   });
-});
-
-test("the @ search goes through the picker's search and fails at the picker's time limit", async () => {
-  const hit = {
-    id: DIAGRAM,
-    title: "Architecture overview",
-    kind: "diagram",
-    folderId: null,
-    source: "head",
-    titleMatch: true,
-  };
-  const queries = [];
-  const reads = (searchDocuments) => ({
-    client: {
-      searchDocuments,
-      listDocuments: async () => ({ items: [], nextCursor: null }),
-      listLibrary: async () => ({ items: [], nextCursor: null }),
-      listFolders: async () => ({ items: [], nextCursor: null }),
-    },
-    catalog: async () => [],
-  });
-  const answered = await pickerMention.searchMentions(
-    reads(async ({ query }) => {
-      queries.push(query);
-      return { items: [hit], nextCursor: null };
-    }),
-    "Arch",
-    new AbortController().signal,
-    { selfId: SELF },
-  );
-  assert.deepEqual(answered, { status: "ready", picks: [diagram] });
-  assert.deepEqual(queries, ["Arch"]);
-
-  // A search that never answers: the deadline is the picker's, and it ends as "failed".
-  let fire = null;
-  let waited = null;
-  let aborted = false;
-  const pending = pickerMention.searchMentions(
-    reads(
-      ({ signal }) =>
-        new Promise(() => {
-          signal?.addEventListener("abort", () => {
-            aborted = true;
-          });
-        }),
-    ),
-    "Arch",
-    new AbortController().signal,
-    {
-      timers: {
-        set: (fn, ms) => {
-          fire = fn;
-          waited = ms;
-          return 1;
-        },
-        clear: () => {},
-      },
-    },
-  );
-  assert.equal(waited, picker.PICKER_LOAD_TIMEOUT_MS);
-  fire();
-  assert.deepEqual(await pending, { status: "failed" });
-  assert.equal(aborted, true, "the search's read is aborted");
-
-  // The empty row says so, rather than "loading".
-  assert.equal(
-    mention.mentionEmptyText("failed"),
-    mention.MENTION_MENU_LABELS.failed,
-  );
-  assert.notEqual(
-    mention.mentionEmptyText("failed"),
-    mention.mentionEmptyText("loading"),
-  );
 });
 
 test("round trip: @ writes the picker's directive for a diagram, a document and a catalog entry", async () => {

@@ -1,11 +1,14 @@
 /**
- * DG-191: the editor's `@` menu over the reference picker's reads, apart from React. The list is
- * the parts recently opened in this tab (`recentSection`) first, then what the picker's search
- * finds for the query (`searchPicks`: the full-text search for a typed query, the person's
- * lists and the catalog for none), each part once. Every suggestion carries the directive the
- * picker dialog would insert for that part with its default embed form (`defaultForm`,
- * `directiveFor`). The server decides what each read returns; nothing is filtered or added here
- * for permission.
+ * DG-191: the editor's `@` menu, apart from React. The list is the parts recently opened
+ * (`recentSection`) first, then what the query finds, each part once. DG-485: a typed query asks
+ * the server's reference search, the request the search window's insert mode sends
+ * (`referenceOptions`, objective `reference`) with the document being edited as `target`, so the
+ * server leaves out the document itself and every document that includes it; each found item
+ * becomes the picker's own choice (`referenceChoice`) and writes the line the insert mode writes
+ * for it (`directiveFor`, `directiveLine`). Catalog entries stay local (`catalogCandidates`, the
+ * catalog the palette reads). With nothing typed the menu reads no documents: the Recent section
+ * (the server's recent read, one page) and the catalog entries are the list. The server decides
+ * what each read returns; nothing is filtered or added here for permission.
  */
 import {
   Box,
@@ -22,15 +25,24 @@ import {
   type Suggestion,
 } from "../../document-editor/suggest/engine";
 import type { ToolIcon } from "../../document-editor/toolbar/tools";
+import { referenceOptions } from "../../shell/search-modal/use-reference-answer";
+import type { ManagedClient } from "../client";
+import { catalogCandidates, type CatalogChoice } from "../authoring/items";
+import { FIND_DEBOUNCE_MS, searchText } from "../full-text-search";
+import {
+  choiceNeedsStep,
+  referenceChoice,
+  referenceKinds,
+  type ReferenceChoice,
+} from "./reference-choice";
 import {
   defaultForm,
   directiveFor,
+  pickOf,
   PICKER_LOAD_TIMEOUT_MS,
   PICKER_SECTION_LABELS,
-  searchPicks,
   type DirectiveSpec,
   type PartPick,
-  type PickerReads,
   type PickerTimers,
   type TreeSection,
 } from "./model";
@@ -63,6 +75,15 @@ const KIND_SUBTEXT: Readonly<Record<string, string>> = {
   story: "Story",
   project: "Project",
   product: "Product",
+};
+
+/** DG-485: a part's word in the row's subtext, as the search window names it. */
+const FORM_WORD: Readonly<Record<string, string>> = {
+  element: "Element",
+  story: "Step",
+  include: "Section",
+  section: "Section",
+  scene: "Slide",
 };
 
 /** The part's one key (`ws:<id>`, `catalog:<ref>`), as the picker dialog keys it. */
@@ -117,11 +138,76 @@ export function mentionSuggestion(
 }
 
 /**
+ * DG-485: what one search found: a part of the reference search as the picker's choice (its
+ * document and the form it is embedded with), or a catalog entry (or, from a caller that has
+ * one, a whole document) as a pick with its default form.
+ */
+export type MentionFound = PartPick | MentionChoice;
+
+/** A found item of the reference search with the part label it was found by. */
+export interface MentionChoice extends ReferenceChoice {
+  /** The part's label; absent for a whole document. */
+  label?: string;
+}
+
+const isChoice = (found: MentionFound): found is MentionChoice =>
+  "pick" in found;
+
+/** The part a choice embeds, after its document's key (`#element:api`); "" for a whole one. */
+function formKey(choice: ReferenceChoice): string {
+  const form = choice.form;
+  switch (form.form) {
+    case "element":
+      return `#element:${form.node}`;
+    case "story":
+      return form.step ? `#step:${form.step}` : "";
+    case "include":
+      return form.section ? `#section:${form.section}` : "";
+    case "section":
+      return form.section ? `#section:${form.section}` : "";
+    case "scene":
+      return `#scene:${form.scene}`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * DG-485: a found item as a suggestion: a whole document as `mentionSuggestion` lists it (the
+ * same key, so a recent part is listed once), a part under its document's group with its label
+ * and "Element · <document>". Its value is the directive the insert mode writes for it.
+ */
+export function mentionChoiceSuggestion(
+  choice: MentionChoice,
+): Suggestion<DirectiveSpec> {
+  const part = formKey(choice);
+  const pick = choice.pick;
+  const group = kindGroup(pick);
+  const value = directiveFor(pick, choice.form);
+  if (!part) return { ...mentionSuggestion(pick, group), value };
+  return {
+    id: `${mentionKey(pick)}${part}`,
+    title: choice.label || pick.title,
+    subtext: `${FORM_WORD[choice.form.form] ?? "Part"} · ${pick.title}`,
+    icon: iconOf(pick),
+    group,
+    aliases: [`ws/${pick.documentId}`],
+    value,
+  };
+}
+
+const foundSuggestion = (found: MentionFound): Suggestion<DirectiveSpec> =>
+  isChoice(found)
+    ? mentionChoiceSuggestion(found)
+    : mentionSuggestion(found, kindGroup(found));
+
+/**
  * The `@` menu's list for `query`: the recent parts that match it (ranked by the editor's
  * engine), then the found parts, each part once, under Diagrams, Documents and Catalog. `found`
- * answered `foundQuery`: while it is the answer to an earlier query (`foundQuery !== query`) it
- * is narrowed to `query` here, so typing narrows at once; the answer to `query` itself is kept
- * as the search returned it (the server decides what matches).
+ * answered `foundQuery`; the answer to `query` itself is kept as it came (the server decides
+ * what matches). DG-485: an answer to an earlier query (`foundQuery !== query`) is never shown
+ * as this one's: what the server found for it is left out, and only its catalog entries (read
+ * here, not from the server) are narrowed to `query`, until the answer to `query` comes.
  */
 export function mentionSuggestions({
   recent,
@@ -130,7 +216,7 @@ export function mentionSuggestions({
   query,
 }: {
   recent: TreeSection;
-  found: readonly PartPick[];
+  found: readonly MentionFound[];
   foundQuery: string | null;
   query: string;
 }): Suggestion<DirectiveSpec>[] {
@@ -139,17 +225,18 @@ export function mentionSuggestions({
   );
   const shownRecent = flatSuggestions(rankSuggestions(recentItems, query));
   const seen = new Set(shownRecent.map((item) => item.id));
+  const current = foundQuery === query;
   const foundItems: Suggestion<DirectiveSpec>[] = [];
-  for (const pick of found) {
-    const item = mentionSuggestion(pick, kindGroup(pick));
+  for (const entry of found) {
+    if (!current && (isChoice(entry) || entry.source !== "catalog")) continue;
+    const item = foundSuggestion(entry);
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     foundItems.push(item);
   }
-  const narrowed =
-    foundQuery === query
-      ? foundItems
-      : flatSuggestions(rankSuggestions(foundItems, query));
+  const narrowed = current
+    ? foundItems
+    : flatSuggestions(rankSuggestions(foundItems, query));
   // Grouped in a fixed order, each group keeping the order it was found in.
   const grouped = GROUP_ORDER.flatMap((group) =>
     narrowed.filter((item) => item.group === group),
@@ -157,25 +244,46 @@ export function mentionSuggestions({
   return [...shownRecent, ...grouped];
 }
 
-/** One search's answer: the parts found, or "failed" when it did not answer in time. */
+/**
+ * One search's answer: what was found, or "failed" when the reference search failed or did not
+ * answer in time (the catalog entries found for the query are kept then: they are read here).
+ */
 export type MentionSearch =
-  { status: "ready"; picks: PartPick[] } | { status: "failed" };
+  | { status: "ready"; found: MentionFound[] }
+  | { status: "failed"; found: MentionFound[] };
+
+/** What the `@` search reads: the reference search and the catalog the palette reads. */
+export interface MentionReads {
+  client: Pick<ManagedClient, "searchReferences">;
+  /** The catalog entries; a search that is given up aborts `signal`. */
+  catalog(
+    signal?: AbortSignal,
+  ): readonly CatalogChoice[] | Promise<readonly CatalogChoice[]>;
+}
+
+const browserTimers: PickerTimers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** The kinds the `@` menu inserts: every kind a reference names (the picker's "any"). */
+const MENTION_KINDS = referenceKinds("any");
 
 /**
- * The picker's search for `query` (`searchPicks`, all kinds), given up `timeoutMs` after it
- * started (the picker's own `PICKER_LOAD_TIMEOUT_MS`): its reads are aborted and the answer is
- * "failed", so the menu never stays on its loading row. An abort of `signal` ends it too.
+ * The `@` search for `query`. A typed query asks the reference search (`searchReferences`, the
+ * insert mode's request, `target` the document being edited); nothing typed reads no
+ * documents. The catalog entries matching it come from the catalog read. Given up `timeoutMs`
+ * after it started (the picker's own `PICKER_LOAD_TIMEOUT_MS`): its reads are aborted and the
+ * answer is "failed", so the menu never stays on its loading line. An abort of `signal` ends it
+ * too.
  */
 export function searchMentions(
-  reads: PickerReads,
+  reads: MentionReads,
   query: string,
   signal: AbortSignal,
   {
     selfId,
-    timers = {
-      set: (fn, ms) => setTimeout(fn, ms),
-      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    },
+    timers = browserTimers,
     timeoutMs = PICKER_LOAD_TIMEOUT_MS,
   }: {
     selfId?: string | null;
@@ -183,30 +291,144 @@ export function searchMentions(
     timeoutMs?: number;
   } = {},
 ): Promise<MentionSearch> {
-  if (signal.aborted) return Promise.resolve({ status: "failed" });
+  if (signal.aborted) return Promise.resolve({ status: "failed", found: [] });
   return new Promise<MentionSearch>((resolve) => {
     const reading = new AbortController();
     let ended = false;
-    const end = (answer: MentionSearch) => {
+    let references: MentionChoice[] | null = null;
+    let catalog: PartPick[] | null = null;
+    const end = (status: MentionSearch["status"]) => {
       if (ended) return;
       ended = true;
       timers.clear(deadline);
       signal.removeEventListener("abort", aborted);
-      if (answer.status === "failed") reading.abort();
-      resolve(answer);
+      if (status === "failed") reading.abort();
+      resolve({ status, found: [...(references ?? []), ...(catalog ?? [])] });
     };
-    const aborted = () => end({ status: "failed" });
+    const settle = () => {
+      if (references !== null && catalog !== null) end("ready");
+    };
+    const aborted = () => end("failed");
     signal.addEventListener("abort", aborted, { once: true });
-    const deadline = timers.set(() => end({ status: "failed" }), timeoutMs);
-    void searchPicks(
-      reads,
-      "any",
-      query,
-      reading.signal,
-      selfId ?? undefined,
-    ).then(
-      (picks) => end({ status: "ready", picks }),
-      () => end({ status: "failed" }),
-    );
+    const deadline = timers.set(() => end("failed"), timeoutMs);
+    const text = searchText(query);
+    if (!text) references = [];
+    else
+      reads.client
+        .searchReferences({
+          ...referenceOptions({
+            text,
+            kinds: MENTION_KINDS,
+            ...(selfId ? { target: selfId } : {}),
+          }),
+          signal: reading.signal,
+        })
+        .then(
+          (page) => {
+            references = page.items.flatMap((item): MentionChoice[] => {
+              const choice = referenceChoice(item);
+              if (!choice || choiceNeedsStep(choice)) return [];
+              return [
+                item.part ? { ...choice, label: item.part.label } : choice,
+              ];
+            });
+            settle();
+          },
+          () => end("failed"),
+        );
+    void Promise.resolve()
+      .then(() => reads.catalog(reading.signal))
+      .then(
+        (choices) =>
+          catalogCandidates(choices, text || query.trim()).map((candidate) =>
+            pickOf(candidate),
+          ),
+        // The catalog is not loaded: nothing to offer.
+        () => [],
+      )
+      .then((picks) => {
+        catalog = picks;
+        settle();
+      });
   });
+}
+
+/** One answer of the `@` search, for the query it answered. */
+export interface MentionAnswer {
+  query: string;
+  search: MentionSearch;
+}
+
+/**
+ * DG-485: the `@` menu's searches, one per query, apart from React. A query is asked
+ * `debounceMs` after the last one (the insert mode's `FIND_DEBOUNCE_MS`); a newer query (or
+ * none: the menu closed) aborts the one before, and an answer to any query but the newest is
+ * dropped, so an older answer never replaces a newer query's.
+ */
+export function mentionSearcher(
+  search: (query: string, signal: AbortSignal) => Promise<MentionSearch>,
+  onAnswer: (answer: MentionAnswer) => void,
+  {
+    timers = browserTimers,
+    debounceMs = FIND_DEBOUNCE_MS,
+  }: { timers?: PickerTimers; debounceMs?: number } = {},
+): { ask(query: string | null): void; stop(): void } {
+  let newest = 0;
+  let timer: unknown = null;
+  let reading: AbortController | null = null;
+  const cancel = () => {
+    if (timer !== null) timers.clear(timer);
+    timer = null;
+    reading?.abort();
+    reading = null;
+  };
+  return {
+    ask(query) {
+      const mine = ++newest;
+      cancel();
+      if (query === null) return;
+      const controller = new AbortController();
+      reading = controller;
+      timer = timers.set(() => {
+        timer = null;
+        void search(query, controller.signal).then((answer) => {
+          if (mine === newest) onAnswer({ query, search: answer });
+        });
+      }, debounceMs);
+    },
+    stop() {
+      newest += 1;
+      cancel();
+    },
+  };
+}
+
+/**
+ * DG-485: the menu's list for `query` (null: closed) from the newest answer: "loading" until
+ * the answer to `query` itself came, then its status. An answer to an earlier query is never
+ * listed as this one's (`mentionSuggestions`).
+ */
+export function mentionResults({
+  query,
+  answer,
+  recent,
+}: {
+  query: string | null;
+  answer: MentionAnswer | null;
+  recent: TreeSection;
+}): {
+  status: "loading" | "ready" | "failed";
+  items: Suggestion<DirectiveSpec>[];
+} {
+  if (query === null) return { status: "ready", items: [] };
+  const current = answer?.query === query ? answer.search : null;
+  return {
+    status: current === null ? "loading" : current.status,
+    items: mentionSuggestions({
+      recent,
+      found: answer?.search.found ?? [],
+      foundQuery: answer?.query ?? null,
+      query,
+    }),
+  };
 }

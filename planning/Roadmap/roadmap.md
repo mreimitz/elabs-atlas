@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T09:56:16Z"
+timestamp: "2026-12-02T10:07:59Z"
 status: "active"
 ---
 
@@ -106,6 +106,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
 * [DG-522-edition-compose-rollout-hardening](DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `planned`
 * [DG-523-folders-holding-a-legacy](DG-523-folders-holding-a-legacy/item.md) — Folders holding a legacy over-long title answer unavailable · `planned`
+* [DG-524-search-locked-identity-pickers](DG-524-search-locked-identity-pickers/item.md) — Search modal: locked and identity reference pickers · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`

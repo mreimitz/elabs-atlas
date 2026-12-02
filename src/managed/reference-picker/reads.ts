@@ -5,6 +5,7 @@
  */
 import { catalogService } from "../../catalog/catalog-service";
 import { managedClient } from "../store";
+import type { MentionReads } from "./mention";
 import type { PickerReads } from "./model";
 
 export function pickerReads(): PickerReads {
@@ -16,4 +17,9 @@ export function pickerReads(): PickerReads {
       return catalogService.all();
     },
   };
+}
+
+/** DG-485: what the `@` menu reads: the reference search and the same catalog. */
+export function mentionReads(): MentionReads {
+  return { client: managedClient(), catalog: pickerReads().catalog };
 }

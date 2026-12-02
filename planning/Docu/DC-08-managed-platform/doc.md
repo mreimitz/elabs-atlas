@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T10:33:58Z"
+timestamp: "2026-12-02T10:43:59Z"
 status: "current"
 ---
 
@@ -3074,6 +3074,23 @@ Completed 2026-12-02. Roadmap item: [DG-521](/Roadmap/completed/DG-521-prune-sto
 - `server/managed/guarded-fetch.mjs`
 - `server/managed/mail-smtp.mjs`
 - `server/managed/identity-port/better-auth.mjs`
+
+### DG-522 — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version
+
+Completed 2026-12-02. Roadmap item: [DG-522](/Roadmap/completed/DG-522-edition-compose-rollout-hardening/item.md).
+
+**Shipped:** The edition compose rollout takes a lock (a second rollout exits 1 naming the running one, a stale lock is refused with its removal line, every ending releases it), checks the candidate from inside its own container with no host port, and GET /api/version names the edition's id and version (managed API contract 1.62.0); landed as 46bf5b71, landing gate green on the stack (supervisor), touched tests 401 pass, revert proof 14 fail.
+
+**Planned vs delivered:** A stale lock is refused with its rm -r line rather than taken over automatically, so two rollouts cannot both claim it; deploy.sh does not require the edition in the version answer, so a builder older than this release still rolls out; the app (not the candidate) is still checked through its host port with curl.
+
+**Known gaps:** No rollout ran on a real Docker engine; the candidate check from inside, the lock and the edition answer on a real engine are a DG-456 step (from DG-522).
+
+**Where the code lives:**
+
+- `edition-template/deploy/compose/`
+- `edition-template/Dockerfile`
+- `server/managed/config.mjs`
+- `server/managed/app.mjs`
 
 ### DG-523 — Folders holding a legacy over-long title answer unavailable
 

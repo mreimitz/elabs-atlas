@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version"
 description: "The edition deploy kit's compose rollout refuses a second rollout while one runs, checks the candidate without publishing a port on the host's loopback address, and reports the edition's own version beside the Atlas release in /api/version."
 tags: ["roadmap", "DG-522"]
-timestamp: "2026-12-02T08:50:37Z"
-status: "active"
+timestamp: "2026-12-02T10:43:59Z"
+status: "done"
 mcp: "n/a: edition deploy tooling; /api/version gains a field but no hosted capability"
 ---
 

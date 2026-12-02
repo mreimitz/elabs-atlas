@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T10:39:40Z"
+timestamp: "2026-12-02T10:44:00Z"
 status: "active"
 ---
 
@@ -101,7 +101,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
 * [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
-* [DG-522-edition-compose-rollout-hardening](DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `active`
 * [DG-524-search-locked-identity-pickers](DG-524-search-locked-identity-pickers/item.md) — Search modal: locked and identity reference pickers · `planned`
 * [DG-525-legacy-over-long-titles](DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -513,6 +512,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-517-search-arrow-keys-keep](completed/DG-517-search-arrow-keys-keep/item.md) — Search: arrow keys keep the selected row in view · `done`
 * [DG-519-migration-108-fails-on](completed/DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `done`
 * [DG-521-prune-stored-request-answers](completed/DG-521-prune-stored-request-answers/item.md) — Prune stored request answers and guard the mailer and sign-in engine addresses · `done`
+* [DG-522-edition-compose-rollout-hardening](completed/DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `done`
 * [DG-523-folders-holding-a-legacy](completed/DG-523-folders-holding-a-legacy/item.md) — Folders holding a legacy over-long title answer unavailable · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

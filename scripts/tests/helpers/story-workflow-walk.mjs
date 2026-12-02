@@ -69,6 +69,25 @@ async function showTab(page, tab) {
   }
 }
 
+/**
+ * DG-284: shows an open tab by its title (`hasText`: a string matches part of it, a RegExp as
+ * written). The strip shows a contiguous window of the open tabs, Home included, so after a run
+ * has opened many tabs the one wanted may be in the More menu rather than in the strip.
+ */
+async function selectOpenTab(page, hasText) {
+  const tab = page.locator('[data-slot="doc-tabs"] [role="tab"]').filter({
+    has: page.locator('[data-slot="document-tab-title"]', { hasText }),
+  });
+  const more = page.getByRole("button", { name: /^More open tabs \(\d+\)$/ });
+  await expect(tab.or(more).first()).toBeVisible();
+  if ((await tab.count()) > 0) await tab.click();
+  else {
+    await more.click();
+    await page.getByRole("menuitem").filter({ hasText }).click();
+  }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
 /** The Technical tour's stops in the walk's source. */
 const TECH_STOPS = ["s-arch", "s-engine", "s-security", "s-query"];
 /**
@@ -440,19 +459,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       "s-engine",
     );
     const fifthSceneHash = await settledSceneHash("s-engine");
-    await admin
-      .locator('[data-slot="doc-tabs"] [role="tab"]')
-      .filter({
-        has: admin.locator('[data-slot="document-tab-title"]', {
-          hasText: /^Home$/,
-        }),
-      })
-      .click();
+    await selectOpenTab(admin, /^Home$/);
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveCount(0);
-    await admin
-      .locator('[data-slot="doc-tabs"] [role="tab"]')
-      .filter({ hasText: `Story workflow ${stamp}` })
-      .click();
+    await selectOpenTab(admin, `Story workflow ${stamp}`);
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-engine",

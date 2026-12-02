@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import { keepsStoredTitle } from "./shown-title.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { storySaveProblems } from "./story-save-problems.mjs";
 // DG-212: registers the `history.digest` revision hook.
@@ -1583,13 +1584,19 @@ export function createContentServices(config) {
         id: documentId,
         lockedVersion: locked.version,
       });
+      // DG-523: a legacy title over 512 characters is read in its shown
+      // form (its first 511 characters and "…"); sending that form back
+      // keeps the stored title rather than cutting it.
+      const title = keepsStoredTitle(input.title, locked.title)
+        ? locked.title
+        : input.title;
       const value = await tx.documents.rename({
         documentId,
         expectedVersion,
-        title: input.title,
+        title,
         audit: {
           ...audit,
-          details: { title: input.title, was: locked.title },
+          details: { title, was: locked.title },
         },
       });
       return {

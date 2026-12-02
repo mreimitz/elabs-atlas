@@ -718,3 +718,98 @@ test("DG-519: a database that ran migration 108 as it first landed migrates on w
   assert.deepEqual(await titlesPast(url, 2704), [oversized]);
   await assertFolderPages(store, owner, team, made);
 });
+
+/**
+ * DG-523: every `title` string anywhere in `value` (a read's answer) is one
+ * the API may carry: at most 512 characters and 2048 bytes.
+ */
+function assertBoundedTitles(value, label) {
+  if (Array.isArray(value)) {
+    for (const v of value) assertBoundedTitles(v, label);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  for (const [key, v] of Object.entries(value)) {
+    if (key === "title" && typeof v === "string") {
+      assert.ok([...v].length <= 512, `${label}: a title past 512 characters`);
+      assert.ok(
+        Buffer.byteLength(v) <= 2048,
+        `${label}: a title past 2048 bytes`,
+      );
+    } else assertBoundedTitles(v, label);
+  }
+}
+
+/** `shown` is `stored`, or the start of `stored`: no character invented. */
+function assertTitleFrom(shown, stored, label) {
+  const s = [...shown],
+    whole = [...stored];
+  if (s.length === whole.length) assert.equal(shown, stored, label);
+  else
+    assert.equal(
+      s.slice(0, -1).join(""),
+      whole.slice(0, s.length - 1).join(""),
+      `${label}: not the start of the stored title`,
+    );
+}
+
+test("DG-523: a folder holding a legacy title over 512 characters or 2048 bytes lists, opens and is found", async (t) => {
+  const store = await database(t);
+  const owner = await employee(store, "Owner");
+  const team = await folder(store, owner, "Team");
+  // Written directly, as Atlas wrote titles before it capped them: 707 Latin
+  // characters, and 600 characters of four bytes each (2400 bytes).
+  const stored = {
+    latin: randomTitle("Legacy ", 700),
+    wide: "Legacy " + randomTitle("", 600, { wide: true }),
+  };
+  const made = await store.transaction(async (tx) => {
+    const docs = {};
+    for (const title of ["Alpha", "Zulu"])
+      docs[title] = await createIn(tx, owner, team.id, title, "shared");
+    for (const [name, title] of Object.entries(stored)) {
+      const doc = await createIn(tx, owner, team.id, name, "shared");
+      await retitle(tx, owner, doc.id, title);
+      docs[name] = { ...doc, title };
+    }
+    return docs;
+  });
+  const reads = createManagedReadServices({ store, tenantId });
+  // The folder lists every document, A to Z, on pages of 1 and of 50.
+  for (const limit of [1, 50]) {
+    const { items } = await allPages((position) =>
+      reads.scan({
+        actor: owner,
+        collection: "documents",
+        filters: { visibility: "shared", folderId: team.id },
+        position,
+        limit,
+      }),
+    );
+    assert.deepEqual(
+      items.map((item) => item.id).sort(),
+      Object.values(made)
+        .map((d) => d.id)
+        .sort(),
+      `limit ${limit}`,
+    );
+    assertBoundedTitles(items, `folder, limit ${limit}`);
+    for (const item of items)
+      assertTitleFrom(
+        item.title,
+        Object.values(made).find((d) => d.id === item.id).title,
+        `folder, limit ${limit}`,
+      );
+  }
+  // Each legacy document opens.
+  for (const name of Object.keys(stored)) {
+    const doc = await reads.authoringDocument({
+      actor: owner,
+      documentId: made[name].id,
+    });
+    assertBoundedTitles(doc, `open ${name}`);
+    assertTitleFrom(doc.title, stored[name], `open ${name}`);
+  }
+  // Search needs the content engine, which this suite does not build; it is
+  // proven through the real server in managed-legacy-title.test.mjs.
+});

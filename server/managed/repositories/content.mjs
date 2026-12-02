@@ -36,14 +36,25 @@ const REVISION_KINDS = new Set([
 export const DEPENDENCY_COLUMNS =
   "reference,kind,document_id,dependency_revision_id AS revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id";
 /**
+ * DG-523: the most UTF-8 bytes of a stored title the mutation header
+ * materializes. Atlas writes titles of at most 512 characters (2048 bytes),
+ * but a database can hold an older, longer one (a legacy title); its document
+ * must still save, rename, propose and move to the Trash. Only the title's
+ * bound is widened, to a fixed ceiling, so the header stays bounded (DG-342);
+ * a title past it is still refused (`read-budget-exceeded`). Nothing writes a
+ * new over-long title: a rename caps at 512 characters, and only the stored
+ * title's exact echo passes through (`keepsStoredTitle`).
+ */
+export const HEADER_TITLE_BYTES = 65536;
+/**
  * DG-342: the document read of `contentRepositories` in one statement: the
- * title and descriptor sizes (`batch_*_bytes`, `batch_title_chars`), and,
+ * title and descriptor sizes (`batch_*_bytes`), and,
  * only when they are within bounds, the row with its lineage and its
  * descriptor (`batch_c_*`; `batch_found` marks the row). Locking takes the
  * document row only.
  */
 const documentQuery = (lock) =>
-  `SELECT z.*,x.* FROM documents d LEFT JOIN copy_origins o ON o.document_id=d.id LEFT JOIN catalog_source_descriptors c ON c.document_id=d.id CROSS JOIN LATERAL (SELECT octet_length(d.title)::bigint AS batch_title_bytes,length(d.title)::bigint AS batch_title_chars,octet_length(c.format)::bigint AS batch_format_bytes,octet_length(c.vendor)::bigint AS batch_vendor_bytes) z LEFT JOIN LATERAL (SELECT true AS batch_found,d.*,CASE WHEN o.document_id IS NULL THEN NULL ELSE jsonb_build_object('sourceDocumentId',o.source_document_id,'sourcePublicationId',o.source_publication_id,'sourceRevisionId',o.source_revision_id) END AS lineage,c.format AS batch_c_format,c.role AS batch_c_role,c.vendor AS batch_c_vendor WHERE z.batch_title_bytes<=2048 AND z.batch_title_chars<=512 AND (c.document_id IS NULL OR (z.batch_format_bytes<=128 AND coalesce(z.batch_vendor_bytes,0)<=64))) x ON true WHERE d.id=$1${lock ? " FOR UPDATE OF d" : ""}`;
+  `SELECT z.*,x.* FROM documents d LEFT JOIN copy_origins o ON o.document_id=d.id LEFT JOIN catalog_source_descriptors c ON c.document_id=d.id CROSS JOIN LATERAL (SELECT octet_length(d.title)::bigint AS batch_title_bytes,octet_length(c.format)::bigint AS batch_format_bytes,octet_length(c.vendor)::bigint AS batch_vendor_bytes) z LEFT JOIN LATERAL (SELECT true AS batch_found,d.*,CASE WHEN o.document_id IS NULL THEN NULL ELSE jsonb_build_object('sourceDocumentId',o.source_document_id,'sourcePublicationId',o.source_publication_id,'sourceRevisionId',o.source_revision_id) END AS lineage,c.format AS batch_c_format,c.role AS batch_c_role,c.vendor AS batch_c_vendor WHERE z.batch_title_bytes<=${HEADER_TITLE_BYTES} AND (c.document_id IS NULL OR (z.batch_format_bytes<=128 AND coalesce(z.batch_vendor_bytes,0)<=64))) x ON true WHERE d.id=$1${lock ? " FOR UPDATE OF d" : ""}`;
 export function contentRepositories(tx) {
   async function document(id, lock = false) {
     // Mutation headers must obey the authoring output bounds before materializing
@@ -54,8 +65,7 @@ export function contentRepositories(tx) {
     const raw = (await tx.query(documentQuery(lock), [id])).rows[0];
     if (!raw) throw new StoreError("not-found");
     if (
-      BigInt(raw.batch_title_bytes) > 2048n ||
-      BigInt(raw.batch_title_chars) > 512n ||
+      BigInt(raw.batch_title_bytes) > BigInt(HEADER_TITLE_BYTES) ||
       (raw.batch_format_bytes !== null &&
         (BigInt(raw.batch_format_bytes) > 128n ||
           BigInt(raw.batch_vendor_bytes ?? 0) > 64n))

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { HEADER_TITLE_BYTES } from "../../server/managed/repositories/content.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { SUPPORTED_SCHEMA_VERSION } from "./migration-expectations.mjs";
 let connectionString = process.env.ATLAS_DB_TEST_URL;
@@ -1237,7 +1238,7 @@ test("real PostgreSQL storage acceptance", async (t) => {
       },
     );
     await t.test(
-      "the document read answers the row, its lineage and descriptor in one statement, within the title bound (DG-342)",
+      "the document read answers the row, its lineage and descriptor in one statement, within the title bound (DG-342, DG-523)",
       async () => {
         const read = await store.read((tx) => tx.documents.get(document.id));
         assert.equal(read.id, document.id);
@@ -1256,8 +1257,16 @@ test("real PostgreSQL storage acceptance", async (t) => {
           admin(
             `BEGIN; SET LOCAL session_replication_role = replica; UPDATE documents SET title=${sql} WHERE id='${document.id}'; COMMIT`,
           );
+        // DG-523: a legacy title over 512 characters is read whole up to
+        // the title's own ceiling (HEADER_TITLE_BYTES, 64 KiB of UTF-8);
+        // past it the read is still refused, unread.
         await setTitle("repeat('x',513)");
         try {
+          assert.equal(
+            (await store.read((tx) => tx.documents.get(document.id))).title,
+            "x".repeat(513),
+          );
+          await setTitle(`repeat('x',${HEADER_TITLE_BYTES + 1})`);
           await assert.rejects(
             store.read((tx) => tx.documents.get(document.id)),
             code("read-budget-exceeded"),

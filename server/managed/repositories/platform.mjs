@@ -1400,6 +1400,11 @@ export function platformRepositories(tx) {
             )
           ).rows[0],
         );
+        // DG-523 (P2): a document still holding a legacy title over 512
+        // characters or 2048 bytes is refused here (invalid-input), before
+        // anything is recorded: the captured title must equal the document's
+        // (migration 071) and fit the display CHECK (migration 004). Renaming
+        // it to a title within the cap lets it be proposed.
         validateMetadata(submittedTitle, 512, 2048, true);
         validateMetadata(submissionSummary, 4000, 16000);
         await tx.query(

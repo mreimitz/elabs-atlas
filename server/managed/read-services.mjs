@@ -2984,7 +2984,7 @@ export function createManagedReadServices(config) {
       )
         partial = true;
       items = shown.map(({ row, fields }) =>
-        project.validateManagedModel("SearchReference", {
+        project.validateShownModel("SearchReference", {
           ...fields,
           ...(row.part_type ? { part: partOf(fields.id, row) } : {}),
           reference: `ws/${fields.id}`,
@@ -3031,7 +3031,7 @@ export function createManagedReadServices(config) {
             q.words.every(
               (word) => searchRangesOf(fields.title, [word]).length > 0,
             ));
-        return project.validateManagedModel("SearchHit", {
+        return project.validateShownModel("SearchHit", {
           id: fields.id,
           title: fields.title,
           kind: fields.kind,
@@ -3389,7 +3389,7 @@ export function createManagedReadServices(config) {
         }
         // DG-319: tag terms alone: the tags selected the hit.
         if (textless)
-          return project.validateManagedModel("SearchHit", {
+          return project.validateShownModel("SearchHit", {
             id: c.id,
             title: searchDisplayText(title),
             kind,
@@ -3418,7 +3418,7 @@ export function createManagedReadServices(config) {
           (withoutTitleHits && match.titleMatch)
         )
           return undefined;
-        return project.validateManagedModel("SearchHit", {
+        return project.validateShownModel("SearchHit", {
           id: c.id,
           // Control characters and lone surrogates become one
           // replacement unit each, so the title ranges stay valid.

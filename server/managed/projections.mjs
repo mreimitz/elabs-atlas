@@ -3,6 +3,7 @@ import addFormats from "ajv-formats";
 import { createHash } from "node:crypto";
 import contract from "./managed-contract.mjs";
 import { catalogEntryNames } from "../catalog-hierarchy.mjs";
+import { withShownTitles } from "./shown-title.mjs";
 
 /**
  * Pure projections of service-authorized, named data models. The normative
@@ -170,9 +171,35 @@ function copy(value) {
     );
   return value;
 }
+/**
+ * DG-523: validate a read model as it leaves the server. A model valid as it
+ * is passes unchanged. A model that fails only because a stored legacy title
+ * is longer than the contract allows (over 512 characters, or over 2048
+ * bytes) is answered with every such title in its shown form (its first 511
+ * characters and "…", shown-title.mjs) and validated again; anything else
+ * fails as before. Never used for request input: `validateManagedModel`
+ * stays exact for that.
+ */
+export function validateShownModel(name, value) {
+  try {
+    return validateManagedModel(name, value);
+  } catch (e) {
+    if (
+      !(e instanceof ProjectionValidationError) ||
+      ![
+        `Invalid managed projection: ${name}`,
+        "Invalid managed projection: title-bytes",
+      ].includes(e.message)
+    )
+      throw e;
+    const shown = withShownTitles(value);
+    if (shown === null) throw e;
+    return validateManagedModel(name, shown);
+  }
+}
 function dto(name, value) {
-  validateManagedModel(name, value);
-  return copy(value);
+  const valid = validateShownModel(name, value);
+  return valid === value ? copy(value) : valid;
 }
 /** Bare lowercase digest or exactly one external prefix; no case normalization. */
 export function canonicalSha256(value) {
@@ -221,7 +248,7 @@ export function projectManagedSession(model) {
 }
 const projectSubject = (model) => dto("Subject", model);
 function display(metadata, fallback) {
-  validateManagedModel("FrozenDisplayMetadata", metadata);
+  validateShownModel("FrozenDisplayMetadata", metadata);
   return {
     title: metadata.status === "recorded" ? metadata.title : fallback,
     kind: metadata.kind,
@@ -229,7 +256,7 @@ function display(metadata, fallback) {
   };
 }
 export function projectPublishedDocumentItem(model) {
-  validateManagedModel("PublishedItemModel", model);
+  validateShownModel("PublishedItemModel", model);
   const metadata = display(model.displayMetadata, "Published document");
   if (metadata.kind !== model.target.kind) fail("published-kind");
   return dto("PublishedDocumentItem", {
@@ -253,7 +280,7 @@ export function projectPublishedDocumentItem(model) {
   });
 }
 export function projectPublicPublication(model) {
-  validateManagedModel("PublicPublicationModel", model);
+  validateShownModel("PublicPublicationModel", model);
   const metadata = display(model.displayMetadata, "Published document");
   return dto("PublicPublication", {
     id: model.id,
@@ -319,7 +346,7 @@ function folderNames(facts, folder) {
   return names;
 }
 export function projectReviewProposal(model) {
-  validateManagedModel("ReviewProposalModel", model);
+  validateShownModel("ReviewProposalModel", model);
   const metadata = display(model.displayMetadata, "Review submission");
   if ((model.decisionActor === null) !== (model.decisionAt === null))
     fail("decision-identity");
@@ -531,7 +558,7 @@ export function projectRenderSnapshot(model) {
   });
 }
 export function projectReview(model) {
-  validateManagedModel("ReviewModel", model);
+  validateShownModel("ReviewModel", model);
   const proposal = projectReviewProposal(model.proposal),
     submitted = projectRenderSnapshot(model.submitted),
     base = model.base === null ? null : projectRenderSnapshot(model.base);
@@ -574,7 +601,7 @@ function publicationSnapshot(publication, snapshot) {
     fail("publication-root-binding");
 }
 export function projectPublicationSnapshot(model) {
-  validateManagedModel("PublicationSnapshotModel", model);
+  validateShownModel("PublicationSnapshotModel", model);
   const publication = projectPublicPublication(model.publication),
     snapshot = projectRenderSnapshot(model.snapshot);
   if (
@@ -590,7 +617,7 @@ export function projectPublicationSnapshot(model) {
   });
 }
 export function projectPublishedDocument(model) {
-  validateManagedModel("PublishedDocumentModel", model);
+  validateShownModel("PublishedDocumentModel", model);
   const document = projectPublishedDocumentItem(model.document),
     projected = projectPublicationSnapshot({
       publication: model.publication,
@@ -616,7 +643,7 @@ export function projectPublishedDocument(model) {
   });
 }
 export function projectDeletedDocumentItem(model) {
-  validateManagedModel("DeletedDocumentItem", model);
+  validateShownModel("DeletedDocumentItem", model);
   if (!model.restore.allowed) fail("restorer-required");
   return dto("DeletedDocumentItem", model);
 }

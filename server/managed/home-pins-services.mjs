@@ -1,4 +1,5 @@
 import { StoreError } from "./store-errors.mjs";
+import { shownTitle } from "./shown-title.mjs";
 import { createServiceContext, requireDecision } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
@@ -184,7 +185,8 @@ export function createHomePins(config) {
     return {
       type: "document",
       id,
-      title,
+      // DG-523: a legacy title over 512 characters is shown shortened.
+      title: shownTitle(title),
       kind: d.kind,
       place: visibleFolderPath(facts, actor, state.now, d.folderId),
       root: false,

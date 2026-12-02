@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Illustration skill: object figures"
 description: "An external client asked for an object figure chooses that family, sends one plan message with three concepts, and after confirmation produces the figure with the named evidence. Explanations and technical assemblies keep their existing workflow."
 tags: ["roadmap", "DG-473"]
-timestamp: "2026-12-02T10:33:01Z"
+timestamp: "2026-12-02T11:23:15Z"
 status: "active"
 depends_on: []
 mcp: "in-item"
@@ -37,7 +37,7 @@ RS-15 gap analysis of 2026-11-29: the skill has no step in which an object is ch
 Each milestone above is one bounded deliverable that ends in a commit. Implementers check their own work with direct `node --test` runs of the test files they wrote or changed and report at once. The orchestrator runs one `pnpm gate` on the merged result, and the browser proof milestone runs once, at the end of the item, not per deliverable (owner preference: full browser and app checks only at the end of larger work).
 
 - Milestone 1 depends on nothing and can run in the first batch.
-- Milestone 2 waits for [DG-471](../completed/DG-471-line-look-profile-for/item.md), milestone 3 for [DG-472](../DG-472-figure-model-an-object/item.md), milestone 4 for [DG-474](../completed/DG-474-live-figures-assembly-hero/item.md) and [DG-476](../DG-476-figure-styles-on-screen/item.md). Until then the item stays `active`; the skill never teaches a capability Atlas cannot host yet.
+- Milestone 2 waits for [DG-471](../completed/DG-471-line-look-profile-for/item.md), milestone 3 for [DG-472](../completed/DG-472-figure-model-an-object/item.md), milestone 4 for [DG-474](../completed/DG-474-live-figures-assembly-hero/item.md) and [DG-476](../DG-476-figure-styles-on-screen/item.md). Until then the item stays `active`; the skill never teaches a capability Atlas cannot host yet.
 - Every milestone edits `mcp/skills`, a shared seam: run each solo and last in its batch.
 - Milestone 5 is the evidence and runs once, after milestone 3 for the still journeys and again after milestone 4 for the live ones.
 

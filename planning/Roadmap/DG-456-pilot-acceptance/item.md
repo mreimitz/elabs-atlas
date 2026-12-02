@@ -53,6 +53,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The revocation timing on the live tenant is observed once Present exists (from DG-288)
 - [ ] The owner reviews the design of the story studio (from DG-293)
 - [ ] The owner's own recording for the story pilot is made (from DG-225)
+- [ ] The owner reviews the named frames of the spike subject, the line compute store figure model (the assembly at a quarter, a half and three quarters and the hero in its click state, from `illustration_preview` with that model as `figure`); the unit tests prove them deterministic and correctly ordered, no person has looked at them (from DG-472)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 

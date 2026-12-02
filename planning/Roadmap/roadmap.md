@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T11:03:50Z"
+timestamp: "2026-12-02T11:23:15Z"
 status: "active"
 ---
 
@@ -87,7 +87,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
-* [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `active`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
@@ -474,6 +473,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-469-stale-embed-pins](completed/DG-469-stale-embed-pins/item.md) — Stale embed pins are shown to the author and can be updated · `done`
 * [DG-470-illustration-kit-camera-as](completed/DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `done`
 * [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
+* [DG-472-figure-model-an-object](completed/DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `done`
 * [DG-474-live-figures-assembly-hero](completed/DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `done`
 * [DG-477-folder-listings-in-alphabetical](completed/DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `done`
 * [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-12-02T10:33:01Z"
+timestamp: "2026-12-02T11:23:15Z"
 status: "current"
 ---
 
@@ -814,6 +814,24 @@ Completed 2026-11-30. Roadmap item: [DG-471](/Roadmap/completed/DG-471-line-look
 - `src/illustration/inline/tokens.ts`
 - `server/managed/mcp/authoring-capabilities.mjs`
 - `scripts/tests/helpers/line-illustration-walk.mjs`
+
+### DG-472 — Figure model: an object described as data
+
+Completed 2026-12-02. Roadmap item: [DG-472](/Roadmap/completed/DG-472-figure-model-an-object/item.md).
+
+**Shipped:** An object figure is written as data (illustration body figure, atlas-figure/1; nothing in the file runs): validated in a pure module, its still derived in the line look and four named frames derived deterministically without a GPU, accepted by the dialect as one of four illustration bodies, and built, validated and previewed through hosted MCP (illustration_build, illustration_validate, illustration_preview take figure beside the unchanged recipe input; contract 4.17.0). Landed as d06b993a; re-verified on dce3d08a: 21 unit files 410 of 410, mcp:reference --check matched, walk figureModelWalk 29 of 29 (77 s).
+
+**Planned vs delivered:** Milestone 1 stopped at the round trip; the owner accepted face marks (at most 32 per figure) and a hero family of 2 to 12 parts on 2026-11-30. Milestone 4 stopped on three missing kit capabilities; the owner had them built in this item in the kit's own modules (a line render with no hero, a render into a given plate, a solid turned off its extrusion axis), all byte-neutral for existing fixtures, with per-part line tones and family copies added in milestone 3. Milestone 4's human review of the frames was not recorded and moved to DG-456; the milestone is ticked on its unit tests.
+
+**Known gaps:** No database suite builds or saves a figure (managed-illustration-build has no figure case); the save through MCP is proven only by the walk step figureModelWalk.; The audit's sameTraces falsely refuses a cylinder family at some fractional offsets (pre-existing; no model reaches it; an audit change is the owner's).; The hero drawing is not chosen in the file in version 1 (documented exclusion, docs/dialect-v2.md section 16).; Live hover and click, the published viewer and a real PDF file were not exercised by the browser step; on a phone-width canvas the fitted figure's 1 px lines read paler.
+
+**Where the code lives:**
+
+- `src/illustration/figure/`
+- `src/illustration/kit/`
+- `src/spec/dialect/`
+- `server/managed/illustration-build-services.mjs`
+- `server/managed/mcp/illustration-tools.mjs`
 
 ### DG-474 — Live figures: assembly, hero response, turn and zoom
 

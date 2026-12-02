@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-02
+
+* **Added from DG-472 (figure model)**: the owner's review of the spike subject's named frames (Owner review and judgement). DG-472's milestone 4 asked for it; its log names no reviewer, so it is ticked on the unit tests and the human review moves here.
+
 ## 2026-11-30
 
 * **Added from DG-401 (setup wizard, slice C1)**: the owner confirms that the first administrator is the identity of the passed test sign-in rather than a typed email address (Other section).

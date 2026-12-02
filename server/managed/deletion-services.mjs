@@ -13,6 +13,7 @@ import {
 } from "./projections.mjs";
 import { authoringDto, folderDto, withProfile } from "./folder-services.mjs";
 import { restoreFolderTree } from "./folder-trash.mjs";
+import { folderSharing, nameSharing } from "./sharing-summary.mjs";
 import { withOwner } from "./item-fields.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { recordPartWithdrawn } from "./notification-services.mjs";
@@ -543,12 +544,22 @@ export function createDeletionServices(config) {
             live = await c.load(tx, actor, state, "folder.read", resource, {
               visibleParent: true,
             });
-          return {
-            value: await withProfile(
-              tx,
+          // DG-508: the folder GET's sharing summary, named the same way.
+          const dto = folderDto(value, live, actor, state.now),
+            sharing = folderSharing({
+              facts: live,
               actor,
-              folderDto(value, live, actor, state.now),
-            ),
+              now: state.now,
+              folderId,
+            });
+          if (sharing) dto.sharing = sharing;
+          const subjects = tx.readModels?.subjects;
+          if (typeof subjects?.displayNames === "function")
+            await nameSharing([dto.sharing], (objectIds) =>
+              subjects.displayNames({ tenantId: settings.tenantId, objectIds }),
+            );
+          return {
+            value: await withProfile(tx, actor, dto),
             etag: folderEtag(folderId, value.version),
           };
         },

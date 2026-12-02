@@ -1028,6 +1028,11 @@ export const scanMeasuresSql = (overrideBases) =>
 // The columns a person is read with in a set (`enterSubjects`).
 const SUBJECT_SEED_SELECT =
   "SELECT id,tenant_id,object_id,display_name,octet_length(canonical_catalog_json(to_jsonb(s)))::bigint AS batch_bytes,octet_length(display_name) AS batch_name FROM subjects s";
+// A grant as JSON for the set statements below: its row's columns, with
+// `created_at` (DG-502, timestamptz) written as the row read returns it, the
+// JavaScript ISO form in UTC to the millisecond (`row`), not PostgreSQL's
+// own text; NULL stays null.
+const GRANT_JSON = `to_jsonb(g0)||jsonb_build_object('created_at',to_char(date_trunc('milliseconds',g0.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
 // DG-337: the one statement of `seedFolders`. `$1` the folders, `$2` the
 // largest folder row, `$3` the largest grant row, `$4` one past the most
 // grants and people, `$5` further people. One row per folder within `$2`,
@@ -1035,10 +1040,11 @@ const SUBJECT_SEED_SELECT =
 // of the folders (`batch_grants`, the row's columns only within `$3`, as
 // the grant read measures it) and the people of their owners and of `$5`
 // (`batch_people`, `SUBJECT_SEED_SELECT`'s columns), each as JSON: a grant
-// and a person hold only uuid, text and boolean values, which arrive as
-// the same strings and booleans a row read returns.
+// (`GRANT_JSON`) and a person hold uuid, text and boolean values and a
+// grant's time as the row read writes it, so each arrives as the same
+// strings and booleans a row read returns.
 const SEED_FOLDERS_SQL = `SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) FROM (SELECT subject_id FROM folder_owners o WHERE o.folder_id=t.id LIMIT 10001) q) AS batch_owners,
-  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT CASE WHEN gz.batch_bytes<=$3::bigint THEN to_jsonb(g0) ELSE '{}'::jsonb END||jsonb_build_object('batch_bytes',gz.batch_bytes::text) AS v FROM folder_grants g0 CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(g0)")}::bigint AS batch_bytes) gz WHERE g0.folder_id=ANY($1::uuid[]) LIMIT $4) g) END AS batch_grants,
+  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT CASE WHEN gz.batch_bytes<=$3::bigint THEN ${GRANT_JSON} ELSE '{}'::jsonb END||jsonb_build_object('batch_bytes',gz.batch_bytes::text) AS v FROM folder_grants g0 CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(g0)")}::bigint AS batch_bytes) gz WHERE g0.folder_id=ANY($1::uuid[]) LIMIT $4) g) END AS batch_grants,
   CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners WHERE folder_id=ANY($1::uuid[])) OR s.id=ANY($5::uuid[]) LIMIT $4) p) END AS batch_people,
   x.* FROM folders t CROSS JOIN LATERAL (SELECT octet_length(canonical_catalog_json(to_jsonb(t)))::bigint AS batch_bytes) z JOIN LATERAL (SELECT t.* WHERE z.batch_bytes<=$2) x ON true WHERE t.id=ANY($1::uuid[])`;
 // DG-337: the one statement of a transaction's tree (`readTree`; it was
@@ -1048,11 +1054,12 @@ const SEED_FOLDERS_SQL = `SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) F
 // carries every grant (`batch_grants`, at most `$2`, each row's columns
 // with its measured size, as the grant statement this replaces read them)
 // and, within the owner bound, the owners' people (`batch_people`,
-// `SUBJECT_SEED_SELECT`'s columns), each as JSON: a grant and a person hold
-// only uuid, text and boolean values, which arrive as the same strings and
-// booleans a row read returns.
+// `SUBJECT_SEED_SELECT`'s columns), each as JSON: a grant (`GRANT_JSON`) and
+// a person hold uuid, text and boolean values and a grant's time as the row
+// read writes it, so each arrives as the same strings and booleans a row
+// read returns.
 const TREE_SQL = `SELECT f.*,octet_length(canonical_catalog_json(to_jsonb(f)))::bigint AS batch_bytes,n.c AS batch_owner_count,CASE WHEN n.c<$2::int THEN ARRAY(SELECT o.subject_id FROM folder_owners o WHERE o.folder_id=f.id) END AS batch_owners,
-  CASE WHEN row_number() OVER (ORDER BY f.id)=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT to_jsonb(g0)||jsonb_build_object('batch_bytes',octet_length(canonical_catalog_json(to_jsonb(g0)))::text) AS v FROM folder_grants g0 LIMIT $2) g) END AS batch_grants,
+  CASE WHEN row_number() OVER (ORDER BY f.id)=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT ${GRANT_JSON}||jsonb_build_object('batch_bytes',octet_length(canonical_catalog_json(to_jsonb(g0)))::text) AS v FROM folder_grants g0 LIMIT $2) g) END AS batch_grants,
   CASE WHEN row_number() OVER (ORDER BY f.id)=1 AND n.c<$2::int THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners) LIMIT $2) p) END AS batch_people
   FROM folders f CROSS JOIN (SELECT count(*)::int AS c FROM (SELECT 1 FROM folder_owners LIMIT $2::int) x) n ORDER BY f.id LIMIT $1`;
 // DG-337: a column list as `[{ expr, name }]` (`expr AS name` or a column).

@@ -62,6 +62,7 @@
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Legacy over-long titles: the four gaps left after DG-523](DG-525-legacy-over-long-titles/) - Browse legacy over-long titles: the four gaps left after dg-523.
+* [Search highlights readable in the dark theme](DG-527-search-highlights-readable-in/) - Browse search highlights readable in the dark theme.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

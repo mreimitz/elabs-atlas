@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T08:01:50Z"
+timestamp: "2026-12-02T08:40:38Z"
 status: "current"
 ---
 
@@ -706,6 +706,20 @@ Completed 2026-12-01. Roadmap item: [DG-508](/Roadmap/completed/DG-508-personal-
 - `server/managed/`
 - `server/managed/mcp/`
 - `src/managed/`
+
+### DG-517 — Search: arrow keys keep the selected row in view
+
+Completed 2026-12-02. Roadmap item: [DG-517](/Roadmap/completed/DG-517-search-arrow-keys-keep/item.md).
+
+**Shipped:** In the search window, ArrowUp and ArrowDown scroll the result list by the least that keeps the selected row fully visible (nearest edge, no smooth scroll); the first row of a group also shows its heading and the first group returns the list to its top; pointer hover never scrolls, and Open tab's kept scroll position is unchanged. Landed 6075cadb; unit test search-modal-scroll.test.mjs with fail-without-fix proof; walk step searchKeyboardScrollWalk green light and dark (255 s, base fdab9801); supervisor gate on the landing green.
+
+**Planned vs delivered:** Home and End are not routed to the list: they stay caret keys in the question field per RS-38 contract 4 section 9 (supervisor ruling 2026-12-02); the goal's Home/End is read that way, and the scroll effect follows any keyboard selection if a later contract row routes them.
+
+**Known gaps:** Home and End moving the selection to the first and last row (not in the contract's key table).
+
+**Where the code lives:**
+
+- `src/shell/search-modal/search-modal.tsx`
 
 ### DG-68 — Shell polish
 

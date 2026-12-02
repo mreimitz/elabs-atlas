@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: arrow keys keep the selected row in view"
 description: "In the search window, moving the selection with ArrowUp, ArrowDown, Home or End scrolls the result list so the selected row stays fully visible."
 tags: ["roadmap", "DG-517"]
-timestamp: "2026-12-01T20:23:22Z"
-status: "active"
+timestamp: "2026-12-02T08:40:38Z"
+status: "done"
 mcp: "n/a: browser keyboard behaviour only, no hosted capability"
 ---
 

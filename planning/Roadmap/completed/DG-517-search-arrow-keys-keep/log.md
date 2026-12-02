@@ -11,6 +11,7 @@
 * **Walk (lead, 2026-12-02)**: `pnpm gate --walk -- --only searchKeyboardScrollWalk` green on the rebased branch (base fdab9801), light and dark, 255 s; `pnpm typecheck` exit 0. All three milestones are met; the item retires after it lands.
 * **Re-review PASS (lead, 2026-12-02)**: on 1e54e663. Two non-blocking points applied by the lead: the first row of the first group always resets the list to its top (also when only the 4 px top padding was scrolled off), and the pointer test in `search-modal-scroll.test.mjs` is a regression guard for milestone 3 (it passes without the fix by design), not a bug-fix test.
 * **Ran**: the seven search-modal test files (70 tests, all pass), `pnpm typecheck`, ESLint and Prettier on the changed files, `pnpm words:check`.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-01
 

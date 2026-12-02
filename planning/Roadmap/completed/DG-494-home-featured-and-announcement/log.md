@@ -1,5 +1,9 @@
 # Featured publications and the announcement line on Home Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 4 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -45,3 +49,9 @@ Wind-down asked by the owner through the test supervisor. Nothing of this item i
 The post-rebase review on `f374248e` passed with no blocking findings; the walk's three steps were green there (33/33). The test supervisor then landed DG-521 (migration 126), DG-522 (API 1.62.0) and DG-514 (API 1.63.0, MCP 4.29.0) first. Rebased as one commit on main `ad792ef2`: migrations `127-home-featured.sql` and `128-home-announcement.sql` (bodies unchanged), schema version 128, API contract 1.64.0, MCP contract 4.30.0. The conflicts were version pins and their comment chains only; the capabilities snapshot was rewritten and differs only in the version string.
 
 Non-blocking review findings carried to the retirement: the dismissal is sent in the background, so a reload within moments of Dismiss can cancel it and the line comes back (a `keepalive` request or a follow-up item would close it); and the dev check covered the default pack's theme only.
+
+## 2026-12-02 — end checks on the renumbered tree; landed; retired
+
+On `52615a46` (the same code as `0d418b61`, rebased onto `dce3d08a` with planning-only changes): DB suites `managed-home-featured` 12/12, `managed-home-announcement` 3/3, `managed-announcements` 8/8, `managed-better-auth` 22/22; the version, contract, capabilities and MCP-pin unit tests 403/403; typecheck 0, `words:check` 0, `mcp:reference --check` matches. The default tools/list is 58,575 bytes on main and on the branch (the new tool sits in the admin group). The walk's three steps were last run on `f374248e` (33/33); since then only version pins changed. The supervisor's landing gate on `0d418b61` failed 2 of 10,606 unit tests in `managed-repeated-requests`: its page did not name the Home announcement's keyed save, nor the featured write and the dismissal (both safe to repeat). Added them (`eb6038d1`; the test fails with the page reverted and passes with it, 4/4). The test supervisor landed it as `18f5e08a` (cherry-picked after DG-524; its landing gate green, 941 of 1293 unit test files in 1488 s; the 117 DB suites it reaches go to the night run of every suite).
+
+Known gaps carried to the record: the dismissal is sent in the background, so a reload within moments of Dismiss can cancel it; only the default pack's theme was checked in light and dark.

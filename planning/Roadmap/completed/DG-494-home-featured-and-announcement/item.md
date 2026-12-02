@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Featured publications and the announcement line on Home"
 description: "An administrator features up to two Public publications, shown first in New in Public with a Featured label, and may show an announcement as one dismissible line on Home."
 tags: ["roadmap", "DG-494"]
-timestamp: "2026-12-01T21:50:00Z"
-status: "active"
+timestamp: "2026-12-02T12:15:29Z"
+status: "done"
 depends_on: ["DG-489"]
-release: "unscheduled"
 mcp: "in-item"
+release: "unscheduled"
 ---
 
 # Featured publications and the announcement line on Home
@@ -22,10 +22,10 @@ Whoever runs a rollout has no way to steer what everyone sees first; announcemen
 
 ## Milestones
 
-- [ ] Administrators set and clear featured publications; everyone else reads them
-- [ ] An announcement can be marked to show on Home until a date; each person can dismiss it
-- [ ] Featured reaches MCP for administrators and is documented; the announcement flag follows the standing rule that announcements have no MCP tools
-- [ ] The label and the line take their colours from the theme
+- [x] Administrators set and clear featured publications; everyone else reads them
+- [x] An announcement can be marked to show on Home until a date; each person can dismiss it
+- [x] Featured reaches MCP for administrators and is documented; the announcement flag follows the standing rule that announcements have no MCP tools
+- [x] The label and the line take their colours from the theme
 
 ## Linked research
 
@@ -35,7 +35,7 @@ Whoever runs a rollout has no way to steer what everyone sees first; announcemen
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first.** The [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); the [draft contract](../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) section 5; the [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) states `#returning` and `#reader` (the Featured label, the announcement line); `docs/managed-platform-contract.md`, "Announcements" (DG-312); `server/managed/announcement-services.mjs`; `src/settings/announcements-tab.tsx`, `announcements-client.ts`; the library listing route; the administration tools in `docs/managed-mcp.md`.
+1. **Read first.** The [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md); the [draft contract](../../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) section 5; the [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) states `#returning` and `#reader` (the Featured label, the announcement line); `docs/managed-platform-contract.md`, "Announcements" (DG-312); `server/managed/announcement-services.mjs`; `src/settings/announcements-tab.tsx`, `announcements-client.ts`; the library listing route; the administration tools in `docs/managed-mcp.md`.
 2. **Confirm the contract** and write section 5 into the platform contract. Featured: the ordered list of at most two publication ids, set by administrators (`PUT /api/v1/admin/home/featured`, everyone else 404), read by everyone who may read publications (`GET /api/v1/home/featured`); a withdrawn publication or one that left Public is dropped by the read. Announcement: "show on Home until" on an announcement, `GET /api/v1/home/announcement`, and a per-person dismissal. Additive migrations. DB suite for each rule.
 3. **Setting them.** Featured: "Feature on Home" and "Stop featuring" in a Public publication's item menu for administrators, refused with a clear message when two are set. Announcement: one switch and a date in the existing announcement editor. Showing on Home needs no email: on a server with email off the editor still offers it, where today it offers nothing to send.
 4. **Home.** New in Public shows featured publications first with "Featured" in `text-primary-text` before the kind, never repeated in the row. The announcement is one row above Continue: icon, one sentence, its link, and Dismiss as a bare icon button with a tooltip; absent with none.
@@ -44,8 +44,8 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 4, 6, 7; [draft contract](../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) section 5.
-- [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) states `#returning`, `#reader`.
+- [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 4, 6, 7; [draft contract](../../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) section 5.
+- [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) states `#returning`, `#reader`.
 
 ## Decisions already taken
 
@@ -68,4 +68,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Home: order and how one orchestrator runs it](../plans/2026-11-30-home-plan.md).
+[Home: order and how one orchestrator runs it](../../plans/2026-11-30-home-plan.md).

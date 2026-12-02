@@ -382,6 +382,7 @@
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
 * [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.
+* [Featured publications and the announcement line on Home](DG-494-home-featured-and-announcement/) - Browse featured publications and the announcement line on home.
 * [Your published work on Home](DG-495-home-published-work/) - Browse your published work on home.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T11:49:53Z"
+timestamp: "2026-12-02T12:15:29Z"
 status: "current"
 ---
 
@@ -690,6 +690,23 @@ Completed 2026-12-02. Roadmap item: [DG-493](/Roadmap/completed/DG-493-home-pins
 
 - `src/managed/home/`
 - `server/managed/`
+
+### DG-494 — Featured publications and the announcement line on Home
+
+Completed 2026-12-02. Roadmap item: [DG-494](/Roadmap/completed/DG-494-home-featured-and-announcement/item.md).
+
+**Shipped:** An administrator features up to two Public publications (Feature on Home and Stop featuring in the item menu, refused beyond two; PUT /api/v1/admin/home/featured, read by everyone through GET /api/v1/home/featured, a withdrawn publication or one that left Public dropped). New in Public shows them first with Featured in the primary text colour before the kind. An announcement can be marked to show on Home until a date, without email; it is one dismissible line above Continue, dismissed per person (GET /api/v1/home/announcement). MCP tool admin_home_featured for administrators (contract 4.30.0, API 1.64.0); announcements keep no MCP tools. Migrations 127 and 128. DB suites managed-home-featured and managed-home-announcement; walk steps homeFeaturedShownFirstWalk, homeFeaturedWithdrawnWalk, homeAnnouncementDismissWalk. Landed as 18f5e08a.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The dismissal is sent in the background, so a reload within moments of Dismiss can cancel it and the line comes back (a keepalive request would close it). Only the default pack's theme was checked in light and dark; other organization packs' themes were not.
+
+**Where the code lives:**
+
+- `server/managed/home-featured-services.mjs`
+- `server/managed/routes/home-featured.mjs`
+- `server/managed/announcement-services.mjs`
+- `src/managed/home-featured-menu.ts`
 
 ### DG-495 — Your published work on Home
 

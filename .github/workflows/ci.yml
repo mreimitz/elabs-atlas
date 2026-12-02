@@ -2,12 +2,16 @@ name: CI
 on:
   push:
   pull_request:
+  # The PostgreSQL and browser jobs run only when started by hand (Actions, CI, Run workflow):
+  # on GitHub's runners they take hours and miss the local timing budgets (owner decision
+  # 2026-12-02). The local proof runs remain the gate.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -36,6 +40,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm compat:corpus
   managed-db:
+    if: github.event_name == 'workflow_dispatch'
     # The PostgreSQL integration suites (contract, migration and authorization fixtures). The
     # runner starts its own throwaway postgres:16 containers through the Docker socket.
     runs-on: ubuntu-latest
@@ -56,6 +61,7 @@ jobs:
           docker pull postgres:16
           node scripts/test-managed-db.mjs
   managed-e2e:
+    if: github.event_name == 'workflow_dispatch'
     # The hosted bundle and the real hosted browser proof (nothing mocked). --ephemeral needs
     # only the Docker socket: a throwaway PostgreSQL container, random ports, temporary secrets.
     # The full proof takes about 15 minutes on a laptop and 22-30 on this runner.

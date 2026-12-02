@@ -67,7 +67,7 @@ How the gate selects work, stamps trees, narrows DB suites and queues runs: `doc
 - A new hosted capability reaches MCP in the same item (tool or argument, documented row in `docs/managed-mcp.md`, skill reference, contract version bump), names its follow-up item, or records an owner exclusion in the contract; the item's `mcp:` field says which (owner decision 2026-11-08, DG-330).
 - Do not silently turn a roadmap proposal into a current contract. New platform work defines the API contract, enforces permissions on the server, and keeps the hosted browser proof (`scripts/tests/managed-e2e-browser.mjs`) passing.
 - Use the narrowest useful verification first; run affected browser flows for UI, lens, story or publishing changes. Report the exact checks, results and any unverified boundary. Never claim browser, security or hosted platform validation from a green unit gate alone.
-- GitHub Actions: CI runs on every push and pull request since the public launch (owner decision 2026-12-02). The Release and Release artifacts workflows stay disabled (owner decision 2026-11-06): never re-enable them until the owner asks; `/release` deploys through the registry task. CI is a second opinion; the local proof runs remain the gate.
+- GitHub Actions: CI runs its quick jobs (verify, compat-corpus) on every push and pull request since the public launch; its PostgreSQL and browser jobs run only when started by hand (owner decisions 2026-12-02). The Release and Release artifacts workflows stay disabled (owner decision 2026-11-06): never re-enable them until the owner asks; `/release` deploys through the registry task. CI is a second opinion; the local proof runs remain the gate.
 
 ## Commands
 

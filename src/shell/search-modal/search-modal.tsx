@@ -8,6 +8,10 @@
  *
  * The dialog is the shell's frame variant (`dialog-shell.tsx`); the question row's chips
  * (Tags, In, time) are DG-483, "Open tab" and the marks at the destination DG-484.
+ *
+ * DG-516 (contract 4 section 7): with `catalog` the insert mode chooses a catalog entry, or an
+ * icon from the picture grid, from a local source the browser read (`catalog-source.ts`); it
+ * asks the server no search. Enter, a click or Choose answers the entry and closes the modal.
  */
 import {
   useEffect,
@@ -18,6 +22,16 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ArrowDownUp, Braces, SearchX, Type, X } from "lucide-react";
+import type { CatalogEntry } from "../../catalog/catalog-entry";
+import { useCatalog } from "../../catalog/catalog-service";
+import {
+  IconGrid,
+  IconVendorSelect,
+  vendorLabels,
+} from "../../catalog/icon-grid";
+import { kindIcon } from "../../managed/asset-kinds";
+import { iconVendors } from "../../managed/reference-picker/picker-icons";
+import { recentIcons } from "../../managed/reference-picker/recent-icons";
 import {
   Button,
   Command,
@@ -82,7 +96,13 @@ import {
   type TabId,
 } from "./model";
 import { openCommentThread } from "./open-thread";
-import { CommentRow, HitRow, LocalRow, ReferenceRow } from "./result-row";
+import {
+  CatalogRow,
+  CommentRow,
+  HitRow,
+  LocalRow,
+  ReferenceRow,
+} from "./result-row";
 import { ResultPreview, type PreviewActions } from "./result-preview";
 import { ScopeChip } from "./scope-chip";
 import { TagsChip } from "./tags-chip";
@@ -95,6 +115,16 @@ import { referenceLine } from "./model";
 import { referenceSections, type ReferenceTabId } from "./model";
 import { insertTabs, type ReferenceInsert } from "./reference-insert";
 import { useReferenceAnswer } from "./use-reference-answer";
+// DG-516: the insert mode's local catalog source (entries, or the icons' picture grid).
+import {
+  catalogEntrySections,
+  catalogIconSections,
+  catalogRow,
+  iconCount,
+  shownIcon,
+  type CatalogInsert,
+} from "./catalog-source";
+import { useCatalogSource } from "./use-catalog-source";
 // DG-484: Open lands on the finding (`&find=`); Open tab adds the asset's tab behind the modal.
 import {
   afterOpenTab,
@@ -130,21 +160,41 @@ function useAfter(flag: boolean, ms: number): boolean {
   return late;
 }
 
+/** DG-516: the context chip's mark on a local catalog source: the catalog entry kind's. */
+const CatalogMark = kindIcon("catalog-entry");
+
 const FILTER_TOGGLE =
   "size-7 min-w-7 px-0 text-muted-foreground data-[state=on]:bg-surface-2 data-[state=on]:text-primary-text";
 
 export function SearchModal({
   onOpenSettings,
   insert,
+  catalog,
 }: {
   onOpenSettings: () => void;
   /** DG-485: insert mode: open while given, with the picker's target, rules and completion. */
   insert?: ReferenceInsert;
+  /** DG-516: insert mode on a local catalog source: open while given. */
+  catalog?: CatalogInsert;
 }) {
   const paletteOpen = useMode((s) => s.paletteOpen);
-  const open = insert !== undefined || paletteOpen;
+  const open = insert !== undefined || catalog !== undefined || paletteOpen;
+  const inserting = insert !== undefined || catalog !== undefined;
   const insertRef = useRef(insert);
   insertRef.current = insert;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
+  // DG-516: the local catalog source's entries, the icons' vendor and the icon moved to.
+  const source = useCatalogSource(catalog);
+  const icons = catalog?.view === "icons";
+  const [vendor, setVendor] = useState("all");
+  const [iconPick, setIconPick] = useState<string | null>(null);
+  const [recentIconNames, setRecentIconNames] = useState<readonly string[]>([]);
+  const { roots, labels } = useCatalog();
+  const vendorNames = useMemo(
+    () => vendorLabels({ roots, labels }),
+    [roots, labels],
+  );
   const [refTab, setRefTab] = useState<ReferenceTabId>("all");
   const hosted = useGateSession() !== null;
   const [query, setQuery] = useState("");
@@ -175,12 +225,12 @@ export function SearchModal({
   }, [open]);
 
   const typed = query.trim();
-  const actionWords = insert ? null : actionQuery(query);
+  const actionWords = inserting ? null : actionQuery(query);
   const asking = typed !== "" && actionWords === null;
   // The time range, its draft and the answer (one hook, shared with the tests).
   const time = useTimeFilter(
     { text: typed, titlesOnly, newestFirst, literal, area, tags },
-    hosted && open && asking && !insert,
+    hosted && open && asking && !inserting,
     asking,
   );
   const { find, answer, dateField, from, to, preset, draft } = time;
@@ -211,8 +261,19 @@ export function SearchModal({
   useLayoutEffect(() => {
     if (!open) return;
     returnTo.current = activeElement();
-    setQuery(insertRef.current ? insertRef.current.query : takePaletteQuery());
+    setQuery(
+      insertRef.current
+        ? insertRef.current.query
+        : catalogRef.current
+          ? ""
+          : takePaletteQuery(),
+    );
     setRefTab("all");
+    setVendor("all");
+    setIconPick(null);
+    setRecentIconNames(
+      catalogRef.current?.view === "icons" ? recentIcons() : [],
+    );
     setTab("all");
     setTitlesOnly(false);
     setNewestFirst(false);
@@ -230,7 +291,18 @@ export function SearchModal({
     focusSoon(() => (target?.isConnected ? target : workspaceElement()));
   };
   const close = () =>
-    insert ? insert.onClose() : modeActions.setPaletteOpen(false);
+    catalog
+      ? catalog.onClose()
+      : insert
+        ? insert.onClose()
+        : modeActions.setPaletteOpen(false);
+  /** DG-516: the chosen catalog entry goes to the chooser, then the modal closes. */
+  const chooseEntry = (entry: CatalogEntry) => {
+    if (!catalog) return;
+    catalog.onChoose(entry);
+    catalog.onClose();
+    restoreFocus();
+  };
   const run = (action: () => void, focusAfter: () => void = restoreFocus) => {
     close();
     action();
@@ -293,6 +365,14 @@ export function SearchModal({
   const sections: ModalSection[] = useMemo(() => {
     if (actionWords !== null)
       return actionSections<SearchAction, RecentItem>(actions, actionWords);
+    if (catalog)
+      return catalog.view === "entries" && source.status === "ready"
+        ? (catalogEntrySections(
+            source.entries,
+            typed,
+            vendorNames,
+          ) as ModalSection[])
+        : [];
     if (insert)
       return typed === ""
         ? []
@@ -312,9 +392,24 @@ export function SearchModal({
     shownTab,
     insert,
     reference.answer,
+    catalog,
+    source,
+    vendorNames,
   ]);
+  // DG-516: the icons view's picture grid, and the icon the selection is on.
+  const iconGrid = useMemo(
+    () =>
+      icons && source.status === "ready"
+        ? catalogIconSections(source.entries, recentIconNames, vendor, typed)
+        : [],
+    [icons, source, recentIconNames, vendor, typed],
+  );
+  const iconShown = useMemo(
+    () => (icons ? shownIcon(iconGrid, iconPick) : null),
+    [icons, iconGrid, iconPick],
+  );
   // DG-485: the failure and retry of the answer shown (find, or the insert mode's).
-  const failure = insert ? reference.failure : find.failure;
+  const failure = catalog ? null : insert ? reference.failure : find.failure;
   const retry = insert ? reference.retry : find.retry;
   const rows: ModalRow[] = useMemo(() => rowsOf(sections), [sections]);
   const keys = useMemo(
@@ -393,7 +488,9 @@ export function SearchModal({
       list.removeEventListener("pointermove", pointer);
     };
   }, [listEl]);
-  const current = rows.find((r) => r.key === selected);
+  const current: ModalRow | undefined = iconShown
+    ? catalogRow<RecentItem, SearchAction>(iconShown)
+    : rows.find((r) => r.key === selected);
   const part = parts[selected] ?? 0;
   // DG-484: the words the destination marks; a new question or tab ends the Open tab note.
   const findWords = useMemo(
@@ -470,7 +567,9 @@ export function SearchModal({
           ? row.item.place
           : row.type === "reference"
             ? pathOf(row.item.folderId)
-            : "";
+            : row.type === "catalog"
+              ? (vendorNames[row.entry.vendor] ?? row.entry.vendor)
+              : "";
 
   // DG-484: an Open that goes drops the asset's pending Open tab finding (`openWithPlan`).
   const openDeps: OpenDeps = {
@@ -520,6 +619,10 @@ export function SearchModal({
       case "reference":
         if (row.line === null && !row.choose) return;
         return insert?.onChoose(row.item);
+      // DG-516: a catalog entry is chosen (it opens nothing for editing).
+      case "catalog":
+        if (edit) return;
+        return chooseEntry(row.entry);
     }
   };
 
@@ -570,6 +673,8 @@ export function SearchModal({
           },
         }
       : {}),
+    // DG-516: the local catalog source's Choose.
+    ...(current?.type === "catalog" ? { insert: () => openRow(current) } : {}),
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -578,6 +683,23 @@ export function SearchModal({
     if (mod && !event.altKey && !event.shiftKey && event.code === "KeyK") {
       event.preventDefault();
       field.current?.select();
+      return;
+    }
+    // DG-516: the icons view. The grid keeps its own keys; from the field, Down goes into the
+    // grid and Enter chooses the icon the selection is on.
+    if (icons) {
+      if (event.target !== field.current) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        event.currentTarget
+          .querySelector<HTMLElement>(
+            '[data-slot="icon-grid"] [role="option"][tabindex="0"]',
+          )
+          ?.focus();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (iconShown && !event.shiftKey && !mod) chooseEntry(iconShown);
+      }
       return;
     }
     if (event.key === "Enter" && mod) {
@@ -612,52 +734,86 @@ export function SearchModal({
     }
   };
 
-  const hints = withOpenTabHint(
-    keyHints({
-      list:
-        actionWords !== null ? "actions" : typed === "" ? "recent" : "answer",
-      row: current,
-      rows: rows.length,
-    }),
-    current,
-  );
+  const hints = icons
+    ? [
+        { keys: ["←", "→", "↑", "↓"], label: SEARCH_LABELS.hints.move },
+        ...(iconShown
+          ? [{ keys: ["↵"], label: SEARCH_LABELS.insert.chooseHint }]
+          : []),
+        { keys: ["Esc"], label: SEARCH_LABELS.hints.close },
+      ]
+    : withOpenTabHint(
+        keyHints({
+          list:
+            actionWords !== null
+              ? "actions"
+              : typed === ""
+                ? "recent"
+                : "answer",
+          row: current,
+          rows: rows.length,
+        }),
+        current,
+      );
   const progress = useAfter(
-    insert ? reference.pending : find.pending,
+    catalog
+      ? source.status === "loading"
+      : insert
+        ? reference.pending
+        : find.pending,
     PROGRESS_AFTER_MS,
   );
-  const empty = insert
+  const empty = catalog
     ? asking &&
-      !reference.pending &&
-      reference.answer &&
-      reference.answer.items.length === 0
+      source.status === "ready" &&
+      (icons ? iconCount(iconGrid) === 0 : rows.length === 0)
       ? { typed, filtered: false }
       : null
-    : asking && !find.pending && answer
-      ? emptyOf(answer, typed, { filtered })
-      : null;
+    : insert
+      ? asking &&
+        !reference.pending &&
+        reference.answer &&
+        reference.answer.items.length === 0
+        ? { typed, filtered: false }
+        : null
+      : asking && !find.pending && answer
+        ? emptyOf(answer, typed, { filtered })
+        : null;
   const notice = asking ? noticeOf(answer, typed) : null;
-  const status = insert
-    ? asking
-      ? isSearching(reference.pending, reference.answer !== null, progress)
-        ? SEARCH_LABELS.status.searching
-        : reference.failure
-          ? SEARCH_LABELS.failure[reference.failure]
+  const status = catalog
+    ? source.status === "loading"
+      ? SEARCH_LABELS.catalog.loading
+      : source.status === "failed"
+        ? SEARCH_LABELS.catalog.failed
+        : asking
+          ? SEARCH_LABELS.status.results(
+              icons ? iconCount(iconGrid) : rows.length,
+            )
           : ""
-      : ""
-    : asking
-      ? isSearching(find.pending, answer !== null, progress)
-        ? SEARCH_LABELS.status.searching
-        : find.failure
-          ? SEARCH_LABELS.failure[find.failure]
-          : statusOf(answer, typed, shownTab)
-      : "";
+    : insert
+      ? asking
+        ? isSearching(reference.pending, reference.answer !== null, progress)
+          ? SEARCH_LABELS.status.searching
+          : reference.failure
+            ? SEARCH_LABELS.failure[reference.failure]
+            : ""
+        : ""
+      : asking
+        ? isSearching(find.pending, answer !== null, progress)
+          ? SEARCH_LABELS.status.searching
+          : find.failure
+            ? SEARCH_LABELS.failure[find.failure]
+            : statusOf(answer, typed, shownTab)
+        : "";
   const wide = empty !== null;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (insert) {
+        if (catalog) {
+          if (!next) catalog.onClose();
+        } else if (insert) {
           if (!next) insert.onClose();
         } else modeActions.setPaletteOpen(next);
         if (!next && !handingOff.current) restoreFocus();
@@ -667,7 +823,9 @@ export function SearchModal({
         variant="frame"
         size="search"
         data-slot="search-modal"
-        data-search-mode={insert ? "reference" : undefined}
+        data-search-mode={inserting ? "reference" : undefined}
+        data-search-source={catalog ? "catalog" : undefined}
+        data-search-view={catalog?.view}
         aria-describedby={undefined}
         className="flex flex-col gap-0 overflow-hidden p-0 [&>[data-slot=dialog-close]]:hidden"
         // Escape order (DG-186): a menu first (Radix closes it), then the field, then the modal.
@@ -682,6 +840,7 @@ export function SearchModal({
           event.preventDefault();
           field.current?.focus();
           // DG-485: the picker's handed-over text goes on being typed, not replaced.
+          if (catalog) return;
           if (insert)
             window.requestAnimationFrame(() => {
               const at = field.current?.value.length ?? 0;
@@ -691,12 +850,18 @@ export function SearchModal({
         }}
       >
         <DialogTitle className="sr-only">
-          {insert ? SEARCH_LABELS.insert.title : SEARCH_LABELS.title}
+          {catalog
+            ? catalog.title
+            : insert
+              ? SEARCH_LABELS.insert.title
+              : SEARCH_LABELS.title}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          {insert
-            ? SEARCH_LABELS.insert.description
-            : SEARCH_LABELS.description}
+          {catalog
+            ? catalog.description
+            : insert
+              ? SEARCH_LABELS.insert.description
+              : SEARCH_LABELS.description}
         </DialogDescription>
         <Command
           shouldFilter={false}
@@ -726,21 +891,40 @@ export function SearchModal({
                   {insert.target.title}
                 </span>
               </span>
+            ) : catalog ? (
+              // DG-516: the chooser's own words in the context chip.
+              <span
+                data-search-context=""
+                className="ms-[18px] flex h-6 max-w-[45%] shrink-0 items-center sm:max-w-[300px] gap-1.5 rounded-sm bg-surface-muted px-2 text-caption"
+              >
+                <CatalogMark
+                  aria-hidden="true"
+                  className="size-[13px] shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 truncate font-semibold text-foreground">
+                  {catalog.title}
+                </span>
+              </span>
             ) : null}
             <div className="min-w-0 flex-1 [&_[cmdk-input-wrapper]]:h-14 [&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]]:ps-[18px] [&_[cmdk-input-wrapper]]:pe-0 [&_[cmdk-input-wrapper]_svg]:me-3.5 [&_[cmdk-input-wrapper]_svg]:size-[18px]">
               <CommandInput
                 ref={field}
                 data-search-field=""
                 placeholder={
-                  insert
-                    ? insert.choose
-                      ? SEARCH_LABELS.insert.choosePlaceholder
-                      : SEARCH_LABELS.insert.placeholder
-                    : SEARCH_LABELS.placeholder
+                  catalog
+                    ? icons
+                      ? SEARCH_LABELS.catalog.iconsPlaceholder
+                      : SEARCH_LABELS.catalog.entriesPlaceholder
+                    : insert
+                      ? insert.choose
+                        ? SEARCH_LABELS.insert.choosePlaceholder
+                        : SEARCH_LABELS.insert.placeholder
+                      : SEARCH_LABELS.placeholder
                 }
                 value={query}
                 onValueChange={(next) => {
                   moved.current = false;
+                  setIconPick(null);
                   // `kind:story `, `in:public `, `tag:security ` move into the filters.
                   const terms =
                     actionQuery(next) === null
@@ -773,7 +957,7 @@ export function SearchModal({
               role="group"
               aria-label={SEARCH_LABELS.filters}
               data-search-chips=""
-              className={`flex shrink-0 items-center gap-1 pe-1 max-[640px]:hidden ${asking && !insert ? "" : "invisible"}`}
+              className={`flex shrink-0 items-center gap-1 pe-1 max-[640px]:hidden ${asking && !inserting ? "" : "invisible"}`}
             >
               <TagsChip
                 tags={tags}
@@ -813,7 +997,25 @@ export function SearchModal({
           </div>
 
           <div className="flex h-10 items-center border-b border-rule ps-2.5 pe-3">
-            {insert ? (
+            {catalog ? (
+              // DG-516: the icons view's vendor filter; the entries view has one list, no tabs.
+              icons && source.status === "ready" ? (
+                <div className="min-w-0 flex-1 ps-2">
+                  <IconVendorSelect
+                    value={vendor}
+                    onChange={(next) => {
+                      setIconPick(null);
+                      setVendor(next);
+                    }}
+                    vendors={iconVendors(source.entries)}
+                    labels={vendorNames}
+                    className="h-7 text-caption"
+                  />
+                </div>
+              ) : (
+                <p className="flex-1" />
+              )
+            ) : insert ? (
               // DG-485: the insert mode's tabs are part types.
               refTabs.length > 1 ? (
                 <Tabs
@@ -880,7 +1082,7 @@ export function SearchModal({
             <div
               role="group"
               aria-label={SEARCH_LABELS.filters}
-              className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking && !insert ? "" : "invisible"}`}
+              className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking && !inserting ? "" : "invisible"}`}
             >
               <TimeChip
                 timeline={timelineOfTab(time.timeline, shownTab)}
@@ -928,210 +1130,261 @@ export function SearchModal({
           <div
             className={`grid min-h-0 ${wide ? "grid-cols-[minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_412px] max-[900px]:grid-cols-[minmax(0,1fr)]"}`}
           >
-            <CommandList
-              onPointerMove={() => {
-                moved.current = true;
-              }}
-              className="max-h-none min-h-0 overflow-y-auto pb-3 pt-1"
-              data-search-list=""
-              ref={setListEl}
-              // DG-484: Cmd/Ctrl+click and a middle click on a row are Open tab.
-              onClickCapture={(event) => {
-                if (!(event.metaKey || event.ctrlKey)) return;
-                const row = rowAt(event.target);
-                if (row?.type !== "hit" && row?.type !== "recent") return;
-                event.preventDefault();
-                event.stopPropagation();
-                openInTab(row);
-              }}
-              onMouseDown={(event) => {
-                if (event.button === 1 && rowAt(event.target))
-                  event.preventDefault();
-              }}
-              onAuxClick={(event) => {
-                if (event.button !== 1) return;
-                const row = rowAt(event.target);
-                if (row?.type !== "hit" && row?.type !== "recent") return;
-                event.preventDefault();
-                openInTab(row);
-              }}
-            >
-              {notice ? (
-                <div
-                  role="note"
-                  data-search-notice={notice.kind}
-                  className="mx-3 mb-1 mt-2 flex flex-wrap items-baseline gap-x-2 rounded-sm bg-surface-muted px-2.5 py-[7px] text-caption text-muted-foreground"
-                >
-                  {notice.kind === "corrected" ? (
-                    <>
-                      <span>
-                        {
-                          SEARCH_LABELS.notices
-                            .corrected(notice.word)
-                            .split(notice.word)[0]
-                        }
-                        <strong className="font-semibold text-foreground-1">
-                          {notice.word}
-                        </strong>
-                        {
-                          SEARCH_LABELS.notices
-                            .corrected(notice.word)
-                            .split(notice.word)[1]
-                        }
-                      </span>
-                      <button
-                        type="button"
-                        className="text-link underline-offset-2 hover:underline focus-ring"
-                        onClick={() => setLiteral(true)}
-                      >
-                        {SEARCH_LABELS.notices.searchTyped(notice.typed)}
-                      </button>
-                    </>
-                  ) : notice.kind === "any" ? (
-                    <span>{SEARCH_LABELS.notices.any}</span>
-                  ) : notice.kind === "capped" ? (
-                    <span>{SEARCH_LABELS.notices.capped}</span>
-                  ) : (
-                    <>
-                      <span>{SEARCH_LABELS.notices.partial}</span>
-                      <button
-                        type="button"
-                        className="text-link underline-offset-2 hover:underline focus-ring"
-                        onClick={find.retry}
-                      >
-                        {SEARCH_LABELS.notices.tryAgain}
-                      </button>
-                    </>
-                  )}
-                </div>
-              ) : null}
-              {empty ? (
-                <div
-                  data-search-empty=""
-                  className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center"
-                >
-                  <SearchX
-                    aria-hidden="true"
-                    className="size-6 text-foreground-3"
+            {icons ? (
+              // DG-516: the icons view's picture grid, one listbox with its own keys.
+              <div
+                data-search-icons=""
+                className="min-h-0 overflow-y-auto px-[18px] pb-3 pt-3"
+              >
+                {empty ? (
+                  <div
+                    data-search-empty=""
+                    className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center"
+                  >
+                    <SearchX
+                      aria-hidden="true"
+                      className="size-6 text-foreground-3"
+                    />
+                    <p className="text-subtitle font-semibold text-foreground">
+                      {SEARCH_LABELS.empty.heading(empty.typed)}
+                    </p>
+                    <p className="text-body text-muted-foreground">
+                      {SEARCH_LABELS.catalog.noMatch}
+                    </p>
+                  </div>
+                ) : (
+                  <IconGrid
+                    label={SEARCH_LABELS.catalog.grid}
+                    sections={iconGrid}
+                    selected={iconShown?.name ?? null}
+                    onSelect={(entry) => setIconPick(entry.name)}
+                    onActivate={chooseEntry}
+                    named
+                    activateOnClick
                   />
-                  <p className="text-subtitle font-semibold text-foreground">
-                    {SEARCH_LABELS.empty.heading(empty.typed)}
-                  </p>
-                  <p className="text-body text-muted-foreground">
-                    {empty.filtered
-                      ? SEARCH_LABELS.empty.filtered
-                      : SEARCH_LABELS.empty.text}
-                  </p>
-                  {empty.filtered ? (
-                    <Button variant="outline" size="sm" onClick={clearFilters}>
-                      {SEARCH_LABELS.empty.clearFilters}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-              {sections.map((section) => (
-                <CommandGroup
-                  key={section.id}
-                  data-search-section={section.id}
-                  className="p-0 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:items-end [&_[cmdk-group-heading]]:gap-2 [&_[cmdk-group-heading]]:px-[18px] [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-eyebrow [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-foreground-3"
-                  heading={
-                    <>
-                      {section.label}
-                      <span className="font-medium tabular-nums">
-                        {section.count}
+                )}
+              </div>
+            ) : (
+              <CommandList
+                onPointerMove={() => {
+                  moved.current = true;
+                }}
+                className="max-h-none min-h-0 overflow-y-auto pb-3 pt-1"
+                data-search-list=""
+                ref={setListEl}
+                // DG-484: Cmd/Ctrl+click and a middle click on a row are Open tab.
+                onClickCapture={(event) => {
+                  if (!(event.metaKey || event.ctrlKey)) return;
+                  const row = rowAt(event.target);
+                  if (row?.type !== "hit" && row?.type !== "recent") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  openInTab(row);
+                }}
+                onMouseDown={(event) => {
+                  if (event.button === 1 && rowAt(event.target))
+                    event.preventDefault();
+                }}
+                onAuxClick={(event) => {
+                  if (event.button !== 1) return;
+                  const row = rowAt(event.target);
+                  if (row?.type !== "hit" && row?.type !== "recent") return;
+                  event.preventDefault();
+                  openInTab(row);
+                }}
+              >
+                {notice ? (
+                  <div
+                    role="note"
+                    data-search-notice={notice.kind}
+                    className="mx-3 mb-1 mt-2 flex flex-wrap items-baseline gap-x-2 rounded-sm bg-surface-muted px-2.5 py-[7px] text-caption text-muted-foreground"
+                  >
+                    {notice.kind === "corrected" ? (
+                      <>
+                        <span>
+                          {
+                            SEARCH_LABELS.notices
+                              .corrected(notice.word)
+                              .split(notice.word)[0]
+                          }
+                          <strong className="font-semibold text-foreground-1">
+                            {notice.word}
+                          </strong>
+                          {
+                            SEARCH_LABELS.notices
+                              .corrected(notice.word)
+                              .split(notice.word)[1]
+                          }
+                        </span>
+                        <button
+                          type="button"
+                          className="text-link underline-offset-2 hover:underline focus-ring"
+                          onClick={() => setLiteral(true)}
+                        >
+                          {SEARCH_LABELS.notices.searchTyped(notice.typed)}
+                        </button>
+                      </>
+                    ) : notice.kind === "any" ? (
+                      <span>{SEARCH_LABELS.notices.any}</span>
+                    ) : notice.kind === "capped" ? (
+                      <span>{SEARCH_LABELS.notices.capped}</span>
+                    ) : (
+                      <>
+                        <span>{SEARCH_LABELS.notices.partial}</span>
+                        <button
+                          type="button"
+                          className="text-link underline-offset-2 hover:underline focus-ring"
+                          onClick={find.retry}
+                        >
+                          {SEARCH_LABELS.notices.tryAgain}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+                {empty ? (
+                  <div
+                    data-search-empty=""
+                    className="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center"
+                  >
+                    <SearchX
+                      aria-hidden="true"
+                      className="size-6 text-foreground-3"
+                    />
+                    <p className="text-subtitle font-semibold text-foreground">
+                      {SEARCH_LABELS.empty.heading(empty.typed)}
+                    </p>
+                    <p className="text-body text-muted-foreground">
+                      {catalog
+                        ? SEARCH_LABELS.catalog.noMatch
+                        : empty.filtered
+                          ? SEARCH_LABELS.empty.filtered
+                          : SEARCH_LABELS.empty.text}
+                    </p>
+                    {empty.filtered ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={clearFilters}
+                      >
+                        {SEARCH_LABELS.empty.clearFilters}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {sections.map((section) => (
+                  <CommandGroup
+                    key={section.id}
+                    data-search-section={section.id}
+                    className="p-0 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:items-end [&_[cmdk-group-heading]]:gap-2 [&_[cmdk-group-heading]]:px-[18px] [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-eyebrow [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-foreground-3"
+                    heading={
+                      <>
+                        {section.label}
+                        <span className="font-medium tabular-nums">
+                          {section.count}
+                        </span>
+                      </>
+                    }
+                  >
+                    {section.rows.map((row) => {
+                      const select = () => openRow(row);
+                      if (row.type === "catalog")
+                        return (
+                          <CatalogRow
+                            key={row.key}
+                            value={row.key}
+                            entry={row.entry}
+                            onSelect={select}
+                          />
+                        );
+                      if (row.type === "reference")
+                        return (
+                          <ReferenceRow
+                            key={row.key}
+                            value={row.key}
+                            item={row.item}
+                            path={pathOf(row.item.folderId)}
+                            onSelect={select}
+                            tabbed={hasTab(row.item.id)}
+                          />
+                        );
+                      if (row.type === "hit")
+                        return (
+                          <HitRow
+                            key={row.key}
+                            value={row.key}
+                            hit={row.hit}
+                            part={row.key === selected ? part : 0}
+                            dateField={dateField}
+                            path={pathOf(row.hit.folderId)}
+                            onSelect={select}
+                            tabbed={hasTab(row.hit.id)}
+                          />
+                        );
+                      if (row.type === "comment")
+                        return (
+                          <CommentRow
+                            key={row.key}
+                            value={row.key}
+                            comment={row.comment}
+                            onSelect={select}
+                          />
+                        );
+                      return (
+                        <LocalRow
+                          key={row.key}
+                          value={row.key}
+                          row={row}
+                          path={rowPath(row)}
+                          onSelect={select}
+                          tabbed={row.type === "recent" && hasTab(row.item.id)}
+                        />
+                      );
+                    })}
+                  </CommandGroup>
+                ))}
+                {asking && failure && (insert ? !reference.answer : !answer) ? (
+                  <CommandGroup className="p-0" data-search-section="failure">
+                    <CommandItem
+                      value={RETRY}
+                      data-search-retry={failure}
+                      onSelect={retry}
+                      className="mx-1.5 gap-3 px-3 py-2 data-[selected=true]:bg-surface-2"
+                    >
+                      <span className="min-w-0 truncate">
+                        {SEARCH_LABELS.failure[failure]}
                       </span>
-                    </>
-                  }
-                >
-                  {section.rows.map((row) => {
-                    const select = () => openRow(row);
-                    if (row.type === "reference")
-                      return (
-                        <ReferenceRow
-                          key={row.key}
-                          value={row.key}
-                          item={row.item}
-                          path={pathOf(row.item.folderId)}
-                          onSelect={select}
-                          tabbed={hasTab(row.item.id)}
-                        />
-                      );
-                    if (row.type === "hit")
-                      return (
-                        <HitRow
-                          key={row.key}
-                          value={row.key}
-                          hit={row.hit}
-                          part={row.key === selected ? part : 0}
-                          dateField={dateField}
-                          path={pathOf(row.hit.folderId)}
-                          onSelect={select}
-                          tabbed={hasTab(row.hit.id)}
-                        />
-                      );
-                    if (row.type === "comment")
-                      return (
-                        <CommentRow
-                          key={row.key}
-                          value={row.key}
-                          comment={row.comment}
-                          onSelect={select}
-                        />
-                      );
-                    return (
-                      <LocalRow
-                        key={row.key}
-                        value={row.key}
-                        row={row}
-                        path={rowPath(row)}
-                        onSelect={select}
-                        tabbed={row.type === "recent" && hasTab(row.item.id)}
-                      />
-                    );
-                  })}
-                </CommandGroup>
-              ))}
-              {asking && failure && (insert ? !reference.answer : !answer) ? (
-                <CommandGroup className="p-0" data-search-section="failure">
-                  <CommandItem
-                    value={RETRY}
-                    data-search-retry={failure}
-                    onSelect={retry}
-                    className="mx-1.5 gap-3 px-3 py-2 data-[selected=true]:bg-surface-2"
-                  >
-                    <span className="min-w-0 truncate">
-                      {SEARCH_LABELS.failure[failure]}
-                    </span>
-                    <span className="ms-auto text-meta text-muted-foreground">
-                      {SEARCH_LABELS.notices.tryAgain}
-                    </span>
-                  </CommandItem>
-                </CommandGroup>
-              ) : null}
-              {asking && find.hasMore && answer ? (
-                <div className="px-3 pt-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={find.loadMore}
-                    disabled={find.loadingMore}
-                  >
-                    {find.loadingMore
-                      ? SEARCH_LABELS.loadingMore
-                      : SEARCH_LABELS.loadMore}
-                  </Button>
-                </div>
-              ) : null}
-              {typed === "" && actionWords === null ? (
-                <p className="px-[18px] pt-5 text-meta leading-5 text-foreground-3">
-                  {insert
-                    ? insert.choose
-                      ? SEARCH_LABELS.insert.chooseEmpty
-                      : SEARCH_LABELS.insert.empty
-                    : SEARCH_LABELS.hint}
-                </p>
-              ) : null}
-            </CommandList>
+                      <span className="ms-auto text-meta text-muted-foreground">
+                        {SEARCH_LABELS.notices.tryAgain}
+                      </span>
+                    </CommandItem>
+                  </CommandGroup>
+                ) : null}
+                {asking && find.hasMore && answer ? (
+                  <div className="px-3 pt-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={find.loadMore}
+                      disabled={find.loadingMore}
+                    >
+                      {find.loadingMore
+                        ? SEARCH_LABELS.loadingMore
+                        : SEARCH_LABELS.loadMore}
+                    </Button>
+                  </div>
+                ) : null}
+                {typed === "" && actionWords === null && !catalog ? (
+                  <p className="px-[18px] pt-5 text-meta leading-5 text-foreground-3">
+                    {insert
+                      ? insert.choose
+                        ? SEARCH_LABELS.insert.chooseEmpty
+                        : SEARCH_LABELS.insert.empty
+                      : SEARCH_LABELS.hint}
+                  </p>
+                ) : null}
+              </CommandList>
+            )}
             {wide ? null : (
               <ResultPreview
                 row={current}

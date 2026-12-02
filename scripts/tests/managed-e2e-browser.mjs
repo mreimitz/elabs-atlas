@@ -33225,27 +33225,34 @@ async function productEditWalk(
     const iconDialog = admin.getByRole("dialog", {
       name: "Choose the product's icon",
     });
-    const iconTile = picker
+    // DG-516: the search modal's icons view (a local catalog source), not the reference picker.
+    const iconChooser = admin.locator(
+      '[data-slot="search-modal"][data-search-mode="reference"][data-search-source="catalog"][data-search-view="icons"]',
+    );
+    const iconTile = iconChooser
       .locator('[data-slot="icon-grid"] [data-icon-section="all"] [data-icon]')
       .first();
     await verify(
-      `${who}: Choose from catalog… opens the icon picker in the product's words; AWS and "s3" put ${S3_NAME} first`,
+      `${who}: Choose from catalog… opens the search modal's icon grid in the product's words; AWS and "s3" put ${S3_NAME} first`,
       async () => {
         await expect(iconDialog).toBeVisible({ timeout: 30000 });
+        await expect(iconChooser).toBeVisible({ timeout: 30000 });
         await expect(iconDialog).toContainText(
           "It replaces the product's current icon.",
         );
-        await picker.locator('[data-slot="icon-vendor"]').click();
+        await iconChooser.locator('[data-slot="icon-vendor"]').click();
         await admin.locator('[role="option"][data-vendor="aws"]').click();
-        await search.fill("s3");
+        await iconChooser.locator("[data-search-field]").fill("s3");
         await expect(iconTile).toHaveAttribute("data-icon", S3, {
           timeout: 30000,
         });
+        // Each tile is named by its label alone.
+        await expect(iconTile).toHaveAccessibleName(S3_NAME);
       },
     );
-    await iconTile.click();
     await shot(admin, `product-icon-catalog-picker-${LIGHT}`);
-    await picker.locator('[data-slot="reference-choose"]').click();
+    // A click on a tile chooses it (as a click on a row of the modal does).
+    await iconTile.click();
     await expect(iconDialog).toBeHidden({ timeout: 10000 });
     await savedText(
       "the S3 icon chosen from the catalog is saved as `defaults.icon`, a catalog reference",
@@ -34152,7 +34159,7 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
   );
 
   // 1. Public › Products' Create menu offers "From catalog entry…", after "New product…"; it
-  // opens the picker on the Catalog alone.
+  // opens the search modal on the catalog's entries (DG-516: a local catalog source).
   await freshHome(admin, origin, adminName);
   await openSidebar(admin);
   await verify(`${who}: the sidebar lists Public › Products`, async () => {
@@ -34184,36 +34191,49 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
   await shot(admin, "product-from-catalog-menu");
   await choice.first().click();
   const dialog = admin.getByRole("dialog", { name: "Choose a catalog entry" });
-  // The dialog itself is the picker (its content carries the slot).
+  // DG-516: the search modal in insert mode, on the browser's catalog (no server search).
   const picker = admin.locator(
-    '[data-slot="reference-picker"][data-mode="choose"]',
+    '[data-slot="search-modal"][data-search-mode="reference"][data-search-source="catalog"][data-search-view="entries"]',
   );
   const row = picker.locator(
-    `[data-slot="reference-results"] [data-tree-id="catalog:catalog/${entry?.name}"]`,
+    `[data-search-row="catalog"][data-search-id="catalog/${entry?.name}"]`,
   );
+  const searchAsked = [];
+  const askSearch = (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/v1/search"))
+      searchAsked.push(request.url());
+  };
+  admin.on("request", askSearch);
   await verify(
-    `${who}: the picker searches the catalog entries by name and finds ${entry?.name}`,
+    `${who}: the search modal finds ${entry?.name} by name among the catalog entries`,
     async () => {
       await expect(dialog).toBeVisible({ timeout: 30000 });
-      await picker
-        .locator('[data-slot="reference-search"]')
-        .fill(entry?.label ?? "");
+      await expect(picker).toBeVisible({ timeout: 30000 });
+      await picker.locator("[data-search-field]").fill(entry?.label ?? "");
       await expect(row).toBeVisible({ timeout: 30000 });
-      await row.click();
-      // A choose-only picker confirms with Choose, not Insert.
-      await expect(
-        picker.locator('[data-slot="reference-choose"]'),
-      ).toBeEnabled({ timeout: 30000 });
+      // A row's Enter chooses (the key row says so).
+      await expect(picker.locator('[data-slot="search-hints"]')).toContainText(
+        "choose",
+      );
     },
   );
   await shot(admin, "product-from-catalog-picker");
 
-  // 2. Choose: the create sends Public › Products and the entry's reference; the toast says it
-  // was made and the explorer opens the product, named as the entry.
+  // 2. A click on its row chooses it: the create sends Public › Products and the entry's
+  // reference; the toast says it was made and the explorer opens the product, named as the entry.
   const created = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/products/from-catalog"),
-    () => picker.locator('[data-slot="reference-choose"]').click(),
+    () => row.click(),
+  );
+  admin.off("request", askSearch);
+  check(
+    `${who}: choosing a catalog entry asks the server no search (the browser ranks the catalog)`,
+    searchAsked.length === 0,
+    searchAsked.join(" "),
+  );
+  await verify(`${who}: the search modal closes after choosing`, () =>
+    expect(picker).toHaveCount(0, { timeout: 30000 }),
   );
   const sent = created.request().postDataJSON() ?? {};
   const made = await created.json().catch(() => ({}));
@@ -34269,9 +34289,9 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
     `${head.statuses} ${(head.yaml ?? "").slice(0, 300)}`,
   );
 
-  // 3. The picker in the dark theme (really dark: the page and the dialog on dark surfaces) and
-  // on a phone, opened the same way. The entry above has its product now, so the picker no
-  // longer offers it: these look at its catalog tree, unsearched.
+  // 3. The chooser in the dark theme (really dark: the page and the dialog on dark surfaces) and
+  // on a phone, opened the same way. The entry above has its product now, so the chooser no
+  // longer offers it: these look at its entries by vendor, unsearched.
   const openPicker = async (sidebar) => {
     await sidebar
       .getByRole("button", { name: "Actions for folder Products" })
@@ -34285,12 +34305,13 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
     await freshHome(admin, origin, adminName);
     await openSidebar(admin);
     await verify(
-      `${who} (dark): the picker opens on a dark page and a dark dialog`,
+      `${who} (dark): the chooser opens on a dark page and a dark dialog`,
       async () => {
         await openPicker(areaItem(admin, "public"));
-        await expect(picker.locator("[data-tree-id]").first()).toBeVisible({
-          timeout: 30000,
-        });
+        await expect(
+          picker.locator('[data-search-row="catalog"]').first(),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(row).toHaveCount(0);
         const theme = await appliedTheme(admin);
         const page = await darkSurface(admin.locator("body"));
         const surface = await darkSurface(dialog);
@@ -34313,12 +34334,12 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
       .click();
     const sheet = admin.locator('[data-slot="sidebar"][data-mobile="true"]');
     await verify(
-      `${who} (phone): the picker opens from the sidebar sheet and fits the phone's width`,
+      `${who} (phone): the chooser opens from the sidebar sheet and fits the phone's width`,
       async () => {
         await openPicker(sheet);
-        await expect(picker.locator("[data-tree-id]").first()).toBeVisible({
-          timeout: 30000,
-        });
+        await expect(
+          picker.locator('[data-search-row="catalog"]').first(),
+        ).toBeVisible({ timeout: 30000 });
         const box = await dialog.boundingBox();
         const scroll = await admin.evaluate(
           () => document.documentElement.scrollWidth,
@@ -71092,10 +71113,11 @@ async function elementEditProcessWalk(browser, origin, { name }) {
 /**
  * Step 25a4 (DG-285 M2, N02/N03/N06): the element edit modal's nested layer. At desktop and
  * phone width, Edit… on a node, a staged title, then Appearance > Choose icon… opens the icon
- * picker over the modal (on a phone, a sheet over the whole window). Escape closes the picker
- * alone: the modal stays on Appearance, focus returns to Choose icon… and the staged title is
- * kept. Cancelling the modal writes nothing, and the canvas under it (its camera and its box)
- * is as it was before the modal opened.
+ * chooser over the modal (DG-516: the search modal's icon grid; on a phone it fits the window
+ * and its close button is inside it). Escape closes the chooser alone: the modal stays on
+ * Appearance, focus returns to Choose icon… and the staged title is kept. Cancelling the modal
+ * writes nothing, and the canvas under it (its camera and its box) is as it was before the
+ * modal opened.
  */
 async function elementModalLayersWalk(browser, origin, { name }) {
   const { page } = await person(browser, "element-modal-layers");
@@ -71143,7 +71165,9 @@ async function elementModalLayersWalk(browser, origin, { name }) {
   const titleInput = modal.locator(
     '[data-slot="element-edit-field-title"] input',
   );
-  const picker = page.locator('[data-slot="reference-picker"]');
+  const picker = page.locator(
+    '[data-slot="search-modal"][data-search-mode="reference"][data-search-source="catalog"]',
+  );
   const chooseIcon = modal.locator('[data-slot="element-edit-choose-icon"]');
   const appearance = modal.getByRole("tab", { name: "Appearance" });
   const app = technical
@@ -71182,10 +71206,13 @@ async function elementModalLayersWalk(browser, origin, { name }) {
     await expect(chooseIcon).toBeVisible({ timeout: 10000 });
     await chooseIcon.click();
     await verify(
-      `${round}: Choose icon… opens the icon picker over the modal`,
+      `${round}: Choose icon… opens the search modal's icon grid over the modal`,
       async () => {
         await expect(picker).toBeVisible({ timeout: 10000 });
-        await expect(picker).toHaveAttribute("data-mode", "choose-icon");
+        await expect(picker).toHaveAttribute("data-search-view", "icons");
+        await expect(
+          picker.locator('[data-slot="icon-grid"] [role="option"]').first(),
+        ).toBeVisible({ timeout: 30000 });
         await expect(modal).toHaveCount(1);
       },
     );
@@ -71194,34 +71221,31 @@ async function elementModalLayersWalk(browser, origin, { name }) {
       await picker.evaluate((box) =>
         Promise.all(box.getAnimations().map((motion) => motion.finished)),
       );
-      const sheet = await picker.evaluate((box) => {
+      const fit = await picker.evaluate((box) => {
         const rect = box.getBoundingClientRect();
+        const close = box
+          .querySelector("[data-search-close]")
+          ?.getBoundingClientRect();
         return {
-          rect: [rect.left, rect.top, rect.width, rect.height].map(Math.round),
+          rect: [rect.left, rect.top, rect.right, rect.bottom].map(Math.round),
+          close: close
+            ? [close.left, close.top, close.right, close.bottom].map(Math.round)
+            : null,
           window: [window.innerWidth, window.innerHeight],
-          radius: getComputedStyle(box).borderTopLeftRadius,
         };
       });
       record(
-        `${round}: the nested icon picker is a sheet over the whole window`,
-        sheet.rect[0] === 0 &&
-          sheet.rect[1] === 0 &&
-          sheet.rect[2] === sheet.window[0] &&
-          sheet.rect[3] === sheet.window[1] &&
-          sheet.radius === "0px",
-        JSON.stringify(sheet),
-      );
-      const footer = await picker.evaluate((box) => {
-        const cancel = [...box.querySelectorAll("button")].find(
-          (b) => b.textContent?.trim() === "Cancel",
-        );
-        const r = cancel?.getBoundingClientRect();
-        return r ? [Math.round(r.bottom), window.innerHeight] : null;
-      });
-      record(
-        `${round}: the picker's Cancel is inside the window`,
-        footer !== null && footer[0] <= footer[1],
-        JSON.stringify(footer),
+        `${round}: the nested icon chooser fits the window and its close button is inside it`,
+        fit.rect[0] >= 0 &&
+          fit.rect[1] >= 0 &&
+          fit.rect[2] <= fit.window[0] &&
+          fit.rect[3] <= fit.window[1] &&
+          fit.close !== null &&
+          fit.close[0] >= 0 &&
+          fit.close[1] >= 0 &&
+          fit.close[2] <= fit.window[0] &&
+          fit.close[3] <= fit.window[1],
+        JSON.stringify(fit),
       );
     }
     await shot(
@@ -71230,7 +71254,7 @@ async function elementModalLayersWalk(browser, origin, { name }) {
     );
     await page.keyboard.press("Escape");
     await verify(
-      `${round}: Escape closes the picker alone; the modal stays on Appearance with focus on Choose icon…`,
+      `${round}: Escape closes the icon chooser alone; the modal stays on Appearance with focus on Choose icon…`,
       async () => {
         await expect(picker).toHaveCount(0, { timeout: 10000 });
         await expect(modal).toBeVisible();
@@ -71277,6 +71301,259 @@ async function elementModalLayersWalk(browser, origin, { name }) {
     );
   }
   await page.setViewportSize(VIEWPORT);
+  return page;
+}
+
+/**
+ * Step 25a4b (DG-516): a catalog entry and an icon chosen through the search modal, by keyboard.
+ * On a process diagram's step (its identity can name catalog entries only), Reference > Change…
+ * opens the search modal on the browser's catalog: typing ranks the entries there, the arrows
+ * move to Amazon Relational Database Service and Enter chooses it. Appearance > Choose icon…
+ * opens the modal's icon grid: typing narrows it, Down moves into the grid, each tile is named by
+ * its label, Right moves and Enter chooses. Neither asks the server's search. Save writes both,
+ * one undo restores the text. No page error.
+ */
+async function catalogChooserWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "catalog-chooser");
+  const errors = page.errors;
+  await signIn(page, origin, name);
+  const root = await personalRootId(page);
+  const area = await api(page, "GET", "/api/v1/personal?limit=50");
+  const folderId =
+    area.body?.children?.items?.find((f) => f.slot === "personal-diagrams")
+      ?.id ?? root;
+  const yaml = [
+    'diagram: "2"',
+    "kind: process",
+    "title: Catalog chooser proof",
+    "lanes:",
+    "  - { id: desk, title: Service desk }",
+    "steps:",
+    "  - { id: ask, type: start, lane: desk }",
+    "  - { id: check, title: Check claim, lane: desk }",
+    "  - { id: done, type: end, lane: desk }",
+    "next:",
+    "  - ask -> check",
+    "  - check -> done",
+    "",
+  ].join("\n");
+  const created = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId,
+    title: "Catalog chooser proof",
+    kind: "diagram",
+    yaml,
+    schemaVersion: "2",
+    dependencySelections: [],
+  });
+  const catalogAll = await api(page, "GET", "/api/catalog/all");
+  const entries = catalogAll.body?.entries ?? [];
+  check(
+    "Setup: a personal process diagram and the catalog",
+    created.status === 201 && catalogAll.status === 200 && entries.length > 0,
+    `${created.status} ${created.body?.code ?? ""} ${catalogAll.status}`,
+  );
+  if (created.status !== 201) return page;
+  const errorsBefore = errors?.length ?? 0;
+  await page.goto(`${origin}/#m/doc/${created.body.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const toggle = page.locator('[data-slot="managed-document-edit"]');
+  await expect(toggle).toBeVisible({ timeout: 120000 });
+  await toggle.click();
+  await expect(page.locator(".monaco-editor").first()).toBeVisible({
+    timeout: 60000,
+  });
+  await expect
+    .poll(() => editorText(page), { timeout: 30000 })
+    .toContain("title: Check claim");
+  const opened = await editorText(page);
+  const technical = page.locator('[data-lens-pane="technical"]');
+  const menu = page.locator('[data-slot="canvas-context-menu"]');
+  const modal = page.locator('[data-slot="element-edit"]');
+  const chooser = (view) =>
+    page.locator(
+      `[data-slot="search-modal"][data-search-mode="reference"][data-search-source="catalog"][data-search-view="${view}"]`,
+    );
+  const node = technical.locator('.react-flow__node[data-id="check"]');
+  const searched = [];
+  const onRequest = (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/v1/search"))
+      searched.push(request.url());
+  };
+  page.on("request", onRequest);
+  await expect(node).toBeVisible({ timeout: 60000 });
+  await node.click({ button: "right" });
+  await expect(menu).toBeVisible({ timeout: 10000 });
+  await menu.locator('[data-menu-entry="edit-element"]').click();
+  await expect(modal).toHaveAttribute("data-edit-kind", "step", {
+    timeout: 10000,
+  });
+
+  // a. The identity: the search modal's entries, chosen with the arrows and Enter.
+  const rdsRef = "catalog/aws/databases/rds";
+  await modal.locator('[data-slot="element-edit-tab-reference"]').click();
+  const change = modal.locator('[data-slot="element-edit-identity-change"]');
+  await expect(change).toBeVisible({ timeout: 10000 });
+  await change.click();
+  const entriesView = chooser("entries");
+  const target = entriesView.locator(
+    `[data-search-row="catalog"][data-search-id="${rdsRef}"]`,
+  );
+  await verify(
+    "Change… on a step opens the search modal on the catalog's entries, ranked as typed",
+    async () => {
+      await expect(entriesView).toBeVisible({ timeout: 10000 });
+      await expect(
+        page.getByRole("dialog", { name: "Choose what this element is" }),
+      ).toBeVisible();
+      // Nothing typed: every entry, by vendor.
+      await expect(
+        entriesView.locator('[data-search-row="catalog"]').first(),
+      ).toBeVisible({ timeout: 30000 });
+      await entriesView
+        .locator("[data-search-field]")
+        .fill("Relational Database Service");
+      await expect(target).toBeVisible({ timeout: 30000 });
+    },
+  );
+  // The field keeps the focus; the arrows move the list's selection down to the entry.
+  const rowCount = await entriesView
+    .locator('[data-search-row="catalog"]')
+    .count();
+  for (let n = 0; n < rowCount; n += 1) {
+    if ((await target.getAttribute("aria-selected")) === "true") break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await verify("the arrows move the selection to the RDS entry", () =>
+    expect(target).toHaveAttribute("aria-selected", "true", { timeout: 10000 }),
+  );
+  await shot(page, "catalog-chooser-entries");
+  await page.keyboard.press("Enter");
+  await verify("Enter chooses it and the search modal closes", () =>
+    expect(entriesView).toHaveCount(0, { timeout: 10000 }),
+  );
+  const compare = page.locator('[data-slot="element-edit-compare"]');
+  const staged = modal.locator(
+    `[data-slot="element-edit-identity"][data-ref="${rdsRef}"]`,
+  );
+  // A titled step shows the comparison first; Use stages the entry.
+  await expect(staged.or(compare)).toBeVisible({ timeout: 15000 });
+  if (await compare.isVisible().catch(() => false))
+    await compare.locator('[data-slot="element-edit-compare-use"]').click();
+  await verify("the chosen entry is staged as the step's identity", () =>
+    expect(
+      modal.locator('[data-slot="element-edit-identity"]'),
+    ).toHaveAttribute("data-ref", rdsRef, { timeout: 15000 }),
+  );
+
+  // b. The icon: the search modal's picture grid, by keyboard.
+  await modal.getByRole("tab", { name: "Appearance" }).click();
+  const chooseIcon = modal.locator('[data-slot="element-edit-choose-icon"]');
+  await expect(chooseIcon).toBeVisible({ timeout: 10000 });
+  await chooseIcon.click();
+  const iconsView = chooser("icons");
+  const grid = iconsView.locator('[data-slot="icon-grid"]');
+  await verify(
+    "Choose icon… opens the search modal's icon grid; typing narrows it",
+    async () => {
+      await expect(iconsView).toBeVisible({ timeout: 10000 });
+      await expect(grid.locator('[role="option"]').first()).toBeVisible({
+        timeout: 30000,
+      });
+      await iconsView.locator("[data-search-field]").fill("database");
+      await expect(
+        grid.locator('[data-icon-section="all"] [role="option"]').first(),
+      ).toBeVisible({ timeout: 30000 });
+    },
+  );
+  await page.keyboard.press("ArrowDown");
+  const focused = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      return active?.getAttribute("role") === "option"
+        ? {
+            icon: active.getAttribute("data-icon"),
+            name: active.getAttribute("aria-label"),
+          }
+        : null;
+    });
+  const first = await focused();
+  const firstEntry = entries.find((one) => one.name === first?.icon);
+  check(
+    "Down moves into the grid; the tile is named by its label",
+    first !== null &&
+      firstEntry !== undefined &&
+      first.name === firstEntry.label,
+    JSON.stringify(first),
+  );
+  const count = await grid.locator('[role="option"]').count();
+  await page.keyboard.press("ArrowRight");
+  const moved = await focused();
+  const chosen = entries.find((one) => one.name === moved?.icon);
+  check(
+    "Right moves to the next tile, named by its label",
+    count > 1 &&
+      moved !== null &&
+      chosen !== undefined &&
+      moved.icon !== first?.icon &&
+      moved.name === chosen.label,
+    `${count} tiles; ${JSON.stringify(first)} -> ${JSON.stringify(moved)}`,
+  );
+  await shot(page, "catalog-chooser-icons");
+  await page.keyboard.press("Enter");
+  await verify(
+    "Enter chooses the icon; the modal stays on Appearance with focus on Choose icon…",
+    async () => {
+      await expect(iconsView).toHaveCount(0, { timeout: 10000 });
+      await expect(modal).toBeVisible();
+      await expect(
+        modal.locator('[data-slot="element-edit-icon-name"]'),
+      ).not.toHaveText("Not set", { timeout: 10000 });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => document.activeElement?.getAttribute("data-slot") ?? "none",
+            ),
+          { timeout: 10000 },
+        )
+        .toBe("element-edit-choose-icon");
+    },
+  );
+  page.off("request", onRequest);
+  check(
+    "choosing an entry and an icon asks the server no search",
+    searched.length === 0,
+    searched.join(" "),
+  );
+
+  // c. Save writes both; one undo restores the text.
+  const save = modal.locator('[data-slot="element-edit-save"]');
+  await expect(save).toBeEnabled({ timeout: 10000 });
+  await save.click();
+  await expect(modal).toHaveCount(0, { timeout: 10000 });
+  await verify(
+    "Save writes the step's catalog reference and its icon",
+    async () => {
+      await expect
+        .poll(() => editorText(page), { timeout: 30000 })
+        .toContain(`ref: ${rdsRef}`);
+      const text = await editorText(page);
+      if (!chosen || !text.includes(`icon: ${chosen.icon}`))
+        throw new Error(`${chosen?.icon} not in ${text.slice(0, 400)}`);
+    },
+  );
+  await page.keyboard.press("ControlOrMeta+z");
+  await verify("one undo restores the text", () =>
+    expect.poll(() => editorText(page), { timeout: 30000 }).toBe(opened),
+  );
+  const fresh = (errors ?? []).slice(errorsBefore);
+  check(
+    "no page error while choosing through the search modal",
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
   return page;
 }
 
@@ -99541,6 +99818,14 @@ function walkSteps(origin) {
     step(elementModalLayersWalk, async () =>
       pages.push(
         await elementModalLayersWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 25a4b (DG-516): a catalog entry and an icon chosen through the search modal.
+    step(catalogChooserWalk, async () =>
+      pages.push(
+        await catalogChooserWalk(browser, origin, {
           name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
         }),
       ),

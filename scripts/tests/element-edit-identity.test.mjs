@@ -330,15 +330,13 @@ test("the identity picker offers catalog entries, diagrams, components and produ
     title: "RDS",
     name: "aws/rds",
   };
-  assert.equal(picker.identityOffers(entry, false), true);
-  assert.equal(picker.identityOffers(ws("diagram"), true), true);
-  assert.equal(picker.identityOffers(ws("component"), true), true);
+  assert.equal(picker.identityOffers(entry), true);
+  assert.equal(picker.identityOffers(ws("diagram")), true);
+  assert.equal(picker.identityOffers(ws("component")), true);
   // Owner report 2026-11-06: a product is offered, named by its catalog entry.
-  assert.equal(picker.identityOffers(ws("product"), true), true);
-  assert.equal(picker.identityOffers(ws("diagram"), false), false);
-  assert.equal(picker.identityOffers(ws("product"), false), false);
+  assert.equal(picker.identityOffers(ws("product")), true);
   for (const kind of ["doc", "project", "image", "story"])
-    assert.equal(picker.identityOffers(ws(kind), true), false, kind);
+    assert.equal(picker.identityOffers(ws(kind)), false, kind);
   assert.equal(picker.referenceOfPick(entry), "catalog/aws/rds");
   assert.deepEqual(
     [...picker.IDENTITY_RULE.kinds],

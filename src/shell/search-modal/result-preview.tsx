@@ -24,6 +24,7 @@ import type {
   SearchReference,
 } from "../../managed/guards";
 import { TagList } from "../../managed/item-tags";
+import { ArchMark } from "../../nodes/arch-mark";
 import { PersonAvatar } from "../../managed/person-avatar";
 import { shortcutText } from "../keymap";
 import { WithTooltip } from "../with-tooltip";
@@ -525,6 +526,62 @@ export function ResultPreview({
   const hit: SearchHit | null = row?.type === "hit" ? row.hit : null;
   const recent = row?.type === "recent" ? row.item : null;
   const comment = row?.type === "comment" ? row.comment : null;
+  // DG-516: a catalog entry of the local catalog source: its mark, its words and Choose.
+  const entry = row?.type === "catalog" ? row.entry : null;
+  if (entry)
+    return (
+      <aside
+        aria-label={SEARCH_LABELS.preview.label}
+        data-slot="search-preview"
+        className="hidden min-h-0 min-w-0 flex-col border-s border-rule min-[901px]:flex"
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-3">
+          <p className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
+            <Folder aria-hidden="true" className="size-[13px] shrink-0" />
+            <span className="truncate" data-search-preview-path="">
+              {path}
+            </span>
+          </p>
+          <h2
+            className="mt-1.5 line-clamp-2 break-words text-title font-semibold text-foreground"
+            data-search-preview-title=""
+          >
+            {entry.label}
+          </h2>
+          <p
+            data-search-preview-meta=""
+            className="mt-2 truncate font-mono text-meta text-muted-foreground"
+          >
+            {entry.name}
+          </p>
+          <div
+            className="mt-3.5 flex aspect-video items-center justify-center rounded-sm border bg-card"
+            data-search-figure=""
+          >
+            {ready ? <ArchMark icon={entry.icon} size={64} /> : null}
+          </div>
+          {entry.description ? (
+            <p className="mt-3 line-clamp-4 text-body text-muted-foreground">
+              {entry.description}
+            </p>
+          ) : null}
+        </div>
+        <div
+          data-search-preview-actions="catalog"
+          className="flex items-center gap-1 border-t border-rule px-5 py-3"
+        >
+          <WithTooltip
+            label={SEARCH_LABELS.insert.choose}
+            shortcut="↵"
+            side="top"
+          >
+            <Button size="sm" onClick={actions.insert} data-search-insert="">
+              {SEARCH_LABELS.insert.choose}
+            </Button>
+          </WithTooltip>
+        </div>
+      </aside>
+    );
   // DG-485: an insert-mode row.
   const reference = row?.type === "reference" ? row : null;
   if (reference)

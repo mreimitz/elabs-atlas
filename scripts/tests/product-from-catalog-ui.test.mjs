@@ -9,8 +9,8 @@
  * - without a session (the probe failed) neither is offered;
  * - the toast after a create: a plain "Product created.", the catalog icon's note, or the
  *   incomplete create's message;
- * - the picker's catalog mode lists only the entries a product can be made from and searches
- *   them by name.
+ * - the catalog chooser (the search modal on a local catalog source, DG-516) lists only the
+ *   entries a product can be made from, reads nothing but the catalog, and finds them by name.
  *
  * Pure: no store is read and no request is made.
  */
@@ -318,20 +318,47 @@ test("the toast says what the create did: made, made with the entry's icon, or n
   );
 });
 
-test("the picker's catalog mode lists only the entries a product can be made from", () => {
-  // It reads no list itself: its Catalog is the side bar's catalog tree (`navSections`).
-  assert.deepEqual(ui.chooseLists({ kinds: [], catalog: true }), []);
+test("the catalog chooser lists only the entries a product can be made from", async () => {
+  // DG-516: it reads the catalog alone (`/api/catalog/all`), no workspace list and no search.
   const all = [vendorEntry, part, bound, glyph, nested];
   assert.deepEqual(
     ui.choosableCatalogEntries(all).map((e) => e.name),
     ["acme/automate"],
   );
-  const nodes = ui.catalogTree([
-    vendorEntry,
-    entry("acme/sense", { label: "Acme Sense" }),
-  ]);
+  const reads = [];
+  const source = ui.chooserSource(
+    {
+      open: true,
+      view: "entries",
+      offer: "product",
+      onClose: () => {},
+      onChoose: () => {},
+    },
+    async (signal) => {
+      reads.push(signal);
+      return all;
+    },
+  );
+  const offered = await source.read(new AbortController().signal);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(
+    offered.map((e) => e.name),
+    ["acme/automate"],
+  );
+  assert.equal(
+    source.description,
+    "Only a vendor's own entries that no product is made from yet are listed.",
+  );
+  const offeredWithSense = ui.offeredEntries(
+    [vendorEntry, entry("acme/sense", { label: "Acme Sense" })],
+    "entries",
+    "product",
+  );
   const found = (query) =>
-    ui.matchingEntryPicks(nodes, query).map((pick) => pick.ref);
+    ui
+      .catalogEntrySections(offeredWithSense, query, {})
+      .flatMap((section) => section.rows)
+      .map((row) => `catalog/${row.entry.name}`);
   // By its label or its name.
   assert.deepEqual(found("sense"), ["catalog/acme/sense"]);
   assert.deepEqual(found("AUTOMATE"), ["catalog/acme/automate"]);

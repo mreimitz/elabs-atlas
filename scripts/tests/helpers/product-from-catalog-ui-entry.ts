@@ -1,5 +1,6 @@
 // DG-259: one module graph for the "product from a catalog entry" UI tests: the gating of both
-// menu entries, the folder menus that carry them, the toast's words and the picker's catalog mode.
+// menu entries, the folder menus that carry them, the toast's words and the catalog chooser
+// (DG-516: the search modal on a local catalog source).
 export {
   catalogMenuEntries,
   folderSurfaceEntries,
@@ -21,10 +22,10 @@ export {
   productFromEntryReference,
   productFromPickedReference,
 } from "../../../src/managed/product/product-create";
+export { choosableCatalogEntries } from "../../../src/managed/reference-picker/model";
 export {
-  chooseLists,
-  choosableCatalogEntries,
-  matchingEntryPicks,
-  catalogTree,
-} from "../../../src/managed/reference-picker/model";
+  chooserSource,
+  offeredEntries,
+} from "../../../src/managed/reference-picker/catalog-choice";
+export { catalogEntrySections } from "../../../src/shell/search-modal/catalog-source";
 export { entryMenuIds } from "../../../src/catalog/entry-view";

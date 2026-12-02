@@ -206,6 +206,16 @@ export const SEARCH_LABELS = {
     empty: "Type to find a diagram, an element, a section or a slide.",
     chooseEmpty: "Type to find a document.",
   },
+  // DG-516 (contract 4 section 7): the insert mode's local catalog source, entries or icons.
+  catalog: {
+    entriesPlaceholder: "Find a catalog entry by name",
+    iconsPlaceholder: "Find an icon by name",
+    grid: "Icons",
+    loading: "Loading the catalog…",
+    failed: "Could not load the catalog.",
+    noMatch: "No catalog entry you can choose has these words in its name.",
+    vendorOther: "Other",
+  },
   commentOn: (author: string, asset: string) => `${author} on ${asset}`,
   commentAuthorUnknown: "Someone",
   thread: { open: "Open", resolved: "Resolved" },

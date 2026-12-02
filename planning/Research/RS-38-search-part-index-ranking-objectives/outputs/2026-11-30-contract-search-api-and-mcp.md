@@ -180,6 +180,10 @@ month"). Its answer:
   word the caller did not send, except `corrected`.
 - Catalog entries keep their own stream and their share of the page (DG-331). They are ranked
   after a document of the same tier, never before it.
+- Amended 2026-12-02 by DG-516: the modal's Catalog and Icons views (contract 4 section 7)
+  read the whole catalog in the browser (`/api/catalog/all`, the read the catalog tree already
+  makes) and rank it there; they send no search request, and objective `reference` gains no
+  catalog stream. MCP: n/a, an agent already finds catalog entries with `find` verb `catalog`.
 - Verb `search` with `partTypes` is objective `reference`: items are parts with their
   `directive`. It takes `target` (amended by DG-515), only together with `partTypes`, with the
   meaning of section 2; with `kind` any, the reference search also covers stories.

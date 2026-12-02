@@ -6,7 +6,7 @@
  * element's document as `target`, so the server leaves out the document itself and every
  * document that includes it. Each found document becomes a pick (`referenceChoice`). Catalog
  * entries stay local: the catalog the palette reads, ranked by `catalogCandidates`, as before.
- * A catalog-only identity (no workspace) and the Catalog view read no server search. The
+ * The Catalog view reads no server search. The
  * searches run through `mentionSearcher` (debounced, newest wins) and are given up at
  * `PICKER_LOAD_TIMEOUT_MS`, as the `@` menus' are. The server decides what each read returns;
  * nothing is filtered here for permission.
@@ -64,7 +64,7 @@ const browserTimers: PickerTimers = {
 };
 
 /**
- * The identity search for `query`. With `workspace` and a typed query, a kind view that holds
+ * The identity search for `query`. With a typed query, a kind view that holds
  * documents asks the reference search (`target` the element's document); the catalog entries
  * matching the query come from the catalog read in All and Catalog. Given up `timeoutMs` after
  * it started: its reads are aborted and the answer is "failed". An abort of `signal` ends it
@@ -76,13 +76,11 @@ export function searchIdentity(
   signal: AbortSignal,
   {
     selfId,
-    workspace,
     filter = "any",
     timers = browserTimers,
     timeoutMs = PICKER_LOAD_TIMEOUT_MS,
   }: {
     selfId?: string | null;
-    workspace: boolean;
     filter?: KindFilter;
     timers?: PickerTimers;
     timeoutMs?: number;
@@ -109,7 +107,7 @@ export function searchIdentity(
     signal.addEventListener("abort", aborted, { once: true });
     const deadline = timers.set(() => end("failed"), timeoutMs);
     const text = searchText(query);
-    const kinds = workspace ? identityKinds(filter) : [];
+    const kinds = identityKinds(filter);
     if (!text || kinds.length === 0) documents = [];
     else
       reads.client
@@ -127,7 +125,7 @@ export function searchIdentity(
             documents = page.items.flatMap((item): PartPick[] => {
               if (item.part) return [];
               const pick = referenceChoice(item)?.pick;
-              return pick && identityOffers(pick, workspace) ? [pick] : [];
+              return pick && identityOffers(pick) ? [pick] : [];
             });
             settle();
           },

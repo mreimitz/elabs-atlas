@@ -7,6 +7,8 @@
  */
 import { MessageSquare, PanelTop } from "lucide-react";
 import { CommandItem, CommandShortcut, cn } from "@elabs-ai/components-ui";
+import type { CatalogEntry } from "../../catalog/catalog-entry";
+import { LazyMark } from "../../catalog/icon-grid";
 import { kindListIcon } from "../../managed/asset-kinds";
 import type {
   CommentSearchHit,
@@ -452,6 +454,43 @@ export function ReferenceRow({
         tabbed={tabbed}
         keepPath={part !== undefined}
       />
+    </CommandItem>
+  );
+}
+
+/**
+ * DG-516 (contract 4 section 7): a catalog entry of the insert mode's local catalog source: its
+ * mark (drawn once the row is near the screen), its name and, at the end, its catalog name.
+ */
+export function CatalogRow({
+  entry,
+  value,
+  onSelect,
+}: {
+  entry: CatalogEntry;
+  value: string;
+  onSelect: () => void;
+}) {
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className={ROW}
+      data-search-row="catalog"
+      data-search-id={`catalog/${entry.name}`}
+    >
+      <span className="mt-0.5 flex size-4 items-center justify-center">
+        <LazyMark icon={entry.icon} size={16} />
+      </span>
+      <span
+        className="col-start-2 min-w-0 truncate font-medium text-foreground"
+        data-search-title=""
+      >
+        {entry.label}
+      </span>
+      <span className="col-start-3 row-start-1 min-w-0 max-w-[290px] truncate font-mono max-[900px]:max-w-[120px] text-meta text-muted-foreground">
+        {entry.name}
+      </span>
     </CommandItem>
   );
 }

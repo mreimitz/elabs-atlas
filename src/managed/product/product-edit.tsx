@@ -75,7 +75,7 @@ import { moveErrorMessage } from "../move-dialog";
 import { PersonAvatar } from "../person-avatar";
 import { managedClient, useKnownFolders } from "../store";
 import { WithTooltip } from "../../shell/with-tooltip";
-import { ReferencePickerDialog } from "../reference-picker/reference-picker-dialog";
+import { CatalogChooser } from "../reference-picker/catalog-chooser";
 import { Organizer } from "../profile/organizer";
 import { appendUnique } from "../profile/organizer-order";
 import {
@@ -404,23 +404,22 @@ export function IconMenu({
           if (files.length > 0) void upload(files);
         }}
       />
-      <ReferencePickerDialog
+      {/* DG-516: the search modal's icons view (`CatalogChooser`), ranked in the browser. */}
+      <CatalogChooser
         open={choosing}
-        selfId={editing.documentId}
+        view="icons"
+        title={PRODUCT_EDIT_LABELS.iconCatalogTitle}
+        description={PRODUCT_EDIT_LABELS.iconCatalogDescription}
         onClose={() => setChoosing(false)}
-        chooseIcon={{
-          title: PRODUCT_EDIT_LABELS.iconCatalogTitle,
-          description: PRODUCT_EDIT_LABELS.iconCatalogDescription,
-          onChoose: (entry) => {
-            setChoosing(false);
-            // The general (Lucide) icons name no product; the server refuses them too.
-            if (entry.vendor === "lucide") {
-              toast.error(PRODUCT_EDIT_LABELS.iconRefused);
-              return;
-            }
-            const reference = productFromEntryReference(entry);
-            editing.write((text) => productIconCatalogText(text, reference));
-          },
+        onChoose={(entry) => {
+          setChoosing(false);
+          // The general (Lucide) icons name no product; the server refuses them too.
+          if (entry.vendor === "lucide") {
+            toast.error(PRODUCT_EDIT_LABELS.iconRefused);
+            return;
+          }
+          const reference = productFromEntryReference(entry);
+          editing.write((text) => productIconCatalogText(text, reference));
         }}
       />
     </>

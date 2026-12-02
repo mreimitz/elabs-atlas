@@ -197,6 +197,14 @@ Opened by the reference picker and the editor's insert commands with a target do
   "Insert"; Enter inserts. How a diagram appears (the picker's existing step) follows as today.
 - Only what the target may reference is listed (the picker's rules: no self-reference, no
   cycle, kinds the target kind takes).
+- Amended 2026-12-02 by DG-516: choosing a catalog entry (a new product from an entry, an
+  element's catalog-only identity) or an icon (an element's, a product's) opens the modal on a
+  local catalog source, one view without kind tabs. Entries: typed, best first as the
+  completion ranks them; nothing typed, every entry by vendor. Icons: the picture grid with the
+  vendor select, Recent first, arrows and Enter, each tile named by its label. The browser
+  reads `/api/catalog/all`; no server search is asked (contract 3 section 5). Choosing answers
+  at once; Escape and the close button cancel. The insert picker's own Catalog and Icons views
+  stay as they are (a known gap, DG-516 log).
 
 ## 8. States
 

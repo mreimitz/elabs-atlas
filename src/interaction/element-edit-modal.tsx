@@ -71,8 +71,15 @@ import { currentCatalog } from "../catalog/catalog-bundle";
 import { ReactFlowProvider } from "../compat/flow";
 import { kindIcon } from "../managed/asset-kinds";
 import type { PartPick } from "../managed/reference-picker/model";
-import { referenceOfPick } from "../managed/reference-picker/model";
-import { ReferencePickerDialog } from "../managed/reference-picker/reference-picker-dialog";
+import {
+  identityChoice,
+  referenceOfPick,
+} from "../managed/reference-picker/model";
+import {
+  CHOOSE_REFERENCE_LABELS,
+  ReferencePickerDialog,
+} from "../managed/reference-picker/reference-picker-dialog";
+import { CatalogChooser } from "../managed/reference-picker/catalog-chooser";
 import { ArchMark } from "../nodes/arch-mark";
 import { LiveCanvas } from "../panes/live-view";
 import { DialogShell } from "../shell/dialog-shell";
@@ -680,7 +687,6 @@ export function ElementEditHost() {
           }}
           chooseReference={{
             title: L.addNodeTitle,
-            workspace: true,
             onChoose: (pick) => {
               const { compiledText } = diagramStore.get();
               const { supplied, name } = suppliedByPick(
@@ -1215,17 +1221,27 @@ function EditModal({
           </div>
         </DialogShell>
       </Dialog>
-      {carriesReference(session.kind) ? (
+      {!carriesReference(session.kind) ? null : takesWorkspaceReference(
+          session.kind,
+          staged,
+        ) ? (
         <ReferencePickerDialog
           open={choosingIdentity}
           selfId={editedId}
           onClose={() => setChoosingIdentity(false)}
-          chooseReference={{
-            workspace: takesWorkspaceReference(session.kind, staged),
-            onChoose: chooseIdentity,
-          }}
+          chooseReference={{ onChoose: chooseIdentity }}
         />
-      ) : null}
+      ) : (
+        // DG-516: an identity that names catalog entries only is chosen in the search modal.
+        <CatalogChooser
+          open={choosingIdentity}
+          view="entries"
+          title={CHOOSE_REFERENCE_LABELS.title}
+          description={CHOOSE_REFERENCE_LABELS.entriesDescription}
+          onClose={() => setChoosingIdentity(false)}
+          onChoose={(pick) => chooseIdentity(identityChoice(pick))}
+        />
+      )}
       {comparing ? (
         <IdentityCompare
           rows={comparing.rows}
@@ -1371,11 +1387,12 @@ function EditFieldView({
             {description}
           </Text>
         ) : null}
-        <ReferencePickerDialog
+        {/* DG-516: the search modal's icons view (`CatalogChooser`). */}
+        <CatalogChooser
           open={choosingIcon}
-          selfId={null}
+          view="icons"
           onClose={() => setChoosingIcon(false)}
-          chooseIcon={{ onChoose: (entry) => onChange(entry.icon) }}
+          onChoose={(entry) => onChange(entry.icon)}
         />
       </div>
     );

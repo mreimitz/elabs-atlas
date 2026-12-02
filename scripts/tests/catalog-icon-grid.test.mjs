@@ -158,3 +158,56 @@ test("a section draws at most its limit and says how many it holds", async () =>
     "an empty section is not drawn",
   );
 });
+
+test("DG-516: the search modal's grid names each tile by its label, and a click uses it", async () => {
+  selected.length = 0;
+  activated.length = 0;
+  chosen = null;
+  const draw = () =>
+    act(async () => {
+      tree.render(
+        h(IconGrid, {
+          label: "Icons",
+          sections: SECTIONS,
+          selected: chosen,
+          onSelect: (e) => {
+            selected.push(e.name);
+            chosen = e.name;
+          },
+          onActivate: (e) => activated.push(e.name),
+          named: true,
+          activateOnClick: true,
+        }),
+      );
+    });
+  await draw();
+  // Each tile's accessible name is its label alone.
+  assert.deepEqual(
+    tiles().map((tile) => tile.getAttribute("aria-label")),
+    ["Icon 2", "Icon 1", "Icon 2", "Icon 3"],
+  );
+  // The keys still move along the tiles and Enter uses the one the selection is on.
+  tiles()[0].focus();
+  await key("ArrowRight");
+  await draw();
+  assert.equal(document.activeElement.dataset.icon, "v/icon-1");
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Icon 1");
+  await key("Enter");
+  assert.deepEqual(activated, ["v/icon-1"]);
+  // A click uses the tile at once (a row click in the modal chooses it); no double-click.
+  const third = tiles().find((t) => t.dataset.icon === "v/icon-3");
+  await act(async () => {
+    third.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.deepEqual(activated, ["v/icon-1", "v/icon-3"]);
+  assert.deepEqual(selected, ["v/icon-1"], "the click chose nothing more");
+  await act(async () => {
+    third.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+  });
+  assert.deepEqual(activated, ["v/icon-1", "v/icon-3"]);
+});
+
+test("without `named`, a tile carries no name of its own", async () => {
+  await render(SECTIONS);
+  assert.ok(tiles().every((tile) => !tile.hasAttribute("aria-label")));
+});

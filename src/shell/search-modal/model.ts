@@ -17,6 +17,7 @@ import type {
   SearchPageWithComments,
   SearchReference,
 } from "../../managed/guards";
+import type { CatalogEntry } from "../../catalog/catalog-entry";
 import { directiveLine } from "../../managed/reference-picker/model";
 import { SEARCH_LABELS } from "./labels";
 import { findWordsOf, withFind } from "../../routes/find-param";
@@ -126,7 +127,9 @@ export type Row<
       item: SearchReference;
       line: string | null;
       choose?: boolean;
-    };
+    }
+  // DG-516: a catalog entry of the insert mode's local catalog source; Enter chooses it.
+  | { type: "catalog"; key: string; entry: CatalogEntry };
 
 export type SectionId =
   | "recent"
@@ -139,7 +142,9 @@ export type SectionId =
   | "comments"
   // DG-485: the insert mode's two sections.
   | "wholeAssets"
-  | "parts";
+  | "parts"
+  // DG-516: the local catalog source's entries of one vendor, with nothing typed.
+  | `vendor:${string}`;
 
 export interface Section<
   R extends RecentLike = RecentLike,
@@ -162,7 +167,10 @@ const commentRow = (comment: CommentSearchHit): Row => ({
   comment,
 });
 
-function section(id: SectionId, rows: Row[]): Section {
+function section(
+  id: Exclude<SectionId, `vendor:${string}`>,
+  rows: Row[],
+): Section {
   return { id, label: SEARCH_LABELS.sections[id], count: rows.length, rows };
 }
 
@@ -399,6 +407,9 @@ export function enterHint(state: HintState): string | null {
   switch (row.type) {
     case "action":
       return SEARCH_LABELS.hints.run;
+    // DG-516: a catalog entry is chosen.
+    case "catalog":
+      return SEARCH_LABELS.insert.chooseHint;
     // DG-485: the insert mode inserts (a choose-only picker chooses).
     case "reference":
       return row.choose

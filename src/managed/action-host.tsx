@@ -66,10 +66,13 @@ import { managedClient, managedNavActions, useKnownFolders } from "./store";
 /** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
 
-/** DG-259: the reference picker, choosing a catalog entry, loaded when first opened. */
-const ReferencePickerDialog = lazy(() =>
-  import("./reference-picker/reference-picker-dialog").then((module) => ({
-    default: module.ReferencePickerDialog,
+/**
+ * DG-259: choosing the catalog entry a product is made from, loaded when first opened. DG-516:
+ * the search modal's list of the entries (`CatalogChooser`), ranked in the browser.
+ */
+const CatalogChooser = lazy(() =>
+  import("./reference-picker/catalog-chooser").then((module) => ({
+    default: module.CatalogChooser,
   })),
 );
 
@@ -539,20 +542,16 @@ export function actionDialog(
       const { folder } = request;
       return (
         <Suspense fallback={null}>
-          <ReferencePickerDialog
+          <CatalogChooser
             open={open}
-            selfId={null}
+            view="entries"
+            offer="product"
+            title={PRODUCT_CREATE_LABELS.fromCatalogPickTitle}
             onClose={() => close(false)}
-            choose={{
-              kinds: [],
-              catalog: true,
-              title: PRODUCT_CREATE_LABELS.fromCatalogPickTitle,
-              onChoose: (pick) => {
-                if (pick.source !== "catalog") return;
-                // The product opens once made; the menu does not take focus back.
-                succeeded.add(request);
-                void createProductFromEntry(folder, pick.ref);
-              },
+            onChoose={(pick) => {
+              // The product opens once made; the menu does not take focus back.
+              succeeded.add(request);
+              void createProductFromEntry(folder, pick.ref);
             }}
           />
         </Suspense>

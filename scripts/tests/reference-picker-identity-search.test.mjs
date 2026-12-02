@@ -4,8 +4,8 @@
  * documents (`partTypes: ["asset"]`) of the kinds an identity names, with the element's document
  * as `target` (the server leaves out the document and every document that includes it), and
  * never the picker's old search (full-text search and the person's lists). Catalog entries stay
- * local, ranked and filtered as the completion ranks them; a catalog-only identity reads no
- * server search. A product without a catalog entry is listed but refused. The searches are
+ * local, ranked and filtered as the completion ranks them; the Catalog view reads no server
+ * search (DG-516: an identity naming catalog entries only is chosen in the search modal). A product without a catalog entry is listed but refused. The searches are
  * debounced, an older answer never replaces a newer query's, and a hung request ends as failed
  * at the picker's deadline; the panel says loading and failure inline in its result area.
  */
@@ -176,7 +176,7 @@ test("a typed identity query asks the reference search for whole documents of th
     reads,
     " arch ",
     new AbortController().signal,
-    { selfId: SELF, workspace: true },
+    { selfId: SELF },
   );
   assert.equal(search.status, "ready");
   assert.deepEqual(calls, ["searchReferences"], "no read of the old search");
@@ -219,7 +219,7 @@ test("the catalog entries are the local catalog's, ranked and filtered as the co
       reads,
       query,
       new AbortController().signal,
-      { selfId: SELF, workspace: true, filter: "catalog" },
+      { selfId: SELF, filter: "catalog" },
     );
     // What the picker's old search listed for the Catalog view: the completion's candidates.
     const before = await items.loadCandidates(
@@ -241,29 +241,23 @@ test("the catalog entries are the local catalog's, ranked and filtered as the co
   }
 });
 
-test("a catalog-only identity and the Catalog view read no server search", async () => {
-  for (const [workspace, filter] of [
-    [false, "catalog"],
-    [false, "any"],
-    [true, "catalog"],
-  ]) {
-    const calls = [];
-    const reads = readsWith(async () => {
-      throw new Error("not asked");
-    }, calls);
-    const search = await identity.searchIdentity(
-      reads,
-      "arch",
-      new AbortController().signal,
-      { selfId: SELF, workspace, filter },
-    );
-    assert.deepEqual(calls, [], `${workspace} ${filter}: no server read`);
-    assert.equal(search.status, "ready");
-    assert.deepEqual(search.found.map(keyOf), [
-      "catalog:catalog/aws/storage/archives",
-      "catalog:catalog/aws/arch-gateway",
-    ]);
-  }
+test("the Catalog view reads no server search", async () => {
+  const calls = [];
+  const reads = readsWith(async () => {
+    throw new Error("not asked");
+  }, calls);
+  const search = await identity.searchIdentity(
+    reads,
+    "arch",
+    new AbortController().signal,
+    { selfId: SELF, filter: "catalog" },
+  );
+  assert.deepEqual(calls, [], "no server read");
+  assert.equal(search.status, "ready");
+  assert.deepEqual(search.found.map(keyOf), [
+    "catalog:catalog/aws/storage/archives",
+    "catalog:catalog/aws/arch-gateway",
+  ]);
 });
 
 test("the Diagrams and Products views ask for their kinds alone, with no catalog entry; whatever is no identity is not offered", async () => {
@@ -287,7 +281,7 @@ test("the Diagrams and Products views ask for their kinds alone, with no catalog
       reads,
       "arch",
       new AbortController().signal,
-      { selfId: SELF, workspace: true, filter },
+      { selfId: SELF, filter },
     );
     assert.deepEqual(asked[0].kinds, kinds, filter);
     assert.deepEqual(asked[0].partTypes, ["asset"], filter);
@@ -306,7 +300,7 @@ test("a product without a catalog entry is listed but refused; a linked one is o
     reads,
     "arch",
     new AbortController().signal,
-    { selfId: SELF, workspace: true, filter: "product" },
+    { selfId: SELF, filter: "product" },
   );
   const bound = new Map([[LINKED, "catalog/aws/arch-gateway"]]);
   const rows = dialog.resultRows(
@@ -347,7 +341,6 @@ test("identity searches are debounced per keystroke and an older answer never re
     (query, signal) =>
       identity.searchIdentity(reads, query, signal, {
         selfId: SELF,
-        workspace: true,
         filter: "diagram",
         timers: fake,
       }),
@@ -424,7 +417,6 @@ test("a hung reference search ends as failed at the picker's deadline, its reque
     new AbortController().signal,
     {
       selfId: SELF,
-      workspace: true,
       timers: {
         set: (fn, ms) => {
           fire = fn;
@@ -452,7 +444,7 @@ test("a hung reference search ends as failed at the picker's deadline, its reque
     }),
     "arch",
     new AbortController().signal,
-    { selfId: SELF, workspace: true, filter: "diagram" },
+    { selfId: SELF, filter: "diagram" },
   );
   assert.deepEqual(refused, { status: "failed", found: [] });
 });
@@ -509,7 +501,7 @@ const render = (props) =>
         key: String(++opened),
         selfId: SELF,
         onChoice() {},
-        identity: { workspace: true },
+        identity: {},
         ...props,
       }),
     );

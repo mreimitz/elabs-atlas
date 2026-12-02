@@ -57,8 +57,17 @@ export interface IconGridEntry {
   icon: string;
 }
 
-/** The entry's mark, drawn once its tile is near the screen (a vendor holds hundreds). */
-function LazyMark({ icon }: { icon: string }) {
+/**
+ * The entry's mark, drawn once its tile (or row, DG-516) is near the screen (a vendor holds
+ * hundreds).
+ */
+export function LazyMark({
+  icon,
+  size = MARK_SIZE,
+}: {
+  icon: string;
+  size?: number;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(
     () => typeof IntersectionObserver === "undefined",
@@ -76,13 +85,13 @@ function LazyMark({ icon }: { icon: string }) {
     return () => observer.disconnect();
   }, [shown]);
   return shown ? (
-    <ArchMark icon={icon} size={MARK_SIZE} data-icon-mark="" />
+    <ArchMark icon={icon} size={size} data-icon-mark="" />
   ) : (
     <span
       ref={ref}
       aria-hidden="true"
       className="block shrink-0 rounded-sm bg-muted"
-      style={{ width: MARK_SIZE, height: MARK_SIZE }}
+      style={{ width: size, height: size }}
     />
   );
 }
@@ -194,6 +203,9 @@ export interface IconGridSection<T extends IconGridEntry = IconGridEntry> {
  * The picker's grid: its sections in one listbox, at most `ICON_GRID_LIMIT` tiles each (a line
  * says how many more a search would find). `selected` is a catalog name; a click calls
  * `onSelect`, a double-click or Enter `onActivate`.
+ *
+ * DG-516: the search modal's icons view passes `named` (each tile is named by its label alone)
+ * and `activateOnClick` (a click uses the tile, as a click on one of the modal's rows does).
  */
 export function IconGrid<T extends IconGridEntry>({
   label,
@@ -201,6 +213,8 @@ export function IconGrid<T extends IconGridEntry>({
   selected,
   onSelect,
   onActivate,
+  named = false,
+  activateOnClick = false,
   className,
 }: {
   label: string;
@@ -208,6 +222,10 @@ export function IconGrid<T extends IconGridEntry>({
   selected: string | null;
   onSelect: (entry: T) => void;
   onActivate: (entry: T) => void;
+  /** Each tile's accessible name is its label (DG-516). */
+  named?: boolean;
+  /** A click uses the tile instead of choosing it (DG-516). */
+  activateOnClick?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -319,9 +337,14 @@ export function IconGrid<T extends IconGridEntry>({
                   aria-selected={chosen}
                   tabIndex={key === stop ? 0 : -1}
                   data-icon={entry.name}
+                  aria-label={named ? entry.label : undefined}
                   onFocus={() => setFocused(key)}
-                  onClick={() => onSelect(entry)}
-                  onDoubleClick={() => onActivate(entry)}
+                  onClick={() =>
+                    activateOnClick ? onActivate(entry) : onSelect(entry)
+                  }
+                  onDoubleClick={
+                    activateOnClick ? undefined : () => onActivate(entry)
+                  }
                   className={iconTileClass(chosen)}
                 >
                   <IconTileFace entry={entry} />

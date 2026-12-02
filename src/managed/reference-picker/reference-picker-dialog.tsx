@@ -17,22 +17,16 @@
  * (`onChoose`) instead of a directive. It says "Choose", offers only the rule's kinds (no kind
  * filter, no catalog, no embed form) and, when the rule is locked to a folder, only that folder
  * and its sub-folders: one section, searched by title on the client. Without `choose` nothing
- * changes. DG-259: a rule with `catalog` chooses a catalog entry instead: the Catalog section
- * alone, opened, with only the entries a product can be made from, searched on the client and
- * previewed as the insert picker previews an entry, without the embed form.
- *
- * DG-286 choose-icon mode (`chooseIcon`): the picker opens in its Icons view alone (no kind
- * switch) and answers the chosen catalog entry itself (`onChoose`) instead of a directive; the
- * element edit modal's icon field sets the element's icon from it. Choose, a double-click or
- * Enter on a tile answers; the chosen icon leads Recent next time, as an inserted one does.
+ * changes. Choosing a catalog entry (DG-259) or an icon (DG-286) moved to the search modal
+ * (DG-516, `CatalogChooser`), and so did an identity that names catalog entries only.
  *
  * DG-485 (RS-38 contract 4 section 7): a question typed into the picker's field goes to the
  * search modal's insert mode (`SearchModal` with `insert`), which asks the server's reference
  * search with the target and the picker's rules (no self-reference, no cycle, the target's
  * kinds). The chosen item becomes the picker's own choice (`referenceChoice`) and is inserted
  * as the picker inserts it; a slide's "How it appears" (or a story's scene) still follows here.
- * The tree stays. The catalog and icon views and one choosing a catalog entry (DG-516) keep
- * their own search.
+ * The tree stays. The insert picker's Catalog and Icons views keep their own search (DG-516
+ * recorded decision Q3, supervisor 2026-12-02).
  *
  * DG-524: an identity picker's typed question asks the same reference search itself, whole
  * documents of the kinds an identity names, with the element's document as `target`
@@ -104,7 +98,6 @@ import {
   catalogPick,
   catalogPicks,
   chooseLists,
-  choosableCatalogEntries,
   defaultForm,
   formReady,
   directiveFor,
@@ -115,7 +108,6 @@ import {
   identityTree,
   IDENTITY_RULE,
   loadPickerLists,
-  matchingEntryPicks,
   matchingPicks,
   PICKABLE,
   PICKER_EMPTY,
@@ -209,16 +201,6 @@ export const CHOOSE_LABELS = {
     "Only documents in this folder and the folders below it can be chosen.",
   search: "Search by title…",
   choose: "Choose",
-  /** DG-259: a picker that chooses a catalog entry (`ChooseRule.catalog`). */
-  catalogDescription:
-    "Only a vendor's own entries that no product is made from yet are listed.",
-  catalogSearch: "Search by name…",
-} as const;
-
-/** DG-286: the words of a choose-icon picker. */
-export const CHOOSE_ICON_LABELS = {
-  title: "Choose an icon",
-  description: "Choose the picture this element is drawn with.",
 } as const;
 
 /** DG-286: the words of an identity picker (Change… on an element's identity). */
@@ -226,17 +208,18 @@ export const CHOOSE_REFERENCE_LABELS = {
   title: "Choose what this element is",
   description:
     "Choose a catalog component, a product or another diagram. Nothing changes until you save the element.",
-  catalogOnly:
+  /** An identity that names catalog entries only, chosen in the search modal (DG-516). */
+  entriesDescription:
     "Choose a catalog component. Nothing changes until you save the element.",
 } as const;
 
 /**
- * An identity picker (DG-286): catalog entries, and with `workspace` also diagrams and
- * components; no documents, icons or embed form. The chosen part goes to `onChoose`.
+ * An identity picker (DG-286): catalog entries, diagrams, components and products; no documents,
+ * icons or embed form. The chosen part goes to `onChoose`. An identity that names catalog entries
+ * only is chosen in the search modal instead (DG-516, `CatalogChooser`).
  */
 export interface ChooseReferenceOptions {
   title?: string;
-  workspace: boolean;
   onChoose: (pick: PartPick) => void;
   /** Add node here… (concept §10): a first entry for a custom element, chosen at once. */
   blank?: BlankEntry;
@@ -249,18 +232,7 @@ export interface BlankEntry {
   onChoose: () => void;
 }
 
-/** A choose-icon picker: its title, and where the chosen catalog entry goes (DG-286). */
-export interface ChooseIconOptions {
-  title?: string;
-  /** DG-311: the line below the title, for a picker that chooses no element's icon. */
-  description?: string;
-  onChoose: (entry: CatalogEntry) => void;
-}
-
-/**
- * A choose-only picker: what it offers, its title, and where the chosen document goes (a
- * workspace pick, or with `catalog` an entry pick).
- */
+/** A choose-only picker: what it offers, its title, and where the chosen document goes. */
 export interface ChooseOptions extends ChooseRule {
   title?: string;
   onChoose: (pick: ChosenPick) => void;
@@ -297,7 +269,6 @@ const IDENTITY_VIEWS: readonly PickerView[] = [
   "product",
   "catalog",
 ];
-const CATALOG_VIEW: readonly PickerView[] = ["catalog"];
 
 /** The first form a pick is embedded with (the `@` menu inserts with it too). */
 export { defaultForm };
@@ -543,9 +514,6 @@ function runTreeAction(action: TreeAction): void {
 /** The sections the tree opens with: Recent and Personal. */
 const PICKER_OPEN_SECTIONS = [sectionRowId("recent"), sectionRowId("personal")];
 
-/** DG-259: a catalog choose-only picker opens its one section, the Catalog. */
-const CATALOG_OPEN_SECTIONS = [sectionRowId("catalog")];
-
 /**
  * DG-195: the picker's list and preview, without a dialog around them. The picker dialog holds
  * it, and so does the block editor's Replace step (the same list and preview inside the editor's
@@ -562,9 +530,6 @@ export function ReferencePickerPanel({
   onChosen,
   onUse,
   onIcon,
-  iconsOnly = false,
-  onIconEntry,
-  onUseIcon,
   step,
   onPickState,
   identity,
@@ -578,10 +543,10 @@ export function ReferencePickerPanel({
   /** DG-224: the part goes on a presentation's slide: a diagram offers "How it appears". */
   slide?: boolean;
   /**
-   * DG-286: an identity panel offers catalog entries (and, with `workspace`, diagrams and
-   * components) and shows each part's preview without the embed form.
+   * DG-286: an identity panel offers catalog entries, diagrams, components and products and
+   * shows each part's preview without the embed form.
    */
-  identity?: { workspace: boolean; blank?: BlankEntry };
+  identity?: { blank?: BlankEntry };
   /** An identity panel's chosen part, or null while none is. */
   onPicked?: (pick: PartPick | null) => void;
   /** A double-click or Enter on an icon tile: insert it now (the dialog does; DG-202). */
@@ -594,12 +559,6 @@ export function ReferencePickerPanel({
   onChosen?: (pick: ChosenPick | null) => void;
   /** DG-485: a choose-only panel's document chosen in the search modal: chosen now. */
   onChooseNow?: (pick: ChosenPick) => void;
-  /** DG-286: the Icons view alone, with no kind switch (a choose-icon picker). */
-  iconsOnly?: boolean;
-  /** DG-286: the chosen icon's catalog entry while the Icons view shows, else null. */
-  onIconEntry?: (entry: CatalogEntry | null) => void;
-  /** DG-286: a double-click or Enter on an icon tile chooses it now (instead of `onUse`). */
-  onUseIcon?: (entry: CatalogEntry) => void;
   /**
    * DG-285 (RS-24): a narrow holder shows one step at a time: the list (`choose`), then the
    * preview and settings (`configure`). Both stay mounted, so the query, the open folders and
@@ -618,15 +577,8 @@ export function ReferencePickerPanel({
   const [query, setQuery] = useState("");
   // Kept as values, so a caller's new object each render does not load again.
   const identityOn = identity !== undefined;
-  const workspace = identity?.workspace ?? true;
-  const views = identityOn
-    ? workspace
-      ? IDENTITY_VIEWS
-      : CATALOG_VIEW
-    : PICKER_VIEWS;
-  const [view, setView] = useState<PickerView>(
-    iconsOnly ? "icons" : identityOn && !workspace ? "catalog" : "any",
-  );
+  const views = identityOn ? IDENTITY_VIEWS : PICKER_VIEWS;
+  const [view, setView] = useState<PickerView>("any");
   const filter: KindFilter = view === "icons" ? "any" : view;
   const icons = view === "icons";
   const [vendor, setVendor] = useState("all");
@@ -634,9 +586,8 @@ export function ReferencePickerPanel({
   const [recentIconNames] = useState(recentIcons);
   const [lists, setLists] = useState<PickerLists>(() => pickerListsLoading());
   const recent = useRecent();
-  const [ownExpanded, setOwnExpanded] = useState<string[]>(
-    choose?.catalog ? CATALOG_OPEN_SECTIONS : PICKER_OPEN_SECTIONS,
-  );
+  const [ownExpanded, setOwnExpanded] =
+    useState<string[]>(PICKER_OPEN_SECTIONS);
   const expanded = expandedIds ?? ownExpanded;
   const setExpanded = onExpandedChange ?? setOwnExpanded;
   const [results, setResults] = useState<PartPick[] | null>(null);
@@ -656,7 +607,6 @@ export function ReferencePickerPanel({
   const kindsKey = choose ? choose.kinds.join(" ") : null;
   const scopeId = choose?.scope?.folderId ?? null;
   const scopeLabel = choose?.scope?.label ?? null;
-  const entries = choose?.catalog === true;
   const rule = useMemo<ChooseRule | null>(
     () =>
       kindsKey === null
@@ -666,25 +616,21 @@ export function ReferencePickerPanel({
             ...(scopeId !== null
               ? { scope: { folderId: scopeId, label: scopeLabel ?? "" } }
               : {}),
-            ...(entries ? { catalog: true as const } : {}),
           },
-    [kindsKey, scopeId, scopeLabel, entries],
+    [kindsKey, scopeId, scopeLabel],
   );
-  // A picker that searches its own loaded list: a locked one, or one choosing an entry.
-  const localSearch = Boolean(rule?.scope || rule?.catalog);
+  // A picker that searches its own loaded list: a locked one.
+  const localSearch = Boolean(rule?.scope);
   // Only a picker locked to a folder reads a list itself (DG-260); every other one shows the side
-  // bar's areas from the navigation state (owner report 2026-11-06). A choose-icon picker reads
-  // the catalog only (`useIconEntries`).
+  // bar's areas from the navigation state (owner report 2026-11-06).
   const active = useMemo<readonly PickerListId[]>(
-    () => (iconsOnly || !rule ? [] : chooseLists(rule)),
-    [rule, iconsOnly],
+    () => (!rule ? [] : chooseLists(rule)),
+    [rule],
   );
-  // The Catalog's entries alone: a picker choosing an entry, or a catalog-only identity.
-  const catalogOnly = Boolean(rule?.catalog) || (identityOn && !workspace);
-  // The side bar's areas show (and load) unless the picker is locked, catalog-only or icons.
-  const navOn = !iconsOnly && !catalogOnly && !rule?.scope;
-  // Catalog entries are listed by the insert and identity pickers and one choosing an entry.
-  const entriesOn = !iconsOnly && (!rule || Boolean(rule.catalog));
+  // The side bar's areas show (and load) unless the picker is locked.
+  const navOn = !rule?.scope;
+  // Catalog entries are listed by the insert and identity pickers, never a choose-only one.
+  const entriesOn = !rule;
   // An identity panel's workspace lists and Recent hold diagrams, components and products only.
   const listRule = rule ?? (identityOn ? IDENTITY_RULE : null);
   const personalNav = useManagedNav((state) => state.personal);
@@ -748,7 +694,7 @@ export function ReferencePickerPanel({
   // catalog (`searchIdentity`): debounced, each new question aborting the one before, an older
   // answer never replacing a newer question's, given up at the picker's deadline.
   const identityTyped =
-    identityOn && workspace && filter !== "catalog" && query.trim() !== "";
+    identityOn && filter !== "catalog" && query.trim() !== "";
   const identityReads = useMemo(mentionReads, []);
   // Each answer carries the searcher that asked it: one for another kind view (or document) is
   // never this one's, not even for the render before the effects below run.
@@ -760,13 +706,12 @@ export function ReferencePickerPanel({
       (text, signal) =>
         searchIdentity(identityReads, text, signal, {
           selfId,
-          workspace,
           filter,
         }),
       (answer) => setIdentityAnswer({ ...answer, from: searcher }),
     );
     return searcher;
-  }, [identityReads, selfId, workspace, filter]);
+  }, [identityReads, selfId, filter]);
   useEffect(() => () => identitySearcher.stop(), [identitySearcher]);
   useEffect(() => {
     // A cleared question forgets its answer: typed again, it is asked afresh, shown loading.
@@ -804,9 +749,7 @@ export function ReferencePickerPanel({
               controller.signal,
               selfId ?? undefined,
             ).then((found) =>
-              identityOn
-                ? found.filter((pick) => identityOffers(pick, workspace))
-                : found,
+              identityOn ? found.filter(identityOffers) : found,
             );
       void found.then((found) => {
         if (!controller.signal.aborted) setResults(found);
@@ -816,17 +759,7 @@ export function ReferencePickerPanel({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    query,
-    filter,
-    icons,
-    reads,
-    selfId,
-    rule,
-    localSearch,
-    identityOn,
-    workspace,
-  ]);
+  }, [query, filter, icons, reads, selfId, rule, localSearch, identityOn]);
   // The caller hears the complete choice (or none) whenever it changes.
   const choiceRef = useRef(onChoice);
   choiceRef.current = onChoice;
@@ -835,9 +768,8 @@ export function ReferencePickerPanel({
       pick && formReady(form) ? directiveFor(pick, form) : null,
     );
   }, [pick, form]);
-  // Choose-only: the chosen workspace document (or entry) goes back to the caller as it is.
-  const chosen: ChosenPick | null =
-    rule && pick?.source === (rule.catalog ? "catalog" : "ws") ? pick : null;
+  // Choose-only: the chosen workspace document goes back to the caller as it is.
+  const chosen: ChosenPick | null = rule && pick?.source === "ws" ? pick : null;
   const chosenRef = useRef(onChosen);
   chosenRef.current = onChosen;
   useEffect(() => {
@@ -856,17 +788,6 @@ export function ReferencePickerPanel({
   useEffect(() => {
     iconRef.current?.(chosenIcon);
   }, [chosenIcon]);
-  // DG-286: a choose-icon picker hears the chosen icon's catalog entry.
-  const chosenName = icons && pick?.source === "catalog" ? pick.name : null;
-  const chosenEntry =
-    chosenName !== null && iconEntries.status === "ready"
-      ? (iconEntries.entries.find((entry) => entry.name === chosenName) ?? null)
-      : null;
-  const iconEntryRef = useRef(onIconEntry);
-  iconEntryRef.current = onIconEntry;
-  useEffect(() => {
-    iconEntryRef.current?.(chosenEntry);
-  }, [chosenEntry]);
   // DG-285: the holder hears whether its Next can go on, and whether steps apply at all.
   const picked = pick !== null;
   const pickStateRef = useRef(onPickState);
@@ -886,7 +807,7 @@ export function ReferencePickerPanel({
         : new Map<string, string>(),
     [identityOn, catalog.entries, known],
   );
-  // The side bar's areas (owner report 2026-11-06), or the Catalog's entries alone.
+  // The side bar's areas (owner report 2026-11-06).
   const nav = useMemo<PickerNav>(
     () => ({
       personal: personalNav,
@@ -898,16 +819,15 @@ export function ReferencePickerPanel({
     [personalNav, sharedNav, publicNav, catalogNav, documents],
   );
   const areas = useMemo((): TreeSection[] => {
-    if (!navOn && !catalogOnly) return [];
+    if (!navOn) return [];
     const all = [...catalog.entries.values()];
     const sections = navSections(nav, {
       kinds: listRule?.kinds ?? PICKABLE,
       known,
-      catalogOnly,
       ...(entriesOn
         ? {
             catalog: {
-              entries: rule?.catalog ? choosableCatalogEntries(all) : all,
+              entries: all,
               layout: { folders: catalog.folders, roots, labels },
               loaded: catalog.loaded,
             },
@@ -923,11 +843,9 @@ export function ReferencePickerPanel({
   }, [
     nav,
     navOn,
-    catalogOnly,
     entriesOn,
     listRule,
     known,
-    rule,
     catalog.entries,
     catalog.folders,
     catalog.loaded,
@@ -938,26 +856,15 @@ export function ReferencePickerPanel({
   ]);
   // The tree's rows are memoised: `Tree` reconciles its own copy whenever `nodes` changes.
   const sectionTree = useMemo(() => {
-    const recentPart =
-      localSearch || !workspace
-        ? recentSection([], selfId)
-        : recentSection(recent, selfId, listRule?.kinds);
+    const recentPart = localSearch
+      ? recentSection([], selfId)
+      : recentSection(recent, selfId, listRule?.kinds);
     const recentShown = identityOn
       ? { ...recentPart, nodes: identityTree(recentPart.nodes, bound) }
       : recentPart;
     const sections = [...pickerSections(recentShown, lists), ...areas];
     return sections.length > 0 ? sectionRows(sections, selfId) : null;
-  }, [
-    recent,
-    lists,
-    areas,
-    selfId,
-    listRule,
-    localSearch,
-    identityOn,
-    workspace,
-    bound,
-  ]);
+  }, [recent, lists, areas, selfId, listRule, localSearch, identityOn, bound]);
   // An open folder's documents load as the side bar's do when it opens (the area's own row
   // opens its root's).
   const rootIds = {
@@ -988,20 +895,14 @@ export function ReferencePickerPanel({
     }
   }, [navOn, expanded, rootKey, sectionTree]);
   // A locked picker's search: the titles of its loaded folder tree, the edited one left out.
-  // One choosing an entry searches the loaded entries' names.
   const scopedResults = useMemo((): PartPick[] | null => {
     if (!localSearch || !query.trim()) return null;
-    if (rule?.catalog)
-      return matchingEntryPicks(
-        areas.flatMap((section) => section.nodes),
-        query,
-      );
     const mine = lists.mine;
     const nodes = mine.status === "ready" ? mine.section.nodes : [];
     return matchingPicks(nodes, query).filter(
       (pick) => pick.documentId !== selfId,
     );
-  }, [rule, localSearch, query, lists, areas, selfId]);
+  }, [localSearch, query, lists, selfId]);
   const identityShown = identityTyped
     ? identityResults(
         query,
@@ -1045,8 +946,7 @@ export function ReferencePickerPanel({
   const useIcon = (entry: CatalogEntry) => {
     const next = catalogPick(entry);
     select(next);
-    if (onUseIcon) onUseIcon(entry);
-    else onUse?.(directiveFor(next, defaultForm(next)));
+    onUse?.(directiveFor(next, defaultForm(next)));
   };
   const selected = pick ? pickKey(pick) : null;
   const selectedRows = (picks: Map<string, PartPick>): string[] =>
@@ -1068,14 +968,10 @@ export function ReferencePickerPanel({
     const part = rows.picks.get(id);
     if (part) select(part);
   };
-  const searchLabel = rule
-    ? rule.catalog
-      ? CHOOSE_LABELS.catalogSearch
-      : CHOOSE_LABELS.search
-    : t.search;
+  const searchLabel = rule ? CHOOSE_LABELS.search : t.search;
   // DG-485: the views whose question the search modal answers (insert mode): every workspace
-  // view of the insert picker and of an unlocked choose-only one. The catalog and icon views,
-  // an identity picker and one choosing a catalog entry search on here (catalog entries are no
+  // view of the insert picker and of an unlocked choose-only one. The catalog and icon views
+  // and an identity picker search on here (catalog entries are no
   // workspace parts); so does a locked one: its tree offers no document of a product folder
   // below its own (DG-257), which the server's folder filter cannot say.
   const handsOver =
@@ -1171,7 +1067,7 @@ export function ReferencePickerPanel({
             />
           ) : null}
         </div>
-        {rule || iconsOnly || views.length < 2 ? null : (
+        {rule || views.length < 2 ? null : (
           // Eight kinds are wider than the list's two-fifths column (and a phone's sheet): the
           // switch wraps inside its column, or its last segments (Catalog, Icons) sit under the
           // preview pane, which takes their clicks.
@@ -1306,14 +1202,7 @@ export function ReferencePickerPanel({
           data-slot="reference-step-configure"
         >
           {rule ? (
-            chosen?.source === "catalog" ? (
-              <PickPreview
-                pick={chosen}
-                form={form}
-                onForm={setForm}
-                formless
-              />
-            ) : chosen ? (
+            chosen ? (
               <ChoosePreview pick={chosen} />
             ) : (
               <StatePanel kind="empty" title={t.nothingChosen} />
@@ -1341,7 +1230,6 @@ export function ReferencePickerDialog({
   onClose,
   onInsert,
   choose,
-  chooseIcon,
   chooseReference,
   slide = false,
 }: {
@@ -1355,43 +1243,29 @@ export function ReferencePickerDialog({
   | {
       onInsert: (spec: DirectiveSpec) => void;
       choose?: undefined;
-      chooseIcon?: undefined;
       chooseReference?: undefined;
     }
   | {
       onInsert?: undefined;
       choose: ChooseOptions;
-      chooseIcon?: undefined;
       chooseReference?: undefined;
     }
   | {
       onInsert?: undefined;
       choose?: undefined;
-      chooseIcon: ChooseIconOptions;
-      chooseReference?: undefined;
-    }
-  | {
-      onInsert?: undefined;
-      choose?: undefined;
-      chooseIcon?: undefined;
       chooseReference: ChooseReferenceOptions;
     }
 )) {
   const [choice, setChoice] = useState<DirectiveSpec | null>(null);
   const [chosen, setChosen] = useState<ChosenPick | null>(null);
   const [icon, setIcon] = useState<string | null>(null);
-  const [iconEntry, setIconEntry] = useState<CatalogEntry | null>(null);
   // DG-285 (RS-24): below 800 px the picker shows Choose, then Configure; the first choice
   // never commits, and Next only moves on.
   const narrow = useIsMobile(REFERENCE_STEPS_BELOW_PX);
   const [step, setStep] = useState<PickerStep>("choose");
   const [pickState, setPickState] = useState({ icons: false, picked: false });
-  const stepped = narrow && !chooseIcon && !pickState.icons;
+  const stepped = narrow && !pickState.icons;
   const content = useRef<HTMLDivElement>(null);
-  // DG-285 (RS-24 N03): the dialog has no trigger, so Radix would drop focus to the page on
-  // close. Over another dialog (the element modal's Choose icon…) focus goes back to what
-  // opened the picker, while that is still there.
-  const opener = useRef<HTMLElement | null>(null);
   const moved = useRef(false);
   const goTo = (next: PickerStep) => {
     moved.current = true;
@@ -1416,16 +1290,13 @@ export function ReferencePickerDialog({
   }, [step]);
   const [part, setPart] = useState<PartPick | null>(null);
   // The folders opened in the tree stay open the next time the dialog opens.
-  const [expanded, setExpanded] = useState<string[]>(
-    choose?.catalog ? CATALOG_OPEN_SECTIONS : PICKER_OPEN_SECTIONS,
-  );
+  const [expanded, setExpanded] = useState<string[]>(PICKER_OPEN_SECTIONS);
   const t = PICKER_LABELS;
   // The panel is the dialog's content: it mounts on open and goes, with its state, on close.
   const close = () => {
     setChoice(null);
     setChosen(null);
     setIcon(null);
-    setIconEntry(null);
     setStep("choose");
     setPart(null);
     onClose();
@@ -1452,31 +1323,10 @@ export function ReferencePickerDialog({
     chooseReference.onChoose(identityChoice(part));
     close();
   };
-  // DG-286: the chosen icon goes to the caller, and leads the Icons view's Recent next time.
-  const chooseEntry = (entry: CatalogEntry | null) => {
-    if (!entry || !chooseIcon) return;
-    rememberIcon(entry.name);
-    chooseIcon.onChoose(entry);
-    close();
-  };
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent
         ref={content}
-        onOpenAutoFocus={() => {
-          const active = document.activeElement;
-          opener.current =
-            active instanceof HTMLElement && active !== document.body
-              ? active
-              : null;
-        }}
-        onCloseAutoFocus={(event) => {
-          const back = opener.current;
-          opener.current = null;
-          if (!chooseIcon || !back?.isConnected) return;
-          event.preventDefault();
-          back.focus();
-        }}
         className={cn(
           WIDE_DIALOG_CLASS,
           REFERENCE_DIALOG_HEIGHT_CLASS,
@@ -1485,39 +1335,25 @@ export function ReferencePickerDialog({
         data-slot="reference-picker"
         data-step={stepped ? step : undefined}
         data-mode={
-          choose
-            ? "choose"
-            : chooseIcon
-              ? "choose-icon"
-              : chooseReference
-                ? "choose-reference"
-                : undefined
+          choose ? "choose" : chooseReference ? "choose-reference" : undefined
         }
       >
         <DialogHeader>
           <DialogTitle>
             {choose
               ? (choose.title ?? CHOOSE_LABELS.title)
-              : chooseIcon
-                ? (chooseIcon.title ?? CHOOSE_ICON_LABELS.title)
-                : chooseReference
-                  ? (chooseReference.title ?? CHOOSE_REFERENCE_LABELS.title)
-                  : t.title}
+              : chooseReference
+                ? (chooseReference.title ?? CHOOSE_REFERENCE_LABELS.title)
+                : t.title}
           </DialogTitle>
           <DialogDescription>
             {choose
-              ? choose.catalog
-                ? CHOOSE_LABELS.catalogDescription
-                : choose.scope
-                  ? CHOOSE_LABELS.scopedDescription
-                  : CHOOSE_LABELS.description
-              : chooseIcon
-                ? (chooseIcon.description ?? CHOOSE_ICON_LABELS.description)
-                : chooseReference
-                  ? chooseReference.workspace
-                    ? CHOOSE_REFERENCE_LABELS.description
-                    : CHOOSE_REFERENCE_LABELS.catalogOnly
-                  : t.description}
+              ? choose.scope
+                ? CHOOSE_LABELS.scopedDescription
+                : CHOOSE_LABELS.description
+              : chooseReference
+                ? CHOOSE_REFERENCE_LABELS.description
+                : t.description}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
@@ -1537,28 +1373,20 @@ export function ReferencePickerDialog({
                     close();
                   },
                 }
-              : chooseIcon
+              : chooseReference
                 ? {
-                    iconsOnly: true,
-                    onIcon: setIcon,
-                    onIconEntry: setIconEntry,
-                    onUseIcon: chooseEntry,
-                  }
-                : chooseReference
-                  ? {
-                      identity: {
-                        workspace: chooseReference.workspace,
-                        blank: chooseReference.blank && {
-                          ...chooseReference.blank,
-                          onChoose: () => {
-                            chooseReference.blank?.onChoose();
-                            close();
-                          },
+                    identity: {
+                      blank: chooseReference.blank && {
+                        ...chooseReference.blank,
+                        onChoose: () => {
+                          chooseReference.blank?.onChoose();
+                          close();
                         },
                       },
-                      onPicked: setPart,
-                    }
-                  : { onUse: insertSpec, onIcon: setIcon, slide })}
+                    },
+                    onPicked: setPart,
+                  }
+                : { onUse: insertSpec, onIcon: setIcon, slide })}
           />
         </DialogBody>
         <DialogFooter>
@@ -1615,15 +1443,6 @@ export function ReferencePickerDialog({
               type="button"
               onClick={confirmPart}
               disabled={!part}
-              data-slot="reference-choose"
-            >
-              {CHOOSE_LABELS.choose}
-            </Button>
-          ) : chooseIcon ? (
-            <Button
-              type="button"
-              onClick={() => chooseEntry(iconEntry)}
-              disabled={!iconEntry}
               data-slot="reference-choose"
             >
               {CHOOSE_LABELS.choose}

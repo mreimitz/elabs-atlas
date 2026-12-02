@@ -849,12 +849,12 @@ export const IDENTITY_RULE: ChooseRule = { kinds: IDENTITY_KINDS };
 export const PRODUCT_NOT_LINKED = "Not linked to a catalog entry yet";
 
 /**
- * Whether an identity picker offers `pick` (`workspace`: diagrams, components and products too;
- * a product only once it names its catalog entry, `identityRefusal`).
+ * Whether an identity picker offers `pick`: a catalog entry, a diagram, a component or a product
+ * (a product is chosen only once it names its catalog entry, `identityRefusal`).
  */
-export function identityOffers(pick: PartPick, workspace: boolean): boolean {
+export function identityOffers(pick: PartPick): boolean {
   if (pick.source === "catalog") return true;
-  return workspace && IDENTITY_KINDS.includes(pick.kind);
+  return IDENTITY_KINDS.includes(pick.kind);
 }
 
 /**
@@ -959,18 +959,12 @@ export interface ChooseRule {
   kinds: readonly string[];
   /** Lock the picker to this folder and its sub-folders; `label` names the one section shown. */
   scope?: { folderId: string; label: string };
-  /**
-   * DG-259: choose a catalog entry instead of a document: a vendor's own entry that no product
-   * is made from yet (`productFromEntryAllowed`), from the Catalog section alone; `kinds` and
-   * `scope` are then unused.
-   */
-  catalog?: true;
 }
 
 /** A workspace pick: what a choose-only picker answers with, unless it chooses an entry. */
 export type WsPick = Extract<PartPick, { source: "ws" }>;
 
-/** A catalog entry pick: what a catalog choose-only picker answers with (DG-259). */
+/** A catalog entry pick: what choosing a catalog entry answers with (DG-259, DG-516). */
 export type CatalogPick = Extract<PartPick, { source: "catalog" }>;
 
 /** What a choose-only picker answers with. */
@@ -978,44 +972,17 @@ export type ChosenPick = WsPick | CatalogPick;
 
 /**
  * The full lists a choose-only picker reads itself: the locked folder alone; none otherwise (the
- * side bar's areas, or the Catalog alone when it chooses an entry).
+ * side bar's areas).
  */
 export function chooseLists(rule: ChooseRule): PickerListId[] {
-  return rule.scope && !rule.catalog ? ["mine"] : [];
+  return rule.scope ? ["mine"] : [];
 }
 
-/** DG-259: the entries a catalog choose-only picker offers. */
+/** DG-259: the entries New product from a catalog entry offers (DG-516: in the search modal). */
 export function choosableCatalogEntries(
   entries: readonly CatalogEntry[],
 ): CatalogEntry[] {
   return entries.filter(productFromEntryAllowed);
-}
-
-/**
- * DG-259: the entry picks among `nodes` (at any depth) whose title or name holds `query`, each
- * entry once: a catalog choose-only picker searches its loaded list.
- */
-export function matchingEntryPicks(
-  nodes: readonly TreeNode[],
-  query: string,
-): CatalogPick[] {
-  const needle = query.trim().toLocaleLowerCase();
-  const out = new Map<string, CatalogPick>();
-  const walk = (list: readonly TreeNode[]) => {
-    for (const node of list) {
-      if (node.children) walk(node.children);
-      const pick = node.pick;
-      if (
-        pick?.source === "catalog" &&
-        !out.has(pick.ref) &&
-        (pick.title.toLocaleLowerCase().includes(needle) ||
-          pick.name.toLocaleLowerCase().includes(needle))
-      )
-        out.set(pick.ref, pick);
-    }
-  };
-  walk(nodes);
-  return [...out.values()];
 }
 
 /** Most folders a locked picker reads the documents of (a project folder has few). */

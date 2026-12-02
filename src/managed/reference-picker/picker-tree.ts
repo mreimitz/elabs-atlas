@@ -58,8 +58,6 @@ export interface NavSectionOptions {
     layout?: CatalogLayout;
     loaded: boolean;
   };
-  /** The Catalog's entries alone (a picker choosing an entry, or a catalog-only identity). */
-  catalogOnly?: boolean;
 }
 
 const loadingRow = (id: string): TreeNode => ({
@@ -99,7 +97,7 @@ function documentNode(doc: FolderListing): TreeNode {
 /** The picker's tree of the side bar's areas, built from the navigation state. */
 export function navSections(
   nav: PickerNav,
-  { kinds, known, catalog, catalogOnly = false }: NavSectionOptions,
+  { kinds, known, catalog }: NavSectionOptions,
 ): TreeSection[] {
   const offered = (doc: { kind: string }) => kinds.includes(doc.kind);
 
@@ -309,10 +307,6 @@ export function navSections(
     const entries = catalog ? catalogTree(catalog.entries, catalog.layout) : [];
     const waiting =
       catalog && !catalog.loaded ? [loadingRow("catalog-entries")] : [];
-    if (catalogOnly)
-      return entries.length > 0 || waiting.length > 0
-        ? [...entries, ...waiting]
-        : [emptyRow("catalog", NAV_LABELS.catalogEmpty)];
     const area = nav.catalog.area?.status === "ready" ? nav.catalog.area : null;
     if (area)
       return [
@@ -336,7 +330,7 @@ export function navSections(
     public: publicArea,
     catalog: catalogArea,
   };
-  return (catalogOnly ? (["catalog"] as const) : NAV_AREAS).map((id) => ({
+  return NAV_AREAS.map((id) => ({
     id,
     label: NAV_AREA_LABELS[id],
     nodes: build[id](),

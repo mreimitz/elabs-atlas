@@ -125,6 +125,6 @@ test("the insert picker's eight-kind switch wraps inside the list column", async
 });
 
 test("the element identity picker's switch wraps the same way", async () => {
-  await render({ identity: { workspace: true } });
+  await render({ identity: {} });
   assertWraps(kindSwitch("catalog"));
 });

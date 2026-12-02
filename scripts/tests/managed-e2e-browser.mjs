@@ -66196,6 +66196,35 @@ async function statsWalk(browser, origin, { ownerName }) {
 
   // One batched request per screen: Home's cards, then an Explorer folder's items.
   await preferTheme(owner, LIGHT);
+  // A folder of two drafts for the Explorer check below, made before Home loads so the
+  // Explorer's tree lists it (a tree already drawn does not learn of a folder made later).
+  const paged = await apiAgain(owner, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `DG217 Statistics pages ${stamp}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [{ principal: self, role: "folder-owner" }],
+  });
+  const pagedId = paged.body?.id;
+  const pagedDocs = [];
+  for (const letter of ["A", "B"]) {
+    const pageTitle = `Statistics page ${letter} ${stamp}`;
+    const made = await apiAgain(owner, "POST", "/api/v1/documents", {
+      folderId: pagedId,
+      title: pageTitle,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${pageTitle}\nnodes:\n  - { id: api, title: Order API }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    pagedDocs.push(made.body?.id);
+  }
+  check(
+    "Setup: statistics — a folder of two drafts, whose next page the Explorer reads late",
+    paged.status === 201 &&
+      pagedDocs.every((documentId) => typeof documentId === "string"),
+    `${paged.status} ${pagedDocs.join(" ")}`,
+  );
   const batches = [];
   const listen = (request) => {
     if (new URL(request.url()).pathname === "/api/v1/stats/views")
@@ -66217,33 +66246,66 @@ async function statsWalk(browser, origin, { ownerName }) {
       `${home}: ${batches.join(" ")}`,
     );
 
-    // The Explorer first opens on the owner's Personal folder. In a whole walk earlier steps
-    // leave documents there, and their counts are that screen's own request: wait until its
-    // rows are drawn (a fixed pause lost that race under load, night proof 2026-12-01) before
-    // counting the requests of the folder this check opens.
-    const rootLists = await Promise.all([
-      api(
-        owner,
-        "GET",
-        `/api/v1/documents?view=mine&folderId=${root}&limit=50`,
-      ),
-      api(owner, "GET", `/api/v1/library?folderId=${root}&limit=100`),
-    ]);
-    const rootDocument = rootLists
-      .flatMap((answer) => answer.body?.items ?? [])
-      .map((item) => item?.id)
-      .find((documentId) => typeof documentId === "string");
-    await owner.keyboard.press("ControlOrMeta+Shift+E");
+    // The Explorer keeps one count collector while it is open, and a row an earlier screen
+    // draws late (the next page of a long folder, read in the background: a whole walk's
+    // Personal folder holds more than 50 documents) asks for its count in one more request of
+    // its own, by design (`stats/view-count.tsx`). That request is not the opened folder's, so
+    // the check counts only the requests naming the opened folder's items (night proofs
+    // 2026-12-01 and 2026-12-02 failed on the Personal folder's second page). The step makes
+    // such a late page every time: a folder of two drafts, its first page cut to one, its next
+    // page held until counting has begun.
+    let release = () => {};
+    const released = new Promise((resolve) => (release = resolve));
+    let heldSeen = () => {};
+    const held = new Promise((resolve) => (heldSeen = resolve));
+    // Both authoring views (`mine`, `shared-drafts`): a restricted folder's drafts arrive
+    // through the second, and the other view's first page is empty, with no next page.
+    const pagedListing = (url) =>
+      url.pathname === "/api/v1/documents" &&
+      url.searchParams.get("folderId") === pagedId;
+    const holdNextPage = async (route) => {
+      // Every page keeps the cut size: the server ties a cursor to the limit it was made for.
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "1");
+      if (url.searchParams.has("cursor")) {
+        heldSeen();
+        await released;
+      }
+      return route.continue({ url: url.toString() });
+    };
+    await owner.route(pagedListing, holdNextPage);
+    try {
+      await owner.keyboard.press("ControlOrMeta+Shift+E");
+      const pagedTree = owner.locator(
+        `${EXPLORER_TREE} [data-managed-folder="${pagedId}"]`,
+      );
+      await expect(pagedTree).toBeVisible({ timeout: 30000 });
+      await pagedTree.click();
+      await held;
+      await owner.waitForTimeout(1500);
+      batches.length = 0;
+      release();
+      for (const documentId of pagedDocs)
+        await expect(explorerItem(owner, documentId)).toBeAttached({
+          timeout: 30000,
+        });
+      await owner.waitForTimeout(1500);
+    } finally {
+      release();
+      await owner.unroute(pagedListing, holdNextPage);
+    }
+    const late = batches.filter((url) =>
+      pagedDocs.some((documentId) => url.includes(documentId)),
+    );
+    check(
+      "Statistics: a row drawn late, the folder's next page, asks for its count in one more request of its own",
+      late.length === 1,
+      `${late.length}: ${batches.join(" ")}`,
+    );
     const tree = owner.locator(
       `${EXPLORER_TREE} [data-managed-folder="${folderId}"]`,
     );
     await expect(tree).toBeVisible({ timeout: 30000 });
-    if (rootDocument)
-      await expect(explorerItem(owner, rootDocument)).toBeAttached({
-        timeout: 30000,
-      });
-    await owner.waitForTimeout(1500);
-    batches.length = 0;
     await tree.click();
     await verify(
       "Statistics: the Explorer's item for the diagram shows its 30-day view count",
@@ -66253,10 +66315,12 @@ async function statsWalk(browser, origin, { ownerName }) {
         ).toBeVisible({ timeout: 30000 }),
     );
     await owner.waitForTimeout(1500);
+    // Only the requests naming the opened folder's item: the late page's request is not its.
+    const own = batches.filter((url) => url.includes(id));
     check(
       "Statistics: an Explorer folder fetches its items' view counts in exactly one request",
-      batches.length === 1,
-      `${batches.length}: ${batches.join(" ")}`,
+      own.length === 1,
+      `${own.length}: ${batches.join(" ")}`,
     );
     await shot(owner, `stats-explorer-${LIGHT}`);
     await closeExplorer(owner);

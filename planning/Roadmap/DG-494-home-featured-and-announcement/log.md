@@ -30,3 +30,18 @@ Wind-down asked by the owner through the test supervisor. Nothing of this item i
 - **Not run yet:** `pnpm gate`; the DB suites `home-featured`, `home-announcement` and `announcements`; the three walk steps (their selectors were written without a run); the dev check against the state images the item names.
 - **Left:** rebase on main and renumber the two migrations (`121-home-featured.sql`, `122-home-announcement.sql` on the branch) and the contract versions (placeholders API 1.54.0, MCP 4.25.0) to the next free numbers, asked of the supervisor at READY; then the end checks and READY.
 - **Next step:** rebase `wp/DG-494` on main after DG-493 and DG-495 land, then run the end checks.
+
+## 2026-12-02 — rebased on main and end checks run
+
+- **Rebased** as one commit on main `f374248e` (the 28 reviewed commits are kept at `wp/DG-494-pre-rebase`). Numbers assigned by the test supervisor: migrations `126-home-featured.sql` and `127-home-announcement.sql`, schema version 127, API contract 1.62.0, MCP contract 4.29.0.
+- **DB suites:** `managed-home-featured` 12/12, `managed-home-announcement` 3/3, `managed-announcements` 8/8, `managed-better-auth` 22/22.
+- **Walk:** `homeFeaturedShownFirstWalk`, `homeFeaturedWithdrawnWalk`, `homeAnnouncementDismissWalk` green. Two walk fixes on the first run: the featured card is scrolled into view before its "…" menu is opened (a card loads its document, and with it the menu, only once it is on screen; New in Public sits below the fold at 1440x900), and the dismissal step now waits for the server's 204 before reloading, because Home hides the line at once and records the dismissal in the background.
+- **Unit tests reached by the change:** 638 run; the one failure was the DG-495 contract test still pinning MCP 4.28.0, updated to 4.29.0 (69/69). Typecheck 0, ESLint 0 errors, `words:check` 0, `mcp:reference --check` matches.
+- **Dev check** (`pnpm dev:managed --ephemeral`, 1440x900, the default pack, light and dark): an administrator features a diagram in Public and posts a Home announcement valid for seven days; the reader sees the Featured label first in New in Public in the theme's primary text colour, the announcement line with "Read the note" and the note in a dialog; after the reader dismisses it, the reader's announcement read is empty and a third person still gets it. No page errors, no sideways scroll.
+- **Not checked:** the themes of organization packs other than the default one.
+
+## 2026-12-02 — renumbered after DG-521, DG-522 and DG-514 landed
+
+The post-rebase review on `f374248e` passed with no blocking findings; the walk's three steps were green there (33/33). The test supervisor then landed DG-521 (migration 126), DG-522 (API 1.62.0) and DG-514 (API 1.63.0, MCP 4.29.0) first. Rebased as one commit on main `ad792ef2`: migrations `127-home-featured.sql` and `128-home-announcement.sql` (bodies unchanged), schema version 128, API contract 1.64.0, MCP contract 4.30.0. The conflicts were version pins and their comment chains only; the capabilities snapshot was rewritten and differs only in the version string.
+
+Non-blocking review findings carried to the retirement: the dismissal is sent in the background, so a reload within moments of Dismiss can cancel it and the line comes back (a `keepalive` request or a follow-up item would close it); and the dev check covered the default pack's theme only.

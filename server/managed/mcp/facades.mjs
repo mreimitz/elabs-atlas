@@ -92,6 +92,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "convert-too-large",
   "convert-timeout",
   "convert-no-content",
+  // DG-494: admin_home_featured, an ID that is not the current publication
+  // of a document in Public (routes/home-featured.mjs homeFeaturedError).
+  "featured-not-public",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

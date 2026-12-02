@@ -64,7 +64,7 @@ export const ANNOUNCEMENT_LABELS = {
   signInAgain: "Sign in again",
   emailUnavailable: "Email isn't available on this server.",
   emailUnavailableDetail:
-    "You can write and preview an announcement, but Atlas cannot send it here.",
+    "You can write and preview an announcement and show it on Home, but Atlas cannot email it here.",
   history: "Sent announcements",
   historyDescription:
     "The last 50 announcements, newest first, with how many people received each.",
@@ -93,6 +93,17 @@ export const ANNOUNCEMENT_LABELS = {
   retrying: "Retrying…",
   retried: "The failed batches were sent again",
   retryFailed: "Atlas could not retry the announcement",
+  // DG-494: the Home line. The subject is the one sentence people see; nothing else is typed for it.
+  homeSwitch: "Show on Home until",
+  homeDate: "Last day on Home",
+  homeHint:
+    "The subject shows as one sentence on Home for everyone. Each person can dismiss it. It needs no email.",
+  homeDateInvalid: "Choose a day from today to a year ahead.",
+  homeSave: "Show on Home",
+  homeSaving: "Saving…",
+  homeAlso: (day: string) => `It also shows on Home until ${day}.`,
+  homeSaved: (day: string) => `Showing on Home until ${day}`,
+  homeSaveFailed: "Atlas could not show the announcement on Home",
 } as const;
 
 /** The badge tone of each status, as the feedback list colours its own. */

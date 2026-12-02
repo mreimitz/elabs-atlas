@@ -4,6 +4,7 @@ import {
   ANNOUNCEMENT_TEXT_MAX,
   announcementBlocks,
   announcementPlainText,
+  announcementSentence,
   cleanAnnouncementText,
   renderAnnouncementText,
   safeHref,
@@ -227,4 +228,23 @@ test("long release notes are shortened to fit the mail limit; a text too long fo
     () => announcementEmail({ ...base, text: huge, release }),
     RangeError,
   );
+});
+
+test("DG-494: Home's line is the subject cut to its first sentence, as plain text", () => {
+  for (const [subject, line] of [
+    ["Atlas 2.0 is here. Read what changed", "Atlas 2.0 is here."],
+    ["Maintenance tonight!  Expect downtime.", "Maintenance tonight!"],
+    ["Ready? Then read on", "Ready?"],
+    ['He said "go." Then left', 'He said "go."'],
+    ["Version 2.0 ships today", "Version 2.0 ships today"],
+    ["One sentence only.", "One sentence only."],
+    ["  Spaced \t out  ", "Spaced out"],
+    [". Hello there. Bye", ". Hello there."],
+    ["Wait...what", "Wait...what"],
+    [
+      "\u65b0\u7248\u672c\u5df2\u53d1\u5e03\u3002\u8bf7\u67e5\u770b",
+      "\u65b0\u7248\u672c\u5df2\u53d1\u5e03\u3002",
+    ],
+  ])
+    assert.equal(announcementSentence(subject), line, subject);
 });

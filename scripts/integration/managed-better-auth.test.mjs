@@ -180,8 +180,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 121 is DG-499's (the audit export index); 122 is DG-502's (folder
   // grant time and sharer); 123 is DG-493's (home pins); 124 is DG-125's
   // (Trash purge receipts); 125 is DG-519's (bounded folder title keys);
-  // 126 is DG-521's (request answer pruning).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 126);
+  // 126 is DG-521's (request answer pruning); 127 and 128 are DG-494's
+  // (home featured, home announcement).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 128);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -249,7 +250,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // setup migration adds setup_state and deployment_settings; 118 (DG-488)
   // adds home_visits; 119 (DG-504) adds email_request_keys; the home-pins
   // migration (DG-493) adds home_pins; the Trash purge migration (DG-125)
-  // adds trash_purges.
+  // adds trash_purges; the home-featured migration (DG-494) adds
+  // home_featured; the home-announcement migration (DG-494) adds
+  // home_announcements and home_announcement_dismissals.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -260,6 +263,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "email_request_keys",
     "home_pins",
     "trash_purges",
+    "home_featured",
+    "home_announcements",
+    "home_announcement_dismissals",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

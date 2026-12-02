@@ -19,8 +19,10 @@ import { ANNOUNCEMENT_SUBJECT_MAX, announcementEmail } from "./atlas-email.mjs";
 import {
   ANNOUNCEMENT_TEXT_MAX,
   announcementBlocks,
+  announcementSentence,
 } from "./announcement-text.mjs";
 import { ANNOUNCEMENT_BATCH_SIZE } from "./repositories/announcements.mjs";
+import { homeActor } from "./home-access.mjs";
 
 /**
  * DG-312 announcement emails (docs/managed-platform-contract.md,
@@ -54,6 +56,8 @@ export const ANNOUNCEMENT_LIMITS = Object.freeze({
   history: 50,
   // A batch claimed this long ago and never finished counts as uncertain.
   stuckMs: 10 * 60 * 1000,
+  // DG-494: the latest "show on Home until" a new announcement may carry.
+  homeMs: 366 * 24 * 60 * 60 * 1000,
 });
 const STOPPING = new Set(["unavailable", "refused", "no-address"]);
 /** A StoreError whose `reason` the routes turn into a precise sentence. */
@@ -67,13 +71,53 @@ export function announcementFingerprint({ subject, text, releaseVersion }) {
     .digest("hex");
 }
 
+const HOME_UNTIL =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/**
+ * DG-494: "show on Home until" as a draft carries it, an RFC 3339
+ * date-time with its offset (`Z` or `+hh:mm`), as epoch milliseconds; null
+ * when absent. Anything else is invalid-input.
+ */
+export function announcementHomeUntil(value) {
+  if (value === undefined || value === null) return null;
+  const parts = typeof value === "string" ? HOME_UNTIL.exec(value) : null;
+  if (!parts) throw new StoreError("invalid-input");
+  const [year, month, day, hour, minute, second] = parts
+    .slice(1, 7)
+    .map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    (parts[7] !== undefined && (+parts[7] > 23 || +parts[8] > 59))
+  )
+    throw new StoreError("invalid-input");
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) throw new StoreError("invalid-input");
+  return at;
+}
+
 /**
  * The draft `input` (AnnouncementDraft) checked beyond its schema: the
  * subject one line of visible text, the text well formed with something to
- * show. The subject is trimmed; the text is kept as written.
+ * show. The subject is trimmed; the text is kept as written. DG-494: the
+ * optional `homeUntil` (announcementHomeUntil) is checked here, outside the
+ * schema, and returned as epoch milliseconds or null; it is not part of
+ * the draft's fingerprint.
  */
 export function announcementDraft(input) {
-  validateRequest("AnnouncementDraft", input);
+  const { homeUntil: until, ...rest } =
+    input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  validateRequest(
+    "AnnouncementDraft",
+    input && typeof input === "object" && !Array.isArray(input) ? rest : input,
+  );
+  const homeUntil = announcementHomeUntil(until);
   const subject = input.subject.trim();
   const { text } = input;
   if (
@@ -85,13 +129,30 @@ export function announcementDraft(input) {
     )
   )
     throw new StoreError("invalid-input");
-  if (
-    !text.isWellFormed() ||
-    [...text].length > ANNOUNCEMENT_TEXT_MAX ||
-    announcementBlocks(text).length === 0
-  )
+  if (!text.isWellFormed() || [...text].length > ANNOUNCEMENT_TEXT_MAX)
     throw new StoreError("invalid-input");
-  return { subject, text, releaseVersion: input.releaseVersion ?? null };
+  const blocks = announcementBlocks(text);
+  if (blocks.length === 0) throw new StoreError("invalid-input");
+  // DG-494: a tab shows as two spaces, so one paragraph or list item can
+  // outgrow the text; the Home answer's blocks hold at most 10,000 points
+  // each. At most 5,000 blocks and 5,000 items need no check under the
+  // 10,000-point text: a list line takes at least three points ("- " and
+  // its line break) and a paragraph line two ("x" and its line break), and
+  // two paragraph lines in a row are one block, so a text alternating them
+  // gives at most 4,000 blocks, and a list at most 3,334 items.
+  const tooLong = (value) => [...value].length > ANNOUNCEMENT_TEXT_MAX;
+  if (
+    blocks.some((block) =>
+      block.kind === "p" ? tooLong(block.text) : block.items.some(tooLong),
+    )
+  )
+    throw refusal("invalid-input", "block-too-long");
+  return {
+    subject,
+    text,
+    releaseVersion: input.releaseVersion ?? null,
+    homeUntil,
+  };
 }
 
 /** Split `ids` into batches of at most ANNOUNCEMENT_BATCH_SIZE (one empty batch when none). */
@@ -100,6 +161,30 @@ export function announcementBatches(ids) {
   for (let at = 0; at < ids.length; at += ANNOUNCEMENT_BATCH_SIZE)
     batches.push(ids.slice(at, at + ANNOUNCEMENT_BATCH_SIZE));
   return batches.length ? batches : [[]];
+}
+
+/**
+ * DG-494: a new announcement's "show on Home until" `homeUntil` (epoch ms or
+ * null) checked against `now`: ahead of it and at most
+ * ANNOUNCEMENT_LIMITS.homeMs later, else invalid-input.
+ */
+function homeWindow(homeUntil, now) {
+  if (
+    homeUntil !== null &&
+    (homeUntil <= now || homeUntil > now + ANNOUNCEMENT_LIMITS.homeMs)
+  )
+    throw new StoreError("invalid-input");
+}
+
+/**
+ * DG-494: whether `stored` (`{fingerprint, homeUntil}`, `homeUntil` an ISO
+ * time or null) is what the same key with `draft` would record again (the
+ * same draft and the same Home mark), else the key answers 409
+ * `idempotency-conflict`. The caller checks the kind (email or Home-only).
+ */
+function sameAnnouncement(stored, draft, fingerprint) {
+  const until = stored.homeUntil === null ? null : Date.parse(stored.homeUntil);
+  return stored.fingerprint === fingerprint && until === draft.homeUntil;
 }
 
 /**
@@ -373,6 +458,52 @@ export function createAnnouncementServices(config) {
     return { sent };
   }
 
+  /**
+   * DG-494: records the Home announcement of `draft` (its `homeUntil` set
+   * and checked), for the email `announcementId` or, when null, Home-only,
+   * and audits `admin.announcements.home` in the same transaction. Resolves
+   * to the Home announcement's id.
+   */
+  async function markHome(
+    tx,
+    {
+      actor,
+      idempotencyKey,
+      fingerprint,
+      draft,
+      announcementId,
+      requestId,
+      now,
+    },
+  ) {
+    const id = randomUUID();
+    const homeUntil = new Date(draft.homeUntil);
+    await tx.homeAnnouncements.create({
+      id,
+      tenantId,
+      senderId: actor.id,
+      idempotencyKey,
+      fingerprint,
+      subject: draft.subject,
+      body: draft.text,
+      homeUntil,
+      announcementId,
+      now,
+    });
+    await tx.audit.append({
+      actorId: actor.id,
+      action: "admin.announcements.home",
+      resourceId: tenantId,
+      requestId,
+      details: {
+        homeAnnouncementId: id,
+        announcementId,
+        homeUntil: homeUntil.toISOString(),
+      },
+    });
+    return id;
+  }
+
   /** The announcement `id` as AnnouncementSummary, after the audit. */
   async function settle(actor, id, action, requestId, sent) {
     return c.store.transaction(async (tx) => {
@@ -577,7 +708,11 @@ export function createAnnouncementServices(config) {
      * the same key with another draft is 409 `idempotency-conflict`; the
      * same draft sent within ANNOUNCEMENT_LIMITS.duplicateWindowMs under
      * another key is 409 `announcement-duplicate`. Audited
-     * `admin.announcements.send` once a batch left.
+     * `admin.announcements.send` once a batch left. DG-494: a draft with
+     * `homeUntil` also records a Home announcement naming this one, shown on
+     * Home until then (audited `admin.announcements.home`); the same key
+     * with another `homeUntil`, or a Home-only save's key, is
+     * `idempotency-conflict`.
      */
     async send({ actor, input, idempotencyKey, requestId }) {
       const draft = announcementDraft(input);
@@ -593,11 +728,29 @@ export function createAnnouncementServices(config) {
           senderId: actor.id,
           idempotencyKey,
         });
-        if (existing) {
-          if (existing.fingerprint !== fingerprint)
+        // DG-494: the key's Home row, if any (a marked email's, or a
+        // Home-only save's, which makes this key another kind).
+        const marked = await tx.homeAnnouncements.findByKey({
+          senderId: actor.id,
+          idempotencyKey,
+        });
+        if (existing || marked) {
+          if (
+            !existing ||
+            (marked && marked.announcementId !== existing.id) ||
+            !sameAnnouncement(
+              {
+                fingerprint: existing.fingerprint,
+                homeUntil: marked?.homeUntil ?? null,
+              },
+              draft,
+              fingerprint,
+            )
+          )
             throw refusal("conflict", "idempotency-conflict");
           return { id: existing.id, name, replay: true };
         }
+        homeWindow(draft.homeUntil, +now);
         const recent = await tx.announcements.findRecent({
           tenantId,
           fingerprint,
@@ -622,6 +775,16 @@ export function createAnnouncementServices(config) {
           batches: announcementBatches(others),
           now,
         });
+        if (draft.homeUntil !== null)
+          await markHome(tx, {
+            actor,
+            idempotencyKey,
+            fingerprint,
+            draft,
+            announcementId: id,
+            requestId,
+            now,
+          });
         return { id, name, replay: false };
       });
       const message = email(draft, notes, created.name);
@@ -670,6 +833,113 @@ export function createAnnouncementServices(config) {
       const message = email(draft, notes, row.senderName);
       const { sent } = await deliver(actor, id, ["pending", "failed"], message);
       return settle(actor, id, "admin.announcements.retry", requestId, sent);
+    },
+
+    /**
+     * DG-494, POST /api/v1/admin/announcements/home (AnnouncementDraft with
+     * `homeUntil` required, Idempotency-Key required): records a Home-only
+     * announcement, shown on Home until `homeUntil`, and sends nothing, so it
+     * works on every server, email on or off. It is a Home announcement
+     * only (no announcement row, no batches), so the history, the duplicate
+     * check and the retry never see it. Resolves to `{id, subject,
+     * homeUntil, createdAt}`. The same key with the same draft answers the
+     * same announcement; with another draft (or an emailed announcement's
+     * key) 409 `idempotency-conflict`. Audited `admin.announcements.home`.
+     */
+    async saveHome({ actor, input, idempotencyKey, requestId }) {
+      const draft = announcementDraft(input);
+      if (draft.homeUntil === null) throw new StoreError("invalid-input");
+      await release(draft.releaseVersion);
+      const fingerprint = announcementFingerprint(draft);
+      const row = await c.store.transaction(async (tx) => {
+        await administrator(tx, actor, { effect: "mutation" });
+        await tx.announcements.lock({ tenantId, scope: tenantId });
+        const now = new Date(c.clock());
+        // The same key on an email (marked or not) is another kind.
+        const keyedEmail = await tx.announcements.findByKey({
+          senderId: actor.id,
+          idempotencyKey,
+        });
+        const existing = await tx.homeAnnouncements.findByKey({
+          senderId: actor.id,
+          idempotencyKey,
+        });
+        if (keyedEmail || existing) {
+          if (
+            keyedEmail ||
+            existing.announcementId !== null ||
+            !sameAnnouncement(existing, draft, fingerprint)
+          )
+            throw refusal("conflict", "idempotency-conflict");
+          return existing;
+        }
+        homeWindow(draft.homeUntil, +now);
+        const id = await markHome(tx, {
+          actor,
+          idempotencyKey,
+          fingerprint,
+          draft,
+          announcementId: null,
+          requestId,
+          now,
+        });
+        return tx.homeAnnouncements.get({ tenantId, id });
+      });
+      return {
+        id: row.id,
+        subject: row.subject,
+        homeUntil: row.homeUntil,
+        createdAt: row.createdAt,
+      };
+    },
+
+    /**
+     * DG-494, GET /api/v1/home/announcement: `{announcement}`, the
+     * announcement Home shows the signed-in person (browser session only;
+     * an API key is 404): the tenant's newest marked for Home whose "show on
+     * Home until" is still ahead, as `{id, text, subject, blocks}` (`text`
+     * the subject's first sentence, `blocks` its text as
+     * announcementBlocks gives it), or null when there is none or this
+     * person dismissed it.
+     */
+    async home({ actor }) {
+      homeActor(actor, false);
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const found = await tx.homeAnnouncements.current({
+          tenantId,
+          subjectId: actor.id,
+          now: new Date(state.now),
+        });
+        if (!found || found.dismissed) return { announcement: null };
+        return {
+          announcement: {
+            id: found.id,
+            text: announcementSentence(found.subject),
+            subject: found.subject,
+            blocks: announcementBlocks(found.body),
+          },
+        };
+      });
+    },
+
+    /**
+     * DG-494, POST /api/v1/home/announcement/{announcementId}/dismiss: this
+     * person no longer sees announcement `id` on Home (browser session
+     * only). Repeating it changes nothing; an announcement never marked for
+     * Home is not-found.
+     */
+    async dismissHome({ actor, id }) {
+      homeActor(actor, false);
+      await c.store.transaction(async (tx) => {
+        await c.authenticate(tx, actor);
+        const done = await tx.homeAnnouncements.dismiss({
+          tenantId,
+          subjectId: actor.id,
+          id,
+        });
+        if (!done) throw new StoreError("not-found");
+      });
     },
   };
 }

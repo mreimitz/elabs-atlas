@@ -383,3 +383,83 @@ test("markHomeSeen posts with the CSRF token and no body; a refusal is an error"
     assert.equal(call.body, null);
   }
 });
+
+// ── DG-494: the Featured read and the Home announcement (draft contract section 5) ─────
+
+const publication = (over = {}) => ({
+  id: uuid(),
+  folderId: uuid(),
+  title: "Payments platform",
+  kind: "doc",
+  owner: person(),
+  publicationId: uuid(),
+  publicationNumber: 2,
+  publishedAt: "2026-11-30T10:00:00.000Z",
+  displayMetadataStatus: "recorded",
+  ...over,
+});
+
+test("parseHomeFeatured keeps the listing's item with the optional summary and views30d, at most two", () => {
+  const one = publication({ summary: "Why it matters", views30d: 14 });
+  const parsed = ui.parseHomeFeatured({ items: [one, publication()] });
+  assert.equal(parsed.items[0].summary, "Why it matters");
+  assert.equal(parsed.items[0].views30d, 14);
+  assert.equal(parsed.items[1].summary, undefined);
+  assert.deepEqual(ui.parseHomeFeatured({ items: [] }), { items: [] });
+  assert.throws(() =>
+    ui.parseHomeFeatured({
+      items: [publication(), publication(), publication()],
+    }),
+  );
+  assert.throws(() =>
+    ui.parseHomeFeatured({ items: [publication({ views30d: -1 })] }),
+  );
+  assert.throws(() =>
+    ui.parseHomeFeatured({ items: [publication({ rank: 1 })] }),
+  );
+});
+
+test("parseHomeAnnouncement: the sentence, the full note, null for none, and no link field", () => {
+  const note = {
+    id: "ann-1",
+    text: "Planned maintenance on Friday.",
+    subject: "Planned maintenance on Friday.",
+    blocks: [
+      { kind: "p", text: "Atlas is read-only from 22:00." },
+      { kind: "ul", start: 1, items: ["Saving waits", "Reading works"] },
+    ],
+  };
+  assert.deepEqual(ui.parseHomeAnnouncement({ announcement: note }), {
+    announcement: note,
+  });
+  assert.deepEqual(ui.parseHomeAnnouncement({ announcement: null }), {
+    announcement: null,
+  });
+  assert.throws(() =>
+    ui.parseHomeAnnouncement({ announcement: { ...note, link: "https://x" } }),
+  );
+  assert.throws(() =>
+    ui.parseHomeAnnouncement({
+      announcement: { ...note, blocks: [{ kind: "html", text: "<b>x</b>" }] },
+    }),
+  );
+});
+
+test("the Home reads and the dismissal: GET featured, GET announcement, POST dismiss with the CSRF token", async () => {
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    "GET /api/v1/home/featured": () => respond(200, { items: [] }),
+    "GET /api/v1/home/announcement": () => respond(200, { announcement: null }),
+    "POST /api/v1/home/announcement/ann-1/dismiss": () =>
+      respond(204, undefined),
+  });
+  const client = ui.createManagedClient(fetcher);
+  assert.deepEqual(await client.getHomeFeatured(), { items: [] });
+  assert.deepEqual(await client.getHomeAnnouncement(), { announcement: null });
+  assert.equal(await client.dismissHomeAnnouncement("ann-1"), undefined);
+  const post = calls.find(
+    (c) => c.key === "POST /api/v1/home/announcement/ann-1/dismiss",
+  );
+  assert.equal(post.headers.get("X-CSRF-Token"), CSRF);
+  assert.equal(post.body, null);
+});

@@ -98262,6 +98262,315 @@ async function setupEnterpriseSsoWalk(browser) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Step 21x8: Featured and the announcement on Home (DG-494).
+// ---------------------------------------------------------------------------
+
+/**
+ * A published diagram in Public/Documents (the area Featured draws from), made through the
+ * API: `{ id, title, publicationId }`. The setup check fails loudly when the folder or the
+ * publication is missing.
+ */
+async function homeFeaturedPublication(admin, adminName, label) {
+  const title = `E2E featured ${label} ${randomUUID().slice(0, 8)}`;
+  const area = await api(admin, "GET", "/api/v1/public?limit=50");
+  const folderId = area.body?.children?.items?.find(
+    (folder) => folder.slot === "public-documents",
+  )?.id;
+  const created = folderId
+    ? await api(admin, "POST", "/api/v1/documents", {
+        folderId,
+        title,
+        kind: "diagram",
+        yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n  - { id: db }\nedges:\n  - { from: api, to: db }\n`,
+        schemaVersion: "1",
+        dependencySelections: [],
+      })
+    : { status: 0, body: null };
+  const id = created.body?.id;
+  const published = id
+    ? await publicationBySave(admin, id)
+    : { publicationId: null };
+  check(
+    `Setup: ${adminName} has a publication in Public/Documents to feature ("${title}")`,
+    Boolean(folderId) && created.status === 201 && published.publicationId,
+    `folder ${folderId ?? "none"}, create ${created.status}, publication ${published.publicationId ?? "none"}`,
+  );
+  const featured = await apiAgain(admin, "GET", "/api/v1/home/featured");
+  check(
+    `Setup: ${adminName} reads the featured list as an administrator and it is empty (no earlier step left one)`,
+    featured.status === 200 && featured.body?.items?.length === 0,
+    `${featured.status} ${JSON.stringify(featured.body)}`,
+  );
+  return { id, title, publicationId: published.publicationId };
+}
+
+/** Withdraws every featured publication through the API (cleanup; the UI path is the step's own). */
+const homeFeaturedClear = (admin) =>
+  api(admin, "PUT", "/api/v1/admin/home/featured", { publicationIds: [] });
+
+/** The administrator's Home card for `doc`, its "…" menu opened on the entry `name`, then clicked. */
+async function homeFeaturedMenuClick(admin, origin, adminName, doc, name) {
+  await freshHome(admin, origin, adminName);
+  const card = admin.locator(
+    `[data-slot="home-new-in-public"] [data-resource-id="${doc.id}"]`,
+  );
+  await expect(card).toBeVisible({ timeout: 60000 });
+  // The card loads its document (and with it the "…" menu) only once it is on screen, and New
+  // in Public sits below the fold at 1440x900.
+  await card.scrollIntoViewIfNeeded();
+  await card.locator('[data-slot="item-actions"]').click();
+  const entry = admin.getByRole("menuitem", { name, exact: true });
+  await expect(entry).toBeVisible({ timeout: 30000 });
+  await entry.click();
+}
+
+/** The first card of New in Public on `page`: its resource id and whether it carries the label. */
+const homeFirstPublicCard = (page) =>
+  page.evaluate(() => {
+    const first = document.querySelector(
+      '[data-slot="home-new-in-public"] [data-resource-id]',
+    );
+    return first
+      ? {
+          id: first.getAttribute("data-resource-id"),
+          label:
+            first
+              .querySelector('[data-slot="home-featured-label"]')
+              ?.textContent?.trim() ?? null,
+        }
+      : null;
+  });
+
+/**
+ * DG-494: an administrator features a publication from its Home card's menu ("Feature on
+ * Home"); a second, non-administrator account opens Home and sees it as the first card of New
+ * in Public with the "Featured" label. Needs a Public publication and an empty featured list.
+ */
+async function homeFeaturedShownFirstWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${readerName}: Featured on Home`;
+  const doc = await homeFeaturedPublication(admin, adminName, "first");
+  if (!doc.publicationId) return;
+  try {
+    await homeFeaturedMenuClick(
+      admin,
+      origin,
+      adminName,
+      doc,
+      "Feature on Home",
+    );
+    await verify(
+      `${adminName}: the menu entry features "${doc.title}" and the list names it`,
+      async () => {
+        await expect(
+          admin.getByText(`Featured ${doc.title} on Home`),
+        ).toBeVisible({ timeout: 30000 });
+        const read = await apiAgain(reader, "GET", "/api/v1/home/featured");
+        expect(read.status).toBe(200);
+        expect(read.body?.items?.[0]?.publicationId).toBe(doc.publicationId);
+      },
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(
+      `${who}: the publication is the first card of New in Public, labelled Featured`,
+      async () => {
+        await expect
+          .poll(() => homeFirstPublicCard(reader), { timeout: 60000 })
+          .toEqual({ id: doc.id, label: "Featured" });
+      },
+    );
+    check(
+      `${who}: the label is not repeated on the card`,
+      (await reader
+        .locator(
+          `[data-slot="home-new-in-public"] [data-resource-id="${doc.id}"] [data-slot="home-featured-label"]`,
+        )
+        .count()) === 1,
+    );
+  } finally {
+    // Cleanup through the API (the withdrawing step has its own UI proof).
+    await homeFeaturedClear(admin);
+  }
+}
+
+/**
+ * DG-494: the administrator withdraws a featured publication ("Stop featuring" in its Home
+ * card's menu); the second account's Home no longer shows it as Featured. The step features
+ * its own publication first (through the API), so it does not depend on the step before it.
+ */
+async function homeFeaturedWithdrawnWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${readerName}: Featured on Home after withdrawal`;
+  const doc = await homeFeaturedPublication(admin, adminName, "withdrawn");
+  if (!doc.publicationId) return;
+  try {
+    const set = await api(admin, "PUT", "/api/v1/admin/home/featured", {
+      publicationIds: [doc.publicationId],
+    });
+    check(
+      `Setup: ${adminName} features "${doc.title}"`,
+      set.status === 200 && set.body?.items?.length === 1,
+      `${set.status} ${JSON.stringify(set.body)}`,
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(
+      `${who}: before withdrawal the card is first and labelled`,
+      () =>
+        expect
+          .poll(() => homeFirstPublicCard(reader), { timeout: 60000 })
+          .toEqual({ id: doc.id, label: "Featured" }),
+    );
+    await homeFeaturedMenuClick(
+      admin,
+      origin,
+      adminName,
+      doc,
+      "Stop featuring",
+    );
+    await verify(
+      `${adminName}: "Stop featuring" empties the featured list`,
+      async () => {
+        await expect(
+          admin.getByText(`${doc.title} is no longer featured on Home`),
+        ).toBeVisible({ timeout: 30000 });
+        const read = await apiAgain(reader, "GET", "/api/v1/home/featured");
+        expect(read.status).toBe(200);
+        expect(read.body?.items).toEqual([]);
+      },
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(
+      `${who}: no card on Home carries the Featured label any more`,
+      async () => {
+        await expect(
+          reader.locator('[data-slot="home-new-in-public"]'),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          reader.locator('[data-slot="home-featured-label"]'),
+        ).toHaveCount(0);
+      },
+    );
+  } finally {
+    await homeFeaturedClear(admin);
+  }
+}
+
+/** The announcement Home offers `page`'s account (the API read), or null. */
+const homeAnnouncementFor = async (page) =>
+  (await apiAgain(page, "GET", "/api/v1/home/announcement")).body
+    ?.announcement ?? null;
+
+/**
+ * DG-494: an administrator saves an announcement for Home in Settings › Announcements (a
+ * server with email off offers "Show on Home" in place of Send). A second account sees the
+ * sentence on Home, dismisses it, and after a reload it is gone for them; a third account still
+ * sees it. Needs email off (the walk's own hosted mode) so nothing is mailed, and no
+ * announcement already on Home for the second account.
+ */
+async function homeAnnouncementDismissWalk(
+  origin,
+  { admin, adminName, reader, readerName, third, thirdName, others = [] },
+) {
+  const who = `${readerName}: the Home announcement`;
+  const overview = await api(admin, "GET", "/api/v1/admin/announcements");
+  check(
+    `Setup: ${adminName} reads the announcements, and this server sends no email (the save only shows it on Home)`,
+    overview.status === 200 && overview.body?.email === false,
+    `${overview.status} email ${overview.body?.email}`,
+  );
+  const before = await homeAnnouncementFor(reader);
+  check(
+    `Setup: no announcement is on Home for ${readerName} yet`,
+    before === null,
+    JSON.stringify(before),
+  );
+  if (overview.body?.email !== false || before !== null) return;
+  const subject = `Walk Home news ${randomUUID().slice(0, 8)}`;
+  try {
+    const settings = await openSettings(admin, adminName);
+    await settings
+      .getByRole("tab", { name: "Announcements", exact: true })
+      .click();
+    const section = settings.locator(
+      '[data-settings-section="admin-announcements"]',
+    );
+    await section.locator('input[name="subject"]').fill(subject);
+    await section
+      .locator('textarea[name="text"]')
+      .fill("A walk-only note for Home.");
+    await section.getByRole("switch", { name: "Show on Home until" }).click();
+    await section.locator('[data-slot="announcement-send"]').click();
+    await verify(
+      `${adminName}: "Show on Home" saves the announcement until the chosen day`,
+      async () => {
+        await expect(admin.getByText(/^Showing on Home until /)).toBeVisible({
+          timeout: 30000,
+        });
+      },
+    );
+    await closeSettings(admin, settings);
+    await admin.evaluate(() => {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith("atlas.announcement-draft"))
+          sessionStorage.removeItem(key);
+    });
+
+    const line = (page) => page.locator('[data-slot="home-announcement"]');
+    await freshHome(reader, origin, readerName);
+    await verify(`${who}: Home shows the sentence`, () =>
+      expect(
+        line(reader).locator('[data-slot="home-announcement-text"]'),
+      ).toHaveText(subject, { timeout: 60000 }),
+    );
+    // Home hides the line at once and records the dismissal in the background; the reload
+    // below waits for the server's answer so it does not cut that request off.
+    const dismissed = reader.waitForResponse(
+      (answer) =>
+        answer.request().method() === "POST" &&
+        /\/api\/v1\/home\/announcement\/[^/]+\/dismiss$/.test(answer.url()),
+      { timeout: 30000 },
+    );
+    await line(reader)
+      .locator('[data-slot="home-announcement-dismiss"]')
+      .click();
+    await verify(`${who}: Dismiss takes the line away at once`, () =>
+      expect(line(reader)).toHaveCount(0),
+    );
+    await verify(`${who}: the server records the dismissal`, async () =>
+      expect((await dismissed).status()).toBe(204),
+    );
+    await freshHome(reader, origin, readerName);
+    await verify(`${who}: after a reload it stays gone`, async () => {
+      await expect(
+        reader.locator('[data-slot="home-new-in-public"]'),
+      ).toBeVisible({ timeout: 60000 });
+      await expect(line(reader)).toHaveCount(0);
+      expect(await homeAnnouncementFor(reader)).toBeNull();
+    });
+    await freshHome(third, origin, thirdName);
+    await verify(
+      `${thirdName}: the announcement the second account dismissed is still on Home`,
+      () =>
+        expect(
+          line(third).locator('[data-slot="home-announcement-text"]'),
+        ).toHaveText(subject, { timeout: 60000 }),
+    );
+  } finally {
+    // An announcement cannot be cleared through the UI (it ends on its date), so later steps do
+    // not meet it: each account that may still be shown it dismisses it through the API.
+    for (const page of [admin, third, ...others]) {
+      const left = await homeAnnouncementFor(page);
+      if (left?.subject === subject)
+        await api(page, "POST", `/api/v1/home/announcement/${left.id}/dismiss`);
+    }
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -98789,6 +99098,30 @@ function walkSteps(origin) {
         ...(await chris(w)),
         second: await w.page("dana"),
         secondName: PEOPLE.dana,
+      }),
+    ),
+    // DG-494: Featured on Home (shown first with the label, then withdrawn) and the announcement
+    // line (dismissed by one account, still there for another): Dana is the second account,
+    // Chris the third; neither owns a document.
+    ...[homeFeaturedShownFirstWalk, homeFeaturedWithdrawnWalk].map((fn) =>
+      step(fn, async (w) =>
+        fn(origin, {
+          ...(await w.admin()),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+        }),
+      ),
+    ),
+    // An account first signed in after this step (a fresh account) still sees the announcement
+    // until its date, so a later fresh-account Home step must run before this one.
+    step(homeAnnouncementDismissWalk, async (w) =>
+      homeAnnouncementDismissWalk(origin, {
+        ...(await w.admin()),
+        reader: await w.page("dana"),
+        readerName: PEOPLE.dana,
+        third: await w.page("chris"),
+        thirdName: PEOPLE.chris,
+        others: [await w.page("bea")],
       }),
     ),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.

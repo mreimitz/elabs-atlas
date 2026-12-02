@@ -1157,6 +1157,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-212: the summary edit; gates with c.authenticate(tx).
     "history-services.mjs": 1,
     // DG-488: Home's mark-seen write; gates with c.authenticate(tx).
+    // DG-494: the administrator's featured list; gates through
+    // administrator(tx), which calls c.authenticate(tx) first.
+    "home-featured-services.mjs": 1,
     "home-pins-services.mjs": 1,
     "home-since-services.mjs": 1,
     "profile-services.mjs": 4,
@@ -1182,8 +1185,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // claim of its record, each batch's claim (all through administrator(tx),
     // which gates with c.authenticate(tx) first), each batch's outcome, the
     // stop that fails the rest and the final settle (gate directly with
-    // c.authenticate(tx)).
-    "announcement-services.mjs": 7,
+    // c.authenticate(tx)). DG-494: marking an announcement for Home
+    // (through administrator(tx), which gates with c.authenticate(tx) first)
+    // and a person's Home dismissal (gates directly with c.authenticate(tx)).
+    "announcement-services.mjs": 9,
     // DG-323 deliverable B: the DG-178 design change writes are refused (no
     // transaction; design-change-services.mjs has none any more). The fold's
     // marker (recordFold and its audit) gates directly with c.authenticate(tx)

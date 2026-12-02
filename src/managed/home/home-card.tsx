@@ -41,9 +41,12 @@ export const HOME_CARD_GRID_FOUR =
 /** The kind's word and its glyph, then the place: "Document · Personal › Documents". */
 export function KindLine({
   kind,
+  label,
   children,
 }: {
   kind: DocumentKind;
+  /** DG-494: "Featured", before the kind, in the primary text colour. Never a badge. */
+  label?: ReactNode;
   children?: ReactNode;
 }) {
   const Icon = kindListIcon(kind);
@@ -56,6 +59,14 @@ export function KindLine({
     >
       <Icon aria-hidden="true" className="size-4 shrink-0" />
       <span className="truncate">
+        {label ? (
+          <>
+            <span className="text-primary-text" data-slot="home-featured-label">
+              {label}
+            </span>
+            {" · "}
+          </>
+        ) : null}
         {assetKind(kind).label}
         {children}
       </span>
@@ -69,12 +80,17 @@ export function HomeCard({
   title,
   kindLine,
   stateLine,
+  featured = false,
+  summaryText,
 }: {
   id: string;
   kind: DocumentKind;
   title: string;
   kindLine: ReactNode;
   stateLine: ReactNode;
+  /** DG-494: the reader's wide card (`CoverCard`'s own `featured` layout), with its summary. */
+  featured?: boolean;
+  summaryText?: string | null;
 }) {
   const { ref, visible } = usePreviewVisible();
   // A Markdown document (DG-136) has no drawing to compile: its card shows its own cover.
@@ -101,20 +117,21 @@ export function HomeCard({
   return (
     <CoverCard
       resourceId={id}
-      compact
+      featured={featured}
+      compact={!featured}
       cover={
         <div ref={ref} className="h-full">
           {markdown && document ? (
-            <AssetCover listing={document} compact />
+            <AssetCover listing={document} compact={!featured} />
           ) : markdown ? (
-            <AssetPlaceholder kind={kind} compact />
+            <AssetPlaceholder kind={kind} compact={!featured} />
           ) : (
             <DiagramCardPreview
               compiled={cover.status === "ready" ? cover.compiled : null}
               title={title}
               identity={document ? pictureKey(document) : `${id}:loading`}
               loading={cover.status === "loading"}
-              compact
+              compact={!featured}
             />
           )}
         </div>
@@ -124,15 +141,32 @@ export function HomeCard({
         <a
           href={toHash({ kind: "managed", view: "document", id })}
           data-managed-home-document={id}
-          className={titleClassName({ card: true, dense: true })}
+          className={titleClassName({
+            card: true,
+            featured,
+            dense: !featured,
+          })}
         >
           <TitleText title={title} />
         </a>
       }
       summary={
-        <span data-slot="home-card-state" className="text-caption">
-          {stateLine}
-        </span>
+        featured ? (
+          summaryText ? (
+            <span data-slot="home-card-summary">{summaryText}</span>
+          ) : undefined
+        ) : (
+          <span data-slot="home-card-state" className="text-caption">
+            {stateLine}
+          </span>
+        )
+      }
+      extra={
+        featured ? (
+          <span data-slot="home-card-state" className="text-caption">
+            {stateLine}
+          </span>
+        ) : undefined
       }
       avatar={<span hidden />}
       location=""

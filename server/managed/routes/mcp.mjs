@@ -505,6 +505,9 @@ const pastWriteBound = (text) =>
  *   (mcpReaderMarksAdapter, DG-143) are optional and add the activity facade
  *   (DG-335 E2a), each verb over its route's adapter; `deletions` adds the
  *   trash facade (deleted folders, GitHub #16).
+ *   `homeFeatured` (homeFeaturedAdapter, DG-494) is optional and, with
+ *   `admin`, adds admin_home_featured over the same service as the Home
+ *   featured routes.
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
@@ -608,6 +611,7 @@ export function mcpAdapter({
   skills,
   toolGroups,
   retries,
+  homeFeatured,
 } = {}) {
   const adapters = {
     reads,
@@ -658,6 +662,8 @@ export function mcpAdapter({
       (!hasMethods(usedIn, USED_IN_METHODS) || !paged(usedIn))) ||
     (mcpReaderMarks !== undefined &&
       !hasMethods(mcpReaderMarks, READER_MARK_METHODS)) ||
+    (homeFeatured !== undefined &&
+      !hasMethods(homeFeatured, ["featured", "setFeatured"])) ||
     (historyTimeline !== undefined &&
       (!hasMethods(historyTimeline, HISTORY_TIMELINE_METHODS) ||
         !paged(historyTimeline))) ||
@@ -747,6 +753,7 @@ export function mcpAdapter({
       writes: mcpWrites,
       folderPublications,
       admin,
+      homeFeatured,
       sessions,
       illustrationBuild,
       validation,

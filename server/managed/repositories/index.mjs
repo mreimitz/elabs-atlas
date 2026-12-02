@@ -25,6 +25,7 @@ import { searchTextRepositories } from "./search-text.mjs";
 import { projectRepositories } from "./projects.mjs";
 import { feedbackRepositories } from "./feedback.mjs";
 import { announcementRepositories } from "./announcements.mjs";
+import { homeAnnouncementRepositories } from "./home-announcements.mjs";
 import { tagRepositories } from "./tags.mjs";
 import { themeArtworkRepositories } from "./theme-artwork.mjs";
 import { importSourceRepositories } from "./import-sources.mjs";
@@ -62,6 +63,7 @@ export function attachRepositories(tx) {
     projectRepositories(tx),
     feedbackRepositories(tx),
     announcementRepositories(tx),
+    homeAnnouncementRepositories(tx),
     tagRepositories(tx),
     themeArtworkRepositories(tx),
     importSourceRepositories(tx),

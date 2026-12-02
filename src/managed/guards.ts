@@ -1696,6 +1696,138 @@ export function parseSinceList(value: unknown): SinceList {
     total: integer(v.total, "SinceList.total", 0, 100),
   };
 }
+// ── Home: Featured and the announcement (DG-494, draft contract section 5) ──────────────
+
+/**
+ * One featured publication (`GET /home/featured`): the listing's item plus, when the publication
+ * has them, its `summary` and the people's `views30d` (own views excluded) for the reader's wide
+ * card. A withdrawn publication or one that left Public is already dropped by the server.
+ */
+export interface HomeFeaturedItem extends PublishedDocumentItem {
+  summary?: string;
+  views30d?: number;
+}
+
+export interface HomeFeatured {
+  items: HomeFeaturedItem[];
+}
+
+/** At most two publications are featured. */
+export const HOME_FEATURED_MAX = 2;
+
+export function parseHomeFeaturedItem(
+  value: unknown,
+  where = "HomeFeaturedItem",
+): HomeFeaturedItem {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    fail(where);
+  const { summary, views30d, ...listing } = value as Obj;
+  const out: HomeFeaturedItem = parsePublishedDocumentItem(listing, where);
+  if (summary !== undefined)
+    out.summary = string(summary, `${where}.summary`, {
+      min: 1,
+      max: 1024,
+      pattern: PLAIN_TEXT,
+    });
+  if (views30d !== undefined)
+    out.views30d = integer(
+      views30d,
+      `${where}.views30d`,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+  return out;
+}
+
+export function parseHomeFeatured(value: unknown): HomeFeatured {
+  const v = shape(value, "HomeFeatured", ["items"]);
+  return {
+    items: array(
+      v.items,
+      "HomeFeatured.items",
+      HOME_FEATURED_MAX,
+      parseHomeFeaturedItem,
+    ),
+  };
+}
+
+/** One block of the announcement's body: a paragraph or a list (never HTML). */
+export type HomeAnnouncementBlock =
+  | { kind: "p"; text: string }
+  | { kind: "ul" | "ol"; start: number; items: string[] };
+
+/**
+ * The one current announcement (`GET /home/announcement`): `text` is the subject cut to one plain
+ * sentence by the server; `subject` and `blocks` are the full note for the "Read the note" dialog.
+ * There is no link field (ruling 4).
+ */
+export interface HomeAnnouncement {
+  id: string;
+  text: string;
+  subject: string;
+  blocks: HomeAnnouncementBlock[];
+}
+
+/** The answer: the announcement, or `null` when none is current for the person. */
+export interface HomeAnnouncementAnswer {
+  announcement: HomeAnnouncement | null;
+}
+
+/**
+ * What the server's announcement text (10000 characters, server/managed/announcement-text.mjs)
+ * can produce: a block or list item as long as the whole text, and as many blocks or items as
+ * the shortest one allows ("a" and a blank line is 3 characters, "- a" and a break 4).
+ */
+const HOME_NOTE_TEXT_MAX = 10000;
+const HOME_NOTE_BLOCKS_MAX = 5000;
+
+function parseHomeAnnouncementBlock(
+  value: unknown,
+  where: string,
+): HomeAnnouncementBlock {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    fail(where);
+  if ((value as Obj).kind === "p") {
+    const p = shape(value, where, ["kind", "text"]);
+    return {
+      kind: "p",
+      text: string(p.text, `${where}.text`, { max: HOME_NOTE_TEXT_MAX }),
+    };
+  }
+  const l = shape(value, where, ["kind", "start", "items"]);
+  return {
+    kind: oneOf(l.kind, `${where}.kind`, ["ul", "ol"] as const),
+    start: integer(l.start, `${where}.start`, 0, Number.MAX_SAFE_INTEGER),
+    items: array(l.items, `${where}.items`, HOME_NOTE_BLOCKS_MAX, (item, w) =>
+      string(item, w, { max: HOME_NOTE_TEXT_MAX }),
+    ),
+  };
+}
+
+export function parseHomeAnnouncement(value: unknown): HomeAnnouncementAnswer {
+  const v = shape(value, "HomeAnnouncement", ["announcement"]);
+  return {
+    announcement: nullable(
+      v.announcement,
+      "HomeAnnouncement.announcement",
+      (a, w) => {
+        const x = shape(a, w, ["id", "text", "subject", "blocks"]);
+        return {
+          id: string(x.id, `${w}.id`, { min: 1, max: 256 }),
+          text: string(x.text, `${w}.text`, { min: 1, max: 255 }),
+          subject: string(x.subject, `${w}.subject`, { min: 1, max: 255 }),
+          blocks: array(
+            x.blocks,
+            `${w}.blocks`,
+            HOME_NOTE_BLOCKS_MAX,
+            parseHomeAnnouncementBlock,
+          ),
+        };
+      },
+    ),
+  };
+}
+
 export const parseDeletedDocumentPage = pageOf(
   "DeletedDocumentPage",
   parseDeletedDocument,

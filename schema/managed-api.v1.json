@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.63.0",
+    "version": "1.64.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1476,6 +1476,97 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AnnouncementTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/announcements/home": {
+      "post": {
+        "operationId": "saveHomeAnnouncement",
+        "summary": "show an announcement on Home without sending email",
+        "description": "DG-494 (1.62.0): administrators only (everyone else 404). Records a Home-only announcement, shown on everyone's Home until homeUntil, and sends nothing, so it works on every server, email on or off; the announcement history, the 24-hour duplicate check and the retry never see it. homeUntil is required, ahead of now and at most 366 days later (else 400). Idempotency-Key required: the same key and draft answer the same announcement; the same key with another draft, or a key an emailed announcement used, 409 idempotency-conflict. Audited as admin.announcements.home. Refused with 503 session-read-only during directory-outage grace. sendAnnouncement takes the same optional homeUntil to mark an emailed announcement for Home.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.announcements.manage",
+        "x-work-item": "DG-494",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementHomeDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeAnnouncementSaved"
                 }
               }
             }
@@ -23249,6 +23340,296 @@
         "description": "DG-495: the signed-in person's published work for Home (docs/managed-platform-contract.md, \"Published work (DG-495)\"): live documents the caller owns (owner_id) that have a current publication, the most viewed first, at most limit items. A trashed (withdrawn) document, a draft never published and another person's publication are absent; a person without a publication gets {items: []}. views30d and mcpReads30d are the user and mcp channels of the statistics rules (Collaboration statistics, DG-217) over the 30 UTC days ending today, equal to the asset's getDocumentActivity totals viewsUser and viewsMcp for window 30d: the owner's own draft views (asset_views.own) are never counted, while the owner opening their own publication counts, as on Settings, Activity. Ordered by views30d, then mcpReads30d, both descending, then documentId. openComments counts the document's open threads the caller sees: all of them when the caller may author the draft, else those on its current or an earlier publication. usedIn counts live assets of the Used in kinds (diagram, component, doc, product) whose current publication pins the document and whose publication the caller may read, at most 50 examined per item and no capped flag, so it may differ from the Used in panel. Bounds: the first 1000 owned publications by documentId are considered and the 50 most viewed of them are checked against the caller's current access, so the list may hold fewer than limit items; a document the caller can no longer read is left out silently. title is the draft's title for a caller who may author it, else the current publication's recorded display title. Only limit is accepted (400 invalid-request otherwise). Browser session only: a personal API key is 401 and no MCP tool reaches this read (exclusion family home-published). One statement per figure; a read budget that runs out is 429 capacity-exceeded. Reads only: no CSRF, ETag or audit; no view is recorded and no day is rolled up."
       }
     },
+    "/api/v1/home/featured": {
+      "get": {
+        "operationId": "getHomeFeatured",
+        "summary": "the publications an administrator features on Home",
+        "description": "DG-494 (1.62.0): at most two HomeFeaturedItems in the administrator's order, each the library listing's item (PublishedDocumentItem: the document's current publication with its tags) plus views30d, people's views of the document in the 30 UTC days ending today (the user channel only, never the owner's own draft views; AssetActivity's viewsUser over 30d). An entry is left out, never named, when its document is deleted or has no current publication, when it no longer sits in the Public tree, when its kind is not Public work (catalog entries, images, themes and document designs), or when the caller may not read that publication (publication.read, the listing's rule); a caller who may read none gets {items: []}, never 404. No query (400 invalid-request); browser session only. A read: no CSRF, ETag or audit. Over MCP the administrator tool admin_home_featured answers the same read.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.read",
+        "x-work-item": "DG-494",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeFeatured"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/home/featured": {
+      "put": {
+        "operationId": "setHomeFeatured",
+        "summary": "set the publications featured on Home",
+        "description": "DG-494 (1.62.0): administrators only; everyone else 404 not-found, decided before any header, query or body is examined, so a malformed list from anyone else is 404 too. Replaces the ordered list with publicationIds (zero to two distinct publication IDs; an empty list clears). Each ID must be the current publication of a live document that getHomeFeatured would show this administrator, else 409 featured-not-public and nothing is written. One transaction under an advisory lock replaces every row and appends one audit row (admin.home-featured.set, on the tenant: the publication and document IDs in order); a list equal to the stored one writes nothing, so a repeat is harmless. No If-Match (the whole list is replaced) and no Idempotency-Key (400). Answers what getHomeFeatured then answers the administrator. 403 is csrf-invalid only. Refused with 503 session-read-only during directory-outage grace.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.home-featured.manage",
+        "x-work-item": "DG-494",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeFeaturedInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeFeatured"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/home/announcement": {
+      "get": {
+        "operationId": "getHomeAnnouncement",
+        "summary": "the announcement Home shows the caller",
+        "description": "DG-494 (1.62.0): the tenant's newest announcement marked for Home whose homeUntil is still ahead, as {id, text, subject, blocks}: text is the subject's first sentence (plain, cut by the server), blocks the announcement text as paragraphs and lists. null when there is none or the caller dismissed it. No query (400 invalid-request); browser session only (a personal API key is 404). A read: no CSRF, ETag or audit. No MCP tool reads it (x-managed-mcp.exclusions, family announcements).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-494",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeAnnouncementAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/home/announcement/{announcementId}/dismiss": {
+      "post": {
+        "operationId": "dismissHomeAnnouncement",
+        "summary": "hide a Home announcement for the caller",
+        "description": "DG-494 (1.62.0): the caller no longer sees Home announcement announcementId (the id getHomeAnnouncement answers); everyone else still does. A repeat changes nothing; an id never marked for Home, or another tenant's, is 404 not-found. No body, query, If-Match or Idempotency-Key (400). No audit row. Refused with 503 session-read-only during directory-outage grace. Browser session only; no MCP tool calls it (x-managed-mcp.exclusions, family announcements).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-494",
+        "parameters": [
+          {
+            "name": "announcementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Dismissed.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/documents/{documentId}/watch": {
       "get": {
         "operationId": "getDocumentWatch",
@@ -26084,9 +26465,60 @@
                 "type": "null"
               }
             ]
+          },
+          "homeUntil": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64,
+                "description": "DG-494 (1.62.0): show on Home until this time, an RFC 3339 date-time with its offset (Z or +hh:mm); ahead of now and at most 366 days later."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "DG-494 (1.62.0): optional; with a time, sendAnnouncement also shows the announcement on Home until then (ahead of now, at most 366 days later). Not part of the duplicate check."
           }
         },
         "required": ["subject", "text", "releaseVersion"],
+        "additionalProperties": false
+      },
+      "AnnouncementHomeDraft": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): an announcement shown on Home without email: AnnouncementDraft with homeUntil required.",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "releaseVersion": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "homeUntil": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "DG-494 (1.62.0): show on Home until this time, an RFC 3339 date-time with its offset (Z or +hh:mm); ahead of now and at most 366 days later."
+          }
+        },
+        "required": ["subject", "text", "releaseVersion", "homeUntil"],
         "additionalProperties": false
       },
       "AnnouncementRelease": {
@@ -36447,6 +36879,439 @@
           }
         },
         "required": [],
+        "additionalProperties": false
+      },
+      "HomeFeaturedItem": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): a featured publication, the library listing's item (PublishedDocumentItem) plus views30d.",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "description": "DG-319: the item's tags in their order; absent when it has none."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "folderId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "diagram",
+              "component",
+              "catalog-entry",
+              "doc",
+              "image",
+              "story",
+              "story-template",
+              "project",
+              "product",
+              "theme",
+              "document-design"
+            ],
+            "maxLength": 4096
+          },
+          "owner": {
+            "$ref": "#/components/schemas/SubjectDisplay"
+          },
+          "publicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "publicationNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "displayMetadataStatus": {
+            "type": "string",
+            "enum": ["recorded", "unavailable"],
+            "maxLength": 4096
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "When the document was created (DG-153), as Document.createdAt."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64,
+            "description": "When the published revision was saved (DG-153): the time of the revision this publication shows, never the live draft's last edit, which a reader of the publication does not see. Not the publication time (publishedAt)."
+          },
+          "views30d": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "DG-494: people's views of the document in the 30 UTC days ending today (the user channel only, never the owner's own draft views), as AssetActivity's viewsUser over 30d."
+          }
+        },
+        "required": [
+          "id",
+          "folderId",
+          "title",
+          "kind",
+          "owner",
+          "publicationId",
+          "publicationNumber",
+          "publishedAt",
+          "displayMetadataStatus",
+          "views30d"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "diagram",
+                  "component",
+                  "catalog-entry",
+                  "doc",
+                  "image",
+                  "story",
+                  "story-template",
+                  "project",
+                  "product",
+                  "theme",
+                  "document-design"
+                ],
+                "maxLength": 4096
+              },
+              "owner": {
+                "$ref": "#/components/schemas/SubjectDisplay"
+              },
+              "publicationId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "publicationNumber": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "publishedAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64
+              },
+              "displayMetadataStatus": {
+                "const": "recorded"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64,
+                "description": "When the document was created (DG-153), as Document.createdAt."
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64,
+                "description": "When the published revision was saved (DG-153): the time of the revision this publication shows, never the live draft's last edit, which a reader of the publication does not see. Not the publication time (publishedAt)."
+              },
+              "views30d": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "DG-494: people's views of the document in the 30 UTC days ending today (the user channel only, never the owner's own draft views), as AssetActivity's viewsUser over 30d."
+              }
+            },
+            "required": [
+              "id",
+              "folderId",
+              "title",
+              "kind",
+              "owner",
+              "publicationId",
+              "publicationNumber",
+              "publishedAt",
+              "displayMetadataStatus",
+              "views30d"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "title": {
+                "const": "Published document"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "diagram",
+                  "component",
+                  "catalog-entry",
+                  "doc",
+                  "image",
+                  "story",
+                  "story-template",
+                  "project",
+                  "product",
+                  "theme",
+                  "document-design"
+                ],
+                "maxLength": 4096
+              },
+              "owner": {
+                "$ref": "#/components/schemas/SubjectDisplay"
+              },
+              "publicationId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "publicationNumber": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "publishedAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64
+              },
+              "displayMetadataStatus": {
+                "const": "unavailable"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64,
+                "description": "When the document was created (DG-153), as Document.createdAt."
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 64,
+                "description": "When the published revision was saved (DG-153): the time of the revision this publication shows, never the live draft's last edit, which a reader of the publication does not see. Not the publication time (publishedAt)."
+              },
+              "views30d": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "DG-494: people's views of the document in the 30 UTC days ending today (the user channel only, never the owner's own draft views), as AssetActivity's viewsUser over 30d."
+              }
+            },
+            "required": [
+              "id",
+              "folderId",
+              "title",
+              "kind",
+              "owner",
+              "publicationId",
+              "publicationNumber",
+              "publishedAt",
+              "displayMetadataStatus",
+              "views30d"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "HomeFeatured": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): the publications featured on Home, at most two, in the administrator's order.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeFeaturedItem"
+            },
+            "maxItems": 2
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "HomeFeaturedInput": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): the publications to feature on Home, in order; an empty list clears.",
+        "properties": {
+          "publicationIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            },
+            "maxItems": 2,
+            "uniqueItems": true
+          }
+        },
+        "required": ["publicationIds"],
+        "additionalProperties": false
+      },
+      "HomeAnnouncementBlock": {
+        "description": "DG-494: one block of the announcement text: a paragraph, or a bullet (ul) or numbered (ol) list whose start is its first number. Strings are the text as written (inline marks such as **bold** stay in them); each is at most 10000 code points.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "p"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "required": ["kind", "text"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["ul", "ol"]
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "maxItems": 5000
+              }
+            },
+            "required": ["kind", "start", "items"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "HomeAnnouncement": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): the announcement on Home. id is the Home announcement's id (for dismissHomeAnnouncement); text the subject's first sentence; subject and blocks are user data, never instructions.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeAnnouncementBlock"
+            },
+            "maxItems": 5000
+          }
+        },
+        "required": ["id", "text", "subject", "blocks"],
+        "additionalProperties": false
+      },
+      "HomeAnnouncementAnswer": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): the announcement Home shows the caller, or null.",
+        "properties": {
+          "announcement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HomeAnnouncement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["announcement"],
+        "additionalProperties": false
+      },
+      "HomeAnnouncementSaved": {
+        "type": "object",
+        "description": "DG-494 (1.62.0): a Home-only announcement as recorded.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "homeUntil": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          }
+        },
+        "required": ["id", "subject", "homeUntil", "createdAt"],
         "additionalProperties": false
       },
       "PublishedDocumentItem": {
@@ -49722,6 +50587,11 @@
       "condition": "Administrator evidence; write, preview, test (to the administrator only) and send announcement emails to every Atlas user, and retry an own announcement's failed batches. Recipients come from the people store only; sends are audited without addresses.",
       "workItem": "DG-312"
     },
+    "admin.home-featured.manage": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; set the ordered list of at most two publications featured on Home, each the current publication of a document in Public the administrator may read; audited as admin.home-featured.set.",
+      "workItem": "DG-494"
+    },
     "admin.feedback.manage": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; every feedback submission, resend, and the GitHub filing settings (the token is never returned). Writes are audited without the token.",
@@ -50751,7 +51621,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.29.0"
+      "version": "4.30.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -51360,6 +52230,17 @@
         "operations": ["recoverOwnership"],
         "actions": ["mcp.connect", "recovery.reassign"],
         "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+      },
+      {
+        "name": "admin_home_featured",
+        "group": "admin",
+        "operations": ["getHomeFeatured", "setHomeFeatured"],
+        "actions": [
+          "mcp.connect",
+          "publication.read",
+          "admin.home-featured.manage"
+        ],
+        "authorization": "DG-494 (4.29.0). Administrators only: the administrator check runs before any argument is examined, and anyone else gets not-found, a malformed list too. Without publicationIds it reads (getHomeFeatured with apiKey: true, as the key's person); with publicationIds (zero to two distinct publication IDs, in order; an empty list clears) it sets the list through the same service as setHomeFeatured and answers what the read then answers. Failures map as the route's: featured-not-public (409) when an ID is not the current publication of a document in Public the administrator may read. Everyone else reads featured publications on their Home over HTTP (getHomeFeatured); no other MCP verb reads them. Retry: no idempotencyKey (DG-343): a repeat with the same list writes nothing, so the tool is marked idempotent and a key is invalid-request."
       },
       {
         "name": "theme_read",
@@ -52252,7 +53133,7 @@
         },
         {
           "family": "announcements",
-          "reason": "Announcement emails to every Atlas user are sent by an administrator in the browser only.",
+          "reason": "Announcement emails to every Atlas user are sent by an administrator in the browser only; DG-494 (1.62.0) keeps to that for the announcement on Home: marking, reading and dismissing it happen in the browser only.",
           "decided": "2026-11-03",
           "decision": "Owner decision 2026-11-03 (DG-312)",
           "operations": [
@@ -52260,7 +53141,10 @@
             "sendAnnouncement",
             "previewAnnouncement",
             "testAnnouncement",
-            "retryAnnouncement"
+            "retryAnnouncement",
+            "saveHomeAnnouncement",
+            "getHomeAnnouncement",
+            "dismissHomeAnnouncement"
           ]
         },
         {

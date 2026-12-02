@@ -65,6 +65,7 @@ const ADAPTERS = [
   "moves",
   "folderPublications",
   "admin",
+  "homeFeatured",
   "sessions",
   "validation",
   "catalog",

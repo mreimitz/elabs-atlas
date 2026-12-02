@@ -53,6 +53,8 @@ import { createHomeSince } from "./home-since-services.mjs";
 import { createHomePins } from "./home-pins-services.mjs";
 import { createHomePublished } from "./home-published-services.mjs";
 import { homePublishedAdapter } from "./routes/home-published.mjs";
+import { createHomeFeatured } from "./home-featured-services.mjs";
+import { homeFeaturedAdapter } from "./routes/home-featured.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -71,7 +73,10 @@ import { createFeedbackServices } from "./feedback-services.mjs";
 import { createInvitationEmailLimit } from "./invitation-email.mjs";
 import { createGitHubClient, githubApiBase } from "./feedback-github.mjs";
 import { feedbackAdapter } from "./routes/feedback.mjs";
-import { announcementAdapter } from "./routes/announcements.mjs";
+import {
+  announcementAdapter,
+  homeAnnouncementAdapter,
+} from "./routes/announcements.mjs";
 import { createAnnouncementServices } from "./announcement-services.mjs";
 import { tagsAdapter } from "./routes/tags.mjs";
 import { themeArtworkAdapter } from "./routes/theme-artwork.mjs";
@@ -1790,17 +1795,23 @@ function composeWith({
       // DG-312 announcement emails: sent from the administrator's own
       // mailbox through the identity's directory, linking the configured
       // public origin, with the release notes About Atlas shows.
+      const announcementServices = (
+        seams.createAnnouncementServices ?? createAnnouncementServices
+      )({
+        ...serviceConfig,
+        directory: identity.principals,
+        mail,
+        origin: identityConfig.origin,
+        releases: announcementReleases,
+        logger: (event) => logSafely(logger ?? (() => {}), event),
+      });
       dependencies.announcements = announcementAdapter({
-        announcements: (
-          seams.createAnnouncementServices ?? createAnnouncementServices
-        )({
-          ...serviceConfig,
-          directory: identity.principals,
-          mail,
-          origin: identityConfig.origin,
-          releases: announcementReleases,
-          logger: (event) => logSafely(logger ?? (() => {}), event),
-        }),
+        announcements: announcementServices,
+      });
+      // DG-494: the announcement Home shows each person, and their
+      // dismissals, from the same services.
+      dependencies.homeAnnouncement = homeAnnouncementAdapter({
+        announcements: announcementServices,
       });
       const readerMarks = (seams.createReaderMarks ?? createReaderMarks)({
         ...catalogConfig,
@@ -2040,6 +2051,10 @@ function composeWith({
       dependencies.homePublished = homePublishedAdapter({
         published: createHomePublished(catalogConfig),
       });
+      // DG-494: the publications featured on Home (read; administrators set).
+      dependencies.homeFeatured = homeFeaturedAdapter({
+        featured: createHomeFeatured(catalogConfig),
+      });
       // DG-335: the inbox services for the hosted MCP inbox facade alone; this
       // adapter admits the personal API key as its own person (the routes
       // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
@@ -2168,6 +2183,8 @@ function composeWith({
           moves: dependencies.moves,
           folderPublications: dependencies.folderPublications,
           admin: dependencies.admin,
+          // DG-494: admin_home_featured, beside the administration tools.
+          homeFeatured: dependencies.homeFeatured,
           sessions: dependencies.sessions,
           catalog: dependencies.catalog,
           // DG-112 step 3: the component tools over DG-110's adapter (absent,

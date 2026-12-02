@@ -23,6 +23,10 @@ import { DOCUMENT_RENAME_BODY_BYTES } from "../routes/documents.mjs";
 import { MOVE_BODY_BYTES, previewError } from "../routes/moves.mjs";
 import { FOLDER_PUBLICATION_BODY_BYTES } from "../routes/folder-publications.mjs";
 import { ADMIN_BODY_BYTES, adminError } from "../routes/admin.mjs";
+import {
+  HOME_FEATURED_BODY_BYTES,
+  homeFeaturedError,
+} from "../routes/home-featured.mjs";
 import { PROPOSAL_BODY_BYTES } from "../routes/proposals.mjs";
 import { RESTORE_BODY_BYTES as HISTORY_RESTORE_BODY_BYTES } from "../routes/history.mjs";
 import { RESTORE_BODY_BYTES as DELETED_RESTORE_BODY_BYTES } from "../routes/deleted.mjs";
@@ -729,6 +733,7 @@ export function createManagedTools({
   moves,
   folderPublications,
   admin,
+  homeFeatured,
   sessions,
   skills,
   illustrationBuild = typeof sessions?.read === "function"
@@ -4345,6 +4350,60 @@ export function createManagedTools({
         },
       }),
     );
+    // DG-494: the publications featured on Home. One tool reads (no
+    // publicationIds) or sets them, over the services of GET
+    // /api/v1/home/featured and PUT /api/v1/admin/home/featured; the gate
+    // decides before any argument is examined, so anyone else gets
+    // not-found even for a malformed list. Everyone else reads featured
+    // publications on their Home over HTTP only.
+    if (homeFeatured)
+      tools.push(
+        // adminTool's gate with the featured write's own error map.
+        tool({
+          gate,
+          name: "admin_home_featured",
+          whenNot:
+            "publishing or listing publications; use the library and publication tools.",
+          errors: [
+            "invalid-request",
+            "not-found",
+            "featured-not-public",
+            "session-read-only",
+          ],
+          result: "`HomeFeatured` (`{items}`)",
+          operation: "`getHomeFeatured`, `setHomeFeatured`",
+          example: {
+            publicationIds: ["00000000-0000-4000-8000-000000000003"],
+          },
+          title: "Administration: featured on Home",
+          description:
+            "Administrators only (anyone else gets not-found): the publications featured first in New in Public on everyone's Home, at most two, in order, each with views30d (people's views in the last 30 days). Without publicationIds it reads them; with publicationIds (zero to two distinct publication IDs, in order; [] clears) it replaces the list and answers it. Each ID must be the current publication of a document in Public that you can read, else featured-not-public and nothing changes. Setting the same list again changes nothing.",
+          kind: "write",
+          idempotent: true,
+          retry: false,
+          mapError: homeFeaturedError,
+          maxBodyBytes: withEnvelope(HOME_FEATURED_BODY_BYTES),
+          properties: {
+            publicationIds: contractField(
+              "HomeFeaturedInput",
+              "publicationIds",
+              {
+                description:
+                  "The publication IDs to feature, in order (at most two, distinct); [] clears. Omit to read.",
+              },
+            ),
+          },
+          writeFor: (args) => args.publicationIds !== undefined,
+          run: ({ actor, args, requestId }) =>
+            args.publicationIds === undefined
+              ? homeFeatured.featured({ actor, apiKey: true })
+              : homeFeatured.setFeatured({
+                  actor,
+                  input: { publicationIds: args.publicationIds },
+                  requestId,
+                }),
+        }),
+      );
     // DG-420: read and change a theme or story template, administrators only.
     tools.push(
       ...designTools({

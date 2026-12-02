@@ -43,12 +43,16 @@ import { productRoutes } from "./products.mjs";
 import { statsRoutes } from "./stats.mjs";
 import { linkInfoRoutes } from "./link-info.mjs";
 import { feedbackRoutes } from "./feedback.mjs";
-import { announcementRoutes } from "./announcements.mjs";
+import {
+  announcementRoutes,
+  homeAnnouncementRoutes,
+} from "./announcements.mjs";
 import { tagRoutes } from "./tags.mjs";
 import { themeArtworkRoutes } from "./theme-artwork.mjs";
 import { eventRoutes } from "./events.mjs";
 import { homePinRoutes } from "./home-pins.mjs";
 import { homePublishedRoutes } from "./home-published.mjs";
+import { homeFeaturedRoutes } from "./home-featured.mjs";
 import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
 
 /** Reviewed session and sign-in protocol routes. */
@@ -162,6 +166,10 @@ const coreRoutes = defineRoutes([
  * session); 503 until the composition provides `dependencies.homePins`.
  * `homePublishedRoutes` (DG-495) answer the signed-in person's published work on Home (browser
  * session); 503 until the composition provides `dependencies.homePublished`.
+ * `homeFeaturedRoutes` (DG-494) read the publications featured on Home and let an administrator
+ * (everyone else 404) set them; 503 until the composition provides `dependencies.homeFeatured`.
+ * `homeAnnouncementRoutes` (DG-494) read the announcement Home shows the signed-in person and
+ * dismiss it; 503 until the composition provides `dependencies.homeAnnouncement`.
  */
 export const managedRouteFragments = Object.freeze([
   coreRoutes,
@@ -215,6 +223,8 @@ export const managedRouteFragments = Object.freeze([
   eventRoutes,
   homePinRoutes,
   homePublishedRoutes,
+  homeFeaturedRoutes,
+  homeAnnouncementRoutes,
 ]);
 const match = compileRoutes(managedRouteFragments);
 

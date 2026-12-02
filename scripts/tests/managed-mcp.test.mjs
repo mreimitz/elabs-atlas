@@ -127,6 +127,7 @@ import { PROPOSAL_BODY_BYTES } from "../../server/managed/routes/proposals.mjs";
 import { RESTORE_BODY_BYTES as HISTORY_RESTORE_BODY_BYTES } from "../../server/managed/routes/history.mjs";
 import { RESTORE_BODY_BYTES as DELETED_RESTORE_BODY_BYTES } from "../../server/managed/routes/deleted.mjs";
 import { ADMIN_BODY_BYTES } from "../../server/managed/routes/admin.mjs";
+import { HOME_FEATURED_BODY_BYTES } from "../../server/managed/routes/home-featured.mjs";
 import {
   PROJECT_APPLICATION_BODY_BYTES,
   PROJECT_BODY_BYTES,
@@ -949,6 +950,11 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         etag: ETAG2,
       }),
     },
+    // DG-494: admin_home_featured.
+    homeFeatured: {
+      featured: method("featured", { items: [] }),
+      setFeatured: method("setFeatured", { items: [] }),
+    },
     sessions: { read: method("session", { version: 2, mode: "managed" }) },
     catalog: {
       // One entry: the catalogRef component_create's valid call names.
@@ -1666,6 +1672,8 @@ const VALID = {
     reason: "Owner left",
     ticketReference: "INC-1",
   },
+  // DG-494: set the featured publications (omit publicationIds to read).
+  admin_home_featured: { publicationIds: [ID(20)] },
   // DG-420: the design tools (ID(18) a published theme, ID(19) a story template).
   theme_read: { documentId: ID(18) },
   story_template_read: { documentId: ID(19) },
@@ -1835,7 +1843,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.29.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0
+    version: "4.30.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1928,7 +1936,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.29.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0
+    version: "4.30.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0
   },
 };
 
@@ -2374,6 +2382,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "media" &&
       entry.name !== "design" &&
       entry.name !== "story" &&
+      // DG-494: reads without publicationIds, replaces the list with them.
+      entry.name !== "admin_home_featured" &&
       // DG-388 milestone 5: file_import creates a draft (in its job).
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put|import)$/.test(
         entry.name,
@@ -2394,6 +2404,9 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       // DG-343 (D4c): tools_enable sets the key's groups to a value, so a
       // repeat changes nothing; it takes no retry key (groups.mjs).
       entry.name === "tools_enable" ||
+      // DG-494: admin_home_featured replaces the list with the one given,
+      // so a repeat changes nothing; it takes no retry key.
+      entry.name === "admin_home_featured" ||
       (!/^[a-z]+$/.test(entry.name) &&
         ["etag", "expectedRevisionId", "expectedRevision"].some((name) =>
           schema.required.includes(name),
@@ -5544,6 +5557,7 @@ test("each tool bounds its request by its HTTP route's body limit, before valida
     admin_user_suspend: ADMIN_BODY_BYTES.suspension + ENVELOPE_BYTES,
     admin_set_administrator: ADMIN_BODY_BYTES.administrator + ENVELOPE_BYTES,
     admin_recover_owner: ADMIN_BODY_BYTES.recovery + ENVELOPE_BYTES,
+    admin_home_featured: HOME_FEATURED_BODY_BYTES + ENVELOPE_BYTES,
     project_create: PROJECT_BODY_BYTES + ENVELOPE_BYTES,
     project_set: PROJECT_BODY_BYTES + ENVELOPE_BYTES,
     project_stage_set: PROJECT_STAGE_BODY_BYTES + ENVELOPE_BYTES,

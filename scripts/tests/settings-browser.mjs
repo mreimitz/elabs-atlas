@@ -1156,6 +1156,26 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
     }
     if (method === "POST" && path === "/api/v1/me/home/seen")
       return route.fulfill({ status: 204, body: "" });
+    // DG-494: the featured publications and the announcement marked for Home. A test may seed
+    // `data.homeFeatured` (items in the listing's shape, with optional `summary` and `views30d`)
+    // and `data.homeAnnouncement` (`{ id, text, subject, blocks }`); the default is none of either.
+    // A dismissal is remembered in `data.homeDismissed` and the read then answers none.
+    if (method === "GET" && path === "/api/v1/home/featured")
+      return route.fulfill(
+        json(200, { items: (data.homeFeatured ?? []).slice(0, 2) }),
+      );
+    if (method === "GET" && path === "/api/v1/home/announcement") {
+      const note = data.homeAnnouncement ?? null;
+      const hidden = note && (data.homeDismissed ?? []).includes(note.id);
+      return route.fulfill(json(200, { announcement: hidden ? null : note }));
+    }
+    const dismissal = /^\/api\/v1\/home\/announcement\/([^/]+)\/dismiss$/.exec(
+      path,
+    );
+    if (method === "POST" && dismissal) {
+      (data.homeDismissed ??= []).push(decodeURIComponent(dismissal[1]));
+      return route.fulfill({ status: 204, body: "" });
+    }
     if (method === "GET" && path === "/api/v1/documents") {
       const folderId = url.searchParams.get("folderId");
       const view = url.searchParams.get("view");

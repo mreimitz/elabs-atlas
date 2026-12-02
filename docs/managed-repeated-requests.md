@@ -11,7 +11,8 @@ listed below exactly once, so a new write cannot be added without saying what it
 
 - **`Idempotency-Key`.** The operations that declare the header keep the first answer under the
   key and answer a repeat with it, so the write happens once: `submitFeedback`,
-  `sendAnnouncement`, `approveProposal`, `approveFolderPublication` and `promoteImage` require
+  `sendAnnouncement`, `saveHomeAnnouncement` (DG-494: the same key and draft answer the same
+  Home announcement), `approveProposal`, `approveFolderPublication` and `promoteImage` require
   it; `sendShareEmail`, `sendDocumentShareEmail` and `sendInvitationEmail` take it optionally
   (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
   `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below). The test
@@ -179,6 +180,10 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `previewFolderPublication`: writes nothing.
 - `continueFolderPublication`: a finished or stopped publication is answered as it is.
 - `followProject`: following again changes nothing.
+- `setHomeFeatured`: a repeat replaces the whole ordered list with the same list; a third
+  publication is refused either way.
+- `dismissHomeAnnouncement`: the dismissal is stored once per person and announcement (its primary
+  key); a repeat answers 204 and changes nothing.
 - `unfollowProject`: an unfollowed project stays unfollowed.
 
 ## Refused when repeated

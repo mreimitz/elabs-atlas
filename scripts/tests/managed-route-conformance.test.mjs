@@ -187,6 +187,7 @@ const VALID_INPUT = Object.freeze({
     ].join("\r\n"),
   },
   "POST admin-announcements-send": { headers: ONE_TIME },
+  "POST admin-announcements-home": { headers: ONE_TIME },
 });
 
 /**

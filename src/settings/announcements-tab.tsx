@@ -24,6 +24,7 @@ import {
   Checkbox,
   ConfirmDialog,
   DialogSection,
+  Input,
   Label,
   Select,
   SelectContent,
@@ -32,6 +33,7 @@ import {
   SelectValue,
   StatePanel,
   StatusBadge,
+  Switch,
   Text,
   Textarea,
   toast,
@@ -53,6 +55,9 @@ import {
   ANNOUNCEMENT_LIMITS,
   announcementsClient,
   clearStoredComposer,
+  homeDateLimits,
+  homeUntilFor,
+  localDateString,
   readStoredComposer,
   sameDraft,
   sendKeyFor,
@@ -111,11 +116,32 @@ export function mailRefusal(
   return { kind: "message", message: announcementErrorMessage(error) };
 }
 
-/** The confirmation's words for `recipients` people, and the untested warning when it applies. */
-export function sendConfirmation(recipients: number, tested: boolean) {
+/** `YYYY-MM-DD` as a person reads a day ("Dec 12, 2026"). */
+export function homeDayLabel(date: string): string {
+  const [year, month, day] = date.split("-").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  return new Date(year, month - 1, day).toLocaleDateString("en", {
+    dateStyle: "medium",
+  });
+}
+
+/**
+ * The confirmation's words for `recipients` people, and the untested warning when it applies.
+ * `homeDay` (DG-494): the day "show on Home until" names, or `null` when it is off.
+ */
+export function sendConfirmation(
+  recipients: number,
+  tested: boolean,
+  homeDay: string | null = null,
+) {
   return {
     title: ANNOUNCEMENT_LABELS.confirmTitle,
-    description: ANNOUNCEMENT_LABELS.confirmDescription(recipients),
+    description:
+      ANNOUNCEMENT_LABELS.confirmDescription(recipients) +
+      (homeDay ? ` ${ANNOUNCEMENT_LABELS.homeAlso(homeDay)}` : ""),
     confirmLabel: ANNOUNCEMENT_LABELS.confirmLabel(recipients),
     warning: tested ? null : ANNOUNCEMENT_LABELS.untested,
   };
@@ -172,6 +198,7 @@ export function AdminAnnouncementsTab({
   storage = sessionDraftStorage(),
   newKey,
   debounceMs = PREVIEW_DEBOUNCE_MS,
+  now = () => new Date(),
 }: {
   paused?: boolean;
   /** The signed-in administrator: their draft is kept under their own key. */
@@ -181,6 +208,8 @@ export function AdminAnnouncementsTab({
   /** Makes a send key (tests pin it). */
   newKey?: () => string;
   debounceMs?: number;
+  /** The clock "show on Home until" counts from (tests pin it). */
+  now?: () => Date;
 }) {
   const id = useId();
   const [stored] = useState(() => readStoredComposer(storage, selfId));
@@ -193,6 +222,10 @@ export function AdminAnnouncementsTab({
   );
   const [release, setRelease] = useState<string | null>(
     stored?.releaseVersion ?? null,
+  );
+  // DG-494: the switch is on while a day is kept; turning it on proposes a week ahead.
+  const [homeDate, setHomeDate] = useState<string | null>(
+    stored?.homeDate ?? null,
   );
   const [pending, setPending] = useState<StoredComposer["pending"]>(
     stored?.pending ?? null,
@@ -256,6 +289,11 @@ export function AdminAnnouncementsTab({
       ? ANNOUNCEMENT_LABELS.messageTooLong
       : null;
   const valid = subjectError === null && textError === null;
+  const homeOn = homeDate !== null;
+  const homeUntil = homeDate === null ? null : homeUntilFor(homeDate, now());
+  const homeError =
+    homeOn && homeUntil === null ? ANNOUNCEMENT_LABELS.homeDateInvalid : null;
+  const homeLimits = homeDateLimits(now());
 
   // Keep the draft (and the key of a pressed send) across a reload or the consent sign-in.
   useEffect(() => {
@@ -268,9 +306,19 @@ export function AdminAnnouncementsTab({
       text,
       includeNotes,
       releaseVersion: release,
+      ...(homeDate ? { homeDate } : {}),
       pending,
     });
-  }, [storage, selfId, subject, text, includeNotes, release, pending]);
+  }, [
+    storage,
+    selfId,
+    subject,
+    text,
+    includeNotes,
+    release,
+    homeDate,
+    pending,
+  ]);
 
   // The preview of a complete draft, a moment after the last change.
   useEffect(() => {
@@ -323,6 +371,10 @@ export function AdminAnnouncementsTab({
   const tested = current?.preview.tested ?? false;
   const email = overview?.email ?? false;
   const disabled = paused || busy !== null || !overview || !email;
+  // DG-494: with email off the one send button saves for Home instead, and needs the switch on.
+  const homeOnly = !email;
+  const primaryDisabled =
+    paused || busy !== null || !overview || (homeOnly && !homeOn);
 
   /** Starts the consent sign-in or shows Sign in again; else the sentence to show. */
   function refused(error: unknown): string | null {
@@ -376,14 +428,17 @@ export function AdminAnnouncementsTab({
 
   function askToSend() {
     setChecked(true);
-    if (!valid || disabled) return;
+    if (!valid || homeError !== null || primaryDisabled) return;
     setSignIn(false);
-    setConfirming(true);
+    // Nothing is emailed for Home alone, so it is saved at once, without the send's confirmation.
+    if (homeOnly) void send();
+    else setConfirming(true);
   }
 
   async function send() {
-    if (busy || !valid) return;
-    const attemptKey = sendKeyFor(pending, draft, newKey);
+    if (busy || !valid || homeError !== null) return;
+    if (homeOnly && homeUntil === null) return;
+    const attemptKey = sendKeyFor(pending, { ...draft, homeUntil }, newKey);
     // Kept before the request leaves, so a reload mid-send resends with the same key.
     setPending(attemptKey);
     writeStoredComposer(storage, selfId, {
@@ -391,21 +446,33 @@ export function AdminAnnouncementsTab({
       text,
       includeNotes,
       releaseVersion: release,
+      ...(homeDate ? { homeDate } : {}),
       pending: attemptKey,
     });
     setBusy("send");
     try {
-      const summary = await client.send(attemptKey.draft, attemptKey.key);
+      const saved = homeOnly
+        ? await client.saveHome(attemptKey.draft, attemptKey.key)
+        : null;
+      const summary = homeOnly
+        ? null
+        : await client.send(attemptKey.draft, attemptKey.key);
       clearStoredComposer(storage, selfId);
       if (!alive.current) return;
       setPending(null);
       setSubject("");
       setText("");
       setIncludeNotes(false);
+      setHomeDate(null);
       setChecked(false);
       setTest(null);
       setConfirming(false);
-      if (summary.status === "sent" || summary.status === "sending")
+      if (saved && homeDate)
+        toast.success(ANNOUNCEMENT_LABELS.homeSaved(homeDayLabel(homeDate)));
+      else if (
+        summary &&
+        (summary.status === "sent" || summary.status === "sending")
+      )
         toast.success(ANNOUNCEMENT_LABELS.sent(summary.recipients));
       else
         toast.warning(ANNOUNCEMENT_LABELS.sentWithFailures, {
@@ -417,7 +484,12 @@ export function AdminAnnouncementsTab({
       setConfirming(false);
       const message = refused(error);
       if (message)
-        toast.error(ANNOUNCEMENT_LABELS.sendFailed, { description: message });
+        toast.error(
+          homeOnly
+            ? ANNOUNCEMENT_LABELS.homeSaveFailed
+            : ANNOUNCEMENT_LABELS.sendFailed,
+          { description: message },
+        );
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -447,7 +519,8 @@ export function AdminAnnouncementsTab({
     }
   }
 
-  const confirmation = sendConfirmation(recipients, tested);
+  const homeDay = homeDate ? homeDayLabel(homeDate) : null;
+  const confirmation = sendConfirmation(recipients, tested, homeDay);
   const nearLimit = textLength >= ANNOUNCEMENT_LIMITS.textCounterFrom;
   const releases = overview?.releases ?? [];
 
@@ -490,6 +563,7 @@ export function AdminAnnouncementsTab({
           description={ANNOUNCEMENT_LABELS.composerDescription}
         >
           <form
+            noValidate
             className="flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
@@ -600,6 +674,52 @@ export function AdminAnnouncementsTab({
                 </Select>
               )}
             </div>
+            <div className="flex flex-col gap-2" data-slot="announcement-home">
+              <span className="flex flex-wrap items-center gap-3">
+                <Switch
+                  id={`${id}-home`}
+                  checked={homeOn}
+                  disabled={paused || busy !== null}
+                  aria-describedby={`${id}-home-hint`}
+                  onCheckedChange={(on) => {
+                    if (!on) return setHomeDate(null);
+                    const week = now();
+                    week.setDate(week.getDate() + 7);
+                    setHomeDate(localDateString(week));
+                  }}
+                />
+                <Label htmlFor={`${id}-home`}>
+                  {ANNOUNCEMENT_LABELS.homeSwitch}
+                </Label>
+                <Input
+                  type="date"
+                  name="home-until"
+                  aria-label={ANNOUNCEMENT_LABELS.homeDate}
+                  aria-invalid={(checked && homeError !== null) || undefined}
+                  aria-describedby={
+                    checked && homeError ? `${id}-home-error` : undefined
+                  }
+                  className="w-auto"
+                  value={homeDate ?? ""}
+                  min={homeLimits.min}
+                  max={homeLimits.max}
+                  disabled={!homeOn || paused || busy !== null}
+                  onChange={(event) => setHomeDate(event.currentTarget.value)}
+                />
+              </span>
+              <Text variant="meta" tone="muted" id={`${id}-home-hint`}>
+                {ANNOUNCEMENT_LABELS.homeHint}
+              </Text>
+              {checked && homeError ? (
+                <p
+                  id={`${id}-home-error`}
+                  role="alert"
+                  className="text-meta text-destructive"
+                >
+                  {homeError}
+                </p>
+              ) : null}
+            </div>
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
@@ -615,11 +735,15 @@ export function AdminAnnouncementsTab({
               <Button
                 type="submit"
                 data-slot="announcement-send"
-                disabled={disabled}
+                disabled={primaryDisabled}
               >
                 {busy === "send"
-                  ? ANNOUNCEMENT_LABELS.sending
-                  : ANNOUNCEMENT_LABELS.send}
+                  ? homeOnly
+                    ? ANNOUNCEMENT_LABELS.homeSaving
+                    : ANNOUNCEMENT_LABELS.sending
+                  : homeOnly
+                    ? ANNOUNCEMENT_LABELS.homeSave
+                    : ANNOUNCEMENT_LABELS.send}
               </Button>
             </div>
             {test ? (

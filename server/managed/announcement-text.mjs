@@ -276,3 +276,27 @@ export function announcementPlainText(text) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/**
+ * Where a sentence ends: `.`, `!`, `?` or `…` (closing quotes or brackets
+ * may follow) before a space, or a full-width `。`, `！` or `？`.
+ */
+const SENTENCE_END = /[.!?…]+["'”’)\]]*(?= )|[。！？]+/gu;
+
+/**
+ * DG-494 (lead ruling 4): the one plain sentence Home shows for an
+ * announcement, cut from its subject. The subject is already one plain line
+ * (announcementDraft); runs of white space become one space, and the line
+ * is cut after its first sentence end that follows a letter or digit, so a
+ * version number ("2.0") or a lone leading mark is never a sentence. A
+ * subject with one sentence, or none, is returned whole. Abbreviations
+ * ("e.g. ") end a sentence: the rule is simple on purpose.
+ */
+export function announcementSentence(subject) {
+  const line = String(subject).replace(/\s+/g, " ").trim();
+  for (const end of line.matchAll(SENTENCE_END)) {
+    const cut = line.slice(0, end.index + end[0].length);
+    if (cut.length < line.length && WORD.test(cut)) return cut;
+  }
+  return line;
+}

@@ -44,6 +44,7 @@ import { HOME_PAGE_LABELS, ownsDocumentFrom } from "./home/page-model";
 import { createHomeSlots } from "./home/slot-loader";
 import type { HomeContext, HomeSlotProps } from "./home/home-context";
 import { HomeSearch } from "./home/hero-search";
+import { AnnouncementSlot } from "./home/announcement-slot";
 import { ContinueSlot } from "./home/continue-slot";
 import { ContinueReadingSlot } from "./home/continue-reading-slot";
 import { EarlierSlot } from "./home/earlier-slot";
@@ -66,6 +67,7 @@ export const MANAGED_HOME_LABELS = {
 
 /** One line per slot this item draws; the ids of later items stay absent until they land. */
 const SLOT_VIEWS: Partial<Record<HomeSlot, ComponentType<HomeSlotProps>>> = {
+  announcement: AnnouncementSlot,
   continue: ContinueSlot,
   continueReading: ContinueReadingSlot,
   pinned: PinnedSlot,

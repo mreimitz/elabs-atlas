@@ -7,9 +7,11 @@ import {
   announcementBatches,
   announcementDraft,
   announcementFingerprint,
+  announcementHomeUntil,
   announcementSummary,
   createAnnouncementServices,
 } from "../../server/managed/announcement-services.mjs";
+import { announcementBlocks } from "../../server/managed/announcement-text.mjs";
 import { ANNOUNCEMENT_BATCH_SIZE } from "../../server/managed/repositories/announcements.mjs";
 import { BULK_MAIL_BCC_MAX } from "../../server/managed/directory.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -27,6 +29,8 @@ import {
   ANNOUNCEMENT_REFUSALS,
   announcementAdapter,
   announcementRoutes,
+  homeAnnouncementAdapter,
+  homeAnnouncementRoutes,
 } from "../../server/managed/routes/announcements.mjs";
 import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
 
@@ -113,6 +117,8 @@ function memoryStore({ people = 0, extra = [] } = {}) {
   const tests = [];
   const audit = [];
   const locks = [];
+  const homes = [];
+  const dismissals = new Set();
   const recipients = (senderId) =>
     [...subjects.values()]
       .filter(
@@ -254,6 +260,42 @@ function memoryStore({ people = 0, extra = [] } = {}) {
           a.sentAt = iso(now);
       },
     },
+    // DG-494: as repositories/home-announcements.mjs.
+    homeAnnouncements: {
+      findByKey: async ({ senderId, idempotencyKey }) =>
+        homes.find(
+          (h) => h.senderId === senderId && h.idempotencyKey === idempotencyKey,
+        ) ?? null,
+      get: async ({ id }) => homes.find((h) => h.id === id) ?? null,
+      create: async ({ homeUntil, now, announcementId = null, ...rest }) => {
+        if (!(homeUntil instanceof Date) || !(now instanceof Date))
+          throw new StoreError("invalid-input");
+        homes.push({
+          ...rest,
+          announcementId,
+          homeUntil: iso(homeUntil),
+          createdAt: iso(now),
+        });
+      },
+      current: async ({ subjectId, now }) => {
+        // As the repository: `now` is a Date, anything else invalid-input.
+        if (!(now instanceof Date)) throw new StoreError("invalid-input");
+        const found = homes.findLast((h) => h.homeUntil > iso(now));
+        return found
+          ? {
+              id: found.id,
+              subject: found.subject,
+              body: found.body,
+              dismissed: dismissals.has(`${subjectId} ${found.id}`),
+            }
+          : null;
+      },
+      dismiss: async ({ subjectId, id }) => {
+        if (!homes.some((h) => h.id === id)) return false;
+        dismissals.add(`${subjectId} ${id}`);
+        return true;
+      },
+    },
     announcementTests: {
       countSince: async ({ senderId, since }) =>
         tests.filter((t) => t.senderId === senderId && t.at >= iso(since))
@@ -286,6 +328,8 @@ function memoryStore({ people = 0, extra = [] } = {}) {
     tests,
     audit,
     locks,
+    homes,
+    dismissals,
     read: async (fn) => fn(tx),
     transaction: async (fn) => fn(tx),
   };
@@ -357,6 +401,7 @@ test("the draft: subject one trimmed line of at most 255 points, text with somet
     subject: "Hi",
     text: draft().text,
     releaseVersion: null,
+    homeUntil: null,
   });
   for (const subject of [
     "",
@@ -380,6 +425,57 @@ test("the draft: subject one trimmed line of at most 255 points, text with somet
       () => announcementDraft(draft({ text })),
       JSON.stringify(text.slice(0, 9)),
     );
+  // DG-494: a tab shows as two spaces, so a paragraph or a list item of
+  // 10,000 points or fewer can show longer; refused with its own sentence.
+  for (const text of [
+    "x\t".repeat(5000),
+    `- ${"x\t".repeat(4998)}x`,
+    `1. ${"\tx".repeat(4998)}`,
+    `${"x\t".repeat(3333)}xx`,
+  ]) {
+    assert.ok([...text].length <= 10000);
+    assert.throws(
+      () => announcementDraft(draft({ text })),
+      (error) =>
+        error instanceof StoreError &&
+        error.code === "invalid-input" &&
+        error.reason === "block-too-long" &&
+        typeof ANNOUNCEMENT_REFUSALS["block-too-long"] === "string",
+      JSON.stringify(text.slice(0, 9)),
+    );
+  }
+  // Exactly 10,000 once expanded, and the widest text without tabs, pass.
+  assert.equal(
+    announcementDraft(draft({ text: `${"x\t".repeat(3333)}x` })).text.length,
+    6667,
+  );
+  assert.equal(
+    announcementDraft(draft({ text: "x".repeat(10000) })).text.length,
+    10000,
+  );
+  // DG-494: the Home answer's 5,000 blocks and 5,000 list items need no
+  // check: the densest texts the 10,000-point limit allows stay under both.
+  const counted = (text) => {
+    const blocks = announcementBlocks(text);
+    return {
+      blocks: blocks.length,
+      items: blocks.reduce((sum, block) => sum + (block.items?.length ?? 0), 0),
+    };
+  };
+  for (const [text, expected] of [
+    // A paragraph line and an empty list item, alternating: every line a block.
+    ["x\n- \n".repeat(2000), { blocks: 4000, items: 2000 }],
+    // Empty list items only: one block.
+    ["- \n".repeat(3333), { blocks: 1, items: 3333 }],
+    // Paragraphs split by blank lines.
+    [`${"x\n\n".repeat(3333)}x`, { blocks: 3334, items: 0 }],
+  ]) {
+    assert.ok([...text].length <= 10000);
+    assert.equal(announcementDraft(draft({ text })).text, text);
+    const count = counted(text);
+    assert.deepEqual(count, expected, JSON.stringify(text.slice(0, 6)));
+    assert.ok(count.blocks <= 5000 && count.items <= 5000);
+  }
   // Addresses never come from the request: the draft has no such field.
   for (const field of ["to", "bcc", "recipients"])
     assert.throws(() =>
@@ -951,6 +1047,7 @@ function stubServices() {
       sendTest: record("sendTest"),
       send: record("send"),
       retry: record("retry"),
+      saveHome: record("saveHome"),
     },
     admin: {
       gate: async ({ actor }) => {
@@ -960,8 +1057,8 @@ function stubServices() {
     },
   };
 }
-async function serve(t, dependencies) {
-  const match = compileRoutes([announcementRoutes]);
+async function serve(t, dependencies, routes = [announcementRoutes]) {
+  const match = compileRoutes(routes);
   const server = createServer(async (req, res) => {
     const requestId = initializeResponse(req, res);
     const fail = (status, code, message) =>
@@ -1024,6 +1121,12 @@ const requests = [
     key: true,
   },
   { path: `/api/v1/admin/announcements/${ID}/retry`, method: "POST" },
+  {
+    path: "/api/v1/admin/announcements/home",
+    method: "POST",
+    body: draft({ homeUntil: "2026-11-10T12:00:00Z" }),
+    key: true,
+  },
 ];
 function send(port, who, r, extra = {}) {
   const text = r.body !== undefined ? JSON.stringify(r.body) : undefined;
@@ -1100,6 +1203,14 @@ test("routes: administrators reach the services with a server audit ID; send nee
   assert.equal(byName.retry.id, ID);
   assert.match(byName.send.idempotencyKey, /^[0-9a-f-]{36}$/);
   assert.match(byName.send.requestId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(
+    byName.saveHome.input,
+    draft({ homeUntil: "2026-11-10T12:00:00Z" }),
+  );
+  assert.match(byName.saveHome.idempotencyKey, /^[0-9a-f-]{36}$/);
+  assert.match(byName.saveHome.requestId, /^[0-9a-f-]{36}$/);
+  const homeMissing = await send(port, "admin", requests[5], { noKey: true });
+  assert.equal(homeMissing.status, 400);
   // Without a key, or with one where none belongs: 400.
   const sendRequest = requests[3];
   const missing = await send(port, "admin", sendRequest, {
@@ -1126,6 +1237,8 @@ test("routes: the refusals carry their sentence", async (t) => {
   stub.services.send = refusing("announcement-duplicate", "conflict");
   stub.services.preview = refusing("too-long", "invalid-input");
   stub.services.sendTest = refusing("email", "unavailable");
+  // DG-494: a paragraph or list item over 10,000 points once tabs expand.
+  stub.services.saveHome = refusing("block-too-long", "invalid-input");
   const port = await serve(t, {
     identity,
     admin: stub.admin,
@@ -1140,6 +1253,10 @@ test("routes: the refusals carry their sentence", async (t) => {
   const long = await send(port, "admin", requests[1]);
   assert.equal(long.status, 400);
   assert.equal(long.json.error, ANNOUNCEMENT_REFUSALS["too-long"]);
+  const block = await send(port, "admin", requests[5]);
+  assert.equal(block.status, 400, block.body);
+  assert.equal(block.json.code, "invalid-request");
+  assert.equal(block.json.error, ANNOUNCEMENT_REFUSALS["block-too-long"]);
   const email = await send(port, "admin", requests[2]);
   assert.equal(email.status, 503);
   assert.equal(email.json.error, "Email isn't available on this server.");
@@ -1184,4 +1301,402 @@ test("routes (DG-403 B2): email off is 409 conflict with the same sentence, neve
     assert.equal(off.json.error, "Email isn't available on this server.");
   }
   assert.equal(store.announcements.length, 1);
+});
+
+const HOME_UNTIL = "2026-11-10T12:00:00Z";
+
+test("DG-494: a Home-only save shows the announcement on Home and sends nothing, with email on or off", async () => {
+  for (const options of [
+    mailbox(),
+    { mail: createMail({ identityKind: "development" }) },
+  ]) {
+    const store = memoryStore({ people: 3 });
+    const services = servicesWith(store, options);
+    const key = randomUUID();
+    const subject = "Atlas 2.0 is here. Read what changed";
+    const input = draft({ subject, homeUntil: HOME_UNTIL });
+    const saved = await services.saveHome({
+      actor: admin,
+      input,
+      idempotencyKey: key,
+      requestId: "r1",
+    });
+    assert.deepEqual(saved, {
+      id: store.homes[0].id,
+      subject,
+      homeUntil: "2026-11-10T12:00:00.000Z",
+      createdAt: new Date(NOW).toISOString(),
+    });
+    assert.equal(options.sent?.length ?? 0, 0, "no email sent");
+    // A Home announcement only: no announcement row the history, the
+    // duplicate check or the retry could see.
+    assert.equal(store.batches.length, 0);
+    assert.equal(store.announcements.length, 0);
+    assert.equal(store.homes[0].announcementId, null);
+    assert.deepEqual(
+      store.audit.map((entry) => [entry.action, entry.details]),
+      [
+        [
+          "admin.announcements.home",
+          {
+            homeAnnouncementId: saved.id,
+            announcementId: null,
+            homeUntil: "2026-11-10T12:00:00.000Z",
+          },
+        ],
+      ],
+    );
+    assert.deepEqual(
+      (await services.overview({ actor: admin })).announcements,
+      [],
+    );
+    // The same key and draft answer the same announcement; another "until" conflicts.
+    assert.deepEqual(
+      await services.saveHome({
+        actor: admin,
+        input,
+        idempotencyKey: key,
+        requestId: "r2",
+      }),
+      saved,
+    );
+    await assert.rejects(
+      services.saveHome({
+        actor: admin,
+        input: { ...input, homeUntil: "2026-11-11T12:00:00Z" },
+        idempotencyKey: key,
+        requestId: "r3",
+      }),
+      (error) =>
+        error.code === "conflict" && error.reason === "idempotency-conflict",
+    );
+    assert.equal(store.homes.length, 1);
+    const employee = actorOf(personId(1), objectOf(1));
+    assert.deepEqual(await services.home({ actor: employee }), {
+      announcement: {
+        id: saved.id,
+        text: "Atlas 2.0 is here.",
+        subject,
+        blocks: [
+          { kind: "p", text: "Hello **everyone**." },
+          { kind: "ul", start: 1, items: ["one", "two"] },
+        ],
+      },
+    });
+    // A Home-only announcement has no batches to retry.
+    await assert.rejects(
+      services.retry({ actor: admin, id: saved.id, requestId: "r4" }),
+      { code: "not-found" },
+    );
+  }
+});
+
+test("DG-494: show on Home until is an RFC 3339 date-time ahead of now and at most 366 days out; the Home-only save requires it", async () => {
+  const store = memoryStore({ people: 1 });
+  const services = servicesWith(store, mailbox());
+  const save = (homeUntil, actor = admin) =>
+    services.saveHome({
+      actor,
+      input: draft({ homeUntil }),
+      idempotencyKey: randomUUID(),
+      requestId: "r",
+    });
+  for (const bad of [
+    undefined,
+    null,
+    "",
+    "2026-11-10",
+    "2026-11-10T12:00:00",
+    "2026-11-10 12:00:00Z",
+    "2026-02-30T12:00:00Z",
+    "2026-11-10T24:00:00Z",
+    "2026-11-10T12:00:00+25:00",
+    Date.parse(HOME_UNTIL),
+    "2026-11-03T12:00:00Z",
+    "2026-11-03T11:59:59Z",
+    new Date(NOW + ANNOUNCEMENT_LIMITS.homeMs + 1000).toISOString(),
+  ])
+    await assert.rejects(save(bad), { code: "invalid-input" }, String(bad));
+  assert.equal(store.homes.length, 0);
+  // The send checks the same window: a past mark, or one more than 366
+  // days out, records and sends nothing.
+  for (const bad of [
+    "2026-11-03T11:59:59Z",
+    new Date(NOW + ANNOUNCEMENT_LIMITS.homeMs + 1000).toISOString(),
+  ])
+    await assert.rejects(
+      services.send({
+        actor: admin,
+        input: draft({ homeUntil: bad }),
+        idempotencyKey: randomUUID(),
+        requestId: "r",
+      }),
+      { code: "invalid-input" },
+      bad,
+    );
+  assert.equal(store.announcements.length, 0);
+  assert.equal(store.homes.length, 0);
+  assert.equal(
+    (await save("2026-11-10T13:30:00+01:30")).homeUntil,
+    "2026-11-10T12:00:00.000Z",
+  );
+  assert.equal(
+    announcementHomeUntil("2026-11-10T12:00:00.5Z"),
+    Date.parse("2026-11-10T12:00:00.500Z"),
+  );
+  assert.equal(announcementHomeUntil(undefined), null);
+  // The mark is not part of the draft: the same fingerprint, every other key still refused.
+  const marked = announcementDraft(draft({ homeUntil: HOME_UNTIL }));
+  assert.equal(marked.homeUntil, Date.parse(HOME_UNTIL));
+  assert.equal(
+    announcementFingerprint(marked),
+    announcementFingerprint(announcementDraft(draft())),
+  );
+  assert.throws(() => announcementDraft({ ...draft(), link: "https://x" }), {
+    code: "invalid-input",
+  });
+  await assert.rejects(save(HOME_UNTIL, actorOf(personId(1), objectOf(1))), {
+    code: "not-found",
+  });
+});
+
+test("DG-494: Home shows the newest live marked announcement until each person dismisses it; an API key gets not-found", async () => {
+  const store = memoryStore({ people: 3 });
+  const mail = mailbox();
+  let now = NOW;
+  const services = servicesWith(store, { ...mail, clock: () => now });
+  const employee = actorOf(personId(1), objectOf(1));
+  const colleague = actorOf(personId(2), objectOf(2));
+  assert.deepEqual(await services.home({ actor: employee }), {
+    announcement: null,
+  });
+  const key = randomUUID();
+  const first = await services.send({
+    actor: admin,
+    input: draft({ subject: "First news", homeUntil: "2026-11-20T00:00:00Z" }),
+    idempotencyKey: key,
+    requestId: "r1",
+  });
+  assert.equal(first.status, "sent");
+  assert.equal(mail.sent.length, 1);
+  // The marked email records one Home announcement naming it.
+  const firstHome = store.homes[0].id;
+  assert.equal(store.homes[0].announcementId, first.id);
+  assert.notEqual(firstHome, first.id);
+  assert.deepEqual(
+    store.audit
+      .filter((entry) => entry.action === "admin.announcements.home")
+      .map((entry) => entry.details),
+    [
+      {
+        homeAnnouncementId: firstHome,
+        announcementId: first.id,
+        homeUntil: "2026-11-20T00:00:00.000Z",
+      },
+    ],
+  );
+  // The same key and draft replay the send and record nothing more.
+  assert.equal(
+    (
+      await services.send({
+        actor: admin,
+        input: draft({
+          subject: "First news",
+          homeUntil: "2026-11-20T00:00:00Z",
+        }),
+        idempotencyKey: key,
+        requestId: "r",
+      })
+    ).id,
+    first.id,
+  );
+  assert.equal(store.homes.length, 1);
+  // The same key as a Home-only save, or with another mark, is a conflict.
+  for (const call of [
+    () =>
+      services.saveHome({
+        actor: admin,
+        input: draft({
+          subject: "First news",
+          homeUntil: "2026-11-20T00:00:00Z",
+        }),
+        idempotencyKey: key,
+        requestId: "r",
+      }),
+    () =>
+      services.send({
+        actor: admin,
+        input: draft({ subject: "First news" }),
+        idempotencyKey: key,
+        requestId: "r",
+      }),
+  ])
+    await assert.rejects(
+      call(),
+      (error) =>
+        error.code === "conflict" && error.reason === "idempotency-conflict",
+    );
+  // An email without the mark never shows on Home, and its key is another
+  // kind for the Home-only save.
+  now += 1000;
+  const plainKey = randomUUID();
+  const plain = await services.send({
+    actor: admin,
+    input: draft({ subject: "Plain email" }),
+    idempotencyKey: plainKey,
+    requestId: "r2",
+  });
+  await assert.rejects(
+    services.saveHome({
+      actor: admin,
+      input: draft({
+        subject: "Plain email",
+        homeUntil: "2026-11-20T00:00:00Z",
+      }),
+      idempotencyKey: plainKey,
+      requestId: "r",
+    }),
+    (error) =>
+      error.code === "conflict" && error.reason === "idempotency-conflict",
+  );
+  assert.equal(store.homes.length, 1);
+  assert.equal(
+    (await services.home({ actor: employee })).announcement.id,
+    firstHome,
+  );
+  // The newest marked one wins.
+  now += 1000;
+  const second = await services.saveHome({
+    actor: admin,
+    input: draft({ subject: "Second news", homeUntil: "2026-11-05T00:00:00Z" }),
+    idempotencyKey: randomUUID(),
+    requestId: "r3",
+  });
+  assert.equal(
+    (await services.home({ actor: employee })).announcement.id,
+    second.id,
+  );
+  // A Home-only save's key is another kind for the send.
+  const homeKey = store.homes[1].idempotencyKey;
+  await assert.rejects(
+    services.send({
+      actor: admin,
+      input: draft({ subject: "Second news" }),
+      idempotencyKey: homeKey,
+      requestId: "r",
+    }),
+    (error) =>
+      error.code === "conflict" && error.reason === "idempotency-conflict",
+  );
+  // Emailing the draft first shown on Home only is not a repeat.
+  const emailed = await services.send({
+    actor: admin,
+    input: draft({ subject: "Second news" }),
+    idempotencyKey: randomUUID(),
+    requestId: "r",
+  });
+  assert.equal(emailed.status, "sent");
+  assert.equal(
+    (await services.home({ actor: employee })).announcement.id,
+    second.id,
+  );
+  // Dismissed for this person only; a repeat changes nothing.
+  await services.dismissHome({ actor: employee, id: second.id });
+  await services.dismissHome({ actor: employee, id: second.id });
+  assert.deepEqual(await services.home({ actor: employee }), {
+    announcement: null,
+  });
+  assert.equal(
+    (await services.home({ actor: colleague })).announcement.id,
+    second.id,
+  );
+  // Past its "until", the next newest still live shows.
+  now = Date.parse("2026-11-06T00:00:00Z");
+  assert.equal(
+    (await services.home({ actor: colleague })).announcement.id,
+    firstHome,
+  );
+  // Only a Home announcement's id dismisses: not an email's, marked or not.
+  for (const id of [randomUUID(), plain.id, first.id])
+    await assert.rejects(services.dismissHome({ actor: employee, id }), {
+      code: "not-found",
+    });
+  const apiKey = { ...employee, credential: "api-key" };
+  await assert.rejects(services.home({ actor: apiKey }), { code: "not-found" });
+  await assert.rejects(services.dismissHome({ actor: apiKey, id: firstHome }), {
+    code: "not-found",
+  });
+  assert.equal(store.dismissals.size, 1);
+});
+
+test("DG-494 routes: every signed-in person reads and dismisses the Home announcement under the write rules", async (t) => {
+  const MISSING = randomUUID();
+  const calls = [];
+  const homeAnnouncement = homeAnnouncementAdapter({
+    announcements: {
+      home: async (input) => {
+        calls.push(["home", input]);
+        return { announcement: null };
+      },
+      dismissHome: async (input) => {
+        calls.push(["dismissHome", input]);
+        if (input.id === MISSING) throw new StoreError("not-found");
+      },
+    },
+  });
+  assert.deepEqual(
+    homeAnnouncementRoutes.map((r) => `${r.method} ${r.path}`),
+    [
+      "GET /api/v1/home/announcement",
+      "POST /api/v1/home/announcement/{announcementId}/dismiss",
+    ],
+  );
+  const routes = [homeAnnouncementRoutes];
+  const port = await serve(t, { identity, homeAnnouncement }, routes);
+  const read = { path: "/api/v1/home/announcement" };
+  const dismiss = {
+    path: `/api/v1/home/announcement/${ID}/dismiss`,
+    method: "POST",
+  };
+  const ok = await send(port, "employee", read);
+  assert.equal(ok.status, 200, ok.body);
+  assert.deepEqual(ok.json, { announcement: null });
+  const done = await send(port, "employee", dismiss);
+  assert.equal(done.status, 204, done.body);
+  assert.equal(done.body, "");
+  assert.deepEqual(
+    calls.map(([name, input]) => [name, input.actor.id, input.id]),
+    [
+      ["home", actors.employee.id, undefined],
+      ["dismissHome", actors.employee.id, ID],
+    ],
+  );
+  for (const [r, extra, status] of [
+    [read, { path: `${read.path}?x=1` }, 400],
+    [read, { headers: { Cookie: "__Host-atlas_session=nobody" } }, 401],
+    [dismiss, { path: `${dismiss.path}?x=1` }, 400],
+    [dismiss, { path: "/api/v1/home/announcement/nope/dismiss" }, 400],
+    [dismiss, { headers: { "Idempotency-Key": randomUUID() } }, 400],
+    [dismiss, { headers: { "If-Match": '"1"' } }, 400],
+    [dismiss, { headers: { "X-CSRF-Token": "wrong" } }, 403],
+    [dismiss, { headers: { Origin: "https://evil.example" } }, 403],
+    [dismiss, { path: `/api/v1/home/announcement/${MISSING}/dismiss` }, 404],
+  ]) {
+    const response = await send(port, "employee", r, extra);
+    assert.equal(
+      response.status,
+      status,
+      `${JSON.stringify(extra)} ${response.body}`,
+    );
+  }
+  const anonymous = await call(port, read.path);
+  assert.equal(anonymous.status, 401);
+  assert.equal(
+    calls.length,
+    3,
+    "only the missing dismissal reached the services",
+  );
+  const bare = await serve(t, { identity }, routes);
+  assert.equal((await send(bare, "employee", read)).status, 503);
+  assert.equal((await send(bare, "employee", dismiss)).status, 503);
 });

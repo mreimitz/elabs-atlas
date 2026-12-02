@@ -439,6 +439,8 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     moves: stub,
     folderPublications: stub,
     admin: stub,
+    // DG-494: admin_home_featured needs the featured service.
+    homeFeatured: stub,
     sessions: { read() {} },
     validation: stub,
     catalog: stub,

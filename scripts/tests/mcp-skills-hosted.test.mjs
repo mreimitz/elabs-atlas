@@ -25,6 +25,8 @@ const hosted = createManagedTools({
   moves: stub,
   folderPublications: stub,
   admin: stub,
+  // DG-494: admin_home_featured needs the featured service.
+  homeFeatured: stub,
   sessions: { read() {} },
   validation: stub,
   catalog: stub,

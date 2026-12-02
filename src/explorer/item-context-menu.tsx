@@ -57,6 +57,7 @@ import type {
   ManagedFolder,
   WatchState,
 } from "../managed/guards";
+import { featurable, useHomeFeaturedIds } from "../managed/home-featured-menu";
 import {
   MenuEntryItems,
   catalogMenuEntries,
@@ -370,6 +371,8 @@ function itemMenu(
   handlers: MenuHandlers,
   watches: Readonly<Record<string, WatchState>>,
   audience: (folderId: string, documentId?: string) => boolean,
+  /** DG-494-C2: the featured publication ids (`useHomeFeaturedIds`), `null` while unknown. */
+  featuredIds: readonly string[] | null = null,
 ): ItemMenu {
   if (item?.kind === "shared-folder")
     return {
@@ -434,6 +437,7 @@ function itemMenu(
           items,
           handlers,
           watch,
+          featurable(session, item.listing, known) ? featuredIds : undefined,
         ),
         item.draft !== null && approvesOwnProposal(session, item.draft, known),
       ),
@@ -465,8 +469,19 @@ export function useItemMenuResolver(
   const handlers = useContext(MenuHandlersContext);
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
+  const featuredIds = useHomeFeaturedIds(session);
   return (item) =>
-    itemMenu(item, surface, session, known, sets, handlers, watches, audience);
+    itemMenu(
+      item,
+      surface,
+      session,
+      known,
+      sets,
+      handlers,
+      watches,
+      audience,
+      featuredIds,
+    );
 }
 
 /** The entries for an explorer item on `surface`. */
@@ -480,6 +495,7 @@ export function useItemEntries(
   const handlers = useContext(MenuHandlersContext);
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
+  const featuredIds = useHomeFeaturedIds(session);
   return itemMenu(
     item,
     surface,
@@ -489,6 +505,7 @@ export function useItemEntries(
     handlers,
     watches,
     audience,
+    featuredIds,
   ).entries;
 }
 
@@ -504,6 +521,7 @@ export function useItemDrag(item: ExplorerItem) {
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
   const selectionDrag = useContext(SelectionDragContext);
+  const featuredIds = useHomeFeaturedIds(session);
   const { entries, actions } = itemMenu(
     item,
     "explorer",
@@ -513,6 +531,7 @@ export function useItemDrag(item: ExplorerItem) {
     handlers,
     watches,
     audience,
+    featuredIds,
   );
   const folderDrop = useFolderDrop(
     // A folder shared with the person is placed by the arrangement's drag, never by Move.

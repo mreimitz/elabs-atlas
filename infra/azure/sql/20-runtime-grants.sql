@@ -82,6 +82,18 @@ GRANT UPDATE (pins, updated_at) ON public.home_pins TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.email_request_keys TO atlas_runtime;
 GRANT UPDATE (state, result) ON public.email_request_keys TO atlas_runtime;
 
+-- Featured publications on Home (the home-featured migration, DG-494): at
+-- most two rows, replaced whole by PUT /api/v1/admin/home/featured (delete
+-- every row, insert the new list); never updated in place.
+GRANT SELECT, INSERT, DELETE ON public.home_featured TO atlas_runtime;
+
+-- The announcement on Home (the home-announcement migration, DG-494): a
+-- Home announcement (a marked email's or a Home-only save's) is inserted
+-- once, never updated or deleted; a person's dismissal is inserted once,
+-- never updated or deleted. public.announcements keeps its own grants below.
+GRANT SELECT, INSERT ON public.home_announcements TO atlas_runtime;
+GRANT SELECT, INSERT ON public.home_announcement_dismissals TO atlas_runtime;
+
 -- Personal API keys (schema 10): created, used and revoked, never deleted.
 -- UPDATE is also needed by the subject_api_keys and audit_sign_out_api_keys
 -- triggers on every suspension, forced sign-out and loss of eligibility.

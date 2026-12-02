@@ -54,7 +54,7 @@ export const GROUP_PURPOSES = Object.freeze({
   comments:
     "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach; accept or reject suggestions, mark read and mute (thread); a document's draft lock and takeover (lock); your own inbox: list, unread count, mark read, and your notification choices (inbox); edit or delete an entry, comment pictures and the threads that concern you (comment).",
   admin:
-    "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates; the story template schema, which any key may read.",
+    "Administration (administrators only): users, administrators, orphaned folders, the publications featured on Home, and reading and changing themes and story templates; the story template schema, which any key may read.",
   stories:
     "Stories: the story contract, read, create, building one from a document, write, validate, render, a story's readiness and importing a PowerPoint template (story).",
 });
@@ -232,6 +232,7 @@ const MEMBERS = {
     "admin_orphaned_folders",
     "admin_audit_list",
     "admin_recover_owner",
+    "admin_home_featured",
     "theme_read",
     "theme_write",
     "story_template_read",

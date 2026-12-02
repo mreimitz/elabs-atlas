@@ -64,6 +64,9 @@ const ITEM_ORDER = [
   "submit",
   "publish",
   "publications",
+  // DG-494: administrators only, in a Public publication's menu.
+  "feature-home",
+  "unfeature-home",
   "watch",
   "mute",
   // Place
@@ -330,6 +333,8 @@ test("the four item surfaces keep Copy link, Make a copy and Rename; each hides 
     "submit",
     "publish",
     "publications",
+    "feature-home",
+    "unfeature-home",
     "watch",
     "mute",
     "move",

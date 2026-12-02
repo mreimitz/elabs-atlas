@@ -205,6 +205,7 @@ import {
   useHeldDropdown,
   type BeforeOpen,
 } from "./document-watch";
+import { featurable, useHomeFeaturedIds } from "./home-featured-menu";
 
 export { NAV_LABELS };
 
@@ -1430,6 +1431,7 @@ function FolderContents({
   const inExplorer = useExplorer((s) => s.open);
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
+  const featuredIds = useHomeFeaturedIds(session);
   return (
     <>
       {children.map((child) => (
@@ -1488,6 +1490,7 @@ function FolderContents({
                   docItems,
                   homeMenuHandlers(),
                   watches[doc.id] ?? null,
+                  featurable(session, doc, known) ? featuredIds : undefined,
                 ),
                 draft !== null && approvesOwnProposal(session, draft, known),
               ),

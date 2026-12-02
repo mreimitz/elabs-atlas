@@ -277,6 +277,7 @@ test("TOOL_ERROR_CODES holds every code a tool's mapper answers, and not the end
         "moves",
         "folderPublications",
         "admin",
+        "homeFeatured",
         "validation",
         "catalog",
         "components",

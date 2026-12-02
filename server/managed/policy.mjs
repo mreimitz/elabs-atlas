@@ -99,6 +99,8 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-499: read and export the audit record by time range (untargeted);
   // every page read writes its own `admin.audit.read` audit row.
   "admin.audit.read",
+  // DG-494: set and clear the publications featured on Home (untargeted).
+  "admin.home-featured.manage",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

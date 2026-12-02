@@ -22,6 +22,19 @@ export interface AnnouncementDraft {
   subject: string;
   text: string;
   releaseVersion: string | null;
+  /**
+   * DG-494: "show on Home until", an RFC 3339 date-time with its offset; absent when the
+   * announcement is not shown on Home. Only the send and the Home-only save carry it.
+   */
+  homeUntil?: string | null;
+}
+
+/** What the Home-only save answers (`POST /admin/announcements/home`). */
+export interface HomeAnnouncementSaved {
+  id: string;
+  subject: string;
+  homeUntil: string;
+  createdAt: string;
 }
 
 export interface AnnouncementRelease {
@@ -91,6 +104,53 @@ export const ANNOUNCEMENT_LIMITS = {
   textCounterFrom: 9000,
   tests: 10,
 } as const;
+
+/** DG-494: the latest "show on Home until" is 365 days from today (the server allows 366). */
+export const HOME_UNTIL_MAX_DAYS = 365;
+
+const HOME_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A date as `YYYY-MM-DD` in the browser's own calendar. */
+export function localDateString(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** The earliest and latest day "show on Home until" may name, as `YYYY-MM-DD`. */
+export function homeDateLimits(now: Date): { min: string; max: string } {
+  const max = new Date(now);
+  max.setDate(max.getDate() + HOME_UNTIL_MAX_DAYS);
+  return { min: localDateString(now), max: localDateString(max) };
+}
+
+/**
+ * The server's `homeUntil` for the day a person chose: the end of that day in the browser's
+ * time zone (`YYYY-MM-DDT23:59:59` plus its offset), or `null` when the day is not a real date
+ * or lies outside today to 365 days ahead (the server refuses a time not ahead, or more than 366
+ * days ahead).
+ */
+export function homeUntilFor(date: string, now: Date): string | null {
+  const parts = HOME_DATE.exec(date);
+  if (!parts) return null;
+  const [year, month, day] = parts.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  const end = new Date(year, month - 1, day, 23, 59, 59);
+  if (
+    end.getFullYear() !== year ||
+    end.getMonth() !== month - 1 ||
+    end.getDate() !== day
+  )
+    return null;
+  const { min, max } = homeDateLimits(now);
+  if (date < min || date > max) return null;
+  const offset = -end.getTimezoneOffset();
+  const sign = offset < 0 ? "-" : "+";
+  const two = (n: number) => String(Math.trunc(n)).padStart(2, "0");
+  return `${date}T23:59:59${sign}${two(Math.abs(offset) / 60)}:${two(Math.abs(offset) % 60)}`;
+}
 
 function invalid(): never {
   throw new ManagedApiError(
@@ -215,6 +275,18 @@ export function parseAnnouncementOverview(
   };
 }
 
+export function parseHomeAnnouncementSaved(
+  value: unknown,
+): HomeAnnouncementSaved {
+  const v = record(value);
+  return {
+    id: text(v.id, 256, 1),
+    subject: text(v.subject, ANNOUNCEMENT_LIMITS.subject, 1),
+    homeUntil: text(v.homeUntil, 64, 1),
+    createdAt: text(v.createdAt, 64, 1),
+  };
+}
+
 export function parseAnnouncementPreview(value: unknown): AnnouncementPreview {
   const v = record(value);
   return {
@@ -250,7 +322,14 @@ export function draftBody(draft: AnnouncementDraft): AnnouncementDraft {
     subject: draft.subject.trim(),
     text: draft.text,
     releaseVersion: draft.releaseVersion,
+    ...(draft.homeUntil ? { homeUntil: draft.homeUntil } : {}),
   };
+}
+
+/** The draft the mail routes take (preview and test): never the Home mark. */
+function mailBody(draft: AnnouncementDraft): AnnouncementDraft {
+  const { homeUntil: _homeUntil, ...mail } = draftBody(draft);
+  return mail;
 }
 
 /** Two drafts that the server would treat as the same announcement. */
@@ -260,7 +339,8 @@ export function sameDraft(a: AnnouncementDraft, b: AnnouncementDraft): boolean {
   return (
     x.subject === y.subject &&
     x.text === y.text &&
-    x.releaseVersion === y.releaseVersion
+    x.releaseVersion === y.releaseVersion &&
+    (x.homeUntil ?? null) === (y.homeUntil ?? null)
   );
 }
 
@@ -270,6 +350,8 @@ export interface StoredComposer {
   text: string;
   includeNotes: boolean;
   releaseVersion: string | null;
+  /** DG-494: the day chosen for "show on Home until" (`YYYY-MM-DD`); absent when the switch is off. */
+  homeDate?: string;
   /** The key of the last send pressed, and the draft it was for. */
   pending: { key: string; draft: AnnouncementDraft } | null;
 }
@@ -303,10 +385,12 @@ function storedDraft(value: unknown): AnnouncementDraft | null {
         !RELEASE_VERSION.test(v.releaseVersion)))
   )
     return null;
+  if (v.homeUntil !== undefined && typeof v.homeUntil !== "string") return null;
   return {
     subject: v.subject,
     text: v.text,
     releaseVersion: v.releaseVersion as string | null,
+    ...(v.homeUntil ? { homeUntil: v.homeUntil } : {}),
   };
 }
 
@@ -322,9 +406,14 @@ export function readStoredComposer(
     if (!draft || typeof v.includeNotes !== "boolean") return null;
     const pending = v.pending as Record<string, unknown> | null | undefined;
     const pendingDraft = pending ? storedDraft(pending.draft) : null;
+    const homeDate =
+      typeof v.homeDate === "string" && HOME_DATE.test(v.homeDate)
+        ? v.homeDate
+        : undefined;
     return {
       ...draft,
       includeNotes: v.includeNotes,
+      ...(homeDate ? { homeDate } : {}),
       pending:
         pending &&
         pendingDraft &&
@@ -437,7 +526,7 @@ export function createAnnouncementsClient(
           "X-CSRF-Token": csrf,
         },
         // No body at all for retry: the route accepts none.
-        body: body ? JSON.stringify(draftBody(body)) : undefined,
+        body: body ? JSON.stringify(body) : undefined,
         signal,
       });
     }
@@ -462,13 +551,13 @@ export function createAnnouncementsClient(
       signal?: AbortSignal,
     ): Promise<AnnouncementPreview> {
       return parseAnnouncementPreview(
-        await post(`${BASE}/preview`, { body: draft, signal }),
+        await post(`${BASE}/preview`, { body: mailBody(draft), signal }),
       );
     },
     /** The draft to the administrator only (at most 10 an hour, 429 after). */
     async test(draft: AnnouncementDraft): Promise<AnnouncementTestResult> {
       return parseAnnouncementTestResult(
-        await post(`${BASE}/test`, { body: draft }),
+        await post(`${BASE}/test`, { body: mailBody(draft) }),
       );
     },
     /**
@@ -481,7 +570,22 @@ export function createAnnouncementsClient(
     ): Promise<AnnouncementSummary> {
       return parseAnnouncementSummary(
         await post(BASE, {
-          body: draft,
+          body: draftBody(draft),
+          headers: { "Idempotency-Key": idempotencyKey },
+        }),
+      );
+    },
+    /**
+     * DG-494: the draft shown on Home only (`draft.homeUntil` required): nothing is emailed, on
+     * every server, email on or off. The key is made as the send's is.
+     */
+    async saveHome(
+      draft: AnnouncementDraft,
+      idempotencyKey: string,
+    ): Promise<HomeAnnouncementSaved> {
+      return parseHomeAnnouncementSaved(
+        await post(`${BASE}/home`, {
+          body: draftBody(draft),
           headers: { "Idempotency-Key": idempotencyKey },
         }),
       );

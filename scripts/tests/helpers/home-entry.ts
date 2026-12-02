@@ -13,3 +13,8 @@ export {
 } from "../../../src/managed/guards";
 export { createManagedClient } from "../../../src/managed/client";
 export * from "../../../src/managed/home/page-model";
+export {
+  parseHomeFeatured,
+  parseHomeFeaturedItem,
+  parseHomeAnnouncement,
+} from "../../../src/managed/guards";

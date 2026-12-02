@@ -78,6 +78,11 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- email write's Idempotency-Key lives 24 hours; after a restore a repeat of
 -- a request sent before it is a new request. The backup does not read it.
 
+-- public.home_featured (the home-featured migration, DG-494): no access. The
+-- publications featured on Home are a display choice that only points at
+-- documents; after a restore Home shows none until an administrator sets
+-- them again. The backup does not read it.
+
 -- Comments of the exported documents (DG-203, owner decision 2026-10-24):
 -- threads, entries (deleted ones as their stored tombstones), participants
 -- and the pictures entries use, read inside the snapshot; picture bytes are
@@ -137,7 +142,11 @@ GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_des
 -- public.announcements, public.announcement_batches and
 -- public.announcement_tests (DG-312, schema 70): no access. Announcements are
 -- emails already sent from an administrator's mailbox (its Sent Items keep
--- them), not content.
+-- them), not content. public.home_announcements and
+-- public.home_announcement_dismissals (the home-announcement migration,
+-- DG-494): no access either; like announcements they are administrators'
+-- notices, not content. Neither is exported, so after a restore Home shows
+-- no announcement until an administrator marks one again.
 -- Tags of the exported documents and folders (DG-319, schema 77): each tag's
 -- item, stored spelling, position and key, read inside the snapshot and
 -- exported in one file. A project's tags live on its project folder, so they

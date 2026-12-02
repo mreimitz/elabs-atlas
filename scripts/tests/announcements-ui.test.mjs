@@ -854,7 +854,7 @@ test("DG-312 sent announcements: avatar, status, what failed, and Retry for the 
   empty.unmount();
 });
 
-test("DG-312: without email on this server, a notice and no test or send", async () => {
+test("DG-312/DG-494: without email on this server, a notice, no test, and no send: only Show on Home, once the switch is on", async () => {
   const { client, calls } = fakeClient({
     overview: () => overview({ email: false }),
   });
@@ -866,7 +866,13 @@ test("DG-312: without email on this server, a notice and no test or send", async
   assert.match(notice.textContent, /Email isn't available on this server\./);
   await compose(view.host);
   assert.ok(button(view.host, "Send me a test").disabled);
-  assert.ok(button(view.host, "Send to everyone…").disabled);
+  // DG-494: the send button is Show on Home…, off until the switch is on; the email send is gone.
+  assert.ok(
+    ![...view.host.querySelectorAll("button")].some(
+      (b) => b.textContent.trim() === "Send to everyone…",
+    ),
+  );
+  assert.ok(button(view.host, "Show on Home").disabled);
   // Writing and previewing still work.
   assert.ok(view.host.querySelector("iframe"));
   assert.equal(calls.filter((c) => c.name === "test").length, 0);
@@ -885,4 +891,248 @@ test("DG-312: a non-administrator's 404 shows the unavailable state", async () =
   assert.ok(view.host.querySelector('[data-slot="admin-unavailable"]'));
   assert.ok(!view.host.querySelector('input[name="subject"]'), "no composer");
   view.unmount();
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-494: "show on Home until" in the editor.
+
+/** 1 December 2026, 10:00 in the browser's own time zone. */
+const NOW = () => new Date(2026, 11, 1, 10, 0, 0);
+
+const homeSwitch = (host) =>
+  host.querySelector('[data-slot="announcement-home"] [role="switch"]');
+const homeDate = (host) => host.querySelector('input[name="home-until"]');
+
+test("DG-494 the day: end of the chosen day with the browser's offset, only today to 365 days ahead", () => {
+  const until = an.homeUntilFor("2026-12-08", NOW());
+  assert.match(until, /^2026-12-08T23:59:59[+-]\d\d:\d\d$/);
+  assert.equal(Date.parse(until), new Date(2026, 11, 8, 23, 59, 59).getTime());
+  assert.ok(an.homeUntilFor("2026-12-01", NOW()), "today is allowed");
+  assert.equal(an.homeUntilFor("2026-11-30", NOW()), null, "yesterday");
+  assert.deepEqual(an.homeDateLimits(NOW()), {
+    min: "2026-12-01",
+    max: "2027-12-01",
+  });
+  assert.ok(an.homeUntilFor("2027-12-01", NOW()));
+  assert.equal(an.homeUntilFor("2027-12-02", NOW()), null, "past a year");
+  assert.equal(an.homeUntilFor("2026-02-30", NOW()), null, "not a date");
+  assert.equal(an.homeUntilFor("", NOW()), null);
+  // Inside the server's 366 days.
+  assert.ok(
+    Date.parse(an.homeUntilFor("2027-12-01", NOW())) - NOW().getTime() <
+      366 * 24 * 3600 * 1000,
+  );
+});
+
+test("DG-494 the wire: the send carries homeUntil, the Home-only save has its own route and key, the mail routes never carry it", async () => {
+  const requests = [];
+  const homeUntil = "2026-12-08T23:59:59+01:00";
+  const fetcher = async (path, init = {}) => {
+    requests.push({ path, init });
+    let body = { token: "a".repeat(43) };
+    if (path.endsWith("/home"))
+      body = {
+        id: "4f2c9d1e-3a52-4d7e-9c41-5f2a7d9e1b34",
+        subject: "S",
+        homeUntil: "2026-12-08T22:59:59.000Z",
+        createdAt: "2026-12-01T09:00:00.000Z",
+      };
+    else if (path.endsWith("/preview"))
+      body = {
+        subject: "S",
+        html: "<p>S</p>",
+        recipients: 214,
+        tested: false,
+        releaseDetail: null,
+      };
+    else if (path.endsWith("/test"))
+      body = { status: "sent", reason: null, tested: true, remaining: 9 };
+    else if (path === "/api/v1/admin/announcements") body = announcement();
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const client = an.createAnnouncementsClient(fetcher);
+  const draft = {
+    subject: "S",
+    text: "Hello",
+    releaseVersion: null,
+    homeUntil,
+  };
+  await client.preview(draft);
+  await client.test(draft);
+  await client.send(draft, KEY_A);
+  const saved = await client.saveHome(draft, KEY_B);
+  const post = (suffix) =>
+    requests.find((r) => r.init.method === "POST" && r.path.endsWith(suffix));
+  assert.equal("homeUntil" in JSON.parse(post("/preview").init.body), false);
+  assert.equal("homeUntil" in JSON.parse(post("/test").init.body), false);
+  const sent = requests.find(
+    (r) => r.init.method === "POST" && r.path === "/api/v1/admin/announcements",
+  );
+  assert.equal(JSON.parse(sent.init.body).homeUntil, homeUntil);
+  const home = post("/home");
+  assert.equal(home.path, "/api/v1/admin/announcements/home");
+  assert.equal(home.init.headers["Idempotency-Key"], KEY_B);
+  assert.deepEqual(JSON.parse(home.init.body), draft);
+  assert.equal(saved.homeUntil, "2026-12-08T22:59:59.000Z");
+});
+
+test("DG-494 a new send key for a draft whose Home day changed, the same key when it did not", () => {
+  const base = { subject: "S", text: "T", releaseVersion: null };
+  const first = an.sendKeyFor(
+    null,
+    { ...base, homeUntil: "2026-12-08T23:59:59Z" },
+    () => KEY_A,
+  );
+  assert.equal(first.key, KEY_A);
+  const same = an.sendKeyFor(
+    first,
+    { ...base, homeUntil: "2026-12-08T23:59:59Z" },
+    () => KEY_B,
+  );
+  assert.equal(same.key, KEY_A);
+  const moved = an.sendKeyFor(
+    first,
+    { ...base, homeUntil: "2026-12-09T23:59:59Z" },
+    () => KEY_B,
+  );
+  assert.equal(moved.key, KEY_B);
+  const dropped = an.sendKeyFor(first, base, () => KEY_B);
+  assert.equal(dropped.key, KEY_B);
+});
+
+test("DG-494 email on: the switch and a date are fields, the send carries the day and its confirmation says so", async () => {
+  const { client, calls } = fakeClient();
+  const view = tab({ client, now: NOW, newKey: () => KEY_A });
+  await settle();
+  await compose(view.host);
+  assert.ok(homeSwitch(view.host), "the switch is offered");
+  assert.equal(homeSwitch(view.host).getAttribute("aria-checked"), "false");
+  assert.ok(homeDate(view.host).disabled, "the date waits for the switch");
+  click(homeSwitch(view.host));
+  await settle();
+  assert.equal(homeSwitch(view.host).getAttribute("aria-checked"), "true");
+  assert.equal(homeDate(view.host).value, "2026-12-08", "a week ahead");
+  assert.equal(homeDate(view.host).min, "2026-12-01");
+  assert.equal(homeDate(view.host).max, "2027-12-01");
+  // The preview of the email never changes with the Home day.
+  const previews = calls.filter((c) => c.name === "preview").length;
+  type(homeDate(view.host), "2026-12-10");
+  await settle();
+  assert.equal(calls.filter((c) => c.name === "preview").length, previews);
+  click(button(view.host, "Send to everyone…"));
+  await settle();
+  assert.match(
+    dialog().textContent,
+    /It also shows on Home until Dec 10, 2026\./,
+  );
+  click(button(dialog(), "Send to 214 people"));
+  await settle();
+  const send = calls.find((c) => c.name === "send");
+  assert.match(send.draft.homeUntil, /^2026-12-10T23:59:59[+-]\d\d:\d\d$/);
+  assert.equal(calls.filter((c) => c.name === "saveHome").length, 0);
+  assert.equal(homeSwitch(view.host).getAttribute("aria-checked"), "false");
+  view.unmount();
+});
+
+test("DG-494 email on, switch off: the send carries no day", async () => {
+  const { client, calls } = fakeClient();
+  const view = tab({ client, now: NOW, newKey: () => KEY_A });
+  await settle();
+  await compose(view.host);
+  assert.ok(homeSwitch(view.host), "the switch is offered");
+  assert.equal(homeSwitch(view.host).getAttribute("aria-checked"), "false");
+  assert.ok(homeDate(view.host).disabled, "the date waits for the switch");
+  click(button(view.host, "Send to everyone…"));
+  await settle();
+  assert.doesNotMatch(dialog().textContent, /Home/);
+  click(button(dialog(), "Send to 214 people"));
+  await settle();
+  assert.equal(
+    "homeUntil" in calls.find((c) => c.name === "send").draft,
+    false,
+  );
+  view.unmount();
+});
+
+test("DG-494 email off: the switch is offered, and Show on Home saves for Home only, with no email call", async () => {
+  const saved = [];
+  const { client, calls } = fakeClient({
+    overview: () => overview({ email: false }),
+    saveHome: (draft, key) => {
+      saved.push({ draft, key });
+      return {
+        id: "4f2c9d1e-3a52-4d7e-9c41-5f2a7d9e1b34",
+        subject: draft.subject,
+        homeUntil: "2026-12-08T22:59:59.000Z",
+        createdAt: "2026-12-01T09:00:00.000Z",
+      };
+    },
+  });
+  const view = tab({ client, now: NOW, newKey: () => KEY_A });
+  await settle();
+  await compose(view.host);
+  assert.ok(homeSwitch(view.host), "offered with email off");
+  assert.ok(!homeSwitch(view.host).disabled);
+  assert.ok(
+    button(view.host, "Show on Home").disabled,
+    "off until the switch is on",
+  );
+  assert.ok(button(view.host, "Send me a test").disabled);
+  click(homeSwitch(view.host));
+  await settle();
+  assert.ok(!button(view.host, "Show on Home").disabled);
+  click(button(view.host, "Show on Home"));
+  await settle();
+  assert.ok(!dialog(), "no confirmation: nothing is emailed");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].key, KEY_A);
+  assert.match(saved[0].draft.homeUntil, /^2026-12-08T23:59:59[+-]\d\d:\d\d$/);
+  assert.equal(
+    calls.filter((c) => ["send", "test"].includes(c.name)).length,
+    0,
+  );
+  assert.equal(view.host.querySelector('input[name="subject"]').value, "");
+  assert.equal(homeSwitch(view.host).getAttribute("aria-checked"), "false");
+  view.unmount();
+});
+
+test("DG-494 a day outside today to a year ahead is refused in the field and nothing is sent", async () => {
+  const { client, calls } = fakeClient();
+  const view = tab({ client, now: NOW });
+  await settle();
+  await compose(view.host);
+  click(homeSwitch(view.host));
+  await settle();
+  type(homeDate(view.host), "2026-11-20");
+  await settle();
+  click(button(view.host, "Send to everyone…"));
+  await settle();
+  assert.ok(!dialog(), "no confirmation");
+  assert.match(
+    view.host.querySelector('[role="alert"]').textContent,
+    /Choose a day from today to a year ahead\./,
+  );
+  assert.equal(calls.filter((c) => c.name === "send").length, 0);
+  view.unmount();
+});
+
+test("DG-494 the chosen day is kept across a reload with the draft", async () => {
+  const storage = memoryStorage();
+  const { client } = fakeClient();
+  const first = tab({ client, now: NOW, storage });
+  await settle();
+  await compose(first.host);
+  click(homeSwitch(first.host));
+  await settle();
+  first.unmount();
+  const stored = an.readStoredComposer(storage, SELF);
+  assert.equal(stored.homeDate, "2026-12-08");
+  const second = tab({ client: fakeClient().client, now: NOW, storage });
+  await settle();
+  assert.equal(homeSwitch(second.host).getAttribute("aria-checked"), "true");
+  assert.equal(homeDate(second.host).value, "2026-12-08");
+  second.unmount();
 });

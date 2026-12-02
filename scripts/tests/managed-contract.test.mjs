@@ -21,6 +21,7 @@ import {
   ANNOUNCEMENT_BODY_BYTES,
   announcementRoutes,
 } from "../../server/managed/routes/announcements.mjs";
+import { homeFeaturedRoutes } from "../../server/managed/routes/home-featured.mjs";
 import { ANNOUNCEMENT_TEXT_MAX } from "../../server/managed/announcement-text.mjs";
 import { ANNOUNCEMENT_SUBJECT_MAX } from "../../server/managed/atlas-email.mjs";
 import { catalogRoutes } from "../../server/managed/routes/catalog.mjs";
@@ -634,6 +635,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/folders/{folderId}",
     "GET /api/v1/folders/{folderId}/grants",
     "GET /api/v1/folders/{folderId}/principals",
+    "GET /api/v1/home/announcement",
+    "GET /api/v1/home/featured",
     "GET /api/v1/library",
     "GET /api/v1/link-info",
     "GET /api/v1/mcp-skills",
@@ -724,6 +727,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/folders/{folderId}/publish-preview",
     "POST /api/v1/folders/{folderId}/restore-deleted",
     "POST /api/v1/folders/{folderId}/template-imports",
+    "POST /api/v1/home/announcement/{announcementId}/dismiss",
     "POST /api/v1/me/api-keys",
     "POST /api/v1/me/home/seen",
     "POST /api/v1/me/inbox/read-all",
@@ -737,6 +741,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/stories",
     "POST /api/v1/stories/{documentId}/pdf",
     "PUT /api/v1/admin/design-defaults",
+    "PUT /api/v1/admin/home/featured",
     "PUT /api/v1/admin/sign-in",
     "PUT /api/v1/admin/users/{subjectId}/administrator",
     "PUT /api/v1/documents/{documentId}/access",
@@ -1284,6 +1289,8 @@ const ANNOUNCEMENT_ROUTES = {
   "POST /api/v1/admin/announcements/test": "admin-announcements-test",
   "POST /api/v1/admin/announcements/{announcementId}/retry":
     "admin-announcements-retry",
+  // DG-494: a Home-only announcement, sent to nobody.
+  "POST /api/v1/admin/announcements/home": "admin-announcements-home",
 };
 // DG-319: tags on documents and folders, and the suggestions.
 const TAG_ROUTES = {
@@ -1492,6 +1499,7 @@ const ANNOUNCEMENT_OPERATIONS = {
   testAnnouncement: "AnnouncementTestResult",
   sendAnnouncement: "AnnouncementSummary",
   retryAnnouncement: "AnnouncementSummary",
+  saveHomeAnnouncement: "HomeAnnouncementSaved",
 };
 
 test("DG-312 announcement operations: mounted, headers, bodies, limits and closed models", () => {
@@ -1510,7 +1518,11 @@ test("DG-312 announcement operations: mounted, headers, bodies, limits and close
   for (const op of ops) {
     const key = `${op.method.toUpperCase()} ${op.path}`;
     assert.equal(op["x-status"], "implemented", key);
-    assert.equal(op["x-work-item"], "DG-312", key);
+    assert.equal(
+      op["x-work-item"],
+      op.operationId === "saveHomeAnnouncement" ? "DG-494" : "DG-312",
+      key,
+    );
     assert.equal(
       op["x-authorization-action"],
       "admin.announcements.manage",
@@ -1526,12 +1538,15 @@ test("DG-312 announcement operations: mounted, headers, bodies, limits and close
       "previewAnnouncement",
       "testAnnouncement",
       "sendAnnouncement",
+      "saveHomeAnnouncement",
     ].includes(op.operationId);
     assert.equal(Boolean(op.requestBody), withBody, key);
     if (withBody)
       assert.equal(
         op.requestBody.content["application/json"].schema.$ref,
-        "#/components/schemas/AnnouncementDraft",
+        op.operationId === "saveHomeAnnouncement"
+          ? "#/components/schemas/AnnouncementHomeDraft"
+          : "#/components/schemas/AnnouncementDraft",
         key,
       );
     assert.equal(
@@ -1548,6 +1563,22 @@ test("DG-312 announcement operations: mounted, headers, bodies, limits and close
       assert.ok(op.responses[code], `${key}: ${code}`);
   }
   assert.ok(operation("sendAnnouncement").responses["409"]);
+  assert.ok(operation("saveHomeAnnouncement").responses["409"]);
+  // DG-494: the Home-only draft is the draft with homeUntil required; the
+  // send keeps homeUntil optional.
+  assert.deepEqual(schemas.AnnouncementHomeDraft.required.sort(), [
+    "homeUntil",
+    "releaseVersion",
+    "subject",
+    "text",
+  ]);
+  for (const name of ["subject", "text", "releaseVersion"])
+    assert.deepEqual(
+      schemas.AnnouncementHomeDraft.properties[name],
+      schemas.AnnouncementDraft.properties[name],
+      name,
+    );
+  assert.ok(schemas.AnnouncementDraft.properties.homeUntil);
   // The limits the services enforce are the contract's.
   assert.equal(
     schemas.AnnouncementDraft.properties.subject.maxLength,
@@ -1569,6 +1600,10 @@ test("DG-312 announcement operations: mounted, headers, bodies, limits and close
     "AnnouncementOverview",
     "AnnouncementPreview",
     "AnnouncementTestResult",
+    "AnnouncementHomeDraft",
+    "HomeAnnouncementSaved",
+    "HomeAnnouncement",
+    "HomeAnnouncementAnswer",
   ])
     assert.equal(schemas[name].additionalProperties, false, name);
   // No request carries an address: the recipients come from the server.
@@ -3085,6 +3120,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     moves: stub,
     folderPublications: stub,
     admin: stub,
+    // DG-494: admin_home_featured needs the featured services.
+    homeFeatured: stub,
     sessions: { read() {} },
     validation: stub,
     catalog: stub,
@@ -4217,7 +4254,9 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // every stored kind but RECENT_EXCLUDED_KINDS, images and brand templates, owner decision
   // 2026-11-30).
   // +1: DG-495 PublishedWorkItem.kind (one of the person's publications: every stored kind).
-  assert.equal(stored.length, 24);
+  // +3: DG-494 HomeFeaturedItem.kind (the library item's kind, the property and its
+  // two display-metadata branches, as PublishedDocumentItem).
+  assert.equal(stored.length, 27);
   assert.ok(schemas.ReviewProposal.required.includes("kind"));
   for (const branch of schemas.ReviewProposal.oneOf)
     assert.ok(branch.required.includes("kind"));
@@ -4650,9 +4689,20 @@ test("the administration contract is exactly what the server mounts and validate
   const adminFeedback = feedbackRoutes.filter((r) =>
     r.path.startsWith("/api/v1/admin/"),
   );
+  // DG-494: the featured publications' administrator route
+  // (routes/home-featured.mjs).
+  const adminFeatured = homeFeaturedRoutes.filter((r) =>
+    r.path.startsWith("/api/v1/admin/"),
+  );
   // DG-312: the announcement routes (routes/announcements.mjs).
   assert.deepEqual(
-    [...adminRoutes, ...adminStats, ...adminFeedback, ...announcementRoutes]
+    [
+      ...adminRoutes,
+      ...adminStats,
+      ...adminFeedback,
+      ...announcementRoutes,
+      ...adminFeatured,
+    ]
       .map((r) => `${r.method} ${r.path}`)
       .sort(),
     [
@@ -4683,15 +4733,19 @@ test("the administration contract is exactly what the server mounts and validate
     // No administration command takes an Idempotency-Key, except the
     // announcement send (DG-312): a retried or doubled send to everyone must
     // never send twice; and (DG-504) the invitation email, where it is
-    // optional.
+    // optional; and (DG-494) the Home-only announcement, as the send.
     assert.equal(
       parameters.some((p) => p.name === "Idempotency-Key"),
-      ["sendAnnouncement", "sendInvitationEmail"].includes(name),
+      [
+        "sendAnnouncement",
+        "saveHomeAnnouncement",
+        "sendInvitationEmail",
+      ].includes(name),
       name,
     );
     assert.equal(
       parameters.some((p) => p.name === "Idempotency-Key" && p.required),
-      name === "sendAnnouncement",
+      ["sendAnnouncement", "saveHomeAnnouncement"].includes(name),
       name,
     );
   }
@@ -5309,7 +5363,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.29.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.30.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5394,9 +5448,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // (getMyPins and setMyPins) follows, and DG-515's 1.60.0 (the reference
   // search's target) follows, DG-495's 1.61.0 (the Home read
   // listMyPublished) follows, DG-522's 1.62.0 (the version answer names
-  // the edition) follows, and DG-514's 1.63.0 (find's timeline counted
-  // before the range, per kind) is the file's version.
-  assert.equal(contract.info.version, "1.63.0");
+  // the edition) follows, DG-514's 1.63.0 (find's timeline counted
+  // before the range, per kind) follows, and DG-494's 1.64.0 (the Home
+  // featured publications and announcement) is the file's version.
+  assert.equal(contract.info.version, "1.64.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5999,8 +6054,8 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
-  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.29.0");
+  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.30.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6047,8 +6102,8 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   assert.ok(admin.operations.includes("inviteEmail"));
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
-  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.29.0");
+  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.30.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6138,9 +6193,10 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   assert.equal(schemas.NeedsRow.additionalProperties, false);
   const mcp = contract["x-managed-mcp"];
   // 4.19.0 was DG-488's; DG-502's row details (4.26.0) and DG-493's pins
-  // (4.27.0), DG-515's reference target (4.28.0) and DG-514's timeline per
-  // kind (4.29.0) follow the two reads.
-  assert.equal(mcp.serverInfo.version, "4.29.0");
+  // (4.27.0), DG-515's reference target (4.28.0), DG-514's timeline per
+  // kind (4.29.0) and DG-494's admin_home_featured (4.30.0) follow the two
+  // reads.
+  assert.equal(mcp.serverInfo.version, "4.30.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-4), [
     "listNeeds",
@@ -6289,9 +6345,9 @@ test("DG-495 published work: listMyPublished mounted, its limit, the closed Publ
   }
   assert.equal(item.properties.usedIn.maximum, 50);
   const mcp = contract["x-managed-mcp"];
-  // No MCP surface change: the tool contract stays where main left it (4.28.0 at the
-  // rebase onto 531a5d42; DG-514's find timeline moved it to 4.29.0 later).
-  assert.equal(mcp.serverInfo.version, "4.29.0");
+  // No MCP surface change from DG-495: the tool contract stayed at 4.28.0 (DG-515);
+  // DG-514 then raised it to 4.29.0 and DG-494 to 4.30.0 (the Home featured tool).
+  assert.equal(mcp.serverInfo.version, "4.30.0");
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("listMyPublished"));
   const excluded = mcp.exclusions.excluded.find(

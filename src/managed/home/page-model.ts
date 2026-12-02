@@ -8,6 +8,7 @@ import { withComment } from "../../comments/deep-link";
 import { toHash } from "../../routes/use-hash";
 import type {
   DocumentKind,
+  HomeFeaturedItem,
   ManagedFolder,
   NeedsRow,
   PublishedDocumentItem,
@@ -54,6 +55,12 @@ export const HOME_PAGE_LABELS = {
     `The folder ${title} was shared with you`,
   projectMoved: (who: string, title: string, stage: string) =>
     `${who} moved ${title} to ${stage}`,
+  featured: "Featured",
+  viewsLast30Days: (n: number) =>
+    `${n} ${n === 1 ? "view" : "views"} in the last 30 days`,
+  announcementLabel: "Announcement",
+  readTheNote: "Read the note",
+  dismiss: "Dismiss",
 } as const;
 
 // ── Owns a document (concept section 3) ─────────────────────────────────────────────────
@@ -126,19 +133,44 @@ const NOT_PUBLIC_WORK: ReadonlySet<DocumentKind> = new Set([
 /**
  * The newest approved work in Public: listed documents whose folder the loaded folders place in
  * the Public tree, newest publication first. The library listing's own order is unspecified.
+ * Featured publications (DG-494) come first in their own order and are never repeated below;
+ * the list is still `limit` long in all.
  */
 export function newInPublic(
   items: readonly PublishedDocumentItem[],
   folders: readonly Pick<ManagedFolder, "id" | "parentId" | "slot">[],
   limit = NEW_IN_PUBLIC_CARDS,
+  featured: readonly HomeFeaturedItem[] = [],
 ): PublishedDocumentItem[] {
-  return items
+  const first = featured.slice(0, limit);
+  const taken = new Set(first.map((item) => item.id));
+  const rest = items
     .filter(
       (item) =>
-        !NOT_PUBLIC_WORK.has(item.kind) && inPublicTree(item.folderId, folders),
+        !taken.has(item.id) &&
+        !NOT_PUBLIC_WORK.has(item.kind) &&
+        inPublicTree(item.folderId, folders),
     )
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-    .slice(0, limit);
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  return [...first, ...rest].slice(0, limit);
+}
+
+/**
+ * The reader's wide card (DG-494, ruling 10): when a featured publication leads the list, it is
+ * the wide card and the others (three) follow as ordinary cards; with none, `lead` is `null` and
+ * all of them are ordinary. Only the reader gets a lead; every other person keeps the plain list.
+ */
+export function splitLead<T extends PublishedDocumentItem>(
+  list: readonly T[],
+  featured: readonly HomeFeaturedItem[],
+  reader: boolean,
+): { lead: HomeFeaturedItem | null; cards: T[] } {
+  const head = list[0];
+  const lead =
+    reader && head
+      ? (featured.find((item) => item.id === head.id) ?? null)
+      : null;
+  return { lead, cards: lead ? list.slice(1) : [...list] };
 }
 
 // ── Needs you ───────────────────────────────────────────────────────────────────────────

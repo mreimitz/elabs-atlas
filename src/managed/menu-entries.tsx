@@ -40,6 +40,8 @@ import {
   Send,
   Share2,
   SlidersHorizontal,
+  Star,
+  StarOff,
   Trash2,
   Upload,
   Users,
@@ -92,6 +94,7 @@ import { PRODUCT_CREATE_LABELS } from "./product/product-create";
 import { PUBLISH_COPY, TRASH_COPY } from "../shell/copy";
 import { USED_IN_LABELS } from "./used-in";
 import { WATCH_LABELS, watchOffers } from "./document-watch";
+import { HOME_FEATURED_LABELS, homeFeaturedOffers } from "./home-featured-menu";
 
 /** A catalog vendor's or entry's one entry in the explorer (DG-153). */
 export type CatalogMenuItem = "open-catalog";
@@ -178,6 +181,8 @@ export type ItemActionId =
   | "submit"
   | "publish"
   | "publications"
+  | "feature-home"
+  | "unfeature-home"
   | "watch"
   | "mute"
   | "move"
@@ -334,6 +339,21 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     label: PUBLISH_COPY.versions,
     Icon: BookCheck,
     dialog: true,
+  },
+  // DG-494-C2: administrators only, in a Public publication's menu; an offer says which one.
+  {
+    id: "feature-home",
+    group: "share",
+    label: HOME_FEATURED_LABELS.feature,
+    Icon: Star,
+    dialog: false,
+  },
+  {
+    id: "unfeature-home",
+    group: "share",
+    label: HOME_FEATURED_LABELS.stop,
+    Icon: StarOff,
+    dialog: false,
   },
   // DG-210: whose inbox the document's comments reach; an offer says Unwatch or Unmute.
   {
@@ -1035,8 +1055,12 @@ export function documentOffers(
   items: readonly DocumentMenuItem[],
   handlers: MenuHandlers = {},
   watch: WatchState | null = null,
+  /** DG-494-C2: the featured publication ids when the caller may feature this one, else `undefined`. */
+  featuredIds?: readonly string[] | null,
 ): ItemActionOffers {
   const offers: ItemActionOffers = {};
+  if (featuredIds !== undefined)
+    Object.assign(offers, homeFeaturedOffers(listing, featuredIds));
   for (const id of items) {
     if (id === "watch" || id === "mute") {
       // Each toggles its own state, so neither is offered while the state is unknown.
@@ -1063,11 +1087,20 @@ export function documentSurfaceEntries(
   items: readonly DocumentMenuItem[],
   handlers: MenuHandlers = {},
   watch: WatchState | null = null,
+  featuredIds?: readonly string[] | null,
 ): ItemActionEntry[] {
   return itemActionEntries(
     surface,
     { kind: listing.kind },
-    documentOffers(listing, draft, actions, items, handlers, watch),
+    documentOffers(
+      listing,
+      draft,
+      actions,
+      items,
+      handlers,
+      watch,
+      featuredIds,
+    ),
   );
 }
 

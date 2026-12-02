@@ -50,9 +50,13 @@ import {
   type PinList,
   type PinType,
   parsePublishedWorkList,
+  parseHomeFeatured,
+  parseHomeAnnouncement,
   type NeedsList,
   type SinceList,
   type PublishedWorkList,
+  type HomeFeatured,
+  type HomeAnnouncementAnswer,
   type RecentWorkItem,
   type DocumentKind,
   parseGrantPage,
@@ -869,6 +873,16 @@ export interface ManagedClient {
     pins: readonly { type: PinType; id: string }[],
     signal?: AbortSignal,
   ): Promise<PinList>;
+  /** `GET /home/featured` (DG-494): up to two featured publications, withdrawn ones already dropped. */
+  getHomeFeatured(signal?: AbortSignal): Promise<HomeFeatured>;
+  /** `GET /home/announcement` (DG-494): the one announcement marked for Home, or none. */
+  getHomeAnnouncement(signal?: AbortSignal): Promise<HomeAnnouncementAnswer>;
+  /** `POST /home/announcement/{id}/dismiss` (DG-494, 204): hides it for the caller. */
+  dismissHomeAnnouncement(id: string): Promise<void>;
+  // --- DG-494-C2: setting the featured list (administrators) ---
+  /** `PUT /admin/home/featured` (DG-494): replaces the ordered list (zero to two publication ids); answers what the read now answers. */
+  setHomeFeatured(publicationIds: readonly string[]): Promise<HomeFeatured>;
+  // --- end DG-494-C2 ---
   getRevision(
     documentId: string,
     revisionId: string,
@@ -2377,6 +2391,25 @@ export function createManagedClient(
         }),
         parsePinList,
       ),
+    getHomeFeatured: async (signal) =>
+      get(`${V1}/home/featured`, parseHomeFeatured, signal),
+    getHomeAnnouncement: async (signal) =>
+      get(`${V1}/home/announcement`, parseHomeAnnouncement, signal),
+    // --- DG-494-C2 ---
+    setHomeFeatured: async (publicationIds) =>
+      json(
+        await command("PUT", `${V1}/admin/home/featured`, {
+          body: { publicationIds: publicationIds.map((value) => id(value)) },
+        }),
+        parseHomeFeatured,
+      ),
+    // --- end DG-494-C2 ---
+    dismissHomeAnnouncement: async (id) => {
+      await command(
+        "POST",
+        `${V1}/home/announcement/${encodeURIComponent(id)}/dismiss`,
+      );
+    },
     listRevisions: async (documentId, { cursor, limit, signal } = {}) =>
       get(
         `${V1}/documents/${id(documentId)}/revisions${query({ cursor, limit })}`,

@@ -410,3 +410,96 @@ test("a quiet day names the day the mark was set", () => {
     "Nothing changed since your last visit.",
   );
 });
+
+// ── DG-494: Featured in New in Public and the reader's wide card ────────────────────────
+
+const FEATURED_FOLDERS = [
+  { id: "pub", parentId: null, slot: "public-root" },
+  { id: "personal", parentId: null, slot: "personal-root" },
+];
+const listed = (id, day, folderId = "pub") => ({
+  id,
+  folderId,
+  kind: "doc",
+  title: id,
+  publishedAt: new Date(2026, 10, day).toISOString(),
+});
+
+test("Featured leads New in Public in its own order, is never repeated and the list stays four", () => {
+  const items = [
+    listed("a", 20),
+    listed("b", 19),
+    listed("c", 18),
+    listed("d", 17),
+    listed("old-1", 1),
+    listed("old-2", 2),
+  ];
+  const featured = [listed("old-1", 1), listed("old-2", 2)];
+  const ids = ui
+    .newInPublic(items, FEATURED_FOLDERS, undefined, featured)
+    .map((i) => i.id);
+  assert.deepEqual(ids, ["old-1", "old-2", "a", "b"]);
+  assert.equal(new Set(ids).size, ids.length);
+  // None featured (the server dropped a withdrawn one): the ordinary list.
+  assert.deepEqual(
+    ui.newInPublic(items, FEATURED_FOLDERS, undefined, []).map((i) => i.id),
+    ["a", "b", "c", "d"],
+  );
+});
+
+test("a featured publication outside the loaded pages still leads", () => {
+  const items = [listed("a", 20), listed("b", 19)];
+  const featured = [listed("elsewhere", 3)];
+  assert.deepEqual(
+    ui
+      .newInPublic(items, FEATURED_FOLDERS, undefined, featured)
+      .map((i) => i.id),
+    ["elsewhere", "a", "b"],
+  );
+});
+
+test("the reader's first featured publication is the wide card, then three ordinary cards", () => {
+  const items = [
+    listed("a", 20),
+    listed("b", 19),
+    listed("c", 18),
+    listed("d", 17),
+    listed("f", 1),
+  ];
+  const featured = [{ ...listed("f", 1), summary: "Why", views30d: 12 }];
+  const list = ui.newInPublic(items, FEATURED_FOLDERS, undefined, featured);
+  const reader = ui.splitLead(list, featured, true);
+  assert.equal(reader.lead.id, "f");
+  assert.equal(reader.lead.views30d, 12);
+  assert.deepEqual(
+    reader.cards.map((i) => i.id),
+    ["a", "b", "c"],
+  );
+  // Not the reader: the plain list, four ordinary cards.
+  const author = ui.splitLead(list, featured, false);
+  assert.equal(author.lead, null);
+  assert.equal(author.cards.length, 4);
+  // A reader with no featured publication: four ordinary cards.
+  const none = ui.splitLead(
+    ui.newInPublic(items, FEATURED_FOLDERS, undefined, []),
+    [],
+    true,
+  );
+  assert.equal(none.lead, null);
+  assert.deepEqual(
+    none.cards.map((i) => i.id),
+    ["a", "b", "c", "d"],
+  );
+});
+
+test("the featured words: the label and the views of the last 30 days", () => {
+  assert.equal(ui.HOME_PAGE_LABELS.featured, "Featured");
+  assert.equal(
+    ui.HOME_PAGE_LABELS.viewsLast30Days(1),
+    "1 view in the last 30 days",
+  );
+  assert.equal(
+    ui.HOME_PAGE_LABELS.viewsLast30Days(0),
+    "0 views in the last 30 days",
+  );
+});

@@ -212,6 +212,9 @@ export class ToolTimeoutError extends Error {
 export const ERROR_HINTS = Object.freeze({
   "not-found":
     "It does not exist or this person cannot access it. Do not guess another ID; list or search again.",
+  // DG-494: admin_home_featured (routes/home-featured.mjs).
+  "featured-not-public":
+    "Only the current publication of a document in Public can be featured on Home. Read the document again for its current publication, or publish it to Public first.",
   "precondition-failed":
     "The etag is stale. Read the resource again and retry with the new values.",
   "precondition-required":

@@ -8,7 +8,13 @@ import {
   publicError,
   singleHeader,
 } from "./transport.mjs";
-import { UUID, invalid, parseQuery } from "./domain.mjs";
+import {
+  UUID,
+  domainError,
+  invalid,
+  parseQuery,
+  writeError,
+} from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { adminError } from "./admin.mjs";
 
@@ -37,6 +43,19 @@ import { adminError } from "./admin.mjs";
  *   AnnouncementSummary.
  * - `POST /api/v1/admin/announcements/{announcementId}/retry`: no body;
  *   AnnouncementSummary.
+ * - DG-494, `POST /api/v1/admin/announcements/home`: one canonical UUID
+ *   `Idempotency-Key` (required), AnnouncementDraft JSON with `homeUntil`;
+ *   records a Home-only announcement and sends nothing (every server,
+ *   email on or off): `{id, subject, homeUntil, createdAt}`. The send above
+ *   takes the same optional `homeUntil`.
+ *
+ * DG-494 `homeAnnouncementRoutes`, for every signed-in person (browser
+ * session; an API key is 404), over `dependencies.homeAnnouncement`
+ * (`homeAnnouncementAdapter`), 503 while the composition provides none:
+ * - `GET /api/v1/home/announcement`: `{announcement: null | {id, text,
+ *   subject, blocks}}`; no query.
+ * - `POST /api/v1/home/announcement/{announcementId}/dismiss`: Origin plus
+ *   `X-CSRF-Token`, no body, no Idempotency-Key or If-Match; 204.
  *
  * Sends and tests answer 403 `consent-required` /
  * `directory-sign-in-required` as invitations do.
@@ -52,7 +71,9 @@ const ADAPTER_METHODS = Object.freeze([
   "sendTest",
   "send",
   "retry",
+  "saveHome",
 ]);
+const HOME_METHODS = Object.freeze(["home", "dismissHome"]);
 /** The sentences of the refusals only this tab produces. */
 export const ANNOUNCEMENT_REFUSALS = Object.freeze({
   "idempotency-conflict":
@@ -64,6 +85,8 @@ export const ANNOUNCEMENT_REFUSALS = Object.freeze({
   "too-long":
     "This email is too long to send. Shorten the message or leave out the release notes.",
   email: "Email isn't available on this server.",
+  "block-too-long":
+    "A paragraph or list item is longer than 10,000 characters once each tab counts as two spaces. Shorten it or split it.",
 });
 
 /** `announcements`: `createAnnouncementServices(config)`. */
@@ -80,6 +103,18 @@ export function announcementAdapter({ announcements } = {}) {
       ]),
     ),
   );
+}
+
+/** DG-494 `homeAnnouncement`: `createAnnouncementServices(config)`. */
+export function homeAnnouncementAdapter({ announcements } = {}) {
+  if (HOME_METHODS.some((name) => typeof announcements?.[name] !== "function"))
+    throw new Error(
+      "Home announcement routes require the announcement services.",
+    );
+  return Object.freeze({
+    home: ({ actor }) => announcements.home({ actor }),
+    dismissHome: ({ actor, id }) => announcements.dismissHome({ actor, id }),
+  });
 }
 
 const anonymous = () =>
@@ -228,6 +263,69 @@ const retry = announcementRoute(
     announcements.retry({ actor, id: params.announcementId, requestId }),
 );
 
+const saveHome = announcementRoute(
+  { unsafe: true, idempotency: "required", body: "json" },
+  ({ actor, input, idempotencyKey, requestId, announcements }) =>
+    announcements.saveHome({ actor, input, idempotencyKey, requestId }),
+);
+
+/**
+ * DG-494: one Home announcement route. Session cookie (401), services
+ * present (503), for `unsafe` exact Origin plus the session-bound
+ * `X-CSRF-Token` (403), identity recheck, canonical UUID path parameters,
+ * an empty query and, for `unsafe`, no Idempotency-Key or If-Match.
+ */
+function homeAnnouncementRoute({ unsafe = false }, run) {
+  return async ({ req, res, params = {}, dependencies }) => {
+    const cookies = managedCookies(req);
+    if (!cookies.session) throw anonymous();
+    const identity = dependencies?.identity,
+      home = dependencies?.homeAnnouncement;
+    if (
+      typeof identity?.authenticate !== "function" ||
+      (unsafe && typeof identity?.authenticateUnsafe !== "function") ||
+      HOME_METHODS.some((name) => typeof home?.[name] !== "function")
+    )
+      throw unavailable();
+    try {
+      const actor = unsafe
+        ? await identity.authenticateUnsafe({
+            origin: singleHeader(req, "origin"),
+            sessionToken: cookies.session,
+            csrfToken: singleHeader(req, "x-csrf-token"),
+          })
+        : await identity.authenticate({ sessionToken: cookies.session });
+      for (const value of Object.values(params))
+        if (!UUID.test(value)) throw invalid();
+      parseQuery(req.url, {});
+      if (unsafe) {
+        if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+        if (singleHeader(req, "if-match") !== undefined) throw invalid();
+      }
+      await run({ req, res, actor, params, home });
+    } catch (error) {
+      const mapped = unsafe ? writeError(error) : domainError(error);
+      if (publicError(mapped).status === 401)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      throw mapped;
+    }
+  };
+}
+
+const readHomeAnnouncement = homeAnnouncementRoute(
+  {},
+  async ({ req, res, actor, home }) =>
+    json(req, res, 200, await home.home({ actor })),
+);
+const dismissHomeAnnouncement = homeAnnouncementRoute(
+  { unsafe: true },
+  async ({ res, actor, params, home }) => {
+    await home.dismissHome({ actor, id: params.announcementId });
+    res.writeHead(204);
+    res.end();
+  },
+);
+
 /** Announcement routes (mounted in routes/index.mjs). */
 export const announcementRoutes = defineRoutes([
   {
@@ -262,5 +360,28 @@ export const announcementRoutes = defineRoutes([
     method: "POST",
     path: "/api/v1/admin/announcements/{announcementId}/retry",
     handler: retry,
+  },
+  {
+    name: "admin-announcements-home",
+    method: "POST",
+    path: "/api/v1/admin/announcements/home",
+    maxBodyBytes: ANNOUNCEMENT_BODY_BYTES.draft,
+    handler: saveHome,
+  },
+]);
+
+/** DG-494 Home announcement routes (mounted in routes/index.mjs). */
+export const homeAnnouncementRoutes = defineRoutes([
+  {
+    name: "home-announcement",
+    method: "GET",
+    path: "/api/v1/home/announcement",
+    handler: readHomeAnnouncement,
+  },
+  {
+    name: "home-announcement-dismiss",
+    method: "POST",
+    path: "/api/v1/home/announcement/{announcementId}/dismiss",
+    handler: dismissHomeAnnouncement,
   },
 ]);

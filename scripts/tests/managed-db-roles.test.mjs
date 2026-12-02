@@ -578,6 +578,9 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     "revision_catalog_manifests",
     "revision_catalog_snapshots",
     "revision_catalog_sources",
+    // DG-521 (schema 126): stored request answers are pruned after 7 days,
+    // but only through the SECURITY DEFINER prune_idempotency_results (its
+    // EXECUTE is asserted below); the runtime itself holds no DELETE.
     "idempotency_results",
     "audit",
     "event_outbox",
@@ -885,6 +888,7 @@ test("no privilege beyond what the server and its triggers use", () => {
     );
   assert.deepEqual(grants.functions, [
     "canonical_catalog_json(jsonb)",
+    "prune_idempotency_results(integer)",
     "valid_catalog_descriptor(text,text)",
     "valid_catalog_metadata(jsonb)",
   ]);

@@ -1158,6 +1158,28 @@ export function platformRepositories(tx) {
           ],
         );
       },
+      /**
+       * DG-521: deletes up to `limit` (1 to 1000) stored answers older than
+       * the 7-day replay window, the oldest first, and returns how many.
+       * The runtime holds no DELETE on idempotency_results: the one delete
+       * path is the SECURITY DEFINER function of migration 126, with the
+       * window fixed inside it, and the database refuses deleting a younger
+       * row for every role. One statement.
+       */
+      async prune({ limit }) {
+        tx.write();
+        if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+          throw new StoreError("invalid-input");
+        const deleted = (
+          await tx.query(
+            "SELECT public.prune_idempotency_results($1)::int AS deleted",
+            [limit],
+          )
+        ).rows[0]?.deleted;
+        if (!Number.isSafeInteger(deleted) || deleted < 0)
+          throw new StoreError("unavailable");
+        return deleted;
+      },
     },
     proposals: {
       /**

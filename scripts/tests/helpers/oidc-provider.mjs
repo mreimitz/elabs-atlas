@@ -14,15 +14,24 @@ import {
 
 /**
  * The test OIDC provider on 127.0.0.1 (one per test), for the client
- * `CLIENT` ({clientId, clientSecret}).
+ * `CLIENT` ({clientId, clientSecret}). DG-521 options: `advertise` (an
+ * issuer such as https://idp.example.test) names the provider in discovery
+ * and its tokens in place of its own address, for a test whose network seam
+ * carries that name's requests here; `userinfo` adds a user info endpoint
+ * that answers the signed-in person's claims for the access token.
  */
-export async function startOidcProvider(t, CLIENT) {
+export async function startOidcProvider(
+  t,
+  CLIENT,
+  { advertise = null, userinfo = false } = {},
+) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1" };
   const codes = new Map();
-  const seen = { token: [], discovery: 0 };
+  const seen = { token: [], discovery: 0, userinfo: 0 };
+  const accessTokens = new Map();
   let issuer;
   const sign = (claims) => {
     const part = (value) =>
@@ -55,9 +64,18 @@ export async function startOidcProvider(t, CLIENT) {
           "client_secret_post",
         ],
         code_challenge_methods_supported: ["S256"],
+        ...(userinfo ? { userinfo_endpoint: `${issuer}/userinfo` } : {}),
       });
     }
     if (url.pathname === "/jwks") return json(res, 200, { keys: [jwk] });
+    if (userinfo && url.pathname === "/userinfo") {
+      seen.userinfo += 1;
+      const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
+      const claims = bearer ? accessTokens.get(bearer[1]) : null;
+      return claims
+        ? json(res, 200, claims)
+        : json(res, 401, { error: "invalid_token" });
+    }
     if (url.pathname === "/token" && req.method === "POST") {
       let raw = "";
       for await (const chunk of req) raw += chunk;
@@ -84,8 +102,12 @@ export async function startOidcProvider(t, CLIENT) {
       )
         return json(res, 400, { error: "invalid_grant" });
       const now = Math.floor(Date.now() / 1000);
+      const accessToken = userinfo
+        ? randomBytes(16).toString("base64url")
+        : "idp-access";
+      if (userinfo) accessTokens.set(accessToken, grant.claims);
       return json(res, 200, {
-        access_token: "idp-access",
+        access_token: accessToken,
         refresh_token: "idp-refresh",
         token_type: "Bearer",
         expires_in: 3600,
@@ -102,12 +124,14 @@ export async function startOidcProvider(t, CLIENT) {
     json(res, 404, { error: "not_found" });
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  issuer = `http://127.0.0.1:${server.address().port}`;
+  const port = server.address().port;
+  issuer = advertise ?? `http://127.0.0.1:${port}`;
   t.after(() => new Promise((done) => server.close(done)));
   return {
     get issuer() {
       return issuer;
     },
+    port,
     seen,
     /** The provider's authorize step: the person with `claims` consents. */
     authorize(authorizationUrl, claims) {

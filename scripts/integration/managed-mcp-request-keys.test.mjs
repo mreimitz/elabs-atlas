@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
+import { pruneRequestAnswers } from "../../server/managed/request-answer-prune.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 
@@ -16,6 +18,11 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
  * key already saved a reply resolves nothing again. The registry is the one
  * routes/mcp.mjs builds from the composed adapters, with the generic retry
  * store composition passes.
+ *
+ * DG-521 milestone 3: the replay window. An answer younger than 7 days still
+ * replays after the daily prune; one older than that is deleted, and a repeat
+ * of its key is a new request. Nobody deletes a younger answer, the owner
+ * included; atlas_runtime cannot delete at all, only run the prune function.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-mcp-request-keys
  */
@@ -761,6 +768,181 @@ test("DG-504: one Idempotency-Key across HTTP and MCP", async (t) => {
         await rowsOf(legacyReplyKey, alice),
         alicesLegacyReplyRow,
       );
+    },
+  );
+
+  await t.test(
+    "DG-521: an answer inside the 7-day window still replays after the prune; an older one is gone and its key is a new request; atlas_runtime cannot delete",
+    async () => {
+      const personal = await call(w.port, "/api/v1/personal", {
+        headers: w.headers(w.owner),
+      });
+      assert.equal(personal.status, 200, personal.body);
+      const parentId = personal.json.root.id;
+      const folder = (name) => ({
+        parentId,
+        name,
+        accessMode: "inherited",
+        grants: [],
+      });
+      const youngKey = randomUUID();
+      const oldKey = randomUUID();
+      const young = await keyedPost(
+        w.owner,
+        "/api/v1/folders",
+        folder("Kept answer"),
+        youngKey,
+      );
+      assert.equal(young.status, 201, young.body);
+      const old = await keyedPost(
+        w.owner,
+        "/api/v1/folders",
+        folder("Expired answer"),
+        oldKey,
+      );
+      assert.equal(old.status, 201, old.body);
+      const backdate = async (key) => {
+        // Only the test moves a row's clock back: triggers off for this
+        // transaction (superuser), so the UPDATE refusal does not apply.
+        await w.db.query("BEGIN");
+        try {
+          await w.db.query("SET LOCAL session_replication_role = replica");
+          const moved = await w.db.query(
+            "UPDATE idempotency_results SET created_at = clock_timestamp() - interval '8 days' WHERE key=$1",
+            [key],
+          );
+          assert.equal(moved.rowCount, 1);
+          await w.db.query("COMMIT");
+        } catch (error) {
+          await w.db.query("ROLLBACK");
+          throw error;
+        }
+      };
+      await backdate(oldKey);
+      // Before the prune, the expired key still binds its first request.
+      const early = await keyedPost(
+        w.owner,
+        "/api/v1/folders",
+        folder("Another name"),
+        oldKey,
+      );
+      assert.equal(early.status, 409, early.body);
+      const refused = async (sql, params = []) => {
+        await w.db.query("SAVEPOINT refused");
+        try {
+          await assert.rejects(w.db.query(sql, params), { code: "23514" });
+        } finally {
+          await w.db.query("ROLLBACK TO SAVEPOINT refused");
+        }
+      };
+      // The owner cannot delete a young answer, update any answer, or
+      // empty the table.
+      await w.db.query("BEGIN");
+      try {
+        await refused("DELETE FROM idempotency_results WHERE key=$1", [
+          youngKey,
+        ]);
+        await refused("DELETE FROM idempotency_results");
+        await refused(
+          "UPDATE idempotency_results SET created_at=created_at WHERE key=$1",
+          [oldKey],
+        );
+        await refused("TRUNCATE idempotency_results");
+      } finally {
+        await w.db.query("ROLLBACK");
+      }
+      const keys = async () =>
+        (
+          await w.db.query(
+            "SELECT key FROM idempotency_results WHERE key = ANY($1) ORDER BY key",
+            [[youngKey, oldKey]],
+          )
+        ).rows.map((row) => row.key);
+      assert.deepEqual(await keys(), [youngKey, oldKey].sort());
+
+      const before = await count("idempotency_results");
+      assert.deepEqual(await pruneRequestAnswers({ store: w.store }), {
+        pruned: 1,
+      });
+      assert.equal(await count("idempotency_results"), before - 1);
+      assert.deepEqual(await keys(), [youngKey]);
+      assert.deepEqual(await pruneRequestAnswers({ store: w.store }), {
+        pruned: 0,
+      });
+
+      // The young answer replays and writes nothing.
+      const kept = await snapshot();
+      const replay = await keyedPost(
+        w.owner,
+        "/api/v1/folders",
+        folder("Kept answer"),
+        youngKey,
+      );
+      assert.equal(replay.status, 201, replay.body);
+      assert.equal(replay.json.id, young.json.id);
+      assert.deepEqual(await snapshot(), kept);
+      // The expired key is a new request now.
+      const fresh = await keyedPost(
+        w.owner,
+        "/api/v1/folders",
+        folder("Another name"),
+        oldKey,
+      );
+      assert.equal(fresh.status, 201, fresh.body);
+      assert.notEqual(fresh.json.id, old.json.id);
+      assert.equal((await snapshot()).folders, kept.folders + 1);
+      assert.deepEqual(await operations(oldKey), ["folder.create"]);
+
+      // atlas_runtime, with the deployed grants: no DELETE or TRUNCATE, only
+      // the prune function, which still keeps young answers.
+      const createdRole = !(
+        await w.db.query("SELECT 1 FROM pg_roles WHERE rolname='atlas_runtime'")
+      ).rowCount;
+      if (createdRole) await w.db.query("CREATE ROLE atlas_runtime NOLOGIN");
+      try {
+        await w.db.query(
+          readFileSync(
+            new URL(
+              "../../infra/azure/sql/20-runtime-grants.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        await backdate(youngKey);
+        await w.db.query("BEGIN");
+        try {
+          await w.db.query("SET LOCAL ROLE atlas_runtime");
+          for (const sql of [
+            "DELETE FROM idempotency_results",
+            "TRUNCATE idempotency_results",
+          ]) {
+            await w.db.query("SAVEPOINT denied");
+            await assert.rejects(w.db.query(sql), { code: "42501" });
+            await w.db.query("ROLLBACK TO SAVEPOINT denied");
+          }
+          const pruned = await w.db.query(
+            "SELECT public.prune_idempotency_results(1000)::int AS n",
+          );
+          assert.equal(pruned.rows[0].n, 1);
+          // The backdated answer is gone; the expired key's new answer,
+          // written above, is young and kept.
+          assert.deepEqual(await keys(), [oldKey]);
+          // The batch is clamped inside the function.
+          const clamped = await w.db.query(
+            "SELECT public.prune_idempotency_results(-5)::int AS n",
+          );
+          assert.equal(clamped.rows[0].n, 0);
+        } finally {
+          await w.db.query("ROLLBACK");
+        }
+        assert.deepEqual(await keys(), [youngKey, oldKey].sort());
+      } finally {
+        if (createdRole)
+          await w.db.query(
+            "DROP OWNED BY atlas_runtime; DROP ROLE atlas_runtime",
+          );
+      }
     },
   );
 });

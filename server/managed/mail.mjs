@@ -354,7 +354,11 @@ export function mailPort({
  * The composed mail port. `config` is `services.mail` (config.mjs);
  * `directory` the identity principals (Graph send and the recipient lookup
  * of `smtp`); `logger` receives `mail-unavailable` with a reason when a
- * setting is not usable, never a value; `smtpTransport` is a test seam.
+ * setting is not usable, never a value; `privateNetworks` is
+ * ATLAS_PROBE_PRIVATE_NETWORKS (config.mjs services.setup
+ * .probePrivateNetworks), the address policy of every SMTP connection
+ * (DG-521, mail-smtp.mjs `smtpAddressPolicy`); `smtpTransport` and
+ * `smtpResolve` (the SMTP name lookup) are test seams.
  * Never throws: SMTP settings that are not usable compose `graph-delegated`
  * with Entra sign-in (each person's own mailbox, no system sender) and
  * `none` otherwise; an unknown adapter composes `none` (unreachable from
@@ -366,7 +370,9 @@ export function createMail({
   identityKind,
   directory,
   logger = () => {},
+  privateNetworks = "allow",
   smtpTransport,
+  smtpResolve,
 } = {}) {
   const settings = mailConfigFrom(config, { identityKind });
   // Entra sign-in gives each person a mailbox (owner decision 2026-11-21).
@@ -378,6 +384,8 @@ export function createMail({
         config: settings.smtp,
         directory,
         errors: { MailError, mailErrorFor },
+        privateNetworks,
+        ...(smtpResolve ? { resolve: smtpResolve } : {}),
         ...(smtpTransport ? { transport: smtpTransport } : {}),
       })
     : null;

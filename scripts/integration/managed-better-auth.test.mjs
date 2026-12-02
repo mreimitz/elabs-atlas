@@ -179,8 +179,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // DG-504's (email_request_keys); 120 is DG-500's (search closures);
   // 121 is DG-499's (the audit export index); 122 is DG-502's (folder
   // grant time and sharer); 123 is DG-493's (home pins); 124 is DG-125's
-  // (Trash purge receipts); 125 is DG-519's (bounded folder title keys).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 125);
+  // (Trash purge receipts); 125 is DG-519's (bounded folder title keys);
+  // 126 is DG-521's (request answer pruning).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 126);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

@@ -587,6 +587,13 @@ GRANT UPDATE (value, sealed, updated_at) ON public.deployment_settings TO atlas_
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.canonical_catalog_json(jsonb) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
+-- DG-521 (schema 126): the daily job "request-answers"
+-- (request-answer-prune.mjs) deletes stored request answers older than the
+-- 7-day replay window only through this SECURITY DEFINER function, whose
+-- window is fixed inside it. atlas_runtime holds no DELETE on
+-- idempotency_results, and the invoker trigger guard_idempotency_result_delete
+-- (no EXECUTE needed) refuses deleting a younger row for every role.
+GRANT EXECUTE ON FUNCTION public.prune_idempotency_results(integer) TO atlas_runtime;
 
 -- The Better Auth identity engine's schema "auth" (DG-397, schema 105,
 -- server/managed/identity-port/better-auth.mjs). The engine connects as

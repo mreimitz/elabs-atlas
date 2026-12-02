@@ -80,6 +80,7 @@ import { createTagServices } from "./tag-services.mjs";
 import { createDatabaseJobLedger } from "./daily-jobs.mjs";
 import { createScheduler } from "./scheduler.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
+import { pruneRequestAnswers } from "./request-answer-prune.mjs";
 import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
@@ -1099,6 +1100,11 @@ function composeWith({
                 ...(seams.identityEngine
                   ? { engine: seams.identityEngine }
                   : {}),
+                // DG-521: single sign-on requests reach private networks
+                // under the connection tests' policy
+                // (ATLAS_PROBE_PRIVATE_NETWORKS, sso-network.mjs).
+                privateNetworks:
+                  services?.setup?.probePrivateNetworks ?? "allow",
               }
             : {}),
         });
@@ -1251,6 +1257,9 @@ function composeWith({
         identityKind: selectedIdentity.kind,
         directory: identity.principals,
         logger: (event) => logSafely(logger ?? (() => {}), event),
+        // DG-521: every SMTP connection under the connection tests'
+        // address policy (ATLAS_PROBE_PRIVATE_NETWORKS).
+        privateNetworks: services?.setup?.probePrivateNetworks ?? "allow",
       });
       // DG-398: the Better Auth engine sends its password reset (and any
       // address confirmation) through the same port, from the system sender.
@@ -1707,6 +1716,12 @@ function composeWith({
       // are deleted here, never on a request (access-mark-prune.mjs).
       dailyJobs.register("access-marks", () =>
         pruneAccessMarks({ store, clock }),
+      );
+      // DG-521: stored request answers older than the 7-day replay window
+      // are deleted here in bounded batches, never on a request; the window
+      // is fixed in the database (migration 126, request-answer-prune.mjs).
+      dailyJobs.register("request-answers", () =>
+        pruneRequestAnswers({ store }),
       );
       // DG-81: one db-telemetry line a day with the database's and the
       // growing tables' sizes and row estimates, no row content

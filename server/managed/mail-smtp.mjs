@@ -3,6 +3,11 @@ import SMTPConnection from "nodemailer/lib/smtp-connection";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { productName } from "./organization.mjs";
 import { actingPerson } from "./acting-person.mjs";
+import {
+  checkedHostAddress,
+  probeAddressPolicy,
+  systemResolve,
+} from "./address-guard.mjs";
 
 /**
  * DG-403 (contract E1): the `smtp` mail adapter, the deployment's one system
@@ -111,6 +116,37 @@ export function smtpConnectionOptions(config) {
   };
 }
 
+/**
+ * DG-521: the address policy of every SMTP connection, the running mailer's
+ * and the setup test's alike (address-guard.mjs). A public address always
+ * passes; link-local, metadata, reserved and the other refused classes
+ * never do; a private network, and a loopback relay with it, passes unless
+ * `privateNetworks` is `deny` (ATLAS_PROBE_PRIVATE_NETWORKS).
+ */
+export const smtpAddressPolicy = (privateNetworks = "allow") =>
+  probeAddressPolicy({
+    privateNetworks,
+    loopback: privateNetworks !== "deny",
+  });
+
+// The connection's own name lookup ends with the connection timeout: a
+// resolver that never answers is a connection that could not be made.
+const lookupWithin = (lookup, ms) => {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          Object.assign(new Error("The name lookup timed out."), {
+            code: "ETIMEDOUT",
+          }),
+        ),
+      ms,
+    );
+  });
+  return Promise.race([lookup, late]).finally(() => clearTimeout(timer));
+};
+
 // Marks where a failure happened: before the message was offered
 // (`connect`: connection, TLS, greeting, sign-in) or while it was (`send`).
 const inPhase = (phase, error) =>
@@ -125,10 +161,42 @@ const inPhase = (phase, error) =>
  * A failure carries `phase` (`connect` or `send`), which `smtpOutcome`
  * reads: nodemailer reports a connection that broke after the message was
  * handed over like one that never opened.
+ *
+ * DG-521: every connection resolves the host itself, checks every answer
+ * against `allowed` (`smtpAddressPolicy`, from ATLAS_PROBE_PRIVATE_NETWORKS)
+ * and connects to the checked address only, with TLS checking the
+ * certificate against the host name (`servername`). A host that passed the
+ * setup test and later points at a refused address is refused at that
+ * connection (`address-refused`, phase `connect`, so nothing was sent);
+ * a second DNS answer cannot swap it. Settings that already carry the
+ * checked `address` (the setup test's) are checked again by address.
+ * `resolve(host)` answers `[{ address, family }]` (the system resolver by
+ * default; a test seam).
  */
-export function smtpClient(config) {
+export function smtpClient(
+  config,
+  { resolve = systemResolve, allowed = smtpAddressPolicy() } = {},
+) {
+  const checked = async () => {
+    const pinned =
+      typeof config.address === "string" && isIP(config.address) !== 0;
+    const { address } = await lookupWithin(
+      checkedHostAddress(pinned ? config.address : config.host, {
+        resolve,
+        allowed,
+      }),
+      TIMEOUT_MS.connection,
+    );
+    return smtpConnectionOptions({ ...config, address });
+  };
   const open = async () => {
-    const connection = new SMTPConnection(smtpConnectionOptions(config));
+    let options;
+    try {
+      options = await checked();
+    } catch (error) {
+      throw inPhase("connect", error);
+    }
+    const connection = new SMTPConnection(options);
     const failed = new Promise((_, reject) =>
       connection.once("error", (error) => reject(error)),
     );
@@ -199,14 +267,22 @@ export function smtpOutcome(error) {
 /**
  * The adapter. `config` is `smtpConfigFrom`'s configured result,
  * `directory` the identity principals (`member`), `transport` a test seam:
- * `(config) => ({ sendMail(mail), verify() })`, `smtpClient` by default.
+ * `(config) => ({ sendMail(mail), verify() })`, by default `smtpClient`
+ * under `smtpAddressPolicy(privateNetworks)` (DG-521), with `resolve` its
+ * test seam.
  * `MailError` comes from mail.mjs through `errors` to keep the import
  * one-way.
  */
 export function createSmtpMail({
   config,
   directory,
-  transport = smtpClient,
+  privateNetworks = "allow",
+  resolve,
+  transport = (settings) =>
+    smtpClient(settings, {
+      allowed: smtpAddressPolicy(privateNetworks),
+      ...(resolve ? { resolve } : {}),
+    }),
   errors,
 }) {
   const client = transport(config);

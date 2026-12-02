@@ -10,7 +10,8 @@
  * `version` (or a name ending in `Version`) that is a decimal count, and
  * booleans, at their place in the answer. Titles, names, bodies, text and
  * every other string are dropped, so the store never holds document content
- * (idempotency_results is immutable and is not pruned). Leaf module: no
+ * (idempotency_results is never changed; the daily job deletes an answer
+ * once it is older than the 7-day replay window, migration 126). Leaf module: no
  * imports but the store errors, so the repository validator can use it.
  */
 import { StoreError } from "./store-errors.mjs";

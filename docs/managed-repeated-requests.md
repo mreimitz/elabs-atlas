@@ -75,6 +75,26 @@ before. With it:
   folder in the Trash).
 - The same key with another request is 409 `idempotency-conflict`.
 
+### The replay window (DG-521)
+
+A kept answer in `idempotency_results` (the creates above, the required-key operations, and the
+hosted MCP keys, generic and `content.create`) replays for at least 7 days. A daily job deletes
+answers older than that, so an answer is gone at most about a day later; a repeat with its key is
+then a new request, and the same key with another request no longer conflicts. A client that
+retries later than 7 days after the first call must not count on a replay.
+
+- The window is fixed in the database (migration 126). The one delete path is the function
+  `prune_idempotency_results`: it deletes only answers older than 7 days, at most 1,000 per call.
+  The server's role may run it but holds no `DELETE` on the table, and a trigger refuses deleting
+  a younger answer for every role, the owner included. Updates and `TRUNCATE` stay refused.
+- The job is `request-answers` among the daily jobs (`server/managed/request-answer-prune.mjs`),
+  on the server's own timer or the run-due trigger (`runDueJobs`). One run deletes at most 100
+  batches of 1,000, each its own transaction; the rest waits for the next run.
+- DB suite `managed-mcp-request-keys` ("DG-521: an answer inside the 7-day window still replays
+  after the prune; …") holds it.
+
+The email keys above keep their own 24-hour expiry (`email_request_keys`).
+
 **The same key over HTTP and MCP (DG-504 milestone 3, tool contract 4.21.0).** The hosted MCP
 `folder_create`, `comment_create` and `comment_reply` pass their `idempotencyKey` to the same
 services, under the same operations. A key sent with the HTTP header and repeated by the tool with

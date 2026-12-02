@@ -936,6 +936,20 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("access mark pruning");
         continue;
       }
+      // DG-521: the daily pruning of stored request answers. No person or
+      // session; it deletes only answers past the 7-day replay window, which
+      // the database itself enforces (a trigger refuses a younger one for
+      // every role, migration 126); it reads no content and grants no
+      // access. Matched by its exact body.
+      if (
+        file === "request-answer-prune.mjs" &&
+        /^\s*\(tx\)\s*=>\s*tx\.idempotency\.prune\(\{ limit: batch \}\),?\s*$/.test(
+          args,
+        )
+      ) {
+        exempted.push("request answer pruning");
+        continue;
+      }
       // DG-339 (owner decision 2026-11-12): the release announcement at
       // start. No person or session; it records the running release version
       // once (release_announcements, migration 091) and, only then, writes
@@ -1200,6 +1214,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "export-records.mjs": 2,
     // DG-339: the daily access mark pruning (reviewed exemption above).
     "access-mark-prune.mjs": 1,
+    // DG-521: the daily request answer pruning (reviewed exemption above).
+    "request-answer-prune.mjs": 1,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).
@@ -1360,8 +1376,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // and the password reset's sign-out everywhere.
   // DG-401 slice C1 one more: completion and the first administrator.
   // DG-399 sign-in settings two more: the test sign-in return's probe spend
-  // and result record, which no session reaches.
-  assert.equal(exempted.length, 55);
+  // and result record, which no session reaches. DG-521 one more: the
+  // daily request answer pruning.
+  assert.equal(exempted.length, 56);
 });
 
 test("evidence time is taken before the first directory request", async () => {

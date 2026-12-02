@@ -4,6 +4,10 @@ import { IdentityError } from "./identity-errors.mjs";
 export const objectIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validated = new WeakSet();
+// DG-521: the Better Auth settings validateDevelopmentBetterAuthIdentityConfig
+// passed (the development harness and tests only). Only these may reach a
+// loopback single sign-on issuer (isDevelopmentIdentityConfig).
+const developmentValidated = new WeakSet();
 // G-REVOCATION (decided 2026-10-03): eligibility is re-checked at least every
 // 15 minutes; a directory outage after that gives at most one further hour of
 // read-only access. These are both the defaults and the hard maxima; a
@@ -435,11 +439,21 @@ function validateBetterAuth(input, development) {
       }),
     });
     validated.add(config);
+    if (development === true) developmentValidated.add(config);
     return config;
   } catch {
     throw new IdentityError("identity-unavailable");
   }
 }
+
+/**
+ * DG-521: whether `config` came from the development harness's Better Auth
+ * validation (validateDevelopmentBetterAuthIdentityConfig), never from the
+ * production one. The sign-in engine lets its single sign-on requests reach
+ * a loopback address (the stand-in provider on 127.0.0.1) only then.
+ */
+export const isDevelopmentIdentityConfig = (config) =>
+  developmentValidated.has(config);
 
 /**
  * DG-399 D1: a single sign-on setting that fails its check. `setting` names

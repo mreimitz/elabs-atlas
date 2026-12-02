@@ -12,9 +12,15 @@ import { assembleIdentity } from "../identity.mjs";
 import {
   BETTER_AUTH_OWNER_GROUP,
   BETTER_AUTH_SSO_MEMBER_GROUP,
+  isDevelopmentIdentityConfig,
   objectIdPattern,
   validateBetterAuthIdentityConfig,
 } from "../identity-config.mjs";
+import {
+  installSsoFetch,
+  ssoNetwork as createSsoNetwork,
+  withSsoNetwork,
+} from "../sso-network.mjs";
 import { eligibilityVersion } from "../directory.mjs";
 import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
@@ -267,6 +273,15 @@ const SAML_MAX_BODY_BYTES = 3 * 262144 + 1024;
 // (an identity provider may wrap its lines).
 const SAML_RELAY_STATE = /^[A-Za-z0-9_-]{1,128}$/;
 const SAML_RESPONSE = /^[A-Za-z0-9+/=\r\n]+$/;
+/**
+ * DG-521: an engine request of the single sign-on plugin, the ones that
+ * fetch from the provider (the sign-in start's discovery; the callback's
+ * discovery, token, keys and user info). Every other /sso/ path is disabled.
+ */
+const isSsoRequest = (request) => {
+  const path = new URL(request.url).pathname;
+  return path === `${PREFIX}sign-in/sso` || path.startsWith(`${PREFIX}sso/`);
+};
 const SSO_DISABLED_PATHS = Object.freeze([
   "/sso/providers",
   "/sso/get-provider",
@@ -1672,10 +1687,30 @@ export function createBetterAuthEngine({
   admission,
   breakGlass,
   signOut,
+  privateNetworks = "allow",
+  ssoNetwork: networkSeams = {},
 } = {}) {
   // At composition, before the server listens: a refused variable stops
   // the start, not the first sign-in.
   assertNoEngineOverrides();
+  // DG-521: over OIDC single sign-on the engine's single sign-on requests
+  // (isSsoRequest: the sign-in start and everything under /sso/) run with
+  // the guarded network (sso-network.mjs): the plugin's discovery, token,
+  // keys and user info requests reach only an address the policy allows
+  // (ATLAS_PROBE_PRIVATE_NETWORKS, `privateNetworks`), over a connection
+  // pinned to it, never redirected. Loopback only for the development
+  // harness (its stand-in provider on 127.0.0.1). Every other request
+  // (Google's sign-in among them) keeps the plain fetch. `networkSeams`
+  // ({resolve, request}) are tests only. SAML fetches nothing.
+  const ssoNetwork =
+    config?.sso && config.sso.protocol !== "saml"
+      ? createSsoNetwork({
+          privateNetworks,
+          loopback: isDevelopmentIdentityConfig(config),
+          resolve: networkSeams.resolve,
+          request: networkSeams.request,
+        })
+      : null;
   let pending = null;
   // DG-398: the mail port, attached after composition built it (it needs
   // the identity's directory, so it comes later).
@@ -1730,6 +1765,8 @@ export function createBetterAuthEngine({
       }
       // Before the engine starts: it reads these when it starts.
       withoutEngineTelemetry();
+      // DG-521: the scoped fetch is in place before the plugin is built.
+      if (ssoNetwork) installSsoFetch();
       const auth = betterAuth(
         betterAuthOptions(config, store, {
           passkey,
@@ -1750,7 +1787,11 @@ export function createBetterAuthEngine({
       // transaction (which the refusal rolls back) is over: the next
       // recheck finds no member row and ends the person's sessions and keys.
       const outcome = {};
-      const answer = await ssoOutcome.run(outcome, () => auth.handler(request));
+      const answer = await ssoOutcome.run(outcome, () =>
+        ssoNetwork && isSsoRequest(request)
+          ? withSsoNetwork(ssoNetwork, () => auth.handler(request))
+          : auth.handler(request),
+      );
       if (outcome.refusedUserId)
         await context.adapter.deleteMany({
           model: SSO_MEMBER_MODEL,
@@ -3001,8 +3042,9 @@ export function betterAuthOptions(
 
 /**
  * `createBetterAuthIdentity({config,store,clock,readinessCacheMs,logger,
- * engine?,database?,engineFactory?})`: the adapter assembled with the shared
- * session layer. `engineFactory` is for tests only (default
+ * engine?,database?,engineFactory?,privateNetworks?})`: the adapter assembled
+ * with the shared session layer. `privateNetworks` (DG-521) is
+ * ATLAS_PROBE_PRIVATE_NETWORKS for the engine's single sign-on network. `engineFactory` is for tests only (default
  * `createBetterAuthEngine`): it receives the engine options this function
  * builds, so a test can give the engine an in-memory database and still
  * exercise the default wiring. Composition never passes it, and nothing
@@ -3017,12 +3059,15 @@ export function createBetterAuthIdentity({
   engine,
   database,
   engineFactory = createBetterAuthEngine,
+  privateNetworks = "allow",
 }) {
   const used =
     engine ??
     engineFactory({
       config,
       database,
+      // DG-521: ATLAS_PROBE_PRIVATE_NETWORKS, for the single sign-on network.
+      privateNetworks,
       admission: createEmailInvitationAdmission({
         store,
         tenantId: config.tenantId,

@@ -4,7 +4,7 @@ title: "Search: arrow keys keep the selected row in view"
 description: "In the search window, moving the selection with ArrowUp, ArrowDown, Home or End scrolls the result list so the selected row stays fully visible."
 tags: ["roadmap", "DG-517"]
 timestamp: "2026-12-01T20:23:22Z"
-status: "planned"
+status: "active"
 mcp: "n/a: browser keyboard behaviour only, no hosted capability"
 ---
 
@@ -20,9 +20,9 @@ Today ArrowDown moves the selection below the visible part of the list without s
 
 ## Milestones
 
-- [ ] A unit test mounts the search window with more rows than fit and fails while ArrowDown leaves the selected row outside the list's visible area; it passes once the list scrolls the row into view (nearest edge, no smooth scroll)
-- [ ] A walk step presses ArrowDown past the last visible row and asserts the selected row is inside the list's visible bounds, light and dark
-- [ ] Pointer hover and the existing scroll position kept by Open tab (DG-484) are unchanged
+- [x] A unit test mounts the search window with more rows than fit and fails while ArrowDown leaves the selected row outside the list's visible area; it passes once the list scrolls the row into view (nearest edge, no smooth scroll)
+- [x] A walk step presses ArrowDown past the last visible row and asserts the selected row is inside the list's visible bounds, light and dark
+- [x] Pointer hover and the existing scroll position kept by Open tab (DG-484) are unchanged
 
 ## Linked research
 

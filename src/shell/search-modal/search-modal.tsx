@@ -151,6 +151,8 @@ export function SearchModal({
   const [listEl, setListEl] = useState<HTMLElement | null>(null);
   // The selection follows the first row until the person moves it (rows arrive after opening).
   const moved = useRef(false);
+  // DG-517: set by ArrowUp/ArrowDown only, so a hover that selects a row never scrolls the list.
+  const byKey = useRef(false);
   // DG-484: the assets this modal session opened in a tab, and the status text after Open tab.
   const openPaths = useMode((s) => s.openPaths);
   const [opened, setOpened] = useState<readonly string[]>([]);
@@ -193,6 +195,7 @@ export function SearchModal({
     setSelected("");
     setParts({});
     moved.current = false;
+    byKey.current = false;
   }, [open, reopen]);
   const restoreFocus = () => {
     const target = returnTo.current;
@@ -299,6 +302,50 @@ export function SearchModal({
       attributeFilter: ["aria-selected"],
     });
     return () => watch.disconnect();
+  }, [listEl]);
+  // DG-517: a key that moves the selection scrolls the list by the least that shows the whole
+  // row (nearest edge, no smooth scroll); the pointer's selection leaves the scroll alone.
+  useEffect(() => {
+    if (!listEl) return;
+    const list = listEl;
+    const reveal = () => {
+      if (!byKey.current) return;
+      const row = list.querySelector<HTMLElement>(
+        "[role=option][aria-selected=true]",
+      );
+      if (!row) return;
+      byKey.current = false;
+      const box = list.getBoundingClientRect();
+      // The first row of a group reveals from its heading; the first group, from the list's top.
+      const group = row.closest("[cmdk-group]");
+      const first =
+        group?.querySelector("[role=option]") === row
+          ? group.querySelector("[cmdk-group-heading]")
+          : null;
+      if (first && list.querySelector("[cmdk-group]") === group) {
+        list.scrollTop = 0;
+        return;
+      }
+      const at = row.getBoundingClientRect();
+      const top = first ? first.getBoundingClientRect().top : at.top;
+      if (top < box.top) list.scrollTop -= box.top - top;
+      else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom;
+    };
+    const watch = new MutationObserver(reveal);
+    watch.observe(list, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-selected"],
+    });
+    const pointer = () => {
+      byKey.current = false;
+    };
+    list.addEventListener("pointermove", pointer);
+    reveal();
+    return () => {
+      watch.disconnect();
+      list.removeEventListener("pointermove", pointer);
+    };
   }, [listEl]);
   const current = rows.find((r) => r.key === selected);
   const part = parts[selected] ?? 0;
@@ -486,6 +533,7 @@ export function SearchModal({
       }
       moved.current = true;
       const index = nextSelection(keys, keys.indexOf(selected), event.key);
+      byKey.current = (keys[index] ?? "") !== selected;
       setSelected(keys[index] ?? "");
     }
   };

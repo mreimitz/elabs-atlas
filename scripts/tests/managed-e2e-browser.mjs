@@ -63591,6 +63591,141 @@ async function searchOpenTabWalk(browser, origin, { name }) {
 }
 
 /**
+ * Step 24d-2 (DG-517, RS-38 contract 4 section 9): ArrowDown and ArrowUp keep the selected row
+ * fully visible. In a short window with eight rows, ArrowDown from the first row past the last
+ * visible one scrolls the list so the selected row lies inside the list's bounds on every press;
+ * the list has scrolled by the end, and ArrowUp back to the first row shows it again. The pointer
+ * on a row selects it and leaves the scroll position alone. In the light and the dark theme.
+ */
+async function searchKeyboardScrollWalk(browser, origin, { name }) {
+  let page;
+  for (const theme of [LIGHT, DARK]) {
+    ({ page } = await person(browser, `search-keyboard-scroll-${theme}`));
+    await signIn(page, origin, name);
+    const root = await personalRootId(page);
+    const tag = `(${theme})`;
+    const who = `${name.split(" ")[0]}: keyboard scroll ${tag}`;
+    const stamp = letterStamp();
+    const word = `Quokka${stamp}`;
+    const made = [];
+    for (const suffix of [
+      "One",
+      "Two",
+      "Three",
+      "Four",
+      "Five",
+      "Six",
+      "Seven",
+      "Eight",
+    ]) {
+      const title = `Scrolled ${stamp} ${suffix}`;
+      made.push(
+        await apiAgain(page, "POST", "/api/v1/documents", {
+          folderId: root,
+          title,
+          kind: "doc",
+          yaml: findDocument(title, `The ${word} check is part of the drill.`),
+          schemaVersion: "1",
+          dependencySelections: [],
+        }),
+      );
+    }
+    check(
+      `Setup: ${who} — eight documents sharing a word`,
+      made.every((one) => one.status === 201),
+      made.map(outcome).join(", "),
+    );
+    await preferTheme(page, theme);
+    await page.setViewportSize({ width: VIEWPORT.width, height: 560 });
+    await freshHome(page, origin, name);
+    const search = page.getByRole("dialog", { name: "Search Atlas" });
+    const input = search.locator("[cmdk-input]");
+    const list = search.locator("[data-search-list]");
+    const selected = search.locator('[data-search-row][aria-selected="true"]');
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await input.fill(word);
+    await expect(
+      search.locator("[data-search-row]", { hasText: `Scrolled ${stamp}` }),
+    ).toHaveCount(8, { timeout: 30000 });
+    await expect(selected).toHaveCount(1);
+    await list.evaluate((el) => el.scrollTo({ top: 0 }));
+    /** Whether the selected row lies fully inside the list's visible bounds, with the scroll. */
+    const placement = () =>
+      list.evaluate((el) => {
+        const row = el.querySelector('[data-search-row][aria-selected="true"]');
+        if (!row) return { found: false };
+        const box = el.getBoundingClientRect();
+        const at = row.getBoundingClientRect();
+        return {
+          found: true,
+          inside: at.top >= box.top - 1 && at.bottom <= box.bottom + 1,
+          scrollTop: el.scrollTop,
+          overflows: el.scrollHeight > el.clientHeight,
+        };
+      });
+    const start = await placement();
+    check(
+      `Setup: ${who} — the eight rows do not fit the list`,
+      start.found && start.overflows && start.scrollTop === 0,
+      JSON.stringify(start),
+    );
+    const misses = [];
+    for (let press = 1; press <= 7; press++) {
+      await page.keyboard.press("ArrowDown");
+      const now = await placement();
+      if (!now.found || !now.inside)
+        misses.push(`down ${press}: ${JSON.stringify(now)}`);
+    }
+    const bottom = await placement();
+    await verify(
+      `${who}: ArrowDown past the last visible row keeps the selected row inside the list on every press`,
+      () => {
+        if (misses.length) throw new Error(misses.join("; "));
+        if (!(bottom.scrollTop > 0))
+          throw new Error(`the list never scrolled: ${JSON.stringify(bottom)}`);
+      },
+    );
+    await shot(page, `search-keyboard-scroll-${theme}`);
+    const back = [];
+    for (let press = 1; press <= 7; press++) {
+      await page.keyboard.press("ArrowUp");
+      const now = await placement();
+      if (!now.found || !now.inside)
+        back.push(`up ${press}: ${JSON.stringify(now)}`);
+    }
+    const top = await placement();
+    await verify(
+      `${who}: ArrowUp back to the first row keeps it inside the list and the list back at its top`,
+      () => {
+        if (back.length) throw new Error(back.join("; "));
+        if (top.scrollTop !== 0)
+          throw new Error(`the list stayed scrolled: ${JSON.stringify(top)}`);
+      },
+    );
+    // The pointer selects without scrolling: scroll the list to its end by hand, hover the last
+    // row (already in view, so the browser's own scroll-into-view has nothing to move).
+    await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    const lastRow = search.locator("[data-search-row]").last();
+    await expect(lastRow).toBeInViewport();
+    const parked = await list.evaluate((el) => el.scrollTop);
+    await lastRow.hover();
+    await verify(
+      `${who}: hovering a row selects it and leaves the list's scroll position alone`,
+      async () => {
+        await expect(lastRow).toHaveAttribute("aria-selected", "true");
+        await expect(selected).toHaveCount(1);
+        const after = await list.evaluate((el) => el.scrollTop);
+        if (after !== parked)
+          throw new Error(`scroll moved ${parked} -> ${after}`);
+      },
+    );
+    await page.keyboard.press("Escape");
+  }
+  return page;
+}
+
+/**
  * Step 24e (DG-484, RS-38 contract 4 section 6a): "Copy link to this match" copies the link Open
  * goes to, with the words; opened in a fresh session it lands on the same finding, marked, with
  * the find bar. In the light and the dark theme.
@@ -98395,6 +98530,14 @@ function walkSteps(origin) {
     step(searchOpenTabWalk, async () =>
       pages.push(
         await searchOpenTabWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
+    // Step 24d-2 (DG-517): ArrowUp and ArrowDown keep the selected row in the list's view.
+    step(searchKeyboardScrollWalk, async () =>
+      pages.push(
+        await searchKeyboardScrollWalk(browser, origin, {
           name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
         }),
       ),

@@ -1,5 +1,12 @@
 # Community files and a public-ready repository tree Update Log
 
+## 2026-12-02
+
+* **Discussions on, community files rerouted, retired (lead c1, base 6075cadb; supervisor assignment relaying the owner's decisions of 2026-12-02)**: The owner switched GitHub Discussions on (the API reports `hasDiscussionsEnabled` true; categories Q&A `q-a` and Ideas `ideas`). `.github/SUPPORT.md`, `.github/CONTRIBUTING.md` and `.github/GOVERNANCE.md` now send questions to Discussions Q&A and proposals to Discussions Ideas, and keep bugs on issues; `.github/ISSUE_TEMPLATE/config.yml` adds both as contact links before the private security link; the feature request form is removed, so the only issue form is the bug report; the pull request template links "the issue or the discussion". `.github/SECURITY.md` is unchanged and still sends reporters to private vulnerability reporting.
+  * **Evidence per milestone (tree at 6075cadb plus this change).** (1) The seven files are under `.github/` (moved there by `f34815a8`); MAINTAINERS and CODEOWNERS name `mreimitz`; SECURITY names the private route. (2) `bug_report.yml`, `config.yml` and `pull_request_template.md`. (3) `git ls-files planning/runs .claude/handoff .local` lists nothing. (4) `node --test scripts/tests/check-public-tree.test.mjs` 5 of 5 pass, and `pnpm lint:claude` runs the check. Acceptance 3's scan is in the 2026-11-29 entry; acceptance 4 holds: the repository's visibility is `PRIVATE`.
+  * **Not yet working, moved to DG-406's post-flip checklist.** Private vulnerability reporting, which SECURITY and the issue chooser link to, returns 404 while the repository is private; the owner switches it on right after the public flip.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-09. 4 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Landed on main**: the 2026-11-29 build above landed as `278a9ec3` (`feat(DG-405)`), so the "not merged" note in that entry is out of date. The six community files it put at the repository root were moved under `.github/` by the root tidy `f34815a8` (2026-11-30); the check `scripts/check-public-tree.mjs`, its test, `.github/CODEOWNERS`, the issue forms and the pull request template are on main as built. Milestones and status are left for `/complete-roadmap`.

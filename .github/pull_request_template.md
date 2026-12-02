@@ -4,7 +4,7 @@
 
 ## Why
 
-<!-- The problem this solves. Link the issue where it was agreed. -->
+<!-- The problem this solves. Link the issue or the discussion where it was agreed. -->
 
 ## How it was checked
 

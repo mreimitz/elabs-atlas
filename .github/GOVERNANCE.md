@@ -11,15 +11,15 @@ Today there is one maintainer, the lead.
 
 ## How a decision is made and recorded
 
-1. **Anyone proposes** through an issue: the problem, the options and a recommendation.
+1. **Anyone proposes** in [Discussions, Ideas](../../../discussions/categories/ideas): the problem, the options and a recommendation.
 2. **A maintainer decides** after discussion, aiming for agreement and deciding when there is none.
 3. **A maintainer records an accepted proposal** in the planning bundle (`planning/`): an investigation or design as a research topic (`RS`), and committed work as a roadmap item (`DG`). The bundle is the maintainers' ledger; what the software does is described in `docs/`. A decision the maintainers make is written down there with its date, so a later reader can see why.
 
-Rejected proposals are closed with a short reason.
+Rejected proposals are closed with a short reason. Bugs are reported as issues, not proposals.
 
 ## How someone becomes a maintainer
 
-A contributor who has shown sustained, careful work in an area (reviewed and merged changes, good judgment in review, following the [Code of Conduct](CODE_OF_CONDUCT.md)) can be invited by the lead maintainer, or can ask for it in an issue. The invitation names the area. The new maintainer is added to [MAINTAINERS](MAINTAINERS.md) and [CODEOWNERS](CODEOWNERS) in a pull request.
+A contributor who has shown sustained, careful work in an area (reviewed and merged changes, good judgment in review, following the [Code of Conduct](CODE_OF_CONDUCT.md)) can be invited by the lead maintainer, or can ask for it in [Discussions](../../../discussions). The invitation names the area. The new maintainer is added to [MAINTAINERS](MAINTAINERS.md) and [CODEOWNERS](CODEOWNERS) in a pull request.
 
 A maintainer who is inactive for a long time, or who wishes to step down, is moved to an emeritus note in [MAINTAINERS](MAINTAINERS.md).
 

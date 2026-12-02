@@ -36,7 +36,7 @@ Every bug fix comes with a test that fails without the fix. A change to what use
 ## Propose a change
 
 1. **Small fixes** (a typo, a clear bug with a test): open a pull request directly.
-2. **Anything larger** (a feature, a change to the file format, a new dependency): open an issue first and describe the problem you want solved. A maintainer agrees on the direction before you invest the work. Accepted proposals are recorded by a maintainer in the planning bundle (see [GOVERNANCE](GOVERNANCE.md)).
+2. **Anything larger** (a feature, a change to the file format, a new dependency): start a thread in [Discussions, Ideas](../../../discussions/categories/ideas) first and describe the problem you want solved. Questions go to [Discussions, Q&A](../../../discussions/categories/q-a); issues are for bugs. A maintainer agrees on the direction before you invest the work. Accepted proposals are recorded by a maintainer in the planning bundle (see [GOVERNANCE](GOVERNANCE.md)).
 3. **Security problems** are never reported in public: follow [SECURITY](SECURITY.md).
 
 Read the [file format documents](../docs/dialect-v1.md) and [PRODUCT.md](../PRODUCT.md) before changing how Atlas behaves. Work that is only partly delivered is not described as shipped.

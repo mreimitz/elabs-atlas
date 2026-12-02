@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-12-02T08:14:55Z"
+timestamp: "2026-12-02T08:51:10Z"
 status: "current"
 ---
 
@@ -253,6 +253,20 @@ Completed 2026-12-02. Roadmap item: [DG-392](/Roadmap/completed/DG-392-pack-cont
 **Planned vs delivered:** The loader reads contract 2 only and refuses a contract 1 pack with the steps to convert it, instead of accepting both (owner decision 2026-11-29); acceptance 1 and 4 are replaced accordingly
 
 **Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-405 — Community files and a public-ready repository tree
+
+Completed 2026-12-02. Roadmap item: [DG-405](/Roadmap/completed/DG-405-community-files-and-a/item.md).
+
+**Shipped:** The repository is ready to be public: CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GOVERNANCE, MAINTAINERS, SUPPORT and CODEOWNERS under .github/, a bug report form and a pull request template; questions and proposals go to GitHub Discussions (Q&A, Ideas) and bugs to issues; security reports go only through private vulnerability reporting. Run logs and hand-off notes live in the git-ignored .local/ folder, and scripts/check-public-tree.mjs (run by pnpm lint:claude) fails when such a path is tracked again. A scan of the tree and all history found no secret, internal host name or personal address in content.
+
+**Planned vs delivered:** The feature request issue form was replaced by a link to Discussions (Ideas) once the owner switched Discussions on (2026-12-02)
+
+**Known gaps:** Private vulnerability reporting returns 404 on a private repository; it is switched on right after the public flip (DG-406 post-flip checklist); Every commit's author and committer address is a personal one, and the removed run logs and hand-off notes remain in history; DG-406's rewrite covers only the former organization's name, so whether it also covers these is an open owner question in DG-406's log
 
 **Where the code lives:**
 

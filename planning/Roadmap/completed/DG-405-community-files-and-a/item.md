@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Community files and a public-ready repository tree"
 description: "The repository has what a public project needs for contributors and reporters, and holds nothing that should stay internal: run logs and hand-off notes move out of the public tree."
 tags: ["roadmap", "DG-405"]
-timestamp: "2026-11-21T17:17:11Z"
-status: "planned"
+timestamp: "2026-12-02T08:51:10Z"
+status: "done"
 mcp: "n/a: repository files, no hosted capability"
 ---
 
@@ -20,10 +20,10 @@ A repository opened as it is today would publish internal run logs and offer new
 
 ## Milestones
 
-- [ ] CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GOVERNANCE, MAINTAINERS, CODEOWNERS and SUPPORT
-- [ ] Issue forms and a pull request template
-- [ ] Run logs and hand-off notes moved out of the public tree (owner decision 8), with the instruction package and the planning checks adjusted
-- [ ] A check that fails when an internal-only path returns to the public tree
+- [x] CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GOVERNANCE, MAINTAINERS, CODEOWNERS and SUPPORT
+- [x] Issue forms and a pull request template
+- [x] Run logs and hand-off notes moved out of the public tree (owner decision 8), with the instruction package and the planning checks adjusted
+- [x] A check that fails when an internal-only path returns to the public tree
 
 ## Acceptance
 

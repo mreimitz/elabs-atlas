@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/mreimitz/elabs-atlas/discussions/new?category=q-a
+    about: Questions about using or running Atlas go to Discussions (Q&A), not issues.
+  - name: Propose a feature or change
+    url: https://github.com/mreimitz/elabs-atlas/discussions/new?category=ideas
+    about: Proposals start in Discussions (Ideas). An agreed proposal becomes an issue or a planning item.
   - name: Report a security vulnerability
     url: https://github.com/mreimitz/elabs-atlas/security/advisories/new
     about: Report privately. Never open a public issue for a vulnerability.

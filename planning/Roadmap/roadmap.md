@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T08:55:07Z"
+timestamp: "2026-12-02T08:55:22Z"
 status: "active"
 ---
 
@@ -83,7 +83,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
-* [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
@@ -107,6 +106,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-519-migration-108-fails-on](DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `active`
 * [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `planned`
 * [DG-521-prune-stored-request-answers](DG-521-prune-stored-request-answers/item.md) — Prune stored request answers and guard the mailer and sign-in engine addresses · `planned`
+* [DG-522-edition-compose-rollout-hardening](DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`
@@ -414,6 +414,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-401-setup-wizard-on-an](completed/DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `done`
 * [DG-402-deploy-kit-with-the](completed/DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `done`
 * [DG-403-mail-scheduler-and-storage](completed/DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `done`
+* [DG-405-community-files-and-a](completed/DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`

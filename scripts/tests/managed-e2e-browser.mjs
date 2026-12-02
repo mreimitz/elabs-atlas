@@ -65932,6 +65932,33 @@ async function statsWalk(browser, origin, { ownerName }) {
       !mcpRead.isError,
     `${folder.status} ${created.status} ${approval.status} ${key.status} ${JSON.stringify(mcpRead?.value ?? null).slice(0, 200)}`,
   );
+  // Home shows view counts on its New in Public cards only (DG-489). Run alone, the walk's
+  // Public holds nothing until starterWalk adds the starter content, so the step publishes a
+  // diagram of its own there: the newest publication, it is one of the slot's cards.
+  const publicArea = await apiAgain(owner, "GET", "/api/v1/public?limit=50");
+  const publicDiagrams = (publicArea.body?.children?.items ?? []).find(
+    (entry) => entry.slot === "public-diagrams",
+  );
+  const publicTitle = `Statistics in Public ${stamp}`;
+  const publicCreated = await apiAgain(owner, "POST", "/api/v1/documents", {
+    folderId: publicDiagrams?.id,
+    title: publicTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${publicTitle}\nnodes:\n  - { id: api, title: Order API }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  // DG-315: a save in Public publishes its revision on commit; nothing is proposed.
+  const publicPublished = publicCreated.body?.id
+    ? await publicationBySave(owner, publicCreated.body.id)
+    : { publicationId: null };
+  check(
+    "Setup: statistics — a diagram published in Public/Diagrams, so Home's New in Public has a card",
+    Boolean(publicDiagrams) &&
+      publicCreated.status === 201 &&
+      publicPublished.publicationId !== null,
+    `${publicCreated.status}${publicCreated.body?.code ? ` ${publicCreated.body.code}` : ""} ${publicPublished.publicationId ?? "no publication"}`,
+  );
 
   const activity = (page) =>
     page.locator('[data-slot="details-panel"] [data-slot="activity-tab"]');

@@ -46663,12 +46663,16 @@ async function readerChangedSinceVisitWalk(
       .catch(() => null);
   /** Opens B on `page` afresh; answers its visit and its changed-since-visit read. */
   const openB = async (page) => {
+    // One full page load, never a hash change and then a reload: the hash change lets the
+    // running page ask once for the version it still held (after the republish, the first
+    // publication, which the reader may no longer read: 404), and that answer could reach the waiter
+    // before the reloaded page's own (night proof on bf5ad382, 2026-12-02).
+    await page.goto("about:blank");
     const visit = visitOf(page);
     const since = sinceOf(page);
     await page.goto(`${origin}/#m/doc/${bId}`, {
       waitUntil: "domcontentloaded",
     });
-    await page.reload({ waitUntil: "domcontentloaded" });
     await expect(previewOf(page)).toBeVisible({ timeout: 60000 });
     await expect(
       previewOf(page).locator('[data-web-block="heading sv-third"]'),

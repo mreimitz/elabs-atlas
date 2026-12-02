@@ -38,7 +38,9 @@ import {
   addFixtureSubjectColumns,
   addFixtureTagTables,
   dropFixtureAccessMarks,
+  addFixtureFolderGrantTime,
   dropFixtureDesignTables,
+  dropFixtureFolderGrantTime,
   dropFixtureSubjectColumns,
   dropFixtureTagTables,
 } from "./migration-expectations.mjs";
@@ -208,6 +210,8 @@ test("the reference index on PostgreSQL", async (t) => {
   await addFixtureSubjectColumns(db);
   // ...and the access mark an approval writes (see addFixtureAccessMarks).
   await addFixtureAccessMarks(db);
+  // ...and the grant time a folder create writes (see addFixtureFolderGrantTime).
+  await addFixtureFolderGrantTime(db);
 
   const now = Date.now();
   const adminGroup = randomUUID();
@@ -620,6 +624,7 @@ test("the reference index on PostgreSQL", async (t) => {
       await dropFixtureDesignTables(db);
       await dropFixtureSubjectColumns(db);
       await dropFixtureAccessMarks(db);
+      await dropFixtureFolderGrantTime(db);
       assert.deepEqual(
         await migrateManaged({ connectionString: url.href, ssl: false }),
         prefixMigration(MIGRATION_FILES, 26),

@@ -620,7 +620,38 @@ story:
       ).rows[0].n,
     );
 
+  // DG-479: the spelling lexicon holds corpus words and no document id, and a save adds the
+  // words its text brings. A new word counts as the document's when the document's own search
+  // rows hold it; any other new word is residue.
+  const lexicon = async () =>
+    new Set(
+      (await db.query("SELECT word FROM public.search_lexicon")).rows.map(
+        (row) => row.word,
+      ),
+    );
+  const wordsOf = async (documentId, words) => {
+    let found = 0;
+    for (const word of words)
+      if (
+        Number(
+          (
+            await db.query(
+              `SELECT count(*)::bigint AS n FROM (
+                 SELECT to_jsonb(t)::text AS row FROM public.document_search_text t WHERE t.document_id=$1
+                 UNION ALL
+                 SELECT to_jsonb(p)::text FROM public.document_search_parts p WHERE p.document_id=$1
+               ) x WHERE x.row LIKE $2`,
+              [documentId, `%${word}%`],
+            )
+          ).rows[0].n,
+        ) > 0
+      )
+        found++;
+    return found;
+  };
+
   const before = await counts();
+  const wordsBefore = await lexicon();
   // Criterion 5's "session", as this suite runs it: one manifest read (what the Present page
   // asks the server for when it opens) plus the player's pure functions in this process
   // (navigation, coverage, composition, check), then the save. The hosted page's own reads in a
@@ -667,6 +698,7 @@ story:
     },
   );
   const after = await counts();
+  const wordsAfter = await lexicon();
   const followUp = saved.id;
   assert.equal(saved.folderId, personalRoot.get(alice));
 
@@ -684,7 +716,13 @@ story:
       for (const table of tables) {
         const added = after[table] - before[table];
         if (added === 0) continue;
-        const ofDocument = await naming(table, ids);
+        const ofDocument =
+          table === "search_lexicon"
+            ? await wordsOf(
+                followUp,
+                [...wordsAfter].filter((word) => !wordsBefore.has(word)),
+              )
+            : await naming(table, ids);
         if (added !== ofDocument)
           residue.push(`${table}: +${added}, ${ofDocument} name the document`);
       }

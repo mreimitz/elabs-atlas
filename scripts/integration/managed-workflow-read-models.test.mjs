@@ -1199,15 +1199,23 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
         // a size check and the fetch. That statement itself rechecks the
         // limit: a row grown past it returns its size and no column, and the
         // read is refused.
-        const active = await store.read((tx) => tx.documents.get(d.id));
-        await store.transaction((tx) =>
-          tx.documents.rename({
-            documentId: d.id,
-            title: "x".repeat(2000001),
-            expectedVersion: active.version,
-            audit: audit(),
-          }),
-        );
+        // DG-477 (migration 108) indexes a live document's lower(title), so
+        // no live row can grow that far any more (an index row holds at most
+        // 8191 bytes; a stored title is at most 512 characters). A document
+        // in the trash is outside those partial indexes, and its header is
+        // read by the same statement (`getDeletedProjectionRecord`), so the
+        // row grows there: trashed and given a title past the limit in one write.
+        await store.transaction(async (tx) => {
+          await tx.query(
+            "UPDATE documents SET deleted_at=clock_timestamp(),title=$2,version=version+1 WHERE id=$1",
+            [d.id, "x".repeat(2000001)],
+          );
+          await tx.audit.append({
+            ...audit(),
+            resourceId: d.id,
+            resourceVersion: "2",
+          });
+        });
         const fetched = [];
         let separateSize = false;
         await assert.rejects(
@@ -1220,7 +1228,7 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
                 fetched.push(...result.rows);
               return result;
             };
-            return tx.readModels.documents.getProjectionRecord({
+            return tx.readModels.documents.getDeletedProjectionRecord({
               tenantId,
               id: d.id,
             });

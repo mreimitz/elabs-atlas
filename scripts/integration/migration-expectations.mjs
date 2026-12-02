@@ -296,6 +296,39 @@ export async function dropFixtureAccessMarks(db) {
   await db.query("DROP TABLE public.access_marks");
 }
 /**
+ * DG-502 folder grant time for a fixture built at an older schema through
+ * today's services. Since the folder grant time migration (122) a folder
+ * create or an access change names `granted_by` in its grant insert, so a
+ * database stopped before 122 answers it `store-unavailable` (PostgreSQL
+ * 42703, the column does not exist). As with the tag tables, such a suite
+ * adds the two columns with 122's own statement (`addFixtureFolderGrantTime`,
+ * without its default and index) and drops them again
+ * (`dropFixtureFolderGrantTime`) before it migrates, so 122 then adds them as
+ * on every upgraded server: every grant written before it keeps NULL.
+ */
+const FOLDER_GRANT_TIME = Object.freeze(
+  (() => {
+    const file = MIGRATION_FILES.find((name) =>
+      name.endsWith("-folder-grant-time.sql"),
+    );
+    if (!file) throw new Error("the folder grant time migration is missing");
+    const sql = readFileSync(new URL(file, directory), "utf8");
+    const found = sql.match(
+      /ALTER TABLE public\.folder_grants\n {2}ADD COLUMN created_at[\s\S]*?;\n/,
+    );
+    if (!found) throw new Error(`${file} no longer adds the grant columns`);
+    return [found[0]];
+  })(),
+);
+export async function addFixtureFolderGrantTime(db) {
+  for (const statement of FOLDER_GRANT_TIME) await db.query(statement);
+}
+export async function dropFixtureFolderGrantTime(db) {
+  await db.query(
+    "ALTER TABLE public.folder_grants DROP COLUMN created_at, DROP COLUMN granted_by",
+  );
+}
+/**
  * DG-354 neutral catalog receipts for a fixture built at an older schema
  * through today's services. Since the neutral catalog receipts migration the
  * official icon upgrade reads and writes `official_icons_v1_at`; a schema

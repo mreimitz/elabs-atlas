@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -40,6 +41,7 @@ import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs
 import { migrateManaged } from "../migrate-managed.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
+import { RUNTIME_GRANTS_FILE } from "../tests/helpers/runtime-grants.mjs";
 import {
   groupId,
   identityHarness,
@@ -55,6 +57,25 @@ if (
 )
   throw Error("Run only via scripts/test-managed-db.mjs");
 
+/**
+ * The documented runtime grants on the identity engine's schema "auth"
+ * (DG-397, infra/azure/sql/20-runtime-grants.sql), for `role` in place of
+ * atlas_runtime: every GRANT statement of that file naming schema auth.
+ */
+function engineGrants(role) {
+  const statements = readFileSync(RUNTIME_GRANTS_FILE, "utf8")
+    .replace(/--.*$/gm, "")
+    .split(";")
+    .map((statement) => statement.replace(/\s+/g, " ").trim())
+    .filter(
+      (statement) =>
+        /^GRANT /.test(statement) && / ON (SCHEMA auth|auth\.)/.test(statement),
+    );
+  assert.ok(statements.length > 0, "the runtime grants name schema auth");
+  return statements.map((statement) =>
+    statement.replace(/ TO atlas_runtime$/, ` TO ${role}`),
+  );
+}
 const DAY = 86400000;
 const MINUTE = 60000;
 // Long sessions, so only directory evidence decides freshness; evidence of
@@ -946,7 +967,10 @@ test("personal API keys on PostgreSQL: storage, limits, authentication, revocati
       // the other least-privilege suites model them and, on api_keys, exactly
       // the schema 10 grant (SELECT, INSERT, UPDATE; no DELETE or TRUNCATE).
       // The schema 10 triggers run with this role's rights; it has no
-      // EXECUTE on their functions.
+      // EXECUTE on their functions. A forced sign-out also ends the person's
+      // identity engine sessions in its own transaction (DG-397,
+      // identityEngine.endSessions), with the documented engine grants on
+      // schema auth (engineGrants).
       const role = `atlas_keys_runtime_${randomUUID().replaceAll("-", "")}`;
       const password = randomBytes(24).toString("hex");
       await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
@@ -968,6 +992,7 @@ test("personal API keys on PostgreSQL: storage, limits, authentication, revocati
           `REVOKE ALL ON api_keys FROM ${role}`,
           `GRANT SELECT,INSERT,UPDATE ON api_keys TO ${role}`,
           `GRANT EXECUTE ON FUNCTION valid_catalog_descriptor(text,text),canonical_catalog_json(jsonb),valid_catalog_metadata(jsonb) TO ${role}`,
+          ...engineGrants(role),
         ])
           await db.query(sql);
         assert.equal(await runtime.ready(), true);

@@ -1,5 +1,9 @@
 # Search: reference lookup knows its target, answers whole documents, and writes the part's line Update Log
 
+## 2026-12-02
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08, DC-07. 4 milestone(s) ticked. (task board waived)
+
 ## 2026-12-01
 
 * **Lead review, READY**: rebased onto 5c9d7eae (DG-503). The default MCP `tools/list` grew past its 60 KB budget with `find`'s `target`; the cap is unchanged, and `find` text the schema already states was trimmed instead (61596 to at most 61440 bytes). DB suite `managed-search-ranked` green: target (self, direct and transitive includers, unreadable equals missing, 400 on find) and whole documents. The new whole-document check counts the part-less item, because `partTypes: ["asset"]` alone also answers every other part type (base `typeList`, unchanged here; d10's card matches too); whether `asset` alone should mean whole documents only is open for DG-485. Directive test proven against the base behaviour (4 of 7 fail without the fix; the other 3 pin unchanged lines). Versions are placeholders: API 1.60.0, MCP 4.28.0, renumbered at rebase after DG-493 (1.59.0 / 4.27.0). Known gap: the legacy search (part index not built) ignores `target`.

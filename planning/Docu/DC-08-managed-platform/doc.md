@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T04:58:30Z"
+timestamp: "2026-12-02T07:50:09Z"
 status: "current"
 ---
 
@@ -2980,6 +2980,23 @@ Completed 2026-12-01. Roadmap item: [DG-513](/Roadmap/completed/DG-513-revert-pr
 
 - `.claude/skills/next-wp/scripts/`
 - `.claude/hooks/tests/revert-proof.test.mjs`
+
+### DG-515 — Search: reference lookup knows its target, answers whole documents, and writes the part's line
+
+Completed 2026-12-02. Roadmap item: [DG-515](/Roadmap/completed/DG-515-search-reference-target/item.md).
+
+**Shipped:** A reference search takes target (route, schema and MCP find with partTypes): it never answers the target, its parts or any document that already includes it, directly or through others; partTypes asset answers whole documents of the pickable kinds (diagram, component, doc, project, product, story) and images; each item's directive carries the part in the picker's bytes. Contract 3 amended, API 1.60.0, MCP 4.28.0. Landed as 5b26aa48; night proof green: whole walk on bf5ad382 plus reruns, --db all, full gate on 92c01983.
+
+**Planned vs delivered:** The MCP tools/list grew past its 60 KB budget with find's target; the cap stayed and find text the schema already states was trimmed (61596 to at most 61440 bytes). Versions were placeholders renumbered at the rebase after DG-493.
+
+**Known gaps:** partTypes ["asset"] alone also answers every other part type (the statement's base type list), so a whole-document search returns matching parts too; DG-485 settles with the supervisor whether asset alone means whole documents only (a server change) or the picker filters.; The legacy search (part index not built) ignores target.
+
+**Where the code lives:**
+
+- `server/managed/search-query.mjs`
+- `server/managed/read-services.mjs`
+- `server/managed/routes/proposals.mjs`
+- `server/managed/mcp/document-tools.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

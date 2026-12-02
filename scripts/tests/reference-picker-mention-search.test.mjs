@@ -1,7 +1,7 @@
 /**
  * DG-485: the `@` mention menus search through the server's reference search. A typed query
  * sends the request the search window's insert mode sends (objective `reference`, the document
- * being edited as `target`) and never the picker's old search (`searchPicks`: full-text search
+ * being edited as `target`) and never the picker's old search (its full-text search
  * and the person's lists); nothing typed reads no documents. Each found item writes the line the
  * insert mode writes for it (`choiceLine`, equal to the server's `referenceItemDirective`);
  * catalog entries stay local. The searches are debounced and an older answer never replaces a

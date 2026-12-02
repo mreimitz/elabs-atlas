@@ -17,8 +17,10 @@ import type { DocumentKind, ManagedDocument, ManagedFolder } from "../guards";
 import { NAV_AREA_LABELS, type NavAreaId } from "../nav-tree";
 import { productFromEntryAllowed } from "../product/product-create";
 import {
+  catalogCandidates,
   loadCandidates,
   type Candidate,
+  type CatalogChoice,
   type ReferenceReads,
   type Want,
 } from "../authoring/items";
@@ -351,6 +353,18 @@ export function pickOf(candidate: Candidate): PartPick {
       };
 }
 
+/**
+ * DG-524: the catalog entries matching `query` as picks, best first, as the completion offers
+ * them (`catalogCandidates`: no icon-only vendor, at most `ITEM_LIMIT`). The Catalog views and
+ * an identity picker search the catalog here, never on the server.
+ */
+export function catalogPicks(
+  choices: readonly CatalogChoice[],
+  query: string,
+): PartPick[] {
+  return catalogCandidates(choices, query.trim()).map(pickOf);
+}
+
 export type KindFilter =
   "any" | "diagram" | "doc" | "story" | "project" | "product" | "catalog";
 
@@ -377,21 +391,21 @@ export function wantOf(filter: KindFilter): Want {
   }
 }
 
-/** Search results as picks, through the completion's candidate reads. */
-export async function searchPicks(
+/**
+ * What a kind view lists with nothing typed, as picks: the completion's candidates for an empty
+ * query (`loadCandidates`: the person's lists `listDocuments` mine and shared drafts,
+ * `listLibrary` and `listRecent`, most recently changed first), never the full-text search.
+ * DG-524: a typed question goes to the search modal (the insert picker) or to the reference
+ * search (`searchIdentity`, an identity picker); the Catalog views search the catalog here
+ * (`catalogPicks`).
+ */
+export async function listPicks(
   reads: ReferenceReads,
   filter: KindFilter,
-  query: string,
   signal: AbortSignal,
   selfId?: string,
 ): Promise<PartPick[]> {
-  const found = await loadCandidates(
-    reads,
-    wantOf(filter),
-    query,
-    signal,
-    selfId,
-  );
+  const found = await loadCandidates(reads, wantOf(filter), "", signal, selfId);
   return found
     .filter((candidate) =>
       filter === "story" || filter === "project"
@@ -589,7 +603,7 @@ export type PickerClient = Pick<
 >;
 
 /**
- * What the dialog reads, once: the search (`searchPicks`) and the full lists (`loadPickerLists`)
+ * What the dialog reads, once: a kind view's list (`listPicks`) and the full lists (`loadPickerLists`)
  * go through the same client and the same catalog source.
  */
 export interface PickerReads extends ReferenceReads {

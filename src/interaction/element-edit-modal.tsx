@@ -110,6 +110,7 @@ import {
   useDiagram,
 } from "../state/diagram-store";
 import { currentDocumentCatalog } from "../state/document-catalog";
+import { managedDocumentId } from "../state/managed-path";
 import { editAccessStore, editRevokedReason } from "../state/edit-access";
 import {
   ELEMENT_EDIT_LABELS as L,
@@ -829,6 +830,8 @@ function EditModal({
   const shownTab = tabs.includes(tab) ? tab : (tabs[0] ?? "content");
   const liveText = useDiagram((s) => s.compiledText);
   const liveCompiled = useDiagram((s) => s.compiled);
+  // DG-524: the edited document, so the identity search leaves out it and what includes it.
+  const editedId = managedDocumentId(useDiagram((s) => s.path));
   // A new node is edited in the live text with the node added; the store never sees the draft.
   const draft = useMemo(
     () =>
@@ -1212,7 +1215,7 @@ function EditModal({
       {carriesReference(session.kind) ? (
         <ReferencePickerDialog
           open={choosingIdentity}
-          selfId={null}
+          selfId={editedId}
           onClose={() => setChoosingIdentity(false)}
           chooseReference={{
             workspace: takesWorkspaceReference(session.kind, staged),

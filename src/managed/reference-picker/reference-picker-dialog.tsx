@@ -31,8 +31,16 @@
  * search with the target and the picker's rules (no self-reference, no cycle, the target's
  * kinds). The chosen item becomes the picker's own choice (`referenceChoice`) and is inserted
  * as the picker inserts it; a slide's "How it appears" (or a story's scene) still follows here.
- * The tree stays. The catalog and icon views, an identity picker, one choosing a catalog entry
- * (DG-516) and one locked to a folder keep their own search.
+ * The tree stays. The catalog and icon views and one choosing a catalog entry (DG-516) keep
+ * their own search.
+ *
+ * DG-524: an identity picker's typed question asks the same reference search itself, whole
+ * documents of the kinds an identity names, with the element's document as `target`
+ * (`searchIdentity`), and lists the answer in its own results; catalog entries stay local
+ * (`catalogPicks`). A picker locked to a folder keeps its own search of its loaded list by
+ * recorded decision (DG-524, supervisor 2026-12-02): that list is complete and exact, and
+ * searching the words in its documents' text would need a lock argument on the reference
+ * search.
  */
 import {
   Button,
@@ -94,6 +102,7 @@ import { ChoosePreview } from "./choose-preview";
 import {
   boundProducts,
   catalogPick,
+  catalogPicks,
   chooseLists,
   choosableCatalogEntries,
   defaultForm,
@@ -114,7 +123,7 @@ import {
   pickerListsLoading,
   pickerSections,
   recentSection,
-  searchPicks,
+  listPicks,
   withProductCatalog,
   type ChooseRule,
   type ChosenPick,
@@ -132,10 +141,16 @@ import {
 import { PickPreview } from "./pick-preview";
 import { navSections, openFolderId, type PickerNav } from "./picker-tree";
 import { iconVendors, PickerIcons, useIconEntries } from "./picker-icons";
-import { pickerReads } from "./reads";
+import { mentionReads, pickerReads } from "./reads";
 import { insertedIcon, recentIcons, rememberIcon } from "./recent-icons";
 import type { SearchReference } from "../guards";
 import { useDocumentBrief } from "../../links/atlas-target";
+import {
+  identityResults,
+  searchIdentity,
+  type IdentityAnswer,
+} from "./identity-search";
+import { mentionSearcher } from "./mention";
 import { SearchModal } from "../../shell/search-modal/search-modal";
 import {
   choiceLine,
@@ -160,6 +175,8 @@ export const PICKER_LABELS = {
   catalog: "Catalog",
   icons: "Icons",
   loading: "Loading what you have…",
+  /** DG-524: an identity picker's typed question, while the reference search answers. */
+  searching: "Looking for diagrams, components and catalog entries…",
   failed: "Could not load",
   retry: "Retry",
   empty: "Nothing here yet.",
@@ -727,6 +744,35 @@ export function ReferencePickerPanel({
       loading.current = null;
     };
   }, [load, active]);
+  // DG-524: an identity picker's typed question, answered by the reference search and the local
+  // catalog (`searchIdentity`): debounced, each new question aborting the one before, an older
+  // answer never replacing a newer question's, given up at the picker's deadline.
+  const identityTyped =
+    identityOn && workspace && filter !== "catalog" && query.trim() !== "";
+  const identityReads = useMemo(mentionReads, []);
+  // Each answer carries the searcher that asked it: one for another kind view (or document) is
+  // never this one's, not even for the render before the effects below run.
+  const [identityAnswer, setIdentityAnswer] = useState<
+    (IdentityAnswer & { from: unknown }) | null
+  >(null);
+  const identitySearcher = useMemo(() => {
+    const searcher = mentionSearcher(
+      (text, signal) =>
+        searchIdentity(identityReads, text, signal, {
+          selfId,
+          workspace,
+          filter,
+        }),
+      (answer) => setIdentityAnswer({ ...answer, from: searcher }),
+    );
+    return searcher;
+  }, [identityReads, selfId, workspace, filter]);
+  useEffect(() => () => identitySearcher.stop(), [identitySearcher]);
+  useEffect(() => {
+    // A cleared question forgets its answer: typed again, it is asked afresh, shown loading.
+    if (!identityTyped) setIdentityAnswer(null);
+    identitySearcher.ask(identityTyped ? query : null);
+  }, [identitySearcher, identityTyped, query]);
   useEffect(() => {
     // A locked picker searches its own loaded tree (`scopedResults`).
     if (localSearch) return;
@@ -734,24 +780,34 @@ export function ReferencePickerPanel({
       setResults(null);
       return;
     }
-    // DG-485: an unlocked choose-only picker's question goes to the search modal.
-    if (rule) {
+    // DG-485: an unlocked choose-only picker's question goes to the search modal, and so does
+    // the insert picker's (`handsOver`); DG-524: an identity picker's to the reference search
+    // (`identitySearcher`). Left here: a kind view with nothing typed, or the Catalog view.
+    if (rule || (filter !== "catalog" && query.trim() !== "")) {
       setResults(null);
       return;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const found: Promise<PartPick[]> = searchPicks(
-        reads,
-        filter,
-        query,
-        controller.signal,
-        selfId ?? undefined,
-      ).then((found) =>
-        identityOn
-          ? found.filter((pick) => identityOffers(pick, workspace))
-          : found,
-      );
+      // The Catalog views search the catalog here (DG-524), never on the server.
+      const found: Promise<PartPick[]> =
+        filter === "catalog"
+          ? Promise.resolve()
+              .then(() => reads.catalog(controller.signal))
+              .then(
+                (choices) => catalogPicks(choices, query),
+                () => [],
+              )
+          : listPicks(
+              reads,
+              filter,
+              controller.signal,
+              selfId ?? undefined,
+            ).then((found) =>
+              identityOn
+                ? found.filter((pick) => identityOffers(pick, workspace))
+                : found,
+            );
       void found.then((found) => {
         if (!controller.signal.aborted) setResults(found);
       });
@@ -946,7 +1002,21 @@ export function ReferencePickerPanel({
       (pick) => pick.documentId !== selfId,
     );
   }, [rule, localSearch, query, lists, areas, selfId]);
-  const shownResults = localSearch ? scopedResults : results;
+  const identityShown = identityTyped
+    ? identityResults(
+        query,
+        identityAnswer?.from === identitySearcher ? identityAnswer : null,
+      )
+    : null;
+  const shownResults = localSearch
+    ? scopedResults
+    : identityShown
+      ? identityShown.status === "loading"
+        ? null
+        : identityShown.found
+      : results;
+  // Said once, in the result area: the identity search is still looking, or did not answer.
+  const searchStatus = identityShown?.status ?? "ready";
   // An identity picker's results: each product with its catalog entry, one without it refused.
   const resultTree = useMemo(
     () =>
@@ -1152,23 +1222,36 @@ export function ReferencePickerPanel({
               onSelect={(entry) => select(catalogPick(entry))}
               onActivate={useIcon}
             />
+          ) : searchStatus === "loading" ? (
+            <div data-slot="reference-search-loading">
+              <StatePanel kind="loading" title={t.searching} />
+            </div>
           ) : resultTree ? (
-            resultTree.nodes.length === 0 ? (
-              <StatePanel kind="empty" title={t.noResults} />
-            ) : (
-              <Tree
-                // The tree keeps the row Tab reaches from its first rows; a new result set
-                // starts it afresh, so Tab still reaches a row once the search narrows.
-                key={resultTree.nodes.map((node) => node.id).join(" ")}
-                aria-label={t.results}
-                data-slot="reference-results"
-                nodes={resultTree.nodes}
-                selectionMode="single"
-                selectedIds={selectedRows(resultTree.picks)}
-                onSelectionChange={pickRow(resultTree)}
-                scrollSelectionIntoView
-              />
-            )
+            <>
+              {resultTree.nodes.length === 0 ? (
+                searchStatus === "failed" ? null : (
+                  <StatePanel kind="empty" title={t.noResults} />
+                )
+              ) : (
+                <Tree
+                  // The tree keeps the row Tab reaches from its first rows; a new result set
+                  // starts it afresh, so Tab still reaches a row once the search narrows.
+                  key={resultTree.nodes.map((node) => node.id).join(" ")}
+                  aria-label={t.results}
+                  data-slot="reference-results"
+                  nodes={resultTree.nodes}
+                  selectionMode="single"
+                  selectedIds={selectedRows(resultTree.picks)}
+                  onSelectionChange={pickRow(resultTree)}
+                  scrollSelectionIntoView
+                />
+              )}
+              {searchStatus === "failed" ? (
+                <div data-slot="reference-search-failed">
+                  <StatePanel kind="error" title={t.failed} />
+                </div>
+              ) : null}
+            </>
           ) : (
             <>
               {sectionTree ? (

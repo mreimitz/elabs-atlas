@@ -363,11 +363,12 @@ export interface MentionAnswer {
  * DG-485: the `@` menu's searches, one per query, apart from React. A query is asked
  * `debounceMs` after the last one (the insert mode's `FIND_DEBOUNCE_MS`); a newer query (or
  * none: the menu closed) aborts the one before, and an answer to any query but the newest is
- * dropped, so an older answer never replaces a newer query's.
+ * dropped, so an older answer never replaces a newer query's. DG-524: the identity picker's
+ * search goes through it too, with its own answer (`S`).
  */
-export function mentionSearcher(
-  search: (query: string, signal: AbortSignal) => Promise<MentionSearch>,
-  onAnswer: (answer: MentionAnswer) => void,
+export function mentionSearcher<S = MentionSearch>(
+  search: (query: string, signal: AbortSignal) => Promise<S>,
+  onAnswer: (answer: { query: string; search: S }) => void,
   {
     timers = browserTimers,
     debounceMs = FIND_DEBOUNCE_MS,

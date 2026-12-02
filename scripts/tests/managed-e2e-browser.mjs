@@ -72241,7 +72241,9 @@ async function openElementEditProof(page, origin, title) {
  * for a node whose title the person typed shows the comparison, with the title as a row (a
  * hosted document's own catalog holds only the entries it names, so the new entry is read from
  * the live catalog). Use stages it; Save writes the reference with the typed title kept, and
- * one undo restores the text.
+ * one undo restores the text. DG-524: a typed word asks the server's reference search with the
+ * edited diagram as target: a diagram whose title holds the word is listed, one with the same
+ * word that includes the edited diagram is not (no cycle). Both go to Trash afterwards.
  */
 async function elementEditIdentityWalk(browser, origin, { name }) {
   const { page } = await person(browser, "element-edit-identity");
@@ -72274,6 +72276,73 @@ async function elementEditIdentityWalk(browser, origin, { name }) {
     }),
   );
   await shot(page, "element-edit-identity-picker");
+
+  // DG-524: an includer of the edited diagram is never offered as its identity (a cycle); a
+  // diagram with the same word in its title is.
+  const editedId = /#m\/doc\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? null;
+  const edited = editedId
+    ? await api(page, "GET", `/api/v1/documents/${editedId}`)
+    : null;
+  const identityArea = await api(page, "GET", "/api/v1/personal?limit=50");
+  const identityFolderId = identityArea.body?.children?.items?.find(
+    (folder) => folder.slot === "personal-diagrams",
+  )?.id;
+  const suffix = randomUUID().slice(0, 8);
+  const word = `idpick${suffix.replace(/\d/g, (digit) => "abcdefghij"[digit])}`;
+  const includerTitle = `E2E identity includer ${word}`;
+  const includer = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: identityFolderId,
+    title: includerTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${includerTitle}\nnodes:\n  - { id: inner, ref: ws/${editedId} }\n`,
+    schemaVersion: "1",
+    dependencySelections: [
+      {
+        kind: "diagram",
+        reference: `ws/${editedId}`,
+        source: {
+          type: "revision",
+          documentId: editedId,
+          revisionId: edited?.body?.headRevisionId,
+        },
+      },
+    ],
+  });
+  const freeTitle = `E2E identity free ${word}`;
+  const free = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: identityFolderId,
+    title: freeTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${freeTitle}\nnodes:\n  - { id: api }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    "Setup: a diagram that includes the edited one, and one that does not, both titled with one word (DG-524)",
+    Boolean(editedId) &&
+      edited?.status === 200 &&
+      includer.status === 201 &&
+      free.status === 201,
+    `${edited?.status} ${includer.status} ${includer.body?.code ?? ""} ${free.status} ${free.body?.code ?? ""}`,
+  );
+  await picker.locator('[data-slot="reference-search"]').fill(word);
+  const identityResults = picker.locator('[data-slot="reference-results"]');
+  await verify(
+    "the identity search lists a diagram whose title holds the word (DG-524)",
+    () =>
+      expect(
+        identityResults.locator(`[data-tree-id="ws:${free.body?.id}"]`),
+      ).toBeVisible({ timeout: 30000 }),
+  );
+  await verify(
+    "the identity search leaves out a diagram that includes the edited one (DG-524)",
+    () =>
+      expect(
+        identityResults.locator(`[data-tree-id="ws:${includer.body?.id}"]`),
+      ).toHaveCount(0),
+  );
+  await shot(page, "element-edit-identity-no-includer");
+
   await picker
     .locator('[data-slot="reference-search"]')
     .fill("Relational Database Service");
@@ -72337,6 +72406,14 @@ async function elementEditIdentityWalk(browser, origin, { name }) {
   await verify("one undo restores the text", () =>
     expect.poll(() => editorText(page), { timeout: 30000 }).toBe(opened),
   );
+  // The DG-524 diagrams go to Trash, the includer first.
+  for (const id of [includer.body?.id, free.body?.id]) {
+    if (!id) continue;
+    const current = await api(page, "GET", `/api/v1/documents/${id}`);
+    await api(page, "DELETE", `/api/v1/documents/${id}`, undefined, {
+      "If-Match": current.etag,
+    });
+  }
   return page;
 }
 

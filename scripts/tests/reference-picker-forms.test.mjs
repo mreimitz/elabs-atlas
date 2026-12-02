@@ -259,16 +259,22 @@ test("the lists come from the existing reads only and are not filtered for permi
   ]);
 });
 
-test("a typed search goes through GET /api/v1/search only, unfiltered but for the kind", async () => {
+test("DG-524: a kind view with nothing typed lists the person's lists, never the full-text search, filtered but for the kind", async () => {
   const { calls, reads } = recordingClient();
-  const found = await model.searchPicks(
+  const found = await model.listPicks(
     reads,
     "diagram",
-    "their",
     new AbortController().signal,
   );
-  assert.deepEqual(calls, ["searchDocuments"]);
-  assert.deepEqual(found.map(idOf), [THEIRS]);
+  assert.ok(!calls.includes("searchDocuments"), "no full-text search");
+  assert.deepEqual(calls.toSorted(), [
+    "listDocuments:mine",
+    "listDocuments:shared-drafts",
+    "listLibrary",
+    "listRecent",
+  ]);
+  // Diagrams and components only: never the read-only notes, nor the picture.
+  assert.deepEqual(found.map(idOf), [MINE, DRAFT, THEIRS, COMPONENT]);
 });
 
 const DIAGRAM_PICK = {

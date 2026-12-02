@@ -183,39 +183,38 @@ test("the catalog follows the side bar's catalog tree: its roots, names and fold
   );
 });
 
-test("a search goes through the completion's candidates", async () => {
-  const reads = {
-    client: {
-      searchDocuments: async () => ({
-        items: [
-          {
-            id: A,
-            title: "Hit",
-            kind: "diagram",
-            folderId: null,
-            source: "head",
-            titleMatch: true,
-          },
-        ],
-        nextCursor: null,
-      }),
-      listDocuments: async () => ({ items: [], nextCursor: null }),
-      listLibrary: async () => ({ items: [], nextCursor: null }),
+/** DG-524: lists that answer `items` once, and a full-text search that must never be asked. */
+const listReads = (mine, catalog = []) => ({
+  client: {
+    searchDocuments: async () => {
+      throw new Error(
+        "a kind view with nothing typed never asks the full-text search",
+      );
     },
-    catalog: () => [{ name: "aws/lambda", label: "Lambda", vendor: "aws" }],
-  };
-  const found = await model.searchPicks(
+    listDocuments: async ({ view }) => ({
+      items: view === "mine" ? mine : [],
+      nextCursor: null,
+    }),
+    listLibrary: async () => ({ items: [], nextCursor: null }),
+    listRecent: async () => ({ items: [], nextCursor: null }),
+  },
+  catalog: () => catalog,
+});
+
+test("a kind view with nothing typed lists through the completion's candidates; the catalog is searched locally", async () => {
+  const reads = listReads(
+    [{ id: A, title: "Listed", kind: "diagram" }],
+    [{ name: "aws/lambda", label: "Lambda", vendor: "aws" }],
+  );
+  const found = await model.listPicks(
     reads,
     "any",
-    "hit",
     new AbortController().signal,
   );
   assert.ok(found.some((p) => p.source === "ws" && p.documentId === A));
-  const onlyCatalog = await model.searchPicks(
-    reads,
-    "catalog",
+  const onlyCatalog = model.catalogPicks(
+    [{ name: "aws/lambda", label: "Lambda", vendor: "aws" }],
     "lam",
-    new AbortController().signal,
   );
   assert.deepEqual(
     onlyCatalog.map((p) => p.source),
@@ -224,32 +223,17 @@ test("a search goes through the completion's candidates", async () => {
 });
 
 test("DG-256: the Products filter offers product files only, never the catalog", async () => {
-  const hit = (id, title, kind) => ({
-    id,
-    title,
-    kind,
-    folderId: null,
-    source: "head",
-    titleMatch: true,
-  });
-  const reads = {
-    client: {
-      searchDocuments: async () => ({
-        items: [hit(A, "Cloud map", "diagram"), hit(B, "Cloud", "product")],
-        nextCursor: null,
-      }),
-      listDocuments: async () => ({ items: [], nextCursor: null }),
-      listLibrary: async () => ({ items: [], nextCursor: null }),
-    },
-    catalog: () => [
-      { name: "northwind/cloud", label: "Cloud", vendor: "northwind" },
+  const reads = listReads(
+    [
+      { id: A, title: "Cloud map", kind: "diagram" },
+      { id: B, title: "Cloud", kind: "product" },
     ],
-  };
+    [{ name: "northwind/cloud", label: "Cloud", vendor: "northwind" }],
+  );
   assert.equal(model.wantOf("product"), "product");
-  const products = await model.searchPicks(
+  const products = await model.listPicks(
     reads,
     "product",
-    "cloud",
     new AbortController().signal,
   );
   assert.deepEqual(
@@ -610,26 +594,13 @@ test("repeated retries never pile up timers", async () => {
 
 test("Story and Project filters retain the selected kind and omit unrelated candidates", async () => {
   for (const kind of ["story", "project"]) {
-    const reads = {
-      client: {
-        searchDocuments: async () => {
-          return {
-            items: [
-              { id: A, title: "Target", kind },
-              { id: B, title: "Other", kind: "diagram" },
-            ],
-            nextCursor: null,
-          };
-        },
-        listDocuments: async () => ({ items: [], nextCursor: null }),
-        listLibrary: async () => ({ items: [], nextCursor: null }),
-      },
-      catalog: () => [],
-    };
-    const found = await model.searchPicks(
+    const reads = listReads([
+      { id: A, title: "Target", kind },
+      { id: B, title: "Other", kind: "diagram" },
+    ]);
+    const found = await model.listPicks(
       reads,
       kind,
-      "Target",
       new AbortController().signal,
     );
     assert.deepEqual(

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Search modal: locked and identity reference pickers"
 description: "The reference pickers DG-485 left on the picker's own search, the ones locked to a folder and the identity pickers, find through the server's reference search too, so the picker's old search path (searchPicks) can be removed."
 tags: ["roadmap", "DG-524"]
-timestamp: "2026-12-02T09:32:37Z"
-status: "planned"
+timestamp: "2026-12-02T12:00:00Z"
+status: "active"
 depends_on: ["DG-485"]
 release: "unscheduled"
-mcp: "n/a: browser pickers; a lock argument added to the reference search would reach MCP find in this item if the design adds one"
+mcp: "n/a: browser pickers; the identity picker uses the existing reference search, and no lock argument was added (supervisor 2026-12-02), so no API or MCP contract change"
 ---
 
 # Search modal: locked and identity reference pickers
@@ -22,10 +22,10 @@ DG-485 moved every other reference picker and both @ mention menus to the refere
 
 ## Milestones
 
-- [ ] Design question settled with the supervisor: how the server answers a picker locked to a folder (a lock argument in contract 3 or another filter) and how a search row expresses an identity choice, or which of them keeps its own search by recorded decision
-- [ ] Locked pickers search through the reference objective, with the lock enforced by the server, a test and fail-without-fix proof
-- [ ] Identity pickers search through the reference objective, with a test and fail-without-fix proof
-- [ ] searchPicks and its now unused helpers are removed, with their tests moved or removed
+- [x] Design question settled with the supervisor: how the server answers a picker locked to a folder (a lock argument in contract 3 or another filter) and how a search row expresses an identity choice, or which of them keeps its own search by recorded decision
+- [ ] Locked pickers search through the reference objective, with the lock enforced by the server, a test and fail-without-fix proof (not built: closed by the recorded deviation of 2026-12-02 in the log, decision Q2)
+- [x] Identity pickers search through the reference objective, with a test and fail-without-fix proof
+- [x] searchPicks and its now unused helpers are removed, with their tests moved or removed
 
 ## Linked research
 

@@ -25,6 +25,14 @@
  * switch) and answers the chosen catalog entry itself (`onChoose`) instead of a directive; the
  * element edit modal's icon field sets the element's icon from it. Choose, a double-click or
  * Enter on a tile answers; the chosen icon leads Recent next time, as an inserted one does.
+ *
+ * DG-485 (RS-38 contract 4 section 7): a question typed into the picker's field goes to the
+ * search modal's insert mode (`SearchModal` with `insert`), which asks the server's reference
+ * search with the target and the picker's rules (no self-reference, no cycle, the target's
+ * kinds). The chosen item becomes the picker's own choice (`referenceChoice`) and is inserted
+ * as the picker inserts it; a slide's "How it appears" (or a story's scene) still follows here.
+ * The tree stays. The catalog and icon views, an identity picker, one choosing a catalog entry
+ * (DG-516) and one locked to a folder keep their own search.
  */
 import {
   Button,
@@ -88,7 +96,6 @@ import {
   catalogPick,
   chooseLists,
   choosableCatalogEntries,
-  chooseSearch,
   defaultForm,
   formReady,
   directiveFor,
@@ -127,6 +134,16 @@ import { navSections, openFolderId, type PickerNav } from "./picker-tree";
 import { iconVendors, PickerIcons, useIconEntries } from "./picker-icons";
 import { pickerReads } from "./reads";
 import { insertedIcon, recentIcons, rememberIcon } from "./recent-icons";
+import type { SearchReference } from "../guards";
+import { useDocumentBrief } from "../../links/atlas-target";
+import { SearchModal } from "../../shell/search-modal/search-modal";
+import {
+  choiceLine,
+  choiceNeedsStep,
+  referenceChoice,
+  referenceKinds,
+  type ReferenceRules,
+} from "./reference-choice";
 
 export const PICKER_LABELS = {
   title: "Insert a reference",
@@ -157,7 +174,12 @@ export const PICKER_LABELS = {
   back: "Back",
   stepChoose: "Step 1 of 2: choose",
   stepConfigure: "Step 2 of 2: configure",
+  /** DG-485: the insert mode's context chip when the target's title is not known (yet). */
+  thisDocument: "this document",
 } as const;
+
+/** DG-485: the search modal's settings action is not offered in insert mode. */
+const NO_SETTINGS = () => {};
 
 /** DG-285: a narrow picker's step; a wide one shows both at once. */
 export type PickerStep = "choose" | "configure";
@@ -530,6 +552,7 @@ export function ReferencePickerPanel({
   onPickState,
   identity,
   onPicked,
+  onChooseNow,
   slide = false,
 }: {
   /** The document being edited; never offered. */
@@ -552,6 +575,8 @@ export function ReferencePickerPanel({
   choose?: ChooseRule;
   /** A choose-only panel's chosen document (or entry), or null while none is. */
   onChosen?: (pick: ChosenPick | null) => void;
+  /** DG-485: a choose-only panel's document chosen in the search modal: chosen now. */
+  onChooseNow?: (pick: ChosenPick) => void;
   /** DG-286: the Icons view alone, with no kind switch (a choose-icon picker). */
   iconsOnly?: boolean;
   /** DG-286: the chosen icon's catalog entry while the Icons view shows, else null. */
@@ -709,21 +734,24 @@ export function ReferencePickerPanel({
       setResults(null);
       return;
     }
+    // DG-485: an unlocked choose-only picker's question goes to the search modal.
+    if (rule) {
+      setResults(null);
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const found: Promise<PartPick[]> = rule
-        ? chooseSearch(reads, rule, query, controller.signal, selfId)
-        : searchPicks(
-            reads,
-            filter,
-            query,
-            controller.signal,
-            selfId ?? undefined,
-          ).then((found) =>
-            identityOn
-              ? found.filter((pick) => identityOffers(pick, workspace))
-              : found,
-          );
+      const found: Promise<PartPick[]> = searchPicks(
+        reads,
+        filter,
+        query,
+        controller.signal,
+        selfId ?? undefined,
+      ).then((found) =>
+        identityOn
+          ? found.filter((pick) => identityOffers(pick, workspace))
+          : found,
+      );
       void found.then((found) => {
         if (!controller.signal.aborted) setResults(found);
       });
@@ -939,6 +967,9 @@ export function ReferencePickerPanel({
   // Into or out of the Icons view, nothing stays chosen: its preview is hidden there.
   const switchView = (next: PickerView) => {
     if ((next === "icons") !== icons) setPick(null);
+    // DG-485: a view whose question the search modal answers starts with an empty field.
+    if (!identityOn && !localSearch && next !== "icons" && next !== "catalog")
+      setQuery("");
     setView(next);
   };
   const useIcon = (entry: CatalogEntry) => {
@@ -972,6 +1003,37 @@ export function ReferencePickerPanel({
       ? CHOOSE_LABELS.catalogSearch
       : CHOOSE_LABELS.search
     : t.search;
+  // DG-485: the views whose question the search modal answers (insert mode): every workspace
+  // view of the insert picker and of an unlocked choose-only one. The catalog and icon views,
+  // an identity picker and one choosing a catalog entry search on here (catalog entries are no
+  // workspace parts); so does a locked one: its tree offers no document of a product folder
+  // below its own (DG-257), which the server's folder filter cannot say.
+  const handsOver =
+    !icons && !identityOn && !localSearch && filter !== "catalog";
+  const [handover, setHandover] = useState<string | null>(null);
+  const targetTitle = useDocumentBrief(selfId)?.title ?? t.thisDocument;
+  const rules: ReferenceRules = {
+    ...(selfId ? { target: selfId } : {}),
+    kinds: referenceKinds(filter, rule),
+    ...(slide ? { slide: true } : {}),
+    ...(rule ? { wholeOnly: true } : {}),
+  };
+  // The found item as the picker's own choice: inserted now when it needs nothing more, else
+  // chosen here with its next step showing (how a diagram appears on a slide, a story's scene).
+  const chooseFound = (item: SearchReference) => {
+    setHandover(null);
+    const found = referenceChoice(item, { slide });
+    if (!found) return;
+    if (rule) {
+      if (onChooseNow) onChooseNow(found.pick);
+      else select(found.pick);
+      return;
+    }
+    setPick(found.pick);
+    setForm(found.form);
+    if (onUse && !choiceNeedsStep(found))
+      onUse(directiveFor(found.pick, found.form));
+  };
   return (
     <div
       className={cn(
@@ -1000,11 +1062,35 @@ export function ReferencePickerPanel({
               autoFocus
               aria-label={searchLabel}
               placeholder={searchLabel}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              value={handsOver ? "" : query}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (handsOver) {
+                  if (next.trim()) setHandover(next);
+                } else setQuery(next);
+              }}
               className="ps-8"
               data-slot="reference-search"
+              data-hands-over={handsOver ? "" : undefined}
             />
+            {handover !== null ? (
+              <SearchModal
+                onOpenSettings={NO_SETTINGS}
+                insert={{
+                  mode: "reference",
+                  target: { title: targetTitle },
+                  rules,
+                  ...(rule ? { choose: true } : {}),
+                  query: handover,
+                  lineOf: (item) => {
+                    const found = referenceChoice(item, { slide });
+                    return found ? choiceLine(found) : null;
+                  },
+                  onChoose: chooseFound,
+                  onClose: () => setHandover(null),
+                }}
+              />
+            ) : null}
           </div>
           {icons && iconEntries.status === "ready" ? (
             <IconVendorSelect
@@ -1360,7 +1446,14 @@ export function ReferencePickerDialog({
             onPickState={setPickState}
             {...(stepped ? { step } : {})}
             {...(choose
-              ? { choose, onChosen: setChosen }
+              ? {
+                  choose,
+                  onChosen: setChosen,
+                  onChooseNow: (pick: ChosenPick) => {
+                    choose.onChoose(pick);
+                    close();
+                  },
+                }
               : chooseIcon
                 ? {
                     iconsOnly: true,

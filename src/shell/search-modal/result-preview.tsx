@@ -11,6 +11,7 @@ import {
   Folder,
   Link as LinkIcon,
   MessageSquare,
+  PanelTop,
   Pencil,
 } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
@@ -20,6 +21,7 @@ import type {
   CommentSearchHit,
   SearchHit,
   SearchPart,
+  SearchReference,
 } from "../../managed/guards";
 import { TagList } from "../../managed/item-tags";
 import { PersonAvatar } from "../../managed/person-avatar";
@@ -67,6 +69,8 @@ export interface PreviewActions {
    * already has one.
    */
   openTab?: { run: () => void; tabbed: boolean };
+  /** DG-485: the insert mode's primary action (Insert, or Choose for a choose-only picker). */
+  insert?: () => void;
 }
 
 function StateDot({ state }: { state: SearchHit["state"] }) {
@@ -285,6 +289,93 @@ function ActionRow({
 }
 
 /**
+ * DG-485 (contract 4 section 6 and 7): the insert mode's action row: the primary button "Insert"
+ * (a choose-only picker's "Choose"), one icon button "Open tab" (the modal and the target stay),
+ * and "Used in N places" at the end.
+ */
+function InsertActionRow({
+  item,
+  line,
+  choose,
+  actions,
+}: {
+  item: SearchReference;
+  line: string | null;
+  choose: boolean;
+  actions: PreviewActions;
+}) {
+  const label = choose
+    ? SEARCH_LABELS.insert.choose
+    : SEARCH_LABELS.insert.insert;
+  return (
+    <div
+      data-search-preview-actions="insert"
+      className="flex items-center gap-1 border-t border-rule px-5 py-3"
+    >
+      <WithTooltip label={label} shortcut="↵" side="top">
+        <Button
+          size="sm"
+          onClick={actions.insert}
+          disabled={!choose && line === null}
+          data-search-insert=""
+        >
+          {label}
+        </Button>
+      </WithTooltip>
+      {actions.openTab ? (
+        <IconButton
+          icon={<PanelTop aria-hidden="true" />}
+          label={
+            actions.openTab.tabbed
+              ? SEARCH_LABELS.openTab.alreadyTip
+              : SEARCH_LABELS.openTab.tip
+          }
+          size="icon-sm"
+          className="ms-2.5"
+          onClick={actions.openTab.run}
+          data-search-open-tab=""
+        />
+      ) : null}
+      <span
+        className="ms-auto text-meta text-muted-foreground tabular-nums"
+        data-search-used-in={item.usedIn}
+      >
+        {SEARCH_LABELS.insert.usedIn(item.usedIn)}
+      </span>
+    </div>
+  );
+}
+
+/** DG-485: "Writes this line": the directive Insert writes, in the code face. */
+function WritesLine({ line }: { line: string | null }) {
+  return (
+    <section aria-labelledby="search-preview-writes" className="mt-3.5">
+      <h3
+        id="search-preview-writes"
+        className="mb-1 text-eyebrow uppercase text-foreground-3"
+      >
+        {SEARCH_LABELS.insert.writes}
+      </h3>
+      {line ? (
+        <code
+          data-search-writes=""
+          className="block break-all rounded-sm bg-surface-muted px-3.5 py-3 font-mono text-[12.5px] leading-5 text-foreground-1"
+        >
+          {line}
+        </code>
+      ) : (
+        <p
+          data-search-writes-none=""
+          className="text-meta text-muted-foreground"
+        >
+          {SEARCH_LABELS.insert.noLine}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
  * The matched part as a sheet (state image 03): its kind word, its heading and the text that
  * matched, both with the answer's marks, over the quiet lines of the rest of the sheet. Nothing
  * is outlined: state image 03 draws the heading plain; the matched element of a drawing is the
@@ -349,7 +440,13 @@ function PartSheet({ part }: { part: SearchPart }) {
  * A story's matched slide: the story cover's own path (`AssetCoverById`) at the slide the part
  * names, the sheet's text beneath.
  */
-function SlideFigure({ hit, part }: { hit: SearchHit; part: SearchPart }) {
+function SlideFigure({
+  hit,
+  part,
+}: {
+  hit: Pick<SearchHit, "id" | "kind">;
+  part: SearchPart;
+}) {
   return (
     <div className="flex flex-col gap-2.5" data-search-slide="">
       <div className="overflow-hidden rounded-sm border bg-card">
@@ -428,6 +525,69 @@ export function ResultPreview({
   const hit: SearchHit | null = row?.type === "hit" ? row.hit : null;
   const recent = row?.type === "recent" ? row.item : null;
   const comment = row?.type === "comment" ? row.comment : null;
+  // DG-485: an insert-mode row.
+  const reference = row?.type === "reference" ? row : null;
+  if (reference)
+    return (
+      <aside
+        aria-label={SEARCH_LABELS.preview.label}
+        data-slot="search-preview"
+        className="hidden min-h-0 min-w-0 flex-col border-s border-rule min-[901px]:flex"
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-3">
+          <p className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
+            <Folder aria-hidden="true" className="size-[13px] shrink-0" />
+            <span className="truncate" data-search-preview-path="">
+              {path}
+            </span>
+          </p>
+          <h2
+            className="mt-1.5 line-clamp-2 break-words text-title font-semibold text-foreground"
+            data-search-preview-title=""
+          >
+            {reference.item.title}
+          </h2>
+          <p
+            data-search-preview-meta=""
+            className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-meta text-muted-foreground"
+          >
+            <span>{assetKind(reference.item.kind).label}</span>
+            <StateDot state={reference.item.state} />
+          </p>
+          <div className="mt-3.5" data-search-figure="">
+            {ready && reference.item.part ? (
+              figureOf(reference.item.kind, reference.item.part) === "slide" ? (
+                <SlideFigure
+                  hit={{ id: reference.item.id, kind: reference.item.kind }}
+                  part={reference.item.part}
+                />
+              ) : (
+                <PartSheet part={reference.item.part} />
+              )
+            ) : ready ? (
+              <div className="overflow-hidden rounded-sm border bg-card">
+                <AssetCoverById
+                  id={reference.item.id}
+                  kind={reference.item.kind}
+                />
+              </div>
+            ) : (
+              <div
+                className="aspect-video rounded-sm border bg-surface-muted"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          {reference.choose ? null : <WritesLine line={reference.line} />}
+        </div>
+        <InsertActionRow
+          item={reference.item}
+          line={reference.line}
+          choose={reference.choose === true}
+          actions={actions}
+        />
+      </aside>
+    );
   // A match inside the text (tier 2 and above) shows its part; a title hit keeps the cover.
   const sheetPart: SearchPart | null =
     hit && (hit.tier ?? 0) >= 2

@@ -827,8 +827,10 @@ export function referenceStatement({
   const scoped = scopeSql(p.at, scope);
   const filterClause = filterSql(p.at, filters, scope.actorId);
   const types = partTypes.filter((type) => type !== "asset");
-  const typeList = p.at(types.length ? types : PART_TYPES);
   const assets = partTypes.includes("asset");
+  // DG-485: `asset` alone asks for whole documents only: the part branch
+  // matches no type then (an empty list), instead of every part type.
+  const typeList = p.at(types.length || assets ? types : PART_TYPES);
   const assetKinds = assets ? p.at(ASSET_KINDS) : null;
   const offset = p.at(page.offset),
     limit = p.at(page.limit);

@@ -17,7 +17,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { ArrowDownUp, SearchX, Type, X } from "lucide-react";
+import { ArrowDownUp, Braces, SearchX, Type, X } from "lucide-react";
 import {
   Button,
   Command,
@@ -82,7 +82,7 @@ import {
   type TabId,
 } from "./model";
 import { openCommentThread } from "./open-thread";
-import { CommentRow, HitRow, LocalRow } from "./result-row";
+import { CommentRow, HitRow, LocalRow, ReferenceRow } from "./result-row";
 import { ResultPreview, type PreviewActions } from "./result-preview";
 import { ScopeChip } from "./scope-chip";
 import { TagsChip } from "./tags-chip";
@@ -91,6 +91,10 @@ import { useTimeFilter } from "./use-time-filter";
 import type { ModalRow, ModalSection, SearchAction } from "./types";
 import { useSearchActions } from "./use-search-actions";
 import { referenceLine } from "./model";
+// DG-485: the insert mode (contract 4 section 7), opened by the reference picker.
+import { referenceSections, type ReferenceTabId } from "./model";
+import { insertTabs, type ReferenceInsert } from "./reference-insert";
+import { useReferenceAnswer } from "./use-reference-answer";
 // DG-484: Open lands on the finding (`&find=`); Open tab adds the asset's tab behind the modal.
 import {
   afterOpenTab,
@@ -131,10 +135,17 @@ const FILTER_TOGGLE =
 
 export function SearchModal({
   onOpenSettings,
+  insert,
 }: {
   onOpenSettings: () => void;
+  /** DG-485: insert mode: open while given, with the picker's target, rules and completion. */
+  insert?: ReferenceInsert;
 }) {
-  const open = useMode((s) => s.paletteOpen);
+  const paletteOpen = useMode((s) => s.paletteOpen);
+  const open = insert !== undefined || paletteOpen;
+  const insertRef = useRef(insert);
+  insertRef.current = insert;
+  const [refTab, setRefTab] = useState<ReferenceTabId>("all");
   const hosted = useGateSession() !== null;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<TabId>("all");
@@ -164,16 +175,32 @@ export function SearchModal({
   }, [open]);
 
   const typed = query.trim();
-  const actionWords = actionQuery(query);
+  const actionWords = insert ? null : actionQuery(query);
   const asking = typed !== "" && actionWords === null;
   // The time range, its draft and the answer (one hook, shared with the tests).
   const time = useTimeFilter(
     { text: typed, titlesOnly, newestFirst, literal, area, tags },
-    hosted && open && asking,
+    hosted && open && asking && !insert,
     asking,
   );
   const { find, answer, dateField, from, to, preset, draft } = time;
   const { reopen } = time;
+  // DG-485: the insert mode's answer: objective `reference` with the picker's rules.
+  const refTabs = useMemo(
+    () => (insert ? insertTabs(insert.rules) : []),
+    [insert],
+  );
+  const shownRefTab = refTabs.find((t) => t.id === refTab) ?? refTabs[0];
+  const reference = useReferenceAnswer(
+    {
+      text: typed,
+      partTypes: shownRefTab?.partTypes,
+      target: insert?.rules.target,
+      kinds: insert?.rules.kinds ?? [],
+      withinFolderId: insert?.rules.withinFolderId,
+    },
+    hosted && open && asking && insert !== undefined,
+  );
 
   // The modal has no trigger, so it closes onto `<body>` (H-24). Remember what had focus as it
   // opens (a layout effect runs before the dialog moves focus into itself), and hand focus back
@@ -184,7 +211,8 @@ export function SearchModal({
   useLayoutEffect(() => {
     if (!open) return;
     returnTo.current = activeElement();
-    setQuery(takePaletteQuery());
+    setQuery(insertRef.current ? insertRef.current.query : takePaletteQuery());
+    setRefTab("all");
     setTab("all");
     setTitlesOnly(false);
     setNewestFirst(false);
@@ -201,7 +229,8 @@ export function SearchModal({
     const target = returnTo.current;
     focusSoon(() => (target?.isConnected ? target : workspaceElement()));
   };
-  const close = () => modeActions.setPaletteOpen(false);
+  const close = () =>
+    insert ? insert.onClose() : modeActions.setPaletteOpen(false);
   const run = (action: () => void, focusAfter: () => void = restoreFocus) => {
     close();
     action();
@@ -264,16 +293,33 @@ export function SearchModal({
   const sections: ModalSection[] = useMemo(() => {
     if (actionWords !== null)
       return actionSections<SearchAction, RecentItem>(actions, actionWords);
+    if (insert)
+      return typed === ""
+        ? []
+        : referenceSections<RecentItem, SearchAction>(
+            reference.answer?.items,
+            insert.lineOf,
+            insert.choose,
+          );
     if (typed === "") return recentSections(recent, actions);
     return sectionsOf<RecentItem, SearchAction>(answer, shownTab);
-  }, [actionWords, actions, typed, recent, answer, shownTab]);
+  }, [
+    actionWords,
+    actions,
+    typed,
+    recent,
+    answer,
+    shownTab,
+    insert,
+    reference.answer,
+  ]);
+  // DG-485: the failure and retry of the answer shown (find, or the insert mode's).
+  const failure = insert ? reference.failure : find.failure;
+  const retry = insert ? reference.retry : find.retry;
   const rows: ModalRow[] = useMemo(() => rowsOf(sections), [sections]);
   const keys = useMemo(
-    () => [
-      ...rows.map((r) => r.key),
-      ...(find.failure && asking ? [RETRY] : []),
-    ],
-    [rows, find.failure, asking],
+    () => [...rows.map((r) => r.key), ...(failure && asking ? [RETRY] : [])],
+    [rows, failure, asking],
   );
   // The selection stays on a listed row, else the first (cmdk's own reselect can land on a row
   // the same change removes, which leaves Enter with nothing to open).
@@ -363,16 +409,28 @@ export function SearchModal({
    * question, filters, tab, scroll and selection, and focus returns to the field.
    */
   const openInTab = (row: ModalRow | undefined) => {
-    if (row?.type !== "hit" && row?.type !== "recent") return;
+    if (
+      row?.type !== "hit" &&
+      row?.type !== "recent" &&
+      row?.type !== "reference"
+    )
+      return;
     const asset =
-      row.type === "hit"
+      row.type === "reference"
         ? {
-            id: row.hit.id,
-            title: row.hit.title,
-            kind: row.hit.kind,
-            folderId: row.hit.folderId,
+            id: row.item.id,
+            title: row.item.title,
+            kind: row.item.kind,
+            folderId: row.item.folderId,
           }
-        : row.item;
+        : row.type === "hit"
+          ? {
+              id: row.hit.id,
+              title: row.hit.title,
+              kind: row.hit.kind,
+              folderId: row.hit.folderId,
+            }
+          : row.item;
     const path = managedPath(asset.id);
     const hadTab = modeStore.get().openPaths.includes(path);
     if (!hadTab) {
@@ -410,7 +468,9 @@ export function SearchModal({
         ? pathOf(row.hit.folderId)
         : row.type === "recent"
           ? row.item.place
-          : "";
+          : row.type === "reference"
+            ? pathOf(row.item.folderId)
+            : "";
 
   // DG-484: an Open that goes drops the asset's pending Open tab finding (`openWithPlan`).
   const openDeps: OpenDeps = {
@@ -456,6 +516,10 @@ export function SearchModal({
         );
       case "action":
         return row.action.run();
+      // DG-485: Insert (a choose-only picker: Choose); the picker completes it.
+      case "reference":
+        if (row.line === null && !row.choose) return;
+        return insert?.onChoose(row.item);
     }
   };
 
@@ -493,6 +557,16 @@ export function SearchModal({
             tabbed: hasTab(
               current.type === "hit" ? current.hit.id : current.item.id,
             ),
+          },
+        }
+      : {}),
+    // DG-485: the insert mode's Insert, and Open tab (the modal and the target stay).
+    ...(current?.type === "reference"
+      ? {
+          insert: () => openRow(current),
+          openTab: {
+            run: () => openInTab(current),
+            tabbed: hasTab(current.item.id),
           },
         }
       : {}),
@@ -547,26 +621,45 @@ export function SearchModal({
     }),
     current,
   );
-  const progress = useAfter(find.pending, PROGRESS_AFTER_MS);
-  const empty =
-    asking && !find.pending && answer
+  const progress = useAfter(
+    insert ? reference.pending : find.pending,
+    PROGRESS_AFTER_MS,
+  );
+  const empty = insert
+    ? asking &&
+      !reference.pending &&
+      reference.answer &&
+      reference.answer.items.length === 0
+      ? { typed, filtered: false }
+      : null
+    : asking && !find.pending && answer
       ? emptyOf(answer, typed, { filtered })
       : null;
   const notice = asking ? noticeOf(answer, typed) : null;
-  const status = asking
-    ? isSearching(find.pending, answer !== null, progress)
-      ? SEARCH_LABELS.status.searching
-      : find.failure
-        ? SEARCH_LABELS.failure[find.failure]
-        : statusOf(answer, typed, shownTab)
-    : "";
+  const status = insert
+    ? asking
+      ? isSearching(reference.pending, reference.answer !== null, progress)
+        ? SEARCH_LABELS.status.searching
+        : reference.failure
+          ? SEARCH_LABELS.failure[reference.failure]
+          : ""
+      : ""
+    : asking
+      ? isSearching(find.pending, answer !== null, progress)
+        ? SEARCH_LABELS.status.searching
+        : find.failure
+          ? SEARCH_LABELS.failure[find.failure]
+          : statusOf(answer, typed, shownTab)
+      : "";
   const wide = empty !== null;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        modeActions.setPaletteOpen(next);
+        if (insert) {
+          if (!next) insert.onClose();
+        } else modeActions.setPaletteOpen(next);
         if (!next && !handingOff.current) restoreFocus();
       }}
     >
@@ -574,6 +667,7 @@ export function SearchModal({
         variant="frame"
         size="search"
         data-slot="search-modal"
+        data-search-mode={insert ? "reference" : undefined}
         aria-describedby={undefined}
         className="flex flex-col gap-0 overflow-hidden p-0 [&>[data-slot=dialog-close]]:hidden"
         // Escape order (DG-186): a menu first (Radix closes it), then the field, then the modal.
@@ -587,12 +681,22 @@ export function SearchModal({
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           field.current?.focus();
-          field.current?.select();
+          // DG-485: the picker's handed-over text goes on being typed, not replaced.
+          if (insert)
+            window.requestAnimationFrame(() => {
+              const at = field.current?.value.length ?? 0;
+              field.current?.setSelectionRange(at, at);
+            });
+          else field.current?.select();
         }}
       >
-        <DialogTitle className="sr-only">{SEARCH_LABELS.title}</DialogTitle>
+        <DialogTitle className="sr-only">
+          {insert ? SEARCH_LABELS.insert.title : SEARCH_LABELS.title}
+        </DialogTitle>
         <DialogDescription className="sr-only">
-          {SEARCH_LABELS.description}
+          {insert
+            ? SEARCH_LABELS.insert.description
+            : SEARCH_LABELS.description}
         </DialogDescription>
         <Command
           shouldFilter={false}
@@ -603,11 +707,37 @@ export function SearchModal({
           className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] rounded-none"
         >
           <div className="relative flex h-14 items-center border-b border-dashed border-rule pe-3">
+            {insert ? (
+              // DG-485 (build spec section 2): the context chip, "Insert into <title>".
+              <span
+                data-search-context=""
+                className="ms-[18px] flex h-6 max-w-[45%] shrink-0 items-center sm:max-w-[300px] gap-1.5 rounded-sm bg-surface-muted px-2 text-caption"
+              >
+                <Braces
+                  aria-hidden="true"
+                  className="size-[13px] shrink-0 text-muted-foreground"
+                />
+                <span className="shrink-0 text-muted-foreground">
+                  {insert.choose
+                    ? SEARCH_LABELS.insert.chooseInto
+                    : SEARCH_LABELS.insert.into}
+                </span>
+                <span className="min-w-0 truncate font-semibold text-foreground">
+                  {insert.target.title}
+                </span>
+              </span>
+            ) : null}
             <div className="min-w-0 flex-1 [&_[cmdk-input-wrapper]]:h-14 [&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]]:ps-[18px] [&_[cmdk-input-wrapper]]:pe-0 [&_[cmdk-input-wrapper]_svg]:me-3.5 [&_[cmdk-input-wrapper]_svg]:size-[18px]">
               <CommandInput
                 ref={field}
                 data-search-field=""
-                placeholder={SEARCH_LABELS.placeholder}
+                placeholder={
+                  insert
+                    ? insert.choose
+                      ? SEARCH_LABELS.insert.choosePlaceholder
+                      : SEARCH_LABELS.insert.placeholder
+                    : SEARCH_LABELS.placeholder
+                }
                 value={query}
                 onValueChange={(next) => {
                   moved.current = false;
@@ -643,7 +773,7 @@ export function SearchModal({
               role="group"
               aria-label={SEARCH_LABELS.filters}
               data-search-chips=""
-              className={`flex shrink-0 items-center gap-1 pe-1 max-[640px]:hidden ${asking ? "" : "invisible"}`}
+              className={`flex shrink-0 items-center gap-1 pe-1 max-[640px]:hidden ${asking && !insert ? "" : "invisible"}`}
             >
               <TagsChip
                 tags={tags}
@@ -683,7 +813,38 @@ export function SearchModal({
           </div>
 
           <div className="flex h-10 items-center border-b border-rule ps-2.5 pe-3">
-            {asking && answer ? (
+            {insert ? (
+              // DG-485: the insert mode's tabs are part types.
+              refTabs.length > 1 ? (
+                <Tabs
+                  value={shownRefTab?.id ?? "all"}
+                  onValueChange={(next) => {
+                    moved.current = false;
+                    setRefTab(next as ReferenceTabId);
+                  }}
+                  className="min-w-0 flex-1"
+                >
+                  <TabsList
+                    variant="underline"
+                    aria-label={SEARCH_LABELS.insert.tabs}
+                    className="h-10 w-full overflow-x-auto border-0 p-0"
+                  >
+                    {refTabs.map((t) => (
+                      <TabsTrigger
+                        key={t.id}
+                        value={t.id}
+                        className="h-10 gap-1.5 px-2.5 text-caption"
+                        data-search-ref-tab={t.id}
+                      >
+                        {SEARCH_LABELS.insert.tabNames[t.id]}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              ) : (
+                <p className="flex-1" />
+              )
+            ) : asking && answer ? (
               <Tabs
                 value={shownTab}
                 onValueChange={(next) => setTab(next as TabId)}
@@ -719,7 +880,7 @@ export function SearchModal({
             <div
               role="group"
               aria-label={SEARCH_LABELS.filters}
-              className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking ? "" : "invisible"}`}
+              className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking && !insert ? "" : "invisible"}`}
             >
               <TimeChip
                 timeline={time.timeline}
@@ -884,6 +1045,17 @@ export function SearchModal({
                 >
                   {section.rows.map((row) => {
                     const select = () => openRow(row);
+                    if (row.type === "reference")
+                      return (
+                        <ReferenceRow
+                          key={row.key}
+                          value={row.key}
+                          item={row.item}
+                          path={pathOf(row.item.folderId)}
+                          onSelect={select}
+                          tabbed={hasTab(row.item.id)}
+                        />
+                      );
                     if (row.type === "hit")
                       return (
                         <HitRow
@@ -919,16 +1091,16 @@ export function SearchModal({
                   })}
                 </CommandGroup>
               ))}
-              {asking && find.failure && !answer ? (
+              {asking && failure && (insert ? !reference.answer : !answer) ? (
                 <CommandGroup className="p-0" data-search-section="failure">
                   <CommandItem
                     value={RETRY}
-                    data-search-retry={find.failure}
-                    onSelect={find.retry}
+                    data-search-retry={failure}
+                    onSelect={retry}
                     className="mx-1.5 gap-3 px-3 py-2 data-[selected=true]:bg-surface-2"
                   >
                     <span className="min-w-0 truncate">
-                      {SEARCH_LABELS.failure[find.failure]}
+                      {SEARCH_LABELS.failure[failure]}
                     </span>
                     <span className="ms-auto text-meta text-muted-foreground">
                       {SEARCH_LABELS.notices.tryAgain}
@@ -952,7 +1124,11 @@ export function SearchModal({
               ) : null}
               {typed === "" && actionWords === null ? (
                 <p className="px-[18px] pt-5 text-meta leading-5 text-foreground-3">
-                  {SEARCH_LABELS.hint}
+                  {insert
+                    ? insert.choose
+                      ? SEARCH_LABELS.insert.chooseEmpty
+                      : SEARCH_LABELS.insert.empty
+                    : SEARCH_LABELS.hint}
                 </p>
               ) : null}
             </CommandList>

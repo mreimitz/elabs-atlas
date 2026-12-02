@@ -6,9 +6,13 @@
  * carries `data-selected`.
  */
 import { MessageSquare, PanelTop } from "lucide-react";
-import { CommandItem, CommandShortcut } from "@elabs-ai/components-ui";
+import { CommandItem, CommandShortcut, cn } from "@elabs-ai/components-ui";
 import { kindListIcon } from "../../managed/asset-kinds";
-import type { CommentSearchHit, SearchHit } from "../../managed/guards";
+import type {
+  CommentSearchHit,
+  SearchHit,
+  SearchReference,
+} from "../../managed/guards";
 import { PersonAvatar } from "../../managed/person-avatar";
 import { shortcutText } from "../keymap";
 import { SEARCH_LABELS } from "./labels";
@@ -73,12 +77,15 @@ function Side({
   date,
   owner,
   tabbed,
+  keepPath = false,
 }: {
   path?: string;
   date?: string;
   owner?: SearchHit["owner"];
   /** DG-484: the asset has a tab (contract 4 section 6a). */
   tabbed?: boolean;
+  /** DG-485: a part's owning asset stays at phone width (no preview shows there). */
+  keepPath?: boolean;
 }) {
   return (
     <span
@@ -88,7 +95,10 @@ function Side({
       {path ? (
         <span
           data-search-path=""
-          className="min-w-0 truncate text-muted-foreground max-[640px]:hidden"
+          className={cn(
+            "min-w-0 truncate text-muted-foreground",
+            !keepPath && "max-[640px]:hidden",
+          )}
         >
           {path}
         </span>
@@ -373,6 +383,75 @@ export function LocalRow({
           {shortcutText(row.action.shortcut)}
         </CommandShortcut>
       ) : null}
+    </CommandItem>
+  );
+}
+
+/**
+ * DG-485 (contract 4 section 7, build spec section 3): an insert-mode row. A whole asset reads as
+ * an asset row; a part row has the part's icon, its label, its type word and at the end the asset
+ * it belongs to with the owner's avatar.
+ */
+export function ReferenceRow({
+  item,
+  path,
+  value,
+  onSelect,
+  tabbed,
+}: {
+  item: SearchReference;
+  /** The folder path of a whole asset, as it is drawn. */
+  path: string;
+  value: string;
+  onSelect: () => void;
+  tabbed?: boolean;
+}) {
+  const part = item.part;
+  const Icon = part ? partIcon(part.type) : kindListIcon(item.kind);
+  return (
+    <CommandItem
+      value={value}
+      onSelect={onSelect}
+      className={ROW}
+      data-search-row="reference"
+      data-search-id={item.id}
+      data-search-part={part ? part.type : "asset"}
+      data-search-part-id={part?.id ?? undefined}
+    >
+      <Icon
+        aria-hidden="true"
+        className="mt-0.5 size-4 text-muted-foreground"
+      />
+      <span className="col-start-2 flex min-w-0 items-baseline gap-2 font-medium text-foreground">
+        <span className="min-w-0 truncate" data-search-title="">
+          {part ? (
+            <HighlightedText
+              text={part.label}
+              ranges={joinRanges(part.label, part.labelRanges)}
+              ink="mark"
+              bold
+            />
+          ) : (
+            item.title
+          )}
+        </span>
+        {part ? (
+          <span
+            className="shrink-0 text-meta font-normal text-muted-foreground"
+            data-search-part-word=""
+          >
+            {partWord(part.type)}
+          </span>
+        ) : (
+          <StateWord state={item.state} />
+        )}
+      </span>
+      <Side
+        path={part ? item.title : path}
+        owner={item.owner}
+        tabbed={tabbed}
+        keepPath={part !== undefined}
+      />
     </CommandItem>
   );
 }

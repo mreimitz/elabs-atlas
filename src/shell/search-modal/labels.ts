@@ -34,6 +34,9 @@ export const SEARCH_LABELS = {
     fragments: "Fragments",
     catalog: "Catalog",
     comments: "Comments",
+    // DG-485: the insert mode's sections.
+    wholeAssets: "Whole assets",
+    parts: "Parts",
   },
   partWords: {
     section: "Section",
@@ -173,6 +176,35 @@ export const SEARCH_LABELS = {
     hint: "open tab",
     opened: (n: number) => `Opened in a tab · ${n} open`,
     already: (n: number) => `Already open in a tab · ${n} open`,
+  },
+  // DG-485 (contract 4 section 7, build spec section 7): the insert mode.
+  insert: {
+    title: "Find what to insert",
+    description:
+      "Search the diagrams, documents and their parts this document may reference.",
+    placeholder: "Find a diagram, an element, a section or a slide",
+    choosePlaceholder: "Find a document",
+    into: "Insert into",
+    chooseInto: "Choose for",
+    tabs: "Part types",
+    tabNames: {
+      all: "All",
+      asset: "Whole assets",
+      element: "Elements",
+      section: "Sections",
+      slide: "Slides",
+      step: "Story steps",
+    },
+    writes: "Writes this line",
+    noLine: "This part cannot be inserted here.",
+    insert: "Insert",
+    choose: "Choose",
+    usedIn: (n: number) =>
+      n === 1 ? "Used in 1 place" : `Used in ${n} places`,
+    hint: "insert",
+    chooseHint: "choose",
+    empty: "Type to find a diagram, an element, a section or a slide.",
+    chooseEmpty: "Type to find a document.",
   },
   commentOn: (author: string, asset: string) => `${author} on ${asset}`,
   commentAuthorUnknown: "Someone",

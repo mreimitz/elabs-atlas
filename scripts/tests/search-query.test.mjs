@@ -818,3 +818,28 @@ test("DG-515: a reference target leaves out itself and every document that inclu
   );
   assert.doesNotMatch(sql, /d\.kind='image'/);
 });
+
+test("DG-485: `asset` alone asks for whole documents only, never parts", () => {
+  // The part branch's type list: the parameter `x.part_type=ANY(...)` names.
+  const partTypesOf = (partTypes) => {
+    const [sql, values] = referenceStatement({
+      q,
+      scope,
+      filters: {},
+      partTypes,
+      page,
+    });
+    const m = /x\.part_type=ANY\(\$(\d+)::text\[\]\)/.exec(sql);
+    assert.ok(m, "the part branch names its types");
+    return values[Number(m[1]) - 1];
+  };
+  // `asset` alone: no part type, so the part branch answers no row.
+  assert.deepEqual(partTypesOf(["asset"]), []);
+  // `asset` with part types: those types alone.
+  assert.deepEqual(partTypesOf(["section", "asset"]), ["section"]);
+  assert.deepEqual(partTypesOf(["element"]), ["element"]);
+  // Without `partTypes` the route sends every type (asset included): unchanged.
+  assert.deepEqual(partTypesOf([...searchQuery.PART_TYPES]), [
+    ...searchQuery.PART_TYPES.filter((type) => type !== "asset"),
+  ]);
+});

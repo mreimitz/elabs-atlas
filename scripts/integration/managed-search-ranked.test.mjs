@@ -1380,8 +1380,13 @@ test("the ranked search answers every fixture case through the HTTP route and ke
       objective: "reference",
       partTypes: "asset",
     });
-    // `asset` alone also answers every other part type (typeList, base
-    // behaviour): d10's card matches too, as a part of its own.
+    // DG-485: `asset` alone answers whole documents only, never a part
+    // (before, it also answered every other part type: d10's card).
+    assert.deepEqual(
+      page.items.filter((item) => item.part !== undefined),
+      [],
+      `${corpusKey}: no part under asset alone`,
+    );
     const whole = page.items.filter(
       (item) => item.id === id && item.part === undefined,
     );

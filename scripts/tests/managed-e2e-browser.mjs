@@ -37614,11 +37614,32 @@ async function documentBlocksWalk(
   const diagramPicker = admin.locator(
     '[data-slot="reference-picker"][data-mode="choose"]',
   );
-  const diagramRow = diagramPicker.locator(
-    `[data-slot="reference-results"] [data-tree-id$="ws:${diagramId}"]`,
+  // DG-485: the picker's question goes to the search window's insert mode (choose-only: whole
+  // documents), which asks the search index; the diagram is in it first. Chosen there, the
+  // diagram is chosen at once and the picker closes.
+  const chooseWindow = admin.locator(
+    '[data-slot="search-modal"][data-search-mode="reference"]',
   );
+  const diagramRow = chooseWindow.locator(
+    `[data-search-row="reference"][data-search-id="${diagramId}"][data-search-part="asset"]`,
+  );
+  await expect
+    .poll(
+      async () =>
+        (
+          (
+            await apiAgain(
+              admin,
+              "GET",
+              `/api/v1/search?objective=reference&typing=true&partTypes=asset&query=${encodeURIComponent(diagramTitle)}`,
+            )
+          ).body?.items ?? []
+        ).some((item) => item.id === diagramId),
+      { timeout: 60000 },
+    )
+    .toBe(true);
   await verify(
-    `${who}: Choose… opens the reference picker, which finds the diagram by its title`,
+    `${who}: Choose… opens the reference picker, whose search window finds the diagram by its title, whole documents only`,
     async () => {
       await expect(
         admin.getByRole("dialog", { name: "Choose a diagram or component" }),
@@ -37627,17 +37648,22 @@ async function documentBlocksWalk(
         .locator('[data-slot="reference-search"]')
         .fill(diagramTitle);
       await expect(diagramRow).toBeVisible({ timeout: 30000 });
-      await diagramRow.click();
       await expect(
-        diagramPicker.locator('[data-slot="reference-choose"]'),
-      ).toBeEnabled({ timeout: 30000 });
+        chooseWindow.locator(
+          '[data-search-row="reference"]:not([data-search-part="asset"])',
+        ),
+      ).toHaveCount(0);
+      await expect(chooseWindow.locator("[data-search-insert]")).toHaveText(
+        "Choose",
+      );
     },
   );
   await shot(admin, "block-new-diagram-view-picker-1440-light");
-  await diagramPicker.locator('[data-slot="reference-choose"]').click();
+  await diagramRow.click();
   await verify(
-    `${who}: the chosen diagram is named in New block, and its story steps are offered`,
+    `${who}: the diagram chosen in the search window is named in New block, and its story steps are offered`,
     async () => {
+      await expect(chooseWindow).toHaveCount(0, { timeout: 10000 });
       await expect(diagramPicker).toHaveCount(0, { timeout: 10000 });
       await expect(
         newDialog.locator('[data-slot="new-block-diagram"]'),
@@ -52812,7 +52838,12 @@ async function mentionMenuWalk(origin, { admin, adminName }) {
  * listing pages A to Z by title (numbers in natural order, ignoring case), one document per
  * page, and the picker's tree shows the folder's diagrams in that order; a folder of 52 diagrams
  * shows its first 50 A to Z and "Load more diagrams" adds the last two after them, none twice.
- * The diagrams and the host go to Trash afterwards. No page error and no server error (5xx).
+ * DG-485: a word typed into the picker opens the search window's insert mode, its chip naming
+ * the host; a word in another document's text finds that document's section under Sections,
+ * the window shows the line it writes, and Enter writes exactly that line into the host. The
+ * host, which holds the word itself, and a document that includes the host (a cycle) are not
+ * offered. The diagrams and the documents go to Trash afterwards. No page error and no server
+ * error (5xx).
  */
 async function referencePickerWalk(origin, { admin, adminName }) {
   const who = `${adminName}: the reference picker`;
@@ -52878,11 +52909,14 @@ async function referencePickerWalk(origin, { admin, adminName }) {
     dependencySelections: [],
   });
   const hostTitle = `E2E picker host ${suffix}`;
+  // DG-485: a word in letters alone (the suffix's digits as letters), held by the host itself,
+  // by a section of another document and by a document that includes the host.
+  const word = `refsec${suffix.replace(/\d/g, (digit) => "abcdefghij"[digit])}`;
   const made = await apiAgain(admin, "POST", "/api/v1/documents", {
     folderId: folder.body?.id,
     title: hostTitle,
     kind: "doc",
-    yaml: `# ${hostTitle}\n\nA paragraph.\n`,
+    yaml: `# ${hostTitle}\n\nA paragraph.\n\nThe host names ${word} too.\n`,
     schemaVersion: "1",
     dependencySelections: [],
   });
@@ -52896,6 +52930,31 @@ async function referencePickerWalk(origin, { admin, adminName }) {
       made.status === 201 &&
       Boolean(made.body?.id),
     `${folder.status} ${folder.body?.code ?? ""} ${diagram.status} ${diagram.body?.code ?? ""} ${made.status} ${made.body?.code ?? ""}`,
+  );
+  // DG-485: the document whose section is found by the word, and one that includes the host;
+  // in Personal/Diagrams, outside the walk's folder (whose listing is checked below).
+  const sourceTitle = `E2E picker source ${suffix}`;
+  const sourceDoc = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: diagramsFolder?.id,
+    title: sourceTitle,
+    kind: "doc",
+    yaml: `# ${sourceTitle}\n\nOpening.\n\n## Findings {#s-found}\n\nThe ${word} lives here.\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const cycleTitle = `E2E picker cycle ${suffix}`;
+  const cycleDoc = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: diagramsFolder?.id,
+    title: cycleTitle,
+    kind: "doc",
+    yaml: `# ${cycleTitle}\n\n## Loop {#s-loop}\n\nAlso ${word}.\n\n::include{ref="ws/${made.body?.id}"}\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${adminName} makes a document with a section holding a word, and one that includes the host (DG-485)`,
+    sourceDoc.status === 201 && cycleDoc.status === 201,
+    `${sourceDoc.status} ${sourceDoc.body?.code ?? ""} ${cycleDoc.status} ${cycleDoc.body?.code ?? ""}`,
   );
   // DG-477: three more diagrams, made out of title order ("Order 10" first), whose titles
   // differ in case and sort wrongly as plain text ("Order 10" before "order 2").
@@ -53098,15 +53157,125 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "reference-picker-busy-folder");
   await admin.keyboard.press("Escape");
-  // The walk's diagrams and document go to Trash, so they crowd no later step's folder.
+  await expect(picker).toHaveCount(0, { timeout: 10000 });
+
+  // c. DG-485: the word, typed into the picker, finds the other document's section in the search
+  //    window; the host itself and the document that includes it are not offered; Enter writes
+  //    the line the window shows.
+  const sourceId = sourceDoc.body?.id;
+  const cycleId = cycleDoc.body?.id;
+  const sectionLine = `::include{ref="ws/${sourceId}" section="s-found"}`;
+  await expect
+    .poll(
+      async () => {
+        const found = await apiAgain(
+          admin,
+          "GET",
+          `/api/v1/search?objective=reference&typing=true&partTypes=section&query=${word}`,
+        );
+        const ids = (found.body?.items ?? []).map((item) => item.id);
+        return [sourceId, made.body?.id, cycleId].every((id) =>
+          ids.includes(id),
+        );
+      },
+      { timeout: 60000 },
+    )
+    .toBe(true);
+  // The caret at the paragraph's end: the reference goes below it.
+  const lead = visual.locator(".ProseMirror > p", { hasText: "A paragraph." });
+  const leadBox = await lead.boundingBox();
+  await lead.click({
+    position: { x: leadBox.width - 4, y: leadBox.height / 2 },
+  });
+  if (await toolShown(admin, "insert"))
+    await admin.locator('[data-tool="insert"]:visible').first().click();
+  else {
+    await admin.locator('[data-tool="more"]').click();
+    await admin.getByRole("menuitem", { name: "Insert" }).first().hover();
+  }
+  await admin.locator('[data-tool-choice="reference"]').first().click();
+  await expect(picker).toBeVisible({ timeout: 30000 });
+  await picker.locator('[data-filter="any"]').click();
+  await picker.locator('[data-slot="reference-search"]').fill(word);
+  const searchWindow = admin.locator(
+    '[data-slot="search-modal"][data-search-mode="reference"]',
+  );
+  const sourceSection = searchWindow.locator(
+    `[data-search-row="reference"][data-search-id="${sourceId}"][data-search-part="section"][data-search-part-id="s-found"]`,
+  );
+  await verify(
+    `${who}: the word typed into the picker opens the search window, its chip naming the host, and finds the other document's section (DG-485)`,
+    async () => {
+      await expect(searchWindow).toBeVisible({ timeout: 30000 });
+      await expect(searchWindow.locator("[data-search-context]")).toContainText(
+        hostTitle,
+      );
+      await expect(sourceSection).toBeVisible({ timeout: 30000 });
+    },
+  );
+  await verify(
+    `${who}: the host itself and a document that includes it are not offered, no row of either (DG-485)`,
+    async () => {
+      await expect(
+        searchWindow.locator(`[data-search-id="${made.body?.id}"]`),
+      ).toHaveCount(0);
+      await expect(
+        searchWindow.locator(`[data-search-id="${cycleId}"]`),
+      ).toHaveCount(0);
+    },
+  );
+  await searchWindow.locator('[data-search-ref-tab="section"]').click();
+  await expect(sourceSection).toBeVisible({ timeout: 30000 });
+  await sourceSection.hover();
+  const writes = searchWindow.locator("[data-search-writes]");
+  await verify(
+    `${who}: under Sections the window shows the line the section writes, ${sectionLine} (DG-485)`,
+    () => expect(writes).toHaveText(sectionLine, { timeout: 30000 }),
+  );
+  const shownLine = (await writes.textContent()) ?? "";
+  await shot(admin, "reference-picker-search-window-section");
+  await admin.keyboard.press("Enter");
+  await expect(searchWindow).toHaveCount(0, { timeout: 30000 });
+  await expect(picker).toHaveCount(0, { timeout: 30000 });
+  // The visual editor may open the inserted reference's settings; they close unchanged.
+  const mediaSettings = admin.locator('[data-slot="media-editor"]');
+  if (
+    await mediaSettings
+      .waitFor({ state: "visible", timeout: 5000 })
+      .then(() => true)
+      .catch(() => false)
+  ) {
+    await admin.keyboard.press("Escape");
+    await expect(mediaSettings).toBeHidden({ timeout: 30000 });
+  }
+  await verify(
+    `${who}: Enter writes into the host exactly the line the window showed, on its own line (DG-485)`,
+    () =>
+      expect
+        .poll(
+          async () =>
+            ((await headOf(admin, made.body.id)).yaml ?? "").split("\n"),
+          { timeout: 60000 },
+        )
+        .toContain(shownLine),
+  );
+  check(
+    `${who}: the line shown is the section's include line`,
+    shownLine === sectionLine,
+    shownLine,
+  );
+
+  // The walk's diagrams and documents go to Trash, so they crowd no later step's folder.
   await trashMade(admin, adminName, [
     { id: diagram.body.id, title: diagramTitle },
     { id: made.body.id, title: hostTitle },
+    ...(sourceId ? [{ id: sourceId, title: sourceTitle }] : []),
+    ...(cycleId ? [{ id: cycleId, title: cycleTitle }] : []),
     ...ordered.filter((one) => one.id),
     ...busy.filter((one) => one.id),
   ]);
 
-  // c. No page error and no server error (5xx).
+  // d. No page error and no server error (5xx).
   const fresh = admin.errors.slice(errorsBefore);
   check(
     `${adminName}: no page error during the reference picker walk`,
@@ -53380,9 +53549,12 @@ async function trashMade(page, name, made) {
  *    document stays in Edit.
  * b. "/refer" after a word opens the slash menu with Reference highlighted; Enter opens the
  *    picker, its search box focused.
- * c. Search: a word both diagrams' titles hold lists both; the rest of one title narrows the
- *    results to that diagram alone.
- * d. Keyboard only: Tab reaches the result, Enter picks it, and the preview draws its figure;
+ * c. Search (DG-485): typing in the picker opens the search window in its insert mode, the
+ *    typed word kept, its chip "Insert into <document>"; a word both diagrams' titles hold lists
+ *    both as whole assets, the rest of one title narrows the list to that diagram alone. Escape
+ *    twice closes the window and the picker stays, its search box focused and empty.
+ * d. Keyboard only: the Diagrams filter lists the diagram; Tab and the arrow keys reach it,
+ *    Enter picks it, and the preview draws its figure;
  *    Tab reaches the lens (arrow and Space choose Visual) and the caption (typed), Tab reaches
  *    Insert and Enter inserts. The dialog closes and the saved text holds the complete
  *    directive, `::diagram{ref="ws/<id>" lens="visual" caption="…"}`, on its own line.
@@ -53470,6 +53642,21 @@ async function referencePickerInsertWalk(origin, { admin, adminName }) {
       const targetId = diagrams[0].body.id;
       const otherId = diagrams[1].body.id;
       const docId = host.body.id;
+      // DG-485: the search window asks the search index; both diagrams are in it first.
+      await expect
+        .poll(
+          async () => {
+            const found = await apiAgain(
+              admin,
+              "GET",
+              `/api/v1/search?objective=reference&typing=true&query=${shared}`,
+            );
+            const ids = (found.body?.items ?? []).map((item) => item.id);
+            return [targetId, otherId].every((id) => ids.includes(id));
+          },
+          { timeout: 60000 },
+        )
+        .toBe(true);
       const caption = `Seen in ${label} "${suffix}"`;
       const directive = `::diagram{ref="ws/${targetId}" lens="visual" caption="${caption.replace(/"/g, "&quot;")}"}`;
       await preferTheme(admin, theme);
@@ -53574,43 +53761,83 @@ async function referencePickerInsertWalk(origin, { admin, adminName }) {
         },
       );
 
-      // c. Search narrows to the diagram just made.
+      // c. DG-485: a question typed into the picker goes to the search window's insert mode,
+      //    which names the document it inserts into; the rest of one title narrows it.
+      const modal = admin.locator(
+        '[data-slot="search-modal"][data-search-mode="reference"]',
+      );
+      const modalField = modal.locator("[cmdk-input]");
+      const foundAsset = (id) =>
+        modal.locator(
+          `[data-search-row="reference"][data-search-id="${id}"][data-search-part="asset"]`,
+        );
       await admin.keyboard.type(shared);
       await verify(
-        `${round}: searching a word both new diagrams' titles hold lists both`,
+        `${round}: typing in the picker opens the search window for inserting, the typed word kept and its chip naming the document (DG-485)`,
         async () => {
-          await expect(
-            results.locator(`[data-tree-id="ws:${targetId}"]`),
-          ).toBeVisible({ timeout: 30000 });
-          await expect(
-            results.locator(`[data-tree-id="ws:${otherId}"]`),
-          ).toBeVisible();
+          await expect(modal).toBeVisible({ timeout: 30000 });
+          await expect(modalField).toBeFocused();
+          await expect(modalField).toHaveValue(shared);
+          await expect(modal.locator("[data-search-context]")).toContainText(
+            hostTitle,
+          );
+        },
+      );
+      await verify(
+        `${round}: a word both new diagrams' titles hold lists both as whole assets`,
+        async () => {
+          await expect(foundAsset(targetId)).toBeVisible({ timeout: 30000 });
+          await expect(foundAsset(otherId)).toBeVisible();
         },
       );
       await admin.keyboard.type("alpha");
       await verify(
-        `${round}: the rest of one title narrows the results to that diagram alone`,
+        `${round}: the rest of one title narrows the list to that diagram alone`,
         async () => {
-          await expect(
-            results.locator(`[data-tree-id="ws:${otherId}"]`),
-          ).toHaveCount(0, { timeout: 30000 });
-          await expect(results.getByRole("treeitem")).toHaveCount(1);
-          await expect(
-            results.locator(`[data-tree-id="ws:${targetId}"]`),
-          ).toBeVisible();
+          await expect(foundAsset(otherId)).toHaveCount(0, { timeout: 30000 });
+          await expect(foundAsset(targetId)).toBeVisible();
         },
+      );
+      await shot(admin, `reference-picker-search-window-${label}`);
+      // Escape empties the window's field first (DG-186), a second Escape closes the window.
+      await admin.keyboard.press("Escape");
+      await expect(modalField).toHaveValue("", { timeout: 10000 });
+      await admin.keyboard.press("Escape");
+      await verify(
+        `${round}: Escape twice closes the search window; the picker stays, its search box focused and empty`,
+        async () => {
+          await expect(modal).toHaveCount(0, { timeout: 10000 });
+          await expect(dialog).toBeVisible();
+          await expect(search).toBeFocused();
+          await expect(search).toHaveValue("");
+        },
+      );
+
+      // d. The Diagrams filter lists the diagram; keyboard only: pick, preview, lens, caption,
+      //    Insert.
+      await picker.locator('[data-filter="diagram"]').click();
+      const row = results.locator(`[data-tree-id="ws:${targetId}"]`);
+      await verify(
+        `${round}: the Diagrams filter, with no search text, lists the diagram`,
+        () => expect(row).toBeVisible({ timeout: 30000 }),
       );
       check(
         `${round}: the results tree is named "Search results"`,
         (await results.getAttribute("aria-label")) === "Search results",
         await results.getAttribute("aria-label"),
       );
-
-      // d. Keyboard only: pick, preview, lens, caption, Insert.
-      const row = results.locator(`[data-tree-id="ws:${targetId}"]`);
+      await search.focus();
+      const inResults = () =>
+        results
+          .evaluate((tree) => tree.contains(document.activeElement))
+          .catch(() => false);
+      for (let step = 0; step < 6 && !(await inResults()); step++)
+        await admin.keyboard.press("Tab");
+      for (let step = 0; step < 60 && !(await hasFocus(row)); step++)
+        await admin.keyboard.press("ArrowDown");
       check(
-        `${round}: Tab moves from the search box to the result row`,
-        await tabTo(admin, row, 4),
+        `${round}: Tab moves from the search box into the list and the arrow keys reach the diagram`,
+        await hasFocus(row),
         await focusedText(admin),
       );
       await admin.keyboard.press("Enter");
@@ -53799,10 +54026,12 @@ async function referencePickerInsertWalk(origin, { admin, adminName }) {
         );
         await back.click();
         await verify(
-          `${round}: Back returns to Choose with the query and the chosen row kept`,
+          `${round}: Back returns to Choose with the Diagrams filter and the chosen row kept`,
           async () => {
             await expect(picker).toHaveAttribute("data-step", "choose");
-            await expect(search).toHaveValue(`${shared}alpha`);
+            await expect(
+              picker.locator('[data-filter="diagram"]'),
+            ).toHaveAttribute("aria-checked", "true");
             await expect(row).toHaveAttribute("aria-selected", "true");
             await expect(row).toBeFocused();
           },
@@ -53887,11 +54116,12 @@ async function referencePickerInsertWalk(origin, { admin, adminName }) {
 /**
  * Step 21x2c (DG-160): the reference picker in the Markdown source editor (Dark, 1456×821),
  * with a diagram and a document to include:
- * a. Insert › Reference… in the source toolbar opens the picker; the diagram searched for and
- *    chosen is written by Insert as `::diagram{ref="ws/<id>"}` on its own line, saved.
- * b. "/" on an empty line and "Insert reference" in the slash menu open the picker; the
- *    Documents filter and the document searched for, inserted, write
- *    `::include{ref="ws/<id>"}` on its own line, saved; no "/" is left behind.
+ * a. Insert › Reference… in the source toolbar opens the picker; the diagram searched for (in
+ *    the search window's insert mode, DG-485) shows the line it writes, and Insert there writes
+ *    `::diagram{ref="ws/<id>"}` on its own line, saved.
+ * b. "/" on an empty line and "Insert reference" in the slash menu open the picker; with the
+ *    Documents filter the search window lists the document searched for and not the diagram,
+ *    and Enter writes `::include{ref="ws/<id>"}` on its own line, saved; no "/" is left behind.
  * No page error and no server error (5xx); no save is refused.
  */
 async function referencePickerSourceWalk(origin, { admin, adminName }) {
@@ -53907,8 +54137,6 @@ async function referencePickerSourceWalk(origin, { admin, adminName }) {
   );
   const picker = admin.locator('[data-slot="reference-picker"]');
   const search = picker.locator('[data-slot="reference-search"]');
-  const results = picker.locator('[data-slot="reference-results"]');
-  const insert = picker.locator('[data-slot="reference-insert"]');
   const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
   const refused = [];
   const onSave = (response) => {
@@ -53964,6 +54192,31 @@ async function referencePickerSourceWalk(origin, { admin, adminName }) {
     const docId = host.body.id;
     const figure = `::diagram{ref="ws/${diagram.body.id}"}`;
     const include = `::include{ref="ws/${included.body.id}"}`;
+    // DG-485: the picker's search is the search window's insert mode, which asks the search
+    // index; both documents are in it first.
+    const modal = admin.locator(
+      '[data-slot="search-modal"][data-search-mode="reference"]',
+    );
+    const foundAsset = (id) =>
+      modal.locator(
+        `[data-search-row="reference"][data-search-id="${id}"][data-search-part="asset"]`,
+      );
+    await expect
+      .poll(
+        async () => {
+          const found = await apiAgain(
+            admin,
+            "GET",
+            `/api/v1/search?objective=reference&typing=true&query=${word}`,
+          );
+          const ids = (found.body?.items ?? []).map((item) => item.id);
+          return [diagram.body.id, included.body.id].every((id) =>
+            ids.includes(id),
+          );
+        },
+        { timeout: 60000 },
+      )
+      .toBe(true);
     await preferTheme(admin, DARK);
     await admin.goto(`${origin}/#m/doc/${docId}`, {
       waitUntil: "domcontentloaded",
@@ -53997,19 +54250,20 @@ async function referencePickerSourceWalk(origin, { admin, adminName }) {
       },
     );
     await admin.keyboard.type(word);
-    await results
-      .locator(`[data-tree-id="ws:${diagram.body.id}"]`)
-      .click({ timeout: 30000 });
-    await expect(
-      picker.locator(
-        '[data-slot="reference-preview"] [data-slot="document-figure"]',
-      ),
-    ).toHaveAttribute("data-figure", "ready", { timeout: 60000 });
+    await foundAsset(diagram.body.id).hover({ timeout: 30000 });
+    await verify(
+      `${who}: the search window lists the diagram and shows the line it writes, ${figure}`,
+      () =>
+        expect(modal.locator("[data-search-writes]")).toHaveText(figure, {
+          timeout: 30000,
+        }),
+    );
     await shot(admin, "reference-picker-source-toolbar");
-    await insert.click();
+    await modal.locator("[data-search-insert]").click();
     await verify(
       `${who}: Insert writes ${figure} on its own line and it is saved`,
       async () => {
+        await expect(modal).toHaveCount(0, { timeout: 30000 });
         await expect(picker).toHaveCount(0, { timeout: 30000 });
         await expect
           .poll(async () => (await savedText()).split("\n"), {
@@ -54040,28 +54294,30 @@ async function referencePickerSourceWalk(origin, { admin, adminName }) {
     );
     await picker.locator('[data-filter="doc"]').click();
     await search.fill(word);
-    const docRow = results.locator(`[data-tree-id="ws:${included.body.id}"]`);
+    const docRow = foundAsset(included.body.id);
     await verify(
-      `${who}: the Documents filter and the search list the document, not the diagram`,
+      `${who}: with the Documents filter the search window lists the document, not the diagram`,
       async () => {
         await expect(docRow).toBeVisible({ timeout: 30000 });
         await expect(
-          results.locator(`[data-tree-id="ws:${diagram.body.id}"]`),
+          modal.locator(`[data-search-id="${diagram.body.id}"]`),
         ).toHaveCount(0);
       },
     );
-    await docRow.click();
-    await verify(`${who}: the preview shows the document's first lines`, () =>
-      expect(picker.locator('[data-slot="reference-preview"]')).toContainText(
-        "Notes to include.",
-        { timeout: 60000 },
-      ),
+    await docRow.hover();
+    await verify(
+      `${who}: the search window shows the line it writes, ${include}`,
+      () =>
+        expect(modal.locator("[data-search-writes]")).toHaveText(include, {
+          timeout: 30000,
+        }),
     );
     await shot(admin, "reference-picker-source-slash");
-    await insert.click();
+    await admin.keyboard.press("Enter");
     await verify(
-      `${who}: Insert writes ${include} on its own line and it is saved, with no "/" left`,
+      `${who}: Enter writes ${include} on its own line and it is saved, with no "/" left`,
       async () => {
+        await expect(modal).toHaveCount(0, { timeout: 30000 });
         await expect(picker).toHaveCount(0, { timeout: 30000 });
         await expect
           .poll(async () => (await savedText()).split("\n"), {
@@ -58388,8 +58644,9 @@ function directiveAttributes(line) {
  * c. The width shows its number beside the slider; a number typed there redraws the preview
  *    within 200 ms of leaving the field.
  * d. Replace turns the same dialog (one `[role=dialog]` in the page) into the reference list and
- *    its preview; Escape goes back to the tabs with the dialog open; the second diagram chosen
- *    and "Use this" return to the tabs with the header naming it.
+ *    its preview; Escape goes back to the tabs with the dialog open; the second diagram, searched
+ *    for in the search window's insert mode (DG-485) and chosen there, and "Use this" return to
+ *    the tabs with the header naming it.
  * e. Applied with a new caption, the saved directive names the second diagram with that caption,
  *    the crop and the width; opened again, the dialog reads the same values back.
  * f. The picture's Edit opens the same dialog without an Appearance tab; its header says it is
@@ -58807,16 +59064,33 @@ async function blockEditorShellWalk(origin, { admin, adminName }) {
       );
       await slot("replace").click();
       await expect(panel).toBeVisible({ timeout: 30000 });
+      // DG-485: the question goes to the search window's insert mode, which asks the search
+      // index; the second diagram is in it first. Chosen there, the window closes.
+      await expect
+        .poll(
+          async () =>
+            (
+              (
+                await apiAgain(
+                  admin,
+                  "GET",
+                  `/api/v1/search?objective=reference&typing=true&query=${encodeURIComponent(`${suffix} second`)}`,
+                )
+              ).body?.items ?? []
+            ).some((item) => item.id === secondId),
+          { timeout: 60000 },
+        )
+        .toBe(true);
       await panel
         .locator('[data-slot="reference-search"]')
         .fill(`${suffix} second`);
-      await panel
+      await admin
         .locator(
-          `[data-slot="reference-results"] [data-tree-id="ws:${secondId}"]`,
+          `[data-slot="search-modal"][data-search-mode="reference"] [data-search-row="reference"][data-search-id="${secondId}"][data-search-part="asset"]`,
         )
         .click({ timeout: 30000 });
       await verify(
-        `${round}: choosing the second diagram enables Use this, still one dialog`,
+        `${round}: choosing the second diagram in the search window enables Use this, still one dialog`,
         async () => {
           await expect(slot("replace-use")).toBeEnabled({ timeout: 30000 });
           await expect(dialogs).toHaveCount(1);

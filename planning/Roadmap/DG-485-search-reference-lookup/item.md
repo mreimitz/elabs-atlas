@@ -7,7 +7,7 @@ timestamp: "2026-12-01T21:00:00Z"
 status: "planned"
 depends_on: ["DG-482", "DG-515"]
 release: "unscheduled"
-mcp: "n/a: browser surface; the reference objective reaches agents through find partTypes in the MCP item"
+mcp: "n/a: browser surface; the reference objective reaches agents through find partTypes in the MCP item, and find's partTypes asset alone now answers whole documents only, as contract 3 already states"
 ---
 
 # Search modal: reference lookup (insert mode)

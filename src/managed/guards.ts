@@ -4576,6 +4576,123 @@ export function parseSearchResponse(value: unknown): SearchPageWithComments {
   return page;
 }
 
+/**
+ * DG-485 (RS-38 contract 3, `SearchReference`): one item of objective `reference`, a document or
+ * one of its parts to insert: the part that matched (absent for the whole document), the
+ * reference, the line that inserts it (absent when the grammar cannot carry it) and how many
+ * documents in the caller's scope already reference the document.
+ */
+export interface SearchReference {
+  id: string;
+  title: string;
+  kind: DocumentKind;
+  folderId: string | null;
+  state: "published" | "draft" | "copy";
+  updatedAt: string;
+  createdAt: string;
+  owner?: SubjectDisplay;
+  part?: SearchPart;
+  reference: string;
+  directive?: string;
+  usedIn: number;
+}
+
+export function parseSearchReference(
+  value: unknown,
+  where = "SearchReference",
+): SearchReference {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "title",
+      "kind",
+      "folderId",
+      "state",
+      "updatedAt",
+      "createdAt",
+      "reference",
+      "usedIn",
+    ],
+    ["owner", "part", "directive"],
+  );
+  const item: SearchReference = {
+    id: shortUuid(v.id, `${where}.id`),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    folderId: nullable(v.folderId, `${where}.folderId`, shortUuid),
+    state: oneOf(v.state, `${where}.state`, [
+      "published",
+      "draft",
+      "copy",
+    ] as const),
+    updatedAt: dateTime(v.updatedAt, `${where}.updatedAt`, 64),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    reference: string(v.reference, `${where}.reference`, {
+      max: 64,
+      pattern: /^ws\/[0-9a-f-]{36}$/,
+    }),
+    usedIn: COUNT(v.usedIn, `${where}.usedIn`),
+  };
+  if ("owner" in v) item.owner = parseSubjectDisplay(v.owner, `${where}.owner`);
+  if ("part" in v) item.part = parseSearchPart(v.part, `${where}.part`);
+  if ("directive" in v)
+    item.directive = string(v.directive, `${where}.directive`, {
+      min: 1,
+      max: 4096,
+    });
+  return item;
+}
+
+/** DG-485: a page of objective `reference` with the answer fields the insert mode reads. */
+export interface SearchReferencePage extends Page<SearchReference> {
+  stage?: (typeof SEARCH_STAGES)[number];
+  corrected?: string;
+  capped?: true;
+  partial?: true;
+  indexed?: boolean;
+}
+
+/**
+ * DG-485: a `SearchPage` of objective `reference` (at most 100 `SearchReference` items). The
+ * first page's counts, timeline and tag counts are accepted and not kept: the insert mode has no
+ * kind tabs, time chip or tag chip.
+ */
+export function parseSearchReferenceResponse(
+  value: unknown,
+): SearchReferencePage {
+  const where = "SearchPage";
+  const v = shape(value, where, ["items", "nextCursor"], SEARCH_PAGE_EXTRAS);
+  const page: SearchReferencePage = {
+    items: array(v.items, `${where}.items`, 100, parseSearchReference),
+    nextCursor: nullable(v.nextCursor, `${where}.nextCursor`, (c, w) =>
+      string(c, w, { min: 1, max: 4096 }),
+    ),
+  };
+  if ("stage" in v)
+    page.stage = oneOf(v.stage, `${where}.stage`, SEARCH_STAGES);
+  if ("corrected" in v)
+    page.corrected = string(v.corrected, `${where}.corrected`, {
+      min: 1,
+      max: 1024,
+    });
+  if ("capped" in v) {
+    if (v.capped !== true) fail(`${where}.capped`);
+    page.capped = true;
+  }
+  if ("partial" in v) {
+    if (v.partial !== true) fail(`${where}.partial`);
+    page.partial = true;
+  }
+  if ("indexed" in v) page.indexed = boolean(v.indexed, `${where}.indexed`);
+  return page;
+}
+
 // The same primitives check the newer endpoint families (admin/guards.ts, api-keys/guards.ts).
 // ── DG-110 step 1b: component lifecycle ─────────────────────────────────────────────────
 

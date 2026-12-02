@@ -15,6 +15,7 @@ import type {
   DocumentKind,
   SearchHit,
   SearchPageWithComments,
+  SearchReference,
 } from "../../managed/guards";
 import { directiveLine } from "../../managed/reference-picker/model";
 import { SEARCH_LABELS } from "./labels";
@@ -117,7 +118,15 @@ export type Row<
   | { type: "hit"; key: string; hit: SearchHit }
   | { type: "comment"; key: string; comment: CommentSearchHit }
   | { type: "recent"; key: string; item: R }
-  | { type: "action"; key: string; action: A };
+  | { type: "action"; key: string; action: A }
+  // DG-485: an insert-mode row; `line` is what Insert writes (null: it cannot be inserted).
+  | {
+      type: "reference";
+      key: string;
+      item: SearchReference;
+      line: string | null;
+      choose?: boolean;
+    };
 
 export type SectionId =
   | "recent"
@@ -127,7 +136,10 @@ export type SectionId =
   | "closest"
   | "fragments"
   | "catalog"
-  | "comments";
+  | "comments"
+  // DG-485: the insert mode's two sections.
+  | "wholeAssets"
+  | "parts";
 
 export interface Section<
   R extends RecentLike = RecentLike,
@@ -387,6 +399,11 @@ export function enterHint(state: HintState): string | null {
   switch (row.type) {
     case "action":
       return SEARCH_LABELS.hints.run;
+    // DG-485: the insert mode inserts (a choose-only picker chooses).
+    case "reference":
+      return row.choose
+        ? SEARCH_LABELS.insert.chooseHint
+        : SEARCH_LABELS.insert.hint;
     case "hit":
       return (row.hit.tier ?? 3) >= 2 && (row.hit.parts?.length ?? 0) > 0
         ? SEARCH_LABELS.hints.openAtMatch
@@ -967,4 +984,60 @@ export function openWithPlan(plan: OpenPlan, deps: OpenDeps): void {
       ? deps.openDocument(plan.path, plan.mode)
       : deps.goTo(plan.path, plan.link, plan.find);
   if (went) deps.forgetPending(plan.path);
+}
+
+// ── DG-485: the insert mode (RS-38 contract 4 section 7) ─────────────────────────────────
+
+/** The insert mode's tabs: part types, each the `partTypes` it asks for (absent: every type). */
+export const REFERENCE_TABS = [
+  { id: "all", partTypes: undefined },
+  { id: "asset", partTypes: ["asset"] },
+  { id: "element", partTypes: ["element"] },
+  { id: "section", partTypes: ["section"] },
+  { id: "slide", partTypes: ["slide", "scene"] },
+  { id: "step", partTypes: ["step"] },
+] as const satisfies readonly {
+  id: string;
+  partTypes: readonly SearchPartType[] | undefined;
+}[];
+type SearchPartType = NonNullable<SearchReference["part"]>["type"];
+export type ReferenceTabId = (typeof REFERENCE_TABS)[number]["id"];
+
+/** The row of a found item, with the line its Insert writes. */
+export function referenceRow(
+  item: SearchReference,
+  line: string | null,
+  choose = false,
+): Row {
+  const part = item.part;
+  return {
+    type: "reference",
+    key: `ref:${item.id}:${part ? `${part.type}:${part.id ?? ""}` : "asset"}`,
+    item,
+    line,
+    ...(choose ? { choose: true } : {}),
+  };
+}
+
+/**
+ * The insert mode's sections, in the answer's order: "Whole assets" (no part), then "Parts".
+ * `lineOf` is the line a found item writes (the picker's own bytes), null when it cannot.
+ */
+export function referenceSections<
+  R extends RecentLike = RecentLike,
+  A extends ActionLike = ActionLike,
+>(
+  items: readonly SearchReference[] | undefined,
+  lineOf: (item: SearchReference) => string | null,
+  choose = false,
+): Section<R, A>[] {
+  const rows = (list: readonly SearchReference[]) =>
+    list.map((item) => referenceRow(item, lineOf(item), choose));
+  const whole = rows((items ?? []).filter((item) => !item.part));
+  const parts = rows((items ?? []).filter((item) => item.part));
+  const out: Section[] = [];
+  if (whole.length > 0) out.push(section("wholeAssets", whole));
+  if (parts.length > 0) out.push(section("parts", parts));
+  // Reference rows fit any recent and action kinds.
+  return out as Section<R, A>[];
 }

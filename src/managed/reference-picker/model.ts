@@ -14,7 +14,6 @@ import {
 import { naturalCompare } from "../../spec/natural-order";
 import type { ManagedClient } from "../client";
 import type { DocumentKind, ManagedDocument, ManagedFolder } from "../guards";
-import { searchHosted, searchText } from "../full-text-search";
 import { NAV_AREA_LABELS, type NavAreaId } from "../nav-tree";
 import { productFromEntryAllowed } from "../product/product-create";
 import {
@@ -1127,61 +1126,4 @@ export function matchingPicks(
   };
   walk(nodes);
   return [...out.values()];
-}
-
-/** A search hit as a choose-only picker sees it. */
-export interface ChooseHit {
-  id: string;
-  title: string;
-  kind: DocumentKind;
-  folderId: string | null;
-}
-
-/** The hits a rule offers: its kinds, never `selfId`, inside `scopeIds` when it is given. */
-export function choosableHits(
-  hits: readonly ChooseHit[],
-  rule: ChooseRule,
-  selfId: string | null,
-  scopeIds?: ReadonlySet<string>,
-): WsPick[] {
-  const seen = new Set<string>();
-  const out: WsPick[] = [];
-  for (const hit of hits) {
-    if (
-      seen.has(hit.id) ||
-      hit.id === selfId ||
-      !rule.kinds.includes(hit.kind) ||
-      (scopeIds && (hit.folderId === null || !scopeIds.has(hit.folderId)))
-    )
-      continue;
-    seen.add(hit.id);
-    out.push({
-      source: "ws",
-      documentId: hit.id,
-      title: hit.title,
-      kind: hit.kind,
-    });
-  }
-  return out;
-}
-
-/**
- * A choose-only picker's search over everything the person may read (one page of the
- * full-text search). A locked picker searches its loaded tree instead (`matchingPicks`).
- */
-export async function chooseSearch(
-  reads: ReferenceReads,
-  rule: ChooseRule,
-  query: string,
-  signal: AbortSignal,
-  selfId: string | null,
-): Promise<WsPick[]> {
-  const text = searchText(query);
-  if (!text) return [];
-  try {
-    const found = await searchHosted(reads.client, text, signal, 1);
-    return choosableHits(found.hits, rule, selfId);
-  } catch {
-    return [];
-  }
 }

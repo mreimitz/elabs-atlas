@@ -83,7 +83,9 @@ import {
   parsePublishedDocument,
   parsePublishedDocumentPage,
   parseSearchResponse,
+  parseSearchReferenceResponse,
   type SearchPageWithComments,
+  type SearchReferencePage,
   parsePublicationSnapshot,
   parseReview,
   parseReviewProposal,
@@ -1492,14 +1494,31 @@ export interface ManagedClient {
    * `titleOnly` (DG-284, Q7): only the documents whose title alone matches, and no comments.
    * DG-480 (RS-38 contract 3): the route answers with the ranked search (at most 50 hits a
    * page) and its stage, evidence parts and, on a first page, counts, timeline and tag counts;
-   * the other options narrow it (objective `reference` is not offered here yet).
+   * the other options narrow it (objective `reference` goes through `searchReferences`).
    */
   searchDocuments(
     options: ListOptions & {
       query: string;
       titleOnly?: boolean;
-    } & SearchOptions,
+    } & SearchOptions & { objective?: "find" },
   ): Promise<SearchPageWithComments>;
+  /**
+   * DG-485 (RS-38 contract 3, objective `reference`): `GET /api/v1/search` for the parts and
+   * documents a reference may name. `partTypes` narrows the parts (`asset` alone: whole documents
+   * only), `target` leaves out the document the reference goes into and every document that
+   * includes it, `kinds` the document kinds the target takes. `typing`: the last word is still
+   * being typed and matches as a prefix (as the find answer asks).
+   */
+  searchReferences(
+    options: ListOptions & {
+      query: string;
+      typing?: boolean;
+      partTypes?: readonly string[];
+      target?: string;
+      kinds?: readonly string[];
+      withinFolderId?: string;
+    },
+  ): Promise<SearchReferencePage>;
   /**
    * `GET /api/v1/documents/{id}/published` (`getPublishedDocument`, `publication.read`): the
    * document's current publication with its render snapshot. A reader opens this where the
@@ -1876,8 +1895,11 @@ function query(
 
 /** DG-480 (RS-38 contract 3): the ranked search's optional arguments. */
 export interface SearchOptions {
-  /** DG-482: the question's objective; `find` is the route's default and the modal says so. */
-  objective?: "find";
+  /**
+   * DG-482: the question's objective; `find` is the route's default and the modal says so.
+   * DG-485: `reference` answers `SearchReference` items; ask for it through `searchReferences`.
+   */
+  objective?: "find" | "reference";
   mode?: "all" | "any";
   literal?: boolean;
   typing?: boolean;
@@ -3360,6 +3382,32 @@ export function createManagedClient(
           limit,
         })}`,
         parseSearchResponse,
+        signal,
+      ),
+    searchReferences: async ({
+      query: text,
+      typing,
+      partTypes,
+      target,
+      kinds,
+      withinFolderId,
+      cursor,
+      limit,
+      signal,
+    }) =>
+      get(
+        `${V1}/search${query({
+          query: text,
+          objective: "reference",
+          typing: typing ? "true" : undefined,
+          partTypes: partTypes?.length ? partTypes.join(",") : undefined,
+          target: target ? id(target) : undefined,
+          kinds: kinds?.length ? kinds.join(",") : undefined,
+          withinFolderId: withinFolderId ? id(withinFolderId) : undefined,
+          cursor,
+          limit,
+        })}`,
+        parseSearchReferenceResponse,
         signal,
       ),
     getPublishedDocument: async (documentId, signal) =>

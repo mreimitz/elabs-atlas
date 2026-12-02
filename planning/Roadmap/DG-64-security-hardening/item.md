@@ -53,7 +53,7 @@ Record the tested commit/image/environment and actual outcomes. Do not label pen
 
 ## State and retirement preconditions (2026-12-01, wind-down)
 
-Delivered on main: the threat model rows for the surfaces added since 2026-11-24 (S1, `ce57d94c`), the custom release role in place of Contributor with a static test of its action list (S2, `472caa18`), the edition kit's owner-only env file and the single sign-on reset limit tests (S3c, `0fc86557`), and the cross-person Idempotency-Key and unreadable-evidence tests (S3b, `49969059`). In landing: the connection-test address guard (S3a, `f2acca90`) and the "address refused" result without a provider code, with its setup walk step (S3d).
+Delivered on main: the threat model rows for the surfaces added since 2026-11-24 (S1, `ce57d94c`), the custom release role in place of Contributor with a static test of its action list (S2, `472caa18`), the edition kit's owner-only env file and the single sign-on reset limit tests (S3c, `0fc86557`), and the cross-person Idempotency-Key and unreadable-evidence tests (S3b, `49969059`). Since landed: the connection-test address guard (S3a, `51bd3c84`) and the "address refused" result without a provider code, with its setup walk step (S3d, `691e39c3`). On 2026-12-02 preconditions 1, 3 (DG-521) and 4 below were met (log, 2026-12-02); only precondition 2 remains.
 
 Retire with `/complete-roadmap --no-task-board` only when all of these hold:
 

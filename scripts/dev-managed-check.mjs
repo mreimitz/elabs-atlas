@@ -4,6 +4,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,8 +15,11 @@ import {
   createLifecycle,
   parseDevArgs,
   resetDevManaged,
+  seedImportFiles,
   startDevManaged,
 } from "./dev-managed.mjs";
+import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
+import { loadOrganizationPack } from "../server/organization-pack.mjs";
 
 /**
  * Headless end-to-end check of `pnpm dev:managed` (scripts/dev-managed.mjs).
@@ -52,8 +56,8 @@ import {
  *    and starts the container; a fourth uses another database port, so the container
  *    is recreated on the kept volume. Every restart must find the example content
  *    again (team folder, Personal folder and publication "existing", both imports
- *    "skip-identical") and the app must still show it once: two private drafts and one
- *    published diagram whose first publication is the only one. The reset must then
+ *    "skip-identical") and the app must still show it once: the imported examples (each a
+ *    private draft or shared, as on the first start) and one published diagram whose first publication is the only one. The reset must then
  *    remove exactly that container and volume.
  *
  * Only local containers are used; nothing is pushed or contacted.
@@ -62,6 +66,25 @@ import {
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const passed = [];
+
+/**
+ * The two examples the seed imports, with the disposition the import rule gives each
+ * against the empty development catalog: an example that names a catalog part is
+ * invalid there and stays Bea's private draft; one that names none is valid and is
+ * imported shared.
+ */
+const SEED_EXAMPLES = seedImportFiles(
+  layeredStarterContent({ root, pack: loadOrganizationPack({ root }) }),
+).map((example) => ({
+  path: example.key,
+  disposition: /^\s*ref:\s*catalog\//m.test(readFileSync(example.file, "utf8"))
+    ? "private-draft"
+    : "shared",
+}));
+const SEED_PRIVATE_DRAFTS = SEED_EXAMPLES.filter(
+  (example) => example.disposition === "private-draft",
+).length;
+const SEED_SHARED_IMPORTS = SEED_EXAMPLES.length - SEED_PRIVATE_DRAFTS;
 
 class CheckError extends Error {}
 function check(name, condition, detail = "") {
@@ -422,8 +445,8 @@ async function httpChecks({ origin, users, stateDir }) {
     })
   ).json();
   check(
-    "the two imported examples are Bea's private drafts",
-    drafts.items?.length === 2 &&
+    `the ${SEED_PRIVATE_DRAFTS} imported example(s) naming catalog parts are Bea's private drafts`,
+    drafts.items?.length === SEED_PRIVATE_DRAFTS &&
       drafts.items.every((d) => d.visibility === "private"),
     JSON.stringify(drafts).slice(0, 200),
   );
@@ -439,6 +462,12 @@ async function httpChecks({ origin, users, stateDir }) {
     "the seed diagram is shared and published",
     publishedDoc?.visibility === "shared" &&
       typeof publishedDoc.publicationId === "string",
+  );
+  check(
+    `the ${SEED_SHARED_IMPORTS} catalog-free imported example(s) are shared beside it`,
+    authored.items?.length === 1 + SEED_SHARED_IMPORTS &&
+      authored.items.every((d) => d.visibility === "shared"),
+    JSON.stringify(authored).slice(0, 200),
   );
 
   // A plain burst: Vite's proxy opens a fresh API connection per request, so the API
@@ -559,19 +588,26 @@ async function sharingChecks({ send, origin, beaJar, danaJar, root, designs }) {
     await send("/api/auth/csrf", { jar: beaJar, headers: { origin } })
   ).json();
   const unsafe = { origin, "x-csrf-token": token };
-  const created = await send("/api/v1/folders", {
-    method: "POST",
-    jar: beaJar,
-    headers: { ...unsafe, "content-type": "application/json" },
-    body: JSON.stringify({
-      parentId: root.id,
-      name: "Dev check empty folder",
-      accessMode: "inherited",
-      grants: [],
-    }),
-  });
+  const createFolder = (parentId, name) =>
+    send("/api/v1/folders", {
+      method: "POST",
+      jar: beaJar,
+      headers: { ...unsafe, "content-type": "application/json" },
+      body: JSON.stringify({
+        parentId,
+        name,
+        accessMode: "inherited",
+        grants: [],
+      }),
+    });
+  const created = await createFolder(root.id, "Dev check folder");
   const folder = await created.json();
-  check("Bea creates an empty subfolder", created.status === 201);
+  const createdChild = await createFolder(folder.id, "Dev check subfolder");
+  const child = await createdChild.json();
+  check(
+    "Bea creates a subfolder holding another",
+    created.status === 201 && createdChild.status === 201,
+  );
   const etagOf = async (id) =>
     (await send(`/api/v1/folders/${id}`, { jar: beaJar })).headers.get("etag");
   const remove = (id, etag) =>
@@ -587,22 +623,22 @@ async function sharingChecks({ send, origin, beaJar, danaJar, root, designs }) {
       (await refusedRoot.json()).error ===
         "A Personal folder cannot be deleted.",
   );
-  const refusedFull = await remove(designs.id, await etagOf(designs.id));
-  check(
-    "a folder with documents cannot be deleted",
-    refusedFull.status === 409 &&
-      (await refusedFull.json()).error === "The folder is not empty.",
-  );
+  // Since GitHub #16 (owner decision 2026-11-06) a folder that is not empty moves to
+  // the Trash with everything inside it instead of being refused. The seeded folder
+  // stays: the restart checks still need its content.
   const deleted = await remove(folder.id, await etagOf(folder.id));
   check(
-    "the empty subfolder is deleted (204)",
+    "a folder that is not empty is deleted with its contents (204)",
     deleted.status === 204 && (await deleted.text()) === "",
   );
-  check(
-    "a deleted folder is gone",
-    (await send(`/api/v1/folders/${folder.id}`, { jar: beaJar })).status ===
-      404,
-  );
+  for (const [name, id] of [
+    ["the deleted folder", folder.id],
+    ["its subfolder", child.id],
+  ])
+    check(
+      `${name} is gone`,
+      (await send(`/api/v1/folders/${id}`, { jar: beaJar })).status === 404,
+    );
 }
 
 async function browserCheck({ origin }) {
@@ -991,18 +1027,24 @@ async function fullRunCheck({ browser }) {
   if (failure) throw failure;
 }
 
-/** A first seed: everything created; both examples imported as private drafts. */
+/**
+ * A first seed: everything created; both examples imported, each with the disposition
+ * the import rule gives it (`SEED_EXAMPLES`).
+ */
 function createdSeed(seed) {
   return (
     seed?.team === "created" &&
     seed.personalFolder === "created" &&
     seed.publication === "created" &&
-    seed.imports?.length === 2 &&
-    seed.imports.every(
-      (item) =>
-        item.action === "create" &&
-        item.result === "created" &&
-        item.disposition === "private-draft",
+    seed.imports?.length === SEED_EXAMPLES.length &&
+    SEED_EXAMPLES.every((example) =>
+      seed.imports.some(
+        (item) =>
+          item.path === example.path &&
+          item.action === "create" &&
+          item.result === "created" &&
+          item.disposition === example.disposition,
+      ),
     )
   );
 }
@@ -1050,8 +1092,8 @@ async function seededContentChecks({ origin, users }, label) {
   const folder = encodeURIComponent(designs[0].id);
   const drafts = await get(`/api/v1/documents?view=mine&folderId=${folder}`);
   check(
-    `${label}: still exactly two private drafts`,
-    drafts.body.items?.length === 2 &&
+    `${label}: still exactly ${SEED_PRIVATE_DRAFTS} private draft(s)`,
+    drafts.body.items?.length === SEED_PRIVATE_DRAFTS &&
       drafts.body.items.every((d) => d.visibility === "private"),
     JSON.stringify(drafts.body).slice(0, 200),
   );
@@ -1063,6 +1105,11 @@ async function seededContentChecks({ origin, users }, label) {
   check(
     `${label}: still exactly one seed diagram, published`,
     published.length === 1 && typeof published[0].publicationId === "string",
+  );
+  check(
+    `${label}: still exactly ${SEED_SHARED_IMPORTS} shared imported example(s)`,
+    authored.body.items?.length === 1 + SEED_SHARED_IMPORTS,
+    JSON.stringify(authored.body).slice(0, 200),
   );
   const library = await get("/api/v1/library");
   const entries =

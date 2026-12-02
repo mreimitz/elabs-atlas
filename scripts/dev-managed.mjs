@@ -1141,9 +1141,10 @@ async function findItem(list, predicate) {
  * - Alex (administrator group) bootstraps the team root "Architecture" and shares it
  *   with Bea (contributor) and Chris (reader).
  * - Bea's Personal area gets "Deployment designs", shared with Dana (reader). Two
- *   workspace examples are imported there with the import service. They reference
- *   catalog parts that the empty managed catalog does not have, so the import keeps
- *   them as Bea's private drafts (unchanged import rules).
+ *   workspace examples are imported there with the import service, under its
+ *   unchanged rules: an example that names catalog parts the empty managed catalog
+ *   does not have stays Bea's private draft, and a catalog-free one is imported
+ *   shared.
  * - A catalog-free diagram in the same folder is published through a proposal and
  *   Bea's own approval.
  *

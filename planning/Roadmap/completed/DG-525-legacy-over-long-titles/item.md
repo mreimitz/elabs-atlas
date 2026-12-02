@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Legacy over-long titles: the four gaps left after DG-523"
 description: "A document whose stored title is over 512 characters or 2048 bytes (a legacy title, written before the cap) is handled with a clear answer everywhere DG-523 left it: a refused proposal names the fix, a folder publication holding it is handled, the used-in listing shows it, and a folder-trash refusal quotes it within bounds."
 tags: ["roadmap", "DG-525"]
-timestamp: "2026-12-02T10:33:46Z"
-status: "planned"
+timestamp: "2026-12-02T14:50:59Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ DG-523 made such documents list, open, save, rename and move to the Trash, but f
 
 ## Milestones
 
-- [ ] A refused proposal of a document with a legacy title answers a specific refusal (a named REFUSAL_RULES rule, a contract and MCP change) asking the person to rename it, in the browser and through MCP
-- [ ] Publishing a folder that holds a document with a legacy title either shortens the item's title within migration 037's CHECK or answers a blocker that names the document to rename; a DB test proves it
-- [ ] The used-in listing lists a source document with a legacy title (shown shortened) or the contract states why not; a DB test proves it
-- [ ] A folder-trash refusal that names a document with a legacy title quotes it shortened (or bounded); a test proves it
+- [x] A refused proposal of a document with a legacy title answers a specific refusal (a named REFUSAL_RULES rule, a contract and MCP change) asking the person to rename it, in the browser and through MCP
+- [x] Publishing a folder that holds a document with a legacy title either shortens the item's title within migration 037's CHECK or answers a blocker that names the document to rename; a DB test proves it
+- [x] The used-in listing lists a source document with a legacy title (shown shortened) or the contract states why not; a DB test proves it
+- [x] A folder-trash refusal that names a document with a legacy title quotes it shortened (or bounded); a test proves it
 
 ## Linked research
 

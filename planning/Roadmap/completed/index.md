@@ -412,6 +412,7 @@
 * [Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version](DG-522-edition-compose-rollout-hardening/) - Browse edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version.
 * [Folders holding a legacy over-long title answer unavailable](DG-523-folders-holding-a-legacy/) - Browse folders holding a legacy over-long title answer unavailable.
 * [Search modal: locked and identity reference pickers](DG-524-search-locked-identity-pickers/) - Browse search modal: locked and identity reference pickers.
+* [Legacy over-long titles: the four gaps left after DG-523](DG-525-legacy-over-long-titles/) - Browse legacy over-long titles: the four gaps left after dg-523.
 * [Element edit: Add node chooser leaves out the open diagram and its includers](DG-526-add-node-chooser-target/) - Browse element edit: add node chooser leaves out the open diagram and its includers.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

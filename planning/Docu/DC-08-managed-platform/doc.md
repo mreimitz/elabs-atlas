@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T14:27:16Z"
+timestamp: "2026-12-02T14:50:59Z"
 status: "current"
 ---
 
@@ -3142,6 +3142,21 @@ Completed 2026-12-02. Roadmap item: [DG-523](/Roadmap/completed/DG-523-folders-h
 - `server/managed/projections.mjs`
 - `server/managed/repositories/content.mjs`
 - `scripts/integration/managed-legacy-title.test.mjs`
+
+### DG-525 — Legacy over-long titles: the four gaps left after DG-523
+
+Completed 2026-12-02. Roadmap item: [DG-525](/Roadmap/completed/DG-525-legacy-over-long-titles/item.md).
+
+**Shipped:** A document with a legacy title (over 512 characters or 2048 bytes) is handled everywhere DG-523 left it: a proposal is refused with rule title-too-long (400 invalid-request; browser rename message, MCP rename hint naming diagram_rename); a folder publication leaves it out with blocker title-too-long naming it (shown shortened) and publishes the rest; Used in lists it shortened, ordered by lower(left(title,512)), id; Home counts it; a folder Trash refusal quotes it shortened. No write stores a shortened title. API contract 1.66.0, MCP contract 4.32.0. Landed as 9b725ef1; gate green 1150 s; DB legacy-title, folder-publications, used-in, home-published, review-publication, folder-title-order, store and mcp-documents green; fail-without-fix proofs red then green for each fix.
+
+**Planned vs delivered:** Milestone 2 took the blocker branch (owner decision 2026-12-02: no write persists a shortened title), and the blocker also fires when only the Public copy's title is legacy, since an update proposal carries the copy's title; the browser names both. Used in needed no index, so the reserved migration 129 was released unused.
+
+**Known gaps:** A folder publication's title-too-long branch for a part pulled in by reference, and for a legacy title on the Public copy only, has no DB test (reviewer finding, 2026-12-02).; Four other proposal inserts copy a title into proposal display metadata (publish-along twin, updated-along, publishHeadIn, project stage); a legacy title there still answers a generic invalid request with no rule.; The browser rename message and the blocker text were not checked in a browser walk (it needs a legacy title in the database); they are proven by unit tests only.; A Used in position token issued before this change may land one row off when a listed title is over 512 characters (supervisor decision: no compatibility code).
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
 
 ### DG-56 — Folder access and ownership management UI
 

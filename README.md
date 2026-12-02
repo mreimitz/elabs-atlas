@@ -8,9 +8,9 @@ Atlas is an open-source workspace you host yourself. People create architecture,
 
 - **Spend tokens on content, not layout.** Diagrams and illustrations are short declarative YAML and documents are Markdown: you, or your assistant, say what exists and how it connects, and Atlas does the layout and the styling. An assistant writes a few dozen lines instead of coordinates, colors and fonts, so the same budget buys more substance.
 - **One design across every asset.** The organization's theme, fonts, logo and document designs apply to every diagram, document and story automatically. Whoever wrote it, person or model, it looks like it came from the same company.
-- **Your work lives outside the AI tool.** Assets are not trapped in one chat, one assistant or one vendor's canvas. They sit in your Atlas with permissions, history and review, and any MCP client can open them.
+- **You own the asset, not the model or the harness.** Diagrams and documents made inside a frontier AI platform's chat or canvas stay in that platform. In Atlas they sit on your own server, with permissions, history and review, and any MCP client can open them. Switch models or assistants tomorrow and your work stays where it is.
 - **The right model for each job.** Because the asset lives in Atlas rather than in the assistant, several clients and models can work on the same diagram or document: one drafts, another reviews, a person finishes. Atlas itself calls no model and stores no model key.
-- **No lock-in.** The source is plain text you can read, compare and download. Published views export as self-contained HTML, SVG or PNG that open without Atlas, and the code is Apache 2.0.
+- **No lock-in, to an AI vendor or to Atlas.** The source is plain text you can read, compare and download. Published views export as self-contained HTML, SVG or PNG that open without Atlas, and the code is Apache 2.0.
 
 Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and the [icon notice](THIRD_PARTY_ICONS.md) for third-party material.
 

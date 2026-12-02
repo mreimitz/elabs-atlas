@@ -4,6 +4,35 @@ An architecture diagram workspace. Draw systems, data movement, ownership, and s
 
 Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and the [icon notice](THIRD_PARTY_ICONS.md) for third-party material.
 
+![Atlas home: your personal area, shared folders and the public library beside a welcome page](docs/images/readme-home.png)
+
+## What you can do with Atlas
+
+- **Write a diagram as text, see it drawn.** Each diagram is a short YAML file: zones, nodes and the flows between them. The canvas next to the text updates as you type, and keeps your comments, blank lines and key order when you drag things around.
+- **Reuse parts instead of redrawing them.** Pull a cloud service or a product from the catalog, or embed another diagram as a component; when the source changes, every diagram that uses it can follow.
+- **Show the same system two ways.** A technical view for engineers and a visual view for everyone else, both drawn from one file, so they never drift apart.
+- **Tell a story.** Arrange diagrams, slides and figures into scenes and routes, present them live with a presenter and an audience screen, or print them as a PDF.
+- **Work together.** Keep drafts private, share folders, propose a change, review it and publish it with its history. Comments sit on the diagram or document they are about.
+- **Publish anywhere.** Export a self-contained interactive HTML page, SVG or PNG that opens without Atlas.
+- **Let an AI assistant help.** Connect any MCP client with a personal API key; it reads and writes diagrams as you, under your permissions. Atlas itself calls no model.
+
+![A diagram's YAML on the left and the drawn canvas on the right](docs/images/readme-yaml-and-canvas.png)
+
+![A story with two routes, each a row of scenes, ready to present](docs/images/readme-story.png)
+
+## Try it in five minutes
+
+You need Node.js 20 or newer, Docker, and Chrome or Edge.
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+node scripts/build-managed-engine.mjs
+pnpm dev
+```
+
+Open http://localhost:6181, choose **Sign in**, pick the test user **Bea Author**, and open a diagram under **Personal**. The example content and the test users exist only on your machine.
+
 ## Status
 
 This repository is the neutral core: it names no organization and runs with the neutral organization pack in [`pack/neutral/`](pack/neutral/). Sign-in in this version is Microsoft Entra ID only, for your own tenant, on Azure or on your own servers with Docker. Other sign-in systems are not supported yet.

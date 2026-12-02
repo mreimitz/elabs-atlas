@@ -8,6 +8,14 @@
  * later pages carry no comments. Also shows the comment query can use
  * migration 046's trigram index, and times search with and without
  * comment hits (within 10%, DG-216's acceptance criterion).
+ *
+ * DG-486: comments are found by the ranked search's words, matching rule and
+ * stage ladder (RS-38 contract 2): a word form, an accent-free word, a
+ * spelling corrected through a word a document holds (only when the caller
+ * can read a thread it finds), most of three or more words (`any`, with the
+ * words missing); each hit names its part, link, marked snippet, last write
+ * and stage, on the ranked search too; the queries use migration 129's
+ * indexes.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +34,8 @@ import { createCommentServices } from "../../server/managed/comment-services.mjs
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import {
   createCommentSearch,
+  commentFoldSql,
+  commentVectorSql,
   COMMENT_SEARCH_LIMITS,
   useCommentSearchLogger,
 } from "../../server/managed/comment-search.mjs";
@@ -275,6 +285,116 @@ test("comment search on PostgreSQL finds only threads the caller may read", asyn
   assert.deepEqual(await ids(pat, "e_x"), [wild.id]);
   assert.deepEqual(await ids(pat, "o_e"), []);
 
+  // DG-486: contract 2's words and ladder. A word form ("study" finds
+  // "studies") and an accent-free word, each at stage all.
+  const studies = await thread(pat, shop.id, "Two studies of the Café résumé.");
+  assert.deepEqual(await ids(pat, "study"), [studies.id]);
+  assert.deepEqual(await ids(pat, "cafe RESUME"), [studies.id]);
+  assert.deepEqual(await ids(pat, "CAFÉ"), [studies.id]);
+  // A spelling corrected through a word a document holds (the lexicon), only
+  // for a caller who can read a thread the corrected words find: Eve reads
+  // the publication, not this draft thread, so hers falls through to none.
+  const rollout = await create(desk.id, "Kubernetes rollout");
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM search_lexicon WHERE word='kubernetes'",
+      )
+    ).rows[0].n,
+    1,
+    "the document's word is in the lexicon",
+  );
+  const kube = await thread(pat, rollout.id, "Kubernetes upgrade blocked.");
+  // A typo whose English word form differs ("kubernets" shares the form of
+  // "kubernetes", so stage all already finds it).
+  const [typo] = await hits(pat, "kubrnetes");
+  assert.equal(typo.threadId, kube.id);
+  assert.equal(typo.stage, "corrected");
+  assert.equal(typo.corrected, "kubernetes");
+  assert.deepEqual(await hits(eve, "kubrnetes"), []);
+  // Three words, none holding them all: most of them (stage any), with the
+  // word the entry lacks.
+  const most = await hits(eve, "prod endpoint latency");
+  assert.deepEqual(
+    most.map((h) => [h.threadId, h.stage, h.missing]),
+    [[prod.id, "any", ["latency"]]],
+  );
+  assert.deepEqual(await hits(out, "prod endpoint latency"), []);
+
+  // What a DG-486 hit adds: the part, the link, the marked words, the last
+  // write, the stage and the folder (Eve reads Desk, as a document hit
+  // shows it).
+  const [marked] = await hits(eve, "endpoint");
+  assert.equal(marked.folderId, desk.id);
+  assert.deepEqual(marked.part, { type: "element", id: "a", label: null });
+  assert.equal(marked.link, `#m/doc/${shop.id}&comment=${prod.id}`);
+  assert.deepEqual(marked.snippetRanges, [{ start: 9, end: 17 }]);
+  assert.equal(
+    marked.snippet.slice(9, 17),
+    "endpoint",
+    "the range marks the word",
+  );
+  assert.equal(marked.updatedAt, marked.createdAt);
+  assert.equal(marked.stage, "all");
+  // The ranked search finds the same threads, by the same policy, with its
+  // own options: a prefix while typing, mode any, literal. This database's
+  // part index is not built, so the documents answer on the old path
+  // (`indexed: false`); the comment threads keep the ladder options there
+  // too (the literal case below failed before the options reached it).
+  assert.equal(
+    (
+      await reads.search({
+        actor: pat,
+        query: "endpoint",
+        ranked: true,
+        position: null,
+        limit: 50,
+      })
+    ).indexed,
+    false,
+  );
+  const ranked = async (actor, query, extra = {}) => {
+    const page = await reads.search({
+      actor,
+      query,
+      ranked: true,
+      ...extra,
+      position: null,
+      limit: 50,
+    });
+    for (const hit of page.comments ?? [])
+      validateManagedModel("CommentSearchHit", hit);
+    return (page.comments ?? []).map((h) => h.threadId).sort();
+  };
+  assert.deepEqual(await ranked(eve, "endpoint"), [prod.id]);
+  assert.deepEqual(await ranked(pat, "endpoint"), sorted(prod, draft, hidden));
+  assert.deepEqual(await ranked(out, "endpoint"), []);
+  assert.deepEqual(await ranked(eve, "endp", { typing: true }), [prod.id]);
+  assert.deepEqual(await ranked(eve, "endp"), [prod.id], "infix");
+  assert.deepEqual(await ranked(pat, "kubrnetes", { literal: true }), []);
+  assert.deepEqual(
+    await ranked(eve, "slow latency missing", { mode: "any" }),
+    [],
+    "one of three words is not most",
+  );
+  assert.deepEqual(await ranked(eve, "prod slow latency", { mode: "any" }), [
+    prod.id,
+  ]);
+  // No comments with withoutComments (find's default).
+  assert.equal(
+    (
+      await reads.search({
+        actor: pat,
+        query: "endpoint",
+        ranked: true,
+        withoutComments: true,
+        position: null,
+        limit: 50,
+      })
+    ).comments,
+    undefined,
+  );
+
   // DG-284 (Q7): a title-only search carries no comment hits and matches
   // titles only; any other titleOnly value is refused.
   const titleOnly = (query, flag = true) =>
@@ -456,6 +576,27 @@ test("comment search on PostgreSQL finds only threads the caller may read", asyn
   await db.query("ROLLBACK");
   t.diagnostic(`EXPLAIN comment search:\n${plan}`);
   assert.match(plan, /comment_entries_body_trgm/);
+  // DG-486: the stages use migration 129's indexes: the words (all,
+  // corrected, any) and the folded text's trigrams (infix).
+  const explain = async (where) => {
+    await db.query("BEGIN");
+    await db.query("SET LOCAL enable_seqscan = off");
+    const rows = (
+      await db.query(
+        `EXPLAIN SELECT id FROM comment_entries e WHERE e.deleted_at IS NULL AND ${where}`,
+      )
+    ).rows;
+    await db.query("ROLLBACK");
+    return rows.map((r) => r["QUERY PLAN"]).join("\n");
+  };
+  const words = await explain(
+    `${commentVectorSql("e.body")} @@ to_tsquery('simple', 'endpoint')`,
+  );
+  t.diagnostic(`EXPLAIN comment words:\n${words}`);
+  assert.match(words, /comment_entries_body_tsv/);
+  const inside = await explain(`${commentFoldSql("e.body")} LIKE '%ndpoi%'`);
+  t.diagnostic(`EXPLAIN comment infix:\n${inside}`);
+  assert.match(inside, /comment_entries_fold_trgm/);
 
   // Timing: search with and without comment hits, on a document set with
   // 300 more comments (half matching). Alternating rounds, medians.
@@ -474,7 +615,7 @@ test("comment search on PostgreSQL finds only threads the caller may read", asyn
     ...settings,
     loadEngine: () => engine,
   });
-  const alone = createCommentSearch({ ...settings });
+  const alone = createCommentSearch({ ...settings, loadEngine: () => engine });
   const samples = { with: [], without: [], shipped: [], alone: [] };
   let dropped = 0;
   const timed = async (mode, services) => {

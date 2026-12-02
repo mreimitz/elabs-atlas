@@ -514,7 +514,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.62.0 (DG-522) the version answer names the edition; no new operation.
   // 1.63.0 (DG-514) find's timeline counted before the range, per kind.
   // 1.64.0 (DG-494) the Home featured publications and announcement.
-  assert.equal(contract.info.version, "1.64.0");
+  // 1.65.0 (DG-486) comment hits carry the ladder's stage, marked ranges, part, thread link and folder.
+  assert.equal(contract.info.version, "1.65.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

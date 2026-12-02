@@ -5,6 +5,8 @@
  * an owner reads the open thread, fixes the node and replies with resolve,
  * a Reader cannot resolve someone else's thread, and a person who cannot
  * read the asset gets, from every tool, the refusal diagram_read gives.
+ * DG-486: `find` with `comments: true` returns the threads the key's person
+ * may read (a Reader never sees an owner's draft thread; an outsider none).
  * Not covered: the "resolved by" inbox entry (needs DG-210).
  */
 import test from "node:test";
@@ -715,6 +717,74 @@ test("hosted MCP comment tools on PostgreSQL: the person's own permissions", asy
         "comment_create",
         { assetId: docId, anchor: opening, body: "x" },
         "not-found",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-486: find with comments: true returns the threads the key's person may read, and only those",
+    async () => {
+      const ownersDraft = await ok(owner, "comment_create", {
+        assetId: documentId,
+        anchor: element("worker"),
+        body: "Quokka concern on the draft.",
+      });
+      assert.equal(ownersDraft.thread.publicationId, null);
+      const ritasQuestion = await ok(reader, "comment_create", {
+        assetId: documentId,
+        anchor: element("worker"),
+        body: "A quokka question on the publication.",
+      });
+      assert.notEqual(ritasQuestion.thread.publicationId, null);
+      const found = async (who, extra = {}) =>
+        ok(who, "find", {
+          verb: "search",
+          query: "quokka",
+          comments: true,
+          ...extra,
+        });
+      const threads = (answer) =>
+        (answer.comments ?? []).map((c) => c.threadId).sort();
+      // The Reader reads the publication: her thread, never the draft's.
+      const ritas = await found(reader);
+      assert.deepEqual(threads(ritas), [ritasQuestion.thread.id]);
+      assert.ok(!JSON.stringify(ritas).includes("draft."));
+      const [hit] = ritas.comments;
+      assert.equal(hit.documentId, documentId);
+      assert.equal(hit.documentTitle, "Shop");
+      assert.equal(hit.status, "open");
+      assert.equal(hit.author, "Rita Reader");
+      assert.equal(hit.stage, "all");
+      assert.deepEqual(hit.part, { type: "element", id: "worker" });
+      assert.equal(
+        hit.link,
+        `#m/doc/${documentId}&comment=${ritasQuestion.thread.id}`,
+      );
+      assert.match(hit.snippet, /quokka question/);
+      // The owner reads both; a person without access reads none.
+      assert.deepEqual(
+        threads(await found(owner)),
+        [ownersDraft.thread.id, ritasQuestion.thread.id].sort(),
+      );
+      assert.deepEqual(await found(outsider).then((a) => a.comments), []);
+      // Without the argument, no comments; a catalog search or no query
+      // refuses it.
+      const plain = await ok(owner, "find", {
+        verb: "search",
+        query: "quokka",
+      });
+      assert.equal("comments" in plain, false);
+      await refused(
+        owner,
+        "find",
+        { verb: "search", query: "quokka", kind: "catalog", comments: true },
+        "invalid-request",
+      );
+      await refused(
+        owner,
+        "find",
+        { verb: "search", comments: true },
+        "invalid-request",
       );
     },
   );

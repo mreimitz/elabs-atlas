@@ -497,6 +497,61 @@ test("DG-216: the search page's first-page comment hits reach the browser, check
   assert.deepEqual(plain.comments, []);
 });
 
+test("DG-486: a comment hit's ranked details reach the browser, checked and optional", () => {
+  const page = { items: [hit(1, "A")], nextCursor: null };
+  const details = {
+    snippetRanges: [{ start: 4, end: 8 }],
+    part: { type: "element", id: "orders", label: "Orders" },
+    updatedAt: "2026-10-27T10:00:00.000Z",
+    link: `#m/doc/${id(7)}&comment=${id(201)}`,
+    stage: "any",
+    missing: ["latency"],
+    folderId: id(70),
+  };
+  const parsed = ui.parseSearchResponse({
+    ...page,
+    comments: [commentHit(1, details)],
+  });
+  assert.deepEqual(parsed.comments, [commentHit(1, details)]);
+  // Each detail is optional (an older server sends none); a null part is an unanchored thread.
+  assert.deepEqual(
+    ui.parseSearchResponse({
+      ...page,
+      comments: [
+        commentHit(1, { part: null, stage: "corrected", corrected: "prod" }),
+      ],
+    }).comments[0].part,
+    null,
+  );
+  // A folder the caller cannot read is null.
+  assert.equal(
+    ui.parseSearchResponse({
+      ...page,
+      comments: [commentHit(1, { folderId: null })],
+    }).comments[0].folderId,
+    null,
+  );
+  for (const bad of [
+    { folderId: "team" },
+    { folderId: 7 },
+    { snippetRanges: [{ start: 4, end: 161 }] },
+    { snippetRanges: [{ start: 8, end: 4 }] },
+    { part: { type: "folder", id: null, label: null } },
+    { part: { type: "element", id: "", label: null } },
+    { part: { type: "element", id: "x" } },
+    { link: "https://elsewhere.example/#m/doc/x" },
+    { link: `#m/doc/${id(7)}&comment=${id(201)}&x=1` },
+    { stage: "none" },
+    { updatedAt: "yesterday" },
+    { missing: Array.from({ length: 17 }, (_, n) => `w${n}`) },
+    { corrected: "" },
+  ])
+    assert.throws(
+      () => ui.parseSearchResponse({ ...page, comments: [commentHit(1, bad)] }),
+      JSON.stringify(bad),
+    );
+});
+
 test("DG-480: the ranked search answer reaches the browser, checked", () => {
   const ranked = {
     ...hit(1, "Cloud gateway"),

@@ -486,6 +486,45 @@ function hitFacts(hit) {
   };
 }
 
+/**
+ * DG-486: a comment hit (the API's CommentSearchHit, already checked) as a
+ * find comment: who may read the thread was decided by the server's
+ * comment policy; this only bounds the text.
+ */
+function commentItem(hit) {
+  const text = (value, max) => plainLabel(value, "", max);
+  const part = isRecord(hit?.part)
+    ? {
+        type: text(hit.part.type, 16),
+        ...(hit.part.id ? { id: text(hit.part.id, 512) } : {}),
+        ...(hit.part.label ? { label: text(hit.part.label, 200) } : {}),
+      }
+    : null;
+  const author = text(hit?.author?.displayName, 256);
+  return {
+    threadId: text(hit?.threadId, 64),
+    documentId: text(hit?.documentId, 64),
+    documentTitle: text(hit?.documentTitle, 512),
+    documentKind: text(hit?.documentKind, 64),
+    // As a document item carries it: a readable folder's id, else null.
+    folderId:
+      typeof hit?.folderId === "string" && UUID.test(hit.folderId)
+        ? hit.folderId
+        : null,
+    ...(part ? { part } : {}),
+    status: text(hit?.status, 16),
+    ...(author ? { author } : {}),
+    snippet: text(hit?.snippet, 200),
+    updatedAt: text(hit?.updatedAt, 64),
+    link: text(hit?.link, 128),
+    stage: text(hit?.stage, 16),
+    ...(hit?.corrected ? { corrected: text(hit.corrected, 4096) } : {}),
+    ...(Array.isArray(hit?.missing) && hit.missing.length
+      ? { missing: hit.missing.map((word) => text(word, 128)) }
+      : {}),
+  };
+}
+
 /** A catalog entry as a find item; from a search, with its `match` (DG-481). */
 function catalogItem(entry, tier) {
   const reference = `catalog/${entry.name}`;
@@ -1114,6 +1153,10 @@ function readTools({
         withoutComments: true,
       };
       let cursor = docState.slice(1) || undefined;
+      // DG-486: a first page with `comments: true` also asks for the
+      // comment threads (the search route's first page only). The sealed
+      // filters stay those without comments, so a cursor is the same.
+      let askComments = args.comments === true && !cursor;
       for (let follows = 0; ;) {
         let found = {};
         const page = await sealedPage(
@@ -1128,13 +1171,21 @@ function readTools({
             found =
               (await proposals.searchDocuments({
                 actor,
-                filters,
+                filters: askComments
+                  ? { ...filters, withoutComments: false }
+                  : filters,
                 position,
                 limit: n,
               })) ?? {};
             return found;
           },
         );
+        if (askComments) {
+          said.comments = (
+            Array.isArray(found.comments) ? found.comments : []
+          ).map(commentItem);
+          askComments = false;
+        }
         if (found.indexed === false) indexed = false;
         else if (found.indexed === true && indexed === undefined)
           indexed = true;
@@ -1206,6 +1257,7 @@ function readTools({
       ...(said.capped ? { capped: true } : {}),
       ...(said.partial ? { partial: true } : {}),
       items,
+      ...(said.comments ? { comments: said.comments } : {}),
       ...(hint ? { hint } : {}),
       nextCursor,
       ...(said.timeline ? { timeline: said.timeline } : {}),
@@ -1328,11 +1380,14 @@ function readTools({
           ? "folder: catalog entries are not in folders; leave folder out with kind catalog."
           : "folder: give a query too; document_list lists one folder's documents.",
       ]);
-    // DG-481: the ranked search's arguments, `snippets` and `timeline`
-    // need a query, and concern documents only.
-    const given = [...RANKED_ARGUMENTS, "snippets", "timeline"].filter(
-      (key) => args[key] !== undefined,
-    );
+    // DG-481: the ranked search's arguments, `snippets`, `timeline` and
+    // `comments` (DG-486) need a query, and concern documents only.
+    const given = [
+      ...RANKED_ARGUMENTS,
+      "snippets",
+      "timeline",
+      "comments",
+    ].filter((key) => args[key] !== undefined);
     if (query === undefined && given.length)
       throw new ToolArgumentError(
         given.map((key) => `${key}: give a query too.`),
@@ -1616,7 +1671,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; image, project, product: those; catalog: catalog only.",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only.",
 };
 const FIND_LIMIT = {
   type: "integer",
@@ -1641,31 +1696,29 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
     name: "find",
     whenNot: "listing one folder; use document_list.",
     result:
-      "`search`: `{verb, stage?, corrected?, capped?, partial?, items, hint?, nextCursor, timeline?, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
+      "`search`: `{verb, stage?, corrected?, capped?, partial?, items, comments?, hint?, nextCursor, timeline?, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
     operation:
       "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the catalog search, over `GET /api/catalog/all?scope=mine`",
     title: "Find documents, parts and catalog entries",
     group: "core",
     summary:
-      "Find anything you may read (diagrams, documents, stories, images, project and product files, catalog) by title, heading or body words, best first, each with its folder, reference and ready directive. Start here to find a named diagram or document.",
+      "Find anything you may read (diagrams, documents, stories, images, project and product files, catalog) by title, heading or body words, best first, each with folder, reference and directive. Start here for a named diagram or document.",
     mapError: searchError,
     maxBodyBytes,
     verbs: {
       search: {
         hint: "read",
-        summary: `Items: {source, id, kind, title, folderId, folderPath, reference (ws/<id> or catalog/<name>), directive (alone on a Markdown line; an element needs parts first), match}; a document adds state, updatedAt, createdAt, owner, tags, missing and parts (at most ${FIND_PARTS} {type, id, title, snippet, directive}). hint: what to change. Follow nextCursor, same arguments. Without query: yours, then the library, then the catalog.`,
+        summary: `Items: {source, id, kind, title, folderId, folderPath, reference (ws/<id> or catalog/<name>), directive (alone on a Markdown line; an element needs parts first), match}; a document adds state, updatedAt, createdAt, owner, tags, missing and parts (at most ${FIND_PARTS} {type, id, title, snippet, directive}). hint: what to change. nextCursor: same arguments. No query: yours, then library, then catalog.`,
         properties: {
           query: FIND_QUERY,
           kind: FIND_KIND,
-          folder: uuid(
-            "Folder id: documents in it or below only. Needs query.",
-          ),
+          folder: uuid("Folder id: documents in it or below."),
           limit: FIND_LIMIT,
           cursor: {
             type: "string",
             minLength: 1,
             maxLength: 4400,
-            description: "nextCursor of the previous page.",
+            description: "A page's nextCursor.",
           },
           // DG-481: the ranked search's arguments (contract 3 section 5).
           mode: {
@@ -1719,6 +1772,8 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
             description: "Add a timeline.",
             type: "boolean",
           },
+          // DG-486: the comment threads the query finds, under `comments`.
+          comments: { description: "Add comments.", type: "boolean" },
         },
         example: { query: "payments flow", kind: "diagram" },
         errors: [

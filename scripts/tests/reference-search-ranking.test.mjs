@@ -9,7 +9,8 @@
  * says how it matched, with its facts and at most two evidence parts
  * inside the owner's token budget (2026-12-01); a hint says what ran
  * whenever the stage is not `all`; `partTypes` lists parts; `folder` scopes
- * the documents and leaves the catalog out; `indexed: false` reports the
+ * the documents and leaves the catalog out; `comments: true` (DG-486) adds
+ * the first page's comment hits, bounded; `indexed: false` reports the
  * old search; the cursor walks every match once, keeps its page size and
  * is bound to its arguments. DG-481 removed the title pass (DG-284 Q7):
  * the ranked search orders title hits first itself, so its cases became
@@ -70,6 +71,7 @@ function world({
   empty = new Set(),
   reads = {},
   paths,
+  comments,
 } = {}) {
   const calls = [];
   const pagination = createCursorPagination(
@@ -106,6 +108,11 @@ function world({
         ...facts,
         ...(paths && filters.folderPaths === true
           ? { folderPaths: { ...paths } }
+          : {}),
+        // DG-486: the route's first page carries the comment hits unless
+        // asked not to.
+        ...(comments && position === null && filters.withoutComments !== true
+          ? { comments }
           : {}),
       };
     },
@@ -838,4 +845,109 @@ test("without a query, a listing page the read budget left empty is followed", a
   assert.ok(ok, JSON.stringify(value));
   assert.deepEqual(names(value.items), ["Own diagram"]);
   assert.deepEqual(asked, [0, 1, 2, 3]);
+});
+
+test("DG-486: comments: true asks the first page for its comment hits and returns them bounded", async () => {
+  const thread = ID(300);
+  const commentHit = {
+    threadId: thread,
+    entryId: ID(301),
+    documentId: ID(10),
+    documentTitle: "Shop\u0007 note",
+    documentKind: "doc",
+    folderId: ID(20),
+    anchorLabel: "Orders",
+    part: { type: "element", id: "orders", label: "Orders" },
+    status: "open",
+    author: { id: ID(100), displayName: "Ada Example", markerColor: 0 },
+    snippet: "The prod endpoint\nis slow.",
+    snippetRanges: [{ start: 9, end: 17 }],
+    createdAt: "2026-11-30T10:00:00.000Z",
+    updatedAt: "2026-11-30T11:00:00.000Z",
+    link: `#m/doc/${ID(10)}&comment=${thread}`,
+    stage: "any",
+    missing: ["latency"],
+  };
+  // A hit of a corrected search carries the words it searched for.
+  const correctedHit = {
+    ...commentHit,
+    threadId: ID(302),
+    entryId: ID(303),
+    part: null,
+    // A folder id that is no UUID is passed on as null.
+    folderId: "team",
+    link: `#m/doc/${ID(10)}&comment=${ID(302)}`,
+    stage: "corrected",
+    corrected: "shop\u0007 kubernetes",
+    missing: undefined,
+  };
+  const { call, calls } = world({
+    hits: [hit(10, "Shop note", "doc"), hit(11, "Shop diagram")],
+    comments: [commentHit, correctedHit],
+  });
+  const first = await call({ query: "shop", comments: true, limit: 1 });
+  assert.ok(first.ok, JSON.stringify(first.value));
+  assert.equal(calls[0].filters.withoutComments, false);
+  assert.deepEqual(first.value.comments, [
+    {
+      threadId: thread,
+      documentId: ID(10),
+      documentTitle: "Shop note",
+      documentKind: "doc",
+      folderId: ID(20),
+      part: { type: "element", id: "orders", label: "Orders" },
+      status: "open",
+      author: "Ada Example",
+      snippet: "The prod endpoint is slow.",
+      updatedAt: "2026-11-30T11:00:00.000Z",
+      link: `#m/doc/${ID(10)}&comment=${thread}`,
+      stage: "any",
+      missing: ["latency"],
+    },
+    {
+      threadId: ID(302),
+      documentId: ID(10),
+      documentTitle: "Shop note",
+      documentKind: "doc",
+      folderId: null,
+      status: "open",
+      author: "Ada Example",
+      snippet: "The prod endpoint is slow.",
+      updatedAt: "2026-11-30T11:00:00.000Z",
+      link: `#m/doc/${ID(10)}&comment=${ID(302)}`,
+      stage: "corrected",
+      corrected: "shop kubernetes",
+    },
+  ]);
+  // A later page asks for none and carries none; the cursor is the same
+  // one a search without comments issues (the sealed filters are).
+  calls.length = 0;
+  const second = await call({
+    query: "shop",
+    comments: true,
+    cursor: first.value.nextCursor,
+  });
+  assert.ok(second.ok, JSON.stringify(second.value));
+  assert.equal(calls[0].filters.withoutComments, true);
+  assert.equal(Object.hasOwn(second.value, "comments"), false);
+  const plain = await call({ query: "shop", limit: 1 });
+  assert.equal(Object.hasOwn(plain.value, "comments"), false);
+  assert.equal(
+    (await call({ query: "shop", cursor: first.value.nextCursor })).ok,
+    true,
+  );
+  // An empty first page still says so; comments need a query and documents.
+  const none = world({ hits: [], comments: [] });
+  assert.deepEqual(
+    (await none.call({ query: "zzz", comments: true })).value.comments,
+    [],
+  );
+  for (const args of [
+    { comments: true },
+    { query: "shop", kind: "catalog", comments: true },
+  ]) {
+    const refused = await call(args);
+    assert.equal(refused.ok, false, JSON.stringify(args));
+    assert.match(JSON.stringify(refused.value), /comments/);
+  }
 });

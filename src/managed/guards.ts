@@ -4507,7 +4507,7 @@ export interface CommentSearchAuthor {
  * A reader of the publication gets the publication's title and the reader copy of the anchor
  * label, never the draft's.
  */
-export interface CommentSearchHit {
+export interface CommentSearchHit extends CommentSearchDetails {
   threadId: string;
   entryId: string;
   documentId: string;
@@ -4543,19 +4543,25 @@ export function parseCommentSearchHit(
   value: unknown,
   where = "CommentSearchHit",
 ): CommentSearchHit {
-  const v = shape(value, where, [
-    "threadId",
-    "entryId",
-    "documentId",
-    "documentTitle",
-    "documentKind",
-    "anchorLabel",
-    "status",
-    "author",
-    "snippet",
-    "createdAt",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "threadId",
+      "entryId",
+      "documentId",
+      "documentTitle",
+      "documentKind",
+      "anchorLabel",
+      "status",
+      "author",
+      "snippet",
+      "createdAt",
+    ],
+    COMMENT_SEARCH_DETAILS,
+  );
   return {
+    ...parseCommentSearchDetails(v, where),
     threadId: shortUuid(v.threadId, `${where}.threadId`),
     entryId: shortUuid(v.entryId, `${where}.entryId`),
     documentId: shortUuid(v.documentId, `${where}.documentId`),
@@ -4579,6 +4585,118 @@ export function parseCommentSearchHit(
     }),
     createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
   };
+}
+
+// DG-486: a comment hit's ranked-search details. The server sends them all since API
+// contract 1.65.0; each stays optional here so an older server's hit still reads.
+const COMMENT_SEARCH_DETAILS = [
+  "snippetRanges",
+  "part",
+  "updatedAt",
+  "link",
+  "stage",
+  "corrected",
+  "missing",
+  "folderId",
+] as const;
+const COMMENT_PART_TYPES = [
+  "element",
+  "rect",
+  "story",
+  "entry",
+  "text",
+  "block",
+  "chart",
+  "embed",
+] as const;
+const COMMENT_LINK = /^#m\/doc\/[0-9a-f-]{36}&comment=[0-9a-f-]{36}$/;
+
+/** DG-486: the part a found thread is anchored to (its anchor's kind, id and label). */
+export interface CommentSearchPart {
+  type: (typeof COMMENT_PART_TYPES)[number];
+  id: string | null;
+  label: string | null;
+}
+
+/** DG-486: what a comment hit adds for the ranked search (RS-38 contract 2). */
+export interface CommentSearchDetails {
+  /** The query words marked in `snippet`. */
+  snippetRanges?: SearchRange[];
+  part?: CommentSearchPart | null;
+  /** The matching entry's last edit, else its creation. */
+  updatedAt?: string;
+  /** The thread's link in the app (DG-207). */
+  link?: string;
+  /** The ladder stage that found the comment hits. */
+  stage?: Exclude<(typeof SEARCH_STAGES)[number], "none">;
+  /** Stage `corrected`: the corrected words. */
+  corrected?: string;
+  /** Stage `any`: the query words the entry lacks. */
+  missing?: string[];
+  /** The document's folder; null when the caller cannot read the folder. */
+  folderId?: string | null;
+}
+
+function parseCommentSearchPart(
+  value: unknown,
+  where: string,
+): CommentSearchPart {
+  const v = shape(value, where, ["type", "id", "label"]);
+  return {
+    type: oneOf(v.type, `${where}.type`, COMMENT_PART_TYPES),
+    id: nullable(v.id, `${where}.id`, (i, w) =>
+      string(i, w, { min: 1, max: 512 }),
+    ),
+    label: nullable(v.label, `${where}.label`, (l, w) =>
+      string(l, w, { max: 200, pattern: PLAIN_TEXT }),
+    ),
+  };
+}
+
+function parseCommentSearchDetails(
+  v: Obj,
+  where: string,
+): CommentSearchDetails {
+  const details: CommentSearchDetails = {};
+  if ("snippetRanges" in v)
+    details.snippetRanges = array(
+      v.snippetRanges,
+      `${where}.snippetRanges`,
+      64,
+      (r, w) => {
+        const range = parseRange(r, w);
+        if (range.end > 160 || range.start > range.end) fail(w);
+        return range;
+      },
+    );
+  if ("part" in v)
+    details.part = nullable(v.part, `${where}.part`, parseCommentSearchPart);
+  if ("updatedAt" in v)
+    details.updatedAt = dateTime(v.updatedAt, `${where}.updatedAt`, 64);
+  if ("link" in v)
+    details.link = string(v.link, `${where}.link`, {
+      max: 128,
+      pattern: COMMENT_LINK,
+    });
+  if ("stage" in v)
+    details.stage = oneOf(v.stage, `${where}.stage`, [
+      "all",
+      "infix",
+      "corrected",
+      "any",
+    ] as const);
+  if ("corrected" in v)
+    details.corrected = string(v.corrected, `${where}.corrected`, {
+      min: 1,
+      max: 4096,
+    });
+  if ("missing" in v)
+    details.missing = array(v.missing, `${where}.missing`, 16, (m, w) =>
+      string(m, w, { min: 1, max: 4096 }),
+    );
+  if ("folderId" in v)
+    details.folderId = nullable(v.folderId, `${where}.folderId`, shortUuid);
+  return details;
 }
 
 /** A `SearchPage` with its DG-216 first-page comment hits (absent on later pages). */

@@ -589,6 +589,8 @@ export function createManagedReadServices(config) {
         clock,
         administratorEvidence,
         roleMaps,
+        // DG-486: the snippet's marked ranges.
+        loadEngine,
         ...rest,
       });
   const budgetFor = (tx) => authenticatedBudgets.get(tx) ?? settings.readBudget;
@@ -2722,9 +2724,12 @@ export function createManagedReadServices(config) {
     )
       factFailure("invalid-input");
     // A continuation of the old search's answer (A5) stays the old search.
-    const legacy = async () => ({
+    // DG-486: its comment threads still follow the ranked search's ladder
+    // options (`comments`): the comment index does not wait for the parts.
+    const legacy = async (comments) => ({
       ...(await legacySearch(tx, actor, now, legacyInput(input), {
         tags: input.tags,
+        comments,
       })),
       indexed: false,
     });
@@ -2735,6 +2740,12 @@ export function createManagedReadServices(config) {
     const at = rankedPosition(position);
     if (at === undefined) factFailure("invalid-input");
     const args = rankedArguments(input);
+    // DG-486: the comment ladder's options, on either path.
+    const commentOptions = {
+      typing: args.typing,
+      mode: args.mode,
+      literal: args.literal,
+    };
     if (typeof input.query !== "string" || !input.query.trim())
       factFailure("invalid-input");
     let tagLabels, rest;
@@ -2764,15 +2775,15 @@ export function createManagedReadServices(config) {
       factFailure();
     const words = queryWords(typed.rest).slice(0, MAX_WORDS);
     // Tag terms alone match no text: the old search answers them.
-    if (!words.length) return legacy();
+    if (!words.length) return legacy(commentOptions);
     if (!(await tx.readModels.documents.rankedSearchReady?.())) {
       if (at !== null) factFailure("invalid-input");
-      return legacy();
+      return legacy(commentOptions);
     }
     const roles = await folderRoles(tx, actor, now, { asSearch: true });
     if (!roles) {
       if (at !== null) factFailure("invalid-input");
-      return legacy();
+      return legacy(commentOptions);
     }
     const scope = {
       drafts: roles.drafts,
@@ -2803,8 +2814,14 @@ export function createManagedReadServices(config) {
       tagLabels.length === 0 &&
       searchComments &&
       commentQueryWords(typed.rest).length > 0
-        ? searchCommentsAside(store, commentSearch, actor, typed.rest, (hit) =>
-            project.validateManagedModel("CommentSearchHit", hit),
+        ? searchCommentsAside(
+            store,
+            commentSearch,
+            actor,
+            typed.rest,
+            (hit) => project.validateManagedModel("CommentSearchHit", hit),
+            // DG-486: the document search's ladder options.
+            commentOptions,
           )
         : null;
     const leg = boundedLeg(tx);
@@ -3197,7 +3214,7 @@ export function createManagedReadServices(config) {
    * each authorized and then matched by the content engine. DG-480: also
    * the answer of a ranked search while the part index is not built.
    */
-  async function legacySearch(tx, actor, now, input, { tags } = {}) {
+  async function legacySearch(tx, actor, now, input, { tags, comments } = {}) {
     const { position, limit } = input;
     pageArguments(position, limit);
     if (typeof input.query !== "string" || !input.query.trim())
@@ -3284,8 +3301,14 @@ export function createManagedReadServices(config) {
       tagKeys.length === 0 &&
       searchComments &&
       commentQueryWords(query).length > 0
-        ? searchCommentsAside(store, commentSearch, actor, query, (hit) =>
-            project.validateManagedModel("CommentSearchHit", hit),
+        ? searchCommentsAside(
+            store,
+            commentSearch,
+            actor,
+            query,
+            (hit) => project.validateManagedModel("CommentSearchHit", hit),
+            // DG-486: a ranked search answered here keeps its ladder options.
+            comments,
           )
         : null;
     const ledger = scanLedger(tx),

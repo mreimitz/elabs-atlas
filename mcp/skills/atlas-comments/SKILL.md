@@ -40,6 +40,10 @@ Resolve ambiguity about “my documents” only when it affects scope: private d
 4. Apply workflow A to each selected document. Bound concurrency, respect server limits and retain continuation/progress information if interrupted. An empty page with a continuation is not completion. Never silently stop at the first page or skip restricted/failed reads in the coverage report.
 5. Group results by document with verified title/ID and thread anchors. Separate ownership-confirmed documents, excluded documents and uncertain scope. Report the scan as partial whenever ownership, document enumeration or comment enumeration is incomplete.
 
+## Find threads by their words
+
+To find threads by what they say, call `find { verb: "search", query, comments: true }` (contract 4.31.0). Its first page adds `comments`: the threads whose entries match the query's words and that the person may read, each with `threadId`, `documentId`, `documentTitle`, the anchored `part`, `status`, `author`, `snippet`, `updatedAt`, the browser `link`, `stage` and, after a corrected spelling, `corrected`. `folder`, `kind`, `area` and dates narrow the documents only, never `comments`. It is a bounded lookup, not an enumeration: an empty or short `comments` never proves that no other thread says it, so read the threads it names with `comment_read` and report it as a search, never as a complete scan.
+
 ## C. Load all comments authored by the user
 
 1. Establish the acting person's verified subject ID. Enumerate all accessible relevant documents as in B, including other people's shared documents and readable publications; limiting to private documents would miss replies elsewhere.

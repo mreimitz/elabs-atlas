@@ -71,7 +71,6 @@
 * [Search modal: catalog and icon pickers search through the modal](DG-516-search-catalog-icon-pickers/) - Browse search modal: catalog and icon pickers search through the modal.
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Search marks on a story, and the hover tooltip outlives the marks' Escape](DG-520-search-marks-on-story/) - Browse search marks on a story, and the hover tooltip outlives the marks' escape.
-* [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
 * [Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version](DG-522-edition-compose-rollout-hardening/) - Browse edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version.
 * [Folders holding a legacy over-long title answer unavailable](DG-523-folders-holding-a-legacy/) - Browse folders holding a legacy over-long title answer unavailable.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

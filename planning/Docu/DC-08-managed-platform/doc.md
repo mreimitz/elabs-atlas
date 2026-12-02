@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T08:59:30Z"
+timestamp: "2026-12-02T09:56:16Z"
 status: "current"
 ---
 
@@ -3055,6 +3055,25 @@ Completed 2026-12-02. Roadmap item: [DG-519](/Roadmap/completed/DG-519-migration
 - `server/managed/migrations/`
 - `server/managed/repositories/read-models.mjs`
 - `scripts/migrate-managed.mjs`
+
+### DG-521 — Prune stored request answers and guard the mailer and sign-in engine addresses
+
+Completed 2026-12-02. Roadmap item: [DG-521](/Roadmap/completed/DG-521-prune-stored-request-answers/item.md).
+
+**Shipped:** Landed as 2bcc4461 (supervisor landing gate on 798d02be green except one write-gate inventory test, fixed in 2bcc4461: managed-revocation-window 29/29). Stored request answers (idempotency_results) are deleted after a 7-day replay window (docs/managed-repeated-requests.md) by the daily job request-answers in bounded batches (1000 a batch, 100 a run) through prune_idempotency_results, the only delete path (migration 126; a trigger refuses deleting a younger answer for every role; DB suite managed-mcp-request-keys). The running mailer connects only to the address the guard checked (managed-mail-address-guard), and OIDC single sign-on discovery, token, keys and user info go through the same guard, pinned to the checked address, with rebinding and redirects refused (managed-sso-network, walk step ssoSignInWalk). Threat-model rows for stored answers and connection probes cite these tests.
+
+**Planned vs delivered:** Milestone 2: no jobs database role exists (the daily jobs run as atlas_runtime), so the delete runs through a SECURITY DEFINER function owned by the migrator that the runtime may only execute; the runtime holds no DELETE on idempotency_results (supervisor approval 2026-12-02).; Milestone 5: @better-auth/sso takes no fetch option, so the guard wraps globalThis.fetch once, idempotently, and routes requests through guardedFetch only inside an AsyncLocalStorage scope limited to the engine's sign-in/sso and /sso/* paths; outside the scope (Google sign-in included) the call passes through unchanged. guardedFetch moved to server/managed/guarded-fetch.mjs (setup-probes re-exports it). Option A of three, supervisor decision 2026-12-02.
+
+**Known gaps:** Known gap: when the guard refuses the single sign-on user-info request, the engine answers 500 with an empty body instead of the error redirect the other refusals give, because the plugin rethrows a user-info failure (the same answer as any user-info network failure before this item). No session or user is created. No fix in DG-521 (supervisor, 2026-12-02).
+
+**Where the code lives:**
+
+- `server/managed/request-answer-prune.mjs`
+- `server/managed/migrations/126-request-answer-pruning.sql`
+- `server/managed/sso-network.mjs`
+- `server/managed/guarded-fetch.mjs`
+- `server/managed/mail-smtp.mjs`
+- `server/managed/identity-port/better-auth.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Prune stored request answers and guard the mailer and sign-in engine addresses"
 description: "Stored request answers (idempotency_results) are deleted after a stated replay window, and the running mailer and the enterprise single sign-on engine reach only addresses the connection-test address guard allows."
 tags: ["roadmap", "DG-521"]
-timestamp: "2026-12-02T08:01:43Z"
-status: "active"
+timestamp: "2026-12-02T09:56:16Z"
+status: "done"
 mcp: "n/a: hardens existing mail, sign-in and request-replay paths; no new hosted capability"
 ---
 

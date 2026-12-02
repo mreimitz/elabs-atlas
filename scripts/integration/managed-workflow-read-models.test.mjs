@@ -1884,30 +1884,24 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
     await t.test(
       "full logical restore preserves metadata/proposal seals through naturally allocated historical XID collision",
       async () => {
-        // Put the original creation xid beyond the fresh restore's allocations without
-        // changing any persisted creation identity or disabling a source trigger.
-        for (let i = 0; i < 500; i++)
-          await client.query("SELECT pg_current_xact_id()");
-        const d = await document(),
-          sealed = await submit(d);
-        const historical = (
-          await client.query(
-            "SELECT creation_xid::text FROM proposals WHERE id=$1",
-            [sealed.id],
-          )
-        ).rows[0].creation_xid;
+        const xid = async (c) =>
+          BigInt(
+            (await c.query("SELECT pg_current_xact_id()::text AS xid")).rows[0]
+              .xid,
+          );
         const parsed = new URL(url),
           username = decodeURIComponent(parsed.username);
-        const dump = docker([
-          "exec",
-          container,
-          "pg_dump",
-          "-U",
-          username,
-          "-d",
-          db,
-          "-Fc",
-        ]);
+        const pgDump = () =>
+          docker([
+            "exec",
+            container,
+            "pg_dump",
+            "-U",
+            username,
+            "-d",
+            db,
+            "-Fc",
+          ]);
         restoredName = `atlas-workflow-restore-${randomUUID()}`;
         const password = randomBytes(24).toString("hex"),
           user = "atlas_workflow_restore";
@@ -1950,22 +1944,51 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
           }
         }
         assert.ok(restoredClient);
-        docker(
-          [
-            "exec",
-            "-i",
-            restoredName,
-            "pg_restore",
-            "-U",
-            user,
-            "-d",
-            user,
-            "--no-owner",
-            "--no-privileges",
-            "--exit-on-error",
-          ],
-          dump,
-        );
+        const pgRestore = (database, dump) =>
+          docker(
+            [
+              "exec",
+              "-i",
+              restoredName,
+              "pg_restore",
+              "-U",
+              user,
+              "-d",
+              database,
+              "--no-owner",
+              "--no-privileges",
+              "--exit-on-error",
+            ],
+            dump,
+          );
+        // DG-518: the restore below allocates one transaction ID per restored
+        // object, so the original creation xid must lie beyond where the fresh
+        // server stands after it. A fixed bump of the source's IDs was too
+        // small when this suite ran alone or first (the source server then
+        // stands below the restore's cost). Measure the cost: restore the
+        // database as it is now into a probe database of the fresh server.
+        await restoredClient.query("CREATE DATABASE atlas_workflow_probe");
+        const beforeProbe = await xid(restoredClient);
+        pgRestore("atlas_workflow_probe", pgDump());
+        const restoreCost = (await xid(restoredClient)) - beforeProbe;
+        await restoredClient.query("DROP DATABASE atlas_workflow_probe");
+        // The real restore starts from here and costs about as much again
+        // (the proposal below adds a few rows): aim past twice the cost.
+        const target = (await xid(restoredClient)) + 2n * restoreCost + 500n;
+        // Put the original creation xid beyond the fresh restore's allocations
+        // by allocating source IDs, without changing any persisted creation
+        // identity or disabling a source trigger.
+        while ((await xid(client)) < target);
+        const d = await document(),
+          sealed = await submit(d);
+        const historical = (
+          await client.query(
+            "SELECT creation_xid::text FROM proposals WHERE id=$1",
+            [sealed.id],
+          )
+        ).rows[0].creation_xid;
+        assert.ok(BigInt(historical) > target);
+        pgRestore(user, pgDump());
         const runtime = createPostgresStore({
           connectionString: restoredUrl,
           ssl: false,

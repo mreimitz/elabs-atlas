@@ -95,7 +95,7 @@ import {
   type Area,
   type TabId,
 } from "./model";
-import { openCommentThread } from "./open-thread";
+import { commentThreadLink, openCommentThread } from "./open-thread";
 import {
   CatalogRow,
   CommentRow,
@@ -509,25 +509,34 @@ export function SearchModal({
     if (
       row?.type !== "hit" &&
       row?.type !== "recent" &&
-      row?.type !== "reference"
+      row?.type !== "reference" &&
+      row?.type !== "comment"
     )
       return;
+    // DG-486: a comment thread's tab is its asset's, landing on the thread when first shown.
     const asset =
-      row.type === "reference"
+      row.type === "comment"
         ? {
-            id: row.item.id,
-            title: row.item.title,
-            kind: row.item.kind,
-            folderId: row.item.folderId,
+            id: row.comment.documentId,
+            title: row.comment.documentTitle,
+            kind: row.comment.documentKind,
+            folderId: row.comment.folderId ?? null,
           }
-        : row.type === "hit"
+        : row.type === "reference"
           ? {
-              id: row.hit.id,
-              title: row.hit.title,
-              kind: row.hit.kind,
-              folderId: row.hit.folderId,
+              id: row.item.id,
+              title: row.item.title,
+              kind: row.item.kind,
+              folderId: row.item.folderId,
             }
-          : row.item;
+          : row.type === "hit"
+            ? {
+                id: row.hit.id,
+                title: row.hit.title,
+                kind: row.hit.kind,
+                folderId: row.hit.folderId,
+              }
+            : row.item;
     const path = managedPath(asset.id);
     const hadTab = modeStore.get().openPaths.includes(path);
     if (!hadTab) {
@@ -543,6 +552,15 @@ export function SearchModal({
       if (link !== linkOf(row.hit, parts[row.key] ?? 0))
         pendingFindings.set(path, { link, words: findWords });
     }
+    if (row.type === "comment")
+      pendingFindings.set(path, {
+        link: commentThreadLink(row.comment.documentId, row.comment.threadId),
+        words: [],
+        thread: {
+          documentId: row.comment.documentId,
+          threadId: row.comment.threadId,
+        },
+      });
     const next = afterOpenTab({ opened }, asset, hadTab);
     setOpened(next.opened);
     setTabNote(openTabStatus(next.opened.length, hadTab));
@@ -609,10 +627,11 @@ export function SearchModal({
           openDeps,
         );
       case "comment":
-        return run(
-          () => openCommentThread(row.comment.documentId, row.comment.threadId),
-          focusWorkspace,
-        );
+        return run(() => {
+          // DG-486: an Open that went decides where the asset lands; a pending one is dropped.
+          if (openCommentThread(row.comment.documentId, row.comment.threadId))
+            pendingFindings.take(managedPath(row.comment.documentId));
+        }, focusWorkspace);
       case "action":
         return row.action.run();
       // DG-485: Insert (a choose-only picker: Choose); the picker completes it.
@@ -653,12 +672,18 @@ export function SearchModal({
       if (id) handOff(() => explorerActions.open(id));
     },
     copy,
-    ...(current?.type === "hit" || current?.type === "recent"
+    ...(current?.type === "hit" ||
+    current?.type === "recent" ||
+    current?.type === "comment"
       ? {
           openTab: {
             run: () => openInTab(current),
             tabbed: hasTab(
-              current.type === "hit" ? current.hit.id : current.item.id,
+              current.type === "hit"
+                ? current.hit.id
+                : current.type === "comment"
+                  ? current.comment.documentId
+                  : current.item.id,
             ),
           },
         }
@@ -1327,7 +1352,10 @@ export function SearchModal({
                             key={row.key}
                             value={row.key}
                             comment={row.comment}
+                            dateField={dateField}
+                            path={pathOf(row.comment.folderId)}
                             onSelect={select}
+                            tabbed={hasTab(row.comment.documentId)}
                           />
                         );
                       return (

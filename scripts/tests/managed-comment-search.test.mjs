@@ -280,6 +280,9 @@ test("DG-486: a ranked search hands its ladder options to the comment side, with
     sessionId: randomUUID(),
   };
   let ready = true;
+  // The folder tree as prefetched; null when it cannot be read, so the
+  // folder roles are unknown.
+  let tree = [];
   const tx = {
     policyEpoch: 1,
     canWrite: () => false,
@@ -292,7 +295,7 @@ test("DG-486: a ranked search hands its ladder options to the comment side, with
         subjects: {
           get: async ({ id }) => ({ id, tenantId, objectId: actor.objectId }),
         },
-        folders: { prefetchTree: async () => [] },
+        folders: { prefetchTree: async () => tree },
       }),
       documents: { rankedSearchReady: async () => ready },
     },
@@ -303,7 +306,9 @@ test("DG-486: a ranked search hands its ladder options to the comment side, with
   // itself may fail after the comment side was asked.
   const asked = [];
   const reads = createManagedReadServices({
-    store: { read: (fn) => fn(tx) },
+    // A fresh transaction per read, as the store gives: the prefetched tree
+    // is kept per transaction.
+    store: { read: (fn) => fn({ ...tx }) },
     tenantId,
     clock: () => NOW,
     loadEngine: async () => engine,
@@ -330,6 +335,17 @@ test("DG-486: a ranked search hands its ladder options to the comment side, with
       index ? "the ranked path" : "the old path, part index not built",
     );
   }
+  // The old path again, the folder roles unknown (the tree unreadable).
+  ready = true;
+  tree = null;
+  asked.length = 0;
+  await search({ query: "kubrnetes", ...options });
+  assert.deepEqual(
+    asked,
+    [{ query: "kubrnetes", options }],
+    "the old path, folder roles unknown",
+  );
+  tree = [];
   // The plain (old) search keeps the ladder's defaults.
   asked.length = 0;
   await reads

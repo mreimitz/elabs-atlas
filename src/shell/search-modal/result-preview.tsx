@@ -5,7 +5,7 @@
  * reads only what the answer holds and the cover's own route, 120 ms after the selection
  * settles; a newer selection unmounts the older cover, which cancels its read.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Braces,
   Folder,
@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
 import { AssetCoverById, AssetPlaceholder } from "../../home/asset-cover";
+import { comments } from "../../comments/store";
+import type { CommentEntry, CommentThreadView } from "../../comments/model";
 import { assetKind } from "../../managed/asset-kinds";
 import type {
   CommentSearchHit,
@@ -33,6 +35,9 @@ import { HighlightedText } from "../search-evidence";
 import {
   canEdit,
   commentAuthorName,
+  commentDateOf,
+  commentPartOf,
+  entryMarks,
   figureOf,
   idEvidence,
   joinRanges,
@@ -462,7 +467,19 @@ function SlideFigure({
   );
 }
 
-function CommentPreview({ comment }: { comment: CommentSearchHit }) {
+/**
+ * DG-486 (contract 4 section 6, build spec "comment thread"): the matching entry as the answer
+ * holds it: the author's avatar and name, the entry's time, and its snippet with the answer's
+ * marks. `ThreadPreview` shows it until the whole thread has loaded, and keeps it when the read
+ * fails or is refused.
+ */
+function CommentPreview({
+  comment,
+  dateField,
+}: {
+  comment: CommentSearchHit;
+  dateField?: DateField;
+}) {
   const name = commentAuthorName(comment);
   return (
     <div className="rounded-sm border bg-card p-3.5" data-search-thread="">
@@ -481,14 +498,161 @@ function CommentPreview({ comment }: { comment: CommentSearchHit }) {
         )}
         <span className="font-semibold text-foreground">{name}</span>
         <span className="text-meta text-foreground-3 tabular-nums">
-          {shortDate(comment.createdAt)}
+          {shortDate(commentDateOf(comment, dateField))}
         </span>
       </p>
-      <p className="mt-2 break-words text-body text-foreground-1">
-        {comment.snippet}
+      <p
+        className="mt-2 break-words text-body text-foreground-1"
+        data-search-thread-text=""
+      >
+        <HighlightedText
+          text={comment.snippet}
+          ranges={joinRanges(comment.snippet, comment.snippetRanges ?? [])}
+          ink="mark"
+        />
       </p>
     </div>
   );
+}
+
+/**
+ * DG-486 (contract 4 section 5, "a comment shows the thread"): the found thread, read through
+ * the Comments panel's own route (`GET /api/v1/comments/<id>`, the same read permission) once
+ * the selection has settled; a newer selection aborts the older read. `null` while it loads;
+ * `failed` when the read was refused or failed, and the preview keeps the matched entry alone.
+ */
+function useCommentThread(
+  threadId: string | null,
+  ready: boolean,
+): { view: CommentThreadView | null; failed: boolean } | null {
+  const [load, setLoad] = useState<{
+    threadId: string;
+    view: CommentThreadView | null;
+    failed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!ready || threadId === null) return;
+    const abort = new AbortController();
+    comments
+      .client()
+      .get(threadId, abort.signal)
+      .then(
+        (view) => {
+          if (!abort.signal.aborted) setLoad({ threadId, view, failed: false });
+        },
+        () => {
+          if (!abort.signal.aborted)
+            setLoad({ threadId, view: null, failed: true });
+        },
+      );
+    return () => abort.abort();
+  }, [ready, threadId]);
+  return load !== null && load.threadId === threadId ? load : null;
+}
+
+/** One entry of the thread in the preview; the matched one carries the answer's marks. */
+function ThreadEntry({
+  entry,
+  comment,
+}: {
+  entry: CommentEntry;
+  comment: CommentSearchHit;
+}) {
+  const matched = entry.id === comment.entryId;
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    // Inside the preview's own scroll box: the matched entry comes into view.
+    if (matched) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [matched]);
+  const name = entry.author?.displayName || SEARCH_LABELS.commentAuthorUnknown;
+  return (
+    <li
+      ref={ref}
+      className="py-3 first:pt-0 last:pb-0"
+      data-search-thread-entry={entry.id}
+      data-search-thread-match={matched ? "" : undefined}
+    >
+      <p className="flex items-center gap-2 text-body">
+        {entry.author ? (
+          <PersonAvatar
+            subjectId={entry.authorId}
+            name={name}
+            className="size-5"
+          />
+        ) : (
+          <MessageSquare
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
+        )}
+        <span className="font-semibold text-foreground">{name}</span>
+        <span className="text-meta text-foreground-3 tabular-nums">
+          {shortDate(entry.editedAt ?? entry.createdAt)}
+        </span>
+      </p>
+      <p
+        className="mt-2 break-words whitespace-pre-wrap text-body text-foreground-1"
+        data-search-thread-text={matched ? "" : undefined}
+      >
+        {matched ? (
+          <HighlightedText
+            text={entry.body}
+            ranges={entryMarks(
+              entry.body,
+              comment.snippet,
+              comment.snippetRanges ?? [],
+            )}
+            ink="mark"
+          />
+        ) : (
+          entry.body
+        )}
+      </p>
+    </li>
+  );
+}
+
+/**
+ * DG-486: the whole thread, its entries in order with hairlines between them (deleted entries
+ * left out), the matched entry marked and scrolled into view. Until the thread has loaded, or
+ * when its read failed, or when it no longer holds the matched entry, the matched entry alone
+ * as the answer holds it (`CommentPreview`).
+ */
+function ThreadPreview({
+  comment,
+  ready,
+  dateField,
+}: {
+  comment: CommentSearchHit;
+  ready: boolean;
+  dateField?: DateField;
+}) {
+  const load = useCommentThread(comment.threadId, ready);
+  const entries =
+    load?.view?.entries.filter((entry) => entry.deletedAt === null) ?? [];
+  if (!entries.some((entry) => entry.id === comment.entryId))
+    return <CommentPreview comment={comment} dateField={dateField} />;
+  return (
+    <div
+      className="rounded-sm border bg-card p-3.5"
+      data-search-thread=""
+      data-search-thread-loaded=""
+    >
+      <ol className="divide-y">
+        {entries.map((entry) => (
+          <ThreadEntry key={entry.id} entry={entry} comment={comment} />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** DG-486: where a found thread sits, for the preview's path line: "<asset> · <part>". */
+function commentPlace(comment: CommentSearchHit): string {
+  const part = commentPartOf(comment);
+  return part
+    ? `${comment.documentTitle} · ${part.label}`
+    : comment.documentTitle;
 }
 
 /** What the preview needs of the selected row, whatever its kind. */
@@ -662,11 +826,7 @@ export function ResultPreview({
             <p className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
               <Folder aria-hidden="true" className="size-[13px] shrink-0" />
               <span className="truncate" data-search-preview-path="">
-                {comment
-                  ? comment.anchorLabel
-                    ? `${comment.documentTitle} · ${comment.anchorLabel}`
-                    : comment.documentTitle
-                  : path}
+                {comment ? commentPlace(comment) : path}
               </span>
             </p>
             <h2
@@ -692,7 +852,11 @@ export function ResultPreview({
             ) : null}
             <div className="mt-3.5" data-search-figure="">
               {comment ? (
-                <CommentPreview comment={comment} />
+                <ThreadPreview
+                  comment={comment}
+                  ready={ready}
+                  dateField={dateField}
+                />
               ) : ready && hit && sheetPart ? (
                 figureOf(hit.kind, sheetPart) === "slide" ? (
                   <SlideFigure hit={hit} part={sheetPart} />

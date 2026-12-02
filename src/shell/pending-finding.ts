@@ -13,6 +13,11 @@ export interface PendingFinding {
   link: string;
   /** The folded words the destination marks. */
   words: readonly string[];
+  /**
+   * DG-486: a comment thread's Open tab: the tab lands on this thread (its link is `link`), not
+   * on marked words.
+   */
+  thread?: { documentId: string; threadId: string };
 }
 
 /** Where the shown tab and the strip are read, and told of a change. */

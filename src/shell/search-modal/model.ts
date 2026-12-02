@@ -21,6 +21,7 @@ import type { CatalogEntry } from "../../catalog/catalog-entry";
 import { directiveLine } from "../../managed/reference-picker/model";
 import { SEARCH_LABELS } from "./labels";
 import { findWordsOf, withFind } from "../../routes/find-param";
+import { searchDisplayText } from "../../spec/search-fields";
 
 /** The answer the modal draws (the `SearchPage` of contract 3, its comments included). */
 export type Answer = Pick<SearchPageWithComments, "items"> &
@@ -598,6 +599,90 @@ export function commentTitle(
   );
 }
 
+/**
+ * DG-486: the part a comment row names: the anchored part's type and its label, or, when the
+ * thread stored no label, the part's id inside its document (an element, an entry, a block) and
+ * else its type word ("Area", "Story step"). An older answer without `part` names the stored
+ * anchor label alone; a thread with neither names no part (`null`).
+ */
+export function commentPartOf(
+  comment: Pick<CommentSearchHit, "part" | "anchorLabel">,
+): {
+  type: NonNullable<CommentSearchHit["part"]>["type"] | null;
+  label: string;
+} | null {
+  const part = comment.part;
+  if (!part)
+    return comment.anchorLabel
+      ? { type: null, label: comment.anchorLabel }
+      : null;
+  const label =
+    part.label?.trim() ||
+    part.id?.trim() ||
+    SEARCH_LABELS.commentPartWords[part.type];
+  return { type: part.type, label };
+}
+
+/**
+ * DG-486: the date a comment row shows for the time chip's field: the matching entry's last
+ * edit for Updated (its creation when the answer has no `updatedAt`), its creation for Created.
+ */
+export function commentDateOf(
+  comment: Pick<CommentSearchHit, "updatedAt" | "createdAt">,
+  dateField: DateField = "updated",
+): string {
+  return dateField === "created"
+    ? comment.createdAt
+    : (comment.updatedAt ?? comment.createdAt);
+}
+
+/**
+ * DG-486: the answer's marks carried from the snippet onto the whole entry `body`, for the
+ * thread in the preview. The server cut the snippet from the body's display text (control
+ * characters as spaces, one unit for one unit) and put an ellipsis where it cut, so the
+ * snippet without its ellipses sits in that text and its ranges move by where it sits. When it
+ * is not found (the entry was edited since), each marked word is looked up in the body instead.
+ * Nothing is matched beyond the answer's own words.
+ */
+export function entryMarks(
+  body: string,
+  snippet: string,
+  ranges: readonly { start: number; end: number }[],
+): { start: number; end: number }[] {
+  const text = searchDisplayText(body);
+  const lead = snippet.startsWith("…") ? 1 : 0;
+  const trail = snippet.length > lead && snippet.endsWith("…") ? 1 : 0;
+  const core = snippet.slice(lead, snippet.length - trail);
+  const at = core ? text.indexOf(core) : -1;
+  if (at >= 0) {
+    const shift = at - lead;
+    const end = at + core.length;
+    return joinRanges(
+      text,
+      ranges
+        .map((r) => ({
+          start: Math.max(at, r.start + shift),
+          end: Math.min(end, r.end + shift),
+        }))
+        .filter((r) => r.end > r.start),
+    );
+  }
+  const lower = text.toLowerCase();
+  if (lower.length !== text.length) return [];
+  const found: { start: number; end: number }[] = [];
+  for (const r of ranges) {
+    const word = snippet.slice(r.start, r.end).toLowerCase();
+    if (!word.trim()) continue;
+    for (
+      let from = lower.indexOf(word);
+      from >= 0;
+      from = lower.indexOf(word, from + word.length)
+    )
+      found.push({ start: from, end: from + word.length });
+  }
+  return joinRanges(text, found);
+}
+
 // ── DG-483: the filters ──────────────────────────────────────────────────────────────────
 
 /** The area the In chip names; `null` is Everywhere. */
@@ -927,14 +1012,17 @@ export function openTabStatus(n: number, hadTab: boolean): string {
 
 /**
  * The key row with "⇧ ↵ open tab" after the Enter entry when the selected row is an asset (a
- * hit or a recent asset); other rows, and the key row without an Enter entry, are unchanged.
+ * hit or a recent asset) or a comment thread (DG-486); other rows, and the key row without an
+ * Enter entry, are unchanged.
  */
 export function withOpenTabHint(
   hints: readonly KeyHint[],
   row: HintState["row"],
 ): KeyHint[] {
   const out = [...hints];
-  if (row?.type !== "hit" && row?.type !== "recent") return out;
+  // DG-486: a comment opens its asset's tab at the thread.
+  if (row?.type !== "hit" && row?.type !== "recent" && row?.type !== "comment")
+    return out;
   const enter = out.findIndex(
     (hint) => hint.keys.length === 1 && hint.keys[0] === "↵",
   );

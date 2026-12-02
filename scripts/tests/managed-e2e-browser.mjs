@@ -64299,6 +64299,216 @@ async function searchStoryFindWalk(browser, origin, { name }) {
 }
 
 /**
+ * Step 24g (DG-486, RS-38 contract 4 sections 5, 6 and 6a; state image 24): comment threads in
+ * the ranked search. A word that occurs only in a comment lists its thread under "Comments",
+ * after the assets and the catalog and never among the asset rows; the row names the anchored
+ * part, the thread's state and the word, marked; the preview shows the thread. Open tab adds the
+ * asset's tab behind the search, and showing that tab lands on the thread; Enter closes the
+ * search and lands on the thread too. In the light and the dark theme.
+ */
+async function searchCommentsWalk(browser, origin, { name }) {
+  let page;
+  for (const theme of [LIGHT, DARK]) {
+    // A fresh session per theme: the light pass's tab would make the dark pass's Open tab
+    // "Already open in a tab".
+    ({ page } = await person(browser, `search-comments-${theme}`));
+    await signIn(page, origin, name);
+    // The Personal root: the diagram sits there, so the row's folder path names it.
+    const personal = (await apiRaw(page, "GET", "/api/v1/personal")).body?.root;
+    const root = personal?.id ?? null;
+    const tag = `(${theme})`;
+    const who = `${name.split(" ")[0]}: comments in the search ${tag}`;
+    const stamp = letterStamp();
+    const word = `Quokka${stamp}`;
+    // Neither the title nor the YAML holds the word: only the comment matches it.
+    const title = `Commented ${stamp}`;
+    const made = await apiAgain(page, "POST", "/api/v1/documents", {
+      folderId: root,
+      title,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api, title: Order API }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    const posted = made.body?.id
+      ? await apiAgain(
+          page,
+          "POST",
+          `/api/v1/documents/${made.body.id}/comments`,
+          {
+            anchor: { kind: "element", elementId: "api" },
+            anchorLabel: "Order API",
+            mode: "comment",
+            body: `Is the ${word} retry budget still five?`,
+          },
+        )
+      : null;
+    const thread = posted?.body?.thread ?? null;
+    // A reply without the word: the preview reads the whole thread, so it shows there too.
+    const reply = thread?.id
+      ? await apiAgain(page, "POST", `/api/v1/comments/${thread.id}/entries`, {
+          body: "Yes, five retries and then the queue.",
+        })
+      : null;
+    check(
+      `Setup: ${who} — a diagram whose only mention of the word is a comment, with a reply`,
+      made.status === 201 &&
+        posted?.status === 201 &&
+        Boolean(thread?.id) &&
+        reply?.status === 201,
+      `${outcome(made)} ${posted ? outcome(posted) : "no comment"} ${reply ? outcome(reply) : "no reply"}`,
+    );
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme, {
+      timeout: 30000,
+    });
+    const search = page.getByRole("dialog", { name: "Search Atlas" });
+    const input = search.locator("[cmdk-input]");
+    const status = search.locator("[data-search-status]");
+    const section = search.locator('[data-search-section="comments"]');
+    const row = search.locator(
+      `[data-search-row="comment"][data-search-thread-id="${thread?.id}"]`,
+    );
+    const panel = page.getByRole("region", { name: "Comments" });
+    const threadCard = panel.locator('[data-slot="comment-thread"]', {
+      hasText: "retry budget still five",
+    });
+    const ask = async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(search).toBeVisible({ timeout: 30000 });
+      await input.fill(word);
+      await expect(row).toHaveCount(1, { timeout: 30000 });
+      // The pointer on the row selects it, as the arrows do.
+      await row.hover();
+      await expect(row).toHaveAttribute("aria-selected", "true");
+    };
+    await ask();
+    await verify(
+      `${who}: the thread is listed under Comments, the last section, and never among the asset rows`,
+      async () => {
+        await expect(section).toBeVisible();
+        await expect(section.locator("[data-search-row]")).toHaveCount(1);
+        const order = await search
+          .locator("[data-search-list] [data-search-section]")
+          .evaluateAll((groups) =>
+            groups.map((group) => group.getAttribute("data-search-section")),
+          );
+        if (order.at(-1) !== "comments")
+          throw new Error(`sections ${order.join(", ")}`);
+        await expect(
+          search.locator('[data-search-row="hit"]', { hasText: word }),
+        ).toHaveCount(0);
+      },
+    );
+    await verify(
+      `${who}: the row names the part, the thread's state, the folder path and the word, marked as document evidence`,
+      async () => {
+        await expect(row.locator("[data-search-comment-part]")).toHaveText(
+          "Order API",
+        );
+        await expect(row.locator("[data-search-thread-state]")).toHaveText(
+          "Open",
+        );
+        // The asset's folder path, as an asset row draws it (`pathOf(folderId)`).
+        await expect(row.locator("[data-search-path]")).toHaveText(
+          personal?.name ?? "(no Personal root)",
+        );
+        await expect(
+          row.locator("[data-search-snippet] mark[data-search-mark]"),
+        ).toHaveText([new RegExp(word, "i")]);
+      },
+    );
+    await verify(
+      `${who}: the selected thread shows whole in the preview, the matched entry marked, with Open and Open tab`,
+      async () => {
+        await expect(search.locator("[data-search-preview-path]")).toHaveText(
+          `${title} · Order API`,
+        );
+        await expect(
+          search.locator("[data-search-thread-text] mark[data-search-mark]"),
+        ).toHaveText([new RegExp(word, "i")]);
+        // The whole thread, read through the Comments panel's route: the reply shows too,
+        // unmarked; the matched entry carries the marks.
+        await expect(
+          search.locator("[data-search-thread][data-search-thread-loaded]"),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(search.locator("[data-search-thread-entry]")).toHaveCount(
+          2,
+        );
+        await expect(
+          search.locator("[data-search-thread-entry]", {
+            hasText: "five retries and then the queue",
+          }),
+        ).toBeVisible();
+        await expect(
+          search.locator("[data-search-thread-match] mark[data-search-mark]"),
+        ).toHaveText([new RegExp(word, "i")]);
+        await expect(search.locator("[data-search-open]")).toBeVisible();
+        await expect(search.locator("[data-search-open-tab]")).toBeVisible();
+      },
+    );
+    const surface = await darkSurface(search);
+    check(
+      `${who}: the search and its comment row are drawn in the theme`,
+      surface.dark === (theme === DARK),
+      surface.color,
+    );
+    await shot(page, `search-comments-${theme}`);
+
+    const homeUrl = page.url();
+    await page.keyboard.press("Shift+Enter");
+    await verify(
+      `${who}: Open tab adds the asset's tab behind the search, which stays on the thread's row`,
+      async () => {
+        await expect(status).toHaveText("Opened in a tab · 1 open", {
+          timeout: 30000,
+        });
+        await expect(search).toBeVisible();
+        await expect(input).toHaveValue(word);
+        await expect(row).toHaveAttribute("aria-selected", "true");
+        await expect(row.locator("[data-search-tab-mark]")).toHaveCount(1);
+        if (page.url() !== homeUrl)
+          throw new Error(`the address moved to ${page.url()}`);
+      },
+    );
+    // Escape order (DG-186): the first clears the question, the second closes the search.
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden({ timeout: 10000 });
+    await page
+      .locator('[data-slot="doc-tabs"] [role="tab"]', { hasText: title })
+      .click();
+    await verify(
+      `${who}: showing the added tab lands on the thread`,
+      async () => {
+        await expect(
+          page.getByRole("heading", { level: 1, name: title }),
+        ).toBeVisible({ timeout: 120000 });
+        await expect(threadCard).toBeVisible({ timeout: 30000 });
+      },
+    );
+
+    await freshHome(page, origin, name);
+    await ask();
+    await page.keyboard.press("Enter");
+    await verify(
+      `${who}: Enter closes the search and lands on the thread`,
+      async () => {
+        await expect(search).toBeHidden({ timeout: 10000 });
+        await expect(
+          page.getByRole("heading", { level: 1, name: title }),
+        ).toBeVisible({ timeout: 120000 });
+        await expect(threadCard).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await shot(page, `search-comments-thread-${theme}`);
+  }
+  return page;
+}
+
+/**
  * Step 24b (DG-278, owner decision 2026-10-29 "Bring them back"): a session that ends while a
  * person edits. Chris types into his own diagram, his session ends on the server (the browser
  * keeps its now dead cookie, as after a timeout), and he types again: the page shows the
@@ -99810,6 +100020,14 @@ function walkSteps(origin) {
         }),
       );
     }),
+    // Step 24g (DG-486): comment threads in the ranked search; Open and Open tab land on the thread.
+    step(searchCommentsWalk, async () =>
+      pages.push(
+        await searchCommentsWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      ),
+    ),
     // Step 25a (DG-286 M1): right-click Edit… opens the element edit modal; Save, undo, discard, delete.
     step(elementEditModalWalk, async () =>
       pages.push(

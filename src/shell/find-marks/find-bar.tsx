@@ -23,6 +23,7 @@ import { externalDocumentStore } from "../../state/external-documents";
 import { markdownTextStore } from "../../managed/editing/use-managed-editing";
 import { HOME_TAB, modeStore, routeTabPath } from "../mode-store";
 import { pendingFindings } from "../pending-finding";
+import { openCommentThread } from "../search-modal/open-thread";
 import { WORKSPACE_ID } from "../focus";
 import { useLayer } from "../layer-stack";
 import {
@@ -122,6 +123,15 @@ export function FindLayer() {
           },
         },
         (tab, finding) => {
+          // DG-486: a comment thread's Open tab lands on the thread, by its existing path.
+          if (finding.thread) {
+            openCommentThread(
+              finding.thread.documentId,
+              finding.thread.threadId,
+              { replace: true },
+            );
+            return;
+          }
           findActions.start(tab, finding.words);
           navigate(parseRoute(finding.link), { replace: true });
         },

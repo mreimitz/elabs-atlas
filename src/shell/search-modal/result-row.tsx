@@ -21,6 +21,8 @@ import { SEARCH_LABELS } from "./labels";
 import { HighlightedText } from "../search-evidence";
 import {
   commentAuthorName,
+  commentDateOf,
+  commentPartOf,
   commentTitle,
   idEvidence,
   joinRanges,
@@ -28,7 +30,7 @@ import {
   dateOf,
   type DateField,
 } from "./model";
-import { partIcon, partWord } from "./part-icon";
+import { commentPartIcon, partIcon, partWord } from "./part-icon";
 import type { ModalRow } from "./types";
 import { WithTooltip } from "../with-tooltip";
 
@@ -261,16 +263,35 @@ export function HitRow({
   );
 }
 
+/**
+ * DG-486 (RS-38 contract 4 section 5, build spec section 3, state image 24): a found comment
+ * thread. The author's avatar in the icon column; the title "<author> on <asset>" and the
+ * thread's state as the state word; at the end the asset's folder path (as an asset row draws
+ * it; none when the answer gives no folder), the date and the tab mark. Line two: the part
+ * the thread is anchored to (its icon and label, or a fallback when it has no label) and, after
+ * the hairline, the comment's snippet with the answer's marks. Line three only for stage `any`.
+ */
 export function CommentRow({
   comment,
   value,
   onSelect,
+  dateField = "updated",
+  tabbed,
+  path,
 }: {
   comment: CommentSearchHit;
   value: string;
   onSelect: () => void;
+  /** The folder path of the thread's asset, as it is drawn; empty draws none. */
+  path?: string;
+  /** Which date the row shows (the time chip's Updated or Created). */
+  dateField?: DateField;
+  /** The thread's asset has a tab; the row carries the tab mark. */
+  tabbed?: boolean;
 }) {
   const author = commentAuthorName(comment);
+  const part = commentPartOf(comment);
+  const PartIcon = part?.type ? commentPartIcon(part.type) : MessageSquare;
   return (
     <CommandItem
       value={value}
@@ -278,12 +299,14 @@ export function CommentRow({
       className={ROW}
       data-search-row="comment"
       data-search-hit="comment"
+      data-search-thread-id={comment.threadId}
+      data-search-document-id={comment.documentId}
     >
       {comment.author ? (
         <PersonAvatar
           subjectId={comment.author.id}
           name={author}
-          className="mt-px size-4"
+          className="mt-px -ms-px size-[18px]"
         />
       ) : (
         <MessageSquare
@@ -295,30 +318,53 @@ export function CommentRow({
         <span className="min-w-0 truncate" data-search-title="">
           {commentTitle(comment)}
         </span>
-        {comment.status === "resolved" ? (
-          <span className="shrink-0 text-meta font-medium text-muted-foreground">
-            {SEARCH_LABELS.thread.resolved}
-          </span>
-        ) : null}
+        <span
+          className="shrink-0 text-meta font-medium text-muted-foreground"
+          data-search-thread-state={comment.status}
+        >
+          {comment.status === "resolved"
+            ? SEARCH_LABELS.thread.resolved
+            : SEARCH_LABELS.thread.open}
+        </span>
       </span>
-      <Side date={shortDate(comment.createdAt)} />
-      <span className="col-start-2 col-end-4 flex min-w-0 items-center gap-1.5 text-caption">
-        <MessageSquare
-          aria-hidden="true"
-          className="size-[13px] shrink-0 text-muted-foreground"
-        />
-        {comment.anchorLabel ? (
-          <span className="shrink-0 font-medium text-foreground-1">
-            {comment.anchorLabel}
-          </span>
+      <Side
+        path={path}
+        date={shortDate(commentDateOf(comment, dateField))}
+        tabbed={tabbed}
+      />
+      <span
+        data-search-evidence=""
+        className="col-start-2 col-end-4 flex min-w-0 items-center gap-1.5 text-caption"
+      >
+        {part ? (
+          <>
+            <PartIcon
+              aria-hidden="true"
+              className="size-[13px] shrink-0 text-muted-foreground"
+            />
+            <span
+              className="max-w-[45%] shrink-0 truncate font-medium text-foreground-1"
+              data-search-comment-part={part.type ?? ""}
+            >
+              {part.label}
+            </span>
+          </>
         ) : null}
         <span
           data-search-snippet=""
-          className="min-w-0 truncate border-s border-rule ps-2 text-muted-foreground"
+          className={cn(
+            "min-w-0 truncate text-muted-foreground",
+            part && "border-s border-rule ps-2",
+          )}
         >
-          {comment.snippet}
+          <HighlightedText
+            text={comment.snippet}
+            ranges={joinRanges(comment.snippet, comment.snippetRanges ?? [])}
+            ink="mark"
+          />
         </span>
       </span>
+      <Missing words={comment.missing} />
     </CommandItem>
   );
 }

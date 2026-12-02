@@ -51,6 +51,17 @@ export const SEARCH_LABELS = {
     root: "Section",
     asset: "Asset",
   },
+  // DG-486: what a comment row names its part by when the thread stored no label.
+  commentPartWords: {
+    element: "Element",
+    rect: "Area",
+    story: "Story step",
+    entry: "Entry",
+    text: "Text",
+    block: "Section",
+    chart: "Chart",
+    embed: "Figure",
+  },
   states: { draft: "Draft", copy: "Your copy" },
   missing: "Missing:",
   more: (n: number) => `+${n}`,

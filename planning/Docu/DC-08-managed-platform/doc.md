@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T08:23:20Z"
+timestamp: "2026-12-02T08:59:30Z"
 status: "current"
 ---
 
@@ -3039,6 +3039,22 @@ Completed 2026-12-02. Roadmap item: [DG-515](/Roadmap/completed/DG-515-search-re
 - `server/managed/read-services.mjs`
 - `server/managed/routes/proposals.mjs`
 - `server/managed/mcp/document-tools.mjs`
+
+### DG-519 — Migration 108 fails on a legacy title over the index row limit
+
+Completed 2026-12-02. Roadmap item: [DG-519](/Roadmap/completed/DG-519-migration-108-fails-on/item.md).
+
+**Shipped:** Migration 108 installs on a database holding a live document title past the btree index row limit: both folder title indexes key on lower(left(title, 512)) COLLATE public.atlas_title, the read services' keyset uses the same expression, and add-only migration 125 rebuilds the indexes on a database that ran 108's first text (landed as 446f765f; supervisor gate green on the merged tree, 476 unit files plus dev-managed 46/46; DB suites managed-folder-title-order 4/4 and managed-better-auth 22/22; walk step referencePickerWalk green).
+
+**Planned vs delivered:** 108's text was changed after it landed, so the migrator accepts exactly one superseded checksum (SUPERSEDED_CHECKSUMS: version 108, its file name, its first sha); safe because no release carried the first text.; Also fixed: a title page position counted UTF-16 units and now counts code points, as PostgreSQL's left() does.; No entry in src/settings/release-notes.ts: a hand-added core draft breaks the pack release-entry tests; the release wording is in this item's log for /release.
+
+**Known gaps:** A folder holding a legacy title over 512 characters (the API schema's maxLength) or 2048 bytes (projections title-bytes) still answers unavailable; tracked as a follow-up item.
+
+**Where the code lives:**
+
+- `server/managed/migrations/`
+- `server/managed/repositories/read-models.mjs`
+- `scripts/migrate-managed.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

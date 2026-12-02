@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Migration 108 fails on a legacy title over the index row limit"
 description: "Deploying migration 108 (server/managed/migrations/108-folder-title-order.sql, the lower(title) indexes behind a folder's A to Z order) succeeds on a database that holds a live document title longer than the btree index row limit."
 tags: ["roadmap", "DG-519"]
-timestamp: "2026-12-02T04:59:02Z"
-status: "active"
+timestamp: "2026-12-02T08:59:30Z"
+status: "done"
 mcp: "n/a: migration fix, no hosted capability"
 ---
 

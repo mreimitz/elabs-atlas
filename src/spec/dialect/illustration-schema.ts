@@ -14,6 +14,7 @@ import {
   ILLUSTRATION_PART_DEF,
   ILLUSTRATION_PLINTH_DEF,
   ILLUSTRATION_SCENE_DEF,
+  FIGURE_DISPLAY_DEF,
   ILLUSTRATION_SEGMENT_DEF,
   ROOT_DEF_ILLUSTRATION,
 } from "./illustration-definitions";
@@ -496,6 +497,8 @@ export function illustrationSchemas(): IllustrationSchemas {
       parts: { $ref: "#/$defs/rootIllustrationParts" },
       // DG-472: a figure model.
       figure: { $ref: "#/$defs/rootIllustrationFigure" },
+      // DG-476: how the figure model is shown.
+      display: { $ref: "#/$defs/rootIllustrationDisplay" },
     },
     defs: {
       rootIllustrationArrows: list("arrows", "illArrowItem"),
@@ -527,6 +530,12 @@ export function illustrationSchemas(): IllustrationSchemas {
       },
       // DG-472: a figure model, its parts, solids, marks and states.
       ...figureSchemas(),
+      // DG-476: its display, key by key (the root definition leaves it open for normalize).
+      rootIllustrationDisplay: {
+        ...fragment(FIGURE_DISPLAY_DEF),
+        description: (root.display as JsonSchema).description,
+        additionalProperties: false,
+      },
       illElement: {
         ...element,
         properties: {

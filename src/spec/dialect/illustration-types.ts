@@ -6,6 +6,7 @@
  * cells) is DG-175; its solids, face details and scene are DG-182. Pure and
  * React-free.
  */
+import type { FigureDisplay } from "../../illustration/figure/display.mjs";
 import { ID_SOURCE } from "./ids";
 
 /** The root `projection:` values. Only the implemented ones draw; the rest are refused. */
@@ -423,6 +424,11 @@ export interface IllustrationFigureSpec {
   partIds: readonly string[];
   /** The documentation written under `parts`, by part id (only ids the model has). */
   parts: Readonly<Record<string, IllustrationPartDoc>>;
+  /**
+   * DG-476: how the figure is shown (the root `display`, defaults filled in), kept beside the
+   * model and never inside it. A host embed may override it before the compile.
+   */
+  display: FigureDisplay;
 }
 
 export interface IllustrationSpec {

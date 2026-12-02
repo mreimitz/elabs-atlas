@@ -120,7 +120,8 @@ export function figureRequest(
   paper = false,
 ): FigureRequest | null {
   if (!entry.part) return null;
-  const { lens, step, look, frame } = entry.attributes ?? {};
+  const { lens, step, look, frame, figureStyle, figureHero } =
+    entry.attributes ?? {};
   const resolved = resolveDiagramFrame(frame, design);
   const framed = paper
     ? paperCard(resolved)
@@ -132,6 +133,15 @@ export function figureRequest(
     // DG-177: the reference's look; written none, the clean drawing.
     look: look ?? CLEAN_LOOK,
     ...(framed ? { ground: false as const } : {}),
+    // DG-476: the embed's figure style and hero drawing, over the file's own display.
+    ...(figureStyle || figureHero
+      ? {
+          display: {
+            ...(figureStyle ? { style: figureStyle } : {}),
+            ...(figureHero ? { hero: figureHero } : {}),
+          },
+        }
+      : {}),
   };
 }
 

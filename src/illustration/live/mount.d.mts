@@ -2,11 +2,15 @@
 import type { Figure, FigureFinding } from "../figure/model.d.mts";
 import type { PartEvent } from "./adapter.d.mts";
 import type { EngineFigure, EngineStage } from "./vendor/index.d.ts";
+import type { FigureDisplay, FigureStyle } from "../figure/display.d.mts";
 
 export type LiveIntro = "stack" | "draw" | "none";
 
 export type LiveFigureOptions = {
   tokens: Record<string, string>;
+  /** DG-476: the figure's style and hero drawing (a shader style loaded first). */
+  display?: Partial<FigureDisplay>;
+  /** A hero drawing over the display's. */
   hero?: string;
   theme?: "light" | "dark";
   onPart?: (id: string, event: PartEvent) => void;
@@ -40,12 +44,46 @@ export type LiveFigure = {
   pause(): void;
   resume(): void;
   onDrawn(fn: () => void): void;
+  /** DG-476: the style drawn (line when the shader style's file is not in). */
+  style: FigureStyle;
+  /** DG-476: the figure at rest in `into` at 300 dpi of the plate's size (cap applied). */
+  printFrame(into?: HTMLCanvasElement): PrintFrame;
   dispose(): void;
 };
+
+export type PrintFrame = {
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  scale: number;
+};
+
+export declare const ENGINE_STYLE: Readonly<
+  Record<"dots" | "pencil" | "walls", string>
+>;
+export declare function loadFigureStyle(
+  style: FigureStyle,
+  modules?: Record<string, () => Promise<unknown>>,
+): Promise<boolean>;
+export declare function figureStyleReady(style: FigureStyle): boolean;
+export declare function displayHero(
+  display?: Partial<FigureDisplay>,
+  hero?: string,
+): string | undefined;
+export declare const PRINT_DPI: 300;
+export declare const PRINT_MAX_SIDE: 8192;
+export declare const PRINT_BUDGET_BYTES: number;
+export declare function printScale(
+  width: number,
+  height: number,
+  maxSide?: number,
+): number;
 
 export declare function engineQuery(options?: {
   reduced?: boolean;
   intro?: LiveIntro;
+  style?: FigureStyle;
+  brand?: string;
 }): string;
 
 export declare function withHooks(

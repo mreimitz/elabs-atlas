@@ -1,17 +1,35 @@
 import type { Figure } from "../figure/model.d.mts";
 import type { LiveIntro, LiveFigureOptions } from "./mount.d.mts";
+import type { FigureDisplay } from "../figure/display.d.mts";
 import type { loadLiveFigures } from "./load.mjs";
 import type { EngineStage } from "./vendor/index.d.ts";
 
-/** Why a live figure stayed a still. */
+/** Why a live figure stayed a still (DG-476 `style-failed`: it stays live, in line). */
 export type LiveFallbackReason =
-  "no-webgl" | "load-failed" | "invalid-model" | "engine-failed";
+  | "no-webgl"
+  | "load-failed"
+  | "invalid-model"
+  | "engine-failed"
+  | "style-failed";
+
+/** DG-476: what became of a print frame (`bytes` as PNG; over the budget it is still printed). */
+export type PrintFrameReport =
+  | {
+      state: "drawn" | "over-budget";
+      bytes: number;
+      width: number;
+      height: number;
+      scale: number;
+    }
+  | { state: "failed"; error: unknown };
 
 export interface StartLiveFigureOptions {
   /** The page's illustration tokens (theme roles to CSS colours). */
   tokens: Record<string, string>;
   theme?: "light" | "dark";
-  /** The hero drawing. */
+  /** DG-476: the figure's style and hero drawing. */
+  display?: Partial<FigureDisplay>;
+  /** A hero drawing over the display's. */
   hero?: string;
   /** The container's accessible name; the keyboard hint is kept after it. */
   name?: string;
@@ -29,6 +47,8 @@ export interface StartLiveFigureOptions {
   announce?: (text: string) => void;
   onActive?: (partId: string | null) => void;
   onFallback?: (reason: LiveFallbackReason, detail?: unknown) => void;
+  /** DG-476: a shader style's print frame, drawn, over the budget, or failed. */
+  onPrintFrame?: (report: PrintFrameReport) => void;
   /** For tests: the loader (default the lazy one) and the stage maker. */
   load?: typeof loadLiveFigures;
   createStage?: () => EngineStage;

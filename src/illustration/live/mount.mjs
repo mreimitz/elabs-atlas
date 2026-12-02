@@ -15,8 +15,8 @@
  * the plate a button with a keyboard of its own and post the action to a framing page with any
  * origin. It gets a counter id (`live-figure-N`); the action comes from the adapter's state.
  */
-import { engineTones, toEngineDefinition } from "./adapter.mjs";
-import { createStage, mountFigure } from "./vendor/index.js";
+import { engineTones, PLATE_SHARE, toEngineDefinition } from "./adapter.mjs";
+import { createStage, mountFigure, STYLE_MODULES } from "./vendor/index.js";
 
 /** The page's one stage (one WebGL context), its stylesheet, and how many figures use it. */
 let shared = null;
@@ -106,6 +106,25 @@ function resolveColour(el, value) {
     : `rgba(${r}, ${gr}, ${b}, ${(a / 255).toFixed(3)})`;
 }
 
+/** DG-476: the page's accent as `#rrggbb` in `el`'s context, or undefined when it is not opaque. */
+function accentHex(el, tokens) {
+  const value = tokens?.accent;
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const hex = resolveColour(el, value);
+  return /^#[0-9a-f]{6}$/i.test(hex) ? hex : undefined;
+}
+
+/** DG-476: the GPU's renderbuffer limit, read from the stage's context (8192 when unknown). */
+function renderbufferLimit(stage) {
+  try {
+    const gl = stage?.renderer?.getContext?.();
+    const max = gl?.getParameter?.(gl.MAX_RENDERBUFFER_SIZE);
+    return Number.isFinite(max) && max > 0 ? max : PRINT_MAX_SIDE;
+  } catch {
+    return PRINT_MAX_SIDE;
+  }
+}
+
 /** Writes the engine's tone variables onto `el` as concrete colours; returns their names. */
 function paintTones(el, tokens, hero) {
   const tones = engineTones(tokens, { hero });
@@ -117,16 +136,110 @@ function paintTones(el, tokens, hero) {
   return Object.keys(tones);
 }
 
+/** DG-476: the engine's name for each shader style (Atlas's `walls` is the engine's `readout`). */
+export const ENGINE_STYLE = Object.freeze({
+  dots: "dots",
+  pencil: "pencil",
+  walls: "readout",
+});
+
+/** DG-476: each shader style's load (style name to a promise of true, or false when it failed). */
+const styleLoads = new Map();
+/** The shader styles registered with the engine. */
+const loadedStyles = new Set();
+/** Each mounted figure's way to put Atlas's tones back after an add-on repainted it. */
+const settlers = new Set();
+
+/**
+ * DG-476: loads shader style `style`'s file (dots, pencil or walls) once; resolves true when it is
+ * registered with the engine, false when it failed (the figure then stays in line). Line and
+ * accent need no file and resolve true at once. A failed load is forgotten, so a later figure
+ * tries again.
+ *
+ * The dots file adds an extension to every figure on the page, which writes its own accent tones
+ * over the plate's on each repaint; once it is in, every mounted figure is settled again
+ * (`settle` in `mountLiveFigure`) so a line or accent figure keeps Atlas's tones.
+ */
+export function loadFigureStyle(style, modules = STYLE_MODULES) {
+  const load = modules[style];
+  if (typeof load !== "function") return Promise.resolve(true);
+  let p = styleLoads.get(style);
+  if (!p) {
+    p = load().then(
+      () => {
+        loadedStyles.add(style);
+        for (const settle of [...settlers]) settle();
+        return true;
+      },
+      (error) => {
+        styleLoads.delete(style);
+        console.warn(
+          `Atlas: the ${style} figure style did not load, so the figure is drawn in line.`,
+          error,
+        );
+        return false;
+      },
+    );
+    styleLoads.set(style, p);
+  }
+  return p;
+}
+
+/** DG-476: whether shader style `style` is registered (line and accent always are). */
+export const figureStyleReady = (style) =>
+  !ENGINE_STYLE[style] || loadedStyles.has(style);
+
+/**
+ * DG-476: the hero drawing the engine is given for display `display` (`{ style, hero }`): the solid
+ * accent hero for accent, the chosen line hero for line, none for a shader style (it draws its
+ * own hero). An explicit `hero` option wins (a caller that predates the display).
+ */
+export function displayHero(display, hero) {
+  if (hero) return hero;
+  if (display?.style === "accent") return "solid-accent";
+  if (display?.style === "line" || !display?.style)
+    return display?.hero && display.hero !== "accent-line"
+      ? display.hero
+      : undefined;
+  return undefined;
+}
+
 /**
  * The engine's mount query for the runtime's choices: `reduced` (reduced motion: the engine's
- * springs and intros settle at once and the view stays where it is left) and `intro` (`stack`,
- * `draw` or `none`; left out, the model's own intro plays).
+ * springs and intros settle at once and the view stays where it is left), `intro` (`stack`,
+ * `draw` or `none`; left out, the model's own intro plays), and (DG-476) `style`, a shader style
+ * already registered (`loadFigureStyle`; else it is left out and the figure draws in line, since
+ * the engine's own loader would import the file by a URL the build does not keep), and `brand`,
+ * the page's accent as hex, which the shader styles derive their hero tones from.
  */
-export function engineQuery({ reduced = false, intro } = {}) {
+export function engineQuery({ reduced = false, intro, style, brand } = {}) {
   const q = new URLSearchParams();
   if (reduced) q.set("reduced", "1");
   if (intro) q.set("intro", intro);
+  if (style && ENGINE_STYLE[style] && loadedStyles.has(style))
+    q.set("style", ENGINE_STYLE[style]);
+  if (typeof brand === "string" && /^#[0-9a-f]{6}$/i.test(brand))
+    q.set("brand", brand);
   return q.toString();
+}
+
+/** DG-476: the print frame's resolution: placed width at 300 dpi (CSS px are 96 to the inch). */
+export const PRINT_DPI = 300;
+/** DG-476: a print frame's longest side never exceeds this (and the GPU's renderbuffer limit). */
+export const PRINT_MAX_SIDE = 8192;
+/** DG-476: a print frame above this many bytes (as PNG) is reported; it is never reduced. */
+export const PRINT_BUDGET_BYTES = 50 * 1024 * 1024;
+
+/**
+ * DG-476: the print frame's scale for a plate of `width` by `height` CSS px: 300 dpi
+ * (`PRINT_DPI / 96`), held so the longest side stays within `maxSide`
+ * (min(`PRINT_MAX_SIDE`, the GPU's renderbuffer limit)).
+ */
+export function printScale(width, height, maxSide = PRINT_MAX_SIDE) {
+  const want = PRINT_DPI / 96;
+  const side = Math.max(width, height);
+  if (!(side > 0)) return want;
+  return Math.min(want, Math.min(maxSide, PRINT_MAX_SIDE) / side);
 }
 
 /**
@@ -176,8 +289,9 @@ export function withHooks(definition, { onPointer, onOpened } = {}) {
 
 /**
  * Mounts figure body `figure` (`atlas-figure/1`) on element `el` (which sets the plate's size).
- * Options: `tokens` (the page's illustration tokens), `hero` (the hero drawing), `theme`
- * (`light` or `dark`), `onPart` (the adapter's: pointer events on parts outside the hero),
+ * Options: `tokens` (the page's illustration tokens), `display` (DG-476: `{ style, hero }`, the
+ * figure's style and hero drawing; a shader style must be loaded first, `loadFigureStyle`),
+ * `hero` (a hero drawing that overrides the display's), `theme` (`light` or `dark`), `onPart` (the adapter's: pointer events on parts outside the hero),
  * `action` with `onAction(action)` (told each time the hero reaches its click state), and for the
  * runtime `reduced`, `intro` (`engineQuery`), `onPointer(id, event)` (`withHooks`) and
  * `createStage` (makes the shared stage when there is none; a test passes one without a GPU).
@@ -186,17 +300,23 @@ export function withHooks(definition, { onPointer, onOpened } = {}) {
  * when the engine cannot start (no WebGL): everything written on `el` is taken back. Else
  * `{ ok: true, members, order, targetOf(id), retheme(tokens, theme), replay(), click(id),
  * hover(id), leave(id), state(part, name), resetView(), pause(), resume(), onDrawn(fn),
- * dispose() }`; dispose takes back what the mount wrote on `el` (tones, theme, the engine's
+ * style, printFrame(into), dispose() }`; dispose takes back what the mount wrote on `el` (tones, theme, the engine's
  * classes, style name, position and cursor) and leaves the rest of `el` as it was.
  */
 export function mountLiveFigure(el, figure, options = {}) {
+  // DG-476: the display (`{ style, hero }`); a shader style whose file is not in draws in line.
+  const asked = options.display?.style ?? "line";
+  const style = figureStyleReady(asked) ? asked : "line";
+  const hero = displayHero(
+    style === asked ? options.display : { style },
+    options.hero,
+  );
   const made = toEngineDefinition(figure, {
     id: `live-figure-${++serial}`,
-    ...(options.hero ? { hero: options.hero } : {}),
+    ...(hero ? { hero } : {}),
     ...(options.onPart ? { onPart: options.onPart } : {}),
   });
   if (!made.ok) return made;
-  const hero = options.hero;
   const before = {
     theme: el.dataset.theme,
     style: el.dataset.style,
@@ -242,7 +362,7 @@ export function mountLiveFigure(el, figure, options = {}) {
         onPointer: options.onPointer,
         onOpened: onAction,
       }),
-      engineQuery(options),
+      engineQuery({ ...options, style, brand: accentHex(el, options.tokens) }),
     );
   } catch (error) {
     if (s) {
@@ -252,6 +372,27 @@ export function mountLiveFigure(el, figure, options = {}) {
     restore();
     return { ok: false, findings: [], error };
   }
+  // DG-476: once an add-on style is in, its extension writes its own accent tones over the
+  // plate's at a paint where the plate changed (the figure's first paint among them, which the
+  // engine leaves to the first repaint). The engine paints, Atlas's tones go back on and it paints
+  // again (the add-on, seeing the same plate, leaves them): a line or accent figure keeps them.
+  const repaint = () => {
+    const kept = el.dataset.theme;
+    live.setTheme(kept);
+    if (kept !== "light" && kept !== "dark") putBack("theme", kept);
+  };
+  let tokensNow = options.tokens;
+  const settle = () => {
+    if (!loadedStyles.size) return;
+    repaint();
+    const next = paintTones(el, tokensNow, hero);
+    for (const name of names)
+      if (!next.includes(name)) el.style.removeProperty(name);
+    names = next;
+    repaint();
+  };
+  settle();
+  settlers.add(settle);
   /** A hero move the engine did not start: the state machine on the engine's clock, then a frame. */
   const move = (fn) => {
     const done = fn(live.K);
@@ -274,14 +415,61 @@ export function mountLiveFigure(el, figure, options = {}) {
     retheme(tokens, theme) {
       const named = theme === "light" || theme === "dark";
       if (named) setTheme(theme);
+      tokensNow = tokens;
       const next = paintTones(el, tokens, hero);
       for (const name of names)
         if (!next.includes(name)) el.style.removeProperty(name);
       names = next;
-      const kept = el.dataset.theme;
+      const brand = accentHex(el, tokens);
+      if (brand) live.setBrand?.(brand);
       // the engine's setter repaints, but drops any value other than light or dark: put it back
-      live.setTheme(named ? theme : kept);
-      if (!named) putBack("theme", kept);
+      repaint();
+      settle();
+    },
+    /** DG-476: the style drawn (`line` when the asked shader style's file is not in). */
+    style,
+    /**
+     * DG-476: the print frame: the figure at rest, drawn by the engine at the plate's size times
+     * `printScale` (300 dpi, longest side within the cap), into `into` (a canvas) when given.
+     * Synchronous, so it can run in `beforeprint`. Returns `{ canvas, width, height, scale }` in
+     * device px.
+     *
+     * Framed as on screen: the engine's export fits its plate to the whole width, where on screen
+     * the staged plate spans the element's height (`PLATE_SHARE` of a 5:4 element's width). So the
+     * figure is captured at `PLATE_SHARE` of the scale (its own pixels at 300 dpi) and centred in
+     * the frame, whose margins take the plate's colour (the capture's corner).
+     */
+    printFrame(into) {
+      const width = Math.max(1, el.clientWidth);
+      const height = Math.max(1, el.clientHeight);
+      const scale = printScale(width, height, renderbufferLimit(s));
+      const t = typeof live.duration === "function" ? live.duration() : 0;
+      const figure = live.capture({
+        t,
+        width,
+        height,
+        scale: scale * PLATE_SHARE,
+        reduced: true,
+      });
+      const canvas = into ?? el.ownerDocument.createElement("canvas");
+      canvas.width = Math.floor(width * scale);
+      canvas.height = Math.floor(height * scale);
+      const g = canvas.getContext("2d");
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      const [r, gr, b, a] = figure
+        .getContext("2d")
+        .getImageData(0, 0, 1, 1).data;
+      g.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a / 255})`;
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(
+        figure,
+        Math.round((canvas.width - figure.width) / 2),
+        Math.round((canvas.height - figure.height) / 2),
+      );
+      // the capture's own canvas lets go of its pixels at once
+      figure.width = 0;
+      figure.height = 0;
+      return { canvas, width: canvas.width, height: canvas.height, scale };
     },
     replay: () => live.replay(),
     /** The hero part `id` clicked, as a pointer press on it would. */
@@ -312,6 +500,7 @@ export function mountLiveFigure(el, figure, options = {}) {
     dispose() {
       if (gone) return;
       gone = true;
+      settlers.delete(settle);
       s.remove(el);
       releaseStage();
       restore();

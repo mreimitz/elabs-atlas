@@ -14,6 +14,7 @@ import {
 } from "../../illustration/kind/render-scene";
 import { deriveStill } from "../../illustration/figure/derive.mjs";
 import { figureStillName } from "../../illustration/figure/still-name.mjs";
+import { stillHero } from "../../illustration/figure/display.mjs";
 import { checkSvgText } from "../../../server/managed/svg-contract.mjs";
 import {
   DEFAULT_PROJECTION,
@@ -142,7 +143,13 @@ export function figureStill(
   if (!figure.ok) return { drawing: refused, issues: [] };
   let still: ReturnType<typeof deriveStill>;
   try {
-    still = deriveStill(figure.model, { title: figureStillName(title) });
+    // DG-476: the display's hero drawing (accent: solid-accent); a shader style's still is the
+    // line still, its fallback. The default display derives the still it always did.
+    const hero = stillHero(figure.display);
+    still = deriveStill(figure.model, {
+      title: figureStillName(title),
+      ...(hero ? { hero } : {}),
+    });
   } catch (error) {
     const message = `figure: the still cannot be derived: ${error instanceof Error ? error.message : String(error)}`;
     return {

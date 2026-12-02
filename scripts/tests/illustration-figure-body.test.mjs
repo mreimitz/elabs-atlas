@@ -214,7 +214,9 @@ test("the still is derived, never in the normalized document or the source", () 
     const result = check(model(name));
     const illustration = result.ast.illustration;
     assert.equal(illustration.drawing, undefined, name);
+    // DG-476: the display (style and hero drawing) sits beside the model, never a still.
     assert.deepEqual(Object.keys(illustration.figure).sort(), [
+      "display",
       "model",
       "ok",
       "partIds",

@@ -81,6 +81,7 @@ export function IllustrationFigure({
     container,
     still,
     model,
+    ...(model && figure?.display ? { display: figure.display } : {}),
     name: data.title,
     parts: data.parts,
     look,

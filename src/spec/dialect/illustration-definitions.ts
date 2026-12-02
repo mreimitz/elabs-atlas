@@ -35,6 +35,14 @@ import {
   type IllustrationRoute,
 } from "./illustration-types";
 import { ISO_MAX_PIPE_POINTS } from "./illustration-iso";
+import {
+  DEFAULT_FIGURE_HERO,
+  DEFAULT_FIGURE_STYLE,
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+  type FigureHero,
+  type FigureStyle,
+} from "../../illustration/figure/display.mjs";
 
 const OPEN_ENTRY = field.object({ fields: {}, open: true });
 const COORD = field.number({ min: -ILLUSTRATION_MAX, max: ILLUSTRATION_MAX });
@@ -468,6 +476,37 @@ export const ILLUSTRATION_PART_DEF = defineComponent<{
   targets: [],
 });
 
+/**
+ * DG-476 M1: a figure model's `display`, for the schema and editor help (normalized in
+ * normalize-illustration-figure.ts): how the figure is shown, kept beside the model.
+ */
+export const FIGURE_DISPLAY_DEF = defineComponent<{
+  style?: FigureStyle;
+  hero?: FigureHero;
+}>()({
+  id: "ill-display",
+  version: 0,
+  label: "Display",
+  groups: [],
+  fields: {
+    style: field.enum({
+      values: FIGURE_STYLES,
+      default: DEFAULT_FIGURE_STYLE,
+      tier: "essential",
+      description:
+        "How the figure is drawn: line (the default, outlines with the hero in the accent), accent (the hero filled with the accent), dots, pencil or walls (drawn live, each loaded when first used; where a live frame cannot be drawn, the line still stands in). A document embed may choose another with figurestyle.",
+    }),
+    hero: field.enum({
+      values: FIGURE_HEROES,
+      default: DEFAULT_FIGURE_HERO,
+      description:
+        "The line style's hero drawing: accent-line (the default, the hero outlined in the accent) or dark-line (outlined in ink). The other styles draw their own hero.",
+    }),
+  },
+  codeOnly: [],
+  targets: [],
+});
+
 export interface RootInputIllustration extends RootInputV2 {
   projection?: IllustrationProjection;
   elements?: readonly Record<string, unknown>[];
@@ -476,6 +515,7 @@ export interface RootInputIllustration extends RootInputV2 {
   svg?: string;
   parts?: Record<string, unknown>;
   figure?: Record<string, unknown>;
+  display?: Record<string, unknown>;
 }
 
 export const ROOT_DEF_ILLUSTRATION = defineComponent<RootInputIllustration>()({
@@ -532,6 +572,14 @@ export const ROOT_DEF_ILLUSTRATION = defineComponent<RootInputIllustration>()({
       open: true,
       description:
         "A figure model instead of elements, arrows, a scene or svg: an object described as data (model: atlas-figure/1, intro, hero, parts, dense). Atlas derives the still from it in the line look; the still is never written in the file. Each model part is one named part: the root parts documents it by id, and story targets, notes and callouts name it.",
+    }),
+    // DG-476: how the figure model is shown, beside it and never inside it; checked in
+    // normalize-illustration-figure.ts (FIGURE_DISPLAY_DEF).
+    display: field.object({
+      fields: {},
+      open: true,
+      description:
+        "With figure: how the figure is shown, { style, hero }. style is line (the default), accent, dots, pencil or walls; hero is the line style's hero drawing, accent-line (the default) or dark-line. The model stays the same in every style.",
     }),
   },
   codeOnly: [],

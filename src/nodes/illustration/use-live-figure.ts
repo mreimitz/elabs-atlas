@@ -37,6 +37,7 @@ import { IllustrationPrintContext } from "../../illustration/inline/inline-illus
 import { ILLUSTRATION_TOKEN_NAMES } from "../../illustration/inline/sanitise";
 import { loadLiveRuntime } from "../../illustration/live/host-load.mjs";
 import type { Figure } from "../../illustration/figure/model.d.mts";
+import type { FigureDisplay } from "../../illustration/figure/display.d.mts";
 import type { LiveFigureHandle } from "../../illustration/live/runtime.mjs";
 
 /** False: figures below draw their still only (a picture's off-screen canvas). */
@@ -109,6 +110,8 @@ export interface UseLiveFigureOptions {
   still: SVGSVGElement | null;
   /** The figure model, or undefined for any other body (and a model the dialect refused). */
   model: Readonly<Record<string, unknown>> | undefined;
+  /** DG-476: the figure's style and hero drawing (the file's `display`, defaults filled in). */
+  display?: Readonly<FigureDisplay>;
   /** The container's accessible name while live. */
   name?: string;
   /** Titles by part id (the illustration file's `parts`). */
@@ -135,6 +138,7 @@ export function useLiveFigure({
   container,
   still,
   model,
+  display,
   name,
   parts,
   look,
@@ -145,10 +149,14 @@ export function useLiveFigure({
   const enabled = allowed && !printing && !held;
   // Once the figure has been live, it comes back without its intro (after a story step).
   const shown = useRef(false);
-  // A recompile hands a new model object for every edit; only a changed model starts again.
-  const key = useMemo(() => (model ? JSON.stringify(model) : null), [model]);
-  const latest = useRef({ model, name, parts, look });
-  latest.current = { model, name, parts, look };
+  // A recompile hands a new model object for every edit; only a changed model (or, DG-476, a
+  // changed style or hero drawing) starts again.
+  const key = useMemo(
+    () => (model ? JSON.stringify([model, display ?? null]) : null),
+    [model, display],
+  );
+  const latest = useRef({ model, display, name, parts, look });
+  latest.current = { model, display, name, parts, look };
   const handle = useRef<LiveFigureHandle | null>(null);
   const [live, setLive] = useState(false);
   const [active, setActive] = useState<string | null>(null);
@@ -186,6 +194,7 @@ export function useLiveFigure({
         made = runtime.startLiveFigure(container, now.model as Figure, {
           tokens: stillTokens(still),
           theme: now.look?.dark ? "dark" : "light",
+          ...(now.display ? { display: { ...now.display } } : {}),
           ...(now.name ? { name: now.name } : {}),
           ...(now.parts ? { parts: { ...now.parts } } : {}),
           still,
@@ -193,7 +202,10 @@ export function useLiveFigure({
           onActive: (id) => {
             if (!gone) setActive(id);
           },
-          onFallback: stillShows,
+          // DG-476: a shader style that did not load draws in line; the figure stays live.
+          onFallback: (reason) => {
+            if (reason !== "style-failed") stillShows();
+          },
         });
         handle.current = made;
         void made.ready.then((state) => {

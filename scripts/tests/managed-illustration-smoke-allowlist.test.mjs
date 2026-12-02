@@ -101,10 +101,11 @@ test("image source check accepts the staged shared spec modules and nothing else
       `(${assertIllustrationRuntimeTree.toString()})(fs, assert, root, illustration, shared)`,
       { fs, assert, root: out, illustration, shared },
     );
-    // Without the shared set the tree is refused, as the smoke refused it.
+    // Without the shared set the tree is refused, as the smoke refused it. DG-476: the walk
+    // reaches the shared figure display grammar (in src/illustration/, before src/spec/) first.
     assert.throws(
       () => assertIllustrationRuntimeTree(fs, assert, out, illustration),
-      /src\/spec: unexpected source directory/,
+      /src\/spec: unexpected source directory|src\/illustration\/figure\/display\.mjs: outside native runtime closure/,
     );
     // Anything else under src/ is still refused.
     for (const extra of [

@@ -24,6 +24,12 @@
  * part keeps only its status, as before.
  */
 import {
+  isFigureHero,
+  isFigureStyle,
+  type FigureHero,
+  type FigureStyle,
+} from "../illustration/figure/display.mjs";
+import {
   EMBED_DIRECTIVES,
   decodeDirectiveValue,
   documentBodyStart,
@@ -255,6 +261,12 @@ export interface EmbedAttributes {
    * link); absent, it shows one.
    */
   details?: false;
+  /**
+   * DG-476: `figurestyle` and `figurehero`, a figure model's display over the file's own
+   * (`resolveDisplay`); a diagram that is no figure model ignores them.
+   */
+  figureStyle?: FigureStyle;
+  figureHero?: FigureHero;
   /** A story step id (`st-…`). */
   step?: string;
   /** An authored element id, dot-qualified. */
@@ -491,6 +503,9 @@ export function figureAttributes(directive: WrittenDirective): EmbedAttributes {
   if (directive.attributes.newpage === "true") out.newpage = true;
   if (directive.attributes.newpage === "false") out.newpage = false;
   if (lens === "technical" || lens === "visual") out.lens = lens;
+  const { figurestyle, figurehero } = directive.attributes;
+  if (isFigureStyle(figurestyle)) out.figureStyle = figurestyle;
+  if (isFigureHero(figurehero)) out.figureHero = figurehero;
   const { show } = directive.attributes;
   // The parser keeps only the values the directive takes (`icon` only on ::product).
   if (show === "card" || show === "icon" || show === "name") out.show = show;

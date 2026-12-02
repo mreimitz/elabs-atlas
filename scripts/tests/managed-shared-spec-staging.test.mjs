@@ -9,12 +9,19 @@ import test from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  ILLUSTRATION_RUNTIME_ENTRIES,
   RUNTIME_DEPENDENCIES,
   SHARED_SPEC_RUNTIME,
+  importSpecifiers,
+  runtimeImportGraph,
+  runtimeServerModules,
   stageSharedSpecRuntime,
 } from "../build-managed.mjs";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 async function tree(t, files) {
   const base = await mkdtemp(join(tmpdir(), "atlas-shared-spec-"));
@@ -191,3 +198,27 @@ for (const [kind, specifier] of [
     );
     assert.equal(existsSync(join(output, SPEC)), false);
   });
+
+/**
+ * DG-476: the runtime image holds of `src/` only the shared modules and the illustration
+ * toolkit's closure, so every `src/` file a staged server module imports must be one of them; a
+ * pattern allowlist alone let a new import through to fail only in the image build ("Managed
+ * runtime import is missing").
+ */
+test("every src/ file a staged server module imports is staged into the runtime", async () => {
+  const toolkit = new Set(
+    (await runtimeImportGraph(ROOT, [...ILLUSTRATION_RUNTIME_ENTRIES])).files,
+  );
+  const unstaged = [];
+  for (const module of await runtimeServerModules(ROOT))
+    for (const specifier of importSpecifiers(
+      await readFile(join(ROOT, module), "utf8"),
+    )) {
+      if (!specifier.startsWith(".")) continue;
+      const file = relative(ROOT, resolve(ROOT, dirname(module), specifier));
+      if (!file.startsWith("src/")) continue;
+      if (!SHARED_SPEC_RUNTIME.includes(file) && !toolkit.has(file))
+        unstaged.push(`${module} -> ${file}`);
+    }
+  assert.deepEqual(unstaged, []);
+});

@@ -2843,6 +2843,48 @@ id).
 ### 16.5 Not in version 1
 
 A part that follows the pointer continuously, cut-outs and openings, more than one hero family,
-free curves, text on a face, camera moves written in the file, and choosing the hero drawing
-(accent line, dark line, solid accent) in the file. The still always draws the hero in the kit's
-default, the accent line: its outline in the accent token, its faces paper like every other part.
+free curves, text on a face, and camera moves written in the file. How the figure is drawn (its
+style and hero drawing) is not part of the model; it is the file's `display` (section 16.6).
+
+### 16.6 Display: style and hero drawing (DG-476)
+
+The root `display`, beside `figure` and never inside it, says how the figure is drawn. It is
+optional; without it the figure is drawn as before: the line style, the hero in the accent line.
+
+```yaml
+display:
+  style: line # line, accent, dots, pencil or walls (default line)
+  hero: dark-line # accent-line or dark-line, for style line only (default accent-line)
+```
+
+| Style    | Live figure                                                                            | Still (page, document, export)       |
+| -------- | -------------------------------------------------------------------------------------- | ------------------------------------ |
+| `line`   | Line drawing; the hero's outline in the accent (or ink, `dark-line`)                   | The same line still                  |
+| `accent` | Line drawing; the hero filled with the accent, its side a darker tone                  | The same, with the solid accent hero |
+| `dots`   | The drawing as a grid of dots                                                          | The line still                       |
+| `pencil` | Drawn by hand in pencil, shaded by hatching; the hero in accent pencil                 | The line still                       |
+| `walls`  | Thin outlines, each wall printed with a band of digits or a grid; the hero flat accent | The line still                       |
+
+The accent comes from the page's theme, light or dark, as every other tone does; the accent's
+side tone is derived from it per theme. A file never holds a colour.
+
+- `dots`, `pencil` and `walls` are drawn by the live figure only, and each is loaded only when a
+  figure on the page uses it. When it cannot load, or the browser draws no live figure, the
+  figure is drawn in line and stays usable.
+- Printing a page prints what the screen shows: a `line` or `accent` figure prints its still; a
+  live figure in another style prints a frame of itself at rest, drawn at 300 dpi of its size on
+  the page (its longest side at most 8192 pixels, or the browser's limit if lower). A frame larger
+  than 50 MB as PNG is printed as it is and announced, never reduced; a frame that cannot be drawn
+  prints the line still and is announced.
+- A document reference may draw the figure another way than its file says:
+  `::diagram{ref=… figurestyle=… figurehero=…}` takes the same words and lays them over the file's
+  `display`, key by key (the file is unchanged). A reference to anything but a figure model
+  ignores them.
+
+| Code         | Severity | Message (template)                                                                                              |
+| ------------ | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `bad-figure` | error    | `A figure's style is line, accent, dots, pencil or walls, not "<value>".` (on `display.style`)                  |
+| `bad-figure` | error    | `A figure's hero is accent-line or dark-line, not "<value>"; …` (on `display.hero`)                             |
+| `bad-figure` | error    | `"<key>" is not a key of display; it reads style and hero …` (on `display.<key>`)                               |
+| `bad-figure` | error    | `display says how a figure model is shown; write a figure, or remove display.` (on `display`, without `figure`) |
+| `bad-figure` | warning  | `The hero drawing is the line style's choice; …` (on `display.hero`, beside a style other than `line`)          |

@@ -434,6 +434,7 @@ import { runIllustrationStoryWalk } from "./helpers/illustration-story-walk.mjs"
 import { runLineIllustrationWalk } from "./helpers/line-illustration-walk.mjs";
 import { runFigureModelWalk } from "./helpers/figure-model-walk.mjs";
 import { runLiveFigureWalk } from "./helpers/live-figure-walk.mjs";
+import { runFigureStylesWalk } from "./helpers/figure-styles-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -61263,6 +61264,31 @@ async function liveFigureWalk(origin, people) {
 }
 
 /**
+ * Step 21v, continued (DG-476 milestones 1 to 3): one figure model in each style (line, accent,
+ * dots, pencil, walls) on the canvas: drawn in its style with only its own style file loaded, in
+ * both themes and two accents (measured on rendered pixels), still under reduced motion, the live
+ * figure agreeing with its still, and print (a shader style's 300 dpi frame swapped in and out;
+ * line and accent print their still) (`helpers/figure-styles-walk.mjs`).
+ */
+async function figureStylesWalk(origin, people) {
+  return runFigureStylesWalk(origin, people, {
+    api,
+    check,
+    verify,
+    shot,
+    mcpClient,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    LIGHT,
+    DARK,
+    report,
+    out,
+  });
+}
+
+/**
  * Step 21v, continued (DG-171): the Catalog page has an "Illustration Primitives" folder of its
  * own, and its eight drawings (the illustration kit's ready-made figures) are drawn, on the shelf
  * and on the folder's own page.
@@ -99547,6 +99573,8 @@ function walkSteps(origin) {
     admin(figureModelWalk),
     // DG-474 (milestone 7): figure models drawn live on the canvas and in a published page.
     admin(liveFigureWalk),
+    // DG-476 (milestones 1 to 3): figure styles on screen and in print.
+    admin(figureStylesWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

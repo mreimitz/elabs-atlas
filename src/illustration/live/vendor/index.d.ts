@@ -97,3 +97,8 @@ export declare function mountFigure(
   def: EngineFigure,
   query?: string,
 ): EngineMounted;
+
+/** DG-476: the shader styles' files, by Atlas style name; each import registers its style. */
+export declare const STYLE_MODULES: Readonly<
+  Record<"dots" | "pencil" | "walls", () => Promise<unknown>>
+>;

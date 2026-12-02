@@ -160,8 +160,19 @@
   [data-live] canvas {
     display: none !important;
   }
+  /* DG-476: and at once: a fade (even the reduced-motion rule's tiny one) would start from the
+     live figure's hidden still, and the page could be printed before it ends. */
   [data-live] svg[data-atlas-illustration] {
     opacity: 1 !important;
+    transition: none !important;
+  }
+  /* DG-476: a shader-style figure prints the frame drawn for print (300 dpi), over its still. */
+  [data-live] canvas[data-print-frame] {
+    display: block !important;
+  }
+  [data-live][data-print-frame="drawn"] svg[data-atlas-illustration],
+  [data-live][data-print-frame="over-budget"] svg[data-atlas-illustration] {
+    opacity: 0 !important;
   }
   [data-atlas-illustration] [data-stack-muted] > :not(foreignObject) {
     opacity: 1;

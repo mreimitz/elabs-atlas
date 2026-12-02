@@ -5,9 +5,18 @@
  * by the geometry rules of its still (a part seated on the face it mounts on, a state that does
  * not push a part into its parent, the crease share); every finding is a `bad-figure` error on
  * the field it names (`figure.parts[2].mounts.on`). The body is kept as written: the still is
- * derived by the compile, never stored. Never throws. React-free.
+ * derived by the compile, never stored. DG-476: the root `display` (style and hero drawing) is
+ * read beside the model, never inside it. Never throws. React-free.
  */
 import { figureContext } from "../../illustration/figure/derive.mjs";
+import {
+  DEFAULT_DISPLAY,
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+  isFigureHero,
+  isFigureStyle,
+  type FigureDisplay,
+} from "../../illustration/figure/display.mjs";
 import { ILLUSTRATION_PART_DEF } from "./illustration-definitions";
 import type {
   IllustrationFigureSpec,
@@ -33,6 +42,77 @@ export function figureIssue(finding: {
   return issue("bad-figure", finding.path, finding.message);
 }
 
+const DISPLAY_KEYS = ["style", "hero"];
+
+/**
+ * DG-476: the root `display` of a figure model, `{ style, hero }`, defaults filled in. An unknown
+ * key or word is `bad-figure` and is not read; `display` without a `figure` is refused by
+ * `normalizeIllustrationFigure`. A hero beside a style other than line has no effect
+ * and is a warning.
+ */
+export function figureDisplay(
+  issues: ArchIssue[],
+  value: unknown,
+): FigureDisplay {
+  const display: FigureDisplay = { ...DEFAULT_DISPLAY };
+  if (value === undefined || value === null) return display;
+  if (!isRecord(value)) {
+    issues.push(
+      issue(
+        "bad-figure",
+        "display",
+        "A figure's display is a mapping: { style, hero }; write display: { style: line } or leave it out.",
+      ),
+    );
+    return display;
+  }
+  for (const key of Object.keys(value)) {
+    if (DISPLAY_KEYS.includes(key)) continue;
+    const near = nearestName(key, DISPLAY_KEYS);
+    issues.push(
+      issue(
+        "bad-figure",
+        joinPath("display", key),
+        `"${key}" is not a key of display; it reads style and hero${near ? ` (did you mean "${near}"?)` : ""}.`,
+      ),
+    );
+  }
+  const { style, hero } = value;
+  if (style !== undefined && style !== null) {
+    if (isFigureStyle(style)) display.style = style;
+    else
+      issues.push(
+        issue(
+          "bad-figure",
+          "display.style",
+          `A figure's style is ${FIGURE_STYLES.slice(0, -1).join(", ")} or ${FIGURE_STYLES.at(-1)}, not ${JSON.stringify(style)}.`,
+        ),
+      );
+  }
+  if (hero !== undefined && hero !== null) {
+    if (isFigureHero(hero)) {
+      display.hero = hero;
+      if (display.style !== "line")
+        issues.push({
+          ...issue(
+            "bad-figure",
+            "display.hero",
+            `The hero drawing is the line style's choice; the ${display.style} style draws its own hero, so remove hero or set style: line.`,
+          ),
+          severity: "warning",
+        });
+    } else
+      issues.push(
+        issue(
+          "bad-figure",
+          "display.hero",
+          `A figure's hero is ${FIGURE_HEROES.join(" or ")}, not ${JSON.stringify(hero)}; style: accent fills the hero with the accent.`,
+        ),
+      );
+  }
+  return display;
+}
+
 /** The model's part ids in model order: every part whose id is a string, once. */
 function modelPartIds(model: Rec): string[] {
   const parts = Array.isArray(model.parts) ? (model.parts as unknown[]) : [];
@@ -53,7 +133,18 @@ export function normalizeIllustrationFigure(
   ctx: KindContext,
 ): IllustrationFigureSpec | undefined {
   const { check, issues } = ctx;
-  if (!figureWritten(raw) || !isRecord(raw.figure)) return undefined;
+  if (!figureWritten(raw) || !isRecord(raw.figure)) {
+    // DG-476: display says how a figure model is shown, so without one it has nothing to show.
+    if (raw.display !== undefined && raw.display !== null)
+      issues.push(
+        issue(
+          "bad-figure",
+          "display",
+          "display says how a figure model is shown; write a figure, or remove display.",
+        ),
+      );
+    return undefined;
+  }
   const model = raw.figure;
   for (const key of FIGURE_EXCLUDES)
     if (raw[key] !== undefined && raw[key] !== null)
@@ -118,5 +209,6 @@ export function normalizeIllustrationFigure(
       parts[id] = doc;
     }
   }
-  return { model, ok, partIds, parts };
+  const display = figureDisplay(issues, raw.display);
+  return { model, ok, partIds, parts, display };
 }

@@ -8,19 +8,33 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ENGINE, THREE, checkLiveBuild } from "../check-live-build.mjs";
+import {
+  ENGINE,
+  STYLE_MARKERS,
+  THREE,
+  checkLiveBuild,
+} from "../check-live-build.mjs";
 
 const LIVE = `${THREE};"${ENGINE}"`;
+/** DG-476: the shader styles' chunks, each loaded by the figure chunk when it is used. */
+const [DOTS, PENCIL, WALLS] = STYLE_MARKERS.map(([, marker]) => `"${marker}"`);
+const STYLE_CHUNKS = {
+  "dots.js": `export const s=${JSON.stringify(DOTS)};`,
+  "pencil.js": `export const s=${JSON.stringify(PENCIL)};`,
+  "walls.js": `export const s=${JSON.stringify(WALLS)};`,
+};
+const VIEWER_LIVE = `${LIVE};${DOTS};${PENCIL};${WALLS}`;
 
 /** A build: the page, its chunks (name to text) and the two viewer files. */
 async function build({
   chunks = {
     "index.js": 'import "./shared.js";const f=()=>import("./figure.js");',
     "shared.js": "export const a=1;",
-    "figure.js": `export const live=${JSON.stringify(LIVE)};`,
+    "figure.js": `export const live=${JSON.stringify(LIVE)};const d=()=>import("./dots.js");`,
+    ...STYLE_CHUNKS,
   },
   template = { code: "viewer()", css: "body{}" },
-  live = { code: LIVE },
+  live = { code: VIEWER_LIVE },
 } = {}) {
   const dist = await mkdtemp(join(tmpdir(), "atlas-live-build-"));
   await mkdir(join(dist, "assets"));
@@ -99,4 +113,51 @@ test("a viewer template carrying the live code, or a live file without it, fails
   );
   const missing = await check({ live: null });
   assert.ok(missing.errors.includes("viewer.live.json is missing"));
+});
+
+test("DG-476: a shader style in the entry closure, in the engine's chunk or missing fails", async () => {
+  const eager = await check({
+    chunks: {
+      "index.js":
+        'import "./shared.js";import "./dots.js";const f=()=>import("./figure.js");',
+      "shared.js": "export const a=1;",
+      "figure.js": `export const live=${JSON.stringify(LIVE)};`,
+      ...STYLE_CHUNKS,
+    },
+  });
+  assert.ok(
+    eager.errors.includes(
+      "assets/dots.js is loaded by every page and carries the dots style",
+    ),
+  );
+  assert.ok(
+    eager.errors.includes(
+      "the app carries the dots style in no chunk of its own",
+    ),
+  );
+  const merged = await check({
+    chunks: {
+      "index.js": 'import "./shared.js";const f=()=>import("./figure.js");',
+      "shared.js": "export const a=1;",
+      "figure.js": `export const live=${JSON.stringify(LIVE + PENCIL)};`,
+      "dots.js": STYLE_CHUNKS["dots.js"],
+      "walls.js": `export const s=${JSON.stringify(WALLS + DOTS)};`,
+    },
+  });
+  assert.ok(
+    merged.errors.includes(
+      "assets/figure.js carries the pencil style together with three and the reference engine",
+    ),
+  );
+  assert.ok(
+    merged.errors.includes(
+      "assets/walls.js carries the walls style together with the dots style",
+    ),
+  );
+  const missing = await check({ live: { code: LIVE } });
+  for (const [what] of STYLE_MARKERS)
+    assert.ok(
+      missing.errors.includes(`the viewer's live figure code lacks ${what}`),
+      what,
+    );
 });

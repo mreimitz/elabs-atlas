@@ -608,6 +608,9 @@
         "diagram": {
           "$ref": "#/$defs/kindDiagram"
         },
+        "display": {
+          "$ref": "#/$defs/rootIllustrationDisplay"
+        },
         "documentation": {
           "$ref": "#/$defs/rootDocumentation"
         },
@@ -5816,6 +5819,23 @@
       },
       "additionalProperties": false,
       "description": "A pose: a move, a turn or both."
+    },
+    "rootIllustrationDisplay": {
+      "type": "object",
+      "properties": {
+        "hero": {
+          "enum": ["accent-line", "dark-line"],
+          "description": "The line style's hero drawing: accent-line (the default, the hero outlined in the accent) or dark-line (outlined in ink). The other styles draw their own hero.",
+          "default": "accent-line"
+        },
+        "style": {
+          "enum": ["line", "accent", "dots", "pencil", "walls"],
+          "description": "How the figure is drawn: line (the default, outlines with the hero in the accent), accent (the hero filled with the accent), dots, pencil or walls (drawn live, each loaded when first used; where a live frame cannot be drawn, the line still stands in). A document embed may choose another with figurestyle.",
+          "default": "line"
+        }
+      },
+      "additionalProperties": false,
+      "description": "With figure: how the figure is shown, { style, hero }. style is line (the default), accent, dots, pencil or walls; hero is the line style's hero drawing, accent-line (the default) or dark-line. The model stays the same in every style."
     },
     "illElement": {
       "type": "object",

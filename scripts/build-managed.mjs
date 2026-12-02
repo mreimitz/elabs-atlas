@@ -1091,6 +1091,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-227: the story a document builds (the story facade's verb from-document); imports the
   // runtime dependency yaml only.
   "src/spec/story-starters/document-story.mjs",
+  // DG-476: the figure display grammar (style and hero drawing) server/managed/document-references.mjs
+  // reads for a figure embed's override (imports nothing).
+  "src/illustration/figure/display.mjs",
 ]);
 
 /**
@@ -1436,6 +1439,9 @@ export function opsImportAllowed(file) {
       "src/spec/story-pairing.mjs",
       // DG-367: the stage's transition names the story resolution reaches.
       "src/spec/story-stage.mjs",
+      // DG-476: the figure display grammar (style and hero drawing) the document references read
+      // for a figure embed's override; imports nothing.
+      "src/illustration/figure/display.mjs",
     ].includes(file)
   );
 }

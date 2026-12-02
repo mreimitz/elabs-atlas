@@ -27,6 +27,7 @@
  * composition), so the figure is laid out again without them, and a step left without targets
  * is refused as one the story does not have.
  */
+import { withFigureDisplay } from "./figure-display-override";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { ReactFlowProvider, useReactFlow } from "../../compat/flow";
@@ -150,8 +151,12 @@ export function laidOut(
 
 type ReactFlowInstance = ReturnType<typeof useReactFlow>;
 
-function compileSource(source: FigureSource): CompiledDiagram {
-  return compileText(source.yaml, {
+function compileSource(
+  source: FigureSource,
+  display?: FigureRequest["display"],
+): CompiledDiagram {
+  // DG-476: the embed's figure style over the file's own, in the copy compiled here.
+  return compileText(withFigureDisplay(source.yaml, display), {
     files: source.files,
     catalog: source.catalog,
   });
@@ -276,7 +281,7 @@ export function figureInputs(
   // used for the compile and for the visual lens alike.
   const view = audienceView(source, request.audience);
   const shown = view.shown;
-  const compiled = groundOf(compileSource(shown), request);
+  const compiled = groundOf(compileSource(shown, request.display), request);
   if (!drawable(compiled))
     throw new FigureDrawError("This part cannot be drawn.");
   // An empty diagram never gets a node to wait for: refuse it before anything is mounted, so it

@@ -17,6 +17,10 @@
  *   `FIGURE_SOURCE_LIMIT` parts), so a story chapter fetches its diagram once, not once per step;
  *   a part's story (its steps in order, no layout) is kept the same way.
  */
+import type {
+  FigureHero,
+  FigureStyle,
+} from "../../illustration/figure/display.mjs";
 import type { ComponentFiles } from "../../spec/compose/resolver";
 import type { CatalogLookup } from "../../spec/dialect/catalog-refs";
 import type { FigureStepAddress, FigureStory } from "./story-figure-model";
@@ -84,6 +88,23 @@ export interface FigureRequest {
    * (no sheet frame) and no kind's sheet ratio around the drawing. Absent: as before.
    */
   fit?: FigureFit;
+  /**
+   * DG-476: a host override of a figure model's display (`::diagram{figurestyle figurehero}`),
+   * laid over the file's own `display` before the compile. Absent: the file's display.
+   */
+  display?: FigureDisplayOverride;
+}
+
+/** DG-476: the display keys an embed may set over a figure model's own. */
+export interface FigureDisplayOverride {
+  style?: FigureStyle;
+  hero?: FigureHero;
+}
+
+/** DG-476: an override as a short key segment (`d:<style>/<hero>`), or none when empty. */
+export function displayKey(display: FigureDisplayOverride | undefined): string {
+  if (!display || (!display.style && !display.hero)) return "";
+  return `d:${display.style ?? ""}/${display.hero ?? ""}`;
 }
 
 /**
@@ -199,6 +220,8 @@ export function figureKey(request: FigureRequest, theme: FigureTheme): string {
       : []),
     // DG-464: only a fitted figure has the segment.
     ...(request.fit ? [`f:${request.fit}`] : []),
+    // DG-476: only a figure drawn with a display of the host's has the segment.
+    ...(displayKey(request.display) ? [displayKey(request.display)] : []),
   ].join("|");
 }
 

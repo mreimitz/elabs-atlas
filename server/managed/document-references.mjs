@@ -363,6 +363,10 @@
  */
 import { packText } from "../../src/themes/base-theme-data.mjs";
 import { BASE_LINE_ICON_SET } from "../catalog-hierarchy.mjs";
+import {
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+} from "../../src/illustration/figure/display.mjs";
 
 export const DOCUMENT_BUDGETS = Object.freeze({
   includeDepth: 3,
@@ -436,6 +440,16 @@ const LOOK_ENUMS = {
   legend: ["true", "false"],
 };
 
+/**
+ * DG-476: a host override of a figure model's display (`figurestyle`, `figurehero`), laid over
+ * the file's own `display`; a diagram that is not a figure model draws as it always did.
+ */
+const FIGURE_DISPLAY_KEYS = ["figurestyle", "figurehero"];
+const FIGURE_DISPLAY_ENUMS = {
+  figurestyle: [...FIGURE_STYLES],
+  figurehero: [...FIGURE_HEROES],
+};
+
 /** DG-179: a text block's size, one step smaller or larger than the design's body text. */
 const SIZES = ["small", "normal", "large"];
 /** DG-253 (RS-20 contract §1): an aside longer than this many words gets long-aside. */
@@ -471,12 +485,15 @@ const SPECS = {
       ...REFERENCE_TEXT,
       ...LOOK_KEYS,
       "details",
+      // DG-476: a figure model's style and hero drawing, over the file's own display.
+      ...FIGURE_DISPLAY_KEYS,
     ],
     required: ["ref"],
     enums: {
       frame: ["none", "plain", "card"],
       ...LOOK_ENUMS,
       details: DETAILS_ENUM,
+      ...FIGURE_DISPLAY_ENUMS,
     },
   },
   story: {

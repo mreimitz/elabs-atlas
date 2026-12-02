@@ -10,8 +10,14 @@
  *   viewer's code and stylesheet only and carries neither; the live figure code
  *   (`viewer.live.json`, fetched only by a publish of a page with a figure) carries both.
  *
- * Chunks are recognised by text the minifier keeps: three's own warning prefix and the stage's
- * plate stylesheet. The sizes measured (raw and gzip) are printed.
+ * - DG-476: each shader style (dots, pencil, walls) is in a chunk of its own in the app, outside
+ *   the entry closure and apart from the engine and the other styles, loaded only when a figure
+ *   in that style mounts; the published viewer's live figure code carries all three (it is one
+ *   script, for an offline page).
+ *
+ * Chunks are recognised by text the minifier keeps: three's own warning prefix, the stage's
+ * plate stylesheet and a CSS name each style file alone writes. The sizes measured (raw and gzip)
+ * are printed.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -26,6 +32,12 @@ export const ENGINE = ".kl-view {";
 const MARKERS = [
   ["three", THREE],
   ["the reference engine", ENGINE],
+];
+/** DG-476: text only each shader style's file carries (a CSS name it writes). */
+export const STYLE_MARKERS = [
+  ["the dots style", "dot-side"],
+  ["the pencil style", "--pc-hero"],
+  ["the walls style", "readout-css"],
 ];
 
 export const sizeOf = (text) =>
@@ -79,7 +91,7 @@ export function checkLiveBuild(dist) {
     }
     const text = read(file);
     entryText += text;
-    for (const [what, marker] of MARKERS)
+    for (const [what, marker] of [...MARKERS, ...STYLE_MARKERS])
       if (text.includes(marker))
         errors.push(
           `${relative(dist, file)} is loaded by every page and carries ${what}`,
@@ -102,6 +114,24 @@ export function checkLiveBuild(dist) {
     for (const file of holders)
       sizes.push(`app ${what}: ${relative(dist, file)}, ${sizeOf(read(file))}`);
   }
+  for (const [what, marker] of STYLE_MARKERS) {
+    const holders = chunks.filter(
+      (file) => !closure.has(file) && read(file).includes(marker),
+    );
+    if (!holders.length)
+      errors.push(`the app carries ${what} in no chunk of its own`);
+    for (const file of holders) {
+      const text = read(file);
+      const shared = [...MARKERS, ...STYLE_MARKERS]
+        .filter(([, other]) => other !== marker && text.includes(other))
+        .map(([name]) => name);
+      if (shared.length)
+        errors.push(
+          `${relative(dist, file)} carries ${what} together with ${shared.join(" and ")}`,
+        );
+      sizes.push(`app ${what}: ${relative(dist, file)}, ${sizeOf(text)}`);
+    }
+  }
 
   // The published viewer.
   const templateFile = join(dist, "viewer.template.json");
@@ -123,7 +153,7 @@ export function checkLiveBuild(dist) {
     if (typeof code !== "string")
       errors.push("viewer.live.json has no live figure code");
     else {
-      for (const [what, marker] of MARKERS)
+      for (const [what, marker] of [...MARKERS, ...STYLE_MARKERS])
         if (!code.includes(marker))
           errors.push(`the viewer's live figure code lacks ${what}`);
       sizes.push(`viewer live figure code: ${sizeOf(code)}`);

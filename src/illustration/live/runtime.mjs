@@ -17,6 +17,15 @@
  *   beside every part clears it;
  * - pause: the figure's clock stops while the container is off screen or the page is hidden, so
  *   an intro or a hold resumes where it was;
+ * - DG-476, the display (`{ style, hero }`): a shader style's file is loaded before the mount
+ *   (`loadFigureStyle`); when it fails the figure draws in line and `onFallback` hears
+ *   `style-failed` (the figure itself stays live);
+ * - DG-476, print: a figure in a shader style swaps its drawing for a frame the engine draws at
+ *   300 dpi of the plate's size on `beforeprint` (synchronously, so the print takes it) and drops
+ *   it on `afterprint`. A frame over the budget (`PRINT_BUDGET_BYTES` as PNG) is told to
+ *   `onPrintFrame` and announced, never reduced; a frame that cannot be drawn leaves the line
+ *   still in the print, told and announced the same way. Line and accent print their still,
+ *   which is vector and the same drawing;
  * - dispose: everything the runtime and the mount wrote is taken back and the still shows again.
  *
  * Turning (inside the engine's limits, back to rest after a release), zooming (only with Ctrl and
@@ -331,6 +340,67 @@ export function startLiveFigure(container, figure, options = {}) {
     );
   };
 
+  // ---------------------------------------------------------------- print (DG-476)
+
+  let frame = null;
+  const dropFrame = () => {
+    frame?.remove();
+    frame = null;
+    delete container.dataset.printFrame;
+  };
+  const tellFrame = (report) => {
+    options.onPrintFrame?.(report);
+    if (report.state === "over-budget")
+      say(
+        `The printed figure is ${Math.round(report.bytes / 1048576)} MB, over the ${Math.round(lib.PRINT_BUDGET_BYTES / 1048576)} MB budget; it was printed at full resolution.`,
+      );
+    else if (report.state === "failed")
+      say(
+        "The figure could not be drawn for print; its line drawing was printed.",
+      );
+  };
+  const beforePrint = () => {
+    if (!m || typeof m.printFrame !== "function") return;
+    if (!lib.ENGINE_STYLE?.[m.style]) return;
+    dropFrame();
+    const canvas = doc.createElement("canvas");
+    canvas.setAttribute("data-print-frame", "");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;display:none";
+    let drawn;
+    try {
+      drawn = m.printFrame(canvas);
+    } catch (error) {
+      container.dataset.printFrame = "failed";
+      tellFrame({ state: "failed", error });
+      return;
+    }
+    frame = canvas;
+    container.appendChild(canvas);
+    container.dataset.printFrame = "drawn";
+    const { width, height, scale } = drawn;
+    // the size is known only as PNG, after the print has taken the frame: told, never reduced
+    canvas.toBlob?.((blob) => {
+      if (!blob) return;
+      const over = blob.size > lib.PRINT_BUDGET_BYTES;
+      if (over && frame === canvas)
+        container.dataset.printFrame = "over-budget";
+      tellFrame({
+        state: over ? "over-budget" : "drawn",
+        bytes: blob.size,
+        width,
+        height,
+        scale,
+      });
+    }, "image/png");
+  };
+  const watchPrint = () => {
+    const win = doc.defaultView;
+    win?.addEventListener?.("beforeprint", beforePrint, { signal });
+    win?.addEventListener?.("afterprint", dropFrame, { signal });
+  };
+
   // ---------------------------------------------------------------- mount
 
   const fallBack = (reason, detail) => {
@@ -339,6 +409,7 @@ export function startLiveFigure(container, figure, options = {}) {
     ac.abort();
     mountAc?.abort();
     seen?.disconnect();
+    dropFrame();
     region?.remove();
     showStill();
     restoreAttrs();
@@ -351,7 +422,8 @@ export function startLiveFigure(container, figure, options = {}) {
     const made = lib.mountLiveFigure(container, figure, {
       tokens,
       theme,
-      hero: options.hero,
+      ...(options.display ? { display: options.display } : {}),
+      ...(options.hero ? { hero: options.hero } : {}),
       onPart: options.onPart,
       action: options.action,
       onAction: options.onAction,
@@ -423,6 +495,12 @@ export function startLiveFigure(container, figure, options = {}) {
       return fallBack("load-failed", error);
     }
     if (gone) return;
+    const style = options.display?.style;
+    if (style && typeof lib.loadFigureStyle === "function") {
+      const loaded = await lib.loadFigureStyle(style);
+      if (gone) return;
+      if (!loaded) options.onFallback?.("style-failed", style);
+    }
     let made;
     try {
       made = mount(chooseIntro(figure, { reduced, intro: options.intro }));
@@ -438,6 +516,7 @@ export function startLiveFigure(container, figure, options = {}) {
     container.setAttribute("role", "group");
     container.setAttribute("aria-label", labelFor(options.name));
     container.dataset.live = "live";
+    watchPrint();
     settle("live");
   })();
 
@@ -455,6 +534,7 @@ export function startLiveFigure(container, figure, options = {}) {
       ac.abort();
       mountAc?.abort();
       seen?.disconnect();
+      dropFrame();
       m?.dispose();
       m = null;
       region?.remove();

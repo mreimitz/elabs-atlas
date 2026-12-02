@@ -93966,24 +93966,45 @@ async function storyStudioGroupsWalk(origin, { admin }) {
   await expect(stack).toContainText("Stop 2");
   check("The section collapses to a stacked card at stop 2", true);
 
-  // Drag the stack onto the slot before the first stop: the section moves at once.
-  await admin.waitForTimeout(600);
+  // Drag the stack onto the slot before the first stop: the section moves at once. The night walk
+  // of 2026-12-01 left stop 1 cut off at the pane's left edge, so slot 0 sat in React Flow's
+  // auto-pan band: under load the map slid under the pointer and the stack was let go on no slot.
+  // Fit the map first and wait until it holds still (as the reorder walk does), then aim the
+  // stack's centre at the slot, measuring both again, until the slot shows it is the one taken.
+  await admin.getByRole("button", { name: "Fit view" }).click();
+  await expect
+    .poll(
+      async () => {
+        const before = JSON.stringify(await stack.boundingBox());
+        await admin.waitForTimeout(150);
+        return before === JSON.stringify(await stack.boundingBox());
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true);
   const box = await stack.boundingBox();
-  const grab = { x: box.x + box.width / 2, y: box.y + 16 };
-  await admin.mouse.move(grab.x, grab.y);
+  let pointer = { x: box.x + box.width / 2, y: box.y + 16 };
+  await admin.mouse.move(pointer.x, pointer.y);
   await admin.mouse.down();
-  await admin.mouse.move(grab.x + 12, grab.y + 12, { steps: 4 });
+  pointer = { x: pointer.x + 12, y: pointer.y + 12 };
+  await admin.mouse.move(pointer.x, pointer.y, { steps: 4 });
+  await expect(stack).toHaveClass(/\bdragging\b/);
   const slot = admin.locator(
     '[data-slot="studio-route-slot"][data-slot-index="0"]',
   );
   await slot.waitFor();
-  const target = await slot.boundingBox();
-  await admin.mouse.move(
-    target.x + target.width / 2,
-    target.y + target.height / 2 - (box.height / 2 - 16),
-    { steps: 12 },
-  );
-  await admin.waitForTimeout(200);
+  const aim = async () => {
+    const held = await stack.boundingBox();
+    const target = await slot.boundingBox();
+    pointer = {
+      x: pointer.x + target.x + target.width / 2 - (held.x + held.width / 2),
+      y: pointer.y + target.y + target.height / 2 - (held.y + held.height / 2),
+    };
+    await admin.mouse.move(pointer.x, pointer.y, { steps: 12 });
+    await admin.waitForTimeout(200);
+    return slot.getAttribute("data-active");
+  };
+  await expect.poll(aim, { timeout: 15000 }).toBe("true");
   await admin.mouse.up();
   await expect(stack).toContainText("Stop 1", { timeout: 15000 });
   check(

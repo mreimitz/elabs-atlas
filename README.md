@@ -51,7 +51,7 @@ The canvas updates as you type. When you drag things around, Atlas edits the tex
 - **Work together.** Keep drafts private, share folders, propose a change, review it and publish it with its history. Comments sit on the diagram or document they are about.
 - **Publish anywhere.** Export a self-contained interactive HTML page, SVG or PNG that opens without Atlas.
 
-![A story with two routes, each a row of scenes, ready to present](docs/images/readme-story.png)
+![A story with two routes, each a row of designed scenes: a cover, key figures, a section slide and a diagram, ready to present](docs/images/readme-story.png)
 
 ## Maintain once, reuse everywhere
 
@@ -85,18 +85,32 @@ In **another diagram**, a node links to it, and readers open it from there:
 
 When you publish a new version, the owners of the documents and stories that use it get a note in their inbox, and the diagram's **Used in** list shows every place it appears.
 
+Here the five-stage data platform diagram is figure 1 of a document. The presenter view in the next section shows the same diagram as scene 5 of a story.
+
+![A document with the data platform diagram embedded between its paragraphs, captioned Figure 1, with a link to open it in Atlas](docs/images/readme-reuse-document.png)
+
 ## Present right from Atlas
 
 No export to slides, no second tool. Open a story, choose **Present**, and your screen becomes the presenter view: the current scene, the next one, the detours you can take from here, your notes and a timer. The audience window, on a projector or a shared screen, shows only the scene and follows every step you take.
 
 <table>
 <tr>
-<td width="58%" valign="top"><img src="docs/images/readme-presenter.png" alt="Presenter view with the current slide, the next slide, detours, speaker notes, a timer and the story map"><br><b>What you see.</b> Scene, next press, detours, notes, timer and the map of the story.</td>
-<td width="42%" valign="top"><img src="docs/images/readme-audience.png" alt="Audience window showing only the slide"><br><b>What the room sees.</b> Only the scene, nothing else.</td>
+<td width="58%" valign="top"><img src="docs/images/readme-presenter.png" alt="Presenter view on the data platform diagram, with the next scene (an illustration), a detour, speaker notes, a timer and the story map"><br><b>What you see.</b> The diagram scene, the illustration that comes next, a detour, your notes, the timer and the map of the story.</td>
+<td width="42%" valign="top"><img src="docs/images/readme-audience.png" alt="Audience window showing only the data platform diagram"><br><b>What the room sees.</b> Only the scene, nothing else.</td>
 </tr>
 </table>
 
 Step with a clicker or the keyboard, hold the right mouse button to point at something on the slide, or press `B` to show a waiting screen while you find the next scene in private. Diagrams stay diagrams on stage, not pictures of them.
+
+### Scenes in many layouts
+
+A story mixes designed slides with live diagrams and illustrations. Each slide picks a layout, such as a cover, key figures, steps beside a callout, a section break, a quote, a before-and-after comparison or a timeline, and the story's design draws it. You write the words; nobody nudges boxes.
+
+![Nine scenes from one story: a cover, three key figures, steps beside a callout, a section break, a quote, a before-and-after comparison, a timeline, an isometric illustration and the data platform diagram](docs/images/readme-story-layouts.png)
+
+The design offers dark, light and accent surfaces, each with its own artwork, in the theme's colours:
+
+![The same story design four ways: a dark cover with arcs, a light cover with tiles, a light section slide with rings, and a quote on an olive accent surface](docs/images/readme-story-designs.png)
 
 ## One design system for every asset
 

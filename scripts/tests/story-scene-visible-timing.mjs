@@ -154,7 +154,11 @@ async function open(url, harness) {
       });
     return route.continue();
   });
-  await page.goto(url);
+  // Every run starts a dev server with an empty dependency cache, so the first load transforms
+  // the harness's whole module graph (about 690 modules for the media harness since it shows
+  // presenter previews and scene pictures: 76 s at a load average of 4). Nothing is timed until
+  // the harness is ready, so the load gets its own generous bound.
+  await page.goto(url, { timeout: 180000 });
   await page.waitForSelector('html[data-harness="ready"]', { timeout: 60000 });
   return { context, page, requests, errors };
 }

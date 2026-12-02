@@ -1,5 +1,10 @@
 # Native scene adapters: diagram, illustration, document excerpt, image, demo and video Update Log
 
+## 2026-12-02
+
+- **Criterion 11, green on main `6bec6c14` plus the harness fix below**: `node scripts/tests/story-scene-visible-timing.mjs` exit 0 at a 1-minute load average of 16.4 to 18.8 (above study 8's 12, so a heavier machine than the budgets assume). Warm switches worst 29.5 to 31.1 ms against 45; diagram from the illustration worst 97.6 ms (median 80.5) and illustration from the diagram worst 65.3 ms against 105; canvas after a non-canvas scene worst 32.6 and 33.3 ms against 45; script worst 1.2 ms or less against 5. Budgets unchanged.
+- **Harness fix**: two runs earlier that night failed before measuring anything: the media harness's first page load passed Playwright's 30 s default (`page.goto: Timeout 30000ms exceeded`). Measured: at `4ca4038a` the harness loaded in 9.4 s (190 requests); on `6bec6c14` it took 76 s (688 requests) at load 4, because `3ce873a9` (DG-448, DG-449) made the harness import the presenter previews and scene pictures, and every run starts Vite with an empty dependency cache. The page load now has a 180 s bound; nothing is timed before the harness reports ready, and that wait (60 s) and every budget are unchanged.
+
 ## 2026-11-23
 
 - **Criterion 11, rerun on this change**: `node scripts/tests/story-scene-visible-timing.mjs` at a 1-minute load average of 15.0 before and 19.1 after (above study 8's 12) exits 1 on one run: diagram from the illustration worst 125.4 ms (median 78.7) against 105. Every other kind is within budget (media warm switches worst 28.5 to 30.1 ms against 45; illustration from the diagram worst 65.4 against 105; canvas after a non-canvas scene worst 32.4 and 32.8 against 45; script worst 1.0 ms or less against 5). This change only touches the illustration step's camera (`illustrationFrame` is set only for a step with illustration parts), not the diagram path; the median matches the 2026-11-07 derivation (80.5 worst). The item stays active until a run at load 12 or less is green.

@@ -49,8 +49,10 @@ import {
   parsePinList,
   type PinList,
   type PinType,
+  parsePublishedWorkList,
   type NeedsList,
   type SinceList,
+  type PublishedWorkList,
   type RecentWorkItem,
   type DocumentKind,
   parseGrantPage,
@@ -848,6 +850,11 @@ export interface ManagedClient {
     limit?: number;
     signal?: AbortSignal;
   }): Promise<SinceList>;
+  /** `GET /me/published?limit=` (DG-495): the caller's publications, most viewed first; `limit` 1 to 10 (default 3). */
+  listMyPublished(options?: {
+    limit?: number;
+    signal?: AbortSignal;
+  }): Promise<PublishedWorkList>;
   /** `POST /me/home/seen` (DG-488, 204): moves the caller's mark to now. */
   markHomeSeen(): Promise<void>;
   /** `GET /me/pins` (DG-493): the caller's pinned folders and documents, in their order. */
@@ -2330,6 +2337,12 @@ export function createManagedClient(
     listNeeds: async (signal) => get(`${V1}/me/needs`, parseNeedsList, signal),
     listSince: async ({ limit, signal } = {}) =>
       get(`${V1}/me/since${query({ limit })}`, parseSinceList, signal),
+    listMyPublished: async ({ limit, signal } = {}) =>
+      get(
+        `${V1}/me/published${query({ limit })}`,
+        parsePublishedWorkList,
+        signal,
+      ),
     markHomeSeen: async () => {
       await command("POST", `${V1}/me/home/seen`);
     },

@@ -8,6 +8,8 @@ export {
   parseSinceList,
   SINCE_HEADLINE_MAX,
   TEMPLATE_STEPS,
+  parsePublishedWorkRow,
+  parsePublishedWorkList,
 } from "../../../src/managed/guards";
 export { createManagedClient } from "../../../src/managed/client";
 export * from "../../../src/managed/home/page-model";

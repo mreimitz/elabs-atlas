@@ -528,6 +528,43 @@ function homeSince(data) {
   ];
 }
 
+/**
+ * Home's Your published work rows (`PublishedWorkRow`, DG-495, `GET /api/v1/me/published`), in
+ * three fixtures a test seeds as `data.published`: `three` (all figures), `zeros` (a zero figure
+ * is left out of a row's line, all zeros leaves the title alone) and `empty` (no block). With no
+ * seed the person has no publication, so other blocks' pages are unchanged.
+ */
+function homePublished(data, fixture) {
+  const row = (doc, figures) => ({
+    documentId: doc.id,
+    title: doc.title,
+    kind: "diagram",
+    views30d: 0,
+    mcpReads30d: 0,
+    openComments: 0,
+    usedIn: 0,
+    ...figures,
+  });
+  if (fixture === "three")
+    return [
+      row(data.docs[0], { views30d: 112, openComments: 2, usedIn: 3 }),
+      row(data.docs[1], {
+        views30d: 40,
+        mcpReads30d: 6,
+        openComments: 1,
+        usedIn: 1,
+      }),
+      row(data.docs[2], { views30d: 7, openComments: 4, usedIn: 2 }),
+    ];
+  if (fixture === "zeros")
+    return [
+      row(data.docs[0], { views30d: 0, openComments: 2, usedIn: 3 }),
+      row(data.docs[1], { views30d: 40, openComments: 0, usedIn: 0 }),
+      row(data.docs[2], {}),
+    ];
+  return [];
+}
+
 /** A recent row's `place` as the server computes it (`visibleFolderPath`). */
 function recentPlace(data, folderId) {
   const names = [];
@@ -1108,6 +1145,14 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
           total: items.length,
         }),
       );
+    }
+    // DG-495: Your published work. A test seeds `data.published` as "three", "zeros" or "empty"
+    // (default: empty), or as its own rows.
+    if (method === "GET" && path === "/api/v1/me/published") {
+      const seed = data.published ?? "empty";
+      const items = typeof seed === "string" ? homePublished(data, seed) : seed;
+      const limit = Number(url.searchParams.get("limit") ?? 3);
+      return route.fulfill(json(200, { items: items.slice(0, limit) }));
     }
     if (method === "POST" && path === "/api/v1/me/home/seen")
       return route.fulfill({ status: 204, body: "" });

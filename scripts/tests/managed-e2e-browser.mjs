@@ -56310,6 +56310,241 @@ async function homePinNinthRefusedWalk(origin, { admin, adminName }) {
   );
 }
 
+/**
+ * DG-495 (item step 4): "Your published work" counts what readers do. The administrator
+ * publishes a document in a team folder shared with Chris and Dana, then saves a draft after
+ * it. Opening their own draft leaves the figure where it was (own views follow the statistics
+ * rules: the owner's draft views are never counted); Chris and then Dana each open the
+ * publication, and the owner's views30d rises by one each time. Two readers, not one, so the
+ * document is likely among the three rows Home shows whatever other published work the
+ * administrator holds at that point of the walk; the row is then read from Home itself.
+ */
+async function homePublishedWorkCountsWalk(
+  origin,
+  { admin, adminName, reader, readerName, second, secondName },
+) {
+  const who = `${adminName}: Your published work`;
+  const people = [admin, reader, second];
+  const errorsBefore = people.map((page) => page.errors.length);
+  const serverErrorsBefore = people.map((page) => page.serverErrors.length);
+  const suffix = randomUUID().slice(0, 8);
+  const title = `E2E published work ${suffix}`;
+  const kept = await keepTheme(admin);
+  await preferTheme(admin, LIGHT);
+
+  const session = (await sessionStatus(admin)).body;
+  const rootId = await personalRootId(admin);
+  const principal = async (displayName) => {
+    const found = await principalSearch(admin, rootId, displayName);
+    const hit = found.body?.items?.find((p) => p.displayName === displayName);
+    return (
+      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+    );
+  };
+  const self = await principal(session?.subject?.displayName ?? adminName);
+  const chris = await principal(readerName);
+  const dana = await principal(secondName);
+  const folder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `E2E published work ${suffix}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: chris, role: "reader" },
+      { principal: dana, role: "reader" },
+    ],
+  });
+  const created = await api(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "doc",
+    yaml: "# Published work\n\nThe first version.\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const id = created.body?.id;
+  const firstRevisionId = created.body?.headRevisionId;
+  const proposal = await api(admin, "POST", "/api/v1/proposals", {
+    targetDocumentId: id,
+    submittedDocumentId: id,
+    submittedRevisionId: firstRevisionId,
+    expectedPublicationId: null,
+    summary: "Published for the Your published work proof.",
+  });
+  const review = await api(
+    admin,
+    "GET",
+    `/api/v1/proposals/${proposal.body?.id}`,
+  );
+  const approved = await api(
+    admin,
+    "POST",
+    `/api/v1/proposals/${proposal.body?.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: firstRevisionId,
+      comment: "Approved by its author (end-to-end proof).",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  // A draft on top of the publication: the owner's opening of it is a draft view.
+  const head = await api(admin, "GET", `/api/v1/documents/${id}`);
+  const drafted = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${id}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: "# Published work\n\nThe first version, and a draft after it.\n",
+      schemaVersion: "1",
+      summary: "A draft after the publication.",
+    },
+    { "If-Match": head.etag },
+  );
+  const published = await api(admin, "GET", `/api/v1/documents/${id}`);
+  check(
+    `Setup: ${adminName} publishes "${title}" in a folder shared with ${readerName} and ${secondName}, then saves a draft after it`,
+    Boolean(self && chris && dana) &&
+      folder.status === 201 &&
+      created.status === 201 &&
+      proposal.status === 201 &&
+      approved.status === 201 &&
+      drafted.status === 201 &&
+      Boolean(published.body?.publicationId),
+    `${folder.status} ${created.status} ${proposal.status} ${approved.status} ${drafted.status} ${published.body?.publicationId ?? "no publication"}`,
+  );
+
+  /** The owner's row for the document from the read Home uses (up to `limit` rows), or null. */
+  const viewsOf = async (limit = 10) => {
+    const answer = await apiAgain(
+      admin,
+      "GET",
+      `/api/v1/me/published?limit=${limit}`,
+    );
+    return {
+      status: answer.status,
+      row: answer.body?.items?.find((item) => item.documentId === id) ?? null,
+    };
+  };
+  /** Opens the document on `page` and answers the status of the visit the server recorded. */
+  const open = async (page) => {
+    const visit = page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `/api/v1/documents/${id}/visit`,
+        { timeout: 60000 },
+      )
+      .then((response) => response.status())
+      .catch(() => null);
+    await page.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    return visit;
+  };
+
+  try {
+    const baseline = await viewsOf();
+    check(
+      `${who}: before any reading the publication is listed with no view`,
+      baseline.status === 200 &&
+        baseline.row !== null &&
+        baseline.row.views30d === 0,
+      `${baseline.status} ${JSON.stringify(baseline.row)}`,
+    );
+
+    // The owner opens the draft: recorded as a visit, never counted.
+    const ownVisit = await open(admin);
+    check(
+      `${who}: the owner's opening of their own draft is recorded (visit 2xx)`,
+      ownVisit >= 200 && ownVisit < 300,
+      String(ownVisit),
+    );
+    const afterOwn = await viewsOf();
+    check(
+      `${who}: the owner's own draft view leaves the figure unchanged`,
+      afterOwn.row?.views30d === baseline.row.views30d,
+      `${baseline.row.views30d} then ${afterOwn.row?.views30d}`,
+    );
+
+    // Two readers open the publication; each is one counted view.
+    let expected = baseline.row.views30d;
+    for (const [page, name] of [
+      [reader, readerName],
+      [second, secondName],
+    ]) {
+      const visit = await open(page);
+      expected += 1;
+      check(
+        `${who}: ${name}'s opening of the publication is recorded (visit 2xx)`,
+        visit >= 200 && visit < 300,
+        String(visit),
+      );
+      const counted = await viewsOf();
+      check(
+        `${who}: after ${name} reads it, the owner's row counts ${expected} views`,
+        counted.row?.views30d === expected,
+        `${JSON.stringify(counted.row)}`,
+      );
+    }
+
+    // Home: the block shows the row with the figure in its line.
+    const top = await viewsOf(3);
+    check(
+      `${who}: the publication is among the three rows Home shows`,
+      top.row !== null,
+      `${JSON.stringify(top)}`,
+    );
+    await freshHome(admin, origin, adminName);
+    const block = admin.locator('[data-slot="home-published"]');
+    const row = block
+      .locator('[data-slot="home-published-row"]')
+      .filter({ hasText: title });
+    await verify(
+      `${who}: Home's block shows the row with ${expected} views in its line`,
+      async () => {
+        await expect(row).toHaveCount(1, { timeout: 60000 });
+        await expect(row).toContainText(
+          `${expected} views in the last 30 days`,
+          {
+            timeout: 30000,
+          },
+        );
+      },
+    );
+    await block.scrollIntoViewIfNeeded();
+    await shot(admin, "home-published-work-counts");
+  } finally {
+    const current = await apiAgain(admin, "GET", `/api/v1/documents/${id}`);
+    const removed = await apiAgain(
+      admin,
+      "DELETE",
+      `/api/v1/documents/${id}`,
+      undefined,
+      { "If-Match": current.etag },
+    );
+    record(
+      `Cleanup: ${adminName} moves "${title}" to Trash (204)`,
+      removed.status === 204,
+      `${removed.status} ${removed.body?.code ?? ""}`,
+    );
+    await restoreTheme(admin, kept);
+  }
+
+  for (const [index, page] of people.entries()) {
+    const fresh = page.errors.slice(errorsBefore[index]);
+    check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+    const failed = page.serverErrors.slice(serverErrorsBefore[index]);
+    check(
+      `${who}: no server error (5xx)`,
+      failed.length === 0,
+      failed.join(", "),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Step 21x5: the Details panel from a Home card (DG-190, owner decision 2026-10-25).
 // ---------------------------------------------------------------------------
@@ -98061,6 +98296,15 @@ function walkSteps(origin) {
     admin(homePinReorderWalk),
     adminAndReader(homePinAccessLostWalk),
     admin(homePinNinthRefusedWalk),
+    // DG-495: a reader's view counts in Your published work; the owner's own draft view does not.
+    step(homePublishedWorkCountsWalk, async (w) =>
+      homePublishedWorkCountsWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+        second: await w.page("dana"),
+        secondName: PEOPLE.dana,
+      }),
+    ),
     // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(assetCoverWalk, starter),

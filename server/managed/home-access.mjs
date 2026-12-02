@@ -46,7 +46,7 @@ export function displayTitle(p) {
     : "Published document";
 }
 
-/** Read budget exhaustion is the contract's 503 `capacity-exceeded`. */
+/** Read budget exhaustion is the contract's 429 `capacity-exceeded`. */
 export const capacity = (e) => {
   if (e?.code === "read-budget-exceeded")
     throw new StoreError("capacity-exceeded");

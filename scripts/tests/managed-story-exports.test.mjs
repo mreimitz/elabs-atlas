@@ -2177,7 +2177,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.58.0 (DG-502) the Home row details.
   // 1.59.0 (DG-493) getMyPins and setMyPins.
   // 1.60.0 (DG-515) the reference search's target.
-  assert.equal(contract.info.version, "1.60.0");
+  // 1.61.0 (DG-495) the Home read listMyPublished; excluded from MCP (family home-published).
+  assert.equal(contract.info.version, "1.61.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

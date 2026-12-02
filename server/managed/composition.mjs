@@ -51,6 +51,8 @@ import { homeAdapter, inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
 import { createHomeNeeds } from "./home-needs-services.mjs";
 import { createHomeSince } from "./home-since-services.mjs";
 import { createHomePins } from "./home-pins-services.mjs";
+import { createHomePublished } from "./home-published-services.mjs";
+import { homePublishedAdapter } from "./routes/home-published.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -2019,6 +2021,10 @@ function composeWith({
       dependencies.home = homeAdapter(homeServices);
       // DG-493: the caller's pins on Home (GET and PUT /api/v1/me/pins).
       dependencies.homePins = createHomePins(catalogConfig);
+      // DG-495: the person's published work on Home (browser session only).
+      dependencies.homePublished = homePublishedAdapter({
+        published: createHomePublished(catalogConfig),
+      });
       // DG-335: the inbox services for the hosted MCP inbox facade alone; this
       // adapter admits the personal API key as its own person (the routes
       // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.

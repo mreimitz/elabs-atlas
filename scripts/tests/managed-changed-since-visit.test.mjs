@@ -189,7 +189,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.58.0 (DG-502) the Home row details.
   // 1.59.0 (DG-493) getMyPins and setMyPins.
   // 1.60.0 (DG-515) the reference search's target.
-  assert.equal(managedContract.info.version, "1.60.0");
+  // 1.61.0 (DG-495) the Home read listMyPublished; excluded from MCP (family home-published).
+  assert.equal(managedContract.info.version, "1.61.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

@@ -510,7 +510,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.58.0 (DG-502) the Home row details.
   // 1.59.0 (DG-493) getMyPins and setMyPins.
   // 1.60.0 (DG-515) the reference search's target.
-  assert.equal(contract.info.version, "1.60.0");
+  // 1.61.0 (DG-495) the Home read listMyPublished; excluded from MCP (family home-published).
+  assert.equal(contract.info.version, "1.61.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

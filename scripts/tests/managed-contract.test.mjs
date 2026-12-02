@@ -645,6 +645,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/me/needs",
     "GET /api/v1/me/notification-settings",
     "GET /api/v1/me/pins",
+    "GET /api/v1/me/published",
     "GET /api/v1/me/recent",
     "GET /api/v1/me/since",
     "GET /api/v1/personal",
@@ -3370,6 +3371,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-488 (contract 1.44.0): only Home in the browser moves the Home mark (owner
       // decision 2026-11-30).
       "home-mark": "2026-11-30",
+      // DG-495 (contract 1.61.0): Home's published-work list only aggregates, for the Home
+      // tile, figures MCP clients already read (owner decision 2026-12-01, "Home only for now").
+      "home-published": "2026-12-01",
     },
   );
 
@@ -4199,7 +4203,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // +2: DG-487 RecentItem.kind and listMyRecent's kind query (a recent document's kind:
   // every stored kind but RECENT_EXCLUDED_KINDS, images and brand templates, owner decision
   // 2026-11-30).
-  assert.equal(stored.length, 23);
+  // +1: DG-495 PublishedWorkItem.kind (one of the person's publications: every stored kind).
+  assert.equal(stored.length, 24);
   assert.ok(schemas.ReviewProposal.required.includes("kind"));
   for (const branch of schemas.ReviewProposal.oneOf)
     assert.ok(branch.required.includes("kind"));
@@ -5374,8 +5379,9 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // provisioning token scheme and models, reserved for S1) follows, and
   // DG-502's 1.58.0 (the Home row details) follows, and DG-493's 1.59.0
   // (getMyPins and setMyPins) follows, and DG-515's 1.60.0 (the reference
-  // search's target) is the file's version.
-  assert.equal(contract.info.version, "1.60.0");
+  // search's target) follows, and DG-495's 1.61.0 (the Home read
+  // listMyPublished) is the file's version.
+  assert.equal(contract.info.version, "1.61.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6202,6 +6208,90 @@ test("DG-493 pins: getMyPins and setMyPins are implemented, closed, bounded by t
   assert.ok(inbox.operations.includes("getMyPins"));
   assert.ok(inbox.operations.includes("setMyPins"));
   assert.match(inbox.authorization, /pins never writes/);
+});
+
+// DG-495 (contract 1.61.0): Home's published work, a browser-session read whose
+// figures the statistics, comment and used-in tools already return per asset.
+test("DG-495 published work: listMyPublished mounted, its limit, the closed PublishedWork model, and off MCP", () => {
+  const op = contract.paths["/api/v1/me/published"]?.get;
+  assert.equal(op?.operationId, "listMyPublished");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-495");
+  assert.equal(op["x-authorization-action"], "session.read");
+  assert.deepEqual(op.security, [{ managedSession: [] }]);
+  assert.deepEqual(Object.keys(contract.paths["/api/v1/me/published"]), [
+    "get",
+  ]);
+  assert.deepEqual(
+    op.parameters.map((p) => [
+      p.name,
+      p.in,
+      p.schema.minimum,
+      p.schema.maximum,
+      p.schema.default,
+    ]),
+    [["limit", "query", 1, 10, 3]],
+  );
+  assert.equal(
+    op.responses["200"].content["application/json"].schema.$ref,
+    "#/components/schemas/PublishedWork",
+  );
+  assert.equal(
+    op.responses["200"].headers["Cache-Control"].schema.const,
+    "no-store",
+  );
+  // The bounds and the statistics rules the review asked the contract to word.
+  for (const phrase of [
+    /first 1000 owned publications/,
+    /50 most viewed/,
+    /fewer than limit items/,
+    /at most 50 examined per item and no capped flag/,
+    /own draft views \(asset_views\.own\) are never counted/,
+    /owner opening their own publication counts/,
+    /a personal API key is 401/,
+  ])
+    assert.match(op.description, phrase);
+  const { schemas } = contract.components;
+  assert.deepEqual(schemas.PublishedWork.required, ["items"]);
+  assert.equal(schemas.PublishedWork.additionalProperties, false);
+  assert.equal(schemas.PublishedWork.properties.items.maxItems, 10);
+  const item = schemas.PublishedWorkItem;
+  assert.equal(item.additionalProperties, false);
+  assert.deepEqual(item.required, [
+    "documentId",
+    "title",
+    "kind",
+    "views30d",
+    "mcpReads30d",
+    "openComments",
+    "usedIn",
+  ]);
+  assert.deepEqual(Object.keys(item.properties), item.required);
+  for (const k of ["views30d", "mcpReads30d", "openComments", "usedIn"]) {
+    assert.equal(item.properties[k].type, "integer", k);
+    assert.equal(item.properties[k].minimum, 0, k);
+  }
+  assert.equal(item.properties.usedIn.maximum, 50);
+  const mcp = contract["x-managed-mcp"];
+  // No MCP surface change: the tool contract stays where main left it (4.28.0 at the
+  // rebase onto 531a5d42).
+  assert.equal(mcp.serverInfo.version, "4.28.0");
+  const tools = mcp.tools.flatMap((t) => t.operations ?? []);
+  assert.ok(!tools.includes("listMyPublished"));
+  const excluded = mcp.exclusions.excluded.find(
+    (e) => e.family === "home-published",
+  );
+  assert.deepEqual(excluded.operations, ["listMyPublished"]);
+  assert.match(
+    excluded.decision,
+    /^Owner decision 2026-12-01 \(DG-495, "Home only for now"\): listMyPublished only aggregates, for the Home tile, figures MCP clients already read through asset_stats, comment_list and the used-in read/,
+  );
+  assert.equal(excluded.decided, "2026-12-01");
+  for (const tool of ["asset_stats", "comment_list", "activity"])
+    assert.ok(
+      mcp.tools.some((t) => t.name === tool),
+      `${tool}, named by the exclusion's reason, is a tool`,
+    );
 });
 
 // DG-504 milestones 1 and 2: exactly the three emails and the five creates

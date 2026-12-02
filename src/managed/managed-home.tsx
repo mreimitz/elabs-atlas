@@ -52,6 +52,7 @@ import { NeedsSlot } from "./home/needs-slot";
 import { PinnedSlot } from "./home/pinned-slot";
 import { ProductsSlot } from "./home/products-slot";
 import { SinceSlot } from "./home/since-slot";
+import { PublishedSlot } from "./home/published-slot";
 
 /** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
@@ -73,6 +74,7 @@ const SLOT_VIEWS: Partial<Record<HomeSlot, ComponentType<HomeSlotProps>>> = {
   needs: NeedsSlot,
   products: ProductsSlot,
   since: SinceSlot,
+  published: PublishedSlot,
 };
 
 /** The body is one column under 64rem of content width (`@5xl`, as the hero's drawing). */

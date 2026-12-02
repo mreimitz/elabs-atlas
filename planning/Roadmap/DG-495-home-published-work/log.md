@@ -33,3 +33,18 @@ Wind-down asked by the owner through the test supervisor. Nothing of this item i
 - **Open, no ruling yet:** whether images and brand templates belong in published work (the read lists them today).
 - **Left:** rebase on main and take the next contract version (placeholder API 1.54.0), asked of the supervisor at READY; then the end checks and READY. Carry-overs from review, not blocking: the API-key test uses its own pepper; `home-published` is named in the docs paragraph, not in a table row.
 - **Next step:** rebase `wp/DG-495` on main after DG-493 lands, then run the end checks; DG-495 lands before DG-494 and DG-491.
+
+## 2026-12-02 — published kinds; rebased
+
+Owner decision 2026-12-02, "Keep everything": images and brand templates stay in Your published work, beside every other published kind. The read already lists every kind, so nothing changes in code; the contract's "Published work (DG-495)" section now says so. The open point from the night stop is closed.
+
+Rebased `wp/DG-495` onto main `531a5d42`. Main had meanwhile gained the Settings tab address (`#settings&tab=<id>`, DG-399 D7b), so the branch's own copy of it was dropped in favour of main's: "Statistics" opens Settings › Activity through main's address, a release link still wins About, and the branch's route and settings tests now check main's behaviour. Contract version placeholder `1.61.0` (main is `1.60.0`), confirmed by the supervisor at landing; no MCP contract change (the `home-published` exclusion only, `pnpm mcp:reference --check` clean).
+
+
+## 2026-12-02 — review and end checks; READY
+
+- **Review (rebased branch):** FIX, one blocking finding: the route and settings tests passed on the base, since they pinned main's Settings tab address rather than this item. Fixed as a small fix: both tests dropped (main's own tests cover the address); the Statistics target moved into the model as `STATISTICS_ROUTE`, with a test that it is Settings › Activity and that the address round trips. Fail-without-fix: with the constant removed the test fails; restored, it passes (7 of 7).
+- **Checks, all green:** DB suite `managed-home-published` 8/8; walk step `homePublishedWorkCountsWalk` (52 s); unit files home-published-model, home-route, settings-ui, sign-in-settings-ui, managed-contract, managed-changed-since-visit, managed-story-exports, story-links, story-manifest-motion, home-model, home-page-model, managed-mcp-coverage-inventory; `pnpm words:check`; `pnpm mcp:reference --check`; `pnpm typecheck`; ESLint and Prettier on the changed files; `pnpm planning:check` (45 tests).
+- **Dev check (`pnpm dev:managed:check`, ephemeral):** the throwaway hosted server starts, stops on Ctrl+C and SIGTERM and cleans up; the full run then fails at "seed created the example content", because one seeded example now imports as shared while the check expects two private drafts. The same failure happens on main `fdab9801` without this branch, so it is main's, reported to the supervisor.
+- **Carry-overs, not blocking:** the API-key test uses its own pepper; `home-published` is named in the docs paragraph, not in a table row; one contract-test failure the reviewer saw once and could not reproduce.
+- **Rebased onto main `fdab9801`** and squashed for landing; contract version `1.61.0` is the placeholder the supervisor confirms.

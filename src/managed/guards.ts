@@ -5851,3 +5851,60 @@ export {
   string,
   uuid,
 };
+
+// ── Your published work (DG-495, `GET /api/v1/me/published`) ─────────────────────────────
+
+/** One of the person's publications and its figures over the last 30 days. */
+export interface PublishedWorkRow {
+  documentId: string;
+  title: string;
+  kind: DocumentKind;
+  /** People's views; the person's own are not counted (the statistics rules). */
+  views30d: number;
+  /** Reads through MCP, counted apart from people's views. */
+  mcpReads30d: number;
+  openComments: number;
+  /** Assets whose latest publication references this one. */
+  usedIn: number;
+}
+
+export interface PublishedWorkList {
+  /** At most ten, most viewed first; empty for a person without a publication. */
+  items: PublishedWorkRow[];
+}
+
+export function parsePublishedWorkRow(
+  value: unknown,
+  where = "PublishedWorkRow",
+): PublishedWorkRow {
+  const v = shape(value, where, [
+    "documentId",
+    "title",
+    "kind",
+    "views30d",
+    "mcpReads30d",
+    "openComments",
+    "usedIn",
+  ]);
+  const count = (field: string) =>
+    integer(v[field], `${where}.${field}`, 0, Number.MAX_SAFE_INTEGER);
+  return {
+    documentId: string(v.documentId, `${where}.documentId`, {
+      min: 1,
+      max: 256,
+    }),
+    title: string(v.title, `${where}.title`, { max: 1024 }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    views30d: count("views30d"),
+    mcpReads30d: count("mcpReads30d"),
+    openComments: count("openComments"),
+    usedIn: count("usedIn"),
+  };
+}
+
+export function parsePublishedWorkList(value: unknown): PublishedWorkList {
+  const v = shape(value, "PublishedWorkList", ["items"]);
+  return {
+    items: array(v.items, "PublishedWorkList.items", 10, parsePublishedWorkRow),
+  };
+}

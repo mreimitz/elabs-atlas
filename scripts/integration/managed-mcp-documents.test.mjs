@@ -766,31 +766,35 @@ test("hosted MCP document tools on PostgreSQL: the person's own permissions", as
   await t.test(
     "a find cursor naming a document the person cannot read answers as one naming no document",
     async () => {
-      // DG-331 (review): the cursor's title hits are not sealed, so a client
-      // can write any IDs there. A well-formed cursor into the whole search
-      // (phase f, catalog done) that names the private plan answers exactly
-      // as one naming a random UUID: no answer tells the plan exists.
+      // DG-331 (review): no cursor a client writes may tell that a private
+      // document exists. Since DG-481 the documents' part of a find search
+      // cursor (`search.<binding>.<limit>~d<sealed>~<catalog>`) is the search
+      // route's sealed cursor, so a cursor naming the private plan is refused
+      // exactly as one naming a random UUID.
       const binding = createHash("sha256")
         .update("include\u0000reader\u0000")
         .digest("hex")
         .slice(0, 16);
-      const page = (id) =>
-        ok(reader, "find", {
-          verb: "search",
-          kind: "include",
-          query: "reader",
-          cursor: `search.${binding}.10~f~-~${id}`,
+      const search = { verb: "search", kind: "include", query: "reader" };
+      const page = async (id) => {
+        const result = await tool(reader, "find", {
+          ...search,
+          cursor: `search.${binding}.10~d${id}~-`,
         });
+        assert.equal(result.ok, false, JSON.stringify(result.value));
+        const { requestId, ...answer } = result.value;
+        assert.match(requestId, /^[0-9a-f-]{36}$/);
+        return answer;
+      };
       const named = await page(plan.id);
-      const random = await page(randomUUID());
-      assert.deepEqual(named, random);
-      // Not vacuous: the runbook is a body hit for "reader" ...
+      assert.equal(named.code, "invalid-cursor");
+      assert.deepEqual(named, await page(randomUUID()));
+      // Not vacuous: the same search without a cursor finds the runbook, a
+      // body hit for "reader", and never the plan.
       assert.deepEqual(
-        named.items.map((item) => item.id),
+        (await ok(reader, "find", search)).items.map((item) => item.id),
         [runbook.id],
       );
-      // ... and a cursor naming it leaves it out, so the IDs are read.
-      assert.deepEqual((await page(runbook.id)).items, []);
     },
   );
 

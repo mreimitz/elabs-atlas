@@ -367,8 +367,9 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
             "server/managed/postgres.mjs",
             "utf8",
           ),
+          // DG-496: the store imports its readiness helpers beside the version.
           currentVersion =
-            'import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";';
+            'import {\n  SUPPORTED_SCHEMA_VERSION,\n  schemaServable,\n  schemaStateColumns,\n} from "./schema-version.mjs";';
         // The patch must hit the real declaration, or this would probe the
         // current runtime rather than a schema 5 one.
         assert.equal(runtimeSource.split(currentVersion).length, 2);
@@ -384,7 +385,10 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
           join(process.cwd(), "server/managed/"),
         ).href;
         const schema5Source = runtimeSource
-          .replace(currentVersion, "const SUPPORTED_SCHEMA_VERSION = 5;")
+          .replace(
+            currentVersion,
+            'import { schemaServable, schemaStateColumns } from "./schema-version.mjs";\nconst SUPPORTED_SCHEMA_VERSION = 5;',
+          )
           .replace(
             /(from\s+)"(\.\.?\/[^"]+)"/g,
             (_, from, specifier) =>

@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { rollbackMark } from "../../server/managed/schema-version.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
@@ -107,13 +108,22 @@ test("readiness serves a newer schema only past add-only migrations", async (t) 
   await migrate(base.url, await directory(S - 1));
   assert.equal(await ready(base.url), false, "older schema");
 
-  // Exactly this build's schema: ready. Rows before the mark record NULL.
+  // Exactly this build's schema: ready. The row records the mark on its
+  // file's first line (NULL for a migration at or below 110, which predate
+  // the mark; every later one carries it).
   assert.deepEqual(await migrate(base.url, await directory(S)), {
     version: S,
     applied: 1,
   });
   assert.equal(await ready(base.url), true, "exact schema");
-  assert.deepEqual(await marks(base.url, S), [[S, null]]);
+  assert.deepEqual(await marks(base.url, S), [
+    [
+      S,
+      rollbackMark(
+        await readFile(join(source, MIGRATION_FILES[S - 1]), "utf8"),
+      ),
+    ],
+  ]);
 
   const addOnly = `-- rollback: add-only\nCREATE TABLE public.dg457_added(id integer PRIMARY KEY);\n`;
   const noRollback = `-- rollback: no-rollback\nCREATE TABLE public.dg457_breaking(id integer PRIMARY KEY);\n`;

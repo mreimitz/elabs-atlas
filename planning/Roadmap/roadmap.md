@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T13:00:54Z"
+timestamp: "2026-12-02T13:02:11Z"
 status: "active"
 ---
 
@@ -96,7 +96,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-516-search-catalog-icon-pickers](DG-516-search-catalog-icon-pickers/item.md) — Search modal: catalog and icon pickers search through the modal · `planned`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
-* [DG-520-search-marks-on-story](DG-520-search-marks-on-story/item.md) — Search marks on a story, and the hover tooltip outlives the marks' Escape · `active`
 * [DG-525-legacy-over-long-titles](DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -510,6 +509,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-515-search-reference-target](completed/DG-515-search-reference-target/item.md) — Search: reference lookup knows its target, answers whole documents, and writes the part's line · `done`
 * [DG-517-search-arrow-keys-keep](completed/DG-517-search-arrow-keys-keep/item.md) — Search: arrow keys keep the selected row in view · `done`
 * [DG-519-migration-108-fails-on](completed/DG-519-migration-108-fails-on/item.md) — Migration 108 fails on a legacy title over the index row limit · `done`
+* [DG-520-search-marks-on-story](completed/DG-520-search-marks-on-story/item.md) — Search marks on a story, and one Escape closes the board's hover tip and clears them · `done`
 * [DG-521-prune-stored-request-answers](completed/DG-521-prune-stored-request-answers/item.md) — Prune stored request answers and guard the mailer and sign-in engine addresses · `done`
 * [DG-522-edition-compose-rollout-hardening](completed/DG-522-edition-compose-rollout-hardening/item.md) — Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version · `done`
 * [DG-523-folders-holding-a-legacy](completed/DG-523-folders-holding-a-legacy/item.md) — Folders holding a legacy over-long title answer unavailable · `done`

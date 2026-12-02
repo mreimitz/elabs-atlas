@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-02T10:27:00Z"
+timestamp: "2026-12-02T13:02:11Z"
 status: "current"
 ---
 
@@ -963,6 +963,23 @@ Completed 2026-11-29. Roadmap item: [DG-464](/Roadmap/completed/DG-464-story-sli
 - `src/story-player/slide/`
 - `src/managed/figures/`
 - `server/managed/story-template.mjs`
+
+### DG-520 — Search marks on a story, and one Escape closes the board's hover tip and clears them
+
+Completed 2026-12-02. Roadmap item: [DG-520](/Roadmap/completed/DG-520-search-marks-on-story/item.md).
+
+**Shipped:** Search marks reach a story: a hit opened on a story marks the found words inside the slide (open shadow roots, the slide's own highlight sheet), the story player keeps the address's find words as it moves between scenes, a find-only address change no longer remounts the story, and on the story board one Escape closes the hover tip and clears the marks (owner pass-through ruling 2026-10-25); landed as 097e4d92, landing gate green on 87532353, walk storyKeyboardWalk plus searchStoryFindWalk 25 of 25 green light and dark
+
+**Planned vs delivered:** Milestones 3 and 4, then the title, description and Goal, were reworded from 'the tooltip outlives the Escape' to the owner's pass-through ruling (supervisor decisions 2026-12-02, old wording in log.md); A selected scene beneath the board's hover tip still takes the tip's Escape first (takeKey in the layer stack); storyKeyboardWalk's route-map title locator now names the map's own heading, since the map's live slide previews carry headings in open shadow roots
+
+**Known gaps:** Every marks recount scans the whole asset for open shadow roots (querySelectorAll of every element), a known performance gap on very large diagrams; no item allocated (supervisor decision 2026-12-02)
+
+**Where the code lives:**
+
+- `src/shell/find-marks/`
+- `src/story-player/`
+- `src/shell/layer-stack.ts`
+- `src/routes/find-param.ts`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

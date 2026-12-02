@@ -405,6 +405,7 @@
 * [Search: reference lookup knows its target, answers whole documents, and writes the part's line](DG-515-search-reference-target/) - Browse search: reference lookup knows its target, answers whole documents, and writes the part's line.
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
+* [Search marks on a story, and one Escape closes the board's hover tip and clears them](DG-520-search-marks-on-story/) - Browse search marks on a story, and one escape closes the board's hover tip and clears them.
 * [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
 * [Edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version](DG-522-edition-compose-rollout-hardening/) - Browse edition compose rollout hardening: a rollout lock, a candidate check without a loopback port, and the edition's own version.
 * [Folders holding a legacy over-long title answer unavailable](DG-523-folders-holding-a-legacy/) - Browse folders holding a legacy over-long title answer unavailable.

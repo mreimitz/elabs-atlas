@@ -1,19 +1,19 @@
 ---
 type: "Roadmap Item"
-title: "Search marks on a story, and the hover tooltip outlives the marks' Escape"
-description: "Opening a search result that lands on a story marks the found words on the shown scene, as it does for documents and diagrams, and the Escape that clears those marks leaves the story board's hover tooltip alone."
+title: "Search marks on a story, and one Escape closes the board's hover tip and clears them"
+description: "Opening a search result that lands on a story marks the found words on the shown scene, as it does for documents and diagrams, and on the story board one Escape closes the hover tip and clears those marks (owner pass-through ruling 2026-10-25)."
 tags: ["roadmap", "DG-520"]
-timestamp: "2026-12-02T07:50:32Z"
-status: "active"
+timestamp: "2026-12-02T13:02:11Z"
+status: "done"
 depends_on: ["DG-484"]
 mcp: "n/a: browser marks and keyboard order on a story; the hit's story link already reaches agents through find"
 ---
 
-# Search marks on a story, and the hover tooltip outlives the marks' Escape
+# Search marks on a story, and one Escape closes the board's hover tip and clears them
 
 ## Goal
 
-Opening a search result that lands on a story marks the found words on the shown scene, as it does for documents and diagrams, and the Escape that clears those marks leaves the story board's hover tooltip alone.
+Opening a search result that lands on a story marks the found words on the shown scene, as it does for documents and diagrams, and on the story board one Escape closes the hover tip and clears those marks (owner pass-through ruling 2026-10-25).
 
 ## Why it matters
 

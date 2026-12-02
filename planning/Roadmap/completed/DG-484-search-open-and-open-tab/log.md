@@ -2,7 +2,7 @@
 
 ## 2026-12-02
 
-* **Follow-up allocated**: the story gaps of 2026-12-01 are now [DG-520](../../DG-520-search-marks-on-story/item.md): search marks never appear on a story (the scene text is hidden from marks, and the story player drops `&find=` from the address), and the story board's hover tooltip closes on the same Escape that clears the marks. With that recorded, DG-484 waits only on the owner's answer on the "Open tab" button style (outline against gray plate); it retires with `/complete-roadmap --no-task-board` once that answer is in and applied.
+* **Follow-up allocated**: the story gaps of 2026-12-01 are now [DG-520](../DG-520-search-marks-on-story/item.md): search marks never appear on a story (the scene text is hidden from marks, and the story player drops `&find=` from the address), and the story board's hover tooltip closes on the same Escape that clears the marks. With that recorded, DG-484 waits only on the owner's answer on the "Open tab" button style (outline against gray plate); it retires with `/complete-roadmap --no-task-board` once that answer is in and applied.
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-01

@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Element edit: Add node chooser leaves out the open diagram and its includers"
 description: "The element edit modal's add-node chooser opens with the open diagram as its document, so the search window it hands over to asks the reference search with that diagram as target and never offers the diagram itself or a document that includes it."
 tags: ["roadmap", "DG-526"]
-timestamp: "2026-12-02T11:50:09Z"
-status: "planned"
+timestamp: "2026-12-02T12:24:33Z"
+status: "done"
 depends_on: ["DG-524"]
-release: "unscheduled"
 mcp: "n/a: browser chooser; the reference search already takes target, no API or MCP change"
+release: "unscheduled"
 ---
 
 # Element edit: Add node chooser leaves out the open diagram and its includers
@@ -22,8 +22,8 @@ The chooser opens with no document (selfId null), so the handed-over search send
 
 ## Milestones
 
-- [ ] The add-node chooser passes the open diagram's id; a rendered test shows the handed-over reference search carries it as target, with fail-without-fix proof
-- [ ] The walk step that adds a node (elementEditAddNodeWalk) checks that an including diagram is not offered while a free one with the same word is
+- [x] The add-node chooser passes the open diagram's id; a rendered test shows the chooser's own reference search carries it as target and its recent list leaves the diagram out, with fail-without-fix proof
+- [x] The walk step that adds a node (elementEditAddNodeWalk) checks that an including diagram is not offered while a free one with the same word is
 
 ## Linked research
 

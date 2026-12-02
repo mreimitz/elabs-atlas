@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-02T11:49:53Z"
+timestamp: "2026-12-02T12:24:33Z"
 status: "current"
 ---
 
@@ -1088,6 +1088,20 @@ Completed 2026-12-02. Roadmap item: [DG-524](/Roadmap/completed/DG-524-search-lo
 **Where the code lives:**
 
 - `src/managed/reference-picker/`
+- `src/interaction/element-edit-modal.tsx`
+
+### DG-526 — Element edit: Add node chooser leaves out the open diagram and its includers
+
+Completed 2026-12-02. Roadmap item: [DG-526](/Roadmap/completed/DG-526-add-node-chooser-target/item.md).
+
+**Shipped:** Landed as 3099045d (gate green 394 s, 186 unit files; DB suite managed-subject-key-migration green): the element edit's Add node chooser passes the open diagram as target, so neither the diagram nor any diagram that includes it is offered; rendered test with fail-without-fix proof, walk elementEditAddNodeWalk 21/21
+
+**Planned vs delivered:** The chooser searches in place through the identity search (DG-524), not through the search window; milestone 1 reworded to say so
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
 - `src/interaction/element-edit-modal.tsx`
 
 ### DG-93 — Marketecture kind and lane-grid layout family

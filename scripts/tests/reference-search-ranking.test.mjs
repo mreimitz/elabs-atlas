@@ -390,6 +390,21 @@ test("a hint says what ran whenever the stage is not `all`", async () => {
   // An empty page at stage `all`, a capped and a partial answer say so too.
   const empty = await page({ stage: "all" }, []);
   assert.equal(empty.hint, FIND_HINTS.empty);
+  // DG-514: a range never moves the stage, so an empty ranged page says the
+  // range holds nothing rather than describing the stage's items.
+  for (const stage of ["all", "infix", "any"]) {
+    const ranged = await page({ stage }, [], { from: "2001-01-01" });
+    assert.equal(ranged.stage, stage);
+    assert.equal(ranged.hint, FIND_HINTS.emptyRange);
+  }
+  const rangedTo = await page({ stage: "all" }, [], { to: "2001-01-02" });
+  assert.equal(rangedTo.hint, FIND_HINTS.emptyRange);
+  const rangedNone = await page({ stage: "none" }, [], { from: "2001-01-01" });
+  assert.equal(rangedNone.hint, FIND_HINTS.none);
+  const rangedHits = await page({ stage: "infix" }, one, {
+    from: "2001-01-01",
+  });
+  assert.equal(rangedHits.hint, FIND_HINTS.infix);
   const capped = await page({ stage: "any", capped: true });
   assert.equal(capped.capped, true);
   assert.equal(capped.hint, `${FIND_HINTS.any} ${FIND_HINTS.capped}`);
@@ -629,7 +644,19 @@ test("indexed: false says the old search answered: no stage, a match from the ti
 });
 
 test("the timeline comes only when asked for", async () => {
-  const timeline = { bucket: "month", buckets: [{ at: "2026-11", count: 1 }] };
+  // DG-514: the search's own timeline, its per-kind series included, passes
+  // through unchanged, also when the range keeps no item.
+  const timeline = {
+    unit: "month",
+    start: "2026-10-01",
+    end: "2026-11-30",
+    updated: [1, 2],
+    created: [0, 3],
+    byKind: {
+      diagram: { updated: [1, 0], created: [0, 1] },
+      story: { updated: [0, 2], created: [0, 2] },
+    },
+  };
   const { call } = world({
     hits: [hit(10, "Payments")],
     answer: { stage: "all", timeline },
@@ -638,6 +665,14 @@ test("the timeline comes only when asked for", async () => {
   assert.equal(Object.hasOwn(plain.value, "timeline"), false);
   const asked = await call({ query: "payments", timeline: true });
   assert.deepEqual(asked.value.timeline, timeline);
+  const empty = await world({
+    hits: [],
+    answer: { stage: "all", timeline },
+  }).call({ query: "payments", timeline: true, from: "2001-01-01" });
+  assert.ok(empty.ok, JSON.stringify(empty.value));
+  assert.deepEqual(empty.value.items, []);
+  assert.equal(empty.value.hint, FIND_HINTS.emptyRange);
+  assert.deepEqual(empty.value.timeline, timeline);
 });
 
 test("the cursor walks every match once, keeps its page size and is bound to its arguments", async () => {

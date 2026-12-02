@@ -944,12 +944,52 @@ const monthIndex = (date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
 const monthStart = (index) =>
   new Date(Date.UTC(Math.floor(index / 12), index % 12, 1));
 
+/** Contract 3, section 3: a timeline's `byKind` holds at most this many kinds, as `counts.byKind`. */
+export const TIMELINE_KINDS = 64;
+
 /**
- * Contract 2, section 4: the timeline of the facet groups (`{u, c, n}`,
- * `u` and `c` as `YYYY-MM-DD`) for both dates: the axis from the oldest date
- * (at least eleven months back) to the current month; weeks under 120 days,
- * quarters past 30 months, else months; at most TIMELINE_BUCKETS buckets
- * (anything older goes into the first).
+ * DG-514: the kinds a first page's facets name per kind, the same for
+ * `counts.byKind` and `timeline.byKind`: every kind of the facet groups,
+ * sorted by name, at most TIMELINE_KINDS.
+ */
+export function facetKinds(groups) {
+  return [
+    ...new Set(
+      groups.map((g) => g.k).filter((k) => typeof k === "string" && k),
+    ),
+  ]
+    .sort()
+    .slice(0, TIMELINE_KINDS);
+}
+
+/**
+ * Contract 2, section 4: `counts` of the facet groups, over the rows inside
+ * the date range (`r`); `byKind` names only kinds of `facetKinds`, so it
+ * names no kind the timeline leaves out.
+ */
+export function facetCounts(groups) {
+  const kinds = new Set(facetKinds(groups));
+  const byKind = {};
+  let all = 0;
+  for (const g of groups)
+    if (g.r) {
+      all += g.n;
+      if (kinds.has(g.k)) byKind[g.k] = (byKind[g.k] ?? 0) + g.n;
+    }
+  return { all, byKind };
+}
+
+/**
+ * Contract 2, section 4: the timeline of the facet groups (`{u, c, k, n}`,
+ * `u` and `c` as `YYYY-MM-DD`, `k` the kind) for both dates: the axis from
+ * the oldest date (at least eleven months back) to the current month; weeks
+ * under 120 days, quarters past 30 months, else months; at most
+ * TIMELINE_BUCKETS buckets (anything older goes into the first).
+ *
+ * DG-514: `byKind` holds the same series for each kind on the same axis
+ * (at most TIMELINE_KINDS kinds, by name), so a kind tab draws bars that
+ * sum to its own count; with at most TIMELINE_KINDS kinds, the series of
+ * every kind add up to `updated` and `created`.
  */
 export function timelineOf(groups, now) {
   const today = new Date(now);
@@ -983,22 +1023,31 @@ export function timelineOf(groups, now) {
     start = monthStart(firstShown);
     bucketOf = (date) => monthIndex(date) - firstShown;
   }
-  const updated = new Array(count).fill(0),
-    created = new Array(count).fill(0);
-  const place = (series, day, n) => {
+  const series = () => ({
+    updated: new Array(count).fill(0),
+    created: new Array(count).fill(0),
+  });
+  const total = series();
+  const kinds = facetKinds(groups);
+  const byKind = Object.fromEntries(kinds.map((k) => [k, series()]));
+  const place = (list, day, n) => {
     const i = bucketOf(new Date(`${day}T00:00:00Z`));
-    series[Math.max(0, Math.min(count - 1, i))] += n;
+    list[Math.max(0, Math.min(count - 1, i))] += n;
   };
-  for (const g of groups) {
-    place(updated, g.u, g.n);
-    place(created, g.c, g.n);
-  }
+  for (const g of groups)
+    for (const into of Object.hasOwn(byKind, g.k)
+      ? [total, byKind[g.k]]
+      : [total]) {
+      place(into.updated, g.u, g.n);
+      place(into.created, g.c, g.n);
+    }
   return {
     unit,
     start: start.toISOString(),
     end: end.toISOString(),
-    updated,
-    created,
+    updated: total.updated,
+    created: total.created,
+    byKind,
   };
 }
 
@@ -1092,6 +1141,15 @@ function rankedRows(result) {
  * the stage its position names. `namedOnly` (objective `jump`, contract 3,
  * section 1): the named statement of stage `all` alone, tiers 0 to 2; no
  * body statement and no other stage.
+ *
+ * DG-514: with a date range, stages `all`, `infix` and `any` are chosen by
+ * what the question finds before the range (`beforeRange`); a stage that
+ * finds rows only outside it answers with no rows and its facets. Stage
+ * `corrected` still needs a row inside the range: a correction is named
+ * only with a hit the caller gets (`withoutHiddenCorrection`), so a
+ * correction found only outside the range moves the ladder on: to `any`
+ * for ANY_MIN_WORDS or more terms (which `beforeRange` can settle), else
+ * to `none`.
  *
  * `leg(ms, run)` runs `run(query)` bounded (`boundedLeg`): its statements
  * end after `ms`; it resolves to whether it finished. A leg that ran out of
@@ -1199,6 +1257,22 @@ export async function rankedStages({
     if (row?.considered >= CANDIDATES) answer.capped = true;
     answer.facets = row ?? null;
   };
+  // DG-514 (contract 3, section 3): the date range narrows the stage's rows,
+  // it never chooses the stage. A first page whose stage finds nothing
+  // inside the range still answers with that stage, no rows and its facets
+  // when the question finds rows before the range (the facets statement
+  // counts them without it), so the timeline stays and a range never moves
+  // the ladder on to another stage. Without a range no rows means no
+  // matches, and nothing more is read.
+  const ranged = Boolean(filters.from || filters.to || filters.toBefore);
+  const beforeRange = async (stage, q) => {
+    if (!ranged || position !== null) return false;
+    if (stage !== "infix" && !q.terms.length) return false;
+    await facets(stage, q);
+    if (answer.facets?.considered > 0) return true;
+    answer.facets = null;
+    return false;
+  };
   const within = async (ms, work) => {
     if (answer.partial) return;
     const finished = await leg(ms, async (send) => {
@@ -1244,7 +1318,10 @@ export async function rankedStages({
       stage === "any"
         ? await any(base)
         : await all(base, (named) => settle("all", base, named));
-    if (!found.rows.length) return;
+    if (!found.rows.length) {
+      if (await beforeRange(stage, base)) settle(stage, base, found);
+      return;
+    }
     settle(stage, base, found);
     await facets(stage, base);
   });
@@ -1253,7 +1330,10 @@ export async function rankedStages({
 
   await within(INFIX_BUDGET_MS, async () => {
     const found = await infix(base);
-    if (!found.rows.length) return;
+    if (!found.rows.length) {
+      if (await beforeRange("infix", base)) settle("infix", base, found);
+      return;
+    }
     settle("infix", base, found);
     await facets("infix", base);
   });
@@ -1295,7 +1375,10 @@ export async function rankedStages({
 
   await within(STATEMENT_MS, async () => {
     const found = await any(base);
-    if (!found.rows.length) return;
+    if (!found.rows.length) {
+      if (await beforeRange("any", base)) settle("any", base, found);
+      return;
+    }
     settle("any", base, found);
     await facets("any", base);
   });

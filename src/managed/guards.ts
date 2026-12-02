@@ -4469,6 +4469,8 @@ export interface SearchPageWithComments extends Page<SearchHit> {
     end: string;
     updated: number[];
     created: number[];
+    /** DG-514: the same series per kind, on the same axis (a kind tab's bars). */
+    byKind?: Record<string, { updated: number[]; created: number[] }>;
   };
   /** DG-480 (first page): the most frequent tags of the candidates. */
   tagCounts?: { tag: string; count: number }[];
@@ -4545,13 +4547,12 @@ export function parseSearchResponse(value: unknown): SearchPageWithComments {
     };
   }
   if ("timeline" in v) {
-    const t = shape(v.timeline, `${where}.timeline`, [
-      "unit",
-      "start",
-      "end",
-      "updated",
-      "created",
-    ]);
+    const t = shape(
+      v.timeline,
+      `${where}.timeline`,
+      ["unit", "start", "end", "updated", "created"],
+      ["byKind"],
+    );
     page.timeline = {
       unit: oneOf(t.unit, `${where}.timeline.unit`, [
         "week",
@@ -4563,6 +4564,40 @@ export function parseSearchResponse(value: unknown): SearchPageWithComments {
       updated: array(t.updated, `${where}.timeline.updated`, 36, COUNT),
       created: array(t.created, `${where}.timeline.created`, 36, COUNT),
     };
+    if ("byKind" in t) {
+      const byKind = t.byKind;
+      const at = `${where}.timeline.byKind`;
+      if (
+        byKind === null ||
+        typeof byKind !== "object" ||
+        Array.isArray(byKind) ||
+        Object.keys(byKind).length > 64
+      )
+        fail(at);
+      page.timeline.byKind = Object.fromEntries(
+        Object.entries(byKind).map(([kind, value]) => {
+          if (!KIND_KEY.test(kind)) fail(at);
+          const series = shape(value, `${at}.${kind}`, ["updated", "created"]);
+          return [
+            kind,
+            {
+              updated: array(
+                series.updated,
+                `${at}.${kind}.updated`,
+                36,
+                COUNT,
+              ),
+              created: array(
+                series.created,
+                `${at}.${kind}.created`,
+                36,
+                COUNT,
+              ),
+            },
+          ];
+        }),
+      );
+    }
   }
   if ("tagCounts" in v)
     page.tagCounts = array(v.tagCounts, `${where}.tagCounts`, 50, (x, w) => {

@@ -87,7 +87,7 @@ import { ResultPreview, type PreviewActions } from "./result-preview";
 import { ScopeChip } from "./scope-chip";
 import { TagsChip } from "./tags-chip";
 import { TimeChip } from "./time-range-popover";
-import { useTimeFilter } from "./use-time-filter";
+import { timelineOfTab, useTimeFilter } from "./use-time-filter";
 import type { ModalRow, ModalSection, SearchAction } from "./types";
 import { useSearchActions } from "./use-search-actions";
 import { referenceLine } from "./model";
@@ -883,7 +883,7 @@ export function SearchModal({
               className={`flex shrink-0 items-center gap-1 max-[640px]:hidden ${asking && !insert ? "" : "invisible"}`}
             >
               <TimeChip
-                timeline={time.timeline}
+                timeline={timelineOfTab(time.timeline, shownTab)}
                 dateField={dateField}
                 from={from}
                 to={to}

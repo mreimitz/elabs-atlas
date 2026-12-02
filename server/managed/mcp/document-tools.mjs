@@ -333,6 +333,8 @@ export const FIND_HINTS = Object.freeze({
     `No document holds these words; these match the corrected spelling "${spelling}".`,
   empty: "Nothing matches. Use fewer or different words.",
   emptyMore: "Nothing on this page; follow nextCursor for more.",
+  emptyRange:
+    "Nothing matches inside the date range; widen or drop `from` and `to` (`timeline: true` shows when the matches were written).",
   capped:
     "The result is the best of the newest 1,000 matches; narrow with `kind`, `folder` or a date range (`from`, `to`).",
   partial: "The search ran out of time; these are the matches it found so far.",
@@ -345,10 +347,15 @@ export function findHint({
   empty,
   more,
   mode,
+  ranged = false,
 }) {
   const said = [];
   if (stage === "none")
     said.push(mode === "any" ? FIND_HINTS.noneAny : FIND_HINTS.none);
+  // DG-514: a range never moves the stage, so a stage with no items inside
+  // the range says so rather than describing items it does not hold.
+  else if (empty && ranged && !more && stage !== "corrected")
+    said.push(FIND_HINTS.emptyRange);
   else if (stage === "any" || stage === "infix") said.push(FIND_HINTS[stage]);
   else if (stage === "corrected")
     said.push(FIND_HINTS.corrected(plainLabel(corrected, "", QUERY_MAX)));
@@ -1189,6 +1196,7 @@ function readTools({
       empty: items.length === 0,
       more: nextCursor !== null,
       mode: options.mode,
+      ranged: options.from !== undefined || options.to !== undefined,
     });
     return {
       ...(!legacy && said.stage ? { stage: said.stage } : {}),

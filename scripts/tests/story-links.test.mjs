@@ -240,7 +240,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.60.0 (DG-515) the reference search's target.
   // 1.61.0 (DG-495) the Home read listMyPublished; excluded from MCP (family home-published).
   // 1.62.0 (DG-522) the version answer names the edition; no new operation.
-  assert.equal(contract.info.version, "1.62.0");
+  // 1.63.0 (DG-514) find's timeline counted before the range, per kind.
+  assert.equal(contract.info.version, "1.63.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

@@ -536,6 +536,11 @@ test("DG-480: the ranked search answer reaches the browser, checked", () => {
       end: "2026-12-01T00:00:00.000Z",
       updated: [0, 1, 2],
       created: [3, 0, 0],
+      // DG-514: the same series per kind.
+      byKind: {
+        diagram: { updated: [0, 1, 1], created: [2, 0, 0] },
+        story: { updated: [0, 0, 1], created: [1, 0, 0] },
+      },
     },
     tagCounts: [{ tag: "Edge", count: 2 }],
     indexed: true,
@@ -559,6 +564,37 @@ test("DG-480: the ranked search answer reaches the browser, checked", () => {
       },
     },
     { timeline: { ...page.timeline, updated: Array(37).fill(0) } },
+    { timeline: { ...page.timeline, byKind: [] } },
+    {
+      timeline: {
+        ...page.timeline,
+        byKind: { Bad_Kind: { updated: [], created: [] } },
+      },
+    },
+    { timeline: { ...page.timeline, byKind: { doc: { updated: [1] } } } },
+    {
+      timeline: {
+        ...page.timeline,
+        byKind: { doc: { updated: [], created: [], total: 1 } },
+      },
+    },
+    {
+      timeline: {
+        ...page.timeline,
+        byKind: { doc: { updated: Array(37).fill(0), created: [] } },
+      },
+    },
+    {
+      timeline: {
+        ...page.timeline,
+        byKind: Object.fromEntries(
+          Array.from({ length: 65 }, (_, n) => [
+            `k${n}`,
+            { updated: [], created: [] },
+          ]),
+        ),
+      },
+    },
     { items: [{ ...ranked, tier: 6 }] },
     { items: [{ ...ranked, state: "deleted" }] },
     { items: [{ ...ranked, parts: Array(4).fill(ranked.parts[0]) }] },

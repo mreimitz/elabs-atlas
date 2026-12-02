@@ -47,7 +47,10 @@ import {
   createMcpProtocol,
 } from "../../server/managed/mcp/protocol.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { documentKindsFor } from "../../server/managed/mcp/document-tools.mjs";
+import {
+  documentKindsFor,
+  FIND_HINTS,
+} from "../../server/managed/mcp/document-tools.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
@@ -1393,6 +1396,191 @@ test("the ranked search answers every fixture case through the HTTP route and ke
     assert.equal(whole.length, 1, `${corpusKey}: one whole-document item`);
     assert.equal(whole[0].directive, `::${line}{ref="ws/${id}"}`, corpusKey);
   }
+
+  // DG-514 (contract 3, section 3): the facets describe what the question
+  // finds before the date range, whichever stage finds it.
+  const NO_DAYS = { from: "2001-01-01", to: "2001-01-02" };
+  // (a) A range that keeps nothing still answers the stage, no items and the
+  // timeline the question has without the range; the tag counts come too.
+  await t.test(
+    "DG-514 (a): a range that keeps nothing keeps the stage and its facets",
+    async () => {
+      const unranged = await search({ query: "architecture" });
+      assert.ok(unranged.items.length > 0);
+      for (const dateField of ["updated", "created"]) {
+        const empty = await search({
+          query: "architecture",
+          dateField,
+          ...NO_DAYS,
+        });
+        assert.deepEqual(empty.items, [], dateField);
+        assert.equal(empty.stage, "all", `(a) ${dateField}: the stage stays`);
+        assert.deepEqual(
+          empty.timeline,
+          unranged.timeline,
+          `(a) ${dateField}: the timeline of the question before the range`,
+        );
+        assert.equal(empty.counts?.all, 0, `(a) ${dateField}: none inside`);
+        assert.ok(
+          Array.isArray(empty.tagCounts),
+          `(a) ${dateField}: tag counts`,
+        );
+      }
+      // find answers the same: the same timeline, and a hint that the range
+      // holds nothing.
+      const foundEmpty = await find({
+        query: "architecture",
+        timeline: true,
+        ...NO_DAYS,
+      });
+      assert.deepEqual(foundEmpty.items, []);
+      assert.equal(foundEmpty.stage, "all");
+      assert.equal(foundEmpty.hint, FIND_HINTS.emptyRange);
+      assert.deepEqual(
+        foundEmpty.timeline,
+        (await find({ query: "architecture", timeline: true })).timeline,
+        "(a) find: the timeline of the question before the range",
+      );
+    },
+  );
+
+  // (b) A range never moves the ladder on: an old diagram holds the word
+  // whole, a recent one holds it inside a longer word. A range that keeps
+  // only the recent one answers stage `all` with no items, not stage
+  // `infix` with the recent one and another timeline.
+  await t.test(
+    "DG-514 (b): a range never moves the ladder to another stage",
+    async () => {
+      const fernIds = [];
+      for (const [title, node] of [
+        ["Ferncastle survey", "ferncastle-bed"],
+        ["Megaferncastlequay plan", "megaferncastlequay-yard"],
+      ]) {
+        const created = await store.transaction((tx) =>
+          tx.documents.createWithRevision({
+            folderId: folders.public.id,
+            ownerId: olivia.actor.id,
+            title,
+            kind: "diagram",
+            visibility: "shared",
+            revision: {
+              sourceBytes: Buffer.from(
+                `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: ${node}\n    title: ${title}\n`,
+              ),
+              actorId: olivia.actor.id,
+              valid: true,
+              schemaVersion: "1",
+              rendererVersion: CONTENT_RENDERER,
+            },
+            audit: {
+              actorId: olivia.actor.id,
+              action: "search-ranked.fixture",
+              requestId: randomUUID(),
+            },
+          }),
+        );
+        const id = created.document?.id ?? created.id;
+        fernIds.push(id);
+        await publishDirectly(id, title);
+      }
+      const [oldFern, newFern] = fernIds;
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      for (const [id, days] of [
+        [oldFern, 400],
+        [newFern, 2],
+      ]) {
+        const updated = new Date(now - days * DAY);
+        await db.query(
+          "UPDATE documents SET created_at=$2,updated_at=$3 WHERE id=$1",
+          [id, new Date(updated.getTime() - 30 * DAY), updated],
+        );
+        await db.query(
+          "UPDATE document_search_text SET updated_at=$2 WHERE document_id=$1",
+          [id, updated],
+        );
+      }
+      await db.query("COMMIT");
+      const fern = await search({ query: "ferncastle" });
+      assert.equal(fern.stage, "all");
+      assert.deepEqual(
+        fern.items.map((hit) => hit.id),
+        [oldFern],
+      );
+      const lastMonth = { from: new Date(now - 30 * DAY).toISOString() };
+      const fernRanged = await search({ query: "ferncastle", ...lastMonth });
+      assert.equal(
+        fernRanged.stage,
+        "all",
+        "(b) the range does not move the stage",
+      );
+      assert.deepEqual(fernRanged.items, []);
+      assert.deepEqual(
+        fernRanged.timeline,
+        fern.timeline,
+        "(b) the timeline of the stage the question answers without the range",
+      );
+      // Without the whole word anywhere, stage `infix` still answers.
+      const infixOnly = await search({ query: "ferncastleq" });
+      assert.equal(infixOnly.stage, "infix");
+      assert.deepEqual(
+        infixOnly.items.map((hit) => hit.id),
+        [newFern],
+      );
+    },
+  );
+
+  // (c) The timeline counts per kind on the same axis: each kind's series
+  // sums to that kind's count, so a kind tab's bars sum to the tab's count.
+  await t.test("DG-514 (c): the timeline counts per kind", async () => {
+    const cloud = await search({ query: "cloud" });
+    const kinds = Object.keys(cloud.counts.byKind);
+    assert.ok(kinds.length >= 2, `(c) several kinds: ${kinds}`);
+    assert.deepEqual(
+      Object.keys(cloud.timeline.byKind ?? {}).sort(),
+      kinds.sort(),
+      "(c) a series per kind",
+    );
+    const total = (series) => series.reduce((a, b) => a + b, 0);
+    for (const kind of kinds)
+      for (const date of ["updated", "created"]) {
+        const series = cloud.timeline.byKind[kind][date];
+        assert.equal(series.length, cloud.timeline[date].length);
+        assert.equal(
+          total(series),
+          cloud.counts.byKind[kind],
+          `(c) the ${kind} ${date} series sums to the ${kind} count`,
+        );
+      }
+    // The kinds add up to the whole, bucket by bucket; a range changes none.
+    for (const date of ["updated", "created"])
+      cloud.timeline[date].forEach((n, i) =>
+        assert.equal(
+          kinds.reduce(
+            (a, kind) => a + cloud.timeline.byKind[kind][date][i],
+            0,
+          ),
+          n,
+          `(c) ${date}[${i}]`,
+        ),
+      );
+    assert.deepEqual(
+      (await search({ query: "cloud", ...NO_DAYS })).timeline,
+      cloud.timeline,
+    );
+    // find (no `kind`: every kind but stories, `documentKindsFor("any")`)
+    // returns the route's timeline for the same kinds, series per kind too.
+    const routeAny = await search({
+      query: "cloud",
+      kinds: documentKindsFor("any"),
+    });
+    assert.ok(Object.keys(routeAny.timeline.byKind).length >= 1);
+    assert.deepEqual(
+      (await find({ query: "cloud", timeline: true })).timeline,
+      routeAny.timeline,
+      "(c) find: the same timeline and series per kind",
+    );
+  });
 
   // A5: while the part index is not built, the old path answers with
   // `indexed: false` and no stage.

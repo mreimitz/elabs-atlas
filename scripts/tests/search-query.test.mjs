@@ -282,6 +282,67 @@ test("the timeline keeps both dates in at most 36 buckets", () => {
   assert.equal(quarters.created[0], 4);
 });
 
+test("DG-514: the timeline counts per kind on the same axis, and the kinds sum to the whole", () => {
+  const today = "2026-11-30T12:00:00.000Z";
+  const groups = [
+    { u: "2026-11-02", c: "2026-10-03", k: "diagram", n: 2 },
+    { u: "2026-06-15", c: "2026-01-01", k: "story", n: 1 },
+    { u: "2026-11-20", c: "2026-11-20", k: "story", n: 3 },
+    { u: "2026-03-01", c: "2026-03-01", k: "document", n: 1 },
+  ];
+  const timeline = timelineOf(groups, today);
+  assert.deepEqual(Object.keys(timeline.byKind), [
+    "diagram",
+    "document",
+    "story",
+  ]);
+  const sum = (series) => series.reduce((a, b) => a + b, 0);
+  for (const field of ["updated", "created"]) {
+    const kinds = Object.values(timeline.byKind);
+    for (const kind of kinds)
+      assert.equal(kind[field].length, timeline[field].length);
+    timeline[field].forEach((total, i) =>
+      assert.equal(
+        kinds.reduce((a, kind) => a + kind[field][i], 0),
+        total,
+        `${field}[${i}]`,
+      ),
+    );
+  }
+  assert.equal(sum(timeline.byKind.story.updated), 4);
+  assert.equal(sum(timeline.byKind.diagram.created), 2);
+  assert.equal(timeline.byKind.story.updated[11], 3);
+  // No groups, no kinds.
+  assert.deepEqual(timelineOf([], today).byKind, {});
+});
+
+test("DG-514: with more than 64 kinds, counts and the timeline name the same kinds", () => {
+  const today = "2026-11-30T12:00:00.000Z";
+  // 70 kinds, the later names first, each with one row inside the range.
+  const names = Array.from(
+    { length: 70 },
+    (_, i) => `k${String(i).padStart(2, "0")}`,
+  );
+  const groups = [...names]
+    .reverse()
+    .map((k) => ({ u: "2026-11-02", c: "2026-11-02", k, n: 1, r: true }));
+  const counts = searchQuery.facetCounts(groups);
+  const timeline = timelineOf(groups, today);
+  assert.equal(counts.all, 70, "every row counts in all");
+  assert.equal(Object.keys(counts.byKind).length, 64);
+  assert.deepEqual(
+    Object.keys(counts.byKind).sort(),
+    Object.keys(timeline.byKind),
+    "the same 64 kinds, by name",
+  );
+  // A row outside the range is in the timeline, never in counts.
+  const outside = searchQuery.facetCounts([
+    { u: "2025-01-02", c: "2025-01-02", k: "doc", n: 2, r: false },
+    { u: "2026-11-02", c: "2026-11-02", k: "diagram", n: 1, r: true },
+  ]);
+  assert.deepEqual(outside, { all: 1, byKind: { diagram: 1 } });
+});
+
 test("a ranked cursor position is exactly {s, c, o}", () => {
   assert.equal(rankedPosition(null), null);
   assert.deepEqual(rankedPosition({ s: "all", o: 55 }), { s: "all", o: 55 });
@@ -310,7 +371,12 @@ test("a ranked cursor position is exactly {s, c, o}", () => {
  * by its kind and counts them (`tx.bounded` adds no search statement of its
  * own). `timeOut` names the statement kinds that run out of time (57014).
  */
-function ladderTx({ named = 1, body = 1, timeOut = [] } = {}) {
+function ladderTx({
+  named = 1,
+  body = 1,
+  timeOut = [],
+  considered = named + body,
+} = {}) {
   const sent = [];
   const kindOf = (sql) =>
     /plainto_tsquery\('simple', w\.word\)/.test(sql)
@@ -363,7 +429,7 @@ function ladderTx({ named = 1, body = 1, timeOut = [] } = {}) {
       if (kind === "named") return { rows: pageRows(named, 1) };
       if (kind === "body") return { rows: pageRows(body, 3) };
       if (kind === "facets")
-        return { rows: [{ groups: [], considered: named + body, tags: [] }] };
+        return { rows: [{ groups: [], considered, tags: [] }] };
       return { rows: [] };
     },
     async bounded(ms, fn) {
@@ -484,6 +550,52 @@ test("fix 4: a first page that stage all answers runs at most 8 of the search's 
   const ROLE_MAP = 1,
     HIT_TAGS = 1;
   assert.ok(tx.sent.length + ROLE_MAP + HIT_TAGS <= 8, String(tx.sent));
+});
+
+test("DG-514: a range that keeps no row of stage all still answers stage all with its facets", async () => {
+  const range = {
+    from: "2001-01-01T00:00:00.000Z",
+    toBefore: "2001-01-02T00:00:00.000Z",
+  };
+  // The question finds 4 documents; none inside the range.
+  const tx = ladderTx({ named: 0, body: 0, considered: 4 });
+  const answer = await searchQuery.rankedStages(
+    ladderArgs(tx, { filters: range }),
+  );
+  assert.equal(answer.stage, "all");
+  assert.deepEqual(answer.rows, []);
+  assert.equal(answer.facets?.considered, 4);
+  // The facets statement decides; no later stage runs.
+  assert.deepEqual(tx.sent, ["compile", "named", "body", "facets"]);
+  // A question that finds nothing even without the range moves on as before.
+  const nothing = ladderTx({ named: 0, body: 0, considered: 0 });
+  const moved = await searchQuery.rankedStages(
+    ladderArgs(nothing, { filters: range }),
+  );
+  assert.notEqual(moved.stage, "all");
+  assert.equal(moved.facets ?? null, null);
+  assert.deepEqual(nothing.sent.slice(0, 4), [
+    "compile",
+    "named",
+    "body",
+    "facets",
+  ]);
+  assert.ok(nothing.sent.includes("infix"), String(nothing.sent));
+  // Without a range an empty stage runs no extra facets statement.
+  const plain = ladderTx({ named: 0, body: 0, considered: 4 });
+  await searchQuery.rankedStages(ladderArgs(plain));
+  assert.deepEqual(plain.sent.slice(0, 4), [
+    "compile",
+    "named",
+    "body",
+    "infix",
+  ]);
+  // A later page never probes: the cursor already names its stage.
+  const later = ladderTx({ named: 0, body: 0, considered: 4 });
+  await searchQuery.rankedStages(
+    ladderArgs(later, { filters: range, position: { s: "all", o: 20 } }),
+  );
+  assert.equal(later.sent.includes("facets"), false, String(later.sent));
 });
 
 test("fix 5: objective jump is named only, tiers 0 to 2", async () => {

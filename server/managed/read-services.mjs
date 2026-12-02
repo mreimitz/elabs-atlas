@@ -77,6 +77,7 @@ import {
   searchDateRange,
   withoutHiddenCorrection,
   timelineOf,
+  facetCounts,
   typedTerms,
   usedInStatement,
 } from "./search-query.mjs";
@@ -3077,16 +3078,8 @@ export function createManagedReadServices(config) {
     const facets = {};
     if (at === null && answer.facets) {
       const groups = answer.facets.groups ?? [];
-      const byKind = {};
-      let all = 0;
-      for (const g of groups)
-        if (g.r) {
-          all += g.n;
-          // The contract bounds the map at 64 kinds.
-          if (g.k in byKind || Object.keys(byKind).length < 64)
-            byKind[g.k] = (byKind[g.k] ?? 0) + g.n;
-        }
-      facets.counts = { all, byKind };
+      // The contract bounds the map at 64 kinds, chosen as the timeline's (DG-514).
+      facets.counts = facetCounts(groups);
       facets.timeline = timelineOf(groups, now);
       facets.tagCounts = (answer.facets.tags ?? [])
         .filter((t) => typeof t.tag === "string" && t.tag)

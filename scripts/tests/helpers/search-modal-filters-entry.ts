@@ -16,4 +16,7 @@ export {
 } from "../../../src/shell/search-modal/model";
 export { createElement, act, useState } from "react";
 export { createRoot } from "react-dom/client";
-export { useTimeFilter } from "../../../src/shell/search-modal/use-time-filter";
+export {
+  timelineOfTab,
+  useTimeFilter,
+} from "../../../src/shell/search-modal/use-time-filter";

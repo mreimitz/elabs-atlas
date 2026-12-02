@@ -1,17 +1,44 @@
 /**
  * DG-483: the search window's time state in one hook, so the window and its tests run the same
  * wiring. It owns the date field, the range (`from`, `to`), the quick range (`preset`), the
- * handle window being dragged (`draft`) and the opening count, asks for the answer
- * (`useFindAnswer`, with the range) and derives what the window draws: the timeline (kept while a
- * range keeps nothing, `useKeptTimeline`) and the answer the draft narrows (`draftAnswer`).
+ * handle window being dragged (`draft`), asks for the answer (`useFindAnswer`, with the range) and
+ * derives what the window draws: the answer's timeline and the answer the draft narrows
+ * (`draftAnswer`).
+ *
+ * DG-514: the window keeps no timeline of its own. The server counts the timeline before the date
+ * range, also when the range keeps nothing (RS-38 contract 3), so the bars are always the current
+ * answer's; `timelineOfTab` gives a kind tab its own bars (`timeline.byKind`).
  */
 import { useCallback, useMemo, useState } from "react";
 import { useFindAnswer, type FindState } from "../../managed/full-text-search";
 import type { ManagedClient } from "../../managed/client";
 import { draftAnswer } from "./draft-answer";
-import { useKeptTimeline } from "./kept-timeline";
-import type { Area, DateField, Preset } from "./model";
+import type { Area, DateField, Preset, TabId } from "./model";
 import type { TimeWindow } from "./time-range-chart";
+
+type Timeline = NonNullable<NonNullable<FindState["answer"]>["timeline"]>;
+
+/**
+ * DG-514: the bars of one tab. All draws the whole timeline; a kind tab draws its own series from
+ * `byKind` (the same axis, so its bars sum to the tab's count); a kind the timeline does not count
+ * (Comments, or an answer without `byKind`) draws none.
+ */
+export function timelineOfTab(
+  timeline: Timeline | null | undefined,
+  tab: TabId,
+): Timeline | undefined {
+  if (!timeline) return undefined;
+  if (tab === "all") return timeline;
+  const series = timeline.byKind?.[tab];
+  if (!series) return undefined;
+  return {
+    unit: timeline.unit,
+    start: timeline.start,
+    end: timeline.end,
+    updated: series.updated,
+    created: series.created,
+  };
+}
 
 export interface TimeQuestion {
   text: string;
@@ -35,8 +62,6 @@ export function useTimeFilter(
   const [to, setTo] = useState<string | null>(null);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [draft, setDraft] = useState<TimeWindow | null>(null);
-  // Each opening starts the kept timeline over.
-  const [openings, setOpenings] = useState(0);
   const find: FindState = useFindAnswer(
     {
       text: question.text,
@@ -53,20 +78,9 @@ export function useTimeFilter(
     client,
   );
   const loaded = asking ? find.answer : null;
-  // The date field is not in the key: the timeline carries both arrays and is counted before the
-  // range, so switching Updated and Created keeps the bars.
-  const timeline = useKeptTimeline(
-    loaded?.timeline,
-    JSON.stringify([
-      openings,
-      question.text,
-      question.titlesOnly,
-      question.literal,
-      question.area,
-      question.tags,
-    ]),
-    from !== null || to !== null,
-  );
+  // The timeline carries both dates and is counted before the range: switching Updated and
+  // Created, or a range that keeps nothing, keeps the bars because the answer still holds them.
+  const timeline = loaded?.timeline;
   // The window being dragged: the loaded list follows it; the request waits for the release.
   const answer = useMemo(
     () => draftAnswer(loaded, timeline, dateField, draft),
@@ -91,11 +105,10 @@ export function useTimeFilter(
     setPreset(null);
     setDraft(null);
   }, []);
-  /** The window opens: the field, the range and the kept bars start over. */
+  /** The window opens: the field and the range start over. */
   const reopen = useCallback(() => {
     setDateField("updated");
     clearRange();
-    setOpenings((n) => n + 1);
   }, [clearRange]);
   return {
     find,

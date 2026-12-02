@@ -250,9 +250,9 @@ test("the request carries area, tags and the range, only what is set", () => {
   );
 });
 
-// ---- Review round 1 (DG-483): the list follows a drag, the chip names a quick range, the bars
-// are kept only while a range is set. A stub chart stands in for the navigator so the test can
-// send `move` and `commit` (the navigator's keys only commit).
+// ---- Review round 1 (DG-483): the list follows a drag, the chip names a quick range. A stub
+// chart stands in for the navigator so the test can send `move` and `commit` (the navigator's
+// keys only commit).
 
 const dated = (n, title, updatedAt) => ({ ...hit(n, title), updatedAt });
 const sep = dated(1, "September", "2026-09-15T10:00:00Z");
@@ -480,10 +480,13 @@ test("a quick range reports its preset; a dragged range clears it", async () => 
   await act(async () => root.unmount());
 });
 
-test("a range answer without a timeline keeps the bars", async () => {
+// ---- DG-514: the window keeps no timeline of its own. The server counts the timeline before the
+// range, also when the range keeps nothing, so the bars are always the current answer's.
+
+test("DG-514: a ranged answer without a timeline draws no bars (no client-side timeline cache)", async () => {
   const client = {
     async searchDocuments(options) {
-      // The server's gap: no stage finds rows for the range, so no facets and no timeline.
+      // An answer that leaves the timeline out: nothing on the client may stand in for it.
       return options.from ? answerOf([], false) : answerOf([sep, nov1, nov2]);
     },
   };
@@ -494,67 +497,58 @@ test("a range answer without a timeline keeps the bars", async () => {
   );
   await view.click('[data-stub="release"]');
   assert.equal(view.rows(), "0");
-  assert.ok(
-    view.host.querySelector('[data-stub="drag"]'),
-    "the bars stay when the range keeps nothing",
+  assert.equal(
+    Boolean(view.host.querySelector('[data-stub="drag"]')),
+    false,
+    "the bars of an earlier answer do not stand in for a ranged answer's",
   );
-  await view.unmount();
-});
-
-test("clearing the range drops the kept bars", async () => {
-  const client = {
-    async searchDocuments() {
-      // The first answer has bars; every later one has none (the search finds nothing).
-      return client.calls++ === 0 ? answerOf([sep]) : answerOf([], false);
-    },
-    calls: 0,
-  };
-  const view = await mountModal(client);
-  await view.click('[data-stub="release"]');
-  assert.ok(view.host.querySelector('[data-stub="drag"]'), "kept while ranged");
   await act(async () => {
     [...view.host.querySelectorAll("button")]
-      .find((b) => b.textContent === "Reset")
+      .find((b) => b.textContent === "Created")
       .click();
     await wait(150);
   });
   assert.equal(
     Boolean(view.host.querySelector('[data-stub="drag"]')),
     false,
-    "no range, no bars from an answer without a timeline",
+    "nor after a change of date field",
   );
   await view.unmount();
 });
 
-test("reopening the window drops the kept bars", async () => {
+// A regression guard, not a DG-514 fix proof (it passes without the fix too): an empty ranged
+// answer draws the server's own timeline, also after switching to Created.
+test("a ranged answer that keeps nothing draws the server's timeline, across Created too", async () => {
+  const ranged = { ...timeline, updated: [7, 0, 0], created: [7, 0, 0] };
   const client = {
-    async searchDocuments() {
-      // Only the very first answer has bars; the server leaves them out of every other one.
-      return client.calls++ === 0 ? answerOf([sep]) : answerOf([], false);
+    async searchDocuments(options) {
+      return options.from
+        ? { ...answerOf([], false), timeline: ranged }
+        : answerOf([sep, nov1]);
     },
-    calls: 0,
   };
   const view = await mountModal(client);
   await view.click('[data-stub="release"]');
-  assert.ok(view.host.querySelector('[data-stub="drag"]'), "kept while ranged");
-  await view.click("[data-reopen]");
-  await view.click("[data-range]");
-  assert.equal(
-    Boolean(view.host.querySelector('[data-stub="drag"]')),
-    false,
-    "a range in the next opening shows no bars kept from the last one",
+  assert.equal(view.rows(), "0");
+  assert.ok(
+    view.host.querySelector('[data-stub="drag"]'),
+    "an empty ranged answer still draws its bars",
+  );
+  await act(async () => {
+    [...view.host.querySelectorAll("button")]
+      .find((b) => b.textContent === "Created")
+      .click();
+    await wait(150);
+  });
+  assert.ok(
+    view.host.querySelector('[data-stub="drag"]'),
+    "the bars outlive a change of date field",
   );
   await view.unmount();
 });
 
-// ---- Review round 2 (DG-483): bars kept for one question never show for another; the date field
-// is no part of what the bars belong to.
-
-/**
- * A client whose ranged answer has a timeline only for the first question (the kept bars' own),
- * and a fresh timeline object per answer, as every real response is.
- */
-const staleClient = () => ({
+/** A client whose ranged answer has a timeline only for the first question. */
+const firstOnlyClient = () => ({
   async searchDocuments(options) {
     const first =
       options.query === "orders" && !options.area && !options.tags?.length;
@@ -571,8 +565,8 @@ for (const [name, button] of [
   ["scope", "[data-scope]"],
   ["tag", "[data-tag]"],
 ]) {
-  test(`bars kept for one ${name} do not show for another`, async () => {
-    const view = await mountModal(staleClient());
+  test(`the bars of one ${name} do not show for another`, async () => {
+    const view = await mountModal(firstOnlyClient());
     await view.click("[data-range]");
     assert.ok(
       view.host.querySelector('[data-stub="drag"]'),
@@ -588,26 +582,32 @@ for (const [name, button] of [
   });
 }
 
-test("switching the date field keeps the bars of an empty ranged answer", async () => {
-  const client = {
-    async searchDocuments(options) {
-      return options.from ? answerOf([], false) : answerOf([sep, nov1]);
+test("DG-514: a kind tab draws its own series, which sums to the tab's count", () => {
+  const whole = {
+    ...timeline,
+    updated: [3, 0, 5],
+    created: [4, 1, 3],
+    byKind: {
+      doc: { updated: [1, 0, 5], created: [2, 1, 3] },
+      diagram: { updated: [2, 0, 0], created: [2, 0, 0] },
     },
   };
-  const view = await mountModal(client);
-  await view.click('[data-stub="release"]');
-  assert.ok(view.host.querySelector('[data-stub="drag"]'), "kept bars");
-  await act(async () => {
-    [...view.host.querySelectorAll("button")]
-      .find((b) => b.textContent === "Created")
-      .click();
-    await wait(150);
+  assert.equal(ui.timelineOfTab(whole, "all"), whole);
+  const doc = ui.timelineOfTab(whole, "doc");
+  assert.deepEqual(doc, {
+    unit: whole.unit,
+    start: whole.start,
+    end: whole.end,
+    updated: [1, 0, 5],
+    created: [2, 1, 3],
   });
-  assert.ok(
-    view.host.querySelector('[data-stub="drag"]'),
-    "the bars outlive a change of date field",
-  );
-  await view.unmount();
+  const sum = (series) => series.reduce((a, b) => a + b, 0);
+  assert.equal(sum(doc.updated), 6);
+  assert.equal(sum(ui.timelineOfTab(whole, "diagram").created), 2);
+  // A tab the timeline does not count (Comments) and an answer without byKind draw no bars.
+  assert.equal(ui.timelineOfTab(whole, "comment"), undefined);
+  assert.equal(ui.timelineOfTab(timeline, "doc"), undefined);
+  assert.equal(ui.timelineOfTab(undefined, "all"), undefined);
 });
 
 test("the real chart marks the bars inside the window associated and the rest excluded", async () => {

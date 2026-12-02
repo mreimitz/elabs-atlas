@@ -84,6 +84,7 @@ import type { OpeningTab } from "./explore-session";
 import type { ExploreOpeningProps } from "./opening";
 import { ScenePreview, type ScenePicture } from "./scene-preview";
 import { boardSelectionEscape } from "./story-escape";
+import { passEscapeThrough } from "../../shell/layer-stack";
 import {
   BOARD_EDIT_LABELS as E,
   BOARD_LABELS as L,
@@ -154,10 +155,10 @@ type ShownTip = {
 /**
  * The board's one tooltip, shown as the brand tooltip would be: after the pointer rests 300 ms
  * on a control (at once when another just closed), at once on keyboard focus, and closed on
- * leaving, blur, a press, Escape or a resize. It sits on a box laid over the control, which
- * follows the control while its line scrolls.
+ * leaving, blur, a press, Escape (which still reaches the layer beneath, DG-520) or a resize.
+ * It sits on a box laid over the control, which follows the control while its line scrolls.
  */
-function BoardTips() {
+export function BoardTips() {
   const [shown, setShown] = useState<ShownTip | null>(null);
   const closeRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -284,7 +285,11 @@ function BoardTips() {
           }}
         />
       </TooltipTrigger>
-      <TooltipContent side={shown.side}>{shown.label}</TooltipContent>
+      {/* DG-520, owner ruling 2026-10-25: the Escape that closes the tip still reaches the
+          layer beneath it (a search's marks), as the person card and the trail card do. */}
+      <TooltipContent side={shown.side} onEscapeKeyDown={passEscapeThrough}>
+        {shown.label}
+      </TooltipContent>
     </Tooltip>
   );
 }

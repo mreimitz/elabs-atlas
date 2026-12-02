@@ -16,6 +16,7 @@
  *   is dropped, and so are all of them when the tab's quota refuses the entry.
  */
 import { currentStorageAccount } from "../managed/account-storage";
+import { findPartOf } from "../routes/find-param";
 import type { SceneKey } from "./manifest";
 import type {
   Capture,
@@ -327,10 +328,13 @@ export function restoreStorySession(
   };
 }
 
-/** Puts the state's scene and beat in the address bar without adding a browser history entry. */
+/**
+ * Puts the state's scene and beat in the address bar without adding a browser history entry. A
+ * search's `&find=` part stays (DG-520): its marks last until cleared, which removes it.
+ */
 export function syncStoryUrl(nav: Navigator, state: NavState): void {
   if (typeof window === "undefined") return;
-  const hash = nav.hashFor(state);
+  const hash = `${nav.hashFor(state)}${findPartOf(window.location.hash)}`;
   if (window.location.hash === hash) return;
   window.history.replaceState(window.history.state, "", hash);
 }

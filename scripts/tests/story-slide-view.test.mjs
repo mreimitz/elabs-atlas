@@ -318,6 +318,12 @@ test("the player CSS sits in the engine layer and names no colour and no company
     at > engine && at < sheet.indexOf("@layer tokens {"),
     "player CSS in engine",
   );
+  // DG-520: a search's marks reach the shadow tree, which the page's `::highlight()` rules miss.
+  assert.match(sheet, /::highlight\(atlas-find\) \{[^}]*var\(--highlight\)/);
+  assert.match(
+    sheet,
+    /::highlight\(atlas-find-current\) \{[^}]*var\(--highlight-active\)/,
+  );
 });
 
 test("the slide player's sources bind no key, add no reveal.js and name no company or colour", async () => {

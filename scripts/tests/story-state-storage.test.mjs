@@ -261,3 +261,37 @@ test("a full history (the 100-snapshot cap) round-trips", () => {
   assert.equal(r.state.history.length, MAX_HISTORY);
   assert.deepEqual(requests, []);
 });
+
+// DG-520: the reader rewrites the address on every step (`syncStoryUrl`). A search's `&find=`
+// part stays through it, so the marks' words remain until the marks are cleared.
+test("rewriting the scene keeps a search's find words in the address", () => {
+  const nav = createNavigator(manifest);
+  const written = [];
+  const previous = globalThis.window;
+  globalThis.window = {
+    location: { hash: `#story/${manifest.story}&find=ledger+audit` },
+    history: {
+      state: null,
+      replaceState(_state, _title, hash) {
+        written.push(hash);
+        globalThis.window.location.hash = hash;
+      },
+    },
+  };
+  try {
+    const s = nav.next(nav.start());
+    storage.syncStoryUrl(nav, s);
+    assert.deepEqual(written, [`${nav.hashFor(s)}&find=ledger+audit`]);
+    // A later step keeps them; an address without them writes none.
+    const t = nav.next(s);
+    storage.syncStoryUrl(nav, t);
+    assert.equal(written.at(-1), `${nav.hashFor(t)}&find=ledger+audit`);
+    globalThis.window.location.hash = nav.hashFor(t);
+    const u = nav.next(t);
+    storage.syncStoryUrl(nav, u);
+    assert.equal(written.at(-1), nav.hashFor(u));
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});

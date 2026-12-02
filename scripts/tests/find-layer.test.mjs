@@ -21,7 +21,15 @@ globalThis.document = window.document;
 for (const name of Object.getOwnPropertyNames(window))
   if (/^[A-Z]/.test(name) && !(name in globalThis))
     globalThis[name] = window[name];
-for (const name of ["Element", "Node", "HTMLElement", "Event", "KeyboardEvent"])
+// `CustomEvent`: the tooltip's dismiss layer dispatches one (DG-520); Node has its own.
+for (const name of [
+  "Element",
+  "Node",
+  "HTMLElement",
+  "Event",
+  "KeyboardEvent",
+  "CustomEvent",
+])
   globalThis[name] = window[name];
 globalThis.localStorage = window.localStorage;
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
@@ -50,11 +58,19 @@ const box = { top: 0, bottom: 10, left: 0, right: 10, width: 10, height: 10 };
 window.Range.prototype.getClientRects = () => [box];
 window.Range.prototype.getBoundingClientRect = () => box;
 
+// The story board imports its own CSS (DG-520's tooltip test reaches it); nothing here draws.
+const noCss = {
+  name: "find-layer-no-css",
+  enforce: "pre",
+  resolveId: (id) => (id.endsWith(".css") ? "\0find-layer-css" : null),
+  load: (id) => (id === "\0find-layer-css" ? "export default '';" : null),
+};
 const api = (
   await runnerImport(`${root}/scripts/tests/helpers/find-layer-entry.ts`, {
     root,
     configFile: false,
     logLevel: "error",
+    plugins: [noCss],
   })
 ).module;
 const { act, createElement: h, createRoot } = api;
@@ -269,6 +285,101 @@ test("on the story board, Escape lets go of the selected scene before it clears 
     assert.equal(bar(), false, "then the marks clear");
   } finally {
     document.removeEventListener("keydown", onBoardKey);
+    view.unmount();
+  }
+});
+
+// DG-520, owner pass-through ruling 2026-10-25 (`layer-stack.ts`, PASS_THROUGH_OVERLAY): the
+// story board's hover tooltip is a resting-pointer card. One Escape closes it and still reaches
+// the layer beneath, so the same Escape clears the marks. With no marks it closes the tip only.
+function mountBoardTips() {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  act(() =>
+    reactRoot.render(
+      h(
+        api.TooltipProvider,
+        { delayDuration: 300 },
+        h("button", { type: "button", "data-board-tip": "Play this route" }),
+        h(api.BoardTips),
+      ),
+    ),
+  );
+  const button = host.querySelector("button");
+  return {
+    button,
+    unmount() {
+      act(() => reactRoot.unmount());
+      host.remove();
+    },
+  };
+}
+/** Whether the board's tip shows. A boolean, for the same reason as `bar`. */
+const tip = () => document.querySelector("[data-board-tip-anchor]") !== null;
+
+test("on the story board, one Escape closes the hover tip and clears the marks", () => {
+  const view = mount(`#story/${ID}&find=recovery`);
+  const board = mountBoardTips();
+  try {
+    assert.ok(bar(), "the find bar shows on the story board");
+    act(() => board.button.focus());
+    assert.ok(tip(), "the tip shows on the focused control");
+    escape(board.button);
+    assert.equal(tip(), false, "the Escape closes the tip");
+    assert.equal(bar(), false, "the same Escape clears the marks");
+    assert.doesNotMatch(window.location.hash, /&find=/);
+  } finally {
+    board.unmount();
+    view.unmount();
+  }
+});
+
+test("on the story board without marks, Escape closes the hover tip only", () => {
+  const board = mountBoardTips();
+  const closed = [];
+  const unregister = api.registerLayer({
+    id: "panel",
+    close: () => {
+      closed.push("panel");
+      unregister();
+    },
+  });
+  try {
+    act(() => board.button.focus());
+    assert.ok(tip());
+    escape(board.button);
+    assert.equal(tip(), false);
+    // The ruling: the key still reaches the app's layer beneath the card.
+    assert.deepEqual(closed, ["panel"]);
+  } finally {
+    unregister();
+    board.unmount();
+  }
+});
+
+test("on the board with a selected scene, the tip's Escape lets go of the selection, not the marks", () => {
+  const view = mount(`#story/${ID}&find=recovery`);
+  const board = mountBoardTips();
+  let selected = true;
+  // The board's selection listener (`story-board.tsx`, editing rule 4) on the document.
+  const onBoardKey = (event) => {
+    if (!selected) return;
+    if (api.boardSelectionEscape(event, false)) selected = false;
+  };
+  document.addEventListener("keydown", onBoardKey);
+  try {
+    act(() => board.button.focus());
+    assert.ok(tip());
+    escape(board.button);
+    assert.equal(tip(), false, "the Escape closes the tip");
+    assert.equal(selected, false, "and reaches the selection beneath it");
+    assert.ok(bar(), "the selection used it: the marks stay");
+    escape(board.button);
+    assert.equal(bar(), false, "the next Escape clears the marks");
+  } finally {
+    document.removeEventListener("keydown", onBoardKey);
+    board.unmount();
     view.unmount();
   }
 });

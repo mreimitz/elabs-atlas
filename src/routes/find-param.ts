@@ -77,3 +77,21 @@ export function withFind(link: string, words: readonly string[]): string {
   const value = writeFind(words);
   return value === null ? link : `${link}&${FIND_PARAM}=${value}`;
 }
+
+/** Whether one `&`-separated part of an address is its `find` part. */
+const isFindPart = (part: string) => part.startsWith(`${FIND_PARAM}=`);
+
+/**
+ * DG-520: the `&find=…` part of `hash` as written, or `""`. A story player that rewrites its
+ * address (scene, beat) appends it, so the marks' words stay in the address until cleared.
+ */
+export function findPartOf(hash: string): string {
+  const part = hash.split("&").slice(1).find(isFindPart);
+  return part === undefined ? "" : `&${part}`;
+}
+
+/** DG-520: `hash` without its `&find=…` part: two addresses that differ only in it name one place. */
+export function withoutFindPart(hash: string): string {
+  const [body = "", ...parts] = hash.split("&");
+  return [body, ...parts.filter((part) => !isFindPart(part))].join("&");
+}

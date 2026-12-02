@@ -18,3 +18,6 @@ export {
   boardSelectionEscape,
   readerEscape,
 } from "../../../src/story-player/explore/story-escape";
+// DG-520: the story board's one hover tooltip, with the provider the board gives it.
+export { BoardTips } from "../../../src/story-player/explore/story-board";
+export { TooltipProvider } from "@elabs-ai/components-ui";

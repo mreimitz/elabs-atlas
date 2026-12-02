@@ -199,3 +199,35 @@ test("a recheck while a step renders its scene leaves the new scene on the stage
     mock.timers.reset();
   }
 });
+
+// DG-520: the page writes its address on every step. A search's `&find=` part stays through
+// it, so the marks' words remain in the address until the marks are cleared.
+test("a step keeps a search's find words in the address the page writes", async () => {
+  window.history.replaceState(null, "", "#story/x/s-a&find=ledger");
+  const stage = document.createElement("div");
+  document.body.append(stage);
+  const written = [];
+  const session = createStorySession({
+    manifest: MANIFEST,
+    mode: "explore",
+    stage,
+    adapters: adapters({}),
+    hash: "#story/x/s-a",
+    writeHash: (hash) => written.push(hash),
+  });
+  try {
+    await session.open();
+    const continueOp = session
+      .snapshot()
+      .nav.available(session.snapshot().state)
+      .find((o) => o.op === "continue");
+    await session.run(continueOp);
+    await session.idle();
+    assert.equal(session.snapshot().state.node, "s-b");
+    assert.equal(written.at(-1), `#story/${MANIFEST.story}/s-b&find=ledger`);
+  } finally {
+    session.dispose();
+    stage.remove();
+    window.history.replaceState(null, "", "#");
+  }
+});

@@ -167,8 +167,25 @@ export function designSpeeds(manifest: TemplateManifest): BuildSpeeds {
   return { fast: pick("fast"), base: pick("base"), slow: pick("slow") };
 }
 
+/**
+ * DG-520: a search's marks inside the stage (`src/shell/find-marks/`). The page's
+ * `::highlight()` rules (`src/index.css`) do not reach a shadow tree, so the stage carries the
+ * same two; their colours are the page's theme values, which the host passes down.
+ */
+export const SLIDE_FIND_MARK_CSS = `::highlight(atlas-find) {
+  background-color: var(--highlight);
+  color: var(--highlight-foreground);
+}
+::highlight(atlas-find-current) {
+  background-color: var(--highlight-active);
+  color: var(--highlight-active-foreground);
+}`;
+
 const stylesheets = new WeakMap<TemplateManifest, string>();
-/** The shipped layered stylesheet with the player's CSS in its engine layer, one per manifest. */
+/**
+ * The shipped layered stylesheet with the player's CSS in its engine layer, one per manifest,
+ * then a search's marks (DG-520).
+ */
 export function slideStageStylesheet(manifest: TemplateManifest): string {
   let css = stylesheets.get(manifest);
   if (!css) {
@@ -177,10 +194,10 @@ export function slideStageStylesheet(manifest: TemplateManifest): string {
     // stage's shadow root `:root` matches nothing, so the tokens go on the shadow host, whence
     // every slide inherits them. They are `#RRGGBB` literals by the template schema and read no
     // theme value, so the host needs none. Nothing else of the generated sheet changes.
-    css = presentationStylesheet(manifest, { engine }).replace(
+    css = `${presentationStylesheet(manifest, { engine }).replace(
       /(^|[\s,}])(:root)(?=[\s,{])/g,
       "$1:host",
-    );
+    )}\n${SLIDE_FIND_MARK_CSS}\n`;
     stylesheets.set(manifest, css);
   }
   return css;

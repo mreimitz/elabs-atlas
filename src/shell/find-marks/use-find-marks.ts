@@ -10,12 +10,17 @@
  * has run), then makes the first finding inside the route's target (`targetOf`, the part the
  * row showed) the current one, else the first in view, else the first, and brings it into view
  * with 24 px above it.
+ *
+ * DG-520: the text of an open shadow root (a story's slide) is marked too, so each shadow root
+ * found under the asset is observed as the asset is, and the walks up cross to its host.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   findRanges,
   hiddenInside,
   landingIndex,
+  openShadowRoots,
+  parentAcross,
   type FindTarget,
 } from "./ranges";
 import { findActions, findStore, type FindSession } from "./find-store";
@@ -73,16 +78,20 @@ function paint(ranges: readonly Range[], current: number): void {
 
 /** The nearest ancestor of `node` that scrolls vertically, or `null` (a canvas). */
 function scrollerOf(node: Node): HTMLElement | null {
-  let element: HTMLElement | null =
-    node.nodeType === 1 ? (node as HTMLElement) : node.parentElement;
+  let element: Element | null =
+    node.nodeType === 1
+      ? (node as Element)
+      : (node.parentElement ??
+        (node.parentNode as { host?: Element } | null)?.host ??
+        null);
   while (element && element !== document.body) {
     const { overflowY } = getComputedStyle(element);
     if (
       (overflowY === "auto" || overflowY === "scroll") &&
       element.scrollHeight > element.clientHeight + 1
     )
-      return element;
-    element = element.parentElement;
+      return element as HTMLElement;
+    element = parentAcross(element);
   }
   return null;
 }
@@ -166,6 +175,7 @@ export function useFindMarks(
       clearHighlights();
       return;
     }
+    const asset = root;
     let frame = 0;
     let quiet = 0;
     let latest = 0;
@@ -208,6 +218,7 @@ export function useFindMarks(
     const compute = () => {
       frame = 0;
       if (stopped) return;
+      observeShadows();
       const previous = rangesRef.current[currentRef.current];
       const hidden = new Map<Element, boolean>();
       const ranges = findRanges(root, words).filter(
@@ -235,11 +246,18 @@ export function useFindMarks(
     const observer = new MutationObserver((records) => {
       if (!onlySkipped(records)) schedule();
     });
-    observer.observe(root, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
+    const watched = { childList: true, characterData: true, subtree: true };
+    observer.observe(root, watched);
+    // A shadow root's changes do not reach an observer of its host's tree: each one found is
+    // observed as well (a slide fills its shadow root after its host is drawn).
+    const observed = new WeakSet<ShadowRoot>();
+    function observeShadows() {
+      for (const shadow of openShadowRoots(asset))
+        if (!observed.has(shadow)) {
+          observed.add(shadow);
+          observer.observe(shadow, watched);
+        }
+    }
     // The asset's own landing scrolls: the landing waits until it is still.
     const onScroll = () => {
       if (stored() === null) waitToLand();

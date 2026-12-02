@@ -105,6 +105,45 @@ test("text under a part hidden with visibility, even where a child shows itself 
   );
 });
 
+// DG-520: a story's slide draws its scene into an open shadow root (`slide-view.tsx`). Its
+// text is part of the asset: marked at the host's place, in document order, with skipped parts
+// still skipped, and a part hidden above the host still hides it.
+test("text inside an open shadow root is found at its host's place, nested roots included", () => {
+  const el = dom(
+    '<p>ledger before</p><section id="host"><span>light ledger</span></section><p>ledger after</p>',
+  );
+  const host = el.querySelector("#host");
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML =
+    '<h2>Shadow ledger</h2><input value="ledger"><div id="inner"></div>';
+  const inner = shadow.getElementById("inner").attachShadow({ mode: "open" });
+  inner.innerHTML = "<p>nested ledger</p>";
+  const ranges = findRanges(el, ["ledger"]);
+  assert.deepEqual(
+    ranges.map((range) => range.startContainer.parentNode.textContent),
+    [
+      "ledger before",
+      "Shadow ledger",
+      "nested ledger",
+      "light ledger",
+      "ledger after",
+    ],
+  );
+  assert.ok(ranges.every((range) => range.toString() === "ledger"));
+});
+
+test("a part hidden above a shadow host hides the text inside its shadow root", () => {
+  const el = dom(
+    '<div style="visibility: hidden"><section id="host"></section></div>',
+  );
+  el.querySelector("#host").attachShadow({ mode: "open" }).innerHTML =
+    "<p>The ledger</p>";
+  const ranges = findRanges(el, ["ledger"]);
+  assert.equal(ranges.length, 1);
+  const view = el.ownerDocument.defaultView;
+  assert.equal(hiddenInside(ranges[0], el, view, new Map()), true);
+});
+
 // Contract 6a: "the first finding is the part the row shows". A route that names a target (a
 // section, a focused element) lands on the first finding inside it, even with one above it in
 // view; without a finding there, the first in view, else the first.

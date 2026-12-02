@@ -101,6 +101,15 @@ function passClosingEscape(event: KeyboardEvent, root: ParentNode): void {
   if (root.querySelector(CLOSING_OVERLAY)) passEscapeThrough(event);
 }
 
+/**
+ * A handler uses a key a pass-through card closed on (DG-520: the story board's selection
+ * beneath its hover tip): the key counts as used from here on, so the layers below wait.
+ */
+export function takeKey(event: Pick<KeyboardEvent, "preventDefault">): void {
+  event.preventDefault();
+  passedThrough.delete(event);
+}
+
 /** Whether a handler before this one used the key; a pass-through card's Escape is unused. */
 export function keyUsed(
   event: Pick<KeyboardEvent, "defaultPrevented">,

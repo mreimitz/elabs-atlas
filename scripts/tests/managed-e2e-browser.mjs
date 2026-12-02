@@ -64090,6 +64090,168 @@ async function searchFindLinkWalk(browser, origin, { name }) {
 }
 
 /**
+ * DG-520: what a story marks. Read from the page's highlight registry: how many findings are
+ * marked, the current one's text, whether it sits in a shadow root (a slide's text does), and
+ * the find bar's count.
+ */
+async function storyFindShown(page) {
+  return page.evaluate(() => {
+    const registry = globalThis.CSS?.highlights;
+    const all = registry?.get("atlas-find");
+    const current = registry?.get("atlas-find-current");
+    const range = current ? [...current][0] : null;
+    return {
+      others: all ? all.size : 0,
+      current: current ? current.size : 0,
+      text: range ? range.toString() : "",
+      inShadow: Boolean(
+        range &&
+        range.startContainer.getRootNode() instanceof globalThis.ShadowRoot,
+      ),
+      bar:
+        document
+          .querySelector('[data-slot="find-bar"] [data-find-count]')
+          ?.textContent?.trim() ?? "",
+    };
+  });
+}
+
+/**
+ * Step 24f (DG-520): search marks on a story. Enter on a slide's sentence opens the story at
+ * that slide with the word marked inside the slide (its shadow root) and the find bar; the
+ * address keeps `&find=` while the story plays. On the story board, opened by a find link, the
+ * board's word is marked; the pointer rests on Play and its tooltip shows; one Escape closes the
+ * tooltip and clears the marks and the address's `&find=` (owner pass-through ruling
+ * 2026-10-25). In the light and the dark theme.
+ */
+async function searchStoryFindWalk(browser, origin, { name }) {
+  const { page } = await person(browser, "search-story-find");
+  await signIn(page, origin, name);
+  const who = `${name.split(" ")[0]}: a story hit`;
+  const stamp = letterStamp();
+  const title = `Story marks ${stamp}`;
+  const slideWord = `Quokka${stamp}`;
+  const boardWord = `Wombat${stamp}`;
+  const yaml = [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: "${title}"`,
+    'customer: ""',
+    "story:",
+    "  routes:",
+    "    - id: rt-main",
+    "      title: Main",
+    "      default: true",
+    "      stops: [s-open, s-found]",
+    "---",
+    "",
+    "--- {#s-open layout=cover}",
+    `# ${title}`,
+    "## Marked on the slide",
+    "",
+    "--- {#s-found layout=title-content}",
+    `# The ${boardWord} rollout`,
+    `The rollout reached ${slideWord} before the freeze.`,
+    "",
+  ].join("\n");
+  const created = await apiAgain(page, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(page),
+    title,
+    yaml,
+  });
+  const id = created.body?.id;
+  check(
+    `Setup: ${who} — a story with one word on a slide and one in its title`,
+    created.status === 201 && Boolean(id) && created.body?.valid !== false,
+    `${outcome(created)} ${JSON.stringify(created.body)?.slice(0, 600)}`,
+  );
+  const search = page.getByRole("dialog", { name: "Search Atlas" });
+  const lowerSlide = slideWord.toLowerCase();
+  const lowerBoard = boardWord.toLowerCase();
+  for (const theme of [LIGHT, DARK]) {
+    const tag = `(${theme})`;
+    await preferTheme(page, theme);
+    await freshHome(page, origin, name);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(search).toBeVisible({ timeout: 30000 });
+    await search.locator("[cmdk-input]").fill(slideWord);
+    await expect(
+      search.locator(`[data-search-row][data-search-id="${id}"]`),
+    ).toHaveCount(1, { timeout: 30000 });
+    await page.keyboard.press("Enter");
+    await verify(
+      `${who}: Enter opens the story at the slide with the word marked inside the slide ${tag}`,
+      async () => {
+        await expect(search).toBeHidden();
+        await expect(page).toHaveURL(
+          new RegExp(`#story/${id}/s-found.*&find=${lowerSlide}`),
+          { timeout: 30000 },
+        );
+        await expect(
+          page.locator('[data-slot="find-bar"] [data-find-count]'),
+        ).toHaveText("1 of 1", { timeout: 60000 });
+        await expect
+          .poll(() => storyFindShown(page), { timeout: 30000 })
+          .toMatchObject({ current: 1, inShadow: true });
+        const shown = await storyFindShown(page);
+        if (shown.text.toLowerCase() !== lowerSlide)
+          throw new Error(JSON.stringify(shown));
+      },
+    );
+    await shot(page, `search-story-find-slide-${theme}`);
+
+    // The story board, opened by a find link; the pointer rests on Play.
+    await page.goto(`${origin}/#story/${id}&find=${lowerBoard}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The main route's Play on the Routes tab, a control with a board tip.
+    const play = page
+      .locator('[data-board-route][data-main] [data-board-action="play"]')
+      .first();
+    await verify(
+      `${who}: a find link on the story board marks the board's word ${tag}`,
+      async () => {
+        await expect(play).toBeVisible({ timeout: 60000 });
+        await expect(
+          page.locator('[data-slot="find-bar"] [data-find-count]'),
+        ).toHaveText(/^1 of \d+$/, { timeout: 60000 });
+        await expect
+          .poll(async () => (await storyFindShown(page)).current, {
+            timeout: 30000,
+          })
+          .toBe(1);
+        const shown = await storyFindShown(page);
+        if (shown.text.toLowerCase() !== lowerBoard)
+          throw new Error(JSON.stringify(shown));
+      },
+    );
+    await play.hover();
+    const tip = page.getByRole("tooltip");
+    await verify(
+      `${who}: the pointer resting on Play shows its tooltip ${tag}`,
+      () => expect(tip).toBeVisible({ timeout: 10000 }),
+    );
+    await shot(page, `search-story-find-board-${theme}`);
+    await page.keyboard.press("Escape");
+    await verify(
+      `${who}: one Escape closes the tooltip and clears the marks and the address's find words ${tag}`,
+      async () => {
+        await expect(tip).toBeHidden({ timeout: 10000 });
+        await expect(page.locator('[data-slot="find-bar"]')).toBeHidden();
+        await expect
+          .poll(async () => (await storyFindShown(page)).others)
+          .toBe(0);
+        await expect(page).not.toHaveURL(/&find=/);
+        await expect(page).toHaveURL(new RegExp(`#story/${id}`));
+      },
+    );
+    await page.mouse.move(0, 0);
+  }
+  return page;
+}
+
+/**
  * Step 24b (DG-278, owner decision 2026-10-29 "Bring them back"): a session that ends while a
  * person edits. Chris types into his own diagram, his session ends on the server (the browser
  * keeps its now dead cookie, as after a timeout), and he types again: the page shows the
@@ -89059,7 +89221,9 @@ async function storyKeyboardWalk(origin, { admin }) {
     // in the app it focuses its title (explore.tsx). Start where the app puts the focus: from
     // the top of the page the search would cross every sidebar row and open tab earlier steps
     // left, more than its 80 presses. Back to story is the stop just before the title.
-    await routeMap.locator("h1").focus();
+    // The map's own title (DG-520): its slide previews draw live slides, each with headings of
+    // its own in an open shadow root, which a plain `h1` locator also reaches once they draw.
+    await routeMap.locator("css:light=h1").focus();
     ok = await reach(
       "route map back",
       '[data-slot="explore-route-map"] [data-explore="back-to-story"]',
@@ -99331,6 +99495,16 @@ function walkSteps(origin) {
         }),
       ),
     ),
+    // Step 24f (DG-520): a story hit marks the slide; one Escape closes the board's tip and the marks.
+    // Its story names the corporate design, release starter content: without it the create is 422.
+    step(searchStoryFindWalk, async (w) => {
+      await starter(w);
+      return pages.push(
+        await searchStoryFindWalk(browser, origin, {
+          name: harnessStarted ? PEOPLE.bea : PEOPLE.alex,
+        }),
+      );
+    }),
     // Step 25a (DG-286 M1): right-click Edit… opens the element edit modal; Save, undo, discard, delete.
     step(elementEditModalWalk, async () =>
       pages.push(

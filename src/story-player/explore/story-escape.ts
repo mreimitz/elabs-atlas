@@ -5,7 +5,12 @@
  * the key on the document, before the shell's keymap on the window, so it takes the layer
  * itself, as presenting does (`presentingEscape`).
  */
-import { escapeOwnedByOverlay, popTopLayer } from "../../shell/layer-stack";
+import {
+  escapeOwnedByOverlay,
+  keyUsed,
+  popTopLayer,
+  takeKey,
+} from "../../shell/layer-stack";
 
 type EscapeEvent = Pick<
   KeyboardEvent,
@@ -33,14 +38,17 @@ export function readerEscape(
 
 /**
  * Whether Escape lets go of the story board's selected scene (editing rule 4): not when a field
- * or menu used it, or a field has the focus. The selection is chosen after any app layer was
- * opened, so it is above them: the key is used here and the next Escape reaches the layers.
+ * or menu used it (a pass-through card's Escape is unused), or a field has the focus. The
+ * selection is chosen after any app layer was opened, so it is above them: the key is used here
+ * and the next Escape reaches the layers.
  */
 export function boardSelectionEscape(
   event: EscapeEvent,
   typing: boolean,
 ): boolean {
-  if (event.key !== "Escape" || event.defaultPrevented || typing) return false;
-  event.preventDefault();
+  // DG-520: the board's hover tip passes its Escape through (owner ruling 2026-10-25); the
+  // selection beneath it takes that key, so the marks wait for the next one.
+  if (event.key !== "Escape" || keyUsed(event) || typing) return false;
+  takeKey(event);
   return true;
 }

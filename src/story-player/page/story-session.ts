@@ -45,6 +45,7 @@ import {
   type Navigator,
   type Operation,
 } from "../navigation";
+import { findPartOf } from "../../routes/find-param";
 import { restoreStorySession, saveStorySession } from "../state-storage";
 import { createManifestRecheck, type StoryMode } from "./manifest-client";
 
@@ -233,7 +234,10 @@ export function createStorySession(options: StorySessionOptions): StorySession {
 
   const persist = () => {
     if (!state) return;
-    writeHash(`${nav.hashFor(state)}${modeSuffix(options.mode)}`);
+    // DG-520: a search's `&find=` stays until its marks are cleared.
+    const find =
+      typeof window === "undefined" ? "" : findPartOf(window.location.hash);
+    writeHash(`${nav.hashFor(state)}${modeSuffix(options.mode)}${find}`);
     saveStorySession(nav, state);
   };
 

@@ -6,6 +6,9 @@
  * section 5). Nothing is written into the DOM: the ranges are only read, and drawn by the CSS
  * Custom Highlight API (`use-find-marks.ts`), so an editor's content, its undo and saving are
  * untouched. A word is matched inside one text node; one split across elements is not found.
+ *
+ * DG-520: an open shadow root (a story's slide draws its scene there, `slide-view.tsx`) is part
+ * of the asset: its text is marked at its host's place, before the host's own children.
  */
 import { normalizeText } from "../../spec/search-fields";
 
@@ -76,6 +79,31 @@ function spansOf(text: string, words: readonly string[]): Span[] {
   return joined;
 }
 
+/** The element above `element`, across a shadow root's boundary to its host (DG-520). */
+export function parentAcross(element: Element): Element | null {
+  if (element.parentElement) return element.parentElement;
+  const parent = element.parentNode as (Node & { host?: Element }) | null;
+  return parent?.host ?? null;
+}
+
+/** Every open shadow root under `root`, nested ones included (DG-520). */
+export function openShadowRoots(root: Element): ShadowRoot[] {
+  const found: ShadowRoot[] = [];
+  const visit = (scope: Element | ShadowRoot) => {
+    for (const element of scope.querySelectorAll("*"))
+      if (element.shadowRoot) {
+        found.push(element.shadowRoot);
+        visit(element.shadowRoot);
+      }
+  };
+  if (root.shadowRoot) {
+    found.push(root.shadowRoot);
+    visit(root.shadowRoot);
+  }
+  visit(root);
+  return found;
+}
+
 /**
  * Whether `range` sits inside a part of `root` hidden with `visibility: hidden`, even where an
  * element below shows itself again (a diagram keeps a hidden canvas that measures its nodes, and
@@ -103,13 +131,16 @@ export function hiddenInside(
       hidden = true;
       break;
     }
-    element = element.parentElement;
+    element = parentAcross(element);
   }
   for (const element of walked) cache.set(element, hidden);
   return hidden;
 }
 
-/** The ranges under `root` whose folded text holds one of `words`, in document order. */
+/**
+ * The ranges under `root` whose folded text holds one of `words`, in document order; an open
+ * shadow root's text comes at its host's place (DG-520).
+ */
 export function findRanges(
   root: Element,
   words: readonly string[],
@@ -118,27 +149,37 @@ export function findRanges(
   const wanted = words.filter((word) => word !== "");
   const doc = root.ownerDocument;
   if (wanted.length === 0 || !doc) return [];
-  const walker = doc.createTreeWalker(root, SHOW_TEXT | SHOW_ELEMENT, {
-    acceptNode(node) {
-      if (node.nodeType === 1)
-        return (node as Element).matches(skip) ? REJECT : SKIP;
-      return ACCEPT;
-    },
-  });
   const ranges: Range[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.nodeValue ?? "";
-    if (text.trim() === "") continue;
-    // Most text holds none of the words: pass it over before its offset map is built.
-    const folded = normalizeText(text);
-    if (!wanted.some((word) => folded.includes(word))) continue;
-    for (const span of spansOf(text, wanted)) {
-      const range = doc.createRange();
-      range.setStart(node, span.start);
-      range.setEnd(node, span.end);
-      ranges.push(range);
+  const walk = (scope: Element | ShadowRoot) => {
+    const walker = doc.createTreeWalker(scope, SHOW_TEXT | SHOW_ELEMENT, {
+      acceptNode(node) {
+        if (node.nodeType !== 1) return ACCEPT;
+        if ((node as Element).matches(skip)) return REJECT;
+        // A shadow host is handed to the loop, which walks its shadow root.
+        return (node as Element).shadowRoot ? ACCEPT : SKIP;
+      },
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === 1) {
+        const shadow = (node as Element).shadowRoot;
+        if (shadow) walk(shadow);
+        continue;
+      }
+      const text = node.nodeValue ?? "";
+      if (text.trim() === "") continue;
+      // Most text holds none of the words: pass it over before its offset map is built.
+      const folded = normalizeText(text);
+      if (!wanted.some((word) => folded.includes(word))) continue;
+      for (const span of spansOf(text, wanted)) {
+        const range = doc.createRange();
+        range.setStart(node, span.start);
+        range.setEnd(node, span.end);
+        ranges.push(range);
+      }
     }
-  }
+  };
+  if (root.shadowRoot) walk(root.shadowRoot);
+  walk(root);
   return ranges;
 }
 

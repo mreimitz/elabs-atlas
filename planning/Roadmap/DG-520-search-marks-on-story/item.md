@@ -4,7 +4,7 @@ title: "Search marks on a story, and the hover tooltip outlives the marks' Escap
 description: "Opening a search result that lands on a story marks the found words on the shown scene, as it does for documents and diagrams, and the Escape that clears those marks leaves the story board's hover tooltip alone."
 tags: ["roadmap", "DG-520"]
 timestamp: "2026-12-02T07:50:32Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-484"]
 mcp: "n/a: browser marks and keyboard order on a story; the hit's story link already reaches agents through find"
 ---
@@ -21,10 +21,10 @@ DG-484 delivered Open, Open tab and find links for documents and diagrams, but i
 
 ## Milestones
 
-- [ ] Search marks reach the scene text of a shown story (shadow root included), with a unit test that fails without the fix
-- [ ] The story player keeps the find words in the address when it rewrites it, with a unit test that fails without the fix
-- [ ] The Escape that clears the marks on a story leaves the story board's hover tooltip open, with a unit test that fails without the fix
-- [ ] A walk step opens a story hit, sees the first finding marked, presses Escape and finds the tooltip still open, light and dark
+- [x] Search marks reach the scene text of a shown story (shadow root included), with a unit test that fails without the fix
+- [x] The story player keeps the find words in the address when it rewrites it, with a unit test that fails without the fix
+- [x] One Escape closes the board's hover tip and clears the marks (owner pass-through ruling 2026-10-25), with a unit test that fails without the fix
+- [x] A walk step opens a story hit, sees the first finding marked, and finds that one Escape closes the board's hover tip and clears the marks (owner pass-through ruling 2026-10-25), light and dark
 
 ## Linked research
 

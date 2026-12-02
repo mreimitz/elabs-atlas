@@ -126,10 +126,10 @@ param registrySku string = 'Standard'
 @description('Log Analytics retention in days.')
 param logRetentionDays int = 30
 
-@description('Optional object ID of the release workflow\'s service principal (GitHub OIDC). Grants AcrPush on the registry and the custom release role on this resource group. Empty: assign them yourself.')
+@description('Optional object ID of the release workflow\'s service principal (GitHub OIDC). Grants AcrPush on the registry and the custom release roles: listing the Container Apps of this resource group, and the release actions on each resource a release touches (docs/managed-deployment.md, The release role). Empty: assign them yourself.')
 param deploymentPrincipalId string = ''
 
-@description('Optional object ID of the registry release task\'s managed identity (`az acr task show --query identity.principalId`). Grants the custom release role on this resource group and AcrPull on the registry. Empty: assign them yourself.')
+@description('Optional object ID of the registry release task\'s managed identity (`az acr task show --query identity.principalId`). Grants the same custom release roles as deploymentPrincipalId and AcrPull on the registry. Empty: assign them yourself.')
 param releaseTaskPrincipalId string = ''
 
 @description('Optional object ID of the person or group maintaining the Key Vault secrets (Key Vault Secrets Officer). Empty: assign it yourself.')
@@ -356,6 +356,10 @@ var dataPublicAccess = !privateNetwork && (!existingNetwork || keepPublicDataAcc
 // one definition and its assignments instead of adding new ones.
 var releaseRoleName = guid(resourceGroup().id, 'atlas-release-role')
 var releaseRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', releaseRoleName)
+var releaseResourceRoleName = guid(resourceGroup().id, 'atlas-release-resource-role')
+var releaseResourceRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', releaseResourceRoleName)
+var releaseJobImageRoleName = guid(resourceGroup().id, 'atlas-release-job-image-role')
+var releaseJobImageRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', releaseJobImageRoleName)
 
 func kvSecret(name string, secretName string, vaultUri string, identity string) object => {
   name: name
@@ -516,24 +520,62 @@ module environment 'modules/environment.bicep' = {
 }
 
 // The release identities (DG-64): the release workflow's service principal
-// and the registry release task's managed identity. Each gets one custom
-// role, limited to what a release does, instead of Contributor on the
-// resource group: read and update the Container Apps and their revisions and
-// traffic (az containerapp update, ingress traffic, revision deactivate),
-// read, update, start and stop the jobs and read their executions, join the
-// environment, assign the user-assigned identities the app and the jobs run
-// as, and read the registry, its tasks and its runs (azure-release.sh waits
-// for older runs and reads the login server). No data action and no
+// and the registry release task's managed identity. Neither holds Contributor,
+// and neither holds a release role on the whole resource group: each gets the
+// custom release role below on exactly the resources a release touches (the
+// app and its render and convert services, the jobs it runs, the environment,
+// the workload identities it keeps and the registry), a narrower job-image
+// role on the jobs whose image it only updates, and on the resource group one
+// action only, listing the Container Apps (render-release.sh and
+// convert-release.sh look for their service by name). So a release identity
+// cannot read, change or start any other resource here: not the manual
+// restore job (DG-80) or its executions, which carry a person's session
+// token, and not the administrator bootstrap job's executions, which carry
+// the first administrator. What scoping does not close: a release identity
+// still sets the image of atlas-migrate, which start-restore.sh copies into a
+// restore (docs/managed-threat-model.md, DG-80 row). No data action and no
 // exclusion; image reads go through AcrPull or AcrPush on the registry.
-// scripts/tests/deploy-infra.test.mjs maps every `az` call of
-// scripts/deploy/ to one of these actions. The list is not yet checked
-// against Azure; a full release under it is in pilot acceptance (DG-456).
-// Creating a custom role takes Owner or User Access Administrator.
+// scripts/tests/deploy-infra.test.mjs maps every `az` call of scripts/deploy/
+// to one of these actions where it acts and pins every scope. Not yet checked
+// against Azure; a full release under them is in pilot acceptance (DG-456).
+// Deploying with either principal set needs the right to write role
+// definitions and role assignments on the resource group (Owner, or User
+// Access Administrator); docs/managed-deployment.md names the actions.
+var releasePrincipalIds = filter([deploymentPrincipalId, releaseTaskPrincipalId], id => !empty(id))
+
+// The list role keeps the name the whole-group release role had (DG-64 S2),
+// so a redeploy narrows that role, and its two group-wide assignments, in
+// place: the template never deletes an assignment.
 resource releaseRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
   name: releaseRoleName
   properties: {
-    roleName: 'Atlas release (${resourceGroup().name}, ${suffix})'
-    description: 'Releases Atlas in one resource group: updates the Container Apps and their revisions and traffic, updates, starts and stops the jobs, joins the environment, assigns the workload identities and reads the registry, its tasks and runs.'
+    roleName: 'Atlas release, list apps (${resourceGroup().name}, ${suffix})'
+    description: 'Lists the Container Apps of one resource group, for an Atlas release. Every other release action is granted per resource.'
+    type: 'CustomRole'
+    assignableScopes: [
+      resourceGroup().id
+    ]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/containerApps/read'
+        ]
+        notActions: []
+        dataActions: []
+        notDataActions: []
+      }
+    ]
+  }
+}
+
+// The release actions, assigned per resource below. Its display name differs
+// from every name the group-wide role has had, so the redeploy that renames
+// that role cannot collide with this one (display names are unique).
+resource releaseResourceRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
+  name: releaseResourceRoleName
+  properties: {
+    roleName: 'Atlas release, per resource (${resourceGroup().name}, ${suffix})'
+    description: 'Releases Atlas, assigned per resource: updates the Container Apps and their revisions and traffic, updates, starts and stops the jobs it runs, joins the environment, assigns the workload identities and reads the registry, its tasks and runs.'
     type: 'CustomRole'
     assignableScopes: [
       resourceGroup().id
@@ -555,6 +597,31 @@ resource releaseRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-
           'Microsoft.ContainerRegistry/registries/read'
           'Microsoft.ContainerRegistry/registries/runs/read'
           'Microsoft.ContainerRegistry/registries/tasks/read'
+        ]
+        notActions: []
+        dataActions: []
+        notDataActions: []
+      }
+    ]
+  }
+}
+
+// The jobs a release only points at the new image (azure-release.sh `job.sh
+// update`): read and update, never start one or read its executions.
+resource releaseJobImageRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
+  name: releaseJobImageRoleName
+  properties: {
+    roleName: 'Atlas release, job image (${resourceGroup().name}, ${suffix})'
+    description: 'Reads an Atlas job and updates its image, for an Atlas release. Cannot start the job or read its executions.'
+    type: 'CustomRole'
+    assignableScopes: [
+      resourceGroup().id
+    ]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/jobs/read'
+          'Microsoft.App/jobs/write'
         ]
         notActions: []
         dataActions: []
@@ -587,6 +654,177 @@ resource releaseTaskRelease 'Microsoft.Authorization/roleAssignments@2022-04-01'
     principalType: 'ServicePrincipal'
   }
 }
+
+// The per-resource assignments. Each list names the resources one role is
+// assigned on, for each release identity (releaseGrants pairs them). Apps and
+// jobs exist only with the workloads; without them their lists are empty.
+// Nothing here names the restore job or its identity (DG-80), so no release
+// identity holds any action on them: a role reaches a resource only through
+// an assignment on that resource or on the group, and the group-wide one
+// above lists Container Apps only.
+func releaseGrants(principalIds array, names array) array =>
+  flatten(map(principalIds, id => map(names, name => { principalId: id, name: name })))
+
+// The app and, when they run, its render and convert services.
+var releaseAppNames = deployWorkloads
+  ? concat([appName], renderService ? ['${appName}-render'] : [], convertService ? ['${appName}-convert'] : [])
+  : []
+// The jobs a release runs (job.sh run): the migrations and the grants.
+var releaseRunJobNames = deployWorkloads ? [jobNames.migrate, jobNames.dbRoles] : []
+// The jobs a release only points at the new image (job.sh update).
+var releaseImageJobNames = deployWorkloads ? [jobNames.dbRolesInit, jobNames.backup, jobNames.admin] : []
+// The identities a release keeps on an app or a job it updates.
+var releaseIdentityNames = concat(
+  [
+    appIdentity.name
+    dbRolesIdentity.name
+    migrateIdentity.name
+    adminIdentity.name
+    backupIdentity.name
+  ],
+  renderService ? [renderIdentity.name] : [],
+  convertService ? [convertIdentity.name] : []
+)
+
+var releaseAppGrants = releaseGrants(releasePrincipalIds, releaseAppNames)
+var releaseRunJobGrants = releaseGrants(releasePrincipalIds, releaseRunJobNames)
+var releaseImageJobGrants = releaseGrants(releasePrincipalIds, releaseImageJobNames)
+var releaseEnvironmentGrants = releaseGrants(releasePrincipalIds, [environmentName])
+var releaseRegistryGrants = releaseGrants(releasePrincipalIds, [registryName])
+var releaseIdentityGrants = releaseGrants(releasePrincipalIds, releaseIdentityNames)
+
+resource releaseApps 'Microsoft.App/containerApps@2025-01-01' existing = [
+  for grant in releaseAppGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseAppAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseAppGrants: {
+    name: guid(releaseApps[i].id, grant.principalId, releaseResourceRole)
+    scope: releaseApps[i]
+    dependsOn: [
+      app
+      render
+      convert
+      releaseResourceRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseResourceRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource releaseRunJobs 'Microsoft.App/jobs@2025-01-01' existing = [
+  for grant in releaseRunJobGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseRunJobAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseRunJobGrants: {
+    name: guid(releaseRunJobs[i].id, grant.principalId, releaseResourceRole)
+    scope: releaseRunJobs[i]
+    dependsOn: [
+      jobs
+      releaseResourceRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseResourceRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource releaseImageJobs 'Microsoft.App/jobs@2025-01-01' existing = [
+  for grant in releaseImageJobGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseImageJobAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseImageJobGrants: {
+    name: guid(releaseImageJobs[i].id, grant.principalId, releaseJobImageRole)
+    scope: releaseImageJobs[i]
+    dependsOn: [
+      jobs
+      releaseJobImageRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseJobImageRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource releaseEnvironments 'Microsoft.App/managedEnvironments@2025-01-01' existing = [
+  for grant in releaseEnvironmentGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseEnvironmentAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseEnvironmentGrants: {
+    name: guid(releaseEnvironments[i].id, grant.principalId, releaseResourceRole)
+    scope: releaseEnvironments[i]
+    dependsOn: [
+      environment
+      releaseResourceRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseResourceRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource releaseRegistries 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = [
+  for grant in releaseRegistryGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseRegistryAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseRegistryGrants: {
+    name: guid(releaseRegistries[i].id, grant.principalId, releaseResourceRole)
+    scope: releaseRegistries[i]
+    dependsOn: [
+      registry
+      releaseResourceRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseResourceRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource releaseIdentities 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = [
+  for grant in releaseIdentityGrants: {
+    name: grant.name
+  }
+]
+
+resource releaseIdentityAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for (grant, i) in releaseIdentityGrants: {
+    name: guid(releaseIdentities[i].id, grant.principalId, releaseResourceRole)
+    scope: releaseIdentities[i]
+    dependsOn: [
+      releaseResourceRoleDefinition
+    ]
+    properties: {
+      roleDefinitionId: releaseResourceRole
+      principalId: grant.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
 
 // ---------------------------------------------------------------------------
 // Workloads

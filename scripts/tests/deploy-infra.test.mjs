@@ -158,7 +158,7 @@ const roleAssignments = () =>
         symbol: d.symbol,
         scope: scope ? types.get(scope) : "resourceGroup",
         role: customRoles.get(id) ?? ROLE_NAMES[role] ?? `unknown role ${role}`,
-        principal: d.body.match(/principalId: (\w+)/)?.[1],
+        principal: d.body.match(/principalId: ([\w.]+)/)?.[1],
       };
     });
   });
@@ -723,6 +723,12 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
       .sort(),
     [
       "main.bicep deployerRelease: custom role releaseRoleDefinition on resourceGroup to deploymentPrincipalId",
+      "main.bicep releaseAppAccess: custom role releaseResourceRoleDefinition on Microsoft.App/containerApps to grant.principalId",
+      "main.bicep releaseEnvironmentAccess: custom role releaseResourceRoleDefinition on Microsoft.App/managedEnvironments to grant.principalId",
+      "main.bicep releaseIdentityAccess: custom role releaseResourceRoleDefinition on Microsoft.ManagedIdentity/userAssignedIdentities to grant.principalId",
+      "main.bicep releaseImageJobAccess: custom role releaseJobImageRoleDefinition on Microsoft.App/jobs to grant.principalId",
+      "main.bicep releaseRegistryAccess: custom role releaseResourceRoleDefinition on Microsoft.ContainerRegistry/registries to grant.principalId",
+      "main.bicep releaseRunJobAccess: custom role releaseResourceRoleDefinition on Microsoft.App/jobs to grant.principalId",
       "main.bicep releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup to releaseTaskPrincipalId",
       "modules/keyvault.bicep officer: Key Vault Secrets Officer on Microsoft.KeyVault/vaults to vaultOfficerPrincipalId",
       "modules/registry.bicep pull: AcrPull on Microsoft.ContainerRegistry/registries to principalId",
@@ -777,109 +783,278 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
     );
 });
 
-// The custom role of the two release identities (DG-64 milestone "Narrower
+// The custom roles of the two release identities (DG-64 milestone "Narrower
 // deployer role"): exactly what a release does, every `az` call of
-// scripts/deploy/ mapped below (AZ_COMMANDS). Not yet checked against Azure;
-// a full release under it is in pilot acceptance (DG-456). Changing it
-// changes this list on purpose.
-const RELEASE_ROLE_ACTIONS = [
-  "Microsoft.App/containerApps/read",
-  "Microsoft.App/containerApps/write",
-  "Microsoft.App/containerApps/revisions/*",
-  "Microsoft.App/jobs/read",
-  "Microsoft.App/jobs/write",
-  "Microsoft.App/jobs/start/action",
-  "Microsoft.App/jobs/stop/action",
-  "Microsoft.App/jobs/executions/read",
-  "Microsoft.App/managedEnvironments/read",
-  "Microsoft.App/managedEnvironments/join/action",
-  "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
-  "Microsoft.ContainerRegistry/registries/read",
-  "Microsoft.ContainerRegistry/registries/runs/read",
-  "Microsoft.ContainerRegistry/registries/tasks/read",
-];
+// scripts/deploy/ mapped below (AZ_COMMANDS), each role assigned only on the
+// resources a release touches. Not yet checked against Azure; a full release
+// under them is in pilot acceptance (DG-456). Changing them changes these
+// lists on purpose.
+const RELEASE_ROLES = {
+  // On the resource group: `az containerapp list` (render-release.sh,
+  // convert-release.sh look for their service by name).
+  releaseRoleDefinition: ["Microsoft.App/containerApps/read"],
+  // On each resource below that a release reads, changes or runs.
+  releaseResourceRoleDefinition: [
+    "Microsoft.App/containerApps/read",
+    "Microsoft.App/containerApps/write",
+    "Microsoft.App/containerApps/revisions/*",
+    "Microsoft.App/jobs/read",
+    "Microsoft.App/jobs/write",
+    "Microsoft.App/jobs/start/action",
+    "Microsoft.App/jobs/stop/action",
+    "Microsoft.App/jobs/executions/read",
+    "Microsoft.App/managedEnvironments/read",
+    "Microsoft.App/managedEnvironments/join/action",
+    "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
+    "Microsoft.ContainerRegistry/registries/read",
+    "Microsoft.ContainerRegistry/registries/runs/read",
+    "Microsoft.ContainerRegistry/registries/tasks/read",
+  ],
+  // On the jobs a release only points at the new image.
+  releaseJobImageRoleDefinition: [
+    "Microsoft.App/jobs/read",
+    "Microsoft.App/jobs/write",
+  ],
+};
 
-test("release role (DG-64): both release identities hold one custom role limited to a release, never Contributor", () => {
+// The actions of a role definition in main.bicep, checked for shape: one
+// permission entry, no data action and no exclusion.
+const roleActions = (symbol) => {
+  const definition = declaration(main, symbol).body;
+  const permissions = arrayBlock(definition, "    permissions: [");
+  assert.equal(count(permissions, /^ {6}\{$/gm), 1, `${symbol}: one entry`);
+  const actionsBlock = arrayBlock(permissions, "        actions: [");
+  const actions = actionsBlock
+    .split("\n")
+    .slice(1)
+    .map((line) => line.match(/^ {10}'([^']+)'$/)?.[1]);
+  assert.ok(!actions.includes(undefined), actionsBlock);
+  assert.equal(new Set(actions).size, actions.length, `${symbol}: repeated`);
+  for (const key of ["notActions", "dataActions", "notDataActions"])
+    assert.match(
+      permissions,
+      new RegExp(`^ {8}${key}: \\[\\]$`, "m"),
+      `${symbol}: ${key}`,
+    );
+  assert.equal(
+    count(permissions, /^ {8}\w+:/gm),
+    4,
+    `${symbol}: actions, notActions, dataActions, notDataActions only`,
+  );
+  return actions;
+};
+
+// The text of a `var` in main.bicep, up to the next declaration or comment.
+const varText = (name) => {
+  const from = main.indexOf(`\nvar ${name} = `);
+  assert.ok(from >= 0, name);
+  const rest = main.slice(from + 1);
+  const end = rest
+    .slice(1)
+    .search(/\n(?:var |func |resource |module |\/\/|\n)/);
+  return rest.slice(0, end + 2);
+};
+
+// Every per-resource assignment of the release identities in main.bicep:
+// the role, the resource type and the resource names it is assigned on,
+// read from the `existing` loop that is its scope and the name list behind
+// that loop. `<p>` stands for the name prefix, `<app>` for appName.
+const releaseAccess = () => {
+  const jobNames = Object.fromEntries(
+    [
+      ...objectBlock(main, "var jobNames = {").matchAll(/(\w+): '([a-z-]+)'/g),
+    ].map((m) => [m[1], m[2]]),
+  );
+  const identityNames = Object.fromEntries(
+    declarations(main)
+      .filter(
+        (d) =>
+          d.type === "Microsoft.ManagedIdentity/userAssignedIdentities" &&
+          !d.existing,
+      )
+      .map((d) => [
+        d.symbol,
+        d.body
+          .match(/name: '(id-\$\{namePrefix\}-[a-z-]+)'/)[1]
+          .replace("${namePrefix}", "<p>"),
+      ]),
+  );
+  const resolve = (expression) =>
+    [
+      ...expression.matchAll(
+        /'\$\{appName\}(-[a-z]+)'|jobNames\.(\w+)|(\w+Identity)\.name|\b(appName|environmentName|registryName)\b/g,
+      ),
+    ].map(([, suffix, job, identity, plain]) => {
+      if (suffix) return `<app>${suffix}`;
+      if (job) return jobNames[job] ?? `unknown job ${job}`;
+      if (identity) return identityNames[identity] ?? `unknown ${identity}`;
+      return (
+        { appName: "<app>", environmentName: "<environment>" }[plain] ??
+        "<registry>"
+      );
+    });
+  const roleSymbols = Object.fromEntries(
+    [
+      ...main.matchAll(
+        /^var (\w+) = subscriptionResourceId\('Microsoft\.Authorization\/roleDefinitions', (\w+)\)$/gm,
+      ),
+    ].map((m) => [
+      m[1],
+      declarations(main).find(
+        (d) =>
+          d.type === "Microsoft.Authorization/roleDefinitions" &&
+          d.body.includes(`\n  name: ${m[2]}\n`),
+      )?.symbol,
+    ]),
+  );
+  return declarations(main)
+    .filter(
+      (d) =>
+        d.type === "Microsoft.Authorization/roleAssignments" &&
+        d.body.includes("grant.principalId"),
+    )
+    .map((d) => {
+      const loop = d.body.match(
+        /^resource \w+ '[^']+' = \[\n {2}for \(grant, i\) in (\w+): \{\n {4}name: guid\((\w+)\[i\]\.id, grant\.principalId, (\w+)\)\n {4}scope: \2\[i\]\n/,
+      );
+      assert.ok(loop, `${d.symbol}: a loop over grants, scoped per grant`);
+      const [, grants, target, roleVar] = loop;
+      assert.match(
+        d.body,
+        new RegExp(
+          `\\n {6}roleDefinitionId: ${roleVar}\\n {6}principalId: grant\\.principalId\\n {6}principalType: 'ServicePrincipal'\\n`,
+        ),
+        d.symbol,
+      );
+      const scope = declaration(main, target);
+      assert.ok(scope.existing, `${d.symbol}: scope ${target} is existing`);
+      assert.match(
+        scope.body,
+        new RegExp(
+          `= \\[\\n {2}for grant in ${grants}: \\{\\n {4}name: grant\\.name\\n {2}\\}\\n\\]$`,
+        ),
+        target,
+      );
+      // Every grant list pairs the two release identities with one list
+      // of names; releasePrincipalIds holds nothing else.
+      const names = varText(grants).match(
+        new RegExp(
+          `^var ${grants} = releaseGrants\\(releasePrincipalIds, (.+)\\)\\n$`,
+        ),
+      )?.[1];
+      assert.ok(names, `${grants}: releaseGrants(releasePrincipalIds, ...)`);
+      return {
+        symbol: d.symbol,
+        role: roleSymbols[roleVar],
+        type: scope.type,
+        names: resolve(/^\w+$/.test(names) ? varText(names) : names),
+      };
+    });
+};
+
+test("release roles (DG-64): three custom roles limited to a release, never Contributor, each with a fixed name", () => {
   const assignments = roleAssignments();
   // The release workflow's principal (in the registry module: the push
-  // principal) and the registry release task's identity (there: the task's
-  // pull principal).
+  // principal), the registry release task's identity (there: the task's
+  // pull principal), and in the per-resource loops either of them.
   const releasePrincipals = [
     "deploymentPrincipalId",
     "releaseTaskPrincipalId",
     "pushPrincipalId",
     "taskPullPrincipalId",
+    "grant.principalId",
   ];
   for (const a of assignments)
     if (releasePrincipals.includes(a.principal))
       assert.ok(
         !["Contributor", "Owner", "User Access Administrator"].includes(a.role),
-        `${a.file} ${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}; a release identity gets the custom release role, never ${a.role}`,
+        `${a.file} ${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}; a release identity gets the custom release roles, never ${a.role}`,
       );
   assert.match(infra["modules/registry.bicep"], /^param pushPrincipalId /m);
   assert.match(main, /^ {4}pushPrincipalId: deploymentPrincipalId\n/m);
-  assert.deepEqual(
-    assignments
-      .filter((a) => a.file === "main.bicep")
-      .map((a) => `${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}`)
-      .sort(),
-    [
-      "deployerRelease: custom role releaseRoleDefinition on resourceGroup to deploymentPrincipalId",
-      "releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup to releaseTaskPrincipalId",
-    ],
+  // A loop's principal is one of the two release identities, never another.
+  assert.match(
+    main,
+    /^var releasePrincipalIds = filter\(\[deploymentPrincipalId, releaseTaskPrincipalId\], id => !empty\(id\)\)$/m,
   );
+  assert.match(
+    main,
+    /^func releaseGrants\(principalIds array, names array\) array =>\n {2}flatten\(map\(principalIds, id => map\(names, name => \{ principalId: id, name: name \}\)\)\)$/m,
+  );
+  assert.equal(count(main, /grant\.principalId/g), 12, "six loops, two each");
+  assert.equal(count(main, /releasePrincipalIds/g), 7);
 
-  // One custom role definition in all templates, scoped to the resource
-  // group, with a fixed name.
+  // Three custom role definitions in all templates, each scoped to the
+  // resource group, with a fixed name and exactly its actions.
   assert.deepEqual(
     Object.entries(infra).flatMap(([file, text]) =>
       declarations(text)
         .filter((d) => d.type === "Microsoft.Authorization/roleDefinitions")
         .map((d) => `${file} ${d.symbol}`),
     ),
-    ["main.bicep releaseRoleDefinition"],
+    [
+      "main.bicep releaseRoleDefinition",
+      "main.bicep releaseResourceRoleDefinition",
+      "main.bicep releaseJobImageRoleDefinition",
+    ],
   );
-  const definition = declaration(main, "releaseRoleDefinition").body;
-  assert.match(
-    definition,
-    /= if \(!empty\(deploymentPrincipalId\) \|\| !empty\(releaseTaskPrincipalId\)\) \{\n {2}name: releaseRoleName\n/,
+  for (const [symbol, name, key] of [
+    ["releaseRoleDefinition", "releaseRoleName", "atlas-release-role"],
+    [
+      "releaseResourceRoleDefinition",
+      "releaseResourceRoleName",
+      "atlas-release-resource-role",
+    ],
+    [
+      "releaseJobImageRoleDefinition",
+      "releaseJobImageRoleName",
+      "atlas-release-job-image-role",
+    ],
+  ]) {
+    const definition = declaration(main, symbol).body;
+    assert.match(
+      definition,
+      new RegExp(
+        `= if \\(!empty\\(deploymentPrincipalId\\) \\|\\| !empty\\(releaseTaskPrincipalId\\)\\) \\{\\n {2}name: ${name}\\n`,
+      ),
+      symbol,
+    );
+    assert.match(
+      main,
+      new RegExp(
+        `^var ${name} = guid\\(resourceGroup\\(\\)\\.id, '${key}'\\)$`,
+        "m",
+      ),
+      symbol,
+    );
+    assert.match(definition, /^ {4}type: 'CustomRole'$/m, symbol);
+    assert.match(
+      definition,
+      /^ {4}assignableScopes: \[\n {6}resourceGroup\(\)\.id\n {4}\]$/m,
+      symbol,
+    );
+    assert.deepEqual(
+      [...roleActions(symbol)].sort(),
+      [...RELEASE_ROLES[symbol]].sort(),
+      `${symbol}: its actions`,
+    );
+  }
+  // Display names are unique in a tenant: no two roles share one, and the
+  // per-resource role does not take the name the group-wide role had before
+  // it narrowed (a redeploy renames that one while it creates this one).
+  const displayNames = Object.keys(RELEASE_ROLES).map(
+    (symbol) =>
+      declaration(main, symbol).body.match(/^ {4}roleName: '([^']+)'$/m)[1],
   );
-  assert.match(
-    main,
-    /^var releaseRoleName = guid\(resourceGroup\(\)\.id, 'atlas-release-role'\)$/m,
-  );
-  assert.match(
-    main,
-    /^var releaseRole = subscriptionResourceId\('Microsoft\.Authorization\/roleDefinitions', releaseRoleName\)$/m,
-  );
-  assert.match(definition, /^ {4}type: 'CustomRole'$/m);
-  assert.match(
-    definition,
-    /^ {4}assignableScopes: \[\n {6}resourceGroup\(\)\.id\n {4}\]$/m,
+  assert.equal(new Set(displayNames).size, 3);
+  assert.ok(
+    !displayNames.includes(
+      "Atlas release (${resourceGroup().name}, ${suffix})",
+    ),
   );
 
-  // Exactly the milestone's actions, no data action and no exclusion.
-  const permissions = arrayBlock(definition, "    permissions: [");
-  assert.equal(count(permissions, /^ {6}\{$/gm), 1, "one permission entry");
-  const actionsBlock = arrayBlock(permissions, "        actions: [");
-  const lines = actionsBlock.split("\n").slice(1);
-  const actions = lines.map((line) => line.match(/^ {10}'([^']+)'$/)?.[1]);
-  assert.ok(!actions.includes(undefined), actionsBlock);
-  assert.equal(new Set(actions).size, actions.length, "no repeated action");
-  assert.deepEqual(
-    [...actions].sort(),
-    [...RELEASE_ROLE_ACTIONS].sort(),
-    "the release role's actions",
-  );
-  for (const key of ["notActions", "dataActions", "notDataActions"])
-    assert.match(permissions, new RegExp(`^ {8}${key}: \\[\\]$`, "m"), key);
-  assert.equal(
-    count(permissions, /^ {8}\w+:/gm),
-    4,
-    "actions, notActions, dataActions, notDataActions only",
-  );
-
-  // Each assignment has a fixed name and waits for the definition.
+  // The group-wide assignments keep their fixed names, so a redeploy
+  // narrows them in place, and wait for the definition.
   for (const [symbol, principal] of [
     ["deployerRelease", "deploymentPrincipalId"],
     ["releaseTaskRelease", "releaseTaskPrincipalId"],
@@ -891,9 +1066,180 @@ test("release role (DG-64): both release identities hold one custom role limited
       ),
       symbol,
     );
+  // Each per-resource assignment waits for its role definition and, for an
+  // app or a job, for the module that creates it.
+  for (const [symbol, waits] of [
+    ["releaseAppAccess", ["app", "render", "convert"]],
+    ["releaseRunJobAccess", ["jobs"]],
+    ["releaseImageJobAccess", ["jobs"]],
+    ["releaseEnvironmentAccess", ["environment"]],
+    ["releaseRegistryAccess", ["registry"]],
+    ["releaseIdentityAccess", []],
+  ]) {
+    const body = declaration(main, symbol).body;
+    const role = body.match(/roleDefinitionId: (\w+)/)[1];
+    const definition = {
+      releaseRole: "releaseRoleDefinition",
+      releaseResourceRole: "releaseResourceRoleDefinition",
+      releaseJobImageRole: "releaseJobImageRoleDefinition",
+    }[role];
+    assert.deepEqual(
+      arrayBlock(body, "    dependsOn: [")
+        .split("\n")
+        .slice(1)
+        .map((line) => line.trim()),
+      [...waits, definition],
+      symbol,
+    );
+  }
 });
 
-test("release task identity (DG-64): AcrPull on the registry and the release role, both only when releaseTaskPrincipalId is set", () => {
+test("release roles (DG-64): assigned on exactly the resources a release touches", () => {
+  assert.deepEqual(
+    roleAssignments()
+      .filter((a) => a.file === "main.bicep")
+      .map((a) => `${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}`)
+      .sort(),
+    [
+      "deployerRelease: custom role releaseRoleDefinition on resourceGroup to deploymentPrincipalId",
+      "releaseAppAccess: custom role releaseResourceRoleDefinition on Microsoft.App/containerApps to grant.principalId",
+      "releaseEnvironmentAccess: custom role releaseResourceRoleDefinition on Microsoft.App/managedEnvironments to grant.principalId",
+      "releaseIdentityAccess: custom role releaseResourceRoleDefinition on Microsoft.ManagedIdentity/userAssignedIdentities to grant.principalId",
+      "releaseImageJobAccess: custom role releaseJobImageRoleDefinition on Microsoft.App/jobs to grant.principalId",
+      "releaseRegistryAccess: custom role releaseResourceRoleDefinition on Microsoft.ContainerRegistry/registries to grant.principalId",
+      "releaseRunJobAccess: custom role releaseResourceRoleDefinition on Microsoft.App/jobs to grant.principalId",
+      "releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup to releaseTaskPrincipalId",
+    ],
+  );
+  assert.deepEqual(
+    releaseAccess().map(
+      (a) => `${a.symbol}: ${a.role} on ${a.type} ${a.names.join(", ")}`,
+    ),
+    [
+      "releaseAppAccess: releaseResourceRoleDefinition on Microsoft.App/containerApps <app>, <app>-render, <app>-convert",
+      "releaseRunJobAccess: releaseResourceRoleDefinition on Microsoft.App/jobs atlas-migrate, atlas-db-roles",
+      "releaseImageJobAccess: releaseJobImageRoleDefinition on Microsoft.App/jobs atlas-db-roles-init, atlas-backup, atlas-admin",
+      "releaseEnvironmentAccess: releaseResourceRoleDefinition on Microsoft.App/managedEnvironments <environment>",
+      "releaseRegistryAccess: releaseResourceRoleDefinition on Microsoft.ContainerRegistry/registries <registry>",
+      "releaseIdentityAccess: releaseResourceRoleDefinition on Microsoft.ManagedIdentity/userAssignedIdentities id-<p>-app, id-<p>-db-roles, id-<p>-migrate, id-<p>-admin, id-<p>-backup, id-<p>-render, id-<p>-convert",
+    ],
+  );
+  // The apps and the jobs exist only with the workloads, so their lists are
+  // empty without them; the render and convert names only with the service.
+  for (const name of [
+    "releaseAppNames",
+    "releaseRunJobNames",
+    "releaseImageJobNames",
+  ])
+    assert.match(varText(name), /^var \w+ = deployWorkloads\n? *\? /, name);
+  assert.match(
+    varText("releaseAppNames"),
+    /renderService \? \['\$\{appName\}-render'\] : \[\], convertService \? \['\$\{appName\}-convert'\] : \[\]/,
+  );
+  assert.match(
+    varText("releaseIdentityNames"),
+    /renderService \? \[renderIdentity\.name\] : \[\],\n {2}convertService \? \[convertIdentity\.name\] : \[\]\n/,
+  );
+  // The jobs a release runs and the jobs it only updates are the ones
+  // azure-release.sh names (`job.sh run` and `job.sh update`).
+  const release = read("scripts/deploy/azure-release.sh");
+  const access = Object.fromEntries(
+    releaseAccess().map((a) => [a.symbol, a.names]),
+  );
+  assert.deepEqual(
+    [...release.matchAll(/job\.sh" run "\$\{app\}-([a-z-]+)"/g)].map(
+      (m) => `atlas-${m[1]}`,
+    ),
+    access.releaseRunJobAccess,
+  );
+  assert.deepEqual(
+    release
+      .match(
+        /^for job in ([a-z -]+); do\n {2}bash "\$\{here\}\/job\.sh" update /m,
+      )[1]
+      .split(" ")
+      .map((job) => `atlas-${job}`),
+    access.releaseImageJobAccess,
+  );
+});
+
+test("release roles (DG-64, DG-80): no release identity can read, change or start the restore job, read its executions or assign its identity", () => {
+  const jobNames = Object.fromEntries(
+    [
+      ...objectBlock(main, "var jobNames = {").matchAll(/(\w+): '([a-z-]+)'/g),
+    ].map((m) => [m[1], m[2]]),
+  );
+  assert.equal(jobNames.restore, "atlas-restore");
+  const actionsOf = Object.fromEntries(
+    Object.keys(RELEASE_ROLES).map((symbol) => [symbol, roleActions(symbol)]),
+  );
+  const reaches = (actions, prefix) =>
+    actions.some(
+      (a) =>
+        a === "*" ||
+        a.startsWith(prefix) ||
+        prefix.startsWith(a.replace(/\*$/, "")),
+    );
+  // Azure grants a role on its scope and everything below it. The restore
+  // job is a top-level resource of the group, so only an assignment on the
+  // group or on the job itself reaches it (the subscription is outside the
+  // template). (1) The group-wide assignments of a release identity hold no
+  // job action and nothing on identities.
+  const releasePrincipals = [
+    "deploymentPrincipalId",
+    "releaseTaskPrincipalId",
+    "grant.principalId",
+  ];
+  for (const a of roleAssignments())
+    if (
+      a.file === "main.bicep" &&
+      a.scope === "resourceGroup" &&
+      releasePrincipals.includes(a.principal)
+    ) {
+      const symbol = a.role.replace(/^custom role /, "");
+      assert.ok(actionsOf[symbol], `${a.symbol}: ${a.role} is a release role`);
+      for (const prefix of [
+        "Microsoft.App/jobs/",
+        "Microsoft.ManagedIdentity/",
+      ])
+        assert.ok(
+          !reaches(actionsOf[symbol], prefix),
+          `${a.symbol}: ${a.role} on the whole resource group grants ${prefix}*, which reaches ${jobNames.restore}`,
+        );
+    }
+  // (2) No per-resource assignment names the restore job or its identity.
+  const access = releaseAccess();
+  for (const a of access)
+    for (const name of a.names) {
+      assert.notEqual(name, jobNames.restore, a.symbol);
+      assert.notEqual(name, "id-<p>-restore", a.symbol);
+      assert.ok(!name.startsWith("unknown"), `${a.symbol}: ${name}`);
+    }
+  // (3) Starting a job and reading its executions (which carry the session
+  // token of a restore and the first administrator of a bootstrap) reach
+  // only the two jobs a release runs.
+  for (const a of access)
+    if (a.type === "Microsoft.App/jobs") {
+      const actions = actionsOf[a.role];
+      if (
+        reaches(actions, "Microsoft.App/jobs/start/action") ||
+        reaches(actions, "Microsoft.App/jobs/executions/read")
+      )
+        assert.deepEqual(
+          a.names,
+          [jobNames.migrate, jobNames.dbRoles],
+          `${a.symbol}: starts jobs or reads executions`,
+        );
+    }
+  // (4) The job module declares the restore job under that name, so the
+  // names above are the deployed ones.
+  assert.match(
+    jobs,
+    /^resource restore 'Microsoft\.App\/jobs@[^']+' = if \(restoreJob\) \{\n {2}name: jobNames\.restore\n/m,
+  );
+});
+
+test("release task identity (DG-64): AcrPull on the registry and the release roles, all only when releaseTaskPrincipalId is set", () => {
   // The main template's parameter behind a module's parameter.
   const passed = (file, name) => {
     if (file === "main.bicep") return name;
@@ -902,40 +1248,34 @@ test("release task identity (DG-64): AcrPull on the registry and the release rol
     );
     return module?.body.match(new RegExp(`^ {4}${name}: (\\w+)$`, "m"))?.[1];
   };
-  // The assignments that name the task's identity. Each one's
+  // The single assignments that name the task's identity. Each one's
   // `if (!empty(...))` condition must be that same parameter: that condition
   // is the proof that an empty releaseTaskPrincipalId creates none of them.
-  const forTask = () =>
-    roleAssignments()
-      .filter((a) => passed(a.file, a.principal) === "releaseTaskPrincipalId")
-      .filter((a) => {
-        const condition = declaration(infra[a.file], a.symbol).body.match(
-          /^resource \w+ '[^']+' = if \(!empty\((\w+)\)\) \{\n/,
-        )?.[1];
-        assert.equal(
-          passed(a.file, condition),
-          "releaseTaskPrincipalId",
-          `${a.file} ${a.symbol}: exists only with releaseTaskPrincipalId`,
-        );
-        return true;
-      })
-      .map((a) => `${a.file} ${a.symbol}: ${a.role} on ${a.scope}`)
-      .sort();
-  const set = forTask();
+  const set = roleAssignments()
+    .filter((a) => passed(a.file, a.principal) === "releaseTaskPrincipalId")
+    .map((a) => {
+      const condition = declaration(infra[a.file], a.symbol).body.match(
+        /^resource \w+ '[^']+' = if \(!empty\((\w+)\)\) \{\n/,
+      )?.[1];
+      assert.equal(
+        passed(a.file, condition),
+        "releaseTaskPrincipalId",
+        `${a.file} ${a.symbol}: exists only with releaseTaskPrincipalId`,
+      );
+      return `${a.file} ${a.symbol}: ${a.role} on ${a.scope}`;
+    })
+    .sort();
   assert.deepEqual(set, [
     "main.bicep releaseTaskRelease: custom role releaseRoleDefinition on resourceGroup",
     "modules/registry.bicep taskPull: AcrPull on Microsoft.ContainerRegistry/registries",
   ]);
-  assert.equal(
-    set.filter((a) =>
-      a.endsWith(": AcrPull on Microsoft.ContainerRegistry/registries"),
-    ).length,
-    1,
-  );
-  // The parameter reaches nothing else (no workload's pull list, no push):
-  // its declaration, the role's condition, the registry module and the
-  // assignment's condition, name and principal.
-  assert.equal(count(main, /releaseTaskPrincipalId/g), 6);
+  // The per-resource loops reach it through releasePrincipalIds, which
+  // drops an empty parameter (checked in the role test above). The
+  // parameter reaches nothing else (no workload's pull list, no push): its
+  // declaration, the registry module, releasePrincipalIds, the three role
+  // definitions' conditions and the group-wide assignment's condition, name
+  // and principal.
+  assert.equal(count(main, /releaseTaskPrincipalId/g), 9);
   assert.match(
     infra["modules/registry.bicep"],
     /^param taskPullPrincipalId string = ''$/m,
@@ -943,8 +1283,15 @@ test("release task identity (DG-64): AcrPull on the registry and the release rol
 });
 
 // What each `az` command in scripts/deploy/ needs from Azure (DG-64).
-// `actions` must be in the release role; `other` says what else grants the
-// call, or why it needs no Azure role. A new `az` command fails the test
+// `actions` must be granted by the release role assigned where the command
+// acts: a Container Apps action on the apps (`at: "group"`: on the resource
+// group), a job action on every job a release updates (`jobs: "run"`: only
+// on the jobs it runs), an environment, identity or registry action on that
+// resource. `other` says what else grants the call, or why it needs no Azure
+// role. start-restore.sh and start-admin-bootstrap.sh run under the
+// operator's own sign-in, never a release identity: what they do to the
+// restore and administrator jobs is deliberately not granted to a release
+// identity (the restore test above). A new `az` command fails the test
 // below until it is added here.
 const REGISTRY_READ = "Microsoft.ContainerRegistry/registries/read";
 const AZ_COMMANDS = {
@@ -973,7 +1320,10 @@ const AZ_COMMANDS = {
       "Microsoft.ContainerRegistry/registries/tasks/read",
     ],
   },
-  "containerapp list": { actions: ["Microsoft.App/containerApps/read"] },
+  "containerapp list": {
+    actions: ["Microsoft.App/containerApps/read"],
+    at: "group",
+  },
   "containerapp show": { actions: ["Microsoft.App/containerApps/read"] },
   "containerapp update": {
     actions: [
@@ -1010,25 +1360,54 @@ const AZ_COMMANDS = {
       "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
     ],
   },
-  "containerapp job start": { actions: ["Microsoft.App/jobs/start/action"] },
-  "containerapp job stop": { actions: ["Microsoft.App/jobs/stop/action"] },
+  "containerapp job start": {
+    actions: ["Microsoft.App/jobs/start/action"],
+    jobs: "run",
+  },
+  "containerapp job stop": {
+    actions: ["Microsoft.App/jobs/stop/action"],
+    jobs: "run",
+  },
   "containerapp job execution show": {
     actions: ["Microsoft.App/jobs/executions/read"],
+    jobs: "run",
   },
 };
 
-test("release role (DG-64): every az command in scripts/deploy/ maps to a release role action or a named exclusion", () => {
+test("release roles (DG-64): every az command in scripts/deploy/ maps to a release role action where it acts, or a named exclusion", () => {
   const dir = new URL("../../scripts/deploy/", import.meta.url);
   const scripts = readdirSync(dir).filter((name) => name.endsWith(".sh"));
-  const definition = declaration(main, "releaseRoleDefinition").body;
-  const granted = [
-    ...arrayBlock(definition, "        actions: [").matchAll(
-      /^ {10}'([^']+)'$/gm,
-    ),
-  ].map((m) => m[1]);
-  const grants = (action) =>
-    granted.some((g) =>
-      g.endsWith("/*") ? action.startsWith(g.slice(0, -1)) : g === action,
+  // The actions each kind of scope holds: the group-wide role, and the role
+  // of each per-resource assignment.
+  const kinds = {
+    releaseAppAccess: "app",
+    releaseRunJobAccess: "runJob",
+    releaseImageJobAccess: "imageJob",
+    releaseEnvironmentAccess: "environment",
+    releaseRegistryAccess: "registry",
+    releaseIdentityAccess: "identity",
+  };
+  const granted = { group: roleActions("releaseRoleDefinition") };
+  for (const a of releaseAccess()) {
+    assert.ok(kinds[a.symbol], a.symbol);
+    granted[kinds[a.symbol]] = roleActions(a.role);
+  }
+  const scopesOf = (action, needs) => {
+    if (action.startsWith("Microsoft.App/containerApps/"))
+      return [needs.at ?? "app"];
+    if (action.startsWith("Microsoft.App/jobs/"))
+      return needs.jobs === "run" ? ["runJob"] : ["runJob", "imageJob"];
+    if (action.startsWith("Microsoft.App/managedEnvironments/"))
+      return ["environment"];
+    if (action.startsWith("Microsoft.ManagedIdentity/")) return ["identity"];
+    if (action.startsWith("Microsoft.ContainerRegistry/")) return ["registry"];
+    assert.fail(`no scope for ${action}`);
+  };
+  const grants = (action, needs) =>
+    scopesOf(action, needs).every((kind) =>
+      (granted[kind] ?? []).some((g) =>
+        g.endsWith("/*") ? action.startsWith(g.slice(0, -1)) : g === action,
+      ),
     );
   const used = new Set();
   let calls = 0;
@@ -1064,8 +1443,8 @@ test("release role (DG-64): every az command in scripts/deploy/ maps to a releas
         calls += 1;
         for (const action of needs.actions ?? [])
           assert.ok(
-            grants(action),
-            `${where}: az ${command} needs ${action}, which the release role does not grant`,
+            grants(action, needs),
+            `${where}: az ${command} needs ${action} on ${scopesOf(action, needs).join(" and ")}, where no release role grants it`,
           );
       }
     });
@@ -1099,7 +1478,9 @@ test("Key Vault access: each workload identity can read exactly the secrets its 
   const identities = Object.fromEntries(
     declarations(main)
       .filter(
-        (d) => d.type === "Microsoft.ManagedIdentity/userAssignedIdentities",
+        (d) =>
+          d.type === "Microsoft.ManagedIdentity/userAssignedIdentities" &&
+          !d.existing,
       )
       .map((d) => [
         d.symbol,

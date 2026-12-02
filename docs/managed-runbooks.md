@@ -178,7 +178,7 @@ DG-80. Four recovery paths exist; pick by what was lost. The restore inventory b
 
 - The restore job `atlas-restore` exists. It is deployed only with `restoreJob=true` ([managed-deployment.md](managed-deployment.md#key-vault-secrets)), which needs the Key Vault secret `atlas-backup-git-read-key`: the private half of a **read-only** deploy key on the backup repository, added by the owner (DG-456, pilot acceptance). The job never falls back to the nightly job's push key; without the read key there is no job and the start script refuses.
 - You are an Atlas administrator. You sign in to Atlas in a browser **no more than 15 minutes** before each run: the restore refuses an older session (`session-too-old`).
-- You are signed in with `az login` as someone who may read and start jobs in the resource group, on a machine with `bash`, `jq` and a checkout of this repository.
+- You are signed in with `az login` as someone who may read and start jobs in the resource group (an operator; the release identities' roles do not reach `atlas-restore`, [managed-deployment.md](managed-deployment.md#the-release-role)), on a machine with `bash`, `jq` and a checkout of this repository.
 
 **Steps.**
 
@@ -196,7 +196,7 @@ DG-80. Four recovery paths exist; pick by what was lost. The restore inventory b
 4. Tell the owners of the documents that will change before you apply: an `append` becomes the document's current version, and a restored private draft comes back private to its owner.
 5. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2> --confirm <app> --confirm <app>`, naming the Container App (`atlas` unless you deployed another name) twice. There is no target parameter: the job writes into the database of the server it belongs to. If anything changed since the preview, it refuses with `precondition-failed` and writes nothing; preview again. A failed item does not stop the others; the execution fails when any item failed.
 6. Rerun the same command if it stopped half way: what was written is skipped (`skip-identical`, `restored-earlier`).
-7. **Sign out of Atlas** right after the last run. The session token is part of the execution's template, which anyone who may read job executions (a release identity among them) can read until the session ends.
+7. **Sign out of Atlas** right after the last run. The session token is part of the execution's template, which anyone who may read the restore job's executions (an operator with rights on the resource group; a release identity too until the owner redeploys the narrower release roles, DG-64) can read until the session ends.
 
 Without the job (a deployment that has not added the read key), the same restore runs from a machine that reaches the private database: `node scripts/restore-managed.mjs --backup <checkout of the commit> …` with the environment in [managed-storage.md](managed-storage.md), "Restore into a running server (DG-80)". The same rules apply, including the 15-minute session.
 

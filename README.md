@@ -160,6 +160,22 @@ Every picture is a real Atlas diagram or document, drawn in the hosted app. Atla
 </tr>
 </table>
 
+## Try it on Docker Desktop with one prompt
+
+You need Docker Desktop and Chrome or Edge; no checkout, no Node.js, no build, no account. Paste this into an AI assistant that can run commands on your computer (Claude Code, for example):
+
+> Set up Atlas on my Docker Desktop from its published images. Make a folder named `atlas` in my home folder and download https://raw.githubusercontent.com/mreimitz/elabs-atlas/main/deploy/docker-desktop/compose.yaml into it. From that folder, start it with the environment variable `ATLAS_VERSION=0.1.0-rc.2` set: `docker compose up -d`. Do not clone the repository or build anything. Wait until http://localhost:6190 answers, then open it in my browser.
+
+Or do the same by hand, in an empty folder holding that file:
+
+```sh
+ATLAS_VERSION=0.1.0-rc.2 docker compose up -d    # Windows PowerShell: $env:ATLAS_VERSION="0.1.0-rc.2"; docker compose up -d
+docker compose down                              # stop; your diagrams stay
+docker compose down -v                           # stop and delete everything
+```
+
+Open http://localhost:6190. There is no sign-in: you are the only person, signed in automatically as **Local owner**. Set your display name and picture under **Settings**. The app answers on this computer only (127.0.0.1). Details: [Try Atlas on Docker Desktop](docs/run-and-deploy.md#try-atlas-on-docker-desktop-published-images).
+
 ## Try it in five minutes
 
 You need Node.js 20 or newer, Docker, and Chrome or Edge.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-02T14:50:59Z"
+timestamp: "2026-12-03T16:32:30Z"
 status: "current"
 ---
 
@@ -3157,6 +3157,22 @@ Completed 2026-12-02. Roadmap item: [DG-525](/Roadmap/completed/DG-525-legacy-ov
 
 - `server/managed/`
 - `src/managed/`
+
+### DG-528 — Try Atlas on Docker Desktop from published images
+
+Completed 2026-12-03. Roadmap item: [DG-528](/Roadmap/completed/DG-528-try-atlas-on-docker-desktop/item.md).
+
+**Shipped:** Each release publishes atlas-local (single-person Atlas, automatic sign-in as Local owner; name and picture set in Settings) beside the four images, and one Compose file (deploy/docker-desktop/compose.yaml) runs it on Docker Desktop from published images alone; the README carries a paste-ready prompt. Shipped in 933054dd4, 0cd225740, 1143c45e0, 5df86c9c0; full proof green on 5df86c9c0 (gate --full, 1278 s); 0.1.0-rc.2 published for linux/amd64 and linux/arm64 with digests in .local/releases/0.1.0-rc.2; README steps run end to end on 2026-12-03 from the registry images (arm64 in Chrome: auto sign-in, name and picture changed and kept after reload; amd64 under emulation: health, version and signed-in home answer).
+
+**Planned vs delivered:** Owner decision 2026-12-03: below 1.0.0 a release given --staging-registry builds and pushes both platforms, so 0.1.0-rc.2 is amd64 and arm64 (rc.1 was arm64 only).; The release builder joins the host network only for a staging registry on this machine; on Docker Desktop the host network timed out the render image's browser download (fix 5df86c9c0, with a fail-without-fix test).
+
+**Known gaps:** Backups, restore and upgrade checks are not offered in the Docker Desktop stack; they answer 503.; Making the atlas-local package public, pushing main so the README's Compose link resolves, and a clean-machine run by another person moved to DG-456.
+
+**Where the code lives:**
+
+- `infra/local/`
+- `deploy/docker-desktop/`
+- `scripts/release/`
 
 ### DG-56 — Folder access and ownership management UI
 

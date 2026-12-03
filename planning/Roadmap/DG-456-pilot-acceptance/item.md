@@ -154,6 +154,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The page-error note: a design that always fails keeps the starter check retrying on every administrator Public visit, to watch in the pilot (from DG-328, check)
 - [ ] The owner confirms the lead decision of 2026-11-30 that the setup wizard's first administrator is the person whose test sign-in passed (provider issuer and subject, cleared when the sign-in settings change), replacing the prototype's typed email address (from DG-401)
 - [ ] The S1 comparison across machines: `pnpm builder:parity` run on a second machine for the same pack and commit reports an identical runtime file tree, so builder output is reproducible beyond one machine's Docker cache (from DG-390)
+- [ ] The owner makes the `atlas-local` package on GitHub Container Registry public (0.1.0-rc.2 published it private; the other four are public), pushes main so the README's Compose link resolves, and one person on a clean Docker Desktop (Windows or Intel, and Apple silicon) follows the README prompt with no login (from DG-528)
 
 ## Linked research
 

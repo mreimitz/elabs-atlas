@@ -1,5 +1,9 @@
 # DC-08 log
 
+## 2026-12-03
+
+* **Increment**: Recorded DG-528 delivery in [doc.md](doc.md).
+
 ## 2026-12-02
 
 * **Increment**: Recorded DG-388 delivery in [doc.md](doc.md).

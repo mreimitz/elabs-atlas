@@ -210,6 +210,7 @@ export function storyPdfFilename(title) {
 
 export function createStoryExports({
   manifests,
+  presentationContracts,
   renderGrants,
   renderService,
   records,
@@ -342,6 +343,46 @@ export function createStoryExports({
       String(manifest?.revisionId ?? "").toLowerCase() !== head
     )
       throw headMoved();
+    // Only artwork of the template publication this requester resolved enters the grant.
+    // The grant needs unique hashes; the pixel cache also needs their authored mapping.
+    if (
+      manifest.template &&
+      typeof presentationContracts?.contract === "function"
+    ) {
+      let answer;
+      try {
+        answer = await presentationContracts.contract({
+          actor,
+          template: manifest.template.name,
+          version: manifest.template.version,
+        });
+      } catch (error) {
+        throw renderReadError(error);
+      }
+      if (answer.publicationId !== manifest.template.publicationId)
+        throw mismatch();
+      const artwork = answer.theme?.effective?.artwork ?? {};
+      const mapping = Object.keys(artwork)
+        .sort()
+        .map((slug) => {
+          const image = artwork[slug]?.image;
+          return [
+            slug,
+            typeof image === "string" && /^sha256:[a-f0-9]{64}$/.test(image)
+              ? image.slice(7)
+              : null,
+          ];
+        });
+      const hashes = mapping.flatMap(([, hash]) => (hash ? [hash] : []));
+      manifest = {
+        ...manifest,
+        themeArtwork: [...new Set(hashes)].sort(),
+        // Null entries matter: retirement suppresses a catalog fallback for that slug.
+        themeArtworkFingerprint: createHash("sha256")
+          .update(JSON.stringify(mapping))
+          .digest("hex"),
+      };
+    }
     // `routeOptional` (thumbnails): a manifest without exactly one default route (a draft
     // with none or several) plans no route; each of its scenes is drawn alone.
     if (
@@ -580,6 +621,7 @@ export function createStoryExports({
           manifest.revisionId ?? null,
           manifest.publicationId ?? null,
           renderReadScope(manifest),
+          manifest.themeArtworkFingerprint ?? null,
           plan.map((page) => [
             page.key,
             page.page,

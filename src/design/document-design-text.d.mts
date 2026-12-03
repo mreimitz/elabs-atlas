@@ -17,7 +17,7 @@ export interface DocumentOverridesView {
   inverseLogo?: string;
 }
 
-export const DOCUMENT_FAMILY_IDS: readonly ["plain", "whitepaper"];
+export const DOCUMENT_FAMILY_IDS: readonly ["plain", "whitepaper", "basic"];
 export const RECT_KEYS: readonly ["x", "y", "w", "h"];
 export const ZONE_OFFSET_MIN: number;
 export const CENTRE_OUTSIDE: number;

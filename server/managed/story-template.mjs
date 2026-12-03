@@ -620,6 +620,21 @@ export function validateTemplate(value) {
     // A generated class cannot repeat: each family has its own prefix and takes its names from
     // mapping keys or uniqueItems lists, and panel names avoid the reserved prefixes (above).
     if (!out.length) out.push(...referenceProblems(value));
+    if (
+      !out.length &&
+      value.printSize &&
+      Math.abs(
+        value.printSize.width / value.printSize.height -
+          value.canvas.width / value.canvas.height,
+      ) > 0.000001
+    )
+      out.push({
+        code: "template-reference",
+        severity: "error",
+        path: "/printSize",
+        message:
+          "The print sheet must have the same aspect ratio as the slide canvas.",
+      });
     if (!out.length && value.waitingScreen !== undefined) {
       const problem = validateWaitingScreen(value.waitingScreen);
       // The recursive contract validation sees a manifest without a waiting screen.

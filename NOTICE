@@ -5,6 +5,10 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Third-party material distributed with this product keeps its own licence:
 
+- src/fonts/inter-3.19/: unmodified Inter 3.19 variable fonts, Copyright
+  (c) 2016-2020 The Inter Project Authors, under the SIL Open Font License
+  1.1. Source, version and file hashes are in that folder's README.md;
+  its OFL.txt and fonts.css retain the full licence.
 - Icon sets under public/icons/ and the Lucide glyphs: source, version and
   licence of each set are listed in THIRD_PARTY_ICONS.md. Vendor and product
   logos remain the trademarks of their owners and are used only to name the

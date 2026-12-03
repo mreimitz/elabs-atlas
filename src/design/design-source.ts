@@ -161,6 +161,9 @@ export function themeLayerOf(
     values,
     ...(fonts ? { fonts } : {}),
     ...(logos ? { logos } : {}),
+    ...(manifest.artwork && typeof manifest.artwork === "object"
+      ? { artwork: record(manifest.artwork) as ThemeLayer["artwork"] }
+      : {}),
   };
 }
 

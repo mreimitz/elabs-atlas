@@ -1344,3 +1344,64 @@ test("an admitted revision grant hands the route story manifests pinned to its r
     });
   assert.equal(reads.length, 1);
 });
+
+test("theme artwork render grants admit only their resolved hashes and remain read only", async () => {
+  const actor = person();
+  const { grants } = grantsFor(actor);
+  const hash = "a".repeat(64);
+  const target = `/api/v1/theme-artwork?image=sha256%3A${hash}`;
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: { ...manifest, themeArtwork: [hash] },
+  });
+  const verified = await grants.verify(verifyInput(grant, { target }));
+  assert.deepEqual(verified.claims.scope.artwork, [hash]);
+  await assert.rejects(
+    grants.verify(
+      verifyInput(grant, { target: target.replace(hash, "b".repeat(64)) }),
+    ),
+    refusedWith("path", 403),
+  );
+  await assert.rejects(
+    grants.verify(verifyInput(grant, { method: "POST", target })),
+    (error) => error.status === 403,
+  );
+  const old = grants.mint({ jobId: randomUUID(), actor, manifest }).grant;
+  await assert.rejects(
+    grants.verify(verifyInput(old, { target })),
+    refusedWith("path", 403),
+  );
+});
+
+test("server: theme artwork grants read exact scoped bytes as the person", async (t) => {
+  const fixture = serverFixture();
+  const hash = "a".repeat(64);
+  fixture.dependencies.themeArtwork = {
+    read: async ({ actor, image }) => {
+      assert.equal(actor.id, fixture.actor.id);
+      assert.ok(actor.writableUntil < Date.now(), "read-only actor");
+      assert.equal(image, `sha256:${hash}`);
+      fixture.calls.push("themeArtwork.read");
+      return { mediaType: "image/png", hash, bytes: Buffer.from("png") };
+    },
+  };
+  const { port } = await startServer(t, fixture.dependencies);
+  const { grant } = fixture.grants.mint({
+    jobId: randomUUID(),
+    actor: fixture.actor,
+    manifest: { ...manifest, themeArtwork: [hash] },
+  });
+  const headers = { "X-Atlas-Render-Grant": grant };
+  const target = `/api/v1/theme-artwork?image=sha256%3A${hash}`;
+  const read = await call(port, target, { headers });
+  assert.equal(read.status, 200, read.text);
+  assert.equal(read.text, "png");
+  assert.equal(read.headers["content-type"], "image/png");
+  assert.equal(read.headers["x-atlas-render"], "grant");
+  const refused = await call(port, target.replace(hash, "b".repeat(64)), {
+    headers,
+  });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(fixture.calls, ["themeArtwork.read"]);
+});

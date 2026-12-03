@@ -59,6 +59,8 @@ export interface ThemeLayer {
   fonts?: Readonly<{ display?: string; body?: string }>;
   /** DG-327: the primary and inverse logo (artwork names) this layer writes. */
   logos?: Readonly<{ primary?: string; inverse?: string }>;
+  /** Stored artwork, including retirements; resolved within this theme's own chain. */
+  artwork?: Readonly<Record<string, Record<string, unknown> | null>>;
 }
 
 export interface ResolvedRole {
@@ -100,6 +102,16 @@ export function themeChain(
       : undefined;
   }
   return chain;
+}
+
+/** Artwork follows the nearest-theme precedence, including explicit retirements. */
+export function themeArtworkOf(themes: readonly ThemeLayer[], name: string) {
+  return Object.assign(
+    {},
+    ...themeChain(themes, name)
+      .reverse()
+      .map((layer) => layer.artwork ?? {}),
+  ) as Record<string, Record<string, unknown> | null>;
 }
 
 /**

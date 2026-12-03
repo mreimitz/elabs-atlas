@@ -39,7 +39,10 @@ const RUNNING_CONTENT: Record<RunningBox["content"], string> = {
  * DG-166: the page-margin boxes of `running`, on every page but the first (the cover), which has
  * every one of them emptied.
  */
-export function runningCss(running: readonly RunningBox[]): string {
+export function runningCss(
+  running: readonly RunningBox[],
+  hasCover = true,
+): string {
   if (running.length === 0) return "";
   const boxes = running.map((entry) => {
     const lines = [
@@ -60,7 +63,10 @@ export function runningCss(running: readonly RunningBox[]): string {
   const emptied = running.map(
     (entry) => `  @${entry.box} {\n    content: none;\n  }`,
   );
-  return `@page {\n${boxes.join("\n\n")}\n}\n\n@page :first {\n${emptied.join("\n\n")}\n}\n`;
+  return (
+    `@page {\n${boxes.join("\n\n")}\n}\n` +
+    (hasCover ? `\n@page :first {\n${emptied.join("\n\n")}\n}\n` : "")
+  );
 }
 
 /**
@@ -73,7 +79,25 @@ function cssEscape(value: string): string {
 
 /** DG-166: the whole page frame of `design`: the shared frame, its running boxes and its CSS. */
 export function pageFrameCss(design: DocumentDesign): string {
-  return [BASE_FRAME_CSS, runningCss(design.running), design.css]
+  const margin = {
+    top: 20,
+    right: 18,
+    bottom: 20,
+    left: 18,
+    ...design.frame?.margin,
+  };
+  const geometry = design.frame?.margin
+    ? `@page { margin: ${margin.top}mm ${margin.right}mm ${margin.bottom}mm ${margin.left}mm; }`
+    : "";
+  return [
+    BASE_FRAME_CSS,
+    geometry,
+    runningCss(
+      design.running,
+      design.frame?.["running-start-page"] === 2 || design.cover !== false,
+    ),
+    design.css,
+  ]
     .filter((part) => part.trim() !== "")
     .join("\n");
 }
@@ -117,9 +141,9 @@ export function pageFrameVariables(frame: PageFrame): Record<string, string> {
 }
 
 /** The number printed on laid-out page `pageNumber` (1-based): none on the cover, then 1, 2, … */
-export function pageLabel(pageNumber: number): string {
-  return Number.isInteger(pageNumber) && pageNumber > 1
-    ? String(pageNumber - 1)
+export function pageLabel(pageNumber: number, offset = 1): string {
+  return Number.isInteger(pageNumber) && pageNumber > offset
+    ? String(pageNumber - offset)
     : "";
 }
 
@@ -363,6 +387,8 @@ export function pageOverflow(
 let tallGalleries: Set<string> | null = null;
 
 let labelsRegistered = false;
+// The existing one-print lock serializes layouts; the handler uses this run's design.
+let activeDesign: DocumentDesign | null = null;
 
 async function loadPaged() {
   const paged = await import("pagedjs");
@@ -399,11 +425,22 @@ async function loadPaged() {
       afterPageLayout(pageElement: HTMLElement) {
         pageElement.style.setProperty(
           "--atlas-page-label",
-          cssString(pageLabel(pageNumberOf(pageElement))),
+          cssString(
+            pageLabel(
+              pageNumberOf(pageElement),
+              activeDesign?.frame?.["page-number-offset"] ??
+                (activeDesign?.cover === false ? 0 : 1),
+            ),
+          ),
         );
         // DG-166: bands and artwork; a page that cannot be painted is still laid out.
         try {
-          paintPageArt(pageElement);
+          paintPageArt(
+            pageElement,
+            activeDesign?.placements,
+            activeDesign?.artSources,
+            activeDesign?.frame?.["closing-bottom"],
+          );
         } catch {
           // The page keeps its content without its art.
         }
@@ -502,16 +539,22 @@ async function previewOnce(
     }
   };
   try {
+    activeDesign = design;
     await previewer.preview(
       content,
       [{ [window.location.href]: pageFrameCss(design) }],
       target,
     );
   } catch (error) {
+    activeDesign = null;
     destroy();
     throw error;
   }
-  writeContentsNumbers(target);
+  activeDesign = null;
+  writeContentsNumbers(
+    target,
+    design.frame?.["page-number-offset"] ?? (design.cover === false ? 0 : 1),
+  );
   const { polisher } = previewer;
   return {
     pages: Array.from(target.querySelectorAll<HTMLElement>(".pagedjs_page")),
@@ -528,7 +571,7 @@ async function previewOnce(
  * heading is found by its `data-print-heading` mark (`printHeadings`), the first in page order:
  * the layout copies an element's attributes onto every page it continues on.
  */
-export function writeContentsNumbers(root: ParentNode): void {
+export function writeContentsNumbers(root: ParentNode, offset = 1): void {
   const startPage = new Map<string, Element | null>();
   for (const heading of Array.from(
     root.querySelectorAll<HTMLElement>("[data-print-heading]"),
@@ -541,6 +584,9 @@ export function writeContentsNumbers(root: ParentNode): void {
     root.querySelectorAll<HTMLElement>("[data-print-page-of]"),
   )) {
     const id = slot.dataset.printPageOf ?? "";
-    slot.textContent = pageLabel(pageNumberOf(startPage.get(id) ?? null));
+    slot.textContent = pageLabel(
+      pageNumberOf(startPage.get(id) ?? null),
+      offset,
+    );
   }
 }

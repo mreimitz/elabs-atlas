@@ -61,18 +61,9 @@ import {
   type CoverFields,
   type ExportAudience,
 } from "./cover-fields";
-import { documentDesign, type DocumentDesign } from "./designs";
-import type { DocumentCoverMark } from "./designs/cover-logo";
-import type { DesignPlacement } from "./designs/types";
-import {
-  designDiagramFrame,
-  type DiagramFrame,
-} from "../figures/diagram-frame";
-import { contentLinks } from "../../spec/theme-resolution.mjs";
-import {
-  designOverrides,
-  designPlacementsOf,
-} from "../../catalog/design-overrides";
+import type { DocumentDesign } from "./designs";
+import { loadPrintDesign } from "./load-print-design";
+import { designOverrides } from "../../catalog/design-overrides";
 import { insertChapterArt } from "./designs/page-art";
 import { layoutPages } from "./paged-layout";
 import {
@@ -221,84 +212,13 @@ async function tenantDefaultDesign(): Promise<string | null> {
   }
 }
 
-/**
- * DG-328 D1: the art placements of the published document design `name` the document resolves
- * to (`designs/zones.ts`): pinned to the front matter's `design-version:` when the document
- * names this design itself, else its highest published version. Null when the tenant holds no
- * published design of that name or the read fails; the frozen layout or the code family's
- * placements then draw (`designPlacementsOf`).
- */
-async function publishedDesignPlacements(
+/** Resolve the published design with the legacy built-in fallback policy. */
+async function publishedDocumentDesign(
   name: string,
   frontMatter: Record<string, unknown> | null,
-): Promise<readonly DesignPlacement[] | null> {
-  try {
-    const [{ managedClient }, { loadPublishedDocumentDesign }] =
-      await Promise.all([import("../store"), import("./designs/zones")]);
-    const link = contentLinks("document", frontMatter).design;
-    const pin = link?.name === name ? link.pin : null;
-    const design = await loadPublishedDocumentDesign(
-      managedClient(),
-      name,
-      pin,
-    );
-    return design?.placements ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * DG-467: the default frame the published document design `name` the document resolves to gives
- * its diagram embeds (`figures.diagram-frame`), read as `publishedDesignPlacements` reads it (the
- * loader keeps one read for both). Null when it chooses none or the read fails: an embed without
- * a frame then draws as before.
- */
-async function publishedDiagramFrame(
-  name: string,
-  frontMatter: Record<string, unknown> | null,
-): Promise<DiagramFrame | null> {
-  try {
-    const [{ managedClient }, { loadPublishedDocumentDesign }] =
-      await Promise.all([import("../store"), import("./designs/zones")]);
-    const link = contentLinks("document", frontMatter).design;
-    const pin = link?.name === name ? link.pin : null;
-    const design = await loadPublishedDocumentDesign(
-      managedClient(),
-      name,
-      pin,
-    );
-    return designDiagramFrame(design?.manifest);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * DG-328 G: the cover logo of the published document design `name` the document resolves to (as
- * `publishedDesignPlacements` reads it; the loader keeps one read for both): the design's own
- * logo, else its theme's, and the logo zone's place (`designs/zones.ts`,
- * `loadDocumentCoverMark`). Null when the read fails; the cover then draws as before.
- */
-async function publishedCoverLogo(
-  name: string,
-  frontMatter: Record<string, unknown> | null,
-): Promise<DocumentCoverMark | null> {
-  try {
-    const [
-      { managedClient },
-      { loadPublishedDocumentDesign, loadDocumentCoverMark },
-    ] = await Promise.all([import("../store"), import("./designs/zones")]);
-    const link = contentLinks("document", frontMatter).design;
-    const pin = link?.name === name ? link.pin : null;
-    const client = managedClient();
-    return await loadDocumentCoverMark(
-      client,
-      await loadPublishedDocumentDesign(client, name, pin),
-    );
-  } catch {
-    return null;
-  }
+): Promise<DocumentDesign> {
+  const { managedClient } = await import("../store");
+  return loadPrintDesign(managedClient(), name, frontMatter);
 }
 
 /**
@@ -328,7 +248,10 @@ export async function layoutPrintDocument(
     origin: window.location.origin,
   });
   const frame = {
-    title: cover.title,
+    title:
+      typeof frontMatter?.["footer-title"] === "string"
+        ? frontMatter["footer-title"].trim().slice(0, 500)
+        : cover.title,
     mark: footerMarkOf(exportStyleOf(frontMatter)),
   };
   // DG-166: the front matter's design, else its kind's export style's, else plain. DG-178: with
@@ -341,35 +264,18 @@ export async function layoutPrintDocument(
     ? null
     : await within(tenantDefaultDesign(), left(), signal);
   aborted(signal);
-  const chosen = documentDesign(
-    designOf(frontMatter, tenantDefault?.value ?? null),
-  );
-  // DG-328 G: its cover logo is the published version's (read alongside the placements).
-  const logoRead = publishedCoverLogo(chosen.id, frontMatter);
-  // DG-467: and its default frame for diagram embeds.
-  const frameRead = publishedDiagramFrame(chosen.id, frontMatter);
-  // DG-328 D1: its artwork goes where the published version of that design puts it.
-  const published = await within(
-    publishedDesignPlacements(chosen.id, frontMatter),
+  const designRead = await within(
+    publishedDocumentDesign(
+      designOf(frontMatter, tenantDefault?.value ?? null),
+      frontMatter,
+    ),
     left(),
     signal,
   );
   aborted(signal);
-  const logo = await within(logoRead, left(), signal);
-  aborted(signal);
-  const diagramFrame = (await within(frameRead, left(), signal))?.value ?? null;
-  aborted(signal);
-  const design: DocumentDesign = {
-    ...chosen,
-    ...(logo?.value ? { logo: logo.value } : {}),
-    // DG-467: the published design's default frame for the document's diagram embeds.
-    ...(diagramFrame ? { diagramFrame } : {}),
-    placements: designPlacementsOf(
-      chosen.id,
-      chosen.placements,
-      published?.value ?? null,
-    ),
-  };
+  if (!designRead)
+    throw new Error("The document design did not finish loading. Try again.");
+  const design = designRead.value;
 
   const run = String((runs += 1));
   const surface = document.createElement("div");

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "@elabs-ai/components-tokens/styles.css";
+/* Opt-in source-compatible typography; it registers no default font selection. */
+@import "./fonts/inter-3.19/fonts.css";
 /* The organization pack's font and theme stylesheets (docs/organization-pack.md), in this place
    of the cascade: the pack plugin replaces this line with their imports. The last of them is the
    corporate theme's content fallback (DG-323, the pack's theme/themes.css), before every consumer

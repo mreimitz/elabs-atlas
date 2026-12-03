@@ -2354,6 +2354,7 @@ function composeWith({
       if (dependencies.storyManifests)
         dependencies.storyExports = createStoryExports({
           manifests: dependencies.storyManifests,
+          presentationContracts: dependencies.presentationContracts,
           renderGrants: dependencies.renderGrants,
           renderService: dependencies.renderService,
           records: dependencies.exportRecords,

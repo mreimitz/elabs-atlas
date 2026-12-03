@@ -18,6 +18,10 @@ export interface TemplateDiagnostic {
 export type TemplateManifest = Record<string, unknown> & {
   template: string;
   version: string;
+  /** PDF sheet dimensions in points; absent retains the legacy print size. */
+  printSize?: { width: number; height: number };
+  /** False omits invisible PDF bookmark headings; defaults to true. */
+  printOutline?: boolean;
   waitingScreen?: { source: string };
   stage?: {
     background?:

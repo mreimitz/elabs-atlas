@@ -378,6 +378,28 @@ export function designRecordRepositories(tx) {
         return rows.map((row) => row.text);
       },
       /**
+       * Conservative candidates only; the caller parses each manifest to compare identities.
+       * A valid ASCII design id occurs literally unless YAML escapes encode it. Include any
+       * backslash-bearing source as well, so quoted keys, flow mappings and escaped scalars
+       * cannot bypass uniqueness. Keep the bounded lookup fail-closed on excess candidates.
+       */
+      async documentDesignNameTexts(name, { limit = 200 } = {}) {
+        if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))
+          throw new StoreError("invalid-input");
+        const rows = (
+          await tx.query(
+            `SELECT text FROM (
+               SELECT convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL
+               UNION
+               SELECT convert_from(r.source_bytes,'UTF8') FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL
+             ) t WHERE strpos(text, $1) > 0 OR strpos(text, chr(92)) > 0 LIMIT $2`,
+            [name, bound(limit) + 1],
+          )
+        ).rows;
+        if (rows.length > limit) throw new StoreError("capacity-exceeded");
+        return rows.map((row) => row.text);
+      },
+      /**
        * Serializes the approvals of one theme or document design name until the transaction
        * ends (an advisory lock of class `DESIGN_NAME_LOCK_CLASS` on the kind and name), so two
        * documents can never both publish it.

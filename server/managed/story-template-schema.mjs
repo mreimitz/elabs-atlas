@@ -96,6 +96,32 @@ export default {
         height: { description: "The slide height in px: 1080.", const: 1080 },
       },
     },
+    printOutline: {
+      description:
+        "Whether PDF sheets paint invisible bookmark headings; defaults to true. False omits their duplicate selectable text while keeping accessible sheet labels.",
+      type: "boolean",
+    },
+    printSize: {
+      description:
+        "Optional PDF sheet dimensions in points (72 points per inch), with the same aspect ratio as the canvas. Without this, sheets retain the legacy 960 CSS pixel width.",
+      type: "object",
+      additionalProperties: false,
+      required: ["width", "height"],
+      properties: {
+        width: {
+          description: "The PDF sheet width in points.",
+          type: "number",
+          minimum: 72,
+          maximum: 2880,
+        },
+        height: {
+          description: "The PDF sheet height in points.",
+          type: "number",
+          minimum: 72,
+          maximum: 2880,
+        },
+      },
+    },
     fonts: {
       description:
         "The brand font: its family and the number behind each weight name. Required without `theme`; with one, an override of the theme's.",

@@ -335,10 +335,11 @@ const ENTRIES = [
   },
   {
     // DG-320 (RS-27 concept §3.1, H8): a document design: its theme, the
-    // fixed code layout (`family: plain | whitepaper`), theme overrides and
+    // fixed code layout (`family: plain | whitepaper | basic`), theme overrides and
     // the cover and page-art zones as one YAML text, validated by
     // document-design.mjs (schema/document-design.v1.json). It lives in
-    // Design › Document designs or a Personal area; no slot is offered yet.
+    // Design › Document designs or a Personal area. An independent Personal draft
+    // is proposed into Design › Document designs, its only proposal section.
     id: "document-design",
     mediaType: "application/yaml",
     maxBytes: 512000,
@@ -351,7 +352,7 @@ const ENTRIES = [
     compare: "yaml",
     exportRoot: "document-designs",
     exportExtension: ".yaml",
-    proposalSlots: [],
+    proposalSlots: ["design-documents"],
     refusedSlots: DESIGN_HOME("design-documents"),
     refusedOwnSlots: [...DESIGN_ROOT_ONLY, ...PROJECTS_TOP],
     fragments: null,

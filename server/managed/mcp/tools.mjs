@@ -584,6 +584,8 @@ export const PROPOSAL_KINDS = Object.freeze({
   // DG-327: a new theme (New theme, an unlinked Personal draft) is proposed into Design › Themes,
   // through the same review service; likewise no folder is marked with it yet.
   "design-themes": ["theme"],
+  // Independent document designs use their own Design section for first publication.
+  "design-documents": ["document-design"],
   "public-examples": OPEN_KINDS,
   // DG-299: the Catalog area, its root and every folder below it (the
   // folder's owners decide); the Catalog is its own area beside Public.

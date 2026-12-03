@@ -393,10 +393,13 @@ function useCreateTheme(
   editable: boolean,
   artwork: boolean,
 ) {
-  const { createTheme } = useDesignData();
-  return editable && !artwork && section === "themes" && createTheme
-    ? createTheme
-    : null;
+  const { createTheme, createDocumentDesign } = useDesignData();
+  if (!editable || artwork) return null;
+  return section === "themes"
+    ? (createTheme ?? null)
+    : section === "documents"
+      ? (createDocumentDesign ?? null)
+      : null;
 }
 
 /**
@@ -507,10 +510,11 @@ function SectionPage({
         size={size}
         variant={create ? "outline" : "default"}
         onClick={createTheme}
-        data-create-theme=""
+        data-create-theme={section === "themes" ? "" : undefined}
+        data-create-document-design={section === "documents" ? "" : undefined}
       >
         <Plus aria-hidden="true" />
-        New theme
+        {section === "documents" ? "New document design" : "New theme"}
       </Button>
     ) : null;
   return (

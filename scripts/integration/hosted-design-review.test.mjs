@@ -1489,3 +1489,149 @@ test("DG-420: the administrator changes a story template over MCP through a draf
     storyDesign.headRevisionId,
   );
 });
+
+test("New document design is independent, permission guarded, unique and never changes defaults", async (t) => {
+  const d = await designWorld(t);
+  const { w, erin, theo, dora, rita } = d;
+  const create = (who, name, family = "basic") =>
+    w.post(who, "/api/v1/design-drafts", {
+      newDocumentDesign: { name, label: "Basic: A4", family },
+    });
+  const before = await d.writtenCounts();
+  for (const who of [theo, rita])
+    assertError(await create(who, "basic-a4"), 404, "not-found");
+  for (const name of ["plain", "whitepaper"])
+    assertError(await create(dora, name), 409, "conflict");
+  assert.deepEqual(await d.writtenCounts(), before);
+  const defaults = await w.db.query("SELECT * FROM design_defaults");
+  const response = await create(dora, "basic-a4");
+  assert.equal(response.status, 201, response.body);
+  const draft = response.json;
+  assert.equal(draft.kind, "document-design");
+  for (const key of [
+    "lineage",
+    "basePublicationId",
+    "sourceVersion",
+    "currentVersion",
+  ])
+    assert.equal(draft[key], null);
+  assert.deepEqual(YAML.parse(await headText(w, draft.documentId)), {
+    design: "basic-a4",
+    version: "1.0.0",
+    theme: "base",
+    family: "basic",
+    label: "Basic: A4",
+  });
+  const { rows } = await w.db.query(
+    "SELECT d.publication_id,f.personal_owner_id,o.source_document_id FROM documents d JOIN folders f ON f.id=d.folder_id LEFT JOIN copy_origins o ON o.document_id=d.id WHERE d.id=$1",
+    [draft.documentId],
+  );
+  assert.deepEqual(rows, [
+    {
+      publication_id: null,
+      personal_owner_id: dora.actor.id,
+      source_document_id: null,
+    },
+  ]);
+  assertError(
+    await w.get(rita, `/api/v1/documents/${draft.documentId}`),
+    404,
+    "not-found",
+  );
+  assertError(await create(erin, "basic-a4"), 409, "conflict");
+  assert.equal((await create(erin, "basic-a4-admin", "plain")).status, 201);
+  assert.deepEqual(
+    (await w.db.query("SELECT * FROM design_defaults")).rows,
+    defaults.rows,
+  );
+});
+
+test("an independent Basic document design can be proposed and published without replacing another design", async (t) => {
+  const d = await designWorld(t);
+  const { w, dora, rita } = d;
+  await d.theme();
+  const existing = await d.whitepaper();
+  const defaults = (await w.db.query("SELECT * FROM design_defaults")).rows;
+  const created = await w.post(dora, "/api/v1/design-drafts", {
+    newDocumentDesign: {
+      name: "independent-basic",
+      label: "Independent Basic",
+      family: "basic",
+    },
+  });
+  assert.equal(created.status, 201, created.body);
+  const draftId = created.json.documentId;
+  const draft = await w.record(draftId);
+  await assert.rejects(d.submit(dora, draftId, draftId), {
+    code: "invalid-input",
+  });
+  const proposal = await w.review.submit({
+    actor: dora.actor,
+    input: {
+      targetFolderId: d.sections["design-documents"].id,
+      submittedDocumentId: draftId,
+      submittedRevisionId: draft.headRevisionId,
+      expectedPublicationId: null,
+      summary: "Publish an independent Basic design",
+    },
+    requestId: randomUUID(),
+  });
+  assert.equal(proposal.targetFolderId, d.sections["design-documents"].id);
+  assertError(await d.approveAs(rita, proposal, dora), 404, "not-found");
+  const publication = d.published(await w.approve(dora, proposal));
+  assert.equal(publication.number, 1);
+  assert.notEqual(publication.documentId, existing.id);
+  const published = await w.record(publication.documentId);
+  assert.equal(published.folderId, d.sections["design-documents"].id);
+  assert.equal(published.kind, "document-design");
+  assert.deepEqual(YAML.parse(await headText(w, publication.documentId)), {
+    design: "independent-basic",
+    version: "1.0.0",
+    theme: "base",
+    family: "basic",
+    label: "Independent Basic",
+  });
+  assert.equal(
+    (await w.record(existing.id)).publicationId,
+    existing.publicationId,
+  );
+  assert.equal(
+    (await w.record(existing.id)).headRevisionId,
+    existing.headRevisionId,
+  );
+  assert.deepEqual(
+    (await w.db.query("SELECT * FROM design_defaults")).rows,
+    defaults,
+  );
+});
+
+test("independent document design names remain unique for quoted, flow and escaped YAML", async (t) => {
+  const d = await designWorld(t);
+  const { w, dora } = d;
+  const create = (name) =>
+    w.post(dora, "/api/v1/design-drafts", {
+      newDocumentDesign: { name, label: "Campaign Basic", family: "basic" },
+    });
+  for (const [name, declaration] of [
+    ["campaign-quoted", '"design": campaign-quoted'],
+    [
+      "campaign-flow",
+      "{design: campaign-flow, version: 1.0.0, theme: base, family: basic}",
+    ],
+    ["campaign-escaped", String.raw`design: "campaign-\x65scaped"`],
+  ]) {
+    const created = await create(name);
+    assert.equal(created.status, 201, created.body);
+    const source = declaration.startsWith("{")
+      ? declaration
+      : `${declaration}\nversion: 1.0.0\ntheme: base\nfamily: basic\n`;
+    await d.saveDraft(dora, created.json.documentId, source);
+    assert.equal(
+      YAML.parse(await headText(w, created.json.documentId)).design,
+      name,
+    );
+    const before = await d.writtenCounts();
+    assertError(await create(name), 409, "conflict");
+    assert.deepEqual(await d.writtenCounts(), before);
+  }
+});

@@ -23,7 +23,7 @@
       "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
     },
     "family": {
-      "enum": ["plain", "whitepaper"]
+      "enum": ["plain", "whitepaper", "basic"]
     },
     "label": {
       "type": "string",
@@ -45,6 +45,298 @@
         "diagram-frame": {
           "description": "The frame of a diagram embed without its own `frame`: none (no frame), plain (a hairline border, no fill) or card (the figure frame; on paper the white card). One frame per embed: plain and card draw the diagram without its ground panel.",
           "enum": ["none", "plain", "card"]
+        }
+      }
+    },
+    "frame": {
+      "description": "Optional A4 geometry in millimetres and numbering. Omitted values keep family defaults.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "margin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "right": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "bottom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 80
+            },
+            "left": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 80
+            }
+          }
+        },
+        "closing-bottom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 80,
+          "description": "Inset in millimetres from the physical page bottom for a closing band. Omitted: use content bottom."
+        },
+        "running-start-page": {
+          "type": "integer",
+          "enum": [1, 2]
+        },
+        "page-number-offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    },
+    "typography": {
+      "description": "Optional print metrics in points (leading is a baseline distance). Only named numeric metrics are accepted.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "body-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "body-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "title-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "title-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "heading-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "heading-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-title-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "descriptor-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "closing-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "closing-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "closing-heading-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "closing-heading-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "legal-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "legal-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "footer-title-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "footer-page-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "paragraph-before": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "paragraph-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "heading-before": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "title-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "heading-tracking": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sidebar-title-tracking": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "opening-space": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "closing-tracking": {
+          "type": "number",
+          "minimum": -2,
+          "maximum": 2
+        }
+      }
+    },
+    "layout": {
+      "description": "Optional bounded point spacing and named presentation choices for the Basic family. Brand-specific values live in the saved design.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "aside-padding": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "aside-padding-bottom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "aside-padding-right": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "column-aside-before": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "list-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "ordered-list-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "ordered-list-indent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "unordered-list-indent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "ordered-marker-offset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "page-break-title-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "heading-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "footer-title-inset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "legal-code-inset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "descriptor-top": {
+          "type": "number",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "band-inset": {
+          "type": "number",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "columns-after": {
+          "type": "number",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "footer-offset": {
+          "type": "number",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "ligatures": {
+          "enum": ["normal", "none"]
+        },
+        "descriptor-position": {
+          "enum": ["flow", "above"]
+        },
+        "footer-title-align": {
+          "enum": ["start", "center", "end"]
+        },
+        "legal-code-position": {
+          "enum": ["flow", "end"]
+        },
+        "ordered-list-markers": {
+          "enum": ["native", "tabbed"]
         }
       }
     },
@@ -867,6 +1159,16 @@
           "description": "What the zone is for, at most 500 characters.",
           "type": "string",
           "maxLength": 500
+        },
+        "start-page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "end-page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
         }
       }
     },

@@ -186,7 +186,7 @@ export function PrintView({
   // DG-146: a research bundle part's marker and front matter draw nothing (the same length).
   const drawn = useMemo(() => maskPartHeads(text), [text]);
   // DG-323: the print root carries its theme (paper is light in the Pages view and the PDF).
-  const theme = contentThemeRoot("light");
+  const theme = contentThemeRoot("light", design.theme);
   return (
     <FigureDisplayContext.Provider value={display}>
       {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
@@ -200,6 +200,7 @@ export function PrintView({
               data-slot="document-print"
               data-audience={audience}
               data-design={design.id}
+              data-design-name={design.name ?? design.id}
               data-atlas-theme={theme["data-atlas-theme"]}
               style={theme.style}
               // No background of its own: the page paints the paper (`print.css`), and the page

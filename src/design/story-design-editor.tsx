@@ -56,6 +56,9 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  createContext,
+  createElement,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -112,6 +115,8 @@ import { WithTooltip } from "../shell/with-tooltip";
 import { RectLayer, type LayerRect } from "../story-editor/rect-layer";
 import { HEX_EXAMPLE, ROLES, type StoryDesignSummary } from "./design-fixtures";
 import { useDesignData } from "./design-data";
+import { themeArtworkOf } from "./design-model";
+import { storyArtworkUrl } from "../managed/story-artwork";
 import {
   CANVAS,
   changeSummary,
@@ -242,8 +247,20 @@ function placement(
 }
 
 /** A stored piece's file: the page's artwork list, else the release's file. */
-function useStoredSrc(slug: string): string {
+const StoryArtworkContext = createContext<
+  Record<string, Record<string, unknown> | null>
+>({});
+
+function useStoredSrc(slug: string): string | undefined {
   const { artwork } = useDesignData();
+  const scoped = useContext(StoryArtworkContext);
+  if (Object.hasOwn(scoped, slug))
+    return (
+      storyArtworkUrl(`design/${slug}`, {
+        theme: "design-preview",
+        artwork: scoped,
+      }) ?? undefined
+    );
   return artwork.find((piece) => piece.id === slug)?.src ?? designSrc(slug);
 }
 
@@ -2218,7 +2235,9 @@ export function StoryDesignEditor({
   // Versions keep a column for a note only when one of them has a note to put there.
   const anyNote = design.versions.some((version) => version.note);
 
-  return (
+  return createElement(
+    StoryArtworkContext.Provider,
+    { value: themeArtworkOf(THEMES, design.theme) },
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
       data-surface="story-design-editor"
@@ -2448,6 +2467,7 @@ export function StoryDesignEditor({
           {phoneTabNotice}
           <StoryPresentationSettings
             model={model}
+            artwork={themeArtworkOf(THEMES, design.theme)}
             variables={variables}
             editable={writable}
             notice={spliceNote}
@@ -2674,7 +2694,7 @@ export function StoryDesignEditor({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </div>,
   );
 }
 

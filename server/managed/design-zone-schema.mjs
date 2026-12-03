@@ -209,6 +209,8 @@ export const DOCUMENT_ZONE_DEFS = Object.freeze({
     ...ZONE_DEFS.zone,
     properties: {
       ...ZONE_DEFS.zone.properties,
+      "start-page": { type: "integer", minimum: 1, maximum: 10000 },
+      "end-page": { type: "integer", minimum: 1, maximum: 10000 },
       content: {
         ...ZONE_DEFS.zone.properties.content,
         oneOf: [

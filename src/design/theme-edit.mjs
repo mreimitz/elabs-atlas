@@ -94,9 +94,13 @@ export function sameColour(a, b) {
 /**
  * The font families a theme may name here: the families Atlas serves itself, under the SIL Open
  * Font License (the pack's font stylesheet self-hosts Source Sans 3, the story renderer
- * Inter). The first is the shipped default.
+ * Inter and the opt-in source-compatible Inter v3). The first is the shipped default.
  */
-export const SHIPPED_FONTS = Object.freeze(["Source Sans 3", "Inter"]);
+export const SHIPPED_FONTS = Object.freeze([
+  "Source Sans 3",
+  "Inter",
+  "Inter v3",
+]);
 
 const refusedRead = (read) => ({
   ok: false,

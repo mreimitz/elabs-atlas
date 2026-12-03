@@ -18,8 +18,8 @@
  *   own title) and the slide's own headings lose their heading role (`plainHeadings`), so they
  *   add no bookmarks; on a static-fallback sheet the scene heading is the sheet's visible title.
  *   The scene heading names the sheet (`aria-labelledby`).
- * - Sheet size: `PRINT_PAGE_WIDTH` CSS px wide, high as the first slide's template canvas (16:9
- *   without slides); `@page` is the same size with no margin, each sheet starts a new page. On
+ * - Sheet size: the first slide template's optional `printSize` in points, otherwise
+ *   `PRINT_PAGE_WIDTH` CSS px wide, high as its canvas (16:9 without slides); `@page` is the same size with no margin, each sheet starts a new page. On
  *   screen a sheet narrower window scales the sheets down (a transform, so the slide's own scale,
  *   read from its layout width, is the printed one).
  * - Paper is light whatever the app's theme (the DG-141 document print does the same).
@@ -78,10 +78,10 @@ import {
   renderErrorCode,
   setRenderState,
 } from "./render-signal";
+import { storyPrintSize } from "./print-size";
 import { schemeAttributes } from "../../themes/app-theme";
 
-/** A sheet's width in CSS px; its height follows the slide canvas. */
-export const PRINT_PAGE_WIDTH = 960;
+export { PRINT_PAGE_WIDTH } from "./print-size";
 
 export const STORY_PRINT_LABELS = {
   print: "Print",
@@ -268,6 +268,7 @@ function printCss(width: number, height: number): string {
   [data-slot="story-print-frame"] + [data-slot="story-print-frame"] { break-before: page; }
   [data-render-page] { transform: none !important; break-inside: avoid; }
 }
+[data-slot="story-print"][data-outline="false"] [data-slot="story-print-outline"] { display: none; }
 [data-render-page] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }`;
 }
 
@@ -513,9 +514,11 @@ function Sheet({
   content,
   style,
   register,
+  outline,
 }: {
   page: PrintPage;
   content: Content | undefined;
+  outline: boolean;
   style: CSSProperties;
   register: (index: number, handle: SlideHandle | null) => void;
 }) {
@@ -530,7 +533,10 @@ function Sheet({
       data-render-page={shown.index}
       data-scene={shown.key}
       data-render-kind={shown.kind}
-      aria-labelledby={shown.title !== null ? titleId : undefined}
+      aria-labelledby={outline && shown.title !== null ? titleId : undefined}
+      aria-label={
+        !outline && shown.title !== null ? shownTitle(shown.title) : undefined
+      }
       className="relative overflow-hidden bg-background text-foreground"
       style={style}
     >
@@ -750,16 +756,9 @@ export function StoryPrint({
     print();
   }, [render, ready, print]);
 
-  // The sheet size: the first slide's canvas ratio, else 16:9.
-  const ratio = (() => {
-    const first = templates[0];
-    const { width, height } = first
-      ? canvasOf(first)
-      : { width: 1920, height: 1080 };
-    return height / width;
-  })();
-  const width = PRINT_PAGE_WIDTH;
-  const height = Math.round(PRINT_PAGE_WIDTH * ratio);
+  // A route uses its first slide's physical print size, or the legacy canvas ratio.
+  const { width, height } = storyPrintSize(templates[0]);
+  const outline = templates[0]?.printOutline !== false;
 
   // On screen, a column narrower than a sheet scales the sheets down.
   const [scale, setScale] = useState(1);
@@ -821,6 +820,7 @@ export function StoryPrint({
       data-slot="story-print"
       data-state={ready ? "ready" : "drawn"}
       data-render={render ? "true" : undefined}
+      data-outline={outline ? undefined : "false"}
       className={
         render
           ? "min-h-dvh w-full"
@@ -868,6 +868,7 @@ export function StoryPrint({
                 content={content}
                 style={sheetStyle}
                 register={register}
+                outline={outline}
               />
             </div>
           );

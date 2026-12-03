@@ -10,12 +10,17 @@ import type { DocumentDesignId } from "../../../../server/managed/document-kinds
 import { PLAIN_DESIGN } from "./plain";
 import type { DocumentDesign } from "./types";
 import { WHITEPAPER_DESIGN } from "./whitepaper";
+import { designDiagramFrame } from "../../figures/diagram-frame";
+import { BASIC_DESIGN } from "./basic";
+import type { DocumentFrame } from "./types";
+import { documentPrintVariables } from "../../../../server/managed/document-print-metrics.mjs";
 
 export type { DocumentDesign } from "./types";
 
 export const DOCUMENT_DESIGNS: Readonly<
   Record<DocumentDesignId, DocumentDesign>
 > = Object.freeze({
+  basic: BASIC_DESIGN,
   plain: PLAIN_DESIGN,
   whitepaper: WHITEPAPER_DESIGN,
 });
@@ -28,3 +33,35 @@ export function documentDesign(id: unknown): DocumentDesign {
 }
 
 export { PLAIN_DESIGN, WHITEPAPER_DESIGN };
+
+/** The published identity selects a manifest; only its family selects code. */
+export function resolvedDocumentDesign(
+  name: string,
+  manifest: Record<string, unknown> | null,
+): DocumentDesign {
+  const family = documentDesign(manifest?.family ?? name);
+  return {
+    ...family,
+    name,
+    diagramFrame: designDiagramFrame(manifest) ?? undefined,
+    variables: {
+      ...family.variables,
+      ...documentPrintVariables(manifest),
+    },
+    ...(typeof manifest?.contents === "boolean"
+      ? { contents: manifest.contents }
+      : {}),
+    ...(manifest?.frame
+      ? {
+          frame: {
+            ...family.frame,
+            ...(manifest.frame as DocumentFrame),
+            margin: {
+              ...family.frame?.margin,
+              ...(manifest.frame as DocumentFrame).margin,
+            },
+          },
+        }
+      : {}),
+  };
+}

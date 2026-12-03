@@ -35,7 +35,11 @@ import { removeEntry, setScalar } from "../spec/design-splice.mjs";
 
 export { sourcePlace } from "./story-design-text.mjs";
 
-export const DOCUMENT_FAMILY_IDS = Object.freeze(["plain", "whitepaper"]);
+export const DOCUMENT_FAMILY_IDS = Object.freeze([
+  "plain",
+  "whitepaper",
+  "basic",
+]);
 export const RECT_KEYS = Object.freeze(["x", "y", "w", "h"]);
 /** The lowest a rect's `x` or `y` may be (schema `zone-offset`). */
 export const ZONE_OFFSET_MIN = -1;

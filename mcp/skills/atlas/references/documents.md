@@ -1,5 +1,13 @@
 # Documents and whitepapers (hosted Atlas)
 
+## Independent A4 designs
+
+Create an opt-in, coverless A4 design with `design` verb `draft` and `newDocumentDesign: {name, label, family: "basic"}`. The draft is independent of existing designs; publish through Design › Document designs review. Keep company colours, logos and artwork in its selected theme, and the source document's measurements in the saved design manifest.
+
+The manifest's `typography` holds bounded numeric point metrics; `frame.margin` holds millimetres. `layout` controls spacing in points and explicit choices: `descriptor-position: flow|above`, `footer-title-align: start|center|end`, `legal-code-position: flow|end`, `ordered-list-markers: native|tabbed`, and `ligatures: normal|none`. Omitted settings retain neutral defaults. Unknown CSS properties, arbitrary CSS values and out-of-range metrics are refused. The schema is `document-design.v1.json`; the host's Basic design contract lists the metrics. Do not encode a company layout as a renderer default.
+
+## Document content
+
 A document (kind `doc`) is a Markdown page that embeds diagrams and other documents by
 reference and, with `design: whitepaper` in its front matter, is laid out on A4 pages by the page
 view and the PDF export. `guide` with verb `write` and kind `doc` returns the full guide, including the

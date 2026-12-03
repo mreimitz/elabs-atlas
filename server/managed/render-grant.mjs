@@ -140,6 +140,7 @@ export const GRANT_DEPENDENCIES = Object.freeze([
   // catalog images (`/icons/custom/<file>`) the print page draws.
   "history",
   "catalog",
+  "themeArtwork",
 ]);
 /** An uploaded catalog image file (catalog-services.mjs `IMAGE_FILE`), no query, no further slash. */
 const CATALOG_IMAGE = /^\/icons\/custom\/[a-z0-9][a-z0-9-]{0,63}\.(?:svg|png)$/;
@@ -162,13 +163,28 @@ function compactScope(scope) {
     s: compactId(scope.story),
     p: scope.publications.map(compactId),
     r: scope.revisions.map((pair) => pair.split("/").map(compactId).join("")),
+    ...(scope.artwork?.length
+      ? {
+          a: scope.artwork.map((hash) =>
+            Buffer.from(hash, "hex").toString("base64url"),
+          ),
+        }
+      : {}),
   };
 }
 /** The claims' scope as `renderReadScope` returns it, or null. */
 function expandScope(value) {
   if (
     !isPlain(value) ||
-    !exactKeys(value, ["s", "p", "r"]) ||
+    !exactKeys(value, ["s", "p", "r"], ["a"]) ||
+    (value.a !== undefined &&
+      (!Array.isArray(value.a) ||
+        !value.a.every(
+          (hash) =>
+            typeof hash === "string" &&
+            /^[A-Za-z0-9_-]{43}$/.test(hash) &&
+            Buffer.from(hash, "base64url").toString("base64url") === hash,
+        ))) ||
     typeof value.s !== "string" ||
     !COMPACT.test(value.s) ||
     !Array.isArray(value.p) ||
@@ -195,6 +211,13 @@ function expandScope(value) {
     story,
     publications,
     revisions: halves.map(([doc, rev]) => `${doc}/${rev}`),
+    ...(value.a?.length
+      ? {
+          artwork: value.a.map((hash) =>
+            Buffer.from(hash, "base64url").toString("hex"),
+          ),
+        }
+      : {}),
   };
   return validScope(scope) ? scope : null;
 }
@@ -323,7 +346,13 @@ function validActor(actor, tenantId) {
 function validScope(scope) {
   return (
     isPlain(scope) &&
-    exactKeys(scope, ["story", "publications", "revisions"]) &&
+    exactKeys(scope, ["story", "publications", "revisions"], ["artwork"]) &&
+    (scope.artwork === undefined ||
+      stringList(
+        scope.artwork,
+        (hash) => /^[a-f0-9]{64}$/.test(hash),
+        MAX_RENDER_GRANT_READS,
+      )) &&
     uuid(scope.story) &&
     stringList(
       scope.publications,
@@ -335,7 +364,10 @@ function validScope(scope) {
       (pair) => PAIR.test(pair),
       MAX_RENDER_GRANT_READS,
     ) &&
-    scope.publications.length + scope.revisions.length <= MAX_RENDER_GRANT_READS
+    scope.publications.length +
+      scope.revisions.length +
+      (scope.artwork?.length ?? 0) <=
+      MAX_RENDER_GRANT_READS
   );
 }
 
@@ -469,7 +501,9 @@ export function createRenderGrants({
     if (
       Array.isArray(scope?.publications) &&
       Array.isArray(scope?.revisions) &&
-      scope.publications.length + scope.revisions.length >
+      scope.publications.length +
+        scope.revisions.length +
+        (scope.artwork?.length ?? 0) >
         MAX_RENDER_GRANT_READS
     )
       throw new RenderJobError("render-scope-too-large", 413);

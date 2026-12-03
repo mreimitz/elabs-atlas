@@ -859,14 +859,24 @@ test("print path: the paged view and the PDF pass the published cover logo to th
   const read = (path) =>
     readFileSync(`${root}/src/managed/document-export/${path}`, "utf8");
   const printDocument = read("print-document.tsx");
-  assert.match(printDocument, /publishedCoverLogo\(chosen\.id, frontMatter\)/);
   assert.match(
     printDocument,
-    /loadDocumentCoverMark\(\s*client,\s*await loadPublishedDocumentDesign\(client, name, pin\),?\s*\)/,
+    /publishedDocumentDesign\(\s*designOf\(frontMatter, tenantDefault\?\.value \?\? null\),\s*frontMatter,?\s*\)/,
   );
   assert.match(
     printDocument,
-    /\.\.\.\(logo\?\.value \? \{ logo: logo\.value \} : \{\}\)/,
+    /loadPrintDesign\(managedClient\(\), name, frontMatter\)/,
+  );
+  assert.match(printDocument, /const design = designRead\.value;/);
+  const loader = read("load-print-design.ts");
+  assert.match(
+    loader,
+    /loadPublishedDocumentDesign\(\s*client,\s*name,\s*link\?\.name === name \? link\.pin : null,?\s*\)/,
+  );
+  assert.match(loader, /loadDocumentTheme\(client, published\.manifest\)/);
+  assert.match(
+    loader,
+    /logo: published\s*\? coverLogoOf\(published\.logo, theme\?\.logos \?\? null\)\s*: DEFAULT_COVER_LOGO/,
   );
   assert.match(read("print-view.tsx"), /logo=\{design\.logo\}/);
   for (const family of ["plain", "whitepaper"])

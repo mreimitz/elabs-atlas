@@ -1276,7 +1276,14 @@ export interface ManagedClient {
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
-      | { newTheme: { name: string; label: string } },
+      | { newTheme: { name: string; label: string } }
+      | {
+          newDocumentDesign: {
+            name: string;
+            label: string;
+            family?: "plain" | "whitepaper" | "basic";
+          };
+        },
   ): Promise<DesignDraft>;
   /**
    * `POST /api/v1/documents/{documentId}/image-assets` (`promoteImage`, DG-145): a new Image
@@ -2724,17 +2731,29 @@ export function createManagedClient(
       json(
         await command("POST", `${V1}/design-drafts`, {
           body:
-            "newTheme" in input
+            "newDocumentDesign" in input
               ? {
-                  newTheme: {
-                    name: input.newTheme.name,
-                    label: input.newTheme.label,
+                  newDocumentDesign: {
+                    name: input.newDocumentDesign.name,
+                    label: input.newDocumentDesign.label,
+                    ...(input.newDocumentDesign.family
+                      ? { family: input.newDocumentDesign.family }
+                      : {}),
                   },
                 }
-              : {
-                  sourcePublicationId: id(input.sourcePublicationId),
-                  ...(input.title === undefined ? {} : { title: input.title }),
-                },
+              : "newTheme" in input
+                ? {
+                    newTheme: {
+                      name: input.newTheme.name,
+                      label: input.newTheme.label,
+                    },
+                  }
+                : {
+                    sourcePublicationId: id(input.sourcePublicationId),
+                    ...(input.title === undefined
+                      ? {}
+                      : { title: input.title }),
+                  },
         }),
         parseDesignDraft,
       ),

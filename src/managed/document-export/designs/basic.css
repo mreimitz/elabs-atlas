@@ -1,0 +1,254 @@
+/* Coverless A4; every selector is scoped to this opt-in family. */
+[data-slot="document-print"][data-design="basic"] {
+  font-family: var(--atlas-brand-fonts-body);
+  font-variant-ligatures: var(--basic-ligatures, normal);
+  font-size: var(--basic-body-size, 11pt);
+  line-height: var(--basic-body-leading, 16.5pt);
+  color: var(--atlas-brand-brand-ink);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="documentation-prose"] {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+[data-slot="document-print"][data-design="basic"] p {
+  color: inherit;
+  margin: var(--basic-paragraph-before, 0pt) 0
+    var(--basic-paragraph-after, 12pt);
+  font-size: var(--basic-body-size, 11pt);
+  line-height: var(--basic-body-leading, 16.5pt);
+}
+[data-slot="document-print"][data-design="basic"] h3 {
+  margin: 0 0 var(--basic-title-after, 6pt);
+  font-size: var(--basic-title-size, 18pt);
+  line-height: var(--basic-body-leading, 16.5pt);
+  font-weight: 700;
+  color: var(--atlas-brand-brand-accent);
+  font-family: var(--atlas-brand-fonts-display);
+}
+[data-slot="document-print"][data-design="basic"] h4,
+[data-slot="document-print"][data-design="basic"] h5 {
+  margin: var(--basic-heading-before, 10pt) 0 var(--basic-paragraph-after, 12pt);
+  font-size: var(--basic-heading-size, 14pt);
+  line-height: var(--basic-body-leading, 16.5pt);
+  font-weight: 700;
+  letter-spacing: var(--basic-heading-tracking, 1pt);
+  color: var(--atlas-brand-document-heading-2);
+}
+[data-slot="document-print"][data-design="basic"] li {
+  font-size: var(--basic-body-size, 11pt);
+  line-height: var(--basic-body-leading, 16.5pt);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"],
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] p {
+  font-size: var(--basic-sidebar-size, 10pt);
+  line-height: var(--basic-sidebar-leading, 15pt);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] h5 {
+  font-size: var(--basic-sidebar-title-size, 12pt);
+  letter-spacing: var(--basic-sidebar-title-tracking, 0pt);
+  color: var(--atlas-brand-brand-accent);
+}
+
+[data-slot="document-print"][data-design="basic"] h3 {
+  line-height: var(--basic-title-leading, 27pt);
+}
+[data-slot="document-print"][data-design="basic"] h4,
+[data-slot="document-print"][data-design="basic"] h5 {
+  line-height: var(--basic-heading-leading, 21pt);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="document-print-body"] {
+  padding-top: var(--basic-opening-space, 0pt);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] {
+  background: var(--atlas-brand-document-band);
+  color: var(--atlas-brand-brand-ink-inverse);
+  border: 0;
+  padding: var(--basic-aside-padding, 12pt);
+  margin: 0;
+  gap: 0;
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] p {
+  color: inherit;
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] h5 {
+  line-height: var(--basic-sidebar-leading, 15pt);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="document-basic-descriptor"] {
+  position: var(--basic-descriptor-position, static);
+  top: var(--basic-descriptor-top, 0pt);
+  right: 0;
+  font-size: var(--basic-descriptor-size, 14pt);
+  line-height: 1;
+  color: var(--atlas-brand-brand-accent);
+}
+
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] p {
+  font-size: var(--basic-closing-size, 10pt);
+  letter-spacing: var(--basic-closing-tracking, 0pt);
+  line-height: var(--basic-closing-leading, 15pt);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] h5 {
+  font-size: var(--basic-closing-heading-size, 12pt);
+  line-height: var(--basic-closing-heading-leading, 18pt);
+  letter-spacing: 0;
+  color: inherit;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"]
+  p {
+  font-size: var(--basic-legal-size, 8pt);
+  letter-spacing: 0;
+  line-height: var(--basic-legal-leading, 12pt);
+}
+
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="documentation-prose"] {
+  gap: 0;
+}
+[data-slot="document-print"][data-design="basic"] p {
+  margin-top: var(--basic-paragraph-before, 0pt);
+}
+[data-slot="document-print"][data-design="basic"] h3 {
+  letter-spacing: 0;
+}
+[data-slot="document-print"][data-design="basic"] ul,
+[data-slot="document-print"][data-design="basic"] ol {
+  color: inherit;
+  margin: 0;
+}
+[data-slot="document-print"][data-design="basic"] li {
+  margin: 0 0 var(--basic-list-after, 6pt);
+}
+[data-slot="document-print"][data-design="basic"] li p {
+  margin: 0;
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"],
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] p,
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] h5,
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] p {
+  font-family: var(--atlas-brand-fonts-body);
+}
+
+/* Print uses paragraph spacing rather than the reader's flex gaps. */
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-column"] {
+  gap: 0;
+}
+[data-slot="document-print"][data-design="basic"] ol {
+  padding-left: var(--basic-ordered-list-indent, 24pt);
+}
+[data-slot="document-print"][data-design="basic"] ul {
+  padding-left: var(--basic-unordered-list-indent, 24pt);
+}
+[data-slot="document-print"][data-design="basic"] ul li::marker {
+  color: var(--atlas-brand-brand-accent);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] {
+  padding: 0;
+  margin-left: var(--basic-band-inset, 0pt);
+  margin-right: var(--basic-band-inset, 0pt);
+  gap: 0;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"]
+  p {
+  margin-bottom: 0;
+}
+[data-slot="document-print"][data-design="basic"]
+  h3[data-atlas-page-start="break"] {
+  margin-bottom: calc(
+    var(--basic-title-after, 6pt) + var(--basic-page-break-title-after, 0pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"] h4 {
+  margin-bottom: var(--basic-heading-after, 6pt);
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-columns"] {
+  margin-bottom: var(--basic-columns-after, 0pt);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-column"]
+  [data-slot="atlas-aside"] {
+  margin-top: var(--basic-column-aside-before, 0pt);
+  padding-bottom: var(--basic-aside-padding-bottom, 12pt);
+  padding-right: var(--basic-aside-padding-right, 12pt);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-column"]
+  [data-slot="atlas-aside"]
+  h5 {
+  margin-top: 0;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-column"]
+  [data-slot="atlas-aside"]
+  p:last-child {
+  margin-bottom: 0;
+}
+.pagedjs_page[data-atlas-design="basic"]
+  .pagedjs_margin-bottom
+  .pagedjs_margin {
+  font-family: var(--atlas-brand-fonts-body);
+}
+.pagedjs_page[data-atlas-design="basic"] .pagedjs_margin-bottom-left {
+  text-align: var(--basic-footer-title-align, start);
+  padding-right: var(--basic-footer-title-inset, 0pt);
+}
+.pagedjs_page[data-atlas-design="basic"]
+  .pagedjs_margin-bottom
+  .pagedjs_margin-content {
+  transform: translateY(var(--basic-footer-offset, 0pt));
+}
+
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] h5 {
+  font-weight: 400;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"] {
+  position: relative;
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"]
+  p:nth-child(2) {
+  position: var(--basic-legal-code-position, static);
+  right: var(--basic-legal-code-inset, 0pt);
+  bottom: 0;
+}
+/* A saved design may opt into separate marker and text indents. */
+[data-slot="document-print"][data-design="basic"] ol {
+  list-style: var(--basic-ordered-list-markers, decimal);
+}
+[data-slot="document-print"][data-design="basic"] ol li {
+  position: relative;
+}
+[data-slot="document-print"][data-design="basic"] ol li::before {
+  content: attr(data-print-step) ".";
+  display: var(--basic-ordered-marker-display, none);
+  position: absolute;
+  left: calc(-1 * var(--basic-ordered-marker-offset, 18pt));
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"]
+  p:nth-child(2) {
+  right: var(--basic-legal-code-inset, 0pt);
+}
+[data-slot="document-print"][data-design="basic"] ol li {
+  margin-bottom: var(--basic-ordered-list-after, 6pt);
+}

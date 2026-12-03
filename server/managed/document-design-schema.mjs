@@ -6,9 +6,18 @@
 // belong to the family. server/managed/document-design.mjs validates it.
 import themeSchema, { SEMVER_PATTERN } from "./theme-schema.mjs";
 import { DOCUMENT_ZONE_DEFS } from "./design-zone-schema.mjs";
+import {
+  DOCUMENT_TYPOGRAPHY_METRICS,
+  DOCUMENT_LAYOUT_METRICS,
+  DOCUMENT_PRINT_CHOICES,
+} from "./document-print-metrics.mjs";
 
 /** The fixed code layouts a document design picks from. */
-export const DOCUMENT_FAMILIES = Object.freeze(["plain", "whitepaper"]);
+export const DOCUMENT_FAMILIES = Object.freeze([
+  "plain",
+  "whitepaper",
+  "basic",
+]);
 /**
  * DG-467: the frames a diagram embed takes (`::diagram{frame}`, document-references.mjs). A
  * design's `figures.diagram-frame` is the default of its diagram embeds; an embed's own wins.
@@ -55,6 +64,55 @@ export default {
             "The frame of a diagram embed without its own `frame`: none (no frame), plain (a hairline border, no fill) or card (the figure frame; on paper the white card). One frame per embed: plain and card draw the diagram without its ground panel.",
           enum: [...DIAGRAM_FRAMES],
         },
+      },
+    },
+    frame: {
+      description:
+        "Optional A4 geometry in millimetres and numbering. Omitted values keep family defaults.",
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        margin: {
+          type: "object",
+          additionalProperties: false,
+          properties: Object.fromEntries(
+            ["top", "right", "bottom", "left"].map((k) => [
+              k,
+              { type: "number", minimum: 0, maximum: 80 },
+            ]),
+          ),
+        },
+        "closing-bottom": {
+          type: "number",
+          minimum: 0,
+          maximum: 80,
+          description:
+            "Inset in millimetres from the physical page bottom for a closing band. Omitted: use content bottom.",
+        },
+        "running-start-page": { type: "integer", enum: [1, 2] },
+        "page-number-offset": { type: "integer", minimum: 0, maximum: 10 },
+      },
+    },
+    typography: {
+      description:
+        "Optional print metrics in points (leading is a baseline distance). Only named numeric metrics are accepted.",
+      type: "object",
+      additionalProperties: false,
+      properties: DOCUMENT_TYPOGRAPHY_METRICS,
+    },
+    layout: {
+      description:
+        "Optional bounded point spacing and named presentation choices for the Basic family. Brand-specific values live in the saved design.",
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        ...DOCUMENT_LAYOUT_METRICS,
+        ...Object.fromEntries(
+          Object.entries(DOCUMENT_PRINT_CHOICES).map(([name, values]) => [
+            name,
+            { enum: Object.keys(values) },
+          ]),
+        ),
       },
     },
     overrides: {

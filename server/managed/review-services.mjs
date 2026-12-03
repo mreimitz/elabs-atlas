@@ -535,7 +535,8 @@ export function createReviewServices(config) {
    * outside the sections that refuse the kind (DG-298: a project only in Public ›
    * Projects, a product only in Public › Products; Assets, Templates and
    * Examples take any other kind in any structure). DG-323: a story design goes
-   * only to Design › Story designs or a folder below it, never to Public or
+   * only to Design › Story designs or a folder below it; independent themes and
+   * document designs go to their matching Design sections, never to Public or
    * another Design section (`folderProposalPlaceable`). DG-343 (owner
    * decision 2026-11-12): the top of Public/Projects takes only a project,
    * so any other kind proposed or approved there is refused at once naming
@@ -643,11 +644,11 @@ export function createReviewServices(config) {
         canonicalMetadata(target.catalogSource)
     )
       throw new StoreError("invalid-input");
-    // DG-327: a theme is published in Design › Themes alone. One anywhere else (a new theme's
-    // draft in Personal) is proposed into Themes (`targetFolderId`), never published in place.
+    // Themes and document designs publish only in their matching Design sections. A new
+    // independent draft in Personal must target that section, never publish in place.
     if (
-      target.kind === "theme" &&
-      !(await publicPlacement(tx, state, target.folderId, "theme"))
+      (target.kind === "theme" || target.kind === "document-design") &&
+      !(await publicPlacement(tx, state, target.folderId, target.kind))
     )
       throw new StoreError("invalid-input");
     // DG-315 (owner decision 2026-11-05): a suggestion to a Public document

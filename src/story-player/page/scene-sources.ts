@@ -36,7 +36,7 @@ import {
 } from "../../managed/design-default";
 import { templateOf } from "../../managed/template-preview-model";
 import { storyIconText } from "../../managed/story-icon-text";
-import { artUrl } from "../../illustration/inline/art-source";
+import { storyArtworkUrl } from "../../managed/story-artwork";
 import { managedPath } from "../../state/managed-path";
 import type { SceneEntryState } from "../adapter";
 import type { LoadedCanvasScene } from "../adapters/canvas-scene";
@@ -596,7 +596,7 @@ export function createHostedSceneSources(
           contentTheme: body.theme?.effective ?? null,
           options: {
             resolve: (ref: string) =>
-              ref.startsWith("design/") ? artUrl(ref) : null,
+              storyArtworkUrl(ref, body.theme?.effective),
             icon: (ref: string) => svg.get(ref) ?? null,
           },
         };
@@ -663,8 +663,7 @@ export function createHostedSceneSources(
         template,
         contentTheme,
         options: {
-          resolve: (ref: string) =>
-            ref.startsWith("design/") ? artUrl(ref) : null,
+          resolve: (ref: string) => storyArtworkUrl(ref, contentTheme),
           icon: (ref: string) => svg.get(ref) ?? null,
           ...(embeds ? { embed: embeds.embed } : {}),
         },

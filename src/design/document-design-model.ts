@@ -28,6 +28,11 @@ export type DocumentValues = Record<string, string>;
 
 export const DOCUMENT_FAMILIES = [
   {
+    id: "basic",
+    label: "Basic",
+    text: "Text begins on the first page, with running artwork and no separate cover.",
+  },
+  {
     id: "plain",
     label: "Plain",
     text: "Title on the cover, one column of text.",

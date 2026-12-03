@@ -104397,6 +104397,94 @@ async function designAreaWalk(
       `designAreaWalk: ${ownerName} may change Document designs only`,
       (await hosted(owner)) === "documents",
     );
+    // The independent creation path must work through the hosted dialog, without cloning a publication.
+    const designName = `Walk Basic ${randomUUID().slice(0, 6)}`;
+    const designId = designName.toLowerCase().replaceAll(" ", "-");
+    const defaultsBefore = (
+      await api(admin, "GET", "/api/v1/design-area?limit=50")
+    ).body?.defaults;
+    let createdId;
+    try {
+      await owner.locator("[data-create-document-design]").first().focus();
+      await owner.keyboard.press("Enter");
+      const dialog = owner.getByRole("dialog", {
+        name: "New document design",
+        exact: true,
+      });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Start design", exact: true }),
+      ).toBeDisabled();
+      await dialog
+        .getByRole("textbox", { name: "Name", exact: true })
+        .fill(designName);
+      await expect(dialog).toContainText(`Design id: ${designId}`);
+      await dialog
+        .getByRole("combobox", { name: "Page layout", exact: true })
+        .click();
+      await owner.getByRole("option", { name: "Basic", exact: true }).click();
+      const responseReady = owner.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/v1/design-drafts") &&
+          response.request().method() === "POST",
+      );
+      await dialog
+        .getByRole("button", { name: "Start design", exact: true })
+        .click();
+      const response = await responseReady;
+      const draft = await response.json();
+      createdId = draft.documentId;
+      check(
+        "designAreaWalk: independent Basic creation returns an unlinked design",
+        response.status() === 201 &&
+          draft.kind === "document-design" &&
+          [
+            "lineage",
+            "basePublicationId",
+            "sourceVersion",
+            "currentVersion",
+          ].every((key) => draft[key] === null),
+        JSON.stringify(draft),
+      );
+      await owner.waitForURL(/#m\/doc\//, { timeout: 30000 });
+      const head = await headOf(owner, createdId);
+      check(
+        "designAreaWalk: Basic draft is editable source in the owner's Personal area",
+        head.document?.folderId === (await personalRootId(owner)) &&
+          head.yaml ===
+            `design: ${designId}\nversion: 1.0.0\ntheme: base\nfamily: basic\nlabel: ${designName}\n`,
+        JSON.stringify(head),
+      );
+      const duplicate = await api(owner, "POST", "/api/v1/design-drafts", {
+        newDocumentDesign: {
+          name: designId,
+          label: designName,
+          family: "basic",
+        },
+      });
+      check(
+        "designAreaWalk: duplicate independent design names are refused",
+        duplicate.status === 409,
+        outcome(duplicate),
+      );
+      const defaultsAfter = (
+        await api(admin, "GET", "/api/v1/design-area?limit=50")
+      ).body?.defaults;
+      check(
+        "designAreaWalk: creating a document design leaves defaults unchanged",
+        JSON.stringify(defaultsAfter) === JSON.stringify(defaultsBefore),
+      );
+      await shot(owner, "document-design-new-basic");
+    } finally {
+      if (createdId) {
+        const removed = await deleteDocuments(owner, [createdId]);
+        check(
+          "designAreaWalk: the temporary independent design is removed",
+          removed.every((status) => status === 204 || status === 404),
+          removed.join(", "),
+        );
+      }
+    }
   } finally {
     const now = await api(admin, "GET", `/api/v1/folders/${documents?.id}`);
     const put = await api(

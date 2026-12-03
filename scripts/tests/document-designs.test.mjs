@@ -76,10 +76,10 @@ test("design choice: the front matter's design, else the kind's export style's, 
   // No kind, an unknown kind, no front matter: plain.
   for (const value of [{}, { kind: "nope" }, null, undefined, [], "text", 3])
     assert.equal(documentDesignOf(value), "plain", JSON.stringify(value));
-  // An unknown or wrongly typed design falls back to the kind's design, else plain.
+  // A named publication is preserved until the renderer resolves its family.
   assert.equal(
     documentDesignOf({ kind: "product-description", design: "glossy" }),
-    "whitepaper",
+    "glossy",
   );
   assert.equal(documentDesignOf({ design: "Whitepaper" }), "plain");
   assert.equal(documentDesignOf({ design: ["whitepaper"] }), "plain");
@@ -149,10 +149,10 @@ test("design diagnostic: an unknown design is an error on `design`, as a bad kin
   assert.deepEqual(frontMatterDiagnostics(null), []);
 });
 
-test("design registry: exactly the shared registry's ids, plain for anything else", () => {
+test("family registry: the shipped designs plus the opt-in basic family, plain for anything else", () => {
   assert.deepEqual(
     Object.keys(M.DOCUMENT_DESIGNS).sort(),
-    [...DOCUMENT_DESIGN_IDS].sort(),
+    [...DOCUMENT_DESIGN_IDS, "basic"].sort(),
   );
   for (const id of DOCUMENT_DESIGN_IDS) {
     const design = M.DOCUMENT_DESIGNS[id];
@@ -322,7 +322,13 @@ test("page frame: every design's CSS is scoped to its print root, holds no colou
     const scope = `[data-slot="document-print"][data-design="${design.id}"]`;
     for (const selector of selectorsOf(design.css))
       for (const part of selector.split(","))
-        assert.ok(part.trim().startsWith(scope), `${design.id}: ${part}`);
+        assert.ok(
+          part.trim().startsWith(scope) ||
+            part
+              .trim()
+              .startsWith(`.pagedjs_page[data-atlas-design="${design.id}"]`),
+          `${design.id}: ${part}`,
+        );
     assert.doesNotMatch(
       design.css.replace(/\/\*[\s\S]*?\*\//g, ""),
       /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|\b(?:white|black)\b/i,

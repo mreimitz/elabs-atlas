@@ -8,7 +8,7 @@ import {
   SelectValue,
 } from "@elabs-ai/components-ui";
 import { useId, type ReactNode } from "react";
-import { designSrc } from "../../server/managed/design-files.mjs";
+import { storyArtworkUrl } from "../managed/story-artwork";
 import {
   STAGE_ROLES,
   storyStage,
@@ -89,6 +89,7 @@ const ROLES = STAGE_ROLES.map((value) => ({ value, label: humanize(value) }));
 
 export function StoryPresentationSettings({
   model,
+  artwork,
   variables,
   editable,
   preview,
@@ -99,6 +100,7 @@ export function StoryPresentationSettings({
   onMeaning,
 }: {
   model: StoryDesignModel;
+  artwork?: Record<string, Record<string, unknown> | null>;
   variables: Record<string, string>;
   editable: boolean;
   preview: ReactNode;
@@ -131,7 +133,7 @@ export function StoryPresentationSettings({
   const stageStyle = storyStageStyle(model, {
     colour: (role) => `var(--atlas-brand-${role})`,
     resolve: (ref) =>
-      ref.startsWith("design/") ? designSrc(ref.slice(7)) : null,
+      storyArtworkUrl(ref, { theme: "design-preview", artwork }),
   });
   return (
     <section

@@ -20,6 +20,10 @@ import {
   newThemeText,
   RESERVED_THEME_NAMES,
 } from "./theme.mjs";
+import {
+  declaredDocumentDesignName,
+  newDocumentDesignText,
+} from "./document-design.mjs";
 import * as tags from "./preconditions.mjs";
 import {
   projectAuthoringDocument,
@@ -673,6 +677,7 @@ export function createContentServices(config) {
     requestId,
     kind = "story-template",
     newTheme,
+    newDocumentDesign,
     revisionKind,
   }) {
     requireUuid(folderId);
@@ -731,6 +736,7 @@ export function createContentServices(config) {
       ...(firstKind ? { revisionKind: firstKind } : {}),
       // DG-327: a new theme's draft decides its section and its name again when it is written.
       ...(newTheme ? { newTheme } : {}),
+      ...(newDocumentDesign ? { newDocumentDesign } : {}),
     });
     return handle;
   }
@@ -1339,6 +1345,13 @@ export function createContentServices(config) {
       await profilesPlaceable(tx, c, state, p.input.folderId, [p.input.kind]);
       // DG-327: a new theme's draft, decided again in the transaction that writes it.
       if (p.newTheme) await newThemeAllowed(tx, actor, state, p.newTheme);
+      if (p.newDocumentDesign) {
+        await tx.designRecords.lockName(
+          "document-design",
+          p.newDocumentDesign.name,
+        );
+        await newDocumentDesignAllowed(tx, actor, state, p.newDocumentDesign);
+      }
       // DG-145: an Image asset's one image object (createImage), re-read.
       const assetIds = p.assetIds ?? [];
       for (const id of assetIds) await imageObjectHash(tx, id);
@@ -1874,6 +1887,8 @@ export function createContentServices(config) {
       validateRequest("CreateDesignDraft", request),
     );
     if (input.newTheme) return newThemeDraft({ actor, input, requestId });
+    if (input.newDocumentDesign)
+      return newDocumentDesignDraft({ actor, input, requestId });
     return copyPublication({ actor, input, requestId, design: true });
   }
   /**
@@ -1947,6 +1962,68 @@ export function createContentServices(config) {
         authorId: actor.id,
         lineage: null,
         kind: "theme",
+        basePublicationId: null,
+        sourceVersion: null,
+        currentVersion: null,
+      }),
+      etag: created.etag,
+    };
+  }
+  async function newDocumentDesignAllowed(tx, actor, state, { name }) {
+    const root = await tx.folders.designRoot();
+    const section = root
+      ? (await tx.folders.slotChildren(root.id))["design-documents"]
+      : undefined;
+    if (!section) throw new StoreError("not-found");
+    const facts = await authorized(tx, actor, state, "folder.read", {
+      kind: "folder",
+      id: section.id,
+    });
+    requireDecision(
+      designDraftDecision({
+        actor,
+        folderId: section.id,
+        facts,
+        now: state.now,
+      }),
+    );
+    if (
+      ["plain", "whitepaper"].includes(name) ||
+      (await tx.designRecords.documentDesignNameTexts(name)).some(
+        (text) => declaredDocumentDesignName(text) === name,
+      )
+    )
+      throw Object.assign(new StoreError("document-design-name-taken"), {
+        sentence: `Another document design already uses the name ${name}. Choose another name.`,
+      });
+  }
+  async function newDocumentDesignDraft({ actor, input, requestId }) {
+    const { name, family = "plain" } = input.newDocumentDesign;
+    const label = input.newDocumentDesign.label.trim();
+    commandAudit(actor, "copy.create", requestId);
+    await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await newDocumentDesignAllowed(tx, actor, state, { name });
+    });
+    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    const created = await settled(actor, () =>
+      prepareCreateTemplate({
+        actor,
+        folderId: personal.id,
+        title: label,
+        manifest: newDocumentDesignText({ name, label, family }),
+        requestId,
+        kind: "document-design",
+        newDocumentDesign: { name },
+      }),
+    );
+    return {
+      value: validateManagedModel("DesignDraft", {
+        id: created.value.id,
+        documentId: created.value.id,
+        authorId: actor.id,
+        lineage: null,
+        kind: "document-design",
         basePublicationId: null,
         sourceVersion: null,
         currentVersion: null,

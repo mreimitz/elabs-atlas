@@ -27,7 +27,6 @@
 import {
   documentDesignOf,
   documentKind,
-  type DocumentDesignId,
   type DocumentExportStyle,
 } from "../../../server/managed/document-kinds.mjs";
 
@@ -135,7 +134,7 @@ export function coverFields(input: CoverInput): CoverFields {
 export function designOf(
   frontMatter: Record<string, unknown> | null,
   tenantDefault: string | null = null,
-): DocumentDesignId {
+): string {
   return documentDesignOf(frontMatter, tenantDefault);
 }
 

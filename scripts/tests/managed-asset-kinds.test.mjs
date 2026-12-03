@@ -447,7 +447,7 @@ test("the registry holds the three YAML kinds with today's values and the doc ki
   // section (or a Personal area), so the Catalog, the whole Public area and
   // the other two Design sections refuse it. DG-327: a new theme is proposed
   // into Design › Themes, its one proposal slot; a document design is offered
-  // no proposal slot yet.
+  // independent document designs now have their own proposal section too.
   for (const [id, format, exportRoot, home, proposalSlots] of [
     ["theme", "theme", "themes", "design-themes", ["design-themes"]],
     [
@@ -455,7 +455,7 @@ test("the registry holds the three YAML kinds with today's values and the doc ki
       "document-design",
       "document-designs",
       "design-documents",
-      [],
+      ["design-documents"],
     ],
   ]) {
     const kind = assetKind(id);
@@ -1757,4 +1757,36 @@ test("DG-323: a new story design is proposed into Design > Story designs, never 
   assert.equal(place("theme", ["public-assets", "public-root"]), false);
   // Outside the Public and Design areas nothing is proposed.
   assert.equal(place("story-template", [null]), false);
+});
+
+test("an independent document design can be proposed only into Document designs", () => {
+  assert.equal(
+    folderProposalPlaceable("document-design", [
+      "design-documents",
+      "design-root",
+    ]),
+    true,
+  );
+  assert.equal(
+    folderProposalPlaceable("document-design", [
+      null,
+      "design-documents",
+      "design-root",
+    ]),
+    true,
+  );
+  for (const slots of [
+    ["design-themes", "design-root"],
+    ["design-stories", "design-root"],
+    ["design-root"],
+    ["public-assets", "public-root"],
+    ["public-templates", "public-root"],
+    ["catalog-root"],
+    [null],
+  ])
+    assert.equal(
+      folderProposalPlaceable("document-design", slots),
+      false,
+      slots.join(),
+    );
 });

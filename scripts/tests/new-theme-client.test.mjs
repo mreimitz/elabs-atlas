@@ -180,3 +180,35 @@ test("the New theme dialog names each refusal plainly", async () => {
   );
   assert.equal(newThemeError(outage, "acme"), managedErrorMessage(outage));
 });
+
+test("createDesignDraft sends an independent Basic document design and preserves null lineage", async () => {
+  const draft = {
+    id: uuid(401),
+    documentId: uuid(401),
+    authorId: uuid(302),
+    lineage: null,
+    kind: "document-design",
+    basePublicationId: null,
+    sourceVersion: null,
+    currentVersion: null,
+  };
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () => respond(201, draft),
+  });
+  const input = {
+    newDocumentDesign: {
+      name: "campaign-basic-a4-2027",
+      label: "campaign Basic A4",
+      family: "basic",
+    },
+  };
+  assert.deepEqual(
+    await createManagedClient(fetcher).createDesignDraft(input),
+    draft,
+  );
+  assert.deepEqual(
+    JSON.parse(calls.find((call) => call.key === DRAFTS).body),
+    input,
+  );
+});

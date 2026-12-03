@@ -34,6 +34,7 @@ import {
   type HostedDesign,
 } from "./design-source";
 import { NewDraftDialog } from "./new-draft-dialog";
+import { NewDocumentDesignDialog } from "./new-document-design-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
 import type { DesignDefaults } from "../managed/guards";
 import { reviewsActions, useReviews } from "../reviews/reviews-store";
@@ -171,6 +172,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     remember();
     setStartingTheme(true);
   }, [remember]);
+  const [startingDocumentDesign, setStartingDocumentDesign] = useState(false);
+  const createDocumentDesign = useCallback(() => {
+    remember();
+    setStartingDocumentDesign(true);
+  }, [remember]);
   const draftEntries = useMemo(
     () =>
       [...shown.entries.values()].filter((entry) => entry.section === drafting),
@@ -203,6 +209,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       createDraft,
       draftable,
       ...(shown.data.changes?.themes ? { createTheme } : {}),
+      ...(shown.data.changes?.documents ? { createDocumentDesign } : {}),
       proposals,
       proposalsFailed,
       retryProposals: () => setProposalsAttempt((value) => value + 1),
@@ -215,6 +222,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       createDraft,
       draftable,
       createTheme,
+      createDocumentDesign,
       proposals,
       proposalsFailed,
     ],
@@ -324,6 +332,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
           section={drafting}
           entries={draftEntries}
           onClose={() => setDrafting(null)}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+        <NewDocumentDesignDialog
+          open={startingDocumentDesign}
+          onClose={() => setStartingDocumentDesign(false)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
         <NewThemeDialog

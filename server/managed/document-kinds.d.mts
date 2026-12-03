@@ -99,7 +99,7 @@ export const READER_ARCHETYPES: readonly ReaderArchetype[];
 export function readerDiagnostic(value: unknown): FrontMatterDiagnostic | null;
 
 /** DG-166: the designs a document can name in its front matter's `design`. */
-export type DocumentDesignId = "plain" | "whitepaper";
+export type DocumentDesignId = "plain" | "whitepaper" | "basic";
 export const DOCUMENT_DESIGN_IDS: readonly DocumentDesignId[];
 /** DG-166: the design each export style prints with when `design` names none. */
 export const EXPORT_STYLE_DESIGNS: Readonly<
@@ -114,5 +114,5 @@ export function designDiagnostic(
 export function documentDesignOf(
   value: unknown,
   tenantDefault?: string | null,
-): DocumentDesignId;
-export function documentChosenDesign(value: unknown): DocumentDesignId | null;
+): string;
+export function documentChosenDesign(value: unknown): string | null;

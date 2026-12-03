@@ -4,13 +4,11 @@
  *
  * 1. `zonePlacements(zones)` (pure): a document design's `zones` (schema/document-design.v1.json,
  *    `$defs/zone`) as the placement rules `page-art.ts` paints (`DesignPlacement`, in the zones'
- *    order, so a rule's index is its position here). Only art zones convert:
- *    - `content: { art: <slug> }` is `design/<slug>`; a `logo` zone is the cover's logo, which the
- *      covers draw themselves (`CoverLogo`), and a `text` zone has nothing that draws it yet, so
- *      both are left out.
- *    - `on: cover` and `on: chapter` are the cover and the chapter openers. `on: every` and
- *      `on: layout:<name>` are left out: the page art places artwork on those two only, and a
- *      document has no layouts (the document validator refuses `layout:`).
+ *    order, so a rule's index is its position here). Art zones and repeating logo zones convert:
+ *    - `content: { art: <slug> }` is `design/<slug>`; a cover `logo` zone is drawn by `CoverLogo`; an every-page logo resolves its theme role.
+ *      Text zones are not drawn by the page-art layer.
+ *    - `on: cover` and `on: chapter` are the cover and the chapter openers. `on: every` repeats on physical pages,
+ *      bounded by optional start-page/end-page. Documents have no named layouts.
  *    - An `anchor` that is a page-art anchor (the eight corners and sides, and `behind-next`:
  *      full page width behind the next figure or card, a band's middle) is `at` as it is, with
  *      `size` (default 0.5, the page art's own default for a marker without one), `bleed`
@@ -42,6 +40,7 @@ import {
   resolveTheme,
   selectPublication,
   type DesignRecord,
+  type EffectiveTheme,
 } from "../../../spec/theme-resolution.mjs";
 import { isManagedApiError, type ManagedClient } from "../../client";
 import {
@@ -83,11 +82,20 @@ const clampSize = (value: number) => Math.min(1, Math.max(0.05, value));
 const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
 
 /** One zone as a placement rule; null for a zone the page art does not draw (module comment). */
-export function zonePlacement(value: unknown): ZonePlacement | null {
+export function zonePlacement(
+  value: unknown,
+  logos: Record<string, string | null> = {},
+): ZonePlacement | null {
   const zone = record(value);
-  const art = record(zone.content).art;
+  const content = record(zone.content);
+  const art =
+    content.art ??
+    (zone.on === "every" && typeof content.logo === "string"
+      ? logos[content.logo]
+      : null);
   if (typeof art !== "string" || !SLUG.test(art)) return null;
-  if (zone.on !== "cover" && zone.on !== "chapter") return null;
+  if (zone.on !== "cover" && zone.on !== "chapter" && zone.on !== "every")
+    return null;
   const anchor = typeof zone.anchor === "string" ? zone.anchor : null;
   const rect = record(zone.rect);
   const [x, y, w, h] = [rect.x, rect.y, rect.w, rect.h].map(share);
@@ -115,6 +123,10 @@ export function zonePlacement(value: unknown): ZonePlacement | null {
   if (typeof zone.every === "number" && Number.isInteger(zone.every))
     placement.every = zone.every;
   if (zone.alternate === true) placement.alternate = true;
+  if (typeof zone["start-page"] === "number")
+    placement.startPage = zone["start-page"];
+  if (typeof zone["end-page"] === "number")
+    placement.endPage = zone["end-page"];
   if (byRect) {
     placement.x = round6(x + w / 2);
     placement.y = round6(y + h / 2);
@@ -128,9 +140,12 @@ export function zonePlacement(value: unknown): ZonePlacement | null {
 }
 
 /** A document design's `zones` as the placement rules the page art paints, in their order. */
-export function zonePlacements(zones: unknown): ZonePlacement[] {
+export function zonePlacements(
+  zones: unknown,
+  logos: Record<string, string | null> = {},
+): ZonePlacement[] {
   return Object.values(record(zones)).flatMap((zone) => {
-    const placement = zonePlacement(zone);
+    const placement = zonePlacement(zone, logos);
     return placement ? [placement] : [];
   });
 }
@@ -489,10 +504,10 @@ export type ThemeLogoReader = DocumentDesignReader;
 /** The Design area's Themes section (`design-source.ts` `SECTION_SLOTS`). */
 const THEMES_SLOT = "design-themes";
 
-async function readThemeLogos(
+export async function loadDocumentTheme(
   client: ThemeLogoReader,
   manifest: Record<string, unknown>,
-): Promise<Record<string, string | null> | null> {
+): Promise<EffectiveTheme | null> {
   let area: Awaited<ReturnType<ThemeLogoReader["getDesignArea"]>>["value"];
   try {
     area = (await client.getDesignArea({ limit: LIST_LIMIT })).value;
@@ -566,7 +581,7 @@ async function readThemeLogos(
     createDesignIndex({ themes: records }),
     { defaultTheme },
   );
-  return resolution.effective.logos;
+  return resolution.effective;
 }
 
 const keptLogos = new WeakMap<
@@ -596,7 +611,9 @@ export function loadThemeLogos(
   const key = design.publicationId;
   const held = reads.get(key);
   if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
-  const read = readThemeLogos(client, design.manifest);
+  const read = loadDocumentTheme(client, design.manifest).then(
+    (theme) => theme?.logos ?? null,
+  );
   const entry = { at: Date.now(), read };
   reads.set(key, entry);
   read.catch(() => {

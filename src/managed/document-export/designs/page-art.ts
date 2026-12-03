@@ -146,18 +146,21 @@ export function decorationSize(
 }
 
 /** A marker's attributes as a decoration; null when its anchor or source is not one. */
-export function readDecoration(attributes: {
-  src?: string | null;
-  at?: string | null;
-  size?: string | null;
-  bleed?: string | null;
-  x?: string | null;
-  y?: string | null;
-  flip?: string | null;
-}): Decoration | null {
+export function readDecoration(
+  attributes: {
+    src?: string | null;
+    at?: string | null;
+    size?: string | null;
+    bleed?: string | null;
+    x?: string | null;
+    y?: string | null;
+    flip?: string | null;
+  },
+  source: typeof resolveArtSource = resolveArtSource,
+): Decoration | null {
   const at = (attributes.at ?? "").trim() as DecorationAnchor;
   if (!DECORATION_ANCHORS.includes(at)) return null;
-  const src = resolveArtSource(attributes.src);
+  const src = source(attributes.src);
   if (!src) return null;
   const x = position(attributes.x),
     y = position(attributes.y);
@@ -513,7 +516,36 @@ function markerId(marker: HTMLElement): string {
  * Paints one laid-out page (`afterPageLayout`): marks which margin boxes its bands fill, with the
  * bands' colours, and draws its decorations as images over the page box, behind the content.
  */
-export function paintPageArt(page: HTMLElement): void {
+export function everyPagePlacements(
+  pageNumber: number,
+  placements: readonly DesignPlacement[],
+): PlacedArt[] {
+  return placements.flatMap((rule, index) => {
+    const start = rule.startPage ?? 1;
+    const every = Math.max(1, Math.floor(rule.every ?? 1));
+    if (
+      rule.on !== "every" ||
+      pageNumber < start ||
+      pageNumber > (rule.endPage ?? Infinity) ||
+      (pageNumber - start) % every
+    )
+      return [];
+    return [
+      placed(
+        rule,
+        index,
+        rule.alternate === true && ((pageNumber - start) / every) % 2 === 1,
+      ),
+    ];
+  });
+}
+
+export function paintPageArt(
+  page: HTMLElement,
+  placements: readonly DesignPlacement[] = [],
+  sources: Readonly<Record<string, string | null>> = {},
+  closingBottom?: number,
+): void {
   const box = page.querySelector<HTMLElement>(".pagedjs_pagebox");
   const area = page.querySelector<HTMLElement>(".pagedjs_area");
   if (!box || !area) return;
@@ -528,7 +560,22 @@ export function paintPageArt(page: HTMLElement): void {
   const bands = Array.from(
     area.querySelectorAll<HTMLElement>('[data-print-bleed="band"]'),
   );
-  for (const band of bands) stickBand(band, content, view);
+  const closingEdge =
+    typeof closingBottom === "number" &&
+    Number.isFinite(closingBottom) &&
+    closingBottom >= 0 &&
+    closingBottom <= 80
+      ? boxRect.bottom - closingBottom * (96 / 25.4)
+      : undefined;
+  for (const band of bands) {
+    stickBand(band, content, view);
+    // Keep the flow inside Paged.js's content column; move only its painted closing
+    // band into the footer inset. A larger margin would create a phantom column.
+    if (closingEdge !== undefined && band.dataset.atlasStuck === "bottom") {
+      const shift = closingEdge - content.getBoundingClientRect().bottom;
+      band.style.transform = `translateY(${shift}px)`;
+    }
+  }
   const areaRect = content.getBoundingClientRect();
 
   for (const band of bands) {
@@ -559,18 +606,36 @@ export function paintPageArt(page: HTMLElement): void {
     }
   }
 
-  for (const marker of Array.from(
-    area.querySelectorAll<HTMLElement>('[data-slot="atlas-decoration"]'),
-  )) {
-    const decoration = readDecoration({
-      src: marker.getAttribute("data-src"),
-      at: marker.getAttribute("data-at"),
-      size: marker.getAttribute("data-size"),
-      bleed: marker.getAttribute("data-bleed"),
-      x: marker.getAttribute("data-x"),
-      y: marker.getAttribute("data-y"),
-      flip: marker.getAttribute("data-flip"),
-    });
+  const repeated = everyPagePlacements(
+    Number(page.dataset.pageNumber),
+    placements,
+  ).map((art) => {
+    const marker = page.ownerDocument.createElement("span");
+    for (const [key, value] of Object.entries(decorationMarker(art)))
+      marker.setAttribute(key, value);
+    return marker;
+  });
+  for (const marker of [
+    ...repeated,
+    ...Array.from(
+      area.querySelectorAll<HTMLElement>('[data-slot="atlas-decoration"]'),
+    ),
+  ]) {
+    const decoration = readDecoration(
+      {
+        src: marker.getAttribute("data-src"),
+        at: marker.getAttribute("data-at"),
+        size: marker.getAttribute("data-size"),
+        bleed: marker.getAttribute("data-bleed"),
+        x: marker.getAttribute("data-x"),
+        y: marker.getAttribute("data-y"),
+        flip: marker.getAttribute("data-flip"),
+      },
+      (src) =>
+        src && Object.hasOwn(sources, src)
+          ? (sources[src] ?? null)
+          : resolveArtSource(src),
+    );
     if (!decoration) continue;
     const band = marker.closest<HTMLElement>('[data-print-bleed="band"]');
     if (band) {
@@ -663,7 +728,11 @@ export function paintPageArt(page: HTMLElement): void {
     // DG-179: a design rule's foot art yields to text (owner report 2026-10-19: the chapter
     // data-lines ran through a page of numbered steps); the document's own decorations stay
     // where the author put them.
-    if (marker.hasAttribute("data-rule") && decoration.at.startsWith("bottom"))
+    if (
+      !repeated.includes(marker) &&
+      marker.hasAttribute("data-rule") &&
+      decoration.at.startsWith("bottom")
+    )
       image.addEventListener(
         "load",
         () => {

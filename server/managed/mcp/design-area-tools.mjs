@@ -30,7 +30,8 @@ import { contractField, paging, uuid } from "./schemas.mjs";
  *   page lets an administrator provision a missing area, as the route's) and the route's sealed
  *   cursors (purpose `design-area.children`);
  * - `draft` -> createDesignDraft (`POST /api/v1/design-drafts`): a private draft of a theme,
- *   story design or document design from one of its publications, or a new theme (`newTheme`);
+ *   story design or document design from one of its publications, a new theme (`newTheme`),
+ *   or an independent document design (`newDocumentDesign`);
  * - `impact` -> getDesignImpact (`GET /api/v1/proposals/{id}/design-impact`): the impact report
  *   of a proposal to a design;
  * - `artwork-list`, `artwork-add`, `artwork-replace`, `artwork-retire`: a theme's artwork pieces
@@ -371,7 +372,7 @@ export function designFacade({
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `saveRevision`",
     arguments:
-      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `newTheme`, `proposalId`, `documentId`, `expectedRevision`, `name`, `slug`, `data` with `mediaType`, `summary`",
+      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `newTheme`, `newDocumentDesign`, `proposalId`, `documentId`, `expectedRevision`, `name`, `slug`, `data` with `mediaType`, `summary`",
     title: "Design area",
     group: "documents",
     summary:
@@ -439,7 +440,7 @@ export function designFacade({
       draft: {
         hint: "write",
         summary:
-          "Starts your private draft in your Personal area: of a design (a theme, story design or document design) from the publication sourcePublicationId names (its current one or an earlier one; optional title), or of a new theme with newTheme {name, label} (never both). Allowed to an administrator or a design owner of the design's section (of Design › Themes for a new theme); anyone else is not-found and nothing is written. A name already used, base or a reserved name is conflict. Returns the DesignDraft (documentId, basePublicationId, sourceVersion, currentVersion). Change the draft, then propose it with proposal_submit (a new theme: targetFolderId Design › Themes from area).",
+          "Starts your private draft in your Personal area: of a design (a theme, story design or document design) from the publication sourcePublicationId names (its current one or an earlier one; optional title), or a new theme with newTheme {name, label}, or an independent document design with newDocumentDesign {name, label, family?} (exactly one mode). Allowed to an administrator or a design owner of the design's section (of Design › Themes for a new theme, Design › Document designs for a new document design); anyone else is not-found and nothing is written. A name already used, base or a reserved name is conflict. Returns the DesignDraft (documentId, basePublicationId, sourceVersion, currentVersion). Change the draft, then propose it with proposal_submit (a new theme: targetFolderId Design › Themes from area).",
         properties: {
           sourcePublicationId: uuid(
             "The design's publication to draft from (publicationId of the design, or one of publications_list).",
@@ -449,6 +450,15 @@ export function designFacade({
             description:
               "Optional draft title (default: the publication's title and (draft)). Only with sourcePublicationId.",
           }),
+          newDocumentDesign: contractField(
+            "CreateDesignDraft",
+            "newDocumentDesign",
+            {
+              branch: 2,
+              description:
+                "An independent document design: {name, label, family?}; family is plain (default), whitepaper or basic.",
+            },
+          ),
           newTheme: contractField("CreateDesignDraft", "newTheme", {
             branch: 1,
             description:
@@ -486,6 +496,9 @@ export function designFacade({
               : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.newTheme !== undefined ? { newTheme: args.newTheme } : {}),
+            ...(args.newDocumentDesign !== undefined
+              ? { newDocumentDesign: args.newDocumentDesign }
+              : {}),
           };
           if (typeof copies.createDesignDraft !== "function")
             throw new StoreError("unavailable");

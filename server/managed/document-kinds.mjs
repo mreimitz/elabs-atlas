@@ -491,9 +491,11 @@ export function designDiagnostic(value, { published } = {}) {
  * so a print never fails on it.
  */
 export function documentDesignOf(value, tenantDefault = null) {
-  const fallback = DOCUMENT_DESIGN_IDS.includes(tenantDefault)
-    ? tenantDefault
-    : "plain";
+  const fallback =
+    typeof tenantDefault === "string" &&
+    /^[a-z][a-z0-9-]{0,63}$/.test(tenantDefault)
+      ? tenantDefault
+      : "plain";
   return documentChosenDesign(value) ?? fallback;
 }
 
@@ -506,7 +508,10 @@ export function documentChosenDesign(value) {
   if (!isMapping(value)) return null;
   const own = (name) => (Object.hasOwn(value, name) ? value[name] : undefined);
   const chosen = own("design");
-  if (typeof chosen === "string" && DOCUMENT_DESIGN_IDS.includes(chosen.trim()))
+  if (
+    typeof chosen === "string" &&
+    /^[a-z][a-z0-9-]{0,63}$/.test(chosen.trim())
+  )
     return chosen.trim();
   const style = documentKind(own("kind"))?.exportStyle;
   return (style && EXPORT_STYLE_DESIGNS[style]) || null;

@@ -5,11 +5,13 @@ export {
   loadPublishedDocumentDesign,
   readDocumentDesignsSection,
   zonePlacement,
+  loadDocumentTheme,
   zonePlacements,
 } from "../../../src/managed/document-export/designs/zones";
 export {
   bandArtStyle,
   chapterPlacements,
+  everyPagePlacements,
   coverPlacements,
   decorationMarker,
   decorationStyle,

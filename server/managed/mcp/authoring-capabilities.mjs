@@ -27,7 +27,8 @@ import { inputObject } from "./schemas.mjs";
 // DG-494 (admin_home_featured, the Home featured publications) to 4.30.0,
 // DG-486 (find's comment hits, `comments: true`) to 4.31.0,
 // DG-525 (refusal rule and folder-publication blocker title-too-long) to 4.32.0.
-export const MCP_CONTRACT_VERSION = "4.32.0";
+// 4.33.0: independent document-design drafts and the Basic document family.
+export const MCP_CONTRACT_VERSION = "4.33.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

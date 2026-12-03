@@ -2443,3 +2443,129 @@ test("pdf: DG-440 a drawn draft part refused in the record's transaction: 409; t
     audit: [],
   });
 });
+
+test("exports scope theme artwork to the authorized template and invalidate cached pixels on image change", async () => {
+  const actor = person();
+  const template = {
+    name: "comparison",
+    version: "1.0.0",
+    publicationId: randomUUID(),
+  };
+  let hash = "a".repeat(64);
+  const reads = [];
+  const minted = [];
+  const f = setup({
+    manifest: { ...fixture.manifest, template },
+    exportOptions: {
+      presentationContracts: {
+        contract: async (input) => {
+          reads.push(input);
+          return {
+            publicationId: template.publicationId,
+            theme: {
+              effective: {
+                artwork: { layer: { image: `sha256:${hash}` }, retired: null },
+              },
+            },
+          };
+        },
+      },
+      renderGrants: {
+        origin: ORIGIN,
+        mint: ({ manifest }) => {
+          minted.push(manifest.themeArtwork);
+          return { grant: "grant" };
+        },
+        end: () => {},
+      },
+    },
+  });
+  const input = {
+    actor,
+    storyId: STORY,
+    scene: fixture.pages[0].key,
+    width: 480,
+  };
+  await f.exports.thumbnail(input);
+  await f.exports.thumbnail(input);
+  assert.equal(f.service.jobs.length, 1);
+  hash = "b".repeat(64);
+  await f.exports.thumbnail(input);
+  assert.equal(
+    f.service.jobs.length,
+    2,
+    "the changed theme picture is not a stale cached thumbnail",
+  );
+  assert.deepEqual(minted, [["a".repeat(64)], ["b".repeat(64)]]);
+  assert.ok(
+    reads.every(
+      (input) =>
+        input.actor === actor &&
+        input.template === template.name &&
+        input.version === template.version,
+    ),
+  );
+});
+
+for (const method of ["thumbnail", "renderImages"]) {
+  test(`${method} caches artwork mappings independently of hash grants and key order`, async () => {
+    const actor = person();
+    const template = {
+      name: "comparison",
+      version: "1.0.0",
+      publicationId: randomUUID(),
+    };
+    const a = { image: `sha256:${"a".repeat(64)}` };
+    const b = { image: `sha256:${"b".repeat(64)}` };
+    let artwork = { cover: a, divider: b };
+    const minted = [];
+    const f = setup({
+      manifest: { ...fixture.manifest, template },
+      exportOptions: {
+        presentationContracts: {
+          contract: async () => ({
+            publicationId: template.publicationId,
+            theme: { effective: { artwork } },
+          }),
+        },
+        renderGrants: {
+          origin: ORIGIN,
+          mint: ({ manifest }) => {
+            minted.push(manifest.themeArtwork);
+            return { grant: "grant" };
+          },
+          end: () => {},
+        },
+      },
+    });
+    const input = {
+      actor,
+      storyId: STORY,
+      scene: fixture.pages[0].key,
+      width: 480,
+    };
+    await f.exports[method](input);
+    artwork = { divider: b, cover: a };
+    await f.exports[method](input);
+    assert.equal(f.service.jobs.length, 1, "key order does not change pixels");
+    artwork = { cover: b, divider: a };
+    await f.exports[method](input);
+    assert.equal(
+      f.service.jobs.length,
+      2,
+      "swapping artwork invalidates pixels",
+    );
+    artwork = { ...artwork, retired: null };
+    await f.exports[method](input);
+    assert.equal(
+      f.service.jobs.length,
+      3,
+      "retiring a catalog fallback invalidates pixels without changing image grants",
+    );
+    assert.deepEqual(
+      minted,
+      Array.from({ length: 3 }, () => ["a".repeat(64), "b".repeat(64)]),
+      "each grant keeps only the same unique image permissions",
+    );
+  });
+}

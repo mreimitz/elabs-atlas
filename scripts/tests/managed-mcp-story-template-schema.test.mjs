@@ -168,6 +168,8 @@ const SHIPPED = [
 /** The corporate fixture with every optional key it leaves out, each with a legal value. */
 function complete(background) {
   const design = corporate();
+  design.printSize = { width: 960, height: 540 };
+  design.printOutline = false;
   design["theme-version"] = "1.0.0";
   design.zones = {
     art: {

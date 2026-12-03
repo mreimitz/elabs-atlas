@@ -433,13 +433,13 @@ export function SlidesPane({
   }, [keysOn, staged]);
   const options = useMemo(
     () => ({
-      resolve: templatePreviewResolve,
+      resolve: (ref: string) => templatePreviewResolve(ref, contentTheme),
       icon: (ref: string) => slideIconText(ref, manifest),
       ...(embeds ? { embed: embeds.embed } : {}),
       ...(editable ? { annotate: editingAnnotate } : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- iconsLoaded: the cache grew
-    [editable, iconsLoaded, embeds, manifest],
+    [editable, iconsLoaded, embeds, manifest, contentTheme],
   );
   const { width, height } = canvasOf(manifest);
   const motion = useMemo(() => designMotion(manifest), [manifest]);

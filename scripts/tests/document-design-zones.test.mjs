@@ -375,7 +375,7 @@ test("zones: center and full sit at the page centre; full spans the page width",
   );
 });
 
-test("zones: logo, text, every-page and layout zones, and malformed art, place no artwork; order is kept", () => {
+test("zones: unresolved logo, text and layout zones place no art; every-page art keeps order", () => {
   const rules = M.zonePlacements({
     "cover-logo": {
       content: { logo: "primary" },
@@ -392,7 +392,7 @@ test("zones: logo, text, every-page and layout zones, and malformed art, place n
   });
   assert.deepEqual(
     rules.map((rule) => rule.art),
-    ["design/data-lines", "design/streak-light"],
+    ["design/swoosh", "design/data-lines", "design/streak-light"],
   );
   assert.deepEqual(M.zonePlacements(undefined), []);
   assert.deepEqual(M.zonePlacements(["not", "zones"]), []);
@@ -787,12 +787,24 @@ test("print path: the paged view and the PDF place art by the published design t
     `${root}/src/managed/document-export/print-document.tsx`,
     "utf8",
   );
-  // The published design is read for the family the document resolves to, pinned by its own link.
-  assert.match(source, /publishedDesignPlacements\(chosen\.id, frontMatter\)/);
-  assert.match(source, /contentLinks\("document", frontMatter\)\.design/);
+  // Identity is read before the fixed family is selected. The published manifest owns its zones.
+  assert.match(source, /publishedDocumentDesign\(\s*designOf\(frontMatter/);
   assert.match(
     source,
-    /designPlacementsOf\(\s*chosen\.id,\s*chosen\.placements,\s*published\?\.value \?\? null,\s*\)/,
+    /loadPrintDesign\(managedClient\(\), name, frontMatter\)/,
   );
-  assert.match(source, /loadPublishedDocumentDesign\(/);
+  const loader = readFileSync(
+    `${root}/src/managed/document-export/load-print-design.ts`,
+    "utf8",
+  );
+  assert.match(loader, /contentLinks\("document", frontMatter\)\.design/);
+  assert.match(
+    loader,
+    /resolvedDocumentDesign\(\s*name,\s*published\?\.manifest/,
+  );
+  assert.match(
+    loader,
+    /zonePlacements\(published\.manifest\.zones, theme\?\.logos\)/,
+  );
+  assert.match(loader, /loadPublishedDocumentDesign\(\s*client,\s*name,/);
 });

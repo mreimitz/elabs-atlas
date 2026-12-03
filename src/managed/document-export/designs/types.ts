@@ -66,7 +66,9 @@ export type DesignArt = `design/${string}`;
  * `alternate` swaps a left anchor for its right one (and back) on every other placed opener.
  */
 export interface DesignPlacement {
-  on: "cover" | "chapter";
+  on: "cover" | "chapter" | "every";
+  startPage?: number;
+  endPage?: number;
   art: DesignArt;
   at: DecorationAnchor;
   /** The art's width as a share of the page width, 0.05 to 1. */
@@ -83,7 +85,19 @@ export interface DesignPlacement {
   y?: number;
 }
 
+export interface DocumentFrame {
+  "closing-bottom"?: number;
+  margin?: Partial<Record<"top" | "right" | "bottom" | "left", number>>;
+  "page-number-offset"?: number;
+  "running-start-page"?: 1 | 2;
+}
 export interface DocumentDesign {
+  /** Published identity is separate from the fixed rendering family. */
+  name?: string;
+  artSources?: Readonly<Record<string, string | null>>;
+  frame?: DocumentFrame;
+  theme?: import("../../../themes/content-root.mjs").ContentThemeInput;
+  cover?: boolean;
   id: DocumentDesignId;
   /** The design's name for people, such as "Whitepaper". */
   label: string;

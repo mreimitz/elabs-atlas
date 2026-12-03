@@ -754,3 +754,24 @@ test("DG-327: a new theme's DesignDraft has no lineage, base or version", () => 
     currentVersion: null,
   });
 });
+
+test("independent document designs accept one bounded creation request", () => {
+  const newDocumentDesign = {
+    name: "campaign-basic-a4-2027",
+    label: "campaign Basic A4",
+    family: "basic",
+  };
+  validateManagedModel("CreateDesignDraft", { newDocumentDesign });
+  validateManagedModel("CreateDesignDraft", {
+    newDocumentDesign: { name: "simple", label: "Simple" },
+  });
+  for (const body of [
+    { newDocumentDesign, sourcePublicationId: randomUUID() },
+    { newDocumentDesign, newTheme: { name: "other", label: "Other" } },
+    { newDocumentDesign: { ...newDocumentDesign, family: "unknown" } },
+    { newDocumentDesign: { ...newDocumentDesign, name: "Invalid" } },
+    { newDocumentDesign: { ...newDocumentDesign, label: "" } },
+    { newDocumentDesign: { ...newDocumentDesign, theme: "custom" } },
+  ])
+    assert.throws(() => validateManagedModel("CreateDesignDraft", body));
+});

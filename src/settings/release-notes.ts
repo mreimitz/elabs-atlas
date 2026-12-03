@@ -53,6 +53,32 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    date: "2026-12-03",
+    title: "Faithful document and story designs",
+    changes: [
+      {
+        type: "new",
+        text: "Create a separate document design without replacing an existing design. The new Basic A4 layout supports documents that start directly with their content.",
+      },
+      {
+        type: "improved",
+        text: "Document designs can set page margins, typography and artwork for specific pages, and use the colours, fonts and artwork of their selected theme.",
+      },
+      {
+        type: "fixed",
+        text: "Stories and their PDF exports now draw artwork from the story design's selected theme, including uploaded pictures.",
+      },
+      {
+        type: "improved",
+        text: "Story designs can set their PDF page size and choose whether exports include scene bookmarks.",
+      },
+      {
+        type: "new",
+        text: "Inter v3 (3.19) is available as an additional font for matching existing brand templates. Existing designs keep their current font.",
+      },
+    ],
+  },
+  {
     date: "2026-11-07",
     version: "1.261107.185743",
     title: "Public loads again",

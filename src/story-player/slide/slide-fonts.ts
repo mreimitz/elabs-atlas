@@ -1,9 +1,9 @@
 /**
  * DG-223a, milestone 5: slide fonts are self-hosted. The template names its family
  * (`manifest.fonts.family`); the player never links a font service. The families Atlas ships are
- * registered by the published token stylesheet (`@elabs-ai/components-tokens/styles.css`, which
- * every page imports first through `src/index.css`): variable woff2 subsets served from Atlas's
- * origin. A template naming any other family falls back to the stack's `sans-serif` and is
+ * registered by the published token stylesheet and the opt-in Inter v3 compatibility face
+ * (both imported through `src/index.css`): variable woff2 files served from Atlas's origin.
+ * A template naming any other family falls back to the stack's `sans-serif` and is
  * reported by `slideFontIsSelfHosted`.
  *
  * This module must not import that stylesheet itself. A second copy loads after `src/index.css`,
@@ -16,8 +16,11 @@
  */
 import type { TemplateManifest } from "../../../server/managed/story-template.mjs";
 
-/** The families whose files Atlas serves itself (the token package's `@font-face` rules). */
-export const SELF_HOSTED_FONT_FAMILIES: readonly string[] = ["Inter"];
+/** The families Atlas serves itself: the token face and opt-in source-compatible Inter v3. */
+export const SELF_HOSTED_FONT_FAMILIES: readonly string[] = [
+  "Inter",
+  "Inter v3",
+];
 
 /** The template's font family, or null when it names none. */
 export function slideFontFamily(

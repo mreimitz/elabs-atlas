@@ -8166,7 +8166,7 @@
           }
         },
         "x-policy-gate": "G-PROTECTED-DETACH",
-        "description": "DG-326: a private draft of a design (a theme, story design or document design), from the version sourcePublicationId names, for whoever may change the design's section (an administrator or a design owner of the section or the whole area). Anyone else, and a publication outside the Design area, is the same 404 not-found and writes nothing. The draft lands in the caller's Personal area and goes through the ordinary proposal commands. DG-327: with newTheme {name, label} in place of sourcePublicationId (never both), for whoever may change Design › Themes (anyone else is the same 404 not-found and nothing is written), a new theme: an unlinked draft in the caller's Personal root whose text is exactly `theme: <name>`, `version: 1.0.0`, `extends: base` and `label: <label>`, titled with the label, with lineage, basePublicationId, sourceVersion and currentVersion null. A name a published or drafted theme already uses, base, or a name the active organization pack reserves (its theme.reservedNames), is 409 conflict and nothing is written. Its proposal goes into Design › Themes (a new document, CreateProposal targetFolderId), and its approval publishes a new theme at version 1.0.0."
+        "description": "DG-326: a private draft of a design (a theme, story design or document design), from the version sourcePublicationId names, for whoever may change the design's section (an administrator or a design owner of the section or the whole area). Anyone else, and a publication outside the Design area, is the same 404 not-found and writes nothing. The draft lands in the caller's Personal area and goes through the ordinary proposal commands. DG-327: with newTheme {name, label} in place of sourcePublicationId (never both), for whoever may change Design › Themes (anyone else is the same 404 not-found and nothing is written), a new theme: an unlinked draft in the caller's Personal root whose text is exactly `theme: <name>`, `version: 1.0.0`, `extends: base` and `label: <label>`, titled with the label, with lineage, basePublicationId, sourceVersion and currentVersion null. A name a published or drafted theme already uses, base, or a name the active organization pack reserves (its theme.reservedNames), is 409 conflict and nothing is written. Its proposal goes into Design › Themes (a new document, CreateProposal targetFolderId), and its approval publishes a new theme at version 1.0.0. Alternatively, newDocumentDesign {name, label, family?} creates an independent document design for a Document designs section owner or administrator. It starts in Personal with theme base, version 1.0.0 and family plain (default), whitepaper or basic; lineage and version references are null. Existing live design names, plain and whitepaper are conflict. Propose it into Design › Document designs. Creation changes no publication or default."
       }
     },
     "/api/v1/copies": {
@@ -33492,7 +33492,7 @@
         "additionalProperties": false
       },
       "CreateDesignDraft": {
-        "description": "DG-326: start a private draft of a design from the version sourcePublicationId names, the latest or an earlier one. DG-327: or, with newTheme in its place (never both), start a new theme that has no published version yet.",
+        "description": "Start a private draft from a source publication, a new theme, or an independent document design. Exactly one mode is required.",
         "oneOf": [
           {
             "type": "object",
@@ -33517,12 +33517,49 @@
           {
             "type": "object",
             "properties": {
-              "newTheme": { "$ref": "#/components/schemas/NewThemeDraft" }
+              "newTheme": {
+                "$ref": "#/components/schemas/NewThemeDraft"
+              }
             },
             "required": ["newTheme"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "newDocumentDesign": {
+                "$ref": "#/components/schemas/NewDocumentDesignDraft"
+              }
+            },
+            "required": ["newDocumentDesign"],
+            "additionalProperties": false
           }
         ]
+      },
+      "NewDocumentDesignDraft": {
+        "type": "object",
+        "description": "An independent document design name, display label and optional page layout. Existing live design names and the built-in plain and whitepaper names are reserved.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*\\S[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*$"
+          },
+          "family": {
+            "type": "string",
+            "enum": ["plain", "whitepaper", "basic"],
+            "default": "plain"
+          }
+        },
+        "required": ["name", "label"],
+        "additionalProperties": false
       },
       "NewThemeDraft": {
         "type": "object",
@@ -51712,7 +51749,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.32.0"
+      "version": "4.33.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52709,7 +52746,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Retry: optional idempotencyKey on the write verbs draft, artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Retry: optional idempotencyKey on the write verbs draft, artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment",

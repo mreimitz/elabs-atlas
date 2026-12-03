@@ -70,7 +70,7 @@ export const WHITEPAPER_GUIDE = Object.freeze({
     steps:
       ':::steps{columns="2" size="small"} 1. **Term:** text … ::: — a numbered list with brand discs; two columns of small type fit ten steps on a page.',
     columns:
-      ':::columns{ratio="1:1|5:7" divider="true"} with :::column … ::: bodies — side-by-side text, a figure beside a heading, a CTA beside a conclusion.',
+      ':::columns{ratio="2:1" divider="true"} with :::column … ::: bodies — side-by-side text. Ratio takes 2–4 whole-number weights from 1–12 (for example 1:1, 2:1, 5:7), matching the number of columns.',
     cta: ':::cta{title="…" href="https://…" label="Learn more"} ::: — the call-to-action box.',
     pagebreak:
       "::pagebreak — ends the page; the next block starts the next page.",

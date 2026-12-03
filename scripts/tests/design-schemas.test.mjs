@@ -189,7 +189,7 @@ test("extends deeper than 2 is refused with a plain sentence", () => {
 test("a document design refuses an unknown family, a stray colour and a page zone outside the page", () => {
   assert.deepEqual(
     messages(validateDocumentDesign({ ...whitepaper, family: "brochure" })),
-    ["family must be plain or whitepaper, the fixed document layouts."],
+    ["family must be plain, whitepaper or basic, the fixed document layouts."],
   );
   assert.deepEqual(
     messages(validateDocumentDesign({ ...whitepaper, accent: "#009845" })),
@@ -221,7 +221,7 @@ test("a document design refuses an unknown family, a stray colour and a page zon
   ]);
 });
 
-test("one zone definition is shared by the story and document design schemas", () => {
+test("story and document zones share their core with explicit document-only extensions", () => {
   for (const name of Object.keys(ZONE_DEFS)) {
     assert.deepEqual(TEMPLATE_SCHEMA.$defs[name], ZONE_DEFS[name], name);
     if (name !== "zone")
@@ -231,16 +231,48 @@ test("one zone definition is shared by the story and document design schemas", (
         name,
       );
   }
-  // DG-328 F (owner decision 2026-11-19, "Keep exact position"): a document zone differs in three
-  // places only, the `behind-next` anchor and a rect whose x and y may be negative; and its art
-  // names any Design piece slug, a digit first included (the theme's `piece-slug`).
+  // Document extensions remain explicit: the behind-next anchor, signed rect offsets,
+  // Design piece slugs (including a leading digit), and bounded physical page ranges.
   const documentZone = structuredClone(ZONE_DEFS.zone);
   documentZone.properties.content.oneOf[0].properties.art.pattern =
     THEME_SCHEMA.$defs["piece-slug"].pattern;
   documentZone.properties.anchor = { enum: [...ZONE_ANCHORS, "behind-next"] };
   documentZone.properties.rect.properties.x = { $ref: "#/$defs/zone-offset" };
   documentZone.properties.rect.properties.y = { $ref: "#/$defs/zone-offset" };
+  for (const key of ["start-page", "end-page"])
+    documentZone.properties[key] = {
+      type: "integer",
+      minimum: 1,
+      maximum: 10000,
+    };
   assert.deepEqual(DOCUMENT_DESIGN_SCHEMA.$defs.zone, documentZone);
+  const pageZone = {
+    content: { art: "streak-light" },
+    on: "every",
+    anchor: "top-right",
+    "start-page": 2,
+    "end-page": 3,
+  };
+  const paged = (extra = {}) => ({
+    ...whitepaper,
+    zones: { recurring: { ...pageZone, ...extra } },
+  });
+  assert.equal(ajvDocument(paged()), true, JSON.stringify(ajvDocument.errors));
+  assert.deepEqual(validateDocumentDesign(paged()), []);
+  for (const key of ["start-page", "end-page"]) {
+    assert.equal(
+      Object.hasOwn(TEMPLATE_SCHEMA.$defs.zone.properties, key),
+      false,
+    );
+    for (const value of [0, 1.5, 10001]) {
+      assert.equal(
+        ajvDocument(paged({ [key]: value })),
+        false,
+        `${key}: ${value}`,
+      );
+      assert.ok(validateDocumentDesign(paged({ [key]: value })).length > 0);
+    }
+  }
   assert.deepEqual(DOCUMENT_DESIGN_SCHEMA.$defs["zone-offset"], {
     type: "number",
     minimum: -1,

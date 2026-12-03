@@ -589,6 +589,9 @@ export function renderReadScope(manifest) {
     story: manifest.story,
     publications: Object.freeze([...publications].sort()),
     revisions: Object.freeze([...revisions].sort()),
+    ...(manifest.themeArtwork?.length
+      ? { artwork: Object.freeze([...new Set(manifest.themeArtwork)].sort()) }
+      : {}),
   });
 }
 
@@ -596,12 +599,17 @@ export function renderReadScope(manifest) {
 export function renderScopeAllowlist(scope, { origin = null } = {}) {
   const publications = new Set(scope.publications);
   const revisions = new Set(scope.revisions);
+  const artwork = new Set(scope.artwork ?? []);
   const revisionIds = new Set(
     scope.revisions.map((pair) => pair.split("/")[1]),
   );
   const manifest = { story: scope.story };
   const id = "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
   const shapes = [
+    [
+      /^\/api\/v1\/theme-artwork\?image=sha256(?:%3A|:)([a-f0-9]{64})$/,
+      ([hash]) => artwork.has(hash),
+    ],
     [
       new RegExp(
         `^/api/v1/stories/${id}/manifest(?:\\?view=(?:${VIEWS.join("|")}))?$`,

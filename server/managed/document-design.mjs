@@ -5,6 +5,7 @@
 // centre -0.5 to 1.5, the positions a DG-178 page layout could hold and the page art draws, so a
 // picture may hang off any page edge), and a document has no layouts to place on.
 import { DOCUMENT_ZONE_OFFSET_MIN } from "./design-zone-schema.mjs";
+import { stringify } from "yaml";
 import schema from "./document-design-schema.mjs";
 import { createSchemaCheck, isObject } from "./schema-check.mjs";
 import { parseDesignYaml, plainThemeMessage } from "./theme.mjs";
@@ -35,7 +36,7 @@ function plainMessage(diagnostic) {
   if (parts.length === 1 && diagnostic.keyword === "required")
     return `A document design needs ${parts[0]}.`;
   if (parts[0] === "family")
-    return "family must be plain or whitepaper, the fixed document layouts.";
+    return "family must be plain, whitepaper or basic, the fixed document layouts.";
   // DG-467: the default frame of the design's diagram embeds.
   if (parts[0] === "figures") {
     if (parts.length === 2 && diagnostic.keyword === "additionalProperties")
@@ -71,6 +72,28 @@ function zoneProblems(zones) {
           "zone-on",
           `/zones/${name}/on`,
           `Zone ${name}: a document has no layouts, so a document zone is on cover, chapter or every.`,
+        ),
+      );
+    if (
+      (zone["start-page"] !== undefined || zone["end-page"] !== undefined) &&
+      zone.on !== "every"
+    )
+      out.push(
+        problem(
+          "zone-pages",
+          `/zones/${name}/on`,
+          `Zone ${name}: page bounds require on: every.`,
+        ),
+      );
+    if (
+      zone["end-page"] !== undefined &&
+      zone["end-page"] < (zone["start-page"] ?? 1)
+    )
+      out.push(
+        problem(
+          "zone-pages",
+          `/zones/${name}/end-page`,
+          `Zone ${name}: end-page must be at least start-page.`,
         ),
       );
     if (!zone.rect) continue;
@@ -144,4 +167,20 @@ export function parseDocumentDesign(text) {
     return { manifest: null, diagnostics: parsed.diagnostics };
   const diagnostics = validateDocumentDesign(parsed.value);
   return { manifest: diagnostics.length ? null : parsed.value, diagnostics };
+}
+
+/** Read the identity even from an unfinished draft when checking for duplicate names. */
+export function declaredDocumentDesignName(text) {
+  const { value } = parseDesignYaml(text, {
+    code: "document-design-yaml",
+    what: "document design",
+    limit: MAX_DOCUMENT_DESIGN_LENGTH,
+  });
+  return isObject(value) && typeof value.design === "string"
+    ? value.design
+    : null;
+}
+/** A new independent design starts from the built-in Base theme. */
+export function newDocumentDesignText({ name, label, family = "plain" }) {
+  return `design: ${name}\nversion: 1.0.0\ntheme: base\nfamily: ${family}\nlabel: ${stringify(label, { lineWidth: 0 }).trimEnd()}\n`;
 }

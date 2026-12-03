@@ -11,7 +11,8 @@
 import iconIndex from "../icons/icon-index";
 import { BASE_LINE_ICON_SET } from "../../server/catalog-hierarchy.mjs";
 import { LUCIDE_NAMES } from "../icons/lucide-names";
-import { artUrl } from "../illustration/inline/art-source";
+import { storyArtworkUrl } from "./story-artwork";
+import type { ContentThemeInput } from "../themes/content-root.mjs";
 import {
   PREVIEW_IMAGE,
   PREVIEW_IMAGE_URL,
@@ -83,9 +84,12 @@ export function iconFileUrl(
  * The URL a reference of the preview is drawn from: a catalog design piece from its release
  * file, the sample picture from the stand-in, anything else nothing (a marked placeholder).
  */
-export function templatePreviewResolve(ref: string): string | null {
+export function templatePreviewResolve(
+  ref: string,
+  theme?: ContentThemeInput | null,
+): string | null {
   if (ref === PREVIEW_IMAGE) return PREVIEW_IMAGE_URL;
-  if (ref.startsWith("design/")) return artUrl(ref);
+  if (ref.startsWith("design/")) return storyArtworkUrl(ref, theme);
   return null;
 }
 
@@ -118,13 +122,14 @@ export function templateOf(
 export function templatePreviewPage(
   manifest: TemplateManifest,
   iconSvg: string | null,
+  theme?: ContentThemeInput | null,
 ): TemplatePreviewPage {
   const icons = templateIconInventory(manifest);
   const sample = sampleIconRef(icons);
   const { preview, html } = previewDocument(manifest, {
     icons,
     icon: (ref) => (ref === sample ? iconSvg : null),
-    resolve: templatePreviewResolve,
+    resolve: (ref) => templatePreviewResolve(ref, theme),
     footnote:
       typeof manifest.description === "string" ? manifest.description : null,
   });

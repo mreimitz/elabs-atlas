@@ -605,6 +605,7 @@ export function writeError(error) {
         "conflict",
         "Another Public catalog entry already provides this catalog file. Propose your change to that entry instead.",
       );
+    case "document-design-name-taken":
     case "theme-name-taken":
       // DG-327: a new theme's name that a theme already uses (or a reserved one). Only someone
       // who may start a theme in Design › Themes gets this far; the name is their own.

@@ -156,8 +156,9 @@ test("RELEASE_NOTES merges a pack's entries newest first; a pack entry replaces 
   const at = (version) => merged.find((note) => note.version === version);
   // Two entries added; the overriding one takes its core entry's place.
   assert.equal(merged.length, base.length + 2);
-  assert.equal(merged[0].version, OWN_RELEASE.version);
-  assert.deepEqual(merged[0], OWN_RELEASE);
+  const drafts = base.filter((note) => !note.version);
+  assert.deepEqual(merged.slice(0, drafts.length), drafts);
+  assert.deepEqual(merged[drafts.length], OWN_RELEASE);
   assert.deepEqual(at(OVERRIDE.version), OVERRIDE);
   assert.equal(
     merged.filter((note) => note.version === OVERRIDE.version).length,
@@ -226,7 +227,7 @@ test("a core draft dated before a pack's newest named entry still comes first an
     changes: [{ type: "improved", text: "Pages open faster." }],
   };
   const merged = withPackReleaseEntries(
-    [draft, ...RELEASE_NOTES],
+    [draft, ...RELEASE_NOTES.filter((note) => note.version)],
     [OWN_RELEASE],
   );
   assert.equal(merged[0], draft);
@@ -320,7 +321,10 @@ test("a pack entry worded with internals fails the core's release note rules", a
     ],
   }).import("src/settings/release-notes.ts");
   // The loader takes it (its shape is right); the Settings test's rules flag it.
-  assert.equal(RELEASE_NOTES[0].version, OWN_RELEASE.version);
+  assert.equal(
+    RELEASE_NOTES.find((note) => note.version)?.version,
+    OWN_RELEASE.version,
+  );
   assert.throws(
     () => assertReleaseNotes(RELEASE_NOTES, releaseTime),
     /1\.261119\.223246/,
@@ -425,9 +429,18 @@ test("Settings → About Atlas lists a pack entry, marks it current and folds it
   const html = renderToStaticMarkup(
     h(AboutTab, { release: { version: OWN_RELEASE.version, commit: null } }),
   );
-  const first = html.match(/<li[^>]*data-release="([^"]+)"[^>]*>/);
-  assert.equal(first?.[1], OWN_RELEASE.version);
-  assert.match(first[0], /aria-current="step"/);
+  const entries = [...html.matchAll(/<li[^>]*data-release="([^"]+)"[^>]*>/g)];
+  const drafts = (await core(t)).filter((note) => !note.version);
+  assert.deepEqual(
+    entries.slice(0, drafts.length).map((entry) => entry[1]),
+    drafts.map(() => "next"),
+  );
+  const current = entries.filter((entry) =>
+    /aria-current="step"/.test(entry[0]),
+  );
+  assert.equal(current.length, 1);
+  assert.equal(current[0][1], OWN_RELEASE.version);
+  assert.equal(entries[drafts.length]?.[1], OWN_RELEASE.version);
   assert.match(html, />Stories and a faster Atlas</);
   assert.match(html, />Our own words for this release</);
   assert.match(html, /Fixed from your feedback \(2\)<\/button>/);

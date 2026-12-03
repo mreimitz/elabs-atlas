@@ -348,6 +348,13 @@ test("the template's font is one Atlas serves from its own origin", async () => 
   assert.equal(
     fonts.slideFontIsSelfHosted({
       ...manifest,
+      fonts: { family: "Inter v3" },
+    }),
+    true,
+  );
+  assert.equal(
+    fonts.slideFontIsSelfHosted({
+      ...manifest,
       fonts: { family: "Elsewhere Sans" },
     }),
     false,

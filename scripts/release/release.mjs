@@ -473,13 +473,14 @@ export async function release({
       `Migrations ${migrations.join(", ")} are added since ${previousRef}: give --previous-release-runs true|false.`,
     );
   }
-  const multiPlatform = isMultiPlatform(packageVersion);
-  if (multiPlatform !== (stagingRegistry !== undefined)) {
+  // From 1.0.0 always both platforms; below it, both only when a staging registry is given
+  // (owner decision 2026-12-03, DG-528).
+  const multiPlatform =
+    isMultiPlatform(packageVersion) || stagingRegistry !== undefined;
+  if (multiPlatform && stagingRegistry === undefined) {
     throw refuse(
       "release_staging_mismatch",
-      multiPlatform
-        ? `${packageVersion} is built for linux/amd64 and linux/arm64: give --staging-registry.`
-        : `${packageVersion} is below 1.0.0 (one platform): --staging-registry is not used.`,
+      `${packageVersion} is built for linux/amd64 and linux/arm64: give --staging-registry.`,
     );
   }
 

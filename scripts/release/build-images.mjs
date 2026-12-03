@@ -28,10 +28,11 @@
  *
  * Platforms (owner decision 2026-11-21: linux/amd64 and linux/arm64 from 1.0.0). The line is
  * the commit's package.json version, so an edge build (`0.0.0-edge.<sha>`) of a 1.x line is
- * multi-platform too.
- *   - Below 1.0.0: one platform (the machine's), `docker buildx build --load` into the local
- *     image store.
- *   - From 1.0.0: a classic overlay2 image store (the `docker` buildx driver) cannot hold a
+ * multi-platform too. Below 1.0.0 a release opts in by giving --staging-registry (owner decision
+ * 2026-12-03, DG-528: the 0.1.0 previews run on Azure and on Windows and Intel Docker Desktop).
+ *   - Below 1.0.0 without --staging-registry: one platform (the machine's),
+ *     `docker buildx build --load` into the local image store.
+ *   - From 1.0.0, or with --staging-registry: a classic overlay2 image store (the `docker` buildx driver) cannot hold a
  *     multi-platform image. The script creates a throwaway docker-container builder
  *     (`atlas-release-<random>`, host network so a 127.0.0.1 staging registry is reachable),
  *     builds both platforms with `--push` to `<staging registry>/<image>:sha-<12 hex>`, checks
@@ -202,7 +203,7 @@ export function commitPackageVersion(runner, commit) {
   return version;
 }
 
-/** From 1.0.0 every image is built for linux/amd64 and linux/arm64. */
+/** From 1.0.0 every image is built for linux/amd64 and linux/arm64 (below it, only on request). */
 export function isMultiPlatform(packageVersion) {
   const order = compareVersions(packageVersion, "1.0.0");
   if (order === null)
@@ -396,17 +397,12 @@ export function buildImages({
   if (stagingRegistry !== undefined) checkRegistry(stagingRegistry);
   const head = cleanCommit(runner, commit);
   const packageVersion = commitPackageVersion(runner, head);
-  const multiPlatform = isMultiPlatform(packageVersion);
+  const multiPlatform =
+    isMultiPlatform(packageVersion) || stagingRegistry !== undefined;
   if (multiPlatform && stagingRegistry === undefined) {
     throw refuse(
       "build_staging_missing",
       `${packageVersion} is built for ${RELEASE_PLATFORMS.join(" and ")}: give --staging-registry <host[:port]/namespace> (a local image store cannot hold a multi-platform image).`,
-    );
-  }
-  if (!multiPlatform && stagingRegistry !== undefined) {
-    throw refuse(
-      "build_staging_unused",
-      `${packageVersion} is below 1.0.0 and built for one platform; --staging-registry is only for multi-platform builds.`,
     );
   }
   const facts = releaseFacts({

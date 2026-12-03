@@ -337,25 +337,30 @@ test("an edge build follows its line: one platform on 0.x, both platforms from 1
   assert.equal(both.multiPlatform, true);
 });
 
-test("a staging registry below 1.0.0 is refused before any docker call", () => {
+test("a staging registry below 1.0.0 builds both platforms (owner decision 2026-12-03)", () => {
   const fake = fakeRunner({
     packageVersion: "0.4.0",
     f: facts("stable", "0.4.0"),
   });
-  assert.throws(
-    () =>
-      buildImages({
-        channel: "stable",
-        stagingRegistry: staging,
-        runner: fake.runner,
-        now,
-      }),
-    (error) => error.code === "build_staging_unused",
+  const result = buildImages({
+    channel: "stable",
+    stagingRegistry: staging,
+    runner: fake.runner,
+    now,
+  });
+  assert.equal(result.multiPlatform, true);
+  const builds = fake.calls.filter(
+    ([command, args]) =>
+      command === "docker" && args[0] === "buildx" && args[1] === "build",
   );
-  assert.deepEqual(
-    fake.calls.filter(([command]) => command === "docker"),
-    [],
-  );
+  assert.equal(builds.length, IMAGE_ORDER.length);
+  for (const [, args] of builds) {
+    assert.equal(
+      args[args.indexOf("--platform") + 1],
+      "linux/amd64,linux/arm64",
+    );
+    assert.ok(args.includes("--push"), args.join(" "));
+  }
 });
 
 test("the label read-back refuses a missing label and a label from another build", () => {

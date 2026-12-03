@@ -631,6 +631,26 @@ test("a release candidate proposes the candidate of the proposed release", async
   ]);
 });
 
+test("below 1.0.0 a staging registry builds and pushes both platforms (owner decision 2026-12-03)", async () => {
+  const w = world({ packageVersion: "0.4.0" });
+  const result = await release({
+    ...base,
+    channel: "rc",
+    rc: "2",
+    previousVersion: "0.3.0",
+    stagingRegistry: staging,
+    dryRun: true,
+    runner: w.runner,
+    fs: w.fs,
+  });
+  const [build] = result.commands;
+  assert.equal(build[0], "scripts/release/build-images.mjs");
+  assert.deepEqual(build[1].slice(-2), ["--staging-registry", staging]);
+  const push = result.commands.at(-2);
+  assert.equal(push[0], "scripts/release/push.mjs");
+  assert.deepEqual(push[1].slice(-2), ["--source-registry", staging]);
+});
+
 test("without green --full evidence for the commit's tree nothing runs past step 1", async () => {
   const cases = {
     "no stamp": {},

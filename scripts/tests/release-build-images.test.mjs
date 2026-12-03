@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildImages,
   main,
+  onThisMachine,
   parseArgs,
   processRunner,
 } from "../release/build-images.mjs";
@@ -361,6 +362,29 @@ test("a staging registry below 1.0.0 builds both platforms (owner decision 2026-
     );
     assert.ok(args.includes("--push"), args.join(" "));
   }
+});
+
+test("the builder joins the host network only for a staging registry on this machine", () => {
+  const remote = "ghcr.io/example/staging";
+  const fake = fakeRunner({
+    packageVersion: "0.4.0",
+    f: facts("stable", "0.4.0"),
+  });
+  buildImages({
+    channel: "stable",
+    stagingRegistry: remote,
+    runner: fake.runner,
+    now,
+  });
+  const create = fake.calls.find(
+    ([command, args]) => command === "docker" && args[1] === "create",
+  );
+  assert.ok(create, "a builder is created");
+  assert.ok(!create[1].includes("network=host"), create[1].join(" "));
+  for (const near of ["127.0.0.1:5000/s", "localhost:5000/s", "[::1]:5000/s"])
+    assert.equal(onThisMachine(near), true, near);
+  for (const far of [remote, "registry.example:5000/s", "127.example/s"])
+    assert.equal(onThisMachine(far), false, far);
 });
 
 test("the label read-back refuses a missing label and a label from another build", () => {

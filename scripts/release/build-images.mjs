@@ -34,7 +34,9 @@
  *     `docker buildx build --load` into the local image store.
  *   - From 1.0.0, or with --staging-registry: a classic overlay2 image store (the `docker` buildx driver) cannot hold a
  *     multi-platform image. The script creates a throwaway docker-container builder
- *     (`atlas-release-<random>`, host network so a 127.0.0.1 staging registry is reachable),
+ *     (`atlas-release-<random>`; host network only for a staging registry on this machine, which
+ *     only it reaches; elsewhere its own network, since Docker Desktop's host network times out
+ *     large downloads),
  *     builds both platforms with `--push` to `<staging registry>/<image>:sha-<12 hex>`, checks
  *     that each staging index holds exactly the two platforms with the same labels, then pulls
  *     the machine's platform back and tags it `<image>:sha-<12 hex>` for the smokes and the
@@ -214,6 +216,20 @@ export function isMultiPlatform(packageVersion) {
   return order >= 0;
 }
 
+/**
+ * A staging registry on this machine (`localhost`, `127.x.x.x`, `[::1]`) is reached only through
+ * the host network. Any other keeps the builder's own network: on Docker Desktop the host
+ * network times out large HTTPS downloads (the render image's browser, 2026-12-03).
+ */
+export function onThisMachine(registry) {
+  const host = registry.split("/")[0].replace(/:\d+$/, "");
+  return (
+    host === "localhost" ||
+    host === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
+
 export const localTag = (image, commit) =>
   `${image}:sha-${commit.slice(0, 12)}`;
 
@@ -286,8 +302,9 @@ export function buildPlan({
             builderName,
             "--driver",
             "docker-container",
-            "--driver-opt",
-            "network=host",
+            ...(onThisMachine(stagingRegistry)
+              ? ["--driver-opt", "network=host"]
+              : []),
           ],
           remove: ["buildx", "rm", builderName],
         }

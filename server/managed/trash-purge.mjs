@@ -163,6 +163,7 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "document_tags.document_tags_document_id_fkey": "owner",
   "editing_locks.editing_locks_document_id_fkey": "cascade",
   "file_import_jobs.file_import_jobs_document_id_fkey": "owner",
+  "home_featured.home_featured_document_id_fkey": "cascade",
   "project_applications.project_applications_project_document_id_fkey": "owner",
   "project_follows.project_follows_project_document_id_fkey": "cascade",
   "starter_deliveries.starter_deliveries_document_id_fkey": "reference",

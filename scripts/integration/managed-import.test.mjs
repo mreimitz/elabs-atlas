@@ -498,10 +498,24 @@ test("B7 dry-run-first import against actual PostgreSQL", async () => {
     // Concurrent applies of the same new key create exactly one document.
     const before = await counts();
     const race = [{ path: "race/one.yaml", bytes: bytes(component) }];
-    const outcomes = await Promise.all([
-      imports.apply(run(alice, {}, race)),
-      imports.apply(run(bob, {}, race)),
-    ]);
+    // Both plans must see the new key before either writes. Otherwise the
+    // second apply can correctly plan a skip and never enter the write race.
+    const bothPlanned = Promise.withResolvers();
+    let arrivals = 0;
+    beforeTransaction = async () => {
+      if (++arrivals === 2) bothPlanned.resolve();
+      await bothPlanned.promise;
+    };
+    let outcomes;
+    try {
+      outcomes = await Promise.all([
+        hooked.apply(run(alice, {}, race)),
+        hooked.apply(run(bob, {}, race)),
+      ]);
+    } finally {
+      beforeTransaction = null;
+      bothPlanned.resolve();
+    }
     assert.deepEqual(outcomes.map((o) => o.items[0].result).sort(), [
       "created",
       "skipped-identical",

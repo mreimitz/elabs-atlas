@@ -293,6 +293,10 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
       await uses(aHead, own.id);
       await uses(aHead, shared.id);
       await uses(keptHead, shared.id);
+      await db.query(
+        "INSERT INTO home_featured(position,document_id,featured_by) VALUES (1,$1,$3),(2,$2,$3)",
+        [a.id, kept.id, operator.id],
+      );
       await trashDocument(a.id);
       await deletedAt(a.id, "2024-01-01 00:00:00+00");
       for (const early of [
@@ -310,6 +314,14 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
       );
       assert.equal(due.purge, "preview");
       assert.ok(await exists("documents", a.id), "a preview removes nothing");
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT document_id FROM home_featured ORDER BY position",
+          )
+        ).rows.map((row) => row.document_id),
+        [a.id, kept.id],
+      );
       // Without an injected clock the cutoff is the database's now().
       const lower = (
         await db.query("SELECT (now() - make_interval(days => $1)) AS t", [
@@ -340,6 +352,15 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         failed: 0,
       });
       assert.equal(await exists("documents", a.id), false);
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT document_id FROM home_featured ORDER BY position",
+          )
+        ).rows.map((row) => row.document_id),
+        [kept.id],
+        "purging a featured document removes only its Home entry",
+      );
       assert.equal(
         await count(
           "SELECT count(*)::int AS n FROM revisions WHERE document_id=$1",

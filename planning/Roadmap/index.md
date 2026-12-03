@@ -63,6 +63,7 @@
 * [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Search highlights readable in the dark theme](DG-527-search-highlights-readable-in/) - Browse search highlights readable in the dark theme.
 * [Try Atlas on Docker Desktop from published images](DG-528-try-atlas-on-docker-desktop/) - Browse try atlas on docker desktop from published images.
+* [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

@@ -5,7 +5,7 @@ description: "The first edition is built from the edition template on a released
 tags: ["roadmap", "DG-394"]
 timestamp: "2026-11-21T17:16:55Z"
 status: "planned"
-depends_on: ["DG-392", "DG-393", "DG-402"]
+depends_on: ["DG-392", "DG-393", "DG-402", "DG-529"]
 mcp: "n/a: repository conversion, no hosted capability"
 ---
 
@@ -38,6 +38,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 - DG-392
 - DG-393
+- DG-529 (the pack test kit covers this edition's checks)
 - DG-402
 
 ## Notes

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-02T14:51:00Z"
+timestamp: "2026-12-03T14:15:51Z"
 status: "active"
 ---
 
@@ -95,6 +95,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-518-read-models-db-suite](DG-518-read-models-db-suite/item.md) — Read-models DB suite: XID bump too small when it runs alone or first · `active`
 * [DG-527-search-highlights-readable-in](DG-527-search-highlights-readable-in/item.md) — Search highlights readable in the dark theme · `planned`
+* [DG-528-try-atlas-on-docker-desktop](DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`

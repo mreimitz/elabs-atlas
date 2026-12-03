@@ -139,10 +139,15 @@ function systemWithout(tool, dir) {
     return system.join(":");
   const shadow = join(dir, "system-without-" + tool);
   mkdirSync(shadow);
+  // Track names, not existsSync: existsSync follows links, so a broken link in /usr/bin reads as
+  // absent and is linked a second time when /bin is the same folder (merged /usr, as on Ubuntu).
+  const linked = new Set([tool]);
   for (const place of system)
     for (const name of readdirSync(place))
-      if (name !== tool && !existsSync(join(shadow, name)))
+      if (!linked.has(name)) {
+        linked.add(name);
         symlinkSync(join(place, name), join(shadow, name));
+      }
   return shadow;
 }
 const lastLine = (stdout) => stdout.trim().split("\n").at(-1);

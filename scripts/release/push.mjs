@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Push the four release images and move the channel tags (contract A2, step 5 of A7, DG-391).
+ * Push the five release images and move the channel tags (contract A2, step 5 of A7, DG-391).
  *
  * Pure functions plus a CLI. The release name comes from scripts/release/version.mjs and the
  * image list from scripts/release/manifest.mjs; neither is recomputed here. The registry
@@ -30,7 +30,7 @@
  *   1. Every source image (local, or every platform of the staging index) carries the
  *      release's version and commit labels.
  *   2. No fixed tag of any image exists in the registry. One existing fixed tag refuses the
- *      whole release, so either all four images get their fixed tags or none do.
+ *      whole release, so either all five images get their fixed tags or none do.
  *   3. Each versioned moving tag (X.Y, X, stable, rc) is read: if the registry's current
  *      tag carries a newer version, that tag is skipped for that image (never moved back).
  *      `edge` always moves: this script cannot order edge builds (they share no version), so

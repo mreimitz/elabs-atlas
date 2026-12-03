@@ -23,12 +23,14 @@ export const BUILDER_PACK = "neutral";
 
 /**
  * The local test image tags: the active pack's test tags (server/local-settings.mjs) plus
- * the builder image, `<imagePrefix>-builder-test` (DG-390).
+ * the builder image, `<imagePrefix>-builder-test` (DG-390), and the local image,
+ * `<imagePrefix>-local-test` (DG-528).
  */
 export function localImageTags(settings = localSettings()) {
   return Object.freeze({
     ...testImageTags(settings),
     builder: `${settings.imagePrefix}-builder-test`,
+    local: `${settings.imagePrefix}-local-test`,
   });
 }
 

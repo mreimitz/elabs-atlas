@@ -108,6 +108,24 @@ test("build arguments carry every A4 value and only the web, ops, render and bui
   ]);
 });
 
+test("DG-528: the local image is built on the web image's tag and inherits its labels", () => {
+  const labels = { facts, created, pack: "neutral" };
+  const tags = { managed: "m", local: "l" };
+  const plain = [
+    "build",
+    "--file",
+    "infra/local/Dockerfile",
+    "--build-context",
+    "runtime=docker-image://m",
+    "--tag",
+    "l",
+    ".",
+  ];
+  assert.deepEqual(imageBuildArgs("local", tags), plain);
+  // No label arguments: the labels come from the runtime image it is built on.
+  assert.deepEqual(imageBuildArgs("local", tags, labels), plain);
+});
+
 test("the builder's build arguments always name the neutral pack, whatever the host resolved", () => {
   const labels = { facts, created, pack: "acme" };
   const tags = { managed: "m", ops: "o", render: "r", builder: "b" };
@@ -128,6 +146,7 @@ test("the builder test tag follows the image prefix and the builder is labelled 
     render: "acme-render-test",
     convert: "acme-convert-test",
     builder: "acme-builder-test",
+    local: "acme-local-test",
   });
   assert.equal(labelsModule.BUILDER_PACK, "neutral");
 });

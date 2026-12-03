@@ -155,6 +155,18 @@ function imageArgs(image, tag, f) {
       ];
     case "atlas-builder":
       return ["--target", "builder", "--tag", tag, ...labelArgs(f), "."];
+    case "atlas-local":
+      // DG-528: built on this release's own atlas (same registry prefix and tag), whose labels
+      // it inherits; it takes no label arguments.
+      return [
+        "--file",
+        "infra/local/Dockerfile",
+        "--build-context",
+        `runtime=docker-image://${tag.replace("/atlas-local:", "/atlas:").replace(/^atlas-local:/, "atlas:")}`,
+        "--tag",
+        tag,
+        ".",
+      ];
   }
   throw new Error(image);
 }
@@ -164,7 +176,7 @@ const inspects = IMAGE_ORDER.map((image) => [
   ["image", "inspect", `${image}:${sha}`],
 ]);
 
-test("below 1.0.0 the four images are built for one platform with --load, then read back", () => {
+test("below 1.0.0 the five images are built for one platform with --load, then read back", () => {
   const f = facts("stable", "0.4.0");
   const fake = fakeRunner({ packageVersion: "0.4.0", f });
   const result = buildImages({
@@ -264,6 +276,40 @@ test("from 1.0.0 a throwaway builder pushes linux/amd64 and linux/arm64 to stagi
   ]);
 });
 
+test("DG-528: atlas-local is built after atlas, on atlas's own tag, in both modes", () => {
+  for (const [packageVersion, stagingRegistry, prefix] of [
+    ["0.4.0", undefined, ""],
+    ["1.0.0", staging, `${staging}/`],
+  ]) {
+    const result = buildImages({
+      channel: "stable",
+      stagingRegistry,
+      dryRun: true,
+      runner: fakeRunner({ packageVersion, f: facts("stable", packageVersion) })
+        .runner,
+      now,
+      suffix: "feedc0de",
+    });
+    const builds = result.commands.filter((args) => args[1] === "build");
+    const tagOf = (args) => args[args.indexOf("--tag") + 1];
+    const atlasAt = builds.findIndex(
+      (args) => tagOf(args) === `${prefix}atlas:${sha}`,
+    );
+    const localAt = builds.findIndex(
+      (args) => tagOf(args) === `${prefix}atlas-local:${sha}`,
+    );
+    assert.ok(atlasAt >= 0 && localAt > atlasAt, packageVersion);
+    const local = builds[localAt];
+    assert.equal(
+      local[local.indexOf("--build-context") + 1],
+      `runtime=docker-image://${prefix}atlas:${sha}`,
+    );
+    assert.equal(local[local.indexOf("--file") + 1], "infra/local/Dockerfile");
+    assert.ok(!local.includes("--build-arg"), "labels come from atlas");
+    assert.equal(result.images["atlas-local"], `atlas-local:${sha}`);
+  }
+});
+
 test("an edge build follows its line: one platform on 0.x, both platforms from 1.0.0", () => {
   const small = fakeRunner({
     packageVersion: "0.9.9",
@@ -337,7 +383,7 @@ test("the label read-back refuses a missing label and a label from another build
       ),
   );
   // Every image was read back before the refusal.
-  assert.deepEqual(fake.calls.slice(-4), inspects);
+  assert.deepEqual(fake.calls.slice(-IMAGE_ORDER.length), inspects);
 });
 
 test("the label read-back refuses an image of another commit or version", () => {
@@ -495,7 +541,7 @@ test("a dry run plans every docker command and runs none", () => {
   assert.equal(result.dryRun, true);
   assert.deepEqual(result.commands[0].slice(0, 2), ["buildx", "create"]);
   assert.deepEqual(result.commands.at(-1), ["buildx", "rm", builderName]);
-  assert.equal(result.commands.length, 6);
+  assert.equal(result.commands.length, IMAGE_ORDER.length + 2);
 });
 
 test("wrong usage exits 2 before any command runs", () => {
@@ -599,9 +645,14 @@ test("the manifest names the build the images carry, not a second one", () => {
   });
   const label = labelsOf(f)["org.atlas.build"];
   assert.equal(label, "1.261124.80910");
-  // Every image was built with that build argument and read back with that label.
+  // Every image was built with that build argument and read back with that label; atlas-local
+  // inherits it from the atlas image it is built on (DG-528), and is read back like the rest.
   for (const [command, args] of fake.calls) {
-    if (command === "docker" && args[1] === "build")
+    if (
+      command === "docker" &&
+      args[1] === "build" &&
+      !args.includes("infra/local/Dockerfile")
+    )
       assert.ok(args.includes(`ATLAS_BUILD=${label}`), args.join(" "));
   }
   assert.equal(built.build, label);
@@ -723,7 +774,7 @@ test("push --source-registry checks every staged platform, then copies each inde
   });
   const writes = fake.calls.filter((args) => args[2] === "create");
   assert.deepEqual(
-    writes.slice(0, 4),
+    writes.slice(0, IMAGE_ORDER.length),
     IMAGE_ORDER.map((image) => [
       "buildx",
       "imagetools",
@@ -735,7 +786,7 @@ test("push --source-registry checks every staged platform, then copies each inde
     ]),
   );
   assert.deepEqual(
-    fake.calls.slice(0, 4),
+    fake.calls.slice(0, IMAGE_ORDER.length),
     IMAGE_ORDER.map((image) => [
       "buildx",
       "imagetools",

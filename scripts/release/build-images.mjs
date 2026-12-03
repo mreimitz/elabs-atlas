@@ -1,20 +1,26 @@
 #!/usr/bin/env node
 /**
- * Build the four release images for one version and one commit (contract A1/A4, step 3 of
- * A7, DG-391).
+ * Build the five release images for one version and one commit (contract A1/A4, step 3 of
+ * A7, DG-391; atlas-local DG-528).
  *
  * CLI:
  *   node scripts/release/build-images.mjs --channel edge|rc|stable [--rc N] [--commit <40 hex>]
  *     [--staging-registry <host[:port]/namespace>] [--dry-run]
  *
  * The images are IMAGE_ORDER (scripts/release/manifest.mjs): atlas, atlas-ops, atlas-render,
- * atlas-builder. Each is tagged locally `<image>:sha-<12 hex>`, the local source
+ * atlas-builder, atlas-local. Each is tagged locally `<image>:sha-<12 hex>`, the local source
  * scripts/release/push.mjs reads by default. The `docker build` arguments come from
  * imageBuildArgs (scripts/local-image.mjs) and the A4 label values from labelBuildArgs
  * (scripts/image-labels.mjs); the version, build name, schema, pack contract and source come
  * from releaseFacts (scripts/release/version.mjs). Nothing here computes them again. Every
  * image is labelled with the neutral pack: a release image is the neutral `atlas` (contract
  * A1), never the host's own pack.
+ *
+ * atlas-local (DG-528) is infra/local/Dockerfile built on this release's own atlas image, passed
+ * in as the `runtime` build context (`docker-image://` of atlas's target: the local tag below
+ * 1.0.0, the staging tag from 1.0.0, which the throwaway builder reads back per platform). It
+ * takes no label arguments: it inherits atlas's labels and baked release name, and the read-back
+ * below checks them like every other image's. IMAGE_ORDER builds atlas first.
  *
  * The build context is the working tree, so the working tree must be the commit: HEAD equals
  * --commit (when given) and `git status --porcelain` is empty, or the build is refused. The
@@ -35,7 +41,7 @@
  *     The builder is removed on every path, a failed build included.
  *
  * After the build every local image is read back (`docker image inspect`): every A4 label is
- * present, valid and equal to the release facts, and all four carry the same version,
+ * present, valid and equal to the release facts, and all five carry the same version,
  * revision, build and created values. Any difference refuses the build.
  *
  * Stdout on success: one JSON line {version, build, created, commit, channel, multiPlatform,
@@ -63,7 +69,10 @@ export const IMAGE_KINDS = Object.freeze({
   "atlas-ops": "ops",
   "atlas-render": "render",
   "atlas-builder": "builder",
+  "atlas-local": "local",
 });
+/** atlas-local is built on this image (its `runtime` build context). */
+const LOCAL_BASE = "atlas";
 const CREATED_LABEL = "org.opencontainers.image.created";
 const BUILD_LABEL = "org.atlas.build";
 
@@ -219,16 +228,26 @@ export function buildPlan({
   builderName,
 }) {
   const labels = { facts, created, pack: NEUTRAL_PACK };
+  const targetOf = (image) => {
+    const local = localTag(image, facts.commit);
+    return multiPlatform ? `${stagingRegistry}/${local}` : local;
+  };
+  if (IMAGE_ORDER.indexOf(LOCAL_BASE) > IMAGE_ORDER.indexOf("atlas-local"))
+    throw refuse(
+      "build_order_invalid",
+      `${LOCAL_BASE} must be built before atlas-local, which is built on it.`,
+    );
   const images = IMAGE_ORDER.map((image) => {
     const kind = IMAGE_KINDS[image];
     const local = localTag(image, facts.commit);
     const staging = multiPlatform ? `${stagingRegistry}/${local}` : undefined;
     const target = staging ?? local;
     const tags = {
-      managed: target,
+      managed: kind === "local" ? targetOf(LOCAL_BASE) : target,
       ops: target,
       render: target,
       builder: target,
+      local: target,
     };
     const [, ...rest] = imageBuildArgs(kind, tags, labels);
     const build = multiPlatform
@@ -311,7 +330,7 @@ function checkStagedIndex(result, ref, plan) {
 
 /**
  * Read the labels of every built local image back and refuse unless all are present, valid,
- * equal to the release facts, and identical across the four images.
+ * equal to the release facts, and identical across the five images.
  */
 export function readBackLabels(runner, plan, facts) {
   const problems = [];
@@ -357,7 +376,7 @@ export function readBackLabels(runner, plan, facts) {
 }
 
 /**
- * Build the four release images. Every command goes through `runner(command, args, options)`.
+ * Build the five release images. Every command goes through `runner(command, args, options)`.
  * @param {{
  *   channel: string, rc?: string, commit?: string, stagingRegistry?: string, dryRun?: boolean,
  *   runner?: Function, now?: Date, suffix?: string, log?: (line: string) => void,

@@ -64,6 +64,39 @@ test("atlas-builder is accepted but not required", () => {
   assert.deepEqual(validateManifest(manifest), []);
 });
 
+test("DG-528: atlas-local is accepted but not required, and listed last", () => {
+  const manifest = buildManifest({
+    facts: facts(),
+    images: {
+      "atlas-local": digest("5"),
+      ...images,
+      "atlas-builder": digest("4"),
+    },
+  });
+  assert.deepEqual(validateManifest(manifest), []);
+  assert.deepEqual(Object.keys(manifest.images), [
+    "atlas",
+    "atlas-ops",
+    "atlas-render",
+    "atlas-builder",
+    "atlas-local",
+  ]);
+  // Manifests written before atlas-local existed stay valid; an unknown image does not.
+  assert.deepEqual(
+    validateManifest(buildManifest({ facts: facts(), images })),
+    [],
+  );
+  assert.notDeepEqual(
+    validateManifest(
+      buildManifest({
+        facts: facts(),
+        images: { ...images, "atlas-other": digest("6") },
+      }),
+    ),
+    [],
+  );
+});
+
 test("a missing required image digest is refused, and named", () => {
   for (const name of Object.keys(images)) {
     const partial = { ...images };

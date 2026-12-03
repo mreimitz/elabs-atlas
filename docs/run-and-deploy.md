@@ -43,6 +43,24 @@ pnpm local:stop -v             # stop and delete the database and its secrets
 
 Details: [local Docker stack](managed-server.md#local-docker-stack-dg-102) and [local operations](local-operations.md).
 
+## Try Atlas on Docker Desktop (published images)
+
+To try Atlas without a checkout or a build, use the one file [`deploy/docker-desktop/compose.yaml`](../deploy/docker-desktop/compose.yaml) (DG-528). Save it in an empty folder and start it there with a release number; Docker Desktop pulls the release's published images (`ghcr.io/mreimitz/atlas-local`, `atlas-ops` and the stock `postgres:16`) and builds nothing. Then open http://localhost:6190 in Chrome or Edge.
+
+```sh
+ATLAS_VERSION=0.1.0-rc.2 docker compose up -d     # start, or update to that release
+docker compose down                               # stop; your diagrams stay
+docker compose down -v                            # stop and delete the database and its secrets
+```
+
+- `ATLAS_VERSION` is required: there is no `latest` tag. A release number pins one release; `rc` or `stable` follows that channel ([versions](release-artifacts.md#versions)).
+- `ATLAS_PORT=<port>` moves the app off 6190; the browser address follows it.
+- You are signed in automatically as "Local owner", an administrator; change your display name and picture in Settings. There is one person: anyone who can reach this computer's localhost can read and change everything, so the port is published on 127.0.0.1 only.
+- The Compose project is always named `atlas`, so the commands work from any folder that holds the file.
+- Everything else matches `pnpm local`: PostgreSQL 16 over verified TLS with secrets generated once on first start, the same database jobs, a read-only app container. Updates and backups from the browser are not available here (they need `pnpm local`'s operations service); they answer "not available".
+
+`atlas-local` is the release's own `atlas` image plus the local sign-in layer of `pnpm local` ([release artifacts](release-artifacts.md#images)).
+
 ## Run it with Microsoft sign-in
 
 A second stack runs the unchanged production image with Entra ID sign-in at https://localhost:<entraPort>. You need an app registration in your own tenant; copy `infra/local-entra/entra.env.example` to `.env.entra.local` (ignored by Git) and fill in its values, then:

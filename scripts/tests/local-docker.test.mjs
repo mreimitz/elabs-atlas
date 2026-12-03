@@ -228,10 +228,12 @@ test("the local layer is the runtime image plus the local entry files (the start
   assert.deepEqual(instructions(await text("infra/local/Dockerfile")), [
     "FROM runtime",
     "ENV NODE_ENV=development ATLAS_DEV_IDENTITY=1 ATLAS_DEV_IDENTITY_CONTAINER=1",
+    // DG-528: the published atlas-local names its release from the runtime image's own.
+    "ENV ATLAS_RELEASE_VERSION=${ATLAS_VERSION}",
     "COPY server/managed/dev-identity.mjs ./server/managed/",
-    "COPY infra/local/start-local.mjs infra/local/operations-gateway.mjs ./infra/local/",
+    "COPY infra/local/start-local.mjs infra/local/operations-gateway.mjs infra/local/init-secrets.sh ./infra/local/",
     "USER root",
-    "RUN mkdir -p /var/lib/atlas-local && chown node:node /var/lib/atlas-local",
+    "RUN mkdir -p /var/lib/atlas-local /var/lib/atlas-setup && chown node:node /var/lib/atlas-local /var/lib/atlas-setup",
     "USER node",
     'CMD ["node", "infra/local/start-local.mjs"]',
   ]);
@@ -243,6 +245,7 @@ test("the local layer is the runtime image plus the local entry files (the start
     "!server/managed/dev-identity.mjs",
     "!infra/local/start-local.mjs",
     "!infra/local/operations-gateway.mjs",
+    "!infra/local/init-secrets.sh",
   ]);
   // The entry point seeds from the release copy the runtime image carries.
   const entry = await text("infra/local/start-local.mjs");
@@ -388,6 +391,125 @@ test("compose: Azure's images and steps, in order, the app on loopback only", as
   assert.equal(state?.target, "/var/lib/atlas-local");
   assert.notEqual(state?.read_only, true);
   assert.ok("state" in compose.volumes);
+});
+
+test("DG-528: the Docker Desktop file runs published images only, on loopback, hardened, in order", async () => {
+  const raw = await text("deploy/docker-desktop/compose.yaml");
+  const compose = parse(raw, { merge: true });
+  const s = compose.services;
+  // A fixed project name, so `docker compose down -v` finds it from any folder holding the file.
+  assert.equal(compose.name, "atlas");
+  assert.deepEqual(Object.keys(s).sort(), [
+    "atlas",
+    "db",
+    "db-grants",
+    "db-roles-init",
+    "migrate",
+    "secrets",
+    "setup",
+  ]);
+  // Nothing is built and nothing reaches the Docker engine: no operations service, no socket.
+  assert.doesNotMatch(raw, /^\s*build:/m);
+  assert.doesNotMatch(raw, /docker\.sock/);
+  for (const [name, service] of Object.entries(s)) {
+    assert.equal(service.build, undefined, name);
+    assert.equal(service.pull_policy, undefined, name);
+    for (const volume of service.volumes ?? []) {
+      const source =
+        typeof volume === "string" ? volume.split(":")[0] : volume.source;
+      assert.ok(source in compose.volumes, `${name}: ${source}`);
+    }
+  }
+  // Only the release's published images (the version is required: there is no `latest`),
+  // plus the stock PostgreSQL 16 the source stack also uses.
+  const version =
+    "${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.2 docker compose up -d}";
+  const local = `ghcr.io/mreimitz/atlas-local:${version}`;
+  const ops = `ghcr.io/mreimitz/atlas-ops:${version}`;
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(s).map(([n, v]) => [n, v.image])),
+    {
+      setup: local,
+      secrets: "postgres:16",
+      db: "postgres:16",
+      "db-roles-init": ops,
+      migrate: ops,
+      "db-grants": ops,
+      atlas: local,
+    },
+  );
+  // Each step after the previous one succeeded.
+  const done = { condition: "service_completed_successfully" };
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(s).map(([n, v]) => [n, v.depends_on])),
+    {
+      setup: undefined,
+      secrets: { setup: done },
+      db: { secrets: done },
+      "db-roles-init": { db: { condition: "service_healthy" } },
+      migrate: { "db-roles-init": done },
+      "db-grants": { migrate: done },
+      atlas: { "db-grants": done },
+    },
+  );
+  // Only the app publishes a port, on the host's loopback, never the owner's 6181,
+  // and the browser origin names the same port.
+  for (const [name, service] of Object.entries(s))
+    if (name !== "atlas") assert.equal(service.ports, undefined, name);
+  assert.deepEqual(s.atlas.ports, ["127.0.0.1:${ATLAS_PORT:-6190}:8080"]);
+  assert.equal(
+    s.atlas.environment.ATLAS_LOCAL_ORIGIN,
+    "http://localhost:${ATLAS_PORT:-6190}",
+  );
+  assert.doesNotMatch(raw, /6181/);
+  // No operations service: the gateway answers "not available"; the release names itself.
+  assert.equal(s.atlas.environment.ATLAS_OPERATIONS_URL, undefined);
+  assert.equal(s.atlas.environment.ATLAS_RELEASE_VERSION, undefined);
+  assert.equal(s.atlas.environment.ATLAS_DATABASE_TLS, "verify");
+  assert.match(
+    s.atlas.entrypoint.at(-1),
+    /exec node infra\/local\/start-local\.mjs$/,
+  );
+  // Hardened; the secrets step keeps only what handing directories to their users needs.
+  for (const name of [
+    "setup",
+    "atlas",
+    "db-roles-init",
+    "migrate",
+    "db-grants",
+  ]) {
+    assert.equal(s[name].read_only, true, name);
+    assert.deepEqual(s[name].cap_drop, ["ALL"], name);
+    assert.deepEqual(s[name].security_opt, ["no-new-privileges:true"], name);
+  }
+  assert.equal(s.secrets.read_only, true);
+  assert.deepEqual(s.secrets.cap_drop, ["ALL"]);
+  assert.deepEqual(s.secrets.cap_add, ["CHOWN", "DAC_OVERRIDE", "FOWNER"]);
+  assert.deepEqual(s.secrets.security_opt, ["no-new-privileges:true"]);
+  for (const name of ["setup", "secrets"])
+    assert.equal(s[name].network_mode, "none", name);
+  // The secrets script comes from the release's own image, so it never drifts.
+  assert.deepEqual(s.setup.entrypoint, [
+    "cp",
+    "/app/infra/local/init-secrets.sh",
+    "/var/lib/atlas-setup/init-secrets.sh",
+  ]);
+  assert.deepEqual(s.secrets.entrypoint, ["/bin/sh", "/setup/init-secrets.sh"]);
+  assert.deepEqual(s.setup.volumes, ["setup:/var/lib/atlas-setup"]);
+  assert.deepEqual(s.secrets.volumes, ["setup:/setup:ro", "secrets:/secrets"]);
+  // Each service reads only its own secrets, as in the source stack.
+  const subpath = (name) =>
+    s[name].volumes.find((v) => v.source === "secrets")?.volume?.subpath;
+  assert.deepEqual(
+    ["db", "db-roles-init", "migrate", "db-grants", "atlas"].map(subpath),
+    ["postgres", "roles", "migrate", "roles", "app"],
+  );
+  const state = s.atlas.volumes.find((v) => v.source === "state");
+  assert.equal(state?.target, "/var/lib/atlas-local");
+  // The header says how to start, stop and delete the data.
+  assert.match(raw, /ATLAS_VERSION=\S+ docker compose up -d/);
+  assert.match(raw, /docker compose down +stop; the data stays/);
+  assert.match(raw, /docker compose down -v +stop and delete/);
 });
 
 test("the local handler leaves POST /api/v1/copies to the managed server, which mounts it (DG-109)", async (t) => {

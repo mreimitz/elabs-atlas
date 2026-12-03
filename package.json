@@ -57,6 +57,8 @@
     "smoke:convert": "node scripts/smoke-convert-image.mjs",
     "image:builder": "node scripts/local-image.mjs builder",
     "smoke:builder": "node scripts/smoke-builder-image.mjs",
+    "image:local": "node scripts/local-image.mjs local",
+    "smoke:local": "node scripts/smoke-local-image.mjs",
     "builder:parity": "node scripts/builder-parity.mjs",
     "infra:lint": "bash scripts/deploy/lint.sh",
     "local:entra": "bash infra/local-entra/start.sh",

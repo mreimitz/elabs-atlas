@@ -39,6 +39,8 @@ export const IMAGE_ORDER = [
   "atlas-ops",
   "atlas-render",
   "atlas-builder",
+  // DG-528: the single-person image of the Docker Desktop stack, built on the release's atlas.
+  "atlas-local",
 ];
 export const CONTRACT_KEYS = ["pack", "api", "mcp", "environment"];
 /** The A6 headings, in order, below the title. */

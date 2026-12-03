@@ -32,9 +32,10 @@
  *      override that differs is refused with the bump to commit first. Confirmation comes
  *      before the build because the version is baked into the image labels. Edge has no
  *      proposal; its version `0.0.0-edge.<12 hex>` is confirmed the same way.
- *   3. Build: scripts/release/build-images.mjs (four images, `<image>:sha-<12 hex>`).
- *   4. Smokes: scripts/smoke-{managed,ops,render,builder}-image.mjs, each given its image tag
- *      as its first argument (every smoke reads its tag from argv[2]).
+ *   3. Build: scripts/release/build-images.mjs (five images, `<image>:sha-<12 hex>`).
+ *   4. Smokes: scripts/smoke-{managed,ops,render,builder,local}-image.mjs, each given its image
+ *      tag as its first argument (every smoke reads its tag from argv[2]); the local smoke also
+ *      gets the release's atlas-ops tag as its second, for the database jobs of its stack.
  *   5. Upgrade check (scripts/release/upgrade-check.mjs --new-ops --previous --version
  *      --previous-ops), then scripts/release/push.mjs --channel --registry (--source-registry
  *      for a multi-platform build). Nothing is pushed unless step 2's confirmation was given
@@ -98,12 +99,17 @@ import { checkRegistry, compareVersions, registrySaysAbsent } from "./push.mjs";
 import { releaseName } from "./version.mjs";
 
 export const CHANGE_KINDS = Object.freeze(["breaking", "added", "changed"]);
-/** Step 4: each smoke script with the image it checks (A7 names managed, ops and render). */
+/**
+ * Step 4: each smoke script with the images it is given, in argument order (A7 names managed,
+ * ops and render). The first is the image it checks; the local smoke (DG-528) also runs the
+ * release's atlas-ops for the database jobs of its stack.
+ */
 export const SMOKES = Object.freeze([
   ["scripts/smoke-managed-image.mjs", "atlas"],
   ["scripts/smoke-ops-image.mjs", "atlas-ops"],
   ["scripts/smoke-render-image.mjs", "atlas-render"],
   ["scripts/smoke-builder-image.mjs", "atlas-builder"],
+  ["scripts/smoke-local-image.mjs", "atlas-local", "atlas-ops"],
 ]);
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** The build name pattern of schema/release-manifest.v1.json. */
@@ -522,7 +528,10 @@ export async function release({
       ? ["--staging-registry", stagingRegistry]
       : []),
   ];
-  const smokeRuns = SMOKES.map(([script, image]) => [script, [images[image]]]);
+  const smokeRuns = SMOKES.map(([script, ...names]) => [
+    script,
+    names.map((image) => images[image]),
+  ]);
   const upgradeBase = [
     "--new-ops",
     images["atlas-ops"],

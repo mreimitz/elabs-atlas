@@ -82,10 +82,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# The run builds <image>:sha-<12 hex> for the four images and removes them on exit. If any of
+# The run builds <image>:sha-<12 hex> for the five images and removes them on exit. If any of
 # those tags already exists locally it is the owner's, so refuse before anything is started.
 short="${commit:0:12}"
-for image in atlas atlas-ops atlas-render atlas-builder; do
+for image in atlas atlas-ops atlas-render atlas-builder atlas-local; do
   if docker image inspect "$image:sha-$short" >/dev/null 2>&1; then
     echo "Refused: the local image $image:sha-$short already exists and the run would delete it on cleanup. Remove or retag it yourself, then run again." >&2
     exit 4

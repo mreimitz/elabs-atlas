@@ -411,7 +411,10 @@ test("a moving minor, major or stable tag never moves backwards; it is skipped",
     writes(fake.calls).filter((args) => args[2] === "create"),
     IMAGE_ORDER.map((image) => create(`${registry}/${image}:1.3`, image)),
   );
-  assert.equal(lines.filter((line) => line.startsWith("Skipped")).length, 8);
+  assert.equal(
+    lines.filter((line) => line.startsWith("Skipped")).length,
+    IMAGE_ORDER.length * 2,
+  );
 });
 
 test("a moving minor tag pointing at a newer patch is skipped, an older one moves", () => {

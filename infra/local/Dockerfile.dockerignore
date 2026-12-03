@@ -3,3 +3,4 @@
 !server/managed/dev-identity.mjs
 !infra/local/start-local.mjs
 !infra/local/operations-gateway.mjs
+!infra/local/init-secrets.sh

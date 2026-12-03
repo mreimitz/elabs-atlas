@@ -82,6 +82,9 @@ function world({
   // DG-497: what the registry says about the previous ops tag, and whether its pull works.
   registryRead = { status: 0, stdout: '{"digest":"sha256:1"}', stderr: "" },
   pull = { status: 0, stdout: "", stderr: "" },
+  // What the registry says about the previous runtime tag, read only after the ops tag was
+  // reported absent (a first release has neither).
+  runtimeRead = { status: 0, stdout: '{"digest":"sha256:2"}', stderr: "" },
 } = {}) {
   const events = [];
   const runner = (command, args, options = {}) => {
@@ -108,7 +111,8 @@ function world({
       throw new Error(`unexpected git ${key}`);
     }
     if (command === "docker") {
-      if (args[0] === "buildx") return registryRead;
+      if (args[0] === "buildx")
+        return args.at(-1) === previousImage ? runtimeRead : registryRead;
       if (args[0] === "pull") return pull;
       throw new Error(`unexpected docker ${args.join(" ")}`);
     }
@@ -398,6 +402,80 @@ test("a previous ops tag the registry reports absent skips the rollback check wi
     upgrade[1].slice(1),
     "the record names the upgrade check as it ran",
   );
+});
+
+test("a first release, with neither previous tag in the registry, skips the upgrade check and still pushes", async () => {
+  const w = world({
+    registryRead: {
+      status: 1,
+      stdout: "",
+      stderr: `ERROR: ${previousOps}: not found\n`,
+    },
+    runtimeRead: {
+      status: 1,
+      stdout: "",
+      stderr: `ERROR: ${previousImage}: not found\n`,
+    },
+  });
+  const logged = [];
+  const result = await release({
+    ...base,
+    confirm: "0.4.0",
+    runner: w.runner,
+    fs: w.fs,
+    log: (line) => logged.push(line),
+  });
+  const ran = runs(w.events).map(([, command, args]) => [command, args]);
+  assert.ok(
+    !ran.some(([, args]) => args[0].endsWith("upgrade-check.mjs")),
+    "no upgrade check ran",
+  );
+  assert.ok(
+    ran.some(([, args]) => args[0] === "scripts/release/push.mjs"),
+    "the images were pushed",
+  );
+  assert.ok(
+    ran.some(([, args]) => args[0] === "scripts/release/manifest.mjs"),
+    "the manifest was written",
+  );
+  assert.equal(result.upgradeCheck.status, "skipped");
+  assert.match(result.upgradeCheck.reason, /no previous release/);
+  assert.ok(
+    logged.some(
+      (line) => line.startsWith("Skipped: ") && line.includes(previousImage),
+    ),
+    "the skip is stated in the task's output",
+  );
+  const record = JSON.parse(
+    writes(w.events).find(([, path]) => path?.endsWith("release-run.json"))[2],
+  );
+  assert.deepEqual(record.upgradeCheck, result.upgradeCheck);
+  assert.ok(
+    !record.commands.some(([file]) => file.endsWith("upgrade-check.mjs")),
+    "the record names no upgrade check",
+  );
+});
+
+test("an unreadable previous runtime tag after an absent ops tag stops the release before the push", async () => {
+  const w = world({
+    registryRead: {
+      status: 1,
+      stdout: "",
+      stderr: `ERROR: ${previousOps}: not found\n`,
+    },
+    runtimeRead: {
+      status: 1,
+      stdout: "",
+      stderr: "error getting credentials - err: exit status 1\n",
+    },
+  });
+  await assert.rejects(
+    release({ ...base, confirm: "0.4.0", runner: w.runner, fs: w.fs }),
+    (error) => error.code === "release_previous_unreadable",
+  );
+  const ran = runs(w.events).map(([, , args]) => args[0]);
+  assert.ok(!ran.includes("scripts/release/upgrade-check.mjs"));
+  assert.ok(!ran.includes("scripts/release/push.mjs"), "nothing pushed");
 });
 
 test("a failed registry read or a failed pull of an existing tag stops the release before the upgrade check", async () => {

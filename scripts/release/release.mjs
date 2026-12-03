@@ -48,7 +48,10 @@
  *      database, the workflow rollback of DG-496. Only when the registry answers that the tag
  *      does not exist (a first release) is the rollback check skipped: the reason is logged
  *      and recorded in release-run.json (`previousOps`). Any other failed read or a failed
- *      pull stops the release (lead's choice, 2026-11-30).
+ *      pull stops the release (lead's choice, 2026-11-30). When the ops tag is absent and the
+ *      registry reports the previous runtime tag (--previous-image) absent too, there is no
+ *      previous release at all: the upgrade check is skipped, logged and recorded in
+ *      release-run.json (`upgradeCheck`), and the plan names no upgrade check.
  *   6. Manifest: scripts/release/manifest.mjs with the digests push.mjs printed and
  *      --build, the build name build-images.mjs stamped into org.atlas.build (and read back),
  *      so the manifest, the note and the labels carry one build name.
@@ -236,6 +239,33 @@ export function fetchPreviousOps(runner, image, log = () => {}) {
   }
   log(`Pulled ${image} for the workflow rollback check.`);
   return { image, status: "pulled" };
+}
+
+/**
+ * Step 5, a first release: asked only after the previous ops tag was reported absent. True
+ * when the registry also reports the previous runtime tag absent, so there is no previous
+ * release to upgrade from; false when the tag exists. Any other failed read refuses.
+ */
+export function previousRuntimeAbsent(runner, image) {
+  const read = runStep(
+    runner,
+    "docker",
+    [
+      "buildx",
+      "imagetools",
+      "inspect",
+      "--format",
+      "{{json .Manifest}}",
+      image,
+    ],
+    { capture: true },
+  );
+  if (read.status === 0) return false;
+  if (registrySaysAbsent(read.stderr, image)) return true;
+  throw refuse(
+    "release_previous_unreadable",
+    `Reading ${image} from the registry failed: ${read.stderr.trim() || `exit ${String(read.status)}`}. Only a tag the registry reports as absent skips the upgrade check; nothing was pushed.`,
+  );
 }
 
 function git(runner, ...args) {
@@ -603,14 +633,28 @@ export async function release({
   // Step 5: upgrade check, then push.
   log("Step 5/6: upgrade check, then push.");
   plan.previousOps = fetchPreviousOps(runner, previousOps, log);
-  if (plan.previousOps.status === "skipped") upgradeArgs = upgradeBase;
   const upgradeAt = plan.commands.findIndex(([file]) =>
     file.endsWith("upgrade-check.mjs"),
   );
-  plan.commands[upgradeAt] = ["scripts/release/upgrade-check.mjs", upgradeArgs];
-  node(runner, "scripts/release/upgrade-check.mjs", upgradeArgs, {
-    step: "Upgrade check (upgrade-check.mjs)",
-  });
+  if (
+    plan.previousOps.status === "skipped" &&
+    previousRuntimeAbsent(runner, previousImage)
+  ) {
+    // A first release: neither previous tag exists, so there is nothing to upgrade from.
+    const reason = `${previousImage} does not exist in the registry either (a first release): there is no previous release to upgrade from, so the upgrade check is skipped.`;
+    log(`Skipped: ${reason}`);
+    plan.upgradeCheck = { status: "skipped", reason };
+    plan.commands.splice(upgradeAt, 1);
+  } else {
+    if (plan.previousOps.status === "skipped") upgradeArgs = upgradeBase;
+    plan.commands[upgradeAt] = [
+      "scripts/release/upgrade-check.mjs",
+      upgradeArgs,
+    ];
+    node(runner, "scripts/release/upgrade-check.mjs", upgradeArgs, {
+      step: "Upgrade check (upgrade-check.mjs)",
+    });
+  }
   const digests = lastJsonLine(
     node(runner, "scripts/release/push.mjs", pushArgs, {
       capture: true,

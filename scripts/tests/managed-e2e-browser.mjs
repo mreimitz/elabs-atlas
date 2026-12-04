@@ -62864,9 +62864,9 @@ async function searchModalWalk(browser, origin, { name }) {
       surface.dark === (theme === DARK),
       surface.color,
     );
-    // The open animation scales the frame: measure once it has finished.
+    // Wait for the dialog's own opening animation; child loaders may be cancelled as data arrives.
     await search.evaluate((el) =>
-      Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      Promise.allSettled(el.getAnimations().map((a) => a.finished)),
     );
     const frame = await search.boundingBox();
     check(

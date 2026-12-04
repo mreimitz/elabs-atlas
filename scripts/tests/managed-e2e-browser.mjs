@@ -41595,9 +41595,20 @@ async function toolbarsWalk(origin, { admin, adminName }) {
     await admin.keyboard.press("Alt+F10");
     await verify(
       `${who} (${theme}): Alt+F10 moves the focus into the bubble`,
-      () => expect.poll(focusIn, { timeout: 5000 }).toBe("bubble"),
+      async () => {
+        await expect.poll(focusIn, { timeout: 5000 }).toBe("bubble");
+        await expect(bubble.locator('[data-tool="bold"]')).toBeFocused();
+      },
     );
     await admin.keyboard.press("ArrowRight");
+    // Roving focus moves in a later task. Prove that move before Escape returns to the text.
+    await verify(
+      `${who} (${theme}): ArrowRight moves from Bold to Italic in the bubble`,
+      () =>
+        expect(bubble.locator('[data-tool="italic"]')).toBeFocused({
+          timeout: 5000,
+        }),
+    );
     await admin.keyboard.press("Escape");
     await verify(
       `${who} (${theme}): Escape gives the text the focus back, the selection kept`,

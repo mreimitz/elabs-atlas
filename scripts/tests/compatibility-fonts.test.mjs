@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { fontNotices } from "../../server/font-notices.mjs";
 import { stringify } from "yaml";
 import {
   parseTemplate,
@@ -62,4 +64,31 @@ test("the registered compatibility family is valid in an authored story template
   );
   assert.equal(parsed.manifest.fonts.family, family);
   assert.ok(SHIPPED_FONTS.includes(family));
+});
+
+test("the full font notice survives the hosted and viewer CSS processing pipeline", async () => {
+  const notice = (
+    await readFile(`${root}src/fonts/inter-3.19/OFL.txt`, "utf8")
+  ).trim();
+  const result = await build({
+    configFile: false,
+    root,
+    publicDir: false,
+    logLevel: "silent",
+    plugins: [tailwindcss()],
+    css: { postcss: { plugins: [fontNotices()] } },
+    build: {
+      write: false,
+      minify: true,
+      assetsInlineLimit: Infinity,
+      rollupOptions: {
+        input: `${root}scripts/tests/fixtures/compatibility-fonts.css`,
+      },
+    },
+  });
+  const css = result.output.find((entry) =>
+    entry.fileName.endsWith(".css"),
+  ).source;
+  assert.ok(css.includes(notice), "the complete unmodified font license ships");
+  assert.equal((css.match(/@font-face\s*{/g) ?? []).length, 2);
 });

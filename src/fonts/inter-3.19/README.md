@@ -12,6 +12,8 @@ Font version: `Version 3.019;git-0a5106e0b`.
 Files are copied byte for byte from `Inter Web/` in that archive. `OFL.txt` is its
 unmodified `LICENSE.txt`; the same notice is retained in the CSS so self-contained
 viewer exports carry it with the embedded font files.
+The build's font-notice plugin restores the full notice after Tailwind processing, before
+minification and asset hashing. Hosted assets and offline viewer templates keep the license.
 
 SHA-256:
 

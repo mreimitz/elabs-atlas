@@ -27,6 +27,7 @@ import {
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { buildViewer, liveFile } from "./build-viewer.mjs";
 import { buildManagedEngine } from "./build-managed-engine.mjs";
+import { fontNotices } from "../server/font-notices.mjs";
 import {
   CORPORATE_THEME,
   CORPORATE_THEME_NAME,
@@ -135,6 +136,7 @@ export async function buildManaged({
     configFile: false,
     envFile: false,
     publicDir: false,
+    css: { postcss: { plugins: [fontNotices()] } },
     plugins: [managedBuildBoundary(), atlasPack(), react(), tailwindcss()],
     build: { outDir: output, emptyOutDir: true, sourcemap: false },
   });

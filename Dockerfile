@@ -14,6 +14,7 @@ COPY schema/arch-diagram.v1.schema.json schema/managed-api.v1.json schema/organi
 COPY scripts/build-managed.mjs scripts/build-managed-engine.mjs scripts/build-viewer.mjs ./scripts/
 COPY scripts/managed-release-sources.mjs ./scripts/
 COPY server/authoring-guidance.mjs server/catalog-core.mjs server/catalog-hierarchy.mjs server/compose-edits.mjs server/tables-and-keys-erd.mjs ./server/
+COPY server/font-notices.mjs ./server/
 COPY server/organization-pack.mjs server/organization-pack-plugin.mjs server/pack-catalog-files.mjs server/organization-pack-starters.mjs server/organization-pack-decorations.mjs ./server/
 COPY server/managed/ ./server/managed/
 COPY src/ ./src/

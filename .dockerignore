@@ -55,6 +55,7 @@
 !server/catalog-core.mjs
 !server/catalog-hierarchy.mjs
 !server/compose-edits.mjs
+!server/font-notices.mjs
 !server/organization-pack.mjs
 !server/organization-pack-plugin.mjs
 !server/pack-catalog-files.mjs

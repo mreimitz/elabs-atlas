@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../server/organization-pack-plugin.mjs";
+import { fontNotices } from "../server/font-notices.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -103,6 +104,7 @@ export async function buildViewer({ writePublic = false } = {}) {
     publicDir: false,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     resolve: { alias: [{ find: /^tailwindcss$/, replacement: tailwindEntry }] },
+    css: { postcss: { plugins: [fontNotices()] } },
     plugins: [
       {
         name: "embedded-viewer-adapters",

@@ -306,7 +306,7 @@ export async function runFigureModelWalk(origin, { admin, adminName }, deps) {
     // it (the still hidden from assistive technology), the live host's, the title then the hint.
     const liveName = `${title}${/[.!?]$/.test(title) ? "" : "."} ${LIVE_KEY_HINT}`;
     const namedAsTitle = (drawn) =>
-      drawn.live === "live" && drawn.stillHidden
+      (drawn.live === "live" || drawn.live === "drawn") && drawn.stillHidden
         ? drawn.label === null && drawn.liveLabel === liveName
         : drawn.label === title;
     const canvasCheck = (where, drawn) =>

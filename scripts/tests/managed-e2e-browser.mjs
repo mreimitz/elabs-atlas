@@ -41602,13 +41602,32 @@ async function toolbarsWalk(origin, { admin, adminName }) {
     await verify(
       `${who} (${theme}): Escape gives the text the focus back, the selection kept`,
       async () => {
-        await expect.poll(focusIn, { timeout: 5000 }).toBe("text");
-        await expect
-          .poll(() => admin.evaluate(() => String(window.getSelection())), {
-            timeout: 5000,
-          })
-          .toBe(`keyed${suffix}`);
-        await expect(bubble).toBeVisible();
+        try {
+          await expect.poll(focusIn, { timeout: 5000 }).toBe("text");
+          await expect
+            .poll(() => admin.evaluate(() => String(window.getSelection())), {
+              timeout: 5000,
+            })
+            .toBe(`keyed${suffix}`);
+          await expect(bubble).toBeVisible();
+        } catch (error) {
+          console.log(
+            "Toolbar Escape failure state:",
+            JSON.stringify({
+              focus: await focusIn(),
+              expectedSelection: `keyed${suffix}`,
+              ...(await admin.evaluate(() => ({
+                selection: String(window.getSelection()),
+                activeTag: document.activeElement?.tagName,
+                activeRole: document.activeElement?.getAttribute("role"),
+                activeSlot: document.activeElement?.getAttribute("data-slot"),
+                tooltipCount:
+                  document.querySelectorAll('[role="tooltip"]').length,
+              }))),
+            }),
+          );
+          throw error;
+        }
       },
     );
     await word(`Last line ${suffix}.`).click();
@@ -47975,6 +47994,9 @@ async function documentWebFiguresWalk(origin, { admin, adminName }) {
   // The reload sampler: armed for one load, it keeps the Web pane's scroll height from the first
   // frame that draws the closing paragraph, each change with its time and the busy placeholders.
   await admin.addInitScript(() => {
+    // Figure frames and temporary about:blank pages have opaque origins that deny storage.
+    if (window !== window.top || !/^https?:$/.test(window.location.protocol))
+      return;
     if (sessionStorage.getItem("atlas-e2e-figure-heights") !== "arm") return;
     sessionStorage.removeItem("atlas-e2e-figure-heights");
     const samples = [];
@@ -56589,17 +56611,73 @@ async function homePinNinthRefusedWalk(origin, { admin, adminName }) {
 }
 
 /**
- * DG-495 (item step 4): "Your published work" counts what readers do. The administrator
- * publishes a document in a team folder shared with Chris and Dana, then saves a draft after
- * it. Opening their own draft leaves the figure where it was (own views follow the statistics
- * rules: the owner's draft views are never counted); Chris and then Dana each open the
- * publication, and the owner's views30d rises by one each time. Two readers, not one, so the
- * document is likely among the three rows Home shows whatever other published work the
- * administrator holds at that point of the walk; the row is then read from Home itself.
+ * DG-495: "Your published work" counts readers, excluding the owner's own draft view.
+ * A fresh author publishes one document, saves a draft, and watches two readers raise
+ * views30d from zero to two. With no competing publications, the same row must appear
+ * among the three rows Home shows. The step owns its server, profiles and database.
  */
-async function homePublishedWorkCountsWalk(
+async function homePublishedWorkCountsWalk(browser) {
+  const countsHarness = startDevManagedHarness(["--no-seed"], {
+    logFile: join(out, "home-published-counts-server.log"),
+  });
+  const profiles = [];
+  let started;
+  try {
+    started = await waitForHarnessEvent(
+      countsHarness,
+      (event) => event.event === "dev-managed-ready",
+      "the published-work count fixture's readiness",
+    );
+    const users = Object.fromEntries(
+      started.users.map((user) => [user.key, user]),
+    );
+    for (const key of ["alex", "bea", "chris", "dana"]) {
+      const { page } = await person(browser, `published-counts-${key}`);
+      profiles.push(page);
+      pages.push(page);
+      await signIn(page, started.origin, users[key].displayName);
+    }
+    // The administrator owns converted catalog entries even without starter content.
+    // The ordinary author owns only the publication this step creates.
+    const [folderCreator, admin, reader, second] = profiles;
+    const empty = await api(admin, "GET", "/api/v1/me/published?limit=10");
+    check(
+      "Your published work: the isolated author starts without competing publications",
+      empty.status === 200 && empty.body?.items?.length === 0,
+      `${empty.status} ${JSON.stringify(empty.body)}`,
+    );
+    return await homePublishedWorkCountsInTenant(started.origin, {
+      admin,
+      adminName: users.bea.displayName,
+      folderCreator,
+      reader,
+      readerName: users.chris.displayName,
+      second,
+      secondName: users.dana.displayName,
+    });
+  } finally {
+    for (const page of profiles)
+      await page
+        .context()
+        .close()
+        .catch(() => {});
+    const stopped = await stopDevManagedHarness(countsHarness);
+    const container =
+      started?.database?.container ??
+      countsHarness.events.find(
+        (event) => event.event === "dev-managed-database",
+      )?.container;
+    record(
+      "Your published work: its isolated hosted mode and database stop cleanly",
+      stopped.code === 0 && (!container || (await containerGone(container))),
+      JSON.stringify({ ...stopped, container: container ?? null }),
+    );
+  }
+}
+
+async function homePublishedWorkCountsInTenant(
   origin,
-  { admin, adminName, reader, readerName, second, secondName },
+  { admin, adminName, folderCreator, reader, readerName, second, secondName },
 ) {
   const who = `${adminName}: Your published work`;
   const people = [admin, reader, second];
@@ -56622,7 +56700,7 @@ async function homePublishedWorkCountsWalk(
   const self = await principal(session?.subject?.displayName ?? adminName);
   const chris = await principal(readerName);
   const dana = await principal(secondName);
-  const folder = await api(admin, "POST", "/api/v1/folders", {
+  const folder = await api(folderCreator, "POST", "/api/v1/folders", {
     parentId: null,
     name: `E2E published work ${suffix}`,
     accessMode: "restricted",
@@ -56662,7 +56740,7 @@ async function homePublishedWorkCountsWalk(
     {
       expectedPublicationId: null,
       submittedRevisionId: firstRevisionId,
-      comment: "Approved by its author (end-to-end proof).",
+      comment: "Approved for the published-work proof.",
     },
     { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
   );
@@ -56690,7 +56768,7 @@ async function homePublishedWorkCountsWalk(
       approved.status === 201 &&
       drafted.status === 201 &&
       Boolean(published.body?.publicationId),
-    `${folder.status} ${created.status} ${proposal.status} ${approved.status} ${drafted.status} ${published.body?.publicationId ?? "no publication"}`,
+    `${folder.status} ${created.status} ${proposal.status} ${approved.status} ${drafted.status} ${published.body?.publicationId ?? "no publication"}; approval ${JSON.stringify(approved.body).slice(0, 1000)}`,
   );
 
   /** The owner's row for the document from the read Home uses (up to `limit` rows), or null. */
@@ -99868,13 +99946,8 @@ function walkSteps(origin) {
     adminAndReader(homePinAccessLostWalk),
     admin(homePinNinthRefusedWalk),
     // DG-495: a reader's view counts in Your published work; the owner's own draft view does not.
-    step(homePublishedWorkCountsWalk, async (w) =>
-      homePublishedWorkCountsWalk(origin, {
-        ...(await w.admin()),
-        ...(await chris(w)),
-        second: await w.page("dana"),
-        secondName: PEOPLE.dana,
-      }),
+    step(homePublishedWorkCountsWalk, () =>
+      homePublishedWorkCountsWalk(browser),
     ),
     // DG-494: Featured on Home (shown first with the label, then withdrawn) and the announcement
     // line (dismissed by one account, still there for another): Dana is the second account,

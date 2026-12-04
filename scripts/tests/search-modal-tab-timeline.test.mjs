@@ -49,6 +49,11 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 window.ResizeObserver = globalThis.ResizeObserver;
+globalThis.IntersectionObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 window.matchMedia ??= () => ({
   matches: false,
   addEventListener() {},
@@ -211,6 +216,8 @@ test("DG-514: the window's bars for an open kind tab are that kind's series and 
   const field = document.querySelector('[role="dialog"] input');
   assert.ok(field, "the search window is open");
   await typeInto(field, "orders");
+  // Let the real result preview settle before switching tabs, even on a fast machine.
+  await act(async () => wait(200));
 
   assert.deepEqual(bars(), [2, 0, 3], "All draws the whole timeline");
   assert.equal(sum(bars()), tabCount("all"));

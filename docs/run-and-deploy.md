@@ -45,10 +45,12 @@ Details: [local Docker stack](managed-server.md#local-docker-stack-dg-102) and [
 
 ## Try Atlas on Docker Desktop (published images)
 
+The current published candidate is **[0.1.0-rc.3](releases/0.1.0-rc.3/release-note.md)**. All five images are available for `linux/amd64` and `linux/arm64`; the [release manifest](releases/0.1.0-rc.3/release-manifest.json) and [immutable image references](releases/0.1.0-rc.3/image-refs.json) identify this exact release.
+
 To try Atlas without a checkout or a build, use the one file [`deploy/docker-desktop/compose.yaml`](../deploy/docker-desktop/compose.yaml) (DG-528). Save it in an empty folder and start it there with a release number; Docker Desktop pulls the release's published images (`ghcr.io/mreimitz/atlas-local`, `atlas-ops` and the stock `postgres:16`) and builds nothing. Then open http://localhost:6190 in Chrome or Edge.
 
 ```sh
-ATLAS_VERSION=0.1.0-rc.2 docker compose up -d     # start, or update to that release
+ATLAS_VERSION=0.1.0-rc.3 docker compose up -d     # start, or update to that release
 docker compose down                               # stop; your diagrams stay
 docker compose down -v                            # stop and delete the database and its secrets
 ```

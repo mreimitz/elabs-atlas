@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0-rc.3",
+  "build": "1.261204.85322",
+  "commit": "a3be1ed8317753d276496284f4ef7d5a5426492e",
+  "channel": "rc",
+  "schema": 129,
+  "packContract": {
+    "oldest": 2,
+    "current": 2
+  },
+  "runtimeBase": "node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c",
+  "migration": {
+    "added": [],
+    "previousReleaseRuns": true
+  },
+  "contractChanges": {
+    "pack": "none",
+    "api": "added: independent document-design drafts; existing requests stay compatible",
+    "mcp": "added: 4.33.0 adds independent document-design drafts and bounded print design controls",
+    "environment": "none"
+  },
+  "images": {
+    "atlas": "sha256:9c6f82207310a4b5670f3d32f865f7cc6505c033b02425ba4b08d20c7b7022bb",
+    "atlas-ops": "sha256:e19be095d732b9301f2084c1e3d22975c7812f661723227d99b3c75d970ed4a7",
+    "atlas-render": "sha256:eda66dca1d7fb0d3370ea3c9893e9986abd033b8c1a9f7a9bca0b18b9576219d",
+    "atlas-builder": "sha256:423bd30adf5427827c4d4b9b6587a40385781d3415de48703c69e6aa678a1837",
+    "atlas-local": "sha256:53165264a960b8ed8849bec97d50d3f72cc904a4297b66b26fa5e3a792e5210e"
+  }
+}

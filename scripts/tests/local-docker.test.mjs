@@ -423,7 +423,7 @@ test("DG-528: the Docker Desktop file runs published images only, on loopback, h
   // Only the release's published images (the version is required: there is no `latest`),
   // plus the stock PostgreSQL 16 the source stack also uses.
   const version =
-    "${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.2 docker compose up -d}";
+    "${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.3 docker compose up -d}";
   const local = `ghcr.io/mreimitz/atlas-local:${version}`;
   const ops = `ghcr.io/mreimitz/atlas-ops:${version}`;
   assert.deepEqual(

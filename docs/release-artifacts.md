@@ -1,6 +1,8 @@
 # Release artifacts
 
-Status: the release name, the release manifest and the release-note skeleton are written by scripts (DG-389). Image labels and the version route's `release` field are built by the other deliverables of the same item (DG-389), not by the scripts on this page. The builder image and the `atlas` command are built locally (DG-390). The build, push and release scripts of DG-391 exist and are tested against a recording stand-in for Docker; no release has yet been run against a registry (see [Release path](#release-path)). What remains is listed under [Still planned](#still-planned). This page is the current form of contract A of the open-source distribution research (RS-35); it covers what DG-389 and DG-390 build.
+The current published candidate is **[0.1.0-rc.3](releases/0.1.0-rc.3/release-note.md)**, from commit `a3be1ed8317753d276496284f4ef7d5a5426492e`, build `1.261204.85322`. Its [release manifest](releases/0.1.0-rc.3/release-manifest.json) and [immutable image references](releases/0.1.0-rc.3/image-refs.json) record all five images. Each is published for `linux/amd64` and `linux/arm64`; version and source labels were read back on both platforms. Five native image smokes and all five upgrade compatibility checks against rc.2 passed. The release notes retain the database timing failure and outstanding complete browser proof; package publication does not establish complete production readiness.
+
+This page describes the core artifact release workflow. Publishing packages does not deploy an application.
 
 ## Images
 
@@ -12,7 +14,19 @@ Status: the release name, the release manifest and the release-note skeleton are
 | `atlas-builder` | Build tool for editions: the Atlas sources, pinned dependencies and `atlas`. Never deployed.                                                           | `Dockerfile`, builder stage                       |
 | `atlas-local`   | Single-person Atlas for Docker Desktop: `atlas` plus the automatic sign-in as "Local owner" (DG-528). Serves a port on 127.0.0.1 only; never deployed. | `infra/local/Dockerfile` on the release's `atlas` |
 
-Every image of one release carries the same version and commit. The registry release task builds the first three; it does not build `atlas-builder` until DG-391, and the release manifest keeps it optional. `atlas-local` is built on the release's own `atlas` image, so it inherits its labels and names its release from that image's version; it is the image `deploy/docker-desktop/compose.yaml` runs ([run and deploy](run-and-deploy.md#try-atlas-on-docker-desktop-published-images)).
+Every image of one release carries the same version and commit. The core artifact release workflow builds all five. The manifest schema keeps the builder and local images optional so manifests from older releases remain valid. `atlas-local` is built on the release's own `atlas` image, so it inherits its labels and names its release from that image's version; it is the image `deploy/docker-desktop/compose.yaml` runs ([run and deploy](run-and-deploy.md#try-atlas-on-docker-desktop-published-images)).
+
+### Published image references
+
+| Image           | Immutable reference                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `atlas`         | `ghcr.io/mreimitz/atlas@sha256:9c6f82207310a4b5670f3d32f865f7cc6505c033b02425ba4b08d20c7b7022bb`         |
+| `atlas-ops`     | `ghcr.io/mreimitz/atlas-ops@sha256:e19be095d732b9301f2084c1e3d22975c7812f661723227d99b3c75d970ed4a7`     |
+| `atlas-render`  | `ghcr.io/mreimitz/atlas-render@sha256:eda66dca1d7fb0d3370ea3c9893e9986abd033b8c1a9f7a9bca0b18b9576219d`  |
+| `atlas-builder` | `ghcr.io/mreimitz/atlas-builder@sha256:423bd30adf5427827c4d4b9b6587a40385781d3415de48703c69e6aa678a1837` |
+| `atlas-local`   | `ghcr.io/mreimitz/atlas-local@sha256:53165264a960b8ed8849bec97d50d3f72cc904a4297b66b26fa5e3a792e5210e`   |
+
+Each image also has the fixed tag `0.1.0-rc.3`. The moving `rc` tag currently resolves to this candidate; pin the version or digest for a repeatable installation. The release manifest's `runtimeBase` is the Node base an edition builds on, not the `atlas` application image.
 
 ## Versions
 
@@ -42,7 +56,7 @@ Every image carries these labels. The values come from the release facts above.
 
 Every image of one release carries the same values, the render image included: its `org.atlas.pack` names the release's pack although it compiles in no pack (owner decision 2026-11-21: all images carry the same release facts). The one exception is `atlas-builder`, whose `org.atlas.pack` is always `neutral`, the only pack it carries. `pnpm image:managed`, `image:ops`, `image:render` and `image:builder` take the values from `scripts/release/version.mjs` and the host-resolved pack; `pnpm image:local` builds `<imagePrefix>-local-test` on top of `pnpm image:managed`'s image and takes its labels from it. `pnpm image:labels` then reads them back from the first four with `docker image inspect` and exits 1 on a missing, empty or wrong label, and 2 when it could not run (docker or one of the images absent).
 
-An image built without the build arguments carries placeholder values, so a plain local `docker build` still works. Passing the arguments in the registry release task is planned (DG-391).
+An image built without the build arguments carries placeholder values, so a plain local `docker build` still works. The core artifact release workflow supplies these arguments and reads the labels back before publication.
 
 ## The version route
 
@@ -52,7 +66,7 @@ An image built without the build arguments carries placeholder values, so a plai
 
 `node scripts/release/manifest.mjs` writes the machine-readable form of a release, `release-manifest.json`, and the note skeleton, `release-note.md`, into `--out-dir`. The manifest is checked against [`schema/release-manifest.v1.json`](../schema/release-manifest.v1.json) (JSON Schema 2020-12) before anything is written; an invalid manifest, including a required image without a digest, exits 1 with the problems on stderr and writes nothing.
 
-Fields: `version`, `build`, `commit`, `channel`, `schema` (database schema version), `packContract` (`oldest`, `current`), `runtimeBase` (`image@sha256:...`), `migration` (`added`: schema versions added since the previous release; `previousReleaseRuns`: whether the previous release still runs afterwards), `contractChanges` (`pack`, `api`, `mcp`, `environment`: `none` or the change and what the operator does) and `images` (name to `sha256:` digest). `atlas`, `atlas-ops` and `atlas-render` must each have a digest; `atlas-builder` is optional until it exists (DG-390), and so is `atlas-local` (DG-528), so a manifest of an earlier release stays valid.
+Fields: `version`, `build`, `commit`, `channel`, `schema` (database schema version), `packContract` (`oldest`, `current`), `runtimeBase` (`image@sha256:...`), `migration` (`added`: schema versions added since the previous release; `previousReleaseRuns`: whether the previous release still runs afterwards), `contractChanges` (`pack`, `api`, `mcp`, `environment`: `none` or the change and what the operator does) and `images` (name to `sha256:` digest). `atlas`, `atlas-ops` and `atlas-render` must each have a digest; `atlas-builder` and `atlas-local` are optional for compatibility with earlier manifests; the current release includes both.
 
 Inputs the script does not invent:
 
@@ -146,7 +160,7 @@ Any failed step stops the run before the push; Ctrl-C ends it with exit 130. `--
 - **Confirmation.** Nothing is built or pushed without the owner's confirmation. On a terminal the script asks: `y` accepts the proposal, a typed version overrides it. Without a terminal, `--confirm <exact version>` is required. Either way the confirmed version must equal the version the commit builds; otherwise the script stops and asks for that version to be committed to `package.json` first.
 - **Edge.** `--channel edge` is refused without `--public-launch`, and only for the newest local `main` (the commit must equal `refs/heads/main`). Edge takes no contract changes.
 - **Migrations.** When the commit adds migrations since `--previous-ref`, `--previous-release-runs true|false` is required.
-- **Previous image.** `--previous-image` is the previous runtime image by its tag, `[<registry>/]atlas:<tag>`; a digest or another repository is refused before anything runs, because the previous `atlas-ops` tag is named from it.
+- **Previous image.** Pull the previous runtime image locally before starting: the upgrade check runs offline with `--pull never`. `--previous-image` is the previous runtime image by its tag, `[<registry>/]atlas:<tag>`; a digest or another repository is refused before anything runs, because the previous `atlas-ops` tag is named from it.
 
 The workflow `.github/workflows/release-artifacts.yml` is the same command on a runner: a manual trigger only, its job switched off (`if: false`), its steps a checkout, Node, the pinned dependencies, the registry sign-in through a secret reference, and `node scripts/release/release.mjs`. GitHub Actions stay off until the owner asks; a fresh runner has no proof stamp, so the proof evidence for a workflow run is still an open owner decision.
 
@@ -164,13 +178,10 @@ ATLAS_PROOF_REGISTRY_IMAGE='registry:2@sha256:<pinned digest>' bash scripts/rele
 
 Run it from a clean checkout of the commit to prove. Exit 0 means every step behaved as expected; 2 means the digest was not given; 3 means the engine cannot reach the registry (nothing built); 4 means a local `<image>:sha-<12 hex>` tag of the commit, or a local tag under the run's registry prefix, already exists, which the run would delete on cleanup, so it refuses before starting anything.
 
-Not live-proven yet: a real build, smoke and push into a registry, the multi-platform build through a staging registry, and the workflow. The tests run every command against a recording stand-in for Docker and git.
+The published rc.3 artifacts above provide real registry, multi-platform build, native-smoke and previous-release upgrade evidence. The throwaway-registry script is a separate diagnostic and was not run as part of that publication. The disabled GitHub release workflow has not been exercised by this release.
 
-## Still planned
+## Remaining acceptance
 
-- Building `atlas-builder` in the registry release task, which still builds the first three (the release path above builds all five and names them in the manifest): DG-391.
 - The pack test kit in the builder and checking a pack's declared Atlas range: DG-392.
-- A live release through the release path above (a real build, smoke and push into a registry, and the multi-platform build from 1.0.0): DG-391.
-- The upgrade guarantee (contract A5) as a tested promise: not yet.
-
-Until those exist, nothing here claims that a release has been published to a registry.
+- The upgrade guarantee from 1.0.0 (contract A5) remains a separate acceptance boundary. The rc.3 check proves compatibility with the tested rc.2 images, not every earlier release or future migration.
+- The GitHub release workflow remains disabled; enabling and proving it needs the existing owner decision on runner proof evidence.

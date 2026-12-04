@@ -2,6 +2,16 @@
 
 An edition is an organization's own build of Atlas: a pack plus a declaration that pins one released Atlas. This page is the proposed contract C for the edition repository: the declaration and its check (C2), the Dockerfile and its labels (C3), the deploy folders `deploy/compose` and `deploy/azure` (C4), the five build, test and release steps with the workflow file that runs them and the deploy kit of step 5 (C5), and the image tag (C6). It becomes the current contract when DG-393 completes. Everything below is implemented and tested against stand-ins for Docker, Azure and curl; the workflow file is left disabled, and neither target has yet been rolled out on a real engine or Azure account by the kit (DG-456).
 
+## Current published core
+
+The current published candidate is **[0.1.0-rc.3](releases/0.1.0-rc.3/release-note.md)**. Use its [release manifest](releases/0.1.0-rc.3/release-manifest.json) and [immutable image references](releases/0.1.0-rc.3/image-refs.json). When updating an edition, change `atlas.version`, `atlas.builder` and the copied release manifest together:
+
+- `atlas.version`: `0.1.0-rc.3`.
+- `atlas.builder`: `ghcr.io/mreimitz/atlas-builder:0.1.0-rc.3@sha256:423bd30adf5427827c4d4b9b6587a40385781d3415de48703c69e6aa678a1837`.
+- `atlas.runtime`: the manifest's `runtimeBase`, `node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c`. This is the Node base, separate from the core's `atlas` application image.
+
+Take the operations and render image digests from that same manifest. It accepts pack contract 2 and supports database schema 129, with no migration delta over rc.2. Run the edition's own checks before deployment; the release notes retain the candidate's verification limitations. The template's invented example values still need replacing for each edition.
+
 ## Where the template lives
 
 `edition-template/` in this repository is the template. An organization copies it, replaces the values and adds its pack as `pack/<id>/`. It holds no Atlas source.

@@ -212,3 +212,24 @@ An organization changes its **theme** and **seed content** and nothing else. Bot
 Work is planned in the [planning bundle](planning/index.md), an Open Knowledge Format folder managed by the tool in `.claude/okf/`. Agent instructions for Claude Code, Codex and other assistants are in [`.claude/CLAUDE.md`](.claude/CLAUDE.md) and [AGENTS.md](AGENTS.md).
 
 On GitHub, the CI workflow checks every push and pull request; the release workflows are switched off.
+
+## Attribution
+
+Atlas is built on the work of many open-source communities. Its shared interface comes from [elabs-components](https://github.com/mreimitz/elabs-components) (brand-ui), whose UI foundation is **[shadcn/ui](https://github.com/shadcn-ui/ui)** and **[Radix UI](https://github.com/radix-ui/primitives)**. Their component implementations, source ownership model and accessible interaction primitives underpin the interface.
+
+We are especially grateful to these projects and their contributors:
+
+- **[React Flow](https://reactflow.dev/)** for the interactive diagram canvas, nodes and connections.
+- **[Eclipse Layout Kernel / elkjs](https://github.com/kieler/elkjs)** for automatic diagram layout.
+- **[Monaco Editor](https://github.com/microsoft/monaco-editor)** for source editing.
+- **[Milkdown](https://github.com/Milkdown/milkdown)** and **[ProseMirror](https://prosemirror.net/)** for visual Markdown editing and the document editing model.
+- **[Linejig](https://github.com/37degree-studio/linejig)** and **[Three.js](https://threejs.org/)** for interactive illustrations and their 3D rendering.
+- **[Paged.js](https://pagedjs.org/)** for document pagination, and **[Docling](https://github.com/docling-project/docling)** for document import and conversion.
+- **[D3](https://d3js.org/)** and **[visx](https://github.com/airbnb/visx)** for tree layout and the visualization foundations used by the shared chart components.
+- **[TanStack](https://tanstack.com/)** for data fetching, tables and efficient rendering of large collections, directly and through the shared components.
+- **[Better Auth](https://github.com/better-auth/better-auth)** for authentication, passkeys and enterprise identity integrations.
+- **[Lucide](https://lucide.dev/)** for interface icons, **[Inter](https://rsms.me/inter/)** for typography, and **[Shiki](https://shiki.style/)** for syntax highlighting in the shared editor components.
+
+Atlas also relies on [React](https://react.dev/), [Tailwind CSS](https://tailwindcss.com/), [Node.js](https://nodejs.org/), [PostgreSQL](https://www.postgresql.org/), and [Playwright](https://playwright.dev/)/[Chromium](https://www.chromium.org/) for its application, styling, server, storage and rendering foundations.
+
+Further credits and licence notices are recorded in [NOTICE](NOTICE), [third-party icons](THIRD_PARTY_ICONS.md), and the [elabs-components attribution list](https://github.com/mreimitz/elabs-components/blob/main/ATTRIBUTION.md).

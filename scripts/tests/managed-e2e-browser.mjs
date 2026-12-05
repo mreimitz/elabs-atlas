@@ -45089,12 +45089,18 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
       }
     }
     await admin.setViewportSize({ width: 1280, height: 1000 });
-    // From 2000 px the inspector was docked and open; at 1280 the workspace is still at least
-    // 1040 px wide, so it stays docked (docs/document-reader.md: "Where the available workspace
+    // From 2000 px the inspector was docked and open. At 1280 the workspace is the viewport less
+    // the explorer, which an earlier step may have left wide (280 px gives 1000 px), so whether
+    // it docks depends on that width (docs/document-reader.md: "Where the available workspace
     // is narrower than 1040 pixels ... the inspector opens over the document"). Its state is read
     // once it has placed itself, not while the resize still moves it under the pointer.
     await placed();
-    await expect(inspector).not.toHaveAttribute("data-overlay");
+    const available = await admin
+      .locator('[data-slot="document-contents-layout"]')
+      .evaluate((layout) => layout.getBoundingClientRect().width);
+    if (available < 1040)
+      await expect(inspector).toHaveAttribute("data-overlay", "");
+    else await expect(inspector).not.toHaveAttribute("data-overlay");
     if ((await inspector.getAttribute("data-state")) === "open")
       await inspector
         .getByRole("button", { name: "Close document panel" })

@@ -3,109 +3,40 @@
 // built-in modules and files of their own checks folder. `atlas pack check` refuses a check that
 // imports anything else, naming the import.
 //
+// This file is the kit's contract: KIT_VERSION, the 1.0 prepared views defined below, and one
+// re-export per capability module (core.mjs, server.mjs, render.mjs, fixtures.mjs,
+// build-results.mjs, validation.mjs, harness.mjs). A capability adds or renames its names in its
+// own module; the façade names live in surfaces/node.mjs and surfaces/vite.mjs. A planned name
+// is published already and refuses with PackTestKitError until it ships (errors.mjs).
+//
 // The kit names what a check may reach: the active pack as the build sees it, a pack's files, a
 // published list of core modules by name (`core`), of Vite-loaded source modules by name
 // (`testServer().load`), of core data files by name (`coreFile`), and a few prepared views. A
 // name stays as long as the kit's major version does; the path behind it is the core's business.
 // Every core module is imported lazily, so the kit loads wherever Atlas runs (the builder image
-// carries no core tests; a name whose file is absent fails when it is asked for, naming it).
+// carries no core tests; a name whose file is absent fails when it is asked for, naming it). The
+// data the kit reads that the builder keeps out of /app (the authoring package's sources, the
+// presentation fixtures) is staged in the builder at test-kit/data/ (test-kit/data.mjs).
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { core, loadPack } from "./core.mjs";
+import { PackTestKitError } from "./errors.mjs";
+
+export { PackTestKitError } from "./errors.mjs";
+export * from "./core.mjs";
+export * from "./server.mjs";
+export * from "./render.mjs";
+export * from "./fixtures.mjs";
+export * from "./build-results.mjs";
+export * from "./validation.mjs";
+export * from "./harness.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The kit's own version: removing or renaming a published name needs a new major version. */
 export const KIT_VERSION = "1.1.0";
-
-/** The core modules a check may import with `core(name)`, name to repository path or package. */
-export const CORE_MODULES = Object.freeze({
-  "organization-pack": "server/organization-pack.mjs",
-  "pack-decorations": "server/organization-pack-decorations.mjs",
-  "pack-starters": "server/organization-pack-starters.mjs",
-  "catalog-core": "server/catalog-core.mjs",
-  "corporate-theme": "src/themes/corporate/corporate-theme.mjs",
-  "document-designs": "src/themes/corporate/document-designs.mjs",
-  "drawing-palette": "src/themes/drawing-palette.mjs",
-  "theme-resolution": "src/spec/theme-resolution.mjs",
-  "theme-css": "src/spec/theme-css.mjs",
-  "colour-contrast": "src/spec/colour-contrast.mjs",
-  "illustration-palette": "src/illustration/kit/file-palette.mjs",
-  "illustration-authoring": "src/illustration/authoring/index.mjs",
-  "illustration-samples": "src/illustration/authoring/samples.mjs",
-  "story-template": "server/managed/story-template.mjs",
-  "story-source": "server/managed/story-source.mjs",
-  "story-envelope": "server/managed/story-envelope.mjs",
-  "story-compile": "server/managed/story-compile.mjs",
-  "story-preview": "server/managed/story-preview.mjs",
-  "story-look": "server/managed/story-look.mjs",
-  "story-import": "server/managed/story-import.mjs",
-  "design-catalog": "server/managed/design-catalog.mjs",
-  "content-compatibility": "server/managed/content-compatibility.mjs",
-  "starter-seed": "server/managed/starter-seed.mjs",
-  "mcp-prompts": "server/managed/mcp/prompts.mjs",
-  // The production build's output: `atlas build` (or `pnpm build:managed`) writes it.
-  "content-engine": ".managed/content-engine.mjs",
-  // Source checkout only: the presentation fixture comparison of the core tests.
-  "presentation-fixtures": "scripts/tests/helpers/presentation-fixtures.mjs",
-  yaml: "yaml",
-});
-
-/** The source modules `testServer().load(name)` loads through Vite, name to repository path. */
-export const SERVER_MODULES = Object.freeze({
-  "kind-chrome": "src/chrome/kind-chrome.ts",
-  "release-notes": "src/settings/release-notes.ts",
-  // Source checkout only: the starter compile entries of the core tests.
-  "tree-starters-entry": "scripts/tests/fixtures/tree-starters-entry.ts",
-  "marketecture-entry": "scripts/tests/fixtures/marketecture-entry.ts",
-});
-
-/** The core files and folders `coreFile(name)` names, name to repository path. */
-export const CORE_FILES = Object.freeze({
-  "base-starters": "workspace/starters",
-  "design-artwork": "public/icons/design",
-  "served-skills": "mcp/skills",
-  "default-tokens.light":
-    "node_modules/@elabs-ai/components-tokens/dist/themes/light.css",
-  "default-tokens.dark":
-    "node_modules/@elabs-ai/components-tokens/dist/themes/dark.css",
-});
-
-/** A use of the kit it does not offer: an unknown name. */
-export class PackTestKitError extends Error {
-  constructor(message) {
-    super(`Pack test kit: ${message}`);
-    this.name = "PackTestKitError";
-  }
-}
-
-const named = (list, kind, name) => {
-  if (!Object.hasOwn(list, name))
-    throw new PackTestKitError(
-      `${kind} "${name}" is not published (published: ${Object.keys(list).join(", ")})`,
-    );
-  return list[name];
-};
-
-/** A named core module (CORE_MODULES), imported in plain Node; a bare name is a package. */
-export function core(name) {
-  const path = named(CORE_MODULES, "core module", name);
-  return import(
-    path.includes("/") ? pathToFileURL(join(root, path)).href : path
-  );
-}
-
-/** The absolute path of a named core file or folder (CORE_FILES). */
-export function coreFile(name) {
-  return join(root, named(CORE_FILES, "core file", name));
-}
-
-/** The active pack (`ATLAS_PACK` or the default rule), or pack `id`, as the build loads it. */
-export async function loadPack({ id, env = process.env } = {}) {
-  const { loadOrganizationPack } = await core("organization-pack");
-  return loadOrganizationPack({ root, env, ...(id ? { id } : {}), log: null });
-}
 
 /** The ids of every pack present in this checkout, sorted. */
 export function packs() {
@@ -141,48 +72,6 @@ export async function packFile(path, { id, layered = true, env } = {}) {
   if (existsSync(own)) return own;
   const base = join(root, "pack", "neutral", path);
   return layered && existsSync(base) ? base : null;
-}
-
-/**
- * A Vite test server over the source tree: `load(name)` loads a module of SERVER_MODULES; call
- * `close()` when done (for example in `after`). Each server has its own cache and opens no socket.
- */
-export async function testServer() {
-  const { createServer, mergeConfig } = await import("vite");
-  const cacheDir = mkdtempSync(join(tmpdir(), "atlas-pack-kit-vite-"));
-  let server;
-  try {
-    server = await createServer(
-      mergeConfig(
-        {
-          root,
-          configFile: false,
-          logLevel: "error",
-          appType: "custom",
-          cacheDir,
-          optimizeDeps: { noDiscovery: true, include: [] },
-          server: { middlewareMode: true, hmr: false, ws: false },
-        },
-        {},
-      ),
-    );
-  } catch (error) {
-    rmSync(cacheDir, { recursive: true, force: true });
-    throw error;
-  }
-  return {
-    load: (name) =>
-      server.ssrLoadModule(
-        join(root, named(SERVER_MODULES, "server module", name)),
-      ),
-    async close() {
-      try {
-        await server.close();
-      } finally {
-        rmSync(cacheDir, { recursive: true, force: true });
-      }
-    },
-  };
 }
 
 /**
@@ -234,26 +123,6 @@ export async function starterCatalogEntries({ env } = {}) {
     pathToFileURL(join(root, "scripts/build-managed.mjs")).href
   );
   return entries(root, env ? { env } : {});
-}
-
-/** The organization words every pack's guard section declares (source checkout only). */
-export async function organizationWords() {
-  const { readGuard } = await import(
-    pathToFileURL(join(root, "scripts/check-organization-words.mjs")).href
-  );
-  return readGuard(root).words.filter((word) => word.trim().length > 0);
-}
-
-/**
- * The authoring package as the active pack builds it (source checkout only): its pack
- * `markers` (key to text) and its `files` (`{ path, content }`).
- */
-export async function authoringPackage() {
-  const { build, packBuildOptions } = await import(
-    pathToFileURL(join(root, "scripts/authoring-package.mjs")).href
-  );
-  const options = await packBuildOptions(root);
-  return { markers: options.markers, files: build(root, options).files };
 }
 
 /** Stable print validation for source-free edition checks. No browser or core paths needed. */

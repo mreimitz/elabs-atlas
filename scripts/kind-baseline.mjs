@@ -21,10 +21,15 @@
 //
 // Organization pack: inputs, catalog entries and snapshots that only the active pack's content
 // makes meaningful live in `pack/<id>/checks/fixtures/` (dialect fixtures in `dialect/`, the rest
-// in `kind-baseline/` laid out like this folder; scripts/tests/helpers/dialect-fixtures.mjs). The
-// tool layers them over the base files by name and keeps every key as it is (`fixtures/<name>`,
+// in `kind-baseline/` laid out like this folder; test-kit/fixtures/layers.mjs). The tool layers
+// them over the base files by name and keeps every key as it is (`fixtures/<name>`,
 // `corpus/<rel>`), so a snapshot value never depends on where its input lives. `--update` writes
 // each snapshot back to the file of its input's origin; another pack never sees the pack's ones.
+//
+// The pack test kit's layoutHarness() publishes this script and the other measurement scripts
+// (layout-baseline, layout-quality, acts-measure), so they import only kit modules and read their
+// fixtures through the kit's data (test-kit/data.mjs): a source checkout reads them in place, the
+// builder image its staged copy under test-kit/data/.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -39,10 +44,12 @@ import {
   layeredCorpus,
   layeredDialectFixtures,
   packFixturesPath,
-} from "./tests/helpers/dialect-fixtures.mjs";
+} from "../test-kit/fixtures/layers.mjs";
+import { dataRoot } from "../test-kit/data.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-export const baselineDir = join(root, "scripts/fixtures/kind-baseline");
+/** scripts/fixtures/kind-baseline/, or the builder image's staged copy (test-kit/data.mjs). */
+export const baselineDir = dataRoot("kind-baseline");
 /** The active pack's part of this folder (`compile.json`, `managed.json`, `catalog.json`, `corpus/`). */
 export const packBaselineDir = packFixturesPath("kind-baseline");
 /** The frozen corpus as the active pack layers it: one temporary folder (read it, never write). */

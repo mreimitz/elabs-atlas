@@ -7,12 +7,12 @@ import {
   expected,
   isBaseFixture,
   lintFiles,
-} from "./helpers/presentation-fixtures.mjs";
+} from "../../test-kit/presentation-fixtures.mjs";
 import { MEASURED_RUNNER_FIXTURES } from "./helpers/presentation-measured.mjs";
 
 // DG-221 step 7: every fixture of the presentation linter against its expected.json entry
 // (RS-18 fixture README), under the hand-written contract. The matching rules live in
-// helpers/presentation-fixtures.mjs, shared with the DG-222 test of the derived contract.
+// test-kit/presentation-fixtures.mjs (the kit's presentation-fixtures view), shared with the DG-222 test of the derived contract.
 
 test("every fixture has an expected.json entry and every entry a fixture", () => {
   const files = ["pilot-ai-analysis.md", ...lintFiles].sort();

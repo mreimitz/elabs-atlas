@@ -101,7 +101,7 @@ export function topOverlaps(boxes) {
 }
 
 export async function loadMeasure() {
-  const { ssrTestServer } = await import("./tests/helpers/vite-server.mjs");
+  const { ssrTestServer } = await import("../test-kit/vite-server.mjs");
   const root = fileURLToPath(new URL("../", import.meta.url));
   const server = await ssrTestServer(root);
   const load = (path) => server.ssrLoadModule(`${root}src/${path}`);

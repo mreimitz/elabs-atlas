@@ -1115,10 +1115,12 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
     (m) => [m[1].split("@")[0], m[2]],
   );
   // DG-390: the pack-independent `source` stage feeds the in-tree build and the builder.
+  // DG-529: `test-kit-data` stages the pack test kit's data the builder copies.
   assert.deepEqual(stages, [
     ["node:22-bookworm-slim", "source"],
     ["source", "build"],
     ["build", "ops-build"],
+    ["source", "test-kit-data"],
     ["source", "builder"],
     ["node:22-bookworm-slim", "ops"],
     ["node:22-bookworm-slim", "runtime"],

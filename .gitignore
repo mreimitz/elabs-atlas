@@ -25,6 +25,8 @@ public/viewer.live.json
 
 # Private compiled server engine; built from source for the managed image.
 .managed/
+# The pack test kit's staged data (test-kit/data.mjs); only the builder image carries a copy.
+/test-kit/data/
 
 # pnpm dev:managed keeps its secrets in ~/.elabs-dev/, outside the repository (Vite
 # serves the repository root); never commit a copy placed here.

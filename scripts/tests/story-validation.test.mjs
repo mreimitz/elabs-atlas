@@ -9,7 +9,7 @@ import {
   expected,
   isBaseFixture,
   resolverFor,
-} from "./helpers/presentation-fixtures.mjs";
+} from "../../test-kit/presentation-fixtures.mjs";
 import { readTestFixture } from "./helpers/dialect-fixtures.mjs";
 import { resolveSection, storyFixtures } from "./helpers/story-fixtures.mjs";
 import {
@@ -21,7 +21,7 @@ import {
 
 // DG-227: the validation the hosted MCP story tools answer with reproduces every fixture's
 // expectation: each presentation fixture its expected.json entries (the matching rules of
-// helpers/presentation-fixtures.mjs), each story fixture its `<name>.expected.json` envelope
+// test-kit/presentation-fixtures.mjs), each story fixture its `<name>.expected.json` envelope
 // and story-stage diagnostics. An expected.json entry of the organization's own deck names a file
 // of the active pack's checks; that pack's check (pack/<id>/checks/story-validation.test.mjs)
 // runs it against the contract its icons name.

@@ -25,6 +25,8 @@ import {
   readEdition,
 } from "./edition-image.mjs";
 import {
+  coreFolders,
+  corePathProbes,
   packCheckFiles,
   packCheckLinks,
   packCheckSources,
@@ -398,7 +400,7 @@ export function devPlan(options, env = process.env) {
 /**
  * Run the command; returns the exit code (`atlas dev` with the default runner: a promise of it).
  * @param {string[]} argv
- * @param {{env?: object, stdout?: Function, stderr?: Function, run?: Function, runDev?: Function, packRoot?: string, git?: Function, now?: () => Date}} [deps]
+ * @param {{env?: object, stdout?: Function, stderr?: Function, run?: Function, runDev?: Function, packRoot?: string, probeScan?: Function, git?: Function, now?: () => Date}} [deps]
  */
 export function main(argv, deps = {}) {
   const {
@@ -410,6 +412,7 @@ export function main(argv, deps = {}) {
     // `runDev`, dev uses `run` too.
     runDev = deps.run ? undefined : runForwardingSignals,
     packRoot = root,
+    probeScan = corePathProbes,
     git = gitText,
   } = deps;
   let parsed;
@@ -540,6 +543,28 @@ export function main(argv, deps = {}) {
       stderr(`Pack ${id}: its checks import outside the pack test kit.\n`);
       return 1;
     }
+    // A path literal into the core is a warning, not a refusal: the check still runs. So is a
+    // probe scan that fails (a parser or folder read that throws): it is skipped, named.
+    let probes = [];
+    try {
+      probes = probeScan({
+        root: packRoot,
+        id,
+        folders: coreFolders(root, packRoot),
+      });
+    } catch (error) {
+      stderr(
+        `Pack ${id}: probe scan skipped (${error?.message ?? error}); its checks still run.\n`,
+      );
+    }
+    for (const { file, line, literal, folder } of probes)
+      stderr(
+        `${file}:${line}: warning: "${literal}" names ${folder === "." ? "the repository root" : `the core folder ${folder}`}; a pack check reads the core through ${PACK_TEST_KIT}.\n`,
+      );
+    if (probes.length > 0)
+      stderr(
+        `Pack ${id}: ${probes.length} warning${probes.length === 1 ? "" : "s"}; its checks name core folders.\n`,
+      );
     if (files.length > 0) {
       // The same flags `pnpm test` gives the pack checks (they import CSS-bearing modules).
       const result = run(

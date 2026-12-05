@@ -44,6 +44,26 @@
 !scripts/dev-sso-fake.mjs
 !scripts/saml-certificate.mjs
 !scripts/illustration-author.mjs
+# The pack test kit's data (test-kit/data.mjs): the authoring package tool and the sources it
+# builds from; the served skills and the presentation fixtures are allowed below the
+# exclusions. The builder carries the data only as its staged copy, test-kit/data/.
+!scripts/authoring-package.mjs
+!scripts/authoring-package-launch.mjs
+!schema/illustration-build.v1.json
+!mcp/authoring-package.json
+!docs/illustration-authoring.md
+# The pack test kit's harnesses (test-kit/harness.mjs): the organization words guard, and the
+# file catalog and the dialect v2 and story template schemas of the kit's schema and catalog
+# checks of a pack.
+!scripts/check-organization-words.mjs
+# The measurement scripts of the kit's layoutHarness() (their fixtures are kit data, below).
+!scripts/kind-baseline.mjs
+!scripts/layout-baseline.mjs
+!scripts/layout-quality.mjs
+!scripts/acts-measure.mjs
+!server/catalog-fs.mjs
+!schema/arch-diagram.v2.schema.json
+!schema/story-template.v1.json
 !scripts/release/
 !scripts/release/version.mjs
 !infra/
@@ -93,6 +113,7 @@
 !workspace/components/**/*.yaml
 # Explicit exclusions apply even below allowed directories.
 **/.env*
+**/.git
 **/.git/**
 **/.local/evidence/**
 **/.agents/**
@@ -124,6 +145,97 @@ pack/*/split/**
 pack/*/checks
 pack/*/checks/**
 pack/README.md
+# The pack test kit's data again (see above): the served skill files and the core fixtures the
+# kit carries (test-kit/data.mjs, FIXTURE_DATA), which the SKILL.md and tests exclusions above
+# would otherwise drop. The story player's screenshot baselines and Vite entries stay out. A
+# tests/ folder nested below these admitted data folders is admitted on purpose: it is part of
+# the data, and the exclusions below still keep its test files, keys and env files out.
+!mcp/skills/**
+!tests/fixtures/presentations/**
+!tests/fixtures/stories/**
+!tests/fixtures/story-ops/**
+!tests/fixtures/design/**
+!tests/fixtures/story-player/*.md
+!tests/fixtures/story-player/*.yaml
+!tests/fixtures/story-player/*.json
+!tests/fixtures/story-player/*.mjs
+!tests/story-template-harness/fixtures.mjs
+!scripts/fixtures/kind-baseline/**
+!scripts/fixtures/layout-baseline/**
+!scripts/fixtures/layout-quality/**
+!scripts/tests/fixtures/banking-model.json
+# The explicit exclusions again, below those folders: the last matching line wins, so without
+# them an env file, key, credential, node_modules, .git or test file there would enter. Only
+# SKILL.md and the tests folders themselves are left out, since the served skills and the
+# fixtures are what the lines above admit.
+**/.env*
+**/.git
+**/.git/**
+**/.local/evidence/**
+**/.agents/**
+**/.codex/**
+**/.skills/**
+**/AGENTS.md
+**/node_modules/**
+**/__fixtures__/**
+**/__fixtures__
+**/__tests__/**
+**/__tests__
+**/*.test.*
+**/*.spec.*
+**/*credentials*
+**/*.pem
+**/*.key
+# The dialect fixtures the kit carries sit below a __fixtures__ folder, which the lines above
+# refuse: admitted after them, with the explicit exclusions repeated below in turn. The source
+# stage's `COPY src/` therefore carries them too (the builder holds the same files under
+# test-kit/data/dialect/); the runtime image copies only the build's output. Every other
+# __fixtures__ folder stays out.
+!src/spec/dialect/__fixtures__/**
+**/.env*
+**/.git
+**/.git/**
+**/.local/evidence/**
+**/.agents/**
+**/.codex/**
+**/.skills/**
+**/AGENTS.md
+**/node_modules/**
+**/__tests__/**
+**/__tests__
+**/*.test.*
+**/*.spec.*
+**/*credentials*
+**/*.pem
+**/*.key
+# The two exclusions the block above leaves out, SKILL.md and the tests folders, scoped to the
+# dialect fixtures: unscoped they would drop the served skills and the core fixtures admitted
+# before the second block (a match on a parent folder counts).
+src/spec/dialect/__fixtures__/**/SKILL.md
+src/spec/dialect/__fixtures__/**/tests
+# Only the top level of the dialect fixtures is kit data: a __fixtures__ folder nested below it
+# stays out, as every other __fixtures__ folder does.
+src/spec/dialect/__fixtures__/**/__fixtures__
+src/spec/dialect/__fixtures__/**/__fixtures__/**
+# The measurement scripts' fixtures (scripts/fixtures/kind-baseline, layout-baseline and
+# layout-quality, admitted above) and the dialect fixtures hold diagram data only: agent and
+# reader instructions, a tests folder, SSH keys and npm settings below them stay out. Scoped to
+# those folders, since the served skills and the core fixtures admitted before the second block
+# carry SKILL.md, README.md and tests/ paths on purpose.
+scripts/fixtures/*/**/CLAUDE.md
+scripts/fixtures/*/**/README.md
+scripts/fixtures/*/**/SKILL.md
+scripts/fixtures/*/**/tests
+scripts/fixtures/*/**/tests/**
+scripts/fixtures/*/**/id_rsa*
+scripts/fixtures/*/**/.npmrc
+src/spec/dialect/__fixtures__/**/CLAUDE.md
+src/spec/dialect/__fixtures__/**/README.md
+src/spec/dialect/__fixtures__/**/id_rsa*
+src/spec/dialect/__fixtures__/**/.npmrc
+# The image stages the kit's data itself; a local copy never enters the build.
+test-kit/data
+test-kit/data/**
 # The local Entra stack's certificate folder (compose.entra.yaml).
 infra/local-entra/certs
 infra/local-entra/certs/**

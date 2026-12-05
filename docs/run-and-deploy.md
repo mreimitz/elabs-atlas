@@ -8,7 +8,7 @@ This repository is the neutral core: it names no organization and runs with the 
 
 ## Requirements
 
-Node.js 20 or newer, pnpm 9.15.4 (through Corepack) and Docker (for PostgreSQL and the container images).
+Node.js 22.15 or newer, pnpm 9.15.4 (through Corepack) and Docker (for PostgreSQL and the container images).
 
 ## Run it on a developer machine
 

@@ -28,7 +28,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ssrTestServer } from "./tests/helpers/vite-server.mjs";
+import { ssrTestServer } from "../test-kit/vite-server.mjs";
 import {
   canonical,
   frozenCatalog,
@@ -36,10 +36,12 @@ import {
   loadFile,
   splitByOrigin,
 } from "./kind-baseline.mjs";
-import { packFixturesPath } from "./tests/helpers/dialect-fixtures.mjs";
+import { packFixturesPath } from "../test-kit/fixtures/layers.mjs";
+import { dataRoot } from "../test-kit/data.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-export const layoutBaselineDir = join(root, "scripts/fixtures/layout-baseline");
+/** scripts/fixtures/layout-baseline/, or the builder image's staged copy (test-kit/data.mjs). */
+export const layoutBaselineDir = dataRoot("layout-baseline");
 const baselineFile = join(layoutBaselineDir, "layout.json");
 const packBaselineFile = packFixturesPath("layout-baseline/layout.json");
 export const DIRECTIONS = ["LR", "TB"];

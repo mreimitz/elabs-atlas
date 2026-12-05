@@ -5,9 +5,22 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import Ajv2020 from "ajv/dist/2020.js";
-import addFormats from "ajv-formats";
 import { resolvePackValues } from "../../../server/managed/managed-contract.mjs";
+// The pack test kit compiles the contract (its `validator("managed-api")` does the same), so
+// these fixtures and a pack's checks validate a body alike.
+import { managedApiCompiler } from "../../../test-kit/validation/compile.mjs";
+// The ids, principals, folder and diagram text the kit's managed UI fixtures share with these
+// (one id counter for both), so the kit carries them into the builder image.
+import {
+  OTHER,
+  SUBJECT,
+  TENANT,
+  YAML,
+  folder,
+  uuid,
+} from "../../../test-kit/fixtures/modules/managed-ui-base.mjs";
+
+export { OTHER, SUBJECT, TENANT, YAML, folder, uuid };
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 // The contract as the server reads it: the active organization pack's values in place of
@@ -15,50 +28,16 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 export const contract = resolvePackValues(
   JSON.parse(readFileSync(`${root}/schema/managed-api.v1.json`, "utf8")),
 );
-const ajv = new Ajv2020({ strict: true });
-addFormats(ajv);
-ajv.addFormat("binary", true);
-ajv.addSchema({
-  $id: "urn:atlas:managed-ui-test",
-  $defs: JSON.parse(
-    JSON.stringify(contract.components.schemas).replaceAll(
-      "#/components/schemas/",
-      "#/$defs/",
-    ),
-  ),
+// Strict, formats checked, the first error only (Ajv's default).
+const schemas = managedApiCompiler(contract, {
+  id: "urn:atlas:managed-ui-test",
+  allErrors: false,
 });
 const compiled = new Map();
 /** An ajv validator for `components.schemas.<name>`. */
 export function managedValidator(name) {
-  if (!compiled.has(name))
-    compiled.set(
-      name,
-      ajv.compile({ $ref: `urn:atlas:managed-ui-test#/$defs/${name}` }),
-    );
+  if (!compiled.has(name)) compiled.set(name, schemas.at(`/$defs/${name}`));
   return compiled.get(name);
-}
-
-let counter = 0;
-/** A deterministic, valid lowercase v4-shaped UUID. */
-export function uuid(n = ++counter) {
-  const hex = n.toString(16).padStart(12, "0");
-  return `00000000-0000-4000-8000-${hex}`;
-}
-
-export const SUBJECT = uuid(9001);
-export const TENANT = uuid(9002);
-export const OTHER = uuid(9003);
-
-export function folder(overrides = {}) {
-  return {
-    id: uuid(),
-    parentId: null,
-    name: "Team folder",
-    accessMode: "inherited",
-    ownerIds: [OTHER],
-    policyRevision: "3",
-    ...overrides,
-  };
 }
 
 export function documentBody(overrides = {}) {
@@ -77,9 +56,6 @@ export function documentBody(overrides = {}) {
     ...overrides,
   };
 }
-
-export const YAML =
-  'diagram: "1"\ntitle: "Payments"\nnodes:\n  - id: api\n    type: service\n';
 
 export function revision(overrides = {}) {
   return {

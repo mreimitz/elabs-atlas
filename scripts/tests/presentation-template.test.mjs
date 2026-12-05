@@ -18,7 +18,7 @@ test("the template code, schema and tests name no company and no colour", async 
     "server/managed/story-template-shape.d.mts",
     "schema/story-template.v1.json",
     "scripts/tests/presentation-template.test.mjs",
-    "scripts/tests/helpers/presentation-fixtures.mjs",
+    "test-kit/presentation-fixtures.mjs",
   ]) {
     const text = await readFile(`${root}${file}`, "utf8");
     assert.doesNotMatch(text, company, file);

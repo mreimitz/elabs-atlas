@@ -13,52 +13,17 @@
  * never discovers dependencies (tests load modules through SSR, which does
  * not use the optimized client dependencies), and, in middleware mode, opens
  * no HMR socket. Anything the caller sets wins, and nothing else changes: a
- * caller that leaves `configFile` out still loads the app's vite.config.ts.
+ * caller that leaves `configFile` out still loads the app's vite.config.ts;
+ * one with `configFile: false` gets the build's pack plugin (unless it names
+ * one), with or without the test loader (scripts/css-test-loader.mjs): a
+ * script run with plain `node` gets it too, which it did not before the
+ * helper became the kit's.
+ *
+ * The implementation is the pack test kit's (test-kit/vite-server.mjs), which
+ * the builder image carries; this helper only re-exports it, so the core's
+ * tests and the kit start their servers one way.
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createServer, mergeConfig } from "vite";
-
-/** Vite's createServer(config) with its own cache and no dependency discovery. */
-export async function testViteServer(config = {}) {
-  const cacheDir = mkdtempSync(join(tmpdir(), "atlas-vite-test-"));
-  const middleware = config.server?.middlewareMode === true;
-  const server = await createServer(
-    mergeConfig(
-      {
-        cacheDir,
-        optimizeDeps: { noDiscovery: true, include: [] },
-        ...(middleware ? { server: { hmr: false, ws: false } } : {}),
-      },
-      config,
-    ),
-  ).catch((error) => {
-    rmSync(cacheDir, { recursive: true, force: true });
-    throw error;
-  });
-  const close = server.close.bind(server);
-  server.close = async () => {
-    try {
-      await close();
-    } finally {
-      rmSync(cacheDir, { recursive: true, force: true });
-    }
-  };
-  return server;
-}
-
-/** The middleware server most tests use to `ssrLoadModule` the app's source under `root`. */
-export const ssrTestServer = (root, config = {}) =>
-  testViteServer(
-    mergeConfig(
-      {
-        root,
-        configFile: false,
-        logLevel: "error",
-        server: { middlewareMode: true },
-        appType: "custom",
-      },
-      config,
-    ),
-  );
+export {
+  ssrTestServer,
+  testViteServer,
+} from "../../../test-kit/vite-server.mjs";

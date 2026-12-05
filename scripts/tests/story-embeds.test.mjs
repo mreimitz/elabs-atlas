@@ -15,7 +15,10 @@ import {
   storyInlineReferenceText,
 } from "../../server/managed/story-embeds.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
-import { fixtures, resolverFor } from "./helpers/presentation-fixtures.mjs";
+import {
+  fixtures,
+  resolverFor,
+} from "../../test-kit/presentation-fixtures.mjs";
 
 // DG-224 criterion 5 (RS-18 template contract section 8): the references stage takes an explicit
 // purpose. L-301 warns on a save (and the preview) and refuses an approval (D11); L-302 is always

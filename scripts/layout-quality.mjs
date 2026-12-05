@@ -40,7 +40,8 @@ import { createRequire } from "node:module";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ssrTestServer } from "./tests/helpers/vite-server.mjs";
+import { ssrTestServer } from "../test-kit/vite-server.mjs";
+import { dataRoot } from "../test-kit/data.mjs";
 import { corpusDir, frozenCatalog } from "./kind-baseline.mjs";
 import {
   DIRECTIONS,
@@ -51,7 +52,8 @@ import {
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const OTHER_KIND = /^kind:\s*["']?(?!architecture\b)[a-z]/m;
-export const qualityFixturesDir = join(root, "scripts/fixtures/layout-quality");
+/** scripts/fixtures/layout-quality/, or the builder image's staged copy (test-kit/data.mjs). */
+export const qualityFixturesDir = dataRoot("layout-quality");
 const ELK = createRequire(join(root, "package.json"))(
   "elkjs/lib/elk.bundled.js",
 );

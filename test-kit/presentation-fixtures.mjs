@@ -1,23 +1,31 @@
-import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { compilePresentation } from "../../../server/managed/story-compile.mjs";
-import { hasTestFixture, readTestFixture } from "./dialect-fixtures.mjs";
-
-// The runner of the presentation linter fixtures (RS-18 fixture README), shared by the DG-221
-// fixture test (hand-written contract) and the DG-222 template test (the contract derived from
-// the `corporate` manifest), so both hold a contract to exactly the same expectations.
+// The kit's `presentation-fixtures` view (`core("presentation-fixtures")`, docs/organization-pack.md,
+// "The pack test kit"): the runner of the presentation linter fixtures (RS-18 fixture README),
+// shared by the DG-221 fixture test (hand-written contract), the DG-222 template test (the
+// contract derived from the `corporate` manifest) and a pack's check of its own deck, so each
+// holds a contract to exactly the same expectations. It reads the fixtures through the kit's data
+// (test-kit/data.mjs): tests/fixtures/presentations/ in a source checkout, the staged copy in the
+// builder image, and an entry of the active pack's own deck from pack/<id>/checks/fixtures/presentations/.
 // Order does not matter; each expected entry needs its own diagnostic with the same code and
 // severity and, where the entry gives them, slide, region, element and stage; a diagnostic left
 // over fails unless an entry of its code and severity exists (the README fails only "extra
 // diagnostics of other codes"). valid-minimal and the pilot report nothing, warnings included.
-export const fixtures = fileURLToPath(
-  new URL("../../../tests/fixtures/presentations/", import.meta.url),
-);
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { compilePresentation } from "../server/managed/story-compile.mjs";
+import { dataRoot } from "./data.mjs";
+import { hasTestFixture, readTestFixture } from "./fixtures/layers.mjs";
+
+/** The base fixtures folder (with a trailing separator). */
+export const fixtures = join(dataRoot("presentations"), "/");
 export const expected = JSON.parse(
   await readFile(`${fixtures}expected.json`, "utf8"),
 );
+
+// A fixture is read through the kit's fixture layers (test-kit/fixtures/layers.mjs, as
+// `fixturePath` reads one): the base file, else the active pack's; a name in both is refused.
+const repositoryPath = (file) => `tests/fixtures/presentations/${file}`;
 
 // The measured rules (L-2xx) need the rendered DOM; DG-223 owns them. Until then their fixtures
 // are checked for the static and references stages only, which must report nothing.
@@ -81,15 +89,19 @@ export const describe = (diagnostics) =>
     .join("\n");
 
 /**
- * Whether fixture `file` of expected.json is in tests/fixtures/presentations/ itself. An entry of
+ * Whether fixture `file` of expected.json is in the base fixtures folder itself. An entry of
  * the organization's own deck (the pilot) names a file of the active pack's checks
  * (pack/<id>/checks/fixtures/presentations/), and that pack's check runs it.
  */
 export const isBaseFixture = (file) => existsSync(`${fixtures}${file}`);
 
 /** Whether fixture `file` is in the base or in the active pack's checks. */
-export const hasFixture = (file) =>
-  hasTestFixture(`tests/fixtures/presentations/${file}`);
+export const hasFixture = (file, options) =>
+  hasTestFixture(repositoryPath(file), options);
+
+/** The text of fixture `file`: the base file, else the active pack's; an error naming both when neither exists. */
+export const readFixture = (file, options) =>
+  readTestFixture(repositoryPath(file), options);
 
 export const lintFiles = (await readdir(`${fixtures}lint`))
   .filter((name) => name.endsWith(".md"))
@@ -98,7 +110,7 @@ export const lintFiles = (await readdir(`${fixtures}lint`))
 /** Compiles fixture `file` under `contract` and asserts exactly its expected.json `entries`. */
 export async function checkFixture(file, entries, contract) {
   const measured = entries.filter((entry) => entry.stage === MEASURED_STAGE);
-  const text = await readTestFixture(`tests/fixtures/presentations/${file}`);
+  const text = await readFixture(file);
   const { diagnostics } = compilePresentation(
     text,
     contract,

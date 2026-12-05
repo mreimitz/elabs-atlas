@@ -6,6 +6,13 @@
  * Builds a throwaway probe image FROM the builder with the acme reference pack
  * (scripts/tests/fixtures/pack-contract-2/acme/) copied to /app/pack/acme/, then runs, each
  * in its own `docker run --rm --network none` container:
+ *   the pack test kit (DG-529): core("presentation-fixtures") loads from the staged kit data,
+ *     and authoringPackage() and checkAuthoringPackage() build and check the neutral pack's
+ *     authoring package, as `node scripts/authoring-package.mjs build|check` does;
+ *     coreFile("served-skills") holds the skills; organizationWords() reads the words guard
+ *     (none for the neutral pack); layoutHarness() measures every kind and layout input from
+ *     the staged kit data with no drift from the committed baselines, and the layout quality
+ *     metrics and the acts extent of one base corpus file (MEASURED_INPUT)
  *   atlas pack check --pack acme
  *   atlas build --pack acme --out /out/runtime --ops --ops-out /out/ops (and the outputs exist)
  *   atlas version (JSON; version and commit set when the image carries a real revision label,
@@ -79,6 +86,156 @@ const CONTENTS_CHECK = [
   "ls -A /app/pack | grep -vx neutral | sed 's/^/extra pack: /' || true",
 ].join("\n");
 
+/** The base corpus file the probe measures for layout quality and acts (with every pack). */
+export const MEASURED_INPUT = "corpus/examples/clickhouse-cloud-stack.yaml";
+
+/** Runs inside the plain builder: the kit names a builder used to lack (DG-529), as JSON. */
+const KIT_PROBE = [
+  'const kit = await import("/app/test-kit/index.mjs");',
+  'const { existsSync } = await import("node:fs");',
+  'const env = { ATLAS_PACK: "neutral" };',
+  'const fixtures = await kit.core("presentation-fixtures");',
+  "const pkg = await kit.authoringPackage({ env });",
+  'const plugin = pkg.files.find((f) => f.path === ".claude-plugin/plugin.json");',
+  "const sha = await kit.checkAuthoringPackage(pkg.bundle, { env });",
+  // The command line too, which reads the kit's staged sources in the builder.
+  'const { execFileSync } = await import("node:child_process");',
+  'const { mkdtempSync } = await import("node:fs");',
+  'const bundle = `${mkdtempSync("/tmp/atlas-kit-")}/bundle.json`;',
+  "const cli = (...args) => execFileSync(process.execPath,",
+  '  ["/app/scripts/authoring-package.mjs", ...args],',
+  '  { env: { ...process.env, ...env }, encoding: "utf8" }).trim();',
+  'const cliBuild = cli("build", bundle) === pkg.bundle.sha256;',
+  'const cliCheck = cli("check", bundle) === pkg.bundle.sha256;',
+  "const words = await kit.organizationWords();",
+  // A real measurement: every kind and layout input against its committed baseline, and the
+  // layout quality metrics and the acts extent of one base corpus file (there with every pack).
+  "const layout = await (async () => {",
+  "  const h = await kit.layoutHarness();",
+  "  const kind = await h.kindBaseline.snapshotAll();",
+  `  const input = (await h.kindBaseline.inputs()).find((i) => i.name === ${JSON.stringify(MEASURED_INPUT)});`,
+  `  if (!input) throw new Error(${JSON.stringify(`no kind baseline input ${MEASURED_INPUT}`)});`,
+  "  const modules = await h.layoutBaseline.loadModules();",
+  "  let quality;",
+  "  let laidOut;",
+  "  let analysis;",
+  "  try {",
+  "    quality = await h.layoutQuality.openHarness(modules);",
+  "    laidOut = await h.layoutBaseline.snapshotAll(modules);",
+  '    analysis = await quality.analyze(input.text, "LR");',
+  "  } finally { await (quality ? quality.close() : modules.close()); }",
+  "  const acts = await h.acts.loadMeasure();",
+  "  let extent;",
+  "  try {",
+  '    const { width, height, ranks, overlaps } = await acts.measure(input.text, "LR");',
+  "    extent = { width, height, ranks, overlaps };",
+  "  } finally { await acts.close(); }",
+  "  return {",
+  "    kindInputs: Object.keys(kind).length,",
+  "    kindDrift: h.kindBaseline.diffSnapshots((await h.kindBaseline.readBaseline()).files, kind),",
+  "    layouts: h.layoutBaseline.flatten(laidOut).size,",
+  "    layoutDrift: h.layoutBaseline.diffSnapshots((await h.layoutBaseline.readBaseline()).files, laidOut),",
+  "    quality: analysis && { skipped: analysis.skipped, engine: analysis.engine, width: analysis.width, height: analysis.height, routedEdges: analysis.routedEdges },",
+  "    acts: extent,",
+  "  };",
+  "})().catch((error) => (error instanceof kit.PackTestKitError ? error.message : String(error)));",
+  "console.log(JSON.stringify({",
+  "  kit: kit.KIT_VERSION,",
+  "  fixtures: fixtures.fixtures,",
+  "  expected: Object.keys(fixtures.expected).length,",
+  "  lint: fixtures.lintFiles.length,",
+  '  base: fixtures.isBaseFixture("lint/valid-minimal.md"),',
+  "  files: pkg.files.length,",
+  "  author: JSON.parse(plugin.content).author.name,",
+  "  checked: sha === pkg.bundle.sha256,",
+  '  skills: existsSync(`${kit.coreFile("served-skills")}/atlas/SKILL.md`),',
+  "  cliBuild,",
+  "  cliCheck,",
+  "  words,",
+  "  layout,",
+  "}));",
+].join("\n");
+
+/** Problems with the kit probe's output (KIT_PROBE). */
+export function kitProblems(stdout) {
+  let facts;
+  try {
+    facts = JSON.parse(stdout.trim().split("\n").at(-1));
+  } catch {
+    return [
+      `the kit probe printed no JSON: ${JSON.stringify(stdout.slice(0, 200))}`,
+    ];
+  }
+  const problems = [];
+  if (typeof facts.kit !== "string") problems.push("KIT_VERSION missing");
+  if (!String(facts.fixtures).startsWith("/app/test-kit/data/presentations"))
+    problems.push(
+      `presentation fixtures read from ${JSON.stringify(facts.fixtures)}, not the staged kit data`,
+    );
+  if (!(facts.expected > 0) || !(facts.lint > 0) || facts.base !== true)
+    problems.push("the presentation fixtures are incomplete");
+  if (!(facts.files > 0) || facts.checked !== true)
+    problems.push("the authoring package did not build and check");
+  if (facts.author !== "Atlas")
+    problems.push(
+      `the neutral authoring package names ${JSON.stringify(facts.author)}, not Atlas`,
+    );
+  if (facts.skills !== true) problems.push("coreFile(served-skills) is empty");
+  if (facts.cliBuild !== true || facts.cliCheck !== true)
+    problems.push(
+      "node scripts/authoring-package.mjs build|check does not reproduce the kit's package",
+    );
+  if (!Array.isArray(facts.words) || facts.words.length > 0)
+    problems.push(
+      `organizationWords() gave ${JSON.stringify(facts.words)}, not the neutral pack's none`,
+    );
+  const layout = facts.layout;
+  if (!layout || typeof layout !== "object")
+    problems.push(
+      `layoutHarness() gave ${JSON.stringify(layout)}, not a measurement`,
+    );
+  else {
+    if (!(layout.kindInputs > 0) || !(layout.layouts > 0))
+      problems.push("layoutHarness() measured no inputs");
+    const drift = [
+      ...(Array.isArray(layout.kindDrift)
+        ? layout.kindDrift
+        : ["kind drift missing"]),
+      ...(Array.isArray(layout.layoutDrift)
+        ? layout.layoutDrift
+        : ["layout drift missing"]),
+    ];
+    if (drift.length)
+      problems.push(
+        `layoutHarness() drifted from the committed baselines: ${drift.slice(0, 3).join("; ")}${drift.length > 3 ? `; and ${drift.length - 3} more` : ""}`,
+      );
+    const quality = layout.quality;
+    if (
+      !quality ||
+      quality.skipped !== undefined ||
+      typeof quality.engine !== "string" ||
+      !(quality.width > 0) ||
+      !(quality.height > 0) ||
+      !(quality.routedEdges > 0)
+    )
+      problems.push(
+        `layoutQuality.openHarness().analyze() gave ${JSON.stringify(quality)}, not a measurement of ${MEASURED_INPUT}`,
+      );
+    const acts = layout.acts;
+    if (
+      !acts ||
+      !(acts.width > 0) ||
+      !(acts.height > 0) ||
+      !(acts.ranks > 0) ||
+      !Number.isInteger(acts.overlaps)
+    )
+      problems.push(
+        `acts.loadMeasure().measure() gave ${JSON.stringify(acts)}, not a measurement of ${MEASURED_INPUT}`,
+      );
+  }
+  return problems;
+}
+
 /**
  * The container runs of the smoke, in order. `check(result)` returns problems (empty: pass).
  * @param {{builderTag: string, probeTag: string, expect: {revision: string|null, runtimeBase: string, pnpm: string}}} input
@@ -114,6 +271,11 @@ export function smokeSteps({ builderTag, probeTag, expect }) {
           .filter(Boolean)
           .map((line) => `unexpected in the image: ${line}`),
       ],
+    },
+    {
+      name: "pack test kit names",
+      args: run(builderTag, "node", "--input-type=module", "--eval", KIT_PROBE),
+      check: (r) => [...exitZero(r), ...kitProblems(r.stdout)],
     },
     {
       name: "atlas pack check --pack acme",

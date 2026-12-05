@@ -59,13 +59,39 @@ COPY scripts/restore-job.mjs scripts/restore-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 RUN node scripts/build-managed.mjs --stage-ops /ops
 
+# The pack test kit's data (test-kit/data.mjs, DG-529): the authoring package's sources (its
+# manifest, every source it lists and the served skills) and the core fixtures the kit carries
+# (FIXTURE_DATA), staged at /kit-data/<name>/ so the builder carries them under test-kit/data/
+# without a docs/ folder or core tests (contract A3). Nothing else of this stage reaches an image.
+FROM source AS test-kit-data
+COPY mcp/authoring-package.json ./mcp/
+COPY mcp/skills/ ./mcp/skills/
+COPY docs/illustration-authoring.md ./docs/
+COPY schema/illustration-build.v1.json ./schema/
+COPY scripts/authoring-package.mjs scripts/authoring-package-launch.mjs scripts/illustration-author.mjs ./scripts/
+COPY tests/fixtures/presentations/ ./tests/fixtures/presentations/
+COPY src/spec/dialect/__fixtures__/ ./src/spec/dialect/__fixtures__/
+COPY scripts/fixtures/kind-baseline/ ./scripts/fixtures/kind-baseline/
+COPY scripts/fixtures/layout-baseline/ ./scripts/fixtures/layout-baseline/
+COPY scripts/fixtures/layout-quality/ ./scripts/fixtures/layout-quality/
+COPY scripts/tests/fixtures/banking-model.json ./scripts/tests/fixtures/
+COPY tests/fixtures/stories/ ./tests/fixtures/stories/
+COPY tests/fixtures/story-ops/ ./tests/fixtures/story-ops/
+COPY tests/fixtures/design/ ./tests/fixtures/design/
+# The story player's fixture sources by name (not its screenshot baselines or Vite entries).
+COPY tests/fixtures/story-player/box-slide.md tests/fixtures/story-player/canvas-scenes.mjs tests/fixtures/story-player/detail-level-gateway.yaml tests/fixtures/story-player/media-scenes.mjs tests/fixtures/story-player/morph-scenes.md tests/fixtures/story-player/print-plan-parity.json tests/fixtures/story-player/scene-illustration.yaml tests/fixtures/story-player/slide-probe.md tests/fixtures/story-player/slide-scene.mjs tests/fixtures/story-player/stage-scenes.md tests/fixtures/story-player/til-layers-embed.mjs tests/fixtures/story-player/til-layers.yaml ./tests/fixtures/story-player/
+COPY tests/story-template-harness/fixtures.mjs ./tests/story-template-harness/
+COPY test-kit/data.mjs ./test-kit/
+RUN node test-kit/data.mjs /kit-data
+
 # atlas-builder (contract A3, DG-390): the build tool for editions, never deployed.
 # The pack-independent sources and every dependency (development ones included),
 # the neutral pack every pack layers over, the ops-build inputs (`atlas build --ops`)
 # and the `atlas` command. An edition copies its pack to /app/pack/<id>/ and runs
 # `atlas build --pack <id> --out /out/runtime` (docs/release-artifacts.md). No .git,
 # planning, docs or core tests (.dockerignore). The pack test kit of contract B4
-# (/app/test-kit/, the only module a pack check imports) is copied below.
+# (/app/test-kit/, the only module a pack check imports) is copied below, with its staged data
+# (test-kit/data/) and the authoring package tool its authoringPackage() runs.
 FROM source AS builder
 # pnpm of the packageManager pin, readable by node and never downloaded again.
 ENV COREPACK_HOME=/usr/local/share/corepack COREPACK_ENABLE_NETWORK=0
@@ -73,6 +99,19 @@ RUN cp -R /root/.cache/node/corepack /usr/local/share/corepack \
   && chmod -R a+rX /usr/local/share/corepack
 COPY pack/neutral/ ./pack/neutral/
 COPY test-kit/ ./test-kit/
+COPY --from=test-kit-data /kit-data/ ./test-kit/data/
+# The authoring package tool of the kit's authoringPackage(); the launcher is the package
+# source it names as data (the closure test counts the quoted path).
+COPY scripts/authoring-package.mjs scripts/authoring-package-launch.mjs ./scripts/
+# The kit's organizationWords() reads the words guard; the file catalog and the dialect v2 and
+# story template schemas are there for the kit's schema and catalog checks of a pack.
+COPY scripts/check-organization-words.mjs ./scripts/
+# The measurement scripts of the kit's layoutHarness(): they import only kit modules and read
+# their fixtures from the staged kit data (test-kit/data/kind-baseline, layout-baseline,
+# layout-quality and dialect).
+COPY scripts/kind-baseline.mjs scripts/layout-baseline.mjs scripts/layout-quality.mjs scripts/acts-measure.mjs ./scripts/
+COPY server/catalog-fs.mjs ./server/
+COPY schema/arch-diagram.v2.schema.json schema/story-template.v1.json ./schema/
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY scripts/restore-job.mjs scripts/restore-managed.mjs ./scripts/

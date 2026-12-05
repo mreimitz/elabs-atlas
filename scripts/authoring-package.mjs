@@ -30,6 +30,34 @@ const exists = (file) => {
   }
 };
 
+// The pack test kit's staged copy of the sources (test-kit/data.mjs, its STAGED_DATA): the
+// builder image has no mcp/ or docs/ at /app, only this copy, so the command line builds and
+// checks from it there. The import is computed: an installed package carries no test-kit/
+// (see moduleClosure), and there the command reads no staged copy.
+const MANIFEST = "mcp/authoring-package.json";
+const KIT_DATA = new URL("../test-kit/data.mjs", import.meta.url);
+const STAGED_SOURCES = exists(fileURLToPath(KIT_DATA))
+  ? `${stagedData(await import(KIT_DATA.href))}/authoring`
+  : null;
+/** The kit's STAGED_DATA, or a clear error now rather than a missing file at the first read. */
+function stagedData(kit) {
+  if (typeof kit.STAGED_DATA !== "string" || !kit.STAGED_DATA)
+    fail(
+      `${fileURLToPath(KIT_DATA)} exports no STAGED_DATA; the authoring package cannot find the pack test kit's staged sources`,
+    );
+  return kit.STAGED_DATA;
+}
+/**
+ * The folder the package's sources are read from under `root`: the checkout when it holds the
+ * manifest, else the pack test kit's staged copy when that holds it, else the checkout (so a
+ * missing manifest is reported at its checkout place). The kit's dataRoot("authoring") agrees.
+ */
+export function sourceRoot(root = ROOT) {
+  if (exists(path.join(root, MANIFEST)) || !STAGED_SOURCES) return root;
+  const staged = path.join(root, STAGED_SOURCES);
+  return exists(path.join(staged, MANIFEST)) ? staged : root;
+}
+
 // Check every component, including dangling symlinks. Never resolve user links away.
 function safePath(file) {
   const absolute = path.resolve(file);
@@ -274,9 +302,7 @@ export function build(
   root = ROOT,
   { author = DEFAULT_AUTHOR, markers = {} } = {},
 ) {
-  const manifest = JSON.parse(
-    read(path.join(root, "mcp/authoring-package.json")),
-  );
+  const manifest = JSON.parse(read(path.join(root, MANIFEST)));
   header(manifest);
   if (!Array.isArray(manifest.sources) || manifest.sources.length > 256)
     fail("Invalid source allowlist");
@@ -526,11 +552,12 @@ export function resolveProfile(profile) {
 /**
  * The active organization pack's part of a package: the plugin author (`guidance` slot
  * `authoringPackage.author`, docs/organization-pack.md), else DEFAULT_AUTHOR, and the
- * `{{pack:<key>}}` wording of the skill files. Only a repository checkout builds a package; the
+ * `{{pack:<key>}}` wording of the skill files. `env` chooses the pack as the build does (default:
+ * process.env). Only a repository checkout (or the pack test kit) builds a package; the
  * loader is imported by a computed path because an installed package carries no server/ (see
  * moduleClosure).
  */
-export async function packBuildOptions(root = ROOT) {
+export async function packBuildOptions(root = ROOT, { env } = {}) {
   const at = (file) => new URL(`../server/${file}`, import.meta.url).href;
   const [{ loadOrganizationPack }, { packServerData }, { packMarkerTable }] =
     await Promise.all([
@@ -539,7 +566,7 @@ export async function packBuildOptions(root = ROOT) {
       import(at("authoring-guidance.mjs")),
     ]);
   const { pack } = packServerData(
-    loadOrganizationPack({ root, log: () => {} }),
+    loadOrganizationPack({ root, ...(env ? { env } : {}), log: () => {} }),
   );
   return {
     author: pack.guidance["authoringPackage.author"] ?? DEFAULT_AUTHOR,
@@ -570,13 +597,13 @@ if (
         "Usage: node scripts/authoring-package.mjs build|check <bundle.json> OR install <bundle.json> <existing-profile> OR rollback|resolve|client-root <profile>",
       );
     if (command === "build") {
-      const bundle = build(ROOT, await packBuildOptions());
+      const bundle = build(sourceRoot(), await packBuildOptions());
       writeBundle(bundle, first);
       console.log(bundle.sha256);
     }
     if (command === "check")
       console.log(
-        check(JSON.parse(read(first)), ROOT, await packBuildOptions()),
+        check(JSON.parse(read(first)), sourceRoot(), await packBuildOptions()),
       );
     if (command === "install")
       console.log(install(JSON.parse(read(first)), second));

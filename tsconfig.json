@@ -26,5 +26,5 @@
     "types": ["react", "react-dom"]
   },
   "exclude": ["node_modules", "dist"],
-  "include": ["src", "scripts"]
+  "include": ["src", "scripts", "test-kit"]
 }

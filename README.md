@@ -180,7 +180,7 @@ Open http://localhost:6190. There is no sign-in: you are the only person, signed
 
 ## Try it in five minutes
 
-You need Node.js 20 or newer, Docker, and Chrome or Edge.
+You need Node.js 22.15 or newer, Docker, and Chrome or Edge.
 
 ```sh
 corepack enable

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  statSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,45 +20,22 @@ import { fileURLToPath } from "node:url";
 import * as managed from "../build-managed.mjs";
 import * as parity from "../builder-parity.mjs";
 import * as smoke from "../smoke-builder-image.mjs";
+import {
+  builderTreeFiles,
+  copiedPaths,
+  inImage,
+  stage,
+} from "./helpers/builder-tree.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const text = (path) => readFileSync(join(root, path), "utf8");
 const dockerfile = text("Dockerfile");
 const BUILD_OUTPUTS = [".managed/", "dist/", ".viewer/"];
 
-function stage(source, name) {
-  const from = source.search(new RegExp(`^FROM .* AS ${name}$`, "m"));
-  assert.ok(from >= 0, `stage ${name}`);
-  const next = source.indexOf("\nFROM ", from + 1);
-  return source.slice(from, next === -1 ? undefined : next);
-}
-
 const instructions = (section) =>
   [...section.matchAll(/^(COPY|RUN|USER|CMD|ENV|WORKDIR) .*$/gm)].map(
     (m) => m[0],
   );
-
-/** Files and folders the `source` and `builder` stages copy (relative to /app). */
-function copiedPaths() {
-  const paths = [];
-  for (const name of ["source", "builder"])
-    for (const m of stage(dockerfile, name).matchAll(
-      /^COPY (?!--)(.+) (\S+)$/gm,
-    ))
-      for (const src of m[1].split(" ")) {
-        if (src.includes("*")) continue;
-        paths.push(
-          m[2] === "./"
-            ? src
-            : src.endsWith("/")
-              ? src
-              : posix.join(m[2].replace(/^\.\//, ""), posix.basename(src)),
-        );
-      }
-  return paths;
-}
-const inImage = (file, paths) =>
-  paths.some((p) => p === file || (p.endsWith("/") && file.startsWith(p)));
 
 test("the builder stage: shared sources, the neutral pack only, the ops inputs, the atlas command, user node", () => {
   const builder = stage(dockerfile, "builder");
@@ -90,13 +71,6 @@ test("the builder stage: shared sources, the neutral pack only, the ops inputs, 
   assert.doesNotMatch(stage(dockerfile, "source"), /^COPY pack\//m);
 });
 
-/** What the kit names that only a source checkout has (see the kit's "source checkout only"). */
-const KIT_SOURCE_CHECKOUT_ONLY = new Set([
-  "scripts/tests/helpers/presentation-fixtures.mjs",
-  "scripts/check-organization-words.mjs",
-  "scripts/authoring-package.mjs",
-]);
-
 test("everything the atlas command imports is copied into the builder and allowed by .dockerignore", () => {
   const ignore = text(".dockerignore").split("\n");
   const paths = copiedPaths();
@@ -122,11 +96,12 @@ test("everything the atlas command imports is copied into the builder and allowe
       ...[...source.matchAll(/["'](scripts\/[a-z/-]+\.mjs)["']/g)].map(
         (m) => m[1],
       ),
-      // The kit names its modules as repository paths, not relative imports.
-      ...(file === "test-kit/index.mjs"
+      // The kit names its modules as repository paths, not relative imports; every kit module
+      // (the index and the capability modules it re-exports) is read for them.
+      ...(file.startsWith("test-kit/")
         ? [
             ...source.matchAll(
-              /["']((?:server|src|scripts)\/[A-Za-z0-9_/.-]+\.mjs)["']/g,
+              /["']((?:server|src|scripts|test-kit)\/[A-Za-z0-9_/.-]+\.mjs)["']/g,
             ),
           ].map((m) => m[1])
         : []),
@@ -135,15 +110,10 @@ test("everything the atlas command imports is copied into the builder and allowe
       // Build outputs (.managed/, dist/, .viewer/) are made inside the image by `atlas build`
       // into the writable folders asserted above, never copied; a checkout that has built
       // them locally must not make the walk demand them.
-      // The pack test kit lists core modules as path strings it loads lazily; a name whose
-      // file is absent fails only when a check asks for it. Those named below are source
-      // checkout only by the kit's own comments (their files are core tests or tools the
-      // builder does not carry); every other path the kit names is walked like an import.
+      // The pack test kit lists core modules as path strings it loads lazily; every path the
+      // kit names is walked like an import (the measurement scripts of layoutHarness() too).
       if (
         !BUILD_OUTPUTS.some((dir) => next.startsWith(dir)) &&
-        !(
-          file === "test-kit/index.mjs" && KIT_SOURCE_CHECKOUT_ONLY.has(next)
-        ) &&
         existsSync(join(root, next))
       )
         queue.push(next);
@@ -162,8 +132,20 @@ test("everything the atlas command imports is copied into the builder and allowe
     "scripts/migrate-managed.mjs",
     "server/local-settings.mjs",
     "server/viewer-plugin.mjs",
+    // The measurement scripts of the kit's layoutHarness() and the kit modules they import.
+    "scripts/kind-baseline.mjs",
+    "scripts/layout-baseline.mjs",
+    "scripts/layout-quality.mjs",
+    "scripts/acts-measure.mjs",
+    "test-kit/vite-server.mjs",
+    "test-kit/fixtures/layers.mjs",
+    "test-kit/data.mjs",
   ])
     assert.ok(seen.has(file), `the walk reaches ${file}`);
+  assert.ok(
+    ![...seen].some((file) => file.startsWith("scripts/tests/")),
+    "nothing the builder runs imports the core's tests or their helpers",
+  );
   assert.ok(
     inImage("Dockerfile", paths),
     "atlas version reads the runtime base from the Dockerfile",
@@ -333,6 +315,30 @@ test("parityBuilds: the edition from the builder and the runtime base, the in-tr
 
 const HEAD = "c".repeat(40);
 
+/** What the kit probe prints in a complete builder. */
+const KIT_FACTS = JSON.stringify({
+  kit: "1.1.0",
+  fixtures: "/app/test-kit/data/presentations/",
+  expected: 38,
+  lint: 37,
+  base: true,
+  files: 63,
+  author: "Atlas",
+  checked: true,
+  skills: true,
+  cliBuild: true,
+  cliCheck: true,
+  words: [],
+  layout: {
+    kindInputs: 120,
+    kindDrift: [],
+    layouts: 240,
+    layoutDrift: [],
+    quality: { engine: "elk", width: 1380, height: 464, routedEdges: 9 },
+    acts: { width: 1380, height: 464, ranks: 3, overlaps: 0 },
+  },
+});
+
 function fakeParity({
   trees,
   fail = {},
@@ -495,13 +501,14 @@ test("smoke: the probe image adds only the pack; version problems are named", ()
     [
       "whoami",
       "contract A3 contents",
+      "pack test kit names",
       "atlas pack check --pack acme",
       "atlas build --pack acme --ops",
       "atlas version",
       "pnpm --version (offline)",
     ],
   );
-  assert.deepEqual(steps[2].args.slice(4), [
+  assert.deepEqual(steps[3].args.slice(4), [
     "p",
     "atlas",
     "pack",
@@ -509,7 +516,132 @@ test("smoke: the probe image adds only the pack; version problems are named", ()
     "--pack",
     "acme",
   ]);
-  assert.deepEqual(steps[4].args.slice(4), ["p", "atlas", "version"]);
+  assert.deepEqual(steps[5].args.slice(4), ["p", "atlas", "version"]);
+  // DG-529: the kit probe runs in the plain builder and reads the kit by its image path.
+  assert.deepEqual(steps[2].args.slice(4, 8), [
+    "b",
+    "node",
+    "--input-type=module",
+    "--eval",
+  ]);
+  assert.match(steps[2].args[8], /import\("\/app\/test-kit\/index\.mjs"\)/);
+  for (const name of [
+    'core("presentation-fixtures")',
+    "authoringPackage(",
+    "checkAuthoringPackage(",
+    'coreFile("served-skills")',
+    '"/app/scripts/authoring-package.mjs"',
+    'cli("build", bundle)',
+    'cli("check", bundle)',
+    "organizationWords()",
+    "layoutHarness()",
+    // The layout quality and acts measurements run too, on one base corpus file.
+    "h.layoutQuality.openHarness(modules)",
+    'quality.analyze(input.text, "LR")',
+    "h.acts.loadMeasure()",
+    'acts.measure(input.text, "LR")',
+    JSON.stringify(smoke.MEASURED_INPUT),
+  ])
+    assert.ok(steps[2].args[8].includes(name), name);
+  assert.deepEqual(steps[2].check({ status: 0, stdout: KIT_FACTS }), []);
+  assert.deepEqual(
+    steps[2].check({
+      status: 0,
+      stdout: JSON.stringify({
+        ...JSON.parse(KIT_FACTS),
+        fixtures: "/app/tests/fixtures/presentations/",
+        checked: false,
+      }),
+    }),
+    [
+      'presentation fixtures read from "/app/tests/fixtures/presentations/", not the staged kit data',
+      "the authoring package did not build and check",
+    ],
+  );
+  assert.deepEqual(
+    steps[2].check({
+      status: 0,
+      stdout: JSON.stringify({ ...JSON.parse(KIT_FACTS), cliCheck: false }),
+    }),
+    [
+      "node scripts/authoring-package.mjs build|check does not reproduce the kit's package",
+    ],
+  );
+  assert.deepEqual(
+    steps[2].check({
+      status: 0,
+      stdout: JSON.stringify({
+        ...JSON.parse(KIT_FACTS),
+        words: ["someword"],
+        layout:
+          "Pack test kit: layoutHarness() needs scripts/kind-baseline.mjs, which this tree does not carry",
+      }),
+    }),
+    [
+      'organizationWords() gave ["someword"], not the neutral pack\'s none',
+      'layoutHarness() gave "Pack test kit: layoutHarness() needs scripts/kind-baseline.mjs, which this tree does not carry", not a measurement',
+    ],
+  );
+  // A measurement that drifts from the committed baselines, or measured nothing.
+  assert.deepEqual(
+    steps[2].check({
+      status: 0,
+      stdout: JSON.stringify({
+        ...JSON.parse(KIT_FACTS),
+        layout: {
+          ...JSON.parse(KIT_FACTS).layout,
+          kindInputs: 0,
+          kindDrift: ["probes/a.yaml: view changed"],
+          layouts: 4,
+          layoutDrift: ["b", "c", "d", "e"],
+        },
+      }),
+    }),
+    [
+      "layoutHarness() measured no inputs",
+      "layoutHarness() drifted from the committed baselines: probes/a.yaml: view changed; b; c; and 2 more",
+    ],
+  );
+  // A layout quality or acts result that is missing, skipped or empty is not a measurement.
+  const measured = JSON.parse(KIT_FACTS).layout;
+  const layoutWith = (layout) =>
+    steps[2].check({
+      status: 0,
+      stdout: JSON.stringify({
+        ...JSON.parse(KIT_FACTS),
+        layout: { ...measured, ...layout },
+      }),
+    });
+  const input = "corpus/examples/clickhouse-cloud-stack.yaml";
+  assert.equal(smoke.MEASURED_INPUT, input);
+  assert.deepEqual(layoutWith({ quality: undefined, acts: undefined }), [
+    `layoutQuality.openHarness().analyze() gave undefined, not a measurement of ${input}`,
+    `acts.loadMeasure().measure() gave undefined, not a measurement of ${input}`,
+  ]);
+  assert.deepEqual(
+    layoutWith({
+      quality: { skipped: "does not compile to a diagram" },
+      acts: { ...measured.acts, width: 0 },
+    }),
+    [
+      `layoutQuality.openHarness().analyze() gave {"skipped":"does not compile to a diagram"}, not a measurement of ${input}`,
+      `acts.loadMeasure().measure() gave {"width":0,"height":464,"ranks":3,"overlaps":0}, not a measurement of ${input}`,
+    ],
+  );
+  assert.deepEqual(
+    layoutWith({
+      quality: { ...measured.quality, routedEdges: 0 },
+      acts: { ...measured.acts, overlaps: null },
+    }),
+    [
+      `layoutQuality.openHarness().analyze() gave {"engine":"elk","width":1380,"height":464,"routedEdges":0}, not a measurement of ${input}`,
+      `acts.loadMeasure().measure() gave {"width":1380,"height":464,"ranks":3,"overlaps":null}, not a measurement of ${input}`,
+    ],
+  );
+  assert.deepEqual(steps[2].check({ status: 1, stdout: "" }), [
+    "exit 1",
+    'the kit probe printed no JSON: ""',
+  ]);
   assert.deepEqual(
     steps[1].check({ status: 0, stdout: "present: /app/docs\n" }),
     ["unexpected in the image: present: /app/docs"],
@@ -574,6 +706,8 @@ function fakeSmoke({
       };
     if (args.includes("pnpm"))
       return { status: 0, stdout: "9.15.4\n", stderr: "" };
+    if (args.includes("--input-type=module"))
+      return { status: 0, stdout: `${KIT_FACTS}\n`, stderr: "" };
     return { status: 0, stdout: "", stderr: "" };
   };
   const result = smoke.runSmoke({
@@ -781,4 +915,740 @@ test("the builder carries the pack test kit and .dockerignore allows it", () => 
   assert.ok(ignore.includes("!test-kit/**"), "test-kit/** is allowed");
   assert.ok(ignore.includes("!schema/organization-pack.v2.json"));
   assert.match(text("Dockerfile"), /schema\/organization-pack\.v2\.json/);
+});
+
+/** The kit's modules: test-kit/index.mjs first, then every other module below test-kit/. */
+function kitModules() {
+  const files = readdirSync(join(root, "test-kit"), { recursive: true })
+    .map((file) => `test-kit/${String(file).split("\\").join("/")}`)
+    .filter(
+      (file) =>
+        file.endsWith(".mjs") &&
+        !file.startsWith("test-kit/data/") &&
+        file !== "test-kit/index.mjs",
+    )
+    .sort();
+  return ["test-kit/index.mjs", ...files];
+}
+
+/**
+ * The names of SERVER_MODULES (test-kit/core.mjs) the builder lacks: none since kit 1.1.0, which
+ * keeps the 1.0 render entries in test-kit/surfaces/entries/.
+ */
+const KIT_SERVER_MODULES_SOURCE_ONLY = {};
+
+/**
+ * The names the kit publishes that only a source checkout resolves, each with the kit comment
+ * that says so. Every other name must resolve in the builder image: since the measurement
+ * scripts of layoutHarness() import only kit modules, none of the scripts the kit runs is
+ * source checkout only.
+ */
+const KIT_NAMES_SOURCE_ONLY = {
+  ...KIT_SERVER_MODULES_SOURCE_ONLY,
+};
+
+test("every name the pack test kit publishes resolves in the builder image (DG-529)", async () => {
+  const kit = await import("../../test-kit/index.mjs");
+  const data = await import("../../test-kit/data.mjs");
+  // The kit's source: the index and every module of test-kit/ it is built from.
+  const kitSource = kitModules().map(text).join("\n");
+  const ignore = text(".dockerignore").split("\n");
+  const paths = copiedPaths();
+  const staged = data.dataFiles(root);
+  const builder = stage(dockerfile, "builder");
+  assert.match(
+    builder,
+    /^COPY --from=test-kit-data \/kit-data\/ \.\/test-kit\/data\/$/m,
+    "the builder carries the staged kit data at test-kit/data/",
+  );
+  assert.match(
+    stage(dockerfile, "test-kit-data"),
+    /^RUN node test-kit\/data\.mjs \/kit-data$/m,
+  );
+  const packages = Object.keys({
+    ...JSON.parse(text("package.json")).dependencies,
+    ...JSON.parse(text("package.json")).devDependencies,
+  });
+  // A folder counts when the build context admits a file below it (.dockerignore names files).
+  const admitted = (path) =>
+    parity.dockerignoreAdmits(ignore, path) ||
+    (existsSync(join(root, path)) &&
+      statSync(join(root, path)).isDirectory() &&
+      readdirSync(join(root, path), { recursive: true }).some((file) =>
+        parity.dockerignoreAdmits(ignore, `${path}/${file}`),
+      ));
+  const builderHas = (path) =>
+    (inImage(path, paths) || inImage(`${path}/`, paths)) && admitted(path);
+  // Where a published path is in the builder: copied, made by `atlas build`, installed, or the
+  // staged copy of the kit's data that coreFile and authoringPackage read.
+  const resolves = (path) => {
+    if (!path.includes("/")) return packages.includes(path);
+    if (BUILD_OUTPUTS.some((dir) => path.startsWith(dir))) return true;
+    if (path.startsWith("node_modules/"))
+      return packages.some((name) => path.startsWith(`node_modules/${name}/`));
+    if (builderHas(path)) return true;
+    return staged.authoring.some(
+      (file) => file === path || file.startsWith(`${path}/`),
+    );
+  };
+  const published = [
+    ...Object.entries(kit.CORE_MODULES).map(([n, p]) => [
+      `core module ${n}`,
+      p,
+    ]),
+    ...Object.entries(kit.SERVER_MODULES).map(([n, p]) => [
+      `server module ${n}`,
+      p,
+    ]),
+    ...Object.entries(kit.CORE_FILES).map(([n, p]) => [`core file ${n}`, p]),
+    ...[...kitSource.matchAll(/["'](scripts\/[a-z/-]+\.mjs)["']/g)].map((m) => [
+      `script ${m[1]}`,
+      m[1],
+    ]),
+  ];
+  assert.ok(
+    published.some(([name]) => name === "script scripts/authoring-package.mjs"),
+    "the walk sees the authoring package tool the kit runs",
+  );
+  for (const script of [
+    "kind-baseline",
+    "layout-baseline",
+    "layout-quality",
+    "acts-measure",
+  ])
+    assert.ok(
+      published.some(([name]) => name === `script scripts/${script}.mjs`),
+      `the walk sees the measurement script ${script} layoutHarness() runs`,
+    );
+  // A name the builder has only as staged kit data resolves only if the kit reads it there.
+  const onlyStaged = published.filter(
+    ([, path]) =>
+      path.includes("/") &&
+      !BUILD_OUTPUTS.some((dir) => path.startsWith(dir)) &&
+      !path.startsWith("node_modules/") &&
+      !builderHas(path) &&
+      resolves(path),
+  );
+  for (const [name] of onlyStaged)
+    assert.ok(
+      name.startsWith("core file ") &&
+        /export function coreFile\([^)]*\) \{\s*return located\(/.test(
+          kitSource,
+        ),
+      `${name} is in the builder only as staged kit data, which the kit reads through located()`,
+    );
+  assert.match(
+    kitSource,
+    /build\(dataRoot\("authoring", root\), options\)/,
+    "authoringPackage builds from the kit's authoring data",
+  );
+  const missing = published
+    .filter(([, path]) => !resolves(path))
+    .map(([name]) => name)
+    .sort();
+  assert.deepEqual(
+    missing,
+    Object.keys(KIT_NAMES_SOURCE_ONLY).sort(),
+    "a published kit name the builder lacks fails here; only the documented source-only names may",
+  );
+  for (const [name, note] of Object.entries(KIT_NAMES_SOURCE_ONLY)) {
+    const path = published.find(([n]) => n === name)[1];
+    const line = kitSource
+      .split("\n")
+      .findIndex((l) => l.includes(`"${path}"`));
+    assert.ok(line >= 0, `${name} is in the kit`);
+    assert.ok(
+      kitSource
+        .split("\n")
+        .slice(Math.max(0, line - 3), line + 1)
+        .some((l) => l.includes(note)),
+      `the kit marks ${name} "${note}"`,
+    );
+  }
+  assert.ok(
+    !/Source checkout only: the presentation|\(source checkout only\): its pack/i.test(
+      kitSource,
+    ),
+    "presentation-fixtures and authoringPackage are no longer source checkout only",
+  );
+  assert.doesNotMatch(
+    kitSource,
+    /\(source checkout only\)|only a source checkout carries/,
+    "layoutHarness() is no longer source checkout only",
+  );
+});
+
+/**
+ * What server/catalog-fs.mjs (the module catalogRead() reads through) gives: its exports, and
+ * the shape of the catalog catalogRead() reads. Run in the builder-shaped tree (part of
+ * TREE_PROBE) and in this checkout; the two must agree.
+ */
+async function catalogFacts(kit, moduleUrl) {
+  const module = await import(moduleUrl);
+  const catalog = await (await kit.catalogRead()).readAll([]);
+  return {
+    exports: Object.keys(module).sort(),
+    catalog: Object.keys(catalog).sort(),
+  };
+}
+
+/** The base corpus file the layout measurement lays out (there with every pack). */
+const MEASURED = "corpus/examples/clickhouse-cloud-stack.yaml";
+
+/**
+ * A real layout measurement through the kit's layoutHarness(): the kind and layout snapshots of
+ * every input against their committed baselines, the quality metrics and the acts extent of one
+ * corpus file. Run in the builder-shaped tree (its source is part of TREE_PROBE) and in this
+ * checkout, which must agree.
+ */
+async function measureLayout(kit, measured) {
+  const h = await kit.layoutHarness();
+  const kind = await h.kindBaseline.snapshotAll();
+  const input = (await h.kindBaseline.inputs()).find(
+    (i) => i.name === measured,
+  );
+  if (!input) return `no input ${measured}`;
+  const modules = await h.layoutBaseline.loadModules();
+  const quality = await h.layoutQuality.openHarness(modules);
+  let layout;
+  let analysis;
+  try {
+    layout = await h.layoutBaseline.snapshotAll(modules);
+    analysis = await quality.analyze(input.text, "LR");
+  } finally {
+    await quality.close();
+  }
+  const acts = await h.acts.loadMeasure();
+  let extent;
+  try {
+    const { width, height, ranks, overlaps } = await acts.measure(
+      input.text,
+      "LR",
+    );
+    extent = { width, height, ranks, overlaps };
+  } finally {
+    await acts.close();
+  }
+  return {
+    kindInputs: Object.keys(kind).length,
+    kindDrift: h.kindBaseline.diffSnapshots(
+      (await h.kindBaseline.readBaseline()).files,
+      kind,
+    ),
+    layouts: h.layoutBaseline.flatten(layout).size,
+    layoutDrift: h.layoutBaseline.diffSnapshots(
+      (await h.layoutBaseline.readBaseline()).files,
+      layout,
+    ),
+    analysis: JSON.parse(JSON.stringify(analysis)),
+    extent,
+  };
+}
+
+/** What the kit probe reports in a builder-shaped tree (run there with the kit's test loader). */
+const TREE_PROBE = `
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const tree = process.cwd();
+const kit = await import("@atlas/pack-test-kit");
+const planned = Symbol.for("atlas.pack-test-kit.planned");
+const modules = {};
+for (const file of JSON.parse(process.argv[1])) {
+  try {
+    modules[file] = Object.keys(await import(pathToFileURL(join(tree, file)).href)).sort();
+  } catch (error) {
+    modules[file] = String(error);
+  }
+}
+const core = {};
+for (const [name, path] of Object.entries(kit.CORE_MODULES)) {
+  if (path.startsWith(".managed/")) { core[name] = "build output"; continue; }
+  try { await kit.core(name); core[name] = "ok"; } catch (error) { core[name] = String(error); }
+}
+const server = {};
+for (const [name, path] of Object.entries(kit.SERVER_MODULES))
+  server[name] = existsSync(join(tree, path));
+const files = {};
+for (const name of Object.keys(kit.CORE_FILES)) {
+  const file = kit.coreFile(name);
+  files[name] = file.startsWith(tree + "/") && existsSync(file);
+}
+const refusals = {};
+for (const [name, value] of Object.entries(kit))
+  if (typeof value === "function" && value[planned]) {
+    try { await value(); refusals[name] = "no refusal"; }
+    catch (error) { refusals[name] = error instanceof kit.PackTestKitError ? error.message : String(error); }
+  }
+// Kit 1.1 publishes every name, so stubs the kit's own factory builds prove the refusal here.
+const factory = await import(pathToFileURL(join(tree, "test-kit/errors.mjs")).href);
+const outcome = async (stub, ...args) => {
+  try { await stub(...args); return "no refusal"; }
+  catch (error) { return error instanceof kit.PackTestKitError ? error.message : String(error); }
+};
+const synthetic = {};
+for (const [name, stub] of [
+  ["probeName", factory.planned("probeName")],
+  ["probeNameAsync", factory.plannedAsync("probeNameAsync")],
+])
+  synthetic[name] = {
+    marked: stub[planned] === true,
+    bare: await outcome(stub),
+    withArgs: await outcome(stub, "x", { id: "neutral" }),
+  };
+// The harnesses and two render entries a pack check loads, run for real.
+const harness = {};
+const attempt = async (name, run) => {
+  try { harness[name] = await run(); } catch (error) { harness[name] = String(error); }
+};
+await attempt("organizationWords", () => kit.organizationWords());
+const authoring = await kit.authoringPackage().catch((error) => String(error));
+await attempt("authoringCheck", async () =>
+  typeof authoring === "string" ? authoring : authoring.check() === authoring.bundle.sha256);
+await attempt("checkAuthoringPackage", async () =>
+  typeof authoring === "string" ? authoring
+    : (await kit.checkAuthoringPackage(authoring.bundle)) === authoring.bundle.sha256);
+await attempt("render", async () =>
+  typeof authoring === "string" ? authoring : authoring.render("{{pack:unknown-key}}"));
+${catalogFacts.toString()}
+// catalogRead() reads through server/catalog-fs.mjs: the module itself, and the capability.
+await attempt("catalogRead", () => catalogFacts(kit, pathToFileURL(join(tree, "server/catalog-fs.mjs")).href));
+${measureLayout.toString()}
+await attempt("layoutHarness", () => measureLayout(kit, ${JSON.stringify(MEASURED)}));
+const loaded = {};
+const testServer = await kit.testServer();
+try {
+  for (const name of ["kind-chrome", "release-notes"])
+    try { loaded[name] = Object.keys(await testServer.load(name)).length > 0; }
+    catch (error) { loaded[name] = String(error); }
+} finally {
+  await testServer.close();
+}
+console.log(JSON.stringify({
+  exports: Object.keys(kit).sort(),
+  kitVersion: kit.KIT_VERSION,
+  pack: (await kit.loadPack()).id,
+  modules, core, server, files, refusals, synthetic, harness, loaded,
+}));
+`;
+
+test("the pack test kit and every capability module load in a builder-shaped tree, and every name resolves there (DG-529)", async () => {
+  const kit = await import("../../test-kit/index.mjs");
+  const data = await import("../../test-kit/data.mjs");
+  const files = builderTreeFiles();
+  for (const file of [
+    "test-kit/index.mjs",
+    "test-kit/errors.mjs",
+    "scripts/register-css-test-loader.mjs",
+    "pack/neutral/pack.json",
+  ])
+    assert.ok(files.includes(file), `${file} is in the builder tree`);
+  for (const file of [
+    "scripts/tests/builder-image.test.mjs",
+    "tests/fixtures/presentations/expected.json",
+    "mcp/authoring-package.json",
+    "scripts/tests/helpers/vite-server.mjs",
+    "scripts/tests/helpers/dialect-fixtures.mjs",
+    "scripts/fixtures/layout-baseline/layout.json",
+  ])
+    assert.ok(!files.includes(file), `${file} stays out of the builder tree`);
+  for (const file of [
+    "scripts/check-organization-words.mjs",
+    "server/catalog-fs.mjs",
+    "scripts/kind-baseline.mjs",
+    "scripts/layout-baseline.mjs",
+    "scripts/layout-quality.mjs",
+    "scripts/acts-measure.mjs",
+    "test-kit/vite-server.mjs",
+    "schema/arch-diagram.v2.schema.json",
+    "schema/story-template.v1.json",
+  ])
+    assert.ok(files.includes(file), `${file} is in the builder tree`);
+  const work = mkdtempSync(join(tmpdir(), "atlas-kit-builder-tree-"));
+  try {
+    const tree = join(work, "app");
+    for (const file of files) {
+      mkdirSync(dirname(join(tree, file)), { recursive: true });
+      cpSync(join(root, file), join(tree, file));
+    }
+    // COPY --from=test-kit-data /kit-data/ ./test-kit/data/, and the installed packages.
+    data.stageData(join(tree, data.STAGED_DATA));
+    symlinkSync(join(root, "node_modules"), join(tree, "node_modules"), "dir");
+    const kitFiles = kitModules();
+    const env = { ...process.env };
+    delete env.ATLAS_PACK;
+    const run = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./scripts/register-css-test-loader.mjs",
+        "--input-type=module",
+        "--eval",
+        TREE_PROBE,
+        JSON.stringify(kitFiles),
+      ],
+      { cwd: tree, env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const facts = JSON.parse(run.stdout.trim().split("\n").at(-1));
+    assert.deepEqual(facts.exports, Object.keys(kit).sort());
+    assert.equal(facts.kitVersion, kit.KIT_VERSION);
+    assert.equal(facts.pack, "neutral");
+    for (const file of kitFiles)
+      assert.ok(
+        Array.isArray(facts.modules[file]),
+        `${file} loads in the builder tree: ${facts.modules[file]}`,
+      );
+    assert.deepEqual(
+      facts.modules["test-kit/index.mjs"],
+      Object.keys(kit).sort(),
+    );
+    for (const [name, path] of Object.entries(kit.CORE_MODULES))
+      assert.equal(
+        facts.core[name],
+        BUILD_OUTPUTS.some((dir) => path.startsWith(dir))
+          ? "build output"
+          : "ok",
+        `core("${name}") imports in the builder tree`,
+      );
+    const sourceOnly = Object.keys(KIT_NAMES_SOURCE_ONLY)
+      .filter((name) => name.startsWith("server module "))
+      .map((name) => name.slice("server module ".length));
+    for (const name of Object.keys(kit.SERVER_MODULES))
+      assert.equal(
+        facts.server[name],
+        !sourceOnly.includes(name),
+        `server module ${name} ${sourceOnly.includes(name) ? "is source checkout only" : "is in the builder tree"}`,
+      );
+    for (const name of Object.keys(kit.CORE_FILES))
+      assert.equal(facts.files[name], true, `coreFile("${name}") resolves`);
+    assert.deepEqual(
+      Object.keys(facts.refusals).sort(),
+      Object.keys(kit)
+        .filter(
+          (name) => kit[name]?.[Symbol.for("atlas.pack-test-kit.planned")],
+        )
+        .sort(),
+      "every planned name is probed in the builder tree",
+    );
+    for (const [name, message] of Object.entries(facts.refusals))
+      assert.equal(
+        message,
+        `Pack test kit: ${name}() is planned and not yet available in this kit version`,
+      );
+    // Kit 1.1 publishes every name (the set above is empty): a stub the kit's factory builds
+    // still refuses in the builder tree, marked planned, whatever its arguments.
+    const refusal = (name) =>
+      `Pack test kit: ${name}() is planned and not yet available in this kit version`;
+    assert.deepEqual(facts.synthetic, {
+      probeName: {
+        marked: true,
+        bare: refusal("probeName"),
+        withArgs: refusal("probeName"),
+      },
+      probeNameAsync: {
+        marked: true,
+        bare: refusal("probeNameAsync"),
+        withArgs: refusal("probeNameAsync"),
+      },
+    });
+    // The harnesses run in the builder: the neutral pack declares no organization words, the
+    // authoring package builds and checks from the staged copy, and layoutHarness measures
+    // from the staged fixtures: no drift from the committed baselines, and the very numbers
+    // this checkout measures.
+    const {
+      layoutHarness: measured,
+      catalogRead: catalog,
+      ...others
+    } = facts.harness;
+    assert.deepEqual(others, {
+      organizationWords: [],
+      authoringCheck: true,
+      checkAuthoringPackage: true,
+      render: "{{pack:unknown-key}}",
+    });
+    assert.equal(typeof measured, "object", `layoutHarness: ${measured}`);
+    assert.deepEqual(measured.kindDrift, [], "kind baseline drift in the tree");
+    assert.deepEqual(measured.layoutDrift, [], "layout drift in the tree");
+    assert.ok(measured.kindInputs > 0 && measured.layouts > 0);
+    assert.equal(typeof measured.analysis.skipped, "undefined");
+    assert.ok(measured.extent.width > 0 && measured.extent.height > 0);
+    assert.deepEqual(measured, await measureLayout(kit, MEASURED));
+    // server/catalog-fs.mjs loads in the tree, and catalogRead() reads the catalog through it.
+    assert.equal(typeof catalog, "object", `catalogRead: ${catalog}`);
+    assert.ok(catalog.exports.includes("readAll"), catalog.exports.join());
+    assert.ok(catalog.catalog.length > 0, "catalogRead() reads a catalog");
+    assert.deepEqual(
+      catalog,
+      await catalogFacts(
+        kit,
+        new URL("../../server/catalog-fs.mjs", import.meta.url).href,
+      ),
+    );
+    assert.deepEqual(facts.loaded, {
+      "kind-chrome": true,
+      "release-notes": true,
+    });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("the test-kit-data stage copies every file the kit stages, and .dockerignore admits each", async () => {
+  const data = await import("../../test-kit/data.mjs");
+  const ignore = text(".dockerignore").split("\n");
+  // The stage starts from `source`, so it has the source stage's files and its own.
+  const stagePaths = copiedPaths(["source", "test-kit-data"]);
+  const staged = data.dataFiles(root);
+  // Every set the kit stages: the authoring sources at their paths, each fixture set below its
+  // checkout folder.
+  assert.deepEqual(Object.keys(staged), [
+    "authoring",
+    ...Object.keys(data.FIXTURE_DATA),
+  ]);
+  const files = [
+    ...staged.authoring,
+    ...Object.entries(data.FIXTURE_DATA).flatMap(([name, set]) =>
+      staged[name].map((f) => `${set.checkout}/${f}`),
+    ),
+  ];
+  for (const file of [
+    "docs/illustration-authoring.md",
+    "mcp/skills/atlas/SKILL.md",
+    "tests/fixtures/presentations/expected.json",
+    "src/spec/dialect/__fixtures__/valid-min.yaml",
+    "scripts/fixtures/kind-baseline/catalog.json",
+    "scripts/fixtures/layout-baseline/layout.json",
+    "scripts/tests/fixtures/banking-model.json",
+    "tests/fixtures/stories/minimal-mixed.md",
+    "tests/fixtures/story-player/til-layers-embed.mjs",
+    "tests/story-template-harness/fixtures.mjs",
+  ])
+    assert.ok(files.includes(file), file);
+  for (const file of files) {
+    assert.ok(
+      inImage(file, stagePaths),
+      `${file} is copied into the test-kit-data stage`,
+    );
+    assert.ok(
+      parity.dockerignoreAdmits(ignore, file),
+      `${file} is allowed by .dockerignore`,
+    );
+  }
+  // The context stays narrow: other documents, tests and agent skills stay out.
+  for (const file of [
+    "docs/testing.md",
+    "mcp/README.md",
+    "tests/fixtures/story-sessions/studio-session.json",
+    "tests/fixtures/story-player/chrome-baselines/strip-1280-dark.png",
+    "tests/fixtures/story-player/story-store-entry.ts",
+    "tests/story-template-harness/main.tsx",
+    "scripts/tests/fixtures/tree-entry.ts",
+    ".agents/skills/atlas-change/SKILL.md",
+    "test-kit/data/presentations/expected.json",
+    // The explicit exclusions hold below the two folders admitted after them.
+    "mcp/skills/atlas/.env",
+    "mcp/skills/.env.local",
+    "mcp/skills/atlas/credentials.json",
+    "mcp/skills/atlas/x.pem",
+    "mcp/skills/node_modules/a/index.js",
+    "mcp/skills/.git/config",
+    "mcp/skills/.agents/notes.md",
+    "mcp/skills/atlas/AGENTS.md",
+    "mcp/skills/atlas/__tests__/a.mjs",
+    "mcp/skills/atlas/x.test.mjs",
+    "tests/fixtures/presentations/a.key",
+    "tests/fixtures/presentations/.env",
+    "tests/fixtures/presentations/lint/x.test.mjs",
+    "tests/fixtures/presentations/lint/x.spec.ts",
+    "tests/fixtures/presentations/credentials.yaml",
+    "tests/fixtures/presentations/node_modules/a/index.js",
+    "tests/fixtures/presentations/__fixtures__/a.json",
+    // A .git file (a worktree's pointer) below either admitted folder stays out too.
+    "mcp/skills/.git",
+    "tests/fixtures/presentations/.git",
+    // And below the carried fixture folders (test-kit/data.mjs, FIXTURE_DATA).
+    "tests/fixtures/stories/.env",
+    "tests/fixtures/stories/lint/a.key",
+    "tests/fixtures/story-ops/credentials.json",
+    "tests/fixtures/story-ops/x.test.mjs",
+    "tests/fixtures/design/node_modules/a/index.js",
+    "tests/fixtures/design/.git/config",
+    "tests/fixtures/stories/.git",
+    "tests/fixtures/story-player/x.test.mjs",
+    "tests/fixtures/story-player/.env.json",
+    "scripts/fixtures/kind-baseline/corpus/x.pem",
+    "scripts/fixtures/kind-baseline/__tests__/a.mjs",
+    "scripts/fixtures/layout-quality/AGENTS.md",
+    "scripts/fixtures/layout-baseline/.env",
+    "scripts/fixtures/layout-baseline/x.test.mjs",
+    "scripts/fixtures/layout-quality/__fixtures__/a.yaml",
+    // And below the dialect fixtures, admitted after the re-applied __fixtures__ exclusion.
+    "src/spec/dialect/__fixtures__/.env",
+    "src/spec/dialect/__fixtures__/illustration/a.key",
+    "src/spec/dialect/__fixtures__/.git",
+    "src/spec/dialect/__fixtures__/.git/config",
+    "src/spec/dialect/__fixtures__/node_modules/a/index.js",
+    "src/spec/dialect/__fixtures__/x.test.yaml",
+    "src/spec/dialect/__fixtures__/credentials.yaml",
+    "src/spec/dialect/__fixtures__/__tests__/a.mjs",
+    // SKILL.md and a tests folder below the dialect fixtures stay out as well.
+    "src/spec/dialect/__fixtures__/SKILL.md",
+    "src/spec/dialect/__fixtures__/illustration/SKILL.md",
+    "src/spec/dialect/__fixtures__/tests",
+    "src/spec/dialect/__fixtures__/tests/a.yaml",
+    "src/spec/dialect/__fixtures__/illustration/tests/a.yaml",
+  ])
+    assert.equal(parity.dockerignoreAdmits(ignore, file), false, file);
+  // Those two exclusions stay scoped: the served skills and the core fixtures under tests/
+  // are still admitted, and the admits sit above the second exclusion block.
+  for (const file of [
+    "mcp/skills/atlas/SKILL.md",
+    "tests/fixtures/stories/minimal-mixed.md",
+    "tests/fixtures/presentations/expected.json",
+  ])
+    assert.ok(parity.dockerignoreAdmits(ignore, file), file);
+  const lines = ignore.map((line) => line.trim());
+  const secondBlock = lines.indexOf(
+    "**/.env*",
+    lines.indexOf("!mcp/skills/**"),
+  );
+  for (const admit of [
+    "!mcp/skills/**",
+    "!tests/fixtures/presentations/**",
+    "!tests/fixtures/stories/**",
+  ])
+    assert.ok(
+      lines.indexOf(admit) >= 0 && lines.indexOf(admit) < secondBlock,
+      `${admit} sits above the second exclusion block`,
+    );
+  // The story player's COPY line names exactly the files the kit stages from that folder: no
+  // missing one and no extra one.
+  const storyPlayer = data.FIXTURE_DATA["story-player"].checkout;
+  const storyPlayerCopies = [
+    ...stage(dockerfile, "test-kit-data").matchAll(/^COPY (?!--)(.+) (\S+)$/gm),
+  ]
+    .flatMap((m) => m[1].split(" "))
+    .filter((src) => src.startsWith(`${storyPlayer}/`))
+    .sort();
+  assert.deepEqual(
+    storyPlayerCopies,
+    staged["story-player"].map((f) => `${storyPlayer}/${f}`).sort(),
+  );
+});
+
+test("below the measurement and dialect fixtures, instructions, keys, npm settings, tests and nested __fixtures__ stay out (DG-529)", () => {
+  const ignore = text(".dockerignore").split("\n");
+  // The source and test-kit-data stages copy these folders whole, so only .dockerignore keeps a
+  // file below them out of the image.
+  const paths = copiedPaths(["source", "test-kit-data"]);
+  const hostile = [
+    ...[
+      "scripts/fixtures/kind-baseline",
+      "scripts/fixtures/kind-baseline/corpus/examples",
+      "scripts/fixtures/layout-baseline",
+      "scripts/fixtures/layout-quality",
+    ].flatMap((dir) => [
+      `${dir}/id_rsa`,
+      `${dir}/id_rsa.pub`,
+      `${dir}/.npmrc`,
+      `${dir}/CLAUDE.md`,
+      `${dir}/README.md`,
+      `${dir}/SKILL.md`,
+      `${dir}/tests`,
+      `${dir}/tests/a.yaml`,
+    ]),
+    "src/spec/dialect/__fixtures__/id_rsa",
+    "src/spec/dialect/__fixtures__/illustration/id_rsa_ed25519",
+    "src/spec/dialect/__fixtures__/.npmrc",
+    "src/spec/dialect/__fixtures__/illustration/.npmrc",
+    "src/spec/dialect/__fixtures__/CLAUDE.md",
+    "src/spec/dialect/__fixtures__/illustration/CLAUDE.md",
+    "src/spec/dialect/__fixtures__/README.md",
+    "src/spec/dialect/__fixtures__/illustration/README.md",
+    // Only the top level of the dialect fixtures is kit data.
+    "src/spec/dialect/__fixtures__/__fixtures__",
+    "src/spec/dialect/__fixtures__/__fixtures__/a.yaml",
+    "src/spec/dialect/__fixtures__/illustration/__fixtures__/a.yaml",
+  ];
+  for (const file of hostile) {
+    assert.ok(inImage(file, paths), `${file} is below a copied folder`);
+    assert.equal(parity.dockerignoreAdmits(ignore, file), false, file);
+  }
+  // The data itself stays in, top level and nested, and so does what the narrower exclusions
+  // must not reach: the served skills and the core fixtures' README and tests paths.
+  for (const file of [
+    "scripts/fixtures/kind-baseline/corpus/examples/clickhouse-cloud-stack.yaml",
+    "scripts/fixtures/layout-baseline/layout.json",
+    "scripts/fixtures/layout-quality/order-platform.yaml",
+    "src/spec/dialect/__fixtures__/valid-min.yaml",
+    "src/spec/dialect/__fixtures__/illustration/anatomy.yaml",
+    "mcp/skills/atlas/SKILL.md",
+    "tests/fixtures/presentations/README.md",
+  ])
+    assert.ok(parity.dockerignoreAdmits(ignore, file), file);
+  // Every file the builder carries from those folders is admitted data, none of the names above.
+  const carried = builderTreeFiles().filter(
+    (file) =>
+      file.startsWith("scripts/fixtures/") ||
+      file.startsWith("src/spec/dialect/__fixtures__/"),
+  );
+  assert.ok(carried.length > 0, "the builder carries the fixture folders");
+  for (const file of carried)
+    assert.doesNotMatch(
+      file,
+      /(^|\/)(id_rsa[^/]*|\.npmrc|CLAUDE\.md|README\.md|SKILL\.md|tests\/.*)$|__fixtures__\/.*__fixtures__\//,
+      file,
+    );
+});
+
+test("the kit's harness files enter the builder context, and nothing beside them does (DG-529)", () => {
+  const ignore = text(".dockerignore").split("\n");
+  const paths = copiedPaths();
+  for (const file of [
+    "scripts/check-organization-words.mjs",
+    "server/catalog-fs.mjs",
+    "schema/arch-diagram.v2.schema.json",
+    "schema/story-template.v1.json",
+    "scripts/kind-baseline.mjs",
+    "scripts/layout-baseline.mjs",
+    "scripts/layout-quality.mjs",
+    "scripts/acts-measure.mjs",
+  ]) {
+    assert.ok(inImage(file, paths), `${file} is copied into the builder`);
+    assert.equal(parity.dockerignoreAdmits(ignore, file), true, file);
+  }
+  // Secrets, env files, keys, installed packages, .git, tests and core fixtures stay out.
+  for (const file of [
+    ".git",
+    ".git/config",
+    "server/.git",
+    "schema/.env",
+    "server/.env.local",
+    "scripts/.env",
+    "schema/credentials.json",
+    "server/x.pem",
+    "schema/x.key",
+    "server/node_modules/a/index.js",
+    "scripts/tests/builder-image.test.mjs",
+    "scripts/check-organization-words.test.mjs",
+    "server/catalog-fs.test.mjs",
+    "schema/arch-diagram.v2.schema.test.json",
+    // The dialect fixtures are kit data (test-kit/data.mjs); every other core fixture stays out.
+    "src/spec/compose/__fixtures__/a.yaml",
+    "tests/fixtures/story-sessions/studio-session.json",
+  ])
+    assert.equal(parity.dockerignoreAdmits(ignore, file), false, file);
+  // The context admits the scripts/, schema/ and server/ folders whole (a folder exception
+  // covers what is below it), so what the builder lacks there it lacks because no COPY names it:
+  // the measurement scripts' fixtures among them (the builder holds them only as staged kit
+  // data, test-kit/data/) and the core's test helpers.
+  for (const file of [
+    "scripts/fixtures/kind-baseline/index.json",
+    "scripts/fixtures/layout-baseline/layout.json",
+    "scripts/fixtures/layout-quality/order-platform.yaml",
+    "scripts/tests/helpers/vite-server.mjs",
+    "schema/arch-diagram.v0.schema.json",
+  ])
+    assert.equal(inImage(file, paths), false, file);
 });

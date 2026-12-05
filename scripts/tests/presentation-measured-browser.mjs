@@ -9,7 +9,7 @@
  * (no motion), the template's font family loaded in every weight before the first slide.
  *
  * Each fixture must report exactly its expected.json entries (the matching rules of
- * helpers/presentation-fixtures.mjs, static and measured alike): the three measured fixtures
+ * test-kit/presentation-fixtures.mjs, static and measured alike): the three measured fixtures
  * their one code with `stage: "measured"`, the controls (the pilot included) nothing at all.
  *
  * Run: node scripts/tests/presentation-measured-browser.mjs
@@ -25,7 +25,7 @@ import {
   describe,
   expected,
   fixtures,
-} from "./helpers/presentation-fixtures.mjs";
+} from "../../test-kit/presentation-fixtures.mjs";
 import { MEASURED_RUNNER_FIXTURES } from "./helpers/presentation-measured.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testPort } from "../../server/local-settings.mjs";

@@ -221,6 +221,19 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 [DG-532 to DG-545 delivery plan](2026-12-05-whiteboards-plan.md): a hosted editor study on desktop and tablet that fixes the editor foundation and thresholds, the whiteboard kind with its scope and access contract, canvas editing, then in parallel precision and line styles, ink, media and clipboard, governed asset placement, layouts, and review and recovery; then the walkthrough and Story scene, scoped Document embeds, copy and scoped export, and launch acceptance on the integrated hosted build; merge follows the first release. Hardened on 2026-12-05 against the code: canvas editing was split (DG-545 is new), review and recovery moved ahead of Document embeds, and the walkthrough no longer waits for Present mode. The plan carries the fixtures, the MCP budget, a risk register and the launch gates. Unscheduled; DG-532 and DG-533 can start now. Simultaneous editing stays in DG-530. One open decision is listed in the plan.
 
+## Complete theme track (2026-12-05)
+
+The owner decided on 2026-12-05 (RS-41) that one theme package in the Design area carries the design of every asset except the application look (colours, fonts as files, artwork, the diagram look and the story and document templates, with one version, proposal and approval), and that a design owner's AI session takes it from start to proposal with preview over MCP. The plan is [the RS-41 delivery plan](../../Research/RS-41-complete-theme-ai-operable/outputs/2026-12-05-complete-theme-plan.md).
+
+| Step | Items | Exit |
+| --- | --- | --- |
+| 1 | [DG-546](../DG-546-design-mcp-every-draft/item.md) | Every draft writable over MCP by design owners; can start now |
+| 2 | [DG-547](../DG-547-theme-package/item.md) | Theme package: one version for a theme and its templates |
+| 3 | [DG-548](../DG-548-design-start-empty-or-copy/item.md), [DG-549](../DG-549-theme-fonts/item.md), [DG-550](../DG-550-theme-diagram-look/item.md), [DG-551](../DG-551-design-bulk-upload-bundle/item.md) | Start empty or copy; fonts and diagram look in the theme; theme image library, bulk upload and bundles (DG-550 also after DG-324) |
+| 4 | [DG-552](../DG-552-design-draft-preview/item.md) | Draft preview; then the 2027 bundle replay reaches a proposal with no browser step |
+
+Before DG-547 is built, the remaining milestones of DG-326, DG-329 and DG-340 are checked against the package model; the owner confirms each rewording.
+
 ## Search (2026-11-30)
 
 [DG-478 to DG-486 delivery plan](2026-11-30-search-plan.md): index the story, narration and flow text that search leaves out today, a part index with a word lexicon, one ranked query behind `GET /api/v1/search`, MCP `find` with evidence, the search modal built to the reviewed wireframes (frame and preview, tags and timeline filters, Open and Open tab, reference lookup), and comments in the ranked list. Unscheduled. DG-478 is worth shipping on its own; five defaults and two proposals still wait for the owner's confirmation (listed in the plan).

@@ -79,6 +79,13 @@
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
+* [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
+* [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.
+* [Start a design empty or as a copy of the published one](DG-548-design-start-empty-or-copy/) - Browse start a design empty or as a copy of the published one.
+* [Fonts as files in the theme](DG-549-theme-fonts/) - Browse fonts as files in the theme.
+* [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
+* [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
+* [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

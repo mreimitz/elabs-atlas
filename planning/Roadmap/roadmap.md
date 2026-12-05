@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T10:06:17Z"
+timestamp: "2026-12-05T10:17:03Z"
 status: "active"
 ---
 
@@ -113,6 +113,13 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `planned`
+* [DG-546-design-mcp-every-draft](DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `planned`
+* [DG-547-theme-package](DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `planned`
+* [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `planned`
+* [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
+* [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
+* [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
+* [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`

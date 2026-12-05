@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Plan: one complete theme, operable by AI"
 description: "Seven delivery steps that make one Design-area theme package carry every asset's design except the application look, and let a design owner's AI session take it from start to proposal with preview over MCP."
 tags: ["research", "output", "RS-41"]
-timestamp: "2026-12-05T10:30:00Z"
+timestamp: "2026-12-05T12:00:00Z"
 status: "review"
 ---
 
@@ -54,7 +54,8 @@ browser.
 2. No tool writes a document design. `document_write` accepts Markdown documents only
    (`server/managed/mcp/document-write-tools.mjs`).
 3. Story designs have no empty start, only the PowerPoint import, which drops artwork.
-4. A copy of a published design can only become its next version. Approval refuses a renamed copy.
+4. A copy of a published design can only become its next version. Renaming it makes a major release of the
+   same design, never a separate design.
 5. Design writes over MCP are administrator-only, and they sit in a tool group that needs a client
    reconnect.
 6. Artwork goes one piece per call, base64 through the model's context, at most 512 KiB.
@@ -67,10 +68,29 @@ browser.
 2. The server PDF failed (422 `render-failed`), so PDFs were made by browser print.
 3. Version-number rules answer only at approval.
 
+### The theme cannot hold a rebrand's images
+
+A corporate rebrand brings many images: logos, icons, design elements, backgrounds and photos. Read
+on 2026-12-05:
+
+| Limit | Today | Evidence |
+| --- | --- | --- |
+| Number of pieces | At most 64 per theme, logos included (logos are artwork keys) | `artwork` `maxProperties: 64` in `server/managed/theme-schema.mjs` |
+| Formats | SVG and PNG only; no JPEG or WebP, so photos and large backgrounds do not fit | `DATA_URL` in `server/managed/theme-artwork-services.mjs` |
+| Size | At most 512 KiB per piece (413 above) | `server/managed/theme-artwork-services.mjs` |
+| Transport | One piece per call, as a base64 data URL in a JSON body; over MCP through the model's context | `POST /api/v1/documents/{documentId}/theme-artwork`, `server/managed/mcp/design-area-tools.mjs` |
+| Order | A flat list of slugs; no kinds such as logo, icon, element or background | `server/managed/theme-schema.mjs` |
+| Larger pictures | Image assets take JPEG and WebP up to 16 MiB, but they belong to one document and only a story design can name one (`asset:<id>`); a theme and a document design name theme artwork only | `server/managed/asset-kinds.mjs`, `server/managed/story-template-schema.mjs`, `server/managed/document-design-schema.mjs` |
+| MCP pictures | The media stage takes base64 of at most 3 MiB; one MCP request is at most about 4 MiB | `server/managed/mcp/transport.mjs` |
+
+Product icons in the catalog are a separate store with the same limits (SVG or PNG, 512 KiB, one per
+upload, `server/catalog-core.mjs`). They describe products, not the brand, so this plan leaves them
+in the catalog (open question 4).
+
 ## Delivery steps
 
-Each step is a candidate roadmap item. Numbers for real items come from the planning tool when the
-owner cuts them.
+The owner approved all seven steps as roadmap items on 2026-12-05: Step 1 is DG-546, Step 2 DG-547,
+Step 3 DG-548, Step 4 DG-549, Step 5 DG-550, Step 6 DG-551 and Step 7 DG-552.
 
 ### Step 1: the AI connection works on every draft
 
@@ -149,8 +169,15 @@ Depends on the open item that makes diagrams and illustrations read every colour
 an embedded diagram in a story on that package, on screen, in the PDF and in the published viewer. A
 diagram on another theme is unchanged.
 
-### Step 6: bulk upload and bundle import
+### Step 6: the theme image library, bulk upload and bundle import
 
+- The theme's images become a library: no fixed limit of 64 (a limit sized for a full rebrand,
+  recorded in the contract), SVG, PNG, JPEG and WebP, a larger size limit for backgrounds and photos,
+  and a kind for every piece (logo, icon, element, background, photo).
+- Every template kind (story design, document design, the diagram look) names a library piece the
+  same way, so no template needs a document's Image asset for brand pictures.
+- Replacing a piece under the same slug changes every template that names it; the impact report lists
+  them.
 - Upload outside the model's context. The session sends the content hashes it needs; the server
   answers which it already has and returns short-lived upload links for the rest. The files then go by
   plain HTTP, never through the model. This covers artwork, fonts and template pictures.
@@ -159,7 +186,8 @@ diagram on another theme is unchanged.
 - Bundle export does the reverse, so an edition can keep its design in its repository.
 
 **Acceptance:** 49 pieces of artwork and four font files reach a draft through one manifest call and
-one upload pass. The model's context never holds file bytes.
+one upload pass. The model's context never holds file bytes. A theme holds 150 pieces, among them a
+4 MiB JPEG background, and a document design and a story design both show it.
 
 ### Step 7: preview a draft
 
@@ -205,6 +233,8 @@ A person then approves it and sets the default in the browser.
 2. How are existing stories and documents that pin an old story or document design version mapped to
    package versions during migration?
 3. Do font licence records need a review step of their own, or is the proposal review enough?
+4. Should a rebrand also replace catalog product icons through the package, or do they stay with the
+   catalog and its own upload?
 
 # Citations
 
@@ -217,7 +247,9 @@ A person then approves it and sets the default in the browser.
   profiles.
 - [One design home research](../../RS-27-design-home/outputs/2026-11-07-design-home-concept.md): the
   Design area concept this plan extends.
-- Code read for the gaps: `server/managed/theme-schema.mjs`, `server/managed/content-services.mjs`,
+- Code read for the gaps: `server/managed/theme-schema.mjs`, `server/managed/theme-artwork-services.mjs`,
+  `server/managed/asset-kinds.mjs`, `server/managed/story-template-schema.mjs`,
+  `server/managed/document-design-schema.mjs`, `server/managed/mcp/transport.mjs`, `server/catalog-core.mjs`, `server/managed/content-services.mjs`,
   `server/managed/mcp/design-tools.mjs`, `server/managed/mcp/design-area-tools.mjs`,
   `server/managed/mcp/document-write-tools.mjs`, `server/managed/document-design.mjs`,
   `src/style/profile-schema.ts`, `scripts/integration/managed-mcp-design-area.test.mjs`.

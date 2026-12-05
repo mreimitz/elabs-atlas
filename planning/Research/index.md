@@ -41,3 +41,4 @@
 * [Search: part index, ranking and the four search objectives](RS-38-search-part-index-ranking-objectives/) - Browse search: part index, ranking and the four search objectives.
 * [Home page: resume, respond, discover](RS-39-home-page/) - Browse home page: resume, respond, discover.
 * [Atlas Whiteboards and Story walkthroughs](RS-40-atlas-whiteboards/) - Browse atlas whiteboards and story walkthroughs.
+* [One complete theme, operable by AI](RS-41-complete-theme-ai-operable/) - Browse one complete theme, operable by ai.

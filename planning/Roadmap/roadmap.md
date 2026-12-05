@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T00:38:25Z"
+timestamp: "2026-12-05T10:06:17Z"
 status: "active"
 ---
 
@@ -611,6 +611,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-38-search-part-index-ranking-objectives](../Research/RS-38-search-part-index-ranking-objectives/topic.md) — Search: part index, ranking and the four search objectives · `active`
 * [RS-39-home-page](../Research/RS-39-home-page/topic.md) — Home page: resume, respond, discover · `active`
 * [RS-40-atlas-whiteboards](../Research/RS-40-atlas-whiteboards/topic.md) — Atlas Whiteboards and Story walkthroughs · `active`
+* [RS-41-complete-theme-ai-operable](../Research/RS-41-complete-theme-ai-operable/topic.md) — One complete theme, operable by AI · `active`
 
 ## Documentation
 

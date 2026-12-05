@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T20:43:09Z"
+timestamp: "2026-12-06T08:31:28Z"
 status: "active"
 ---
 
@@ -120,6 +120,19 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
+* [DG-554-chart-asset-kind](DG-554-chart-asset-kind/item.md) — Chart asset kind · `active`
+* [DG-555-chart-workbench-core](DG-555-chart-workbench-core/item.md) — Chart workbench · `planned`
+* [DG-556-chart-on-chart-editing](DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `planned`
+* [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
+* [DG-558-chart-walkthrough](DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `planned`
+* [DG-559-chart-data-upload](DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `planned`
+* [DG-560-chart-page-export](DG-560-chart-page-export/item.md) — Chart page and downloads · `planned`
+* [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `planned`
+* [DG-562-chart-figure-cards](DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `planned`
+* [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
+* [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`
+* [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
+* [DG-566-chart-map-form](DG-566-chart-map-form/item.md) — Map charts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`
@@ -620,6 +633,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-39-home-page](../Research/RS-39-home-page/topic.md) — Home page: resume, respond, discover · `active`
 * [RS-40-atlas-whiteboards](../Research/RS-40-atlas-whiteboards/topic.md) — Atlas Whiteboards and Story walkthroughs · `active`
 * [RS-41-complete-theme-ai-operable](../Research/RS-41-complete-theme-ai-operable/topic.md) — One complete theme, operable by AI · `active`
+* [RS-42-chart-studio-charts-as](../Research/RS-42-chart-studio-charts-as/topic.md) — Chart Studio: charts as assets and a story-first chart workbench · `active`
 
 ## Documentation
 

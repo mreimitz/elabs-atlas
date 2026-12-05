@@ -86,6 +86,19 @@
 * [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
 * [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
 * [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
+* [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
+* [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.
+* [Editing on the chart](DG-556-chart-on-chart-editing/) - Browse editing on the chart.
+* [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
+* [Chart walkthrough and Story scene](DG-558-chart-walkthrough/) - Browse chart walkthrough and story scene.
+* [Chart data: file upload and column roles](DG-559-chart-data-upload/) - Browse chart data: file upload and column roles.
+* [Chart page and downloads](DG-560-chart-page-export/) - Browse chart page and downloads.
+* [Chart checks](DG-561-chart-checks/) - Browse chart checks.
+* [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
+* [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.
+* [Table charts: rows with small charts in cells](DG-564-chart-table-form/) - Browse table charts: rows with small charts in cells.
+* [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
+* [Map charts](DG-566-chart-map-form/) - Browse map charts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

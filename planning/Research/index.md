@@ -42,3 +42,4 @@
 * [Home page: resume, respond, discover](RS-39-home-page/) - Browse home page: resume, respond, discover.
 * [Atlas Whiteboards and Story walkthroughs](RS-40-atlas-whiteboards/) - Browse atlas whiteboards and story walkthroughs.
 * [One complete theme, operable by AI](RS-41-complete-theme-ai-operable/) - Browse one complete theme, operable by ai.
+* [Chart Studio: charts as assets and a story-first chart workbench](RS-42-chart-studio-charts-as/) - Browse chart studio: charts as assets and a story-first chart workbench.

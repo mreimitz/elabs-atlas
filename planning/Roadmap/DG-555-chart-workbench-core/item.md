@@ -1,0 +1,37 @@
+---
+type: "Roadmap Item"
+title: "Chart workbench"
+description: "A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable."
+tags: ["roadmap", "DG-555"]
+timestamp: "2026-12-05T15:40:24Z"
+status: "planned"
+depends_on: ["DG-554"]
+mcp: "in-item"
+---
+
+# Chart workbench
+
+## Goal
+
+A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable.
+
+## Why it matters
+
+The owner called the current editor terrible: a small dialog, five tabs, no undo, and about half of the library's options unreachable. This is the editor every chart is made in.
+
+## Milestones
+
+- [ ] Story-first start as a Chart step in the Create dialog: ten reader questions lead to illustrated chart forms with one line on what each tells; pasted data, search by name and house templates are equal ways in on the same surface; fitting forms are marked with the reason, forms not yet buildable carry the dialog's "Coming next" badge; the grouping is the one recorded in the RS-42 output
+- [ ] Editor shell drawn through the shared asset bar and right inspector: the chart on a sheet at reading width; full-width, text-column and phone previews; light and dark; colour-blind check; undo and redo across every change; Done is the only accent-filled control
+- [ ] Settings cover every library option for the form and follow the selection: nothing selected shows the chart's settings, a selected thing on the chart shows only its own; rarely used options behind More, search finds any option; only applicable options show; no setting needs text editing
+- [ ] Data view (a view switch in the bar): typed grid, paste, edit cells, swap rows and columns; the chart redraws on every edit; Source view shows the chart as text
+- [ ] The old chart dialog and the generic chart form are removed; hosted browser proof covers creating and editing a chart
+
+## Dependencies
+
+- [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md)
+
+## Linked research
+
+- [RS-42](/Research/RS-42-chart-studio-charts-as/topic.md)
+- RS-42 output: [Chart Studio verdict and concept](/Research/RS-42-chart-studio-charts-as/outputs/2026-12-05-chart-studio-concept.md)

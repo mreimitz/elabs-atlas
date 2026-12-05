@@ -603,6 +603,62 @@ test("a folder page of a 2,000-document tenant answers within 150 ms", async (t)
   if (busy) t.diagnostic(`load ${loadavg()[0]}: times not asserted`);
 });
 
+test("a library page measures only its own documents' rows", async (t) => {
+  // The library prefetch reads its page's document rows joined on id and
+  // size. Joined on those alone, PostgreSQL hashed every row of the
+  // documents table (every tenant's, not only this one's) on both keys, so
+  // each row's size (canonical JSON, a recursive PL/pgSQL function) was
+  // computed for the whole table: about 90 ms of a 2,000-document test
+  // database's 150 ms folder page (2026-12-05). The statement the page sends
+  // now reads only the page's own rows, whatever the plan.
+  const { store, db } = await database(t);
+  const tree = await teamTree(store);
+  await fill(store, tree.owner, tree.target.id, 30, { published: true });
+  await fill(store, tree.stranger, tree.hidden.id, 400);
+  const reads = services(store);
+  const original = pg.Client.prototype.query;
+  const sent = [];
+  pg.Client.prototype.query = function (...args) {
+    const text = String(args[0]?.text ?? args[0]);
+    if (text.includes("AS p(id,bytes)"))
+      sent.push({ text, values: args[0]?.values ?? args[1] });
+    return original.apply(this, args);
+  };
+  let page;
+  try {
+    page = await listings.library(reads, tree.reader, tree.target.id, null, 50);
+  } finally {
+    pg.Client.prototype.query = original;
+  }
+  assert.equal(page.items.length, 30);
+  assert.equal(sent.length, 1, "one document row read for the page");
+  const [{ text, values }] = sent;
+  const [
+    {
+      "QUERY PLAN": [plan],
+    },
+  ] = (await db.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, values)).rows;
+  // Every documents row any node of the plan produced, over all its loops.
+  const documentRows = (node) =>
+    (node["Relation Name"] === "documents"
+      ? node["Actual Rows"] * node["Actual Loops"]
+      : 0) + (node.Plans ?? []).reduce((n, p) => n + documentRows(p), 0);
+  const rows = documentRows(plan.Plan);
+  t.diagnostic(
+    `${values[0].length} page documents, ${rows} documents rows read`,
+  );
+  assert.equal(values[0].length, 30, "the statement carries the page's ids");
+  // A plan with no documents node would read none and measure nothing.
+  assert.ok(
+    rows >= values[0].length,
+    `${rows} documents rows read: the plan must read the page's own rows`,
+  );
+  assert.ok(
+    rows <= values[0].length,
+    `${rows} documents rows read for ${values[0].length} page documents`,
+  );
+});
+
 /**
  * A tenant of every access case: the Public area, a Personal area shared to
  * a reader, a team tree with a reader group and a restricted subfolder, a

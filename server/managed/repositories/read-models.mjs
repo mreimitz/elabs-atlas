@@ -1925,11 +1925,15 @@ export function readModelRepositories(
     // included: a size from here with a newer row would make that read miss
     // its own row (owner, folder, deletion and kind cannot change under the
     // policy lock; title, head and publication can).
+    // The page's ids also restrict the documents scan itself: joined on id
+    // and size alone, PostgreSQL may hash every row of the documents table
+    // (all tenants) on both keys, measuring each row's size (2,000 rows:
+    // about 90 ms, where the page's 50 take 3 ms).
     const fresh = new Set();
     if (rowIds.length)
       for (const r of (
         await tx.query(
-          `SELECT ${DOCUMENT_SELECT} JOIN unnest($1::uuid[],$2::bigint[]) AS p(id,bytes) ON p.id=d.id AND octet_length(canonical_catalog_json(to_jsonb(d)))=p.bytes`,
+          `SELECT ${DOCUMENT_SELECT} JOIN unnest($1::uuid[],$2::bigint[]) AS p(id,bytes) ON p.id=d.id AND octet_length(canonical_catalog_json(to_jsonb(d)))=p.bytes WHERE d.id=ANY($1::uuid[])`,
           [rowIds, rowIds.map((id) => light.get(id).bytes)],
         )
       ).rows) {

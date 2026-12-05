@@ -22746,13 +22746,24 @@ async function documentWalk(origin, { admin, adminName }) {
       await expect(admin).toHaveURL(new RegExp(`#m/doc/${copyId}`), {
         timeout: 30000,
       });
+      // The copy is named "<title> (copy)"; its text still opens with the lone `# <title>`, which
+      // the masthead draws as the page's one `h1` (docs/document-reader.md: "a lone opening
+      // Markdown title is drawn once as the masthead title ... even when the workspace gives the
+      // document a shorter name"). The bar's crumb names the copy. The `h1` was the copy's name.
+      const location = admin.getByRole("navigation", { name: "Location" });
+      await expect(location.locator("[data-crumb-name]")).toHaveText(
+        `${DOCUMENT_TITLE} (copy)`,
+        { timeout: 30000 },
+      );
       await expect(
-        admin.getByRole("heading", {
+        admin.locator('[data-slot="markdown-preview"]').getByRole("heading", {
           level: 1,
-          name: `${DOCUMENT_TITLE} (copy)`,
+          name: DOCUMENT_TITLE,
+          exact: true,
         }),
       ).toBeVisible({ timeout: 30000 });
       const copy = await api(admin, "GET", `/api/v1/documents/${copyId}`);
+      expect(copy.body?.title).toBe(`${DOCUMENT_TITLE} (copy)`);
       expect(copy.body?.kind).toBe("doc");
       expect(copy.body?.folderId).toBe(personal.body.root.id);
       expect(copy.body?.lineage?.sourceDocumentId).toBe(publicId);
@@ -27515,13 +27526,16 @@ async function documentExportWalk(
   );
 
   // a1. DG-248 (RS-20 contract §4), DG-375 (RS-33 contract 3 §3): reading in Web, the default,
-  // the section navigation replaces the contents panel: on a wide pane the outline rail beside
-  // the text, below 1040 px the Contents bar at the top of the page. It reaches every chapter the
-  // contents panel lists (a2), a pick brings the chapter just under the bar (beside the rail, the
-  // top of the pane) and focuses it, the address unchanged, and on a phone the bar is the
-  // Contents control whose sheet opens the whole tree under the document's name.
+  // the section navigation is the outline rail. It reaches every chapter the contents panel lists
+  // (a2), a pick brings the chapter to the top of the pane and focuses it, the address unchanged.
+  // The centred reader (docs/document-reader.md: "Web and Pages use the same right-side
+  // Contents/Comments inspector ... Where the available workspace is narrower than 1040 pixels,
+  // or on a phone, the inspector opens over the document and closes after a navigation pick")
+  // moved the rail into the right inspector and retired the Contents bar in the reader: it was
+  // the rail beside the text on a wide pane and, on a phone, the bar whose sheet opened the tree.
   const sectionMenu = admin.locator('[data-slot="web-section-menu"]');
-  const rail = admin.locator('[data-slot="web-outline-rail"]');
+  const inspector = admin.locator('[data-slot="document-contents"]');
+  const rail = inspector.locator('[data-slot="web-outline-rail"]');
   const railChapters = rail.locator(
     '[data-slot="web-outline-entry"][data-kind="chapter"]',
   );
@@ -27550,7 +27564,7 @@ async function documentExportWalk(
       .evaluateAll((items) => items.map((item) => item.textContent?.trim()));
   /**
    * Whether the chapter named `title` lies just under the bar (the top of the pane where the
-   * rail shows and the bar does not), or the page is at its end, and has focus.
+   * bar is not drawn, as in the reader), or the page is at its end, and has focus.
    */
   const underTheBar = (title) =>
     admin.evaluate((title) => {
@@ -27559,9 +27573,9 @@ async function documentExportWalk(
       const heading = Array.from(
         page?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [],
       ).find((h) => h.textContent?.trim() === title);
-      if (!page || !bar || !heading) return "missing";
+      if (!page || !heading) return "missing";
       const under =
-        bar.offsetHeight > 0
+        bar && bar.offsetHeight > 0
           ? bar.getBoundingClientRect().bottom
           : page.getBoundingClientRect().top;
       const gap = heading.getBoundingClientRect().top - under;
@@ -27574,14 +27588,18 @@ async function documentExportWalk(
     }, title);
   await chooseView("web");
   await verify(
-    `${who}: reading in Web on a wide pane, the outline rail is beside the text, no contents panel is shown, and the document's name is no entry (contract 3 §3)`,
+    `${who}: reading in Web on a wide pane, the outline rail is in the Contents inspector right of the text, no Contents bar is drawn, and the document's name is no entry (contract 3 §3, docs/document-reader.md)`,
     async () => {
+      await expect(inspector).toHaveAttribute("data-state", "open", {
+        timeout: 30000,
+      });
+      await expect(inspector).not.toHaveAttribute("data-overlay", "");
       await expect(rail).toBeVisible({ timeout: 30000 });
-      await expect(sectionMenu).toBeHidden();
-      await expect(
-        admin.locator('[data-slot="document-contents"]'),
-      ).toHaveCount(0);
+      await expect(sectionMenu).toHaveCount(0);
       await expect(railChapters.first()).toBeVisible({ timeout: 30000 });
+      const reader = await preview.boundingBox();
+      const panel = await inspector.boundingBox();
+      expect(panel.x).toBeGreaterThanOrEqual(reader.x + reader.width - 1);
       expect(await menuEntries()).not.toContain(designTitle);
     },
   );
@@ -27602,7 +27620,7 @@ async function documentExportWalk(
       .click();
   await pick(headings[4]);
   await verify(
-    `${who}: a pick in the outline rail brings its chapter to the top of the pane, focuses it and leaves the address`,
+    `${who}: a pick in the outline rail brings its chapter to the top of the pane, focuses it, leaves the address and keeps the docked inspector open`,
     async () => {
       await expect
         .poll(() => underTheBar(headings[4]), { timeout: 10000 })
@@ -27610,44 +27628,59 @@ async function documentExportWalk(
       expect(await admin.evaluate(() => window.location.href)).toBe(
         addressInWeb,
       );
+      await expect(inspector).toHaveAttribute("data-state", "open");
     },
   );
   const wideWeb = admin.viewportSize();
   await admin.setViewportSize({ width: 390, height: wideWeb?.height ?? 900 });
   try {
-    const openTree = sectionMenu.locator('[data-slot="web-section-menu-open"]');
+    const show = admin.locator('[data-slot="document-contents-show"]');
     await verify(
-      `${who}: on a phone the rail is not drawn and the bar is the Contents control, the heading being read and the percent read (contract 3 §3)`,
+      `${who}: on a phone the inspector is closed over the page, no Contents bar is drawn, and the Contents control offers it (docs/document-reader.md)`,
       async () => {
-        await expect(rail).toBeHidden({ timeout: 10000 });
-        await expect(sectionMenu).toBeVisible({ timeout: 10000 });
-        await expect(openTree).toBeVisible();
-        await expect(
-          sectionMenu.locator('[data-slot="web-section-menu-current"]'),
-        ).toBeVisible();
-        await expect(
-          sectionMenu.locator('[data-slot="web-section-menu-percent"]'),
-        ).toHaveText(/^\d+%$/);
+        await expect(inspector).toHaveAttribute("data-overlay", "", {
+          timeout: 10000,
+        });
+        await expect(inspector).toHaveAttribute("data-state", "closed");
+        await expect(sectionMenu).toHaveCount(0);
+        await expect(show).toBeVisible();
       },
     );
-    await openTree.click();
+    await show.click();
     await verify(
-      `${who}: on a phone the Contents sheet opens under the document's name`,
-      () =>
+      `${who}: on a phone the Contents inspector opens over the page with its tabs, close control, reading progress and every chapter`,
+      async () => {
+        await expect(inspector).toHaveAttribute("data-state", "open", {
+          timeout: 10000,
+        });
+        await expect(
+          inspector.locator('[data-slot="document-panel-header"]'),
+        ).toContainText("Contents");
+        await expect(
+          inspector.getByRole("button", { name: "Close document panel" }),
+        ).toBeVisible();
+        await expect(rail).toBeVisible();
+        await expect(
+          inspector.locator('[data-slot="document-reading-status"]'),
+        ).toHaveText(/^\d+% read (\d+ min left|done)$/);
+        const reached = await menuEntries();
         expect(
-          admin.locator('[role="menu"] [data-slot="web-section-menu-title"]'),
-        ).toHaveText(designTitle, { timeout: 10000 }),
+          headings.filter((heading) => !reached.includes(heading)),
+        ).toEqual([]);
+        expect(reached).not.toContain(designTitle);
+      },
     );
-    const treeChapter = admin
-      .locator('[data-slot="web-section-menu-tree-chapter"]')
-      .filter({ hasText: headings[1] })
+    const treeChapter = railChapters
+      .filter({
+        has: admin.locator('[data-part="title"]', { hasText: headings[1] }),
+      })
       .first();
     await expect(treeChapter).toBeVisible({ timeout: 10000 });
     await treeChapter.click();
     await verify(
-      `${who}: on a phone the button's tree goes to a chapter and closes`,
+      `${who}: on a phone a pick in the inspector goes to a chapter, focuses it and closes the inspector`,
       async () => {
-        await expect(admin.locator('[role="menu"]')).toHaveCount(0, {
+        await expect(inspector).toHaveAttribute("data-state", "closed", {
           timeout: 10000,
         });
         await expect
@@ -28232,6 +28265,14 @@ async function documentExportWalk(
     `E2E headings ${suffix}`,
     "doc",
     [
+      // The front-matter title keeps the opening `#` one of the four levels: without it a lone
+      // opening Markdown title is drawn as the Web masthead title (docs/document-reader.md: "An
+      // explicit front-matter title takes precedence. Otherwise a lone opening Markdown title is
+      // drawn once as the masthead title").
+      "---",
+      `title: E2E headings ${suffix}`,
+      "---",
+      "",
       "# One",
       "",
       "Text.",
@@ -31829,7 +31870,8 @@ async function productPageWalk(
   // contract 1 §1 and §7: the product and project pages keep today's behaviour): the document's
   // title took the reader's 44/48 (32/36 below a 640 px container) and the product's name kept
   // DG-311's 40/44 (32/36), both 600 with -0.02em tracking (`web-type-scale.test.mjs`, "The
-  // product page's name keeps DG-311's size").
+  // product page's name keeps DG-311's size"). The centred reader (docs/document-reader.md,
+  // owner 2026-12-04) set the document title to 36/42 (32/36 narrow).
   const PRODUCT_TITLE_TYPE = {
     wide: "40px 44px 600 -0.8px",
     phone: "32px 36px 600 -0.64px",
@@ -32120,7 +32162,7 @@ async function productPageWalk(
       await verify(
         suffix === "phone"
           ? `${who}: the product's name keeps DG-311's title type, 32/36, the type of a document's title at phone width (${where})`
-          : `${who}: the product's name keeps DG-311's title type, 40/44, beside the document title's 44/48 (${where})`,
+          : `${who}: the product's name keeps DG-311's title type, 40/44, beside the document title's 36/42 (docs/document-reader.md: "The title is 36/42") (${where})`,
         async () => {
           const title = docPage
             .locator(
@@ -32134,7 +32176,7 @@ async function productPageWalk(
             expect(productTitleType[suffix]).toBe(documentType);
           } else {
             expect(productTitleType[suffix]).toBe(PRODUCT_TITLE_TYPE.wide);
-            expect(documentType).toBe("44px 48px 600 -0.88px");
+            expect(documentType).toBe("36px 42px 600 -0.72px");
           }
         },
       );
@@ -42397,9 +42439,9 @@ async function honestLoadingWalk(origin, { admin, adminName }) {
  * set for each piece it reaches (named `dg285-<piece>-<light|dark|390>`).
  * a. A17: an unknown address says "not available" without Try again, a refused read (403) says
  *    access was taken away, any other failure says it could not be opened and Try again opens it.
- * b. Web type scale (DG-372, RS-33 tokens.json; DG-373 made the chapter h2): chapter h2 30/36,
- *    section h3 22/28, subsection h4 17/24, body 19/31 (on a phone chapter 24/30, section 20/26,
- *    body 17/28), all headings 600.
+ * b. Web type scale (docs/document-reader.md, owner 2026-12-04; DG-373 made the chapter h2):
+ *    chapter h2 28/34, section h3 22/28, subsection h4 18/26, body 18/29 (on a phone chapter
+ *    24/30, section 20/26, body 17/28), all headings 600.
  * c. A18: "Open in Atlas" on the figure carries the figure's picture to the opened canvas in
  *    240 ms (nothing travels with reduced motion) and opens the diagram with "Back to <title> ·
  *    Figure 1" in
@@ -42459,7 +42501,15 @@ async function craftProofWalk(origin, { admin, adminName }) {
     folderId: slot("personal-documents"),
     title: docTitle,
     kind: "doc",
+    // The front-matter title keeps the opening `#` a chapter: without it a lone opening Markdown
+    // title is drawn as the masthead title (docs/document-reader.md: "An explicit front-matter
+    // title takes precedence. Otherwise a lone opening Markdown title is drawn once as the
+    // masthead title").
     yaml: [
+      "---",
+      `title: ${docTitle}`,
+      "---",
+      "",
       `# Proof chapter ${stamp}`,
       "",
       prose("chapter"),
@@ -43043,12 +43093,14 @@ async function craftProofWalk(origin, { admin, adminName }) {
   const wideType = await typeFacts();
   check(
     // DG-372 and DG-373 (RS-33 tokens.json `type.wide`; chapters are h2 in the Web view): it was
-    // h3 28/34, h4 22/28, h5 18/24 and body 16/26.
-    `${who}: Web at 1440 px: chapter h2 30/36, section h3 22/28, subsection h4 17/24, all 600, body 19/31`,
-    wideType.chapter === "h2 30px/36px 600" &&
+    // h3 28/34, h4 22/28, h5 18/24 and body 16/26, then h2 30/36, h4 17/24 and body 19/31. The
+    // centred reader (docs/document-reader.md: "Web body text is 18/29 pixels on desktop ...
+    // chapter, section and subsection headings are 28/34, 22/28 and 18/26").
+    `${who}: Web at 1440 px: chapter h2 28/34, section h3 22/28, subsection h4 18/26, all 600, body 18/29`,
+    wideType.chapter === "h2 28px/34px 600" &&
       wideType.section === "h3 22px/28px 600" &&
-      wideType.subsection === "h4 17px/24px 600" &&
-      wideType.body === "19px/31px",
+      wideType.subsection === "h4 18px/26px 600" &&
+      wideType.body === "18px/29px",
     JSON.stringify(wideType),
   );
   await shotSet("web-type", "light");
@@ -44918,11 +44970,11 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
     if ((await workspace.getAttribute("data-mode")) === "edit")
       await admin.locator('[data-slot="managed-document-edit"]').click();
     await expect(preview).toBeVisible({ timeout: 60000 });
-    for (const width of [
-      1440, 1280, 1040, 1039, 960, 959, 768, 390, 320, 2000,
-    ]) {
-      await admin.setViewportSize({ width, height: 1000 });
-      await expect
+    // The inspector docks or overlays once it has measured the new width (docs/document-reader.md:
+    // "Where the available workspace is narrower than 1040 pixels ... the inspector opens over
+    // the document"); a state read before that is the previous width's.
+    const placed = () =>
+      expect
         .poll(() =>
           admin.evaluate(() => {
             const layout = document.querySelector(
@@ -44938,6 +44990,11 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
           }),
         )
         .toBe(true);
+    for (const width of [
+      1440, 1280, 1040, 1039, 960, 959, 768, 390, 320, 2000,
+    ]) {
+      await admin.setViewportSize({ width, height: 1000 });
+      await placed();
       await expect(
         preview.locator('[data-role="paragraph"] > p').first(),
       ).toBeVisible();
@@ -45032,6 +45089,12 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
       }
     }
     await admin.setViewportSize({ width: 1280, height: 1000 });
+    // From 2000 px the inspector was docked and open; at 1280 the workspace is still at least
+    // 1040 px wide, so it stays docked (docs/document-reader.md: "Where the available workspace
+    // is narrower than 1040 pixels ... the inspector opens over the document"). Its state is read
+    // once it has placed itself, not while the resize still moves it under the pointer.
+    await placed();
+    await expect(inspector).not.toHaveAttribute("data-overlay");
     if ((await inspector.getAttribute("data-state")) === "open")
       await inspector
         .getByRole("button", { name: "Close document panel" })
@@ -46407,37 +46470,41 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
       await cdp.detach().catch(() => {});
     }
   };
-  /** The outline's entries: the rail's at 1392, the Contents sheet's rows at 390. */
+  /**
+   * The outline's entries: the rail's in the right inspector. At 1392 the inspector is docked;
+   * at 390 it opens over the page on request and Escape closes it. It was the Contents bar's
+   * sheet at 390 (docs/document-reader.md: "Web and Pages use the same right-side
+   * Contents/Comments inspector ... on a phone, the inspector opens over the document").
+   */
   const outline = async (width) => {
-    if (width >= 1040) {
-      const rail = admin.locator('[data-slot="web-outline-rail"]');
-      await expect(
-        rail.locator('[data-slot="web-outline-entry"]').first(),
-      ).toBeVisible({ timeout: 20000 });
-      return (
-        await rail
-          .locator('[data-slot="web-outline-entry"] [data-part="title"]')
-          .allTextContents()
-      ).map((text) => text.trim());
+    const inspector = admin.locator('[data-slot="document-contents"]');
+    const rail = inspector.locator('[data-slot="web-outline-rail"]');
+    if (width < 1040) {
+      const show = admin.locator('[data-slot="document-contents-show"]');
+      await expect(show).toBeVisible({ timeout: 20000 });
+      await show.click();
+      await expect(inspector).toHaveAttribute("data-overlay", "");
     }
-    const openTree = admin.locator(
-      '[data-slot="web-section-menu"] [data-slot="web-section-menu-open"]',
-    );
-    await expect(openTree).toBeVisible({ timeout: 20000 });
-    await openTree.click();
-    const menu = admin.locator('[role="menu"]');
+    await expect(inspector).toHaveAttribute("data-state", "open", {
+      timeout: 10000,
+    });
     await expect(
-      menu.locator('[data-slot="web-section-menu-tree-chapter"]').first(),
-    ).toBeVisible({ timeout: 10000 });
+      rail.locator('[data-slot="web-outline-entry"]').first(),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(admin.locator('[data-slot="web-section-menu"]')).toHaveCount(
+      0,
+    );
     const rows = (
-      await menu
-        .locator(
-          '[data-slot="web-section-menu-tree-chapter"], [data-slot="web-section-menu-section"]',
-        )
+      await rail
+        .locator('[data-slot="web-outline-entry"] [data-part="title"]')
         .allTextContents()
     ).map((text) => text.trim());
-    await admin.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    if (width < 1040) {
+      await admin.keyboard.press("Escape");
+      await expect(inspector).toHaveAttribute("data-state", "closed", {
+        timeout: 10000,
+      });
+    }
     return rows;
   };
   const tokensSeen = {};
@@ -46612,7 +46679,7 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
         "Architecture",
       ];
       record(
-        `${who} (${at}): the ${width >= 1040 ? "outline rail" : "Contents sheet"} lists the chapters, "Architecture" once (M1), and neither "Documents", "Files" nor the include's title`,
+        `${who} (${at}): the ${width >= 1040 ? "outline rail" : "Contents inspector over the page"} lists the chapters, "Architecture" once (M1), and neither "Documents", "Files" nor the include's title`,
         JSON.stringify(entries.filter((entry) => chapters.includes(entry))) ===
           JSON.stringify(chapters) &&
           !entries.some(
@@ -47575,26 +47642,40 @@ async function readerChangedSinceVisitWalk(
             ).toHaveCount(1),
         );
       } else {
-        await reader.locator('[data-slot="web-section-menu-open"]').click();
-        const sheetDots = reader.locator(
-          '[data-slot="web-section-menu-tree-chapter"] [data-changed]',
+        // The Contents sheet was the bar's; the centred reader moved the outline into the right
+        // inspector, which on a phone opens over the page (docs/document-reader.md: "Where the
+        // available workspace is narrower than 1040 pixels, or on a phone, the inspector opens
+        // over the document ... Web retains ... changed-section marks").
+        const inspector = reader.locator('[data-slot="document-contents"]');
+        await reader.locator('[data-slot="document-contents-show"]').click();
+        await expect(inspector).toHaveAttribute("data-state", "open", {
+          timeout: 10000,
+        });
+        const sheetDots = inspector.locator(
+          '[data-slot="web-outline-rail"] [data-slot="web-outline-entry"] [data-changed]',
         );
         await verify(
-          `${who} (${at}): the Contents sheet marks the second chapter, and only it`,
+          `${who} (${at}): the Contents inspector, over the page, marks the second chapter, and only it`,
           async () => {
+            await expect(inspector).toHaveAttribute("data-overlay", "");
             await expect(sheetDots).toHaveCount(1, { timeout: 10000 });
             await expect(sheetDots).toHaveText("Changed since your last visit");
-            // `has` is read inside each chapter row: the dot itself, not a path from the page.
-            const marked = reader
-              .locator('[data-slot="web-section-menu-tree-chapter"]')
+            // `has` is read inside each entry: the dot itself, not a path from the page.
+            const marked = inspector
+              .locator('[data-slot="web-outline-entry"]')
               .filter({ has: reader.locator("[data-changed]") });
             await expect(marked).toHaveCount(1);
-            await expect(marked).toContainText("Second chapter");
+            await expect(marked).toHaveAttribute("data-kind", "chapter");
+            await expect(marked.locator('[data-part="title"]')).toHaveText(
+              "Second chapter",
+            );
           },
         );
         await shot(reader, `since-visit-sheet-${theme}`);
         await reader.keyboard.press("Escape");
-        await expect(sheetDots).toHaveCount(0, { timeout: 10000 });
+        await expect(inspector).toHaveAttribute("data-state", "closed", {
+          timeout: 10000,
+        });
       }
       await line.scrollIntoViewIfNeeded();
       await shot(reader, `since-visit-${theme}-${width}`);
@@ -49698,20 +49779,28 @@ async function customerStoryWalk(origin, { admin, adminName }) {
         paragraph: box('[data-web-block^="paragraph"]'),
       };
     });
-    // DG-372 (RS-33 contract 1 §2): the row stands on the wide track, from the body
-    // paragraph's start line (one left edge) to the frame's wide end; it was the body
-    // paragraph's left and right edges, the one shared column.
+    // DG-372 (RS-33 contract 1 §2): the row stands on the wide track; it was the body
+    // paragraph's left and right edges, the one shared column. The centred reader
+    // (docs/document-reader.md: "The Web reader centres prose and wider figures on the same
+    // axis") put the wide track's start and end around the paragraph, both centred on one axis;
+    // it ran from the paragraph's start line to the wide end.
     const linedFrame = readerFrame(
       lined.grid ? lined.grid.right - lined.grid.left : 0,
     );
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): the row of four figures starts on the body paragraph's left edge and ends on the wide track's end`,
+      `${who} (${theme}, ${VIEWPORT.width}px): the row of four figures spans the wide track, start to end, centred on the body paragraph's axis`,
       Boolean(lined.metrics && lined.paragraph && lined.grid) &&
         lined.tiles === 4 &&
         lined.oneRow &&
-        Math.abs(lined.metrics.left - lined.paragraph.left) <= 1 &&
+        Math.abs(lined.metrics.left - lined.grid.left - linedFrame.wideStart) <=
+          1 &&
         Math.abs(lined.metrics.right - lined.grid.left - linedFrame.wideEnd) <=
-          1,
+          1 &&
+        Math.abs(
+          lined.metrics.left +
+            lined.metrics.right -
+            (lined.paragraph.left + lined.paragraph.right),
+        ) <= 2,
       JSON.stringify({ ...lined, frame: linedFrame }),
     );
     await shot(admin, `customer-story-web-${theme}`);
@@ -49932,15 +50021,17 @@ async function customerStoryWalk(origin, { admin, adminName }) {
     });
     const { text, picture: drawnPicture, body, wide } = sides;
     // DG-372 (RS-33 contract 1): the authored split hero (RS-20, on the full track) lays its text and
-    // picture on the wide track, which starts on the body's start line and runs across the lane;
-    // before the reader frame the body was as wide as the wide track.
+    // picture on the wide track. The centred reader (docs/document-reader.md: "The Web reader
+    // centres prose and wider figures on the same axis") centres that track on the body's axis,
+    // so the text starts on the track's start line and the picture ends on its end line.
     check(
-      `${who} (${theme}): the split hero's text and picture sit side by side on the wide track, the text on the body's start line, the picture on the track's end, each at least a third of the track`,
+      `${who} (${theme}): the split hero's text and picture sit side by side on the wide track, centred on the body's axis, the text on the track's start line, the picture on its end, each at least a third of the track`,
       Boolean(text && drawnPicture && body && wide) &&
         ["wide", "full"].includes(sides.track ?? "") &&
         wide.width > body.width &&
-        Math.abs(wide.left - body.left) <= 1 &&
-        Math.abs(text.left - body.left) <= 1 &&
+        Math.abs((wide.left + wide.right) / 2 - (body.left + body.right) / 2) <=
+          2 &&
+        Math.abs(text.left - wide.left) <= 1 &&
         Math.abs(drawnPicture.right - wide.right) <= 1 &&
         drawnPicture.left > text.right &&
         text.width >= wide.width / 3 &&
@@ -51801,7 +51892,9 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
     const near = (a, b) => typeof a === "number" && Math.abs(a - b) <= 1;
     const column = layout.paragraph;
     // The wide track's edges, from the reading grid's width (`readerFrame`, the walk's copy of
-    // `resolveFrame`); it starts on the paragraphs' start line.
+    // `resolveFrame`). It started on the paragraphs' start line; the centred reader
+    // (docs/document-reader.md: "The Web reader centres prose and wider figures on the same
+    // axis") centres it on the paragraphs' axis instead.
     const frame = layout.grid
       ? readerFrame(layout.grid.right - layout.grid.left)
       : null;
@@ -51812,16 +51905,16 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
         }
       : null;
     check(
-      `${round}: each gallery stands on the wide track, from the paragraphs' start line to the wide track's end, its caption on that start line`,
+      `${round}: each gallery stands on the wide track, start to end, centred on the paragraphs' axis, its caption on the wide track's start line`,
       column !== null &&
         wide !== null &&
-        near(wide.left, column.left) &&
+        Math.abs(wide.left + wide.right - (column.left + column.right)) <= 2 &&
         ["grid", "feature", "strip"].every((style) => {
           const one = layout.galleries[style];
           return (
-            near(one?.root?.left, column.left) &&
+            near(one?.root?.left, wide.left) &&
             near(one?.root?.right, wide.right) &&
-            near(one?.caption?.left, column.left)
+            near(one?.caption?.left, wide.left)
           );
         }),
       JSON.stringify({
@@ -106284,7 +106377,11 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
     folderId: documents?.id,
     title,
     kind: "doc",
-    yaml: "# Compare\n\n## One\n\nFirst words.\n\n## Two\n\nSecond words.\n",
+    // The opening title is the document's name: a lone opening Markdown title is drawn as the
+    // masthead title even where the workspace name differs (docs/document-reader.md: "a lone
+    // opening Markdown title is drawn once as the masthead title ... even when the workspace
+    // gives the document a shorter name"), and the bar check below wants one `h1` of the name.
+    yaml: `# ${title}\n\n## One\n\nFirst words.\n\n## Two\n\nSecond words.\n`,
     schemaVersion: "1",
     dependencySelections: [],
   });
@@ -107646,7 +107743,8 @@ async function workspaceTabStrip(
  * same chapters and sections at the same levels, the renamed chapter once, the faq's question
  * and the title never, the include one chapter with its own chapters under it. A02: a section
  * picked in Web is where the reader is in Pages, back in Web, and after another tab was shown.
- * A09: the phone tree is inset with touch rows and no clipped name, the wide table scrolls in
+ * A09: the phone outline (the inspector over the page since the centred reader,
+ * docs/document-reader.md) has touch rows and no clipped name, the wide table scrolls in
  * its own focusable region that marks the side with more columns, nothing on the page scrolls
  * sideways, and the pages say which page is shown and offer Fit width. light and dark,
  * each applied. Adds a published guide to Public/Documents and the document that includes it
@@ -107847,7 +107945,9 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
   /**
    * Where the heading `words` lies below the Web bar (px), or a reason it cannot be said. Where
    * the outline rail shows (DG-375) the bar is not drawn and a pick brings the heading under the
-   * top of the pane instead.
+   * top of the pane instead. In the workspace reader the bar is not rendered at all: the outline
+   * lives in the right inspector (docs/document-reader.md: "Web and Pages use the same
+   * right-side Contents/Comments inspector"), so the pane's top is the line.
    */
   const webGap = (words) =>
     admin.evaluate((words) => {
@@ -107856,9 +107956,9 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
       const heading = Array.from(
         page?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [],
       ).find((h) => h.textContent?.trim() === words);
-      if (!page || !bar || !heading) return null;
+      if (!page || !heading) return null;
       const under =
-        bar.offsetHeight > 0
+        bar && bar.offsetHeight > 0
           ? bar.getBoundingClientRect().bottom
           : page.getBoundingClientRect().top;
       return Math.round(heading.getBoundingClientRect().top - under);
@@ -107882,36 +107982,41 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
         : `top ${Math.round(box.top - view.top)} of ${Math.round(view.height)}`;
     }, words);
   /**
-   * The open menu's rows: level (1 chapter, 2 section), words, and how they fit. Read once the
-   * menu has finished opening: the design system's menu zooms in from 95 %, and a box read
-   * meanwhile is that much smaller (a 44 px row read 41.8 px).
+   * The inspector's outline rows: level (1 chapter, 2 section), words, and how they fit, with
+   * the open chapter's words and whether the inspector overlays the page. Read once the panel
+   * has finished sliding in, as a box read meanwhile is smaller or offset.
    */
-  const menuRows = () =>
-    admin.locator('[role="menu"]').evaluate(async (menu) => {
+  const railRows = () =>
+    contents.evaluate(async (panel) => {
       await Promise.all(
-        menu
+        panel
           .getAnimations({ subtree: true })
           .map((animation) => animation.finished.catch(() => undefined)),
       );
+      const rail = panel.querySelector('[data-slot="web-outline-rail"]');
       const rows = Array.from(
-        menu.querySelectorAll(
-          '[data-slot="web-section-menu-tree-chapter"], [data-slot="web-section-menu-section"]',
-        ),
+        rail?.querySelectorAll('[data-slot="web-outline-entry"]') ?? [],
       );
-      const box = menu.getBoundingClientRect();
+      const words = (row) =>
+        row.querySelector('[data-part="title"]')?.textContent?.trim() ?? "";
+      const open = rail?.querySelector(
+        '[data-slot="web-outline-chapter"][data-open] [data-slot="web-outline-entry"][data-kind="chapter"]',
+      );
+      const box = panel.getBoundingClientRect();
       return {
         rows: rows.map((row) => [
-          row.getAttribute("data-slot") === "web-section-menu-tree-chapter"
-            ? 1
-            : 2,
-          row.textContent?.trim() ?? "",
+          row.getAttribute("data-kind") === "chapter" ? 1 : 2,
+          words(row),
         ]),
+        open: open ? words(open) : null,
+        overlay: panel.hasAttribute("data-overlay"),
         shortest: Math.min(
           ...rows.map((row) => row.getBoundingClientRect().height),
         ),
         clipped: rows
-          .filter((row) => row.scrollWidth > row.clientWidth + 1)
-          .map((row) => row.textContent?.trim()),
+          .map((row) => row.querySelector('[data-part="title"]'))
+          .filter((title) => title && title.scrollWidth > title.clientWidth + 1)
+          .map((title) => title.textContent?.trim()),
         left: Math.round(box.left),
         right: Math.round(window.innerWidth - box.right),
       };
@@ -108128,16 +108233,19 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
     (id) => (window.location.hash = `#m/doc/${id}`),
     guide.body?.id,
   );
+  // The document tabs only: the shared inspector's Contents/Comments tabs are tabs too
+  // (docs/document-reader.md: "Web and Pages use the same right-side Contents/Comments inspector").
+  const docTabs = admin.locator('[data-slot="doc-tabs"]');
   await expect(
-    admin.locator('[role="tab"][aria-selected="true"]'),
+    docTabs.locator('[role="tab"][aria-selected="true"]'),
   ).toContainText(guideTitle, { timeout: 60000 });
-  await admin
+  await docTabs
     .locator('[role="tab"]')
     .filter({ hasText: title })
     .first()
     .click();
   await expect(
-    admin.locator('[role="tab"][aria-selected="true"]'),
+    docTabs.locator('[role="tab"][aria-selected="true"]'),
   ).toContainText(title, { timeout: 60000 });
   await includeDrawn();
   await verify(
@@ -108193,22 +108301,38 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
     await region.evaluate((element) => {
       element.scrollLeft = 0;
     });
-    const openTree = sectionMenu.locator('[data-slot="web-section-menu-open"]');
-    await expect(openTree).toBeVisible({ timeout: 10000 });
-    await openTree.click();
-    await expect(
-      admin.locator('[data-slot="web-section-menu-tree-chapter"]').first(),
-    ).toBeVisible({ timeout: 10000 });
-    const tree = await menuRows();
+    // The phone tree was the Contents bar's sheet; the centred reader moved it into the right
+    // inspector, which on a phone opens over the page (docs/document-reader.md: "Where the
+    // available workspace is narrower than 1040 pixels, or on a phone, the inspector opens over
+    // the document"). The rail lists every chapter and the open chapter's sections.
+    const show = admin.locator('[data-slot="document-contents-show"]');
+    await expect(show).toBeVisible({ timeout: 10000 });
+    await show.click();
+    await expect(contents).toHaveAttribute("data-state", "open", {
+      timeout: 10000,
+    });
+    await expect(rail).toBeVisible({ timeout: 10000 });
+    await expect(sectionMenu).toHaveCount(0);
+    const tree = await railRows();
+    const opened = tree.rows
+      .filter(([level]) => level === 1)
+      .find(([, words]) => words === tree.open);
+    const expected = [];
+    let under = null;
+    for (const [level, words] of index) {
+      if (level === 1) under = words;
+      if (level === 1 || under === tree.open) expected.push([level, words]);
+    }
     check(
-      `${where}: the phone tree lists the same index at the same levels`,
-      JSON.stringify(tree.rows) === JSON.stringify(index),
-      JSON.stringify(tree.rows),
+      `${where}: the inspector's outline lists the same index at the same levels: every chapter, and the open chapter's sections`,
+      Boolean(opened) && JSON.stringify(tree.rows) === JSON.stringify(expected),
+      JSON.stringify({ rows: tree.rows, open: tree.open, expected }),
     );
     check(
-      `${where}: the phone tree is inset 16 px, its rows at least 44 px, no name clipped`,
-      tree.left >= 15 &&
-        tree.right >= 15 &&
+      `${where}: the inspector overlays the page inside the window, its rows at least 44 px, no name clipped`,
+      tree.overlay &&
+        tree.left >= 0 &&
+        tree.right >= 0 &&
         tree.shortest >= 43.5 &&
         tree.clipped.length === 0,
       JSON.stringify({ ...tree, rows: undefined }),
@@ -108218,7 +108342,7 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
       .toBe(theme);
     await shot(admin, `dg284-reading-phone-menu-390-${theme}`);
     await admin.keyboard.press("Escape");
-    await expect(admin.locator('[role="menu"]')).toHaveCount(0, {
+    await expect(contents).toHaveAttribute("data-state", "closed", {
       timeout: 10000,
     });
     await admin.setViewportSize({ width: 1718, height: 900 });

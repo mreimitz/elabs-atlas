@@ -1,0 +1,42 @@
+/**
+ * DG-555: what the chart sheet (`chart-sheet.tsx`) and its lazily loaded drawing
+ * (`chart-sheet-plot.tsx`) share: what can be selected on a sheet, and the drawing's colours.
+ * Free of the chart library, so the sheet's shell stays in the main bundle without it.
+ */
+
+/** The kinds of thing a sheet lets an editor select. */
+export type ChartSheetThing =
+  "headline" | "subheader" | "source" | "mark" | "panel" | "part";
+
+/**
+ * One selected thing. `id` is the mark's or the part's id, or the panel's value of the panel
+ * column; the three text slots have none.
+ */
+export interface ChartSheetSelection {
+  kind: ChartSheetThing;
+  id?: string;
+}
+
+/** Whether the selection is this thing. */
+export function isSheetSelected(
+  selected: ChartSheetSelection | null | undefined,
+  kind: ChartSheetThing,
+  id?: string,
+): boolean {
+  return selected?.kind === kind && (id === undefined || selected.id === id);
+}
+
+/**
+ * The colours of the drawing, from the theme. The emphasis is the whitepaper's teal ink
+ * (`managed/blocks/whitepaper-blocks.css`: the brand teal on a light sheet, the first chart
+ * colour on a dark one); everything else is the chart tokens' neutral ink.
+ */
+export const SHEET_INK = {
+  emphasis: "var(--atlas-wp-teal-ink, var(--chart-accent))",
+  context: "var(--chart-mono-2, var(--muted-foreground))",
+  mark: "var(--chart-foreground, var(--foreground))",
+  muted: "var(--chart-foreground-muted, var(--muted-foreground))",
+} as const;
+
+/** The ring of a selected thing. */
+export const SHEET_SELECTED_RING = "0 0 0 2px var(--foreground)";

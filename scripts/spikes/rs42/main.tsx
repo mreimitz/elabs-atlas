@@ -1,0 +1,308 @@
+/**
+ * RS-42 spike (DG-555): the real chart sheet (`src/chart/chart-sheet.tsx`) on the three
+ * starters of the chart format, with a switch for the step of the walkthrough, the three
+ * preview widths and light and dark. A spike page, labelled as one: not a product route, and
+ * nothing in the hosted app links to it. Served by `vite.config.mjs` beside this file.
+ *
+ * Every switch is also a query parameter (`starter`, `sample`, `step`, `width`, `scheme`,
+ * `select`), so a state can be opened directly and captured.
+ */
+import { StrictMode, useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "../../../src/index.css";
+import {
+  ChartSheet,
+  type ChartSheetSelection,
+  type SheetWidth,
+} from "../../../src/chart/chart-sheet";
+import { loadChart } from "../../../src/spec/chart-source.mjs";
+import {
+  CHART_STARTER_LABELS,
+  CHART_STARTERS,
+} from "../../../src/spec/chart-starters.mjs";
+import {
+  schemeAttributes,
+  type ColourScheme,
+} from "../../../src/themes/app-theme";
+
+const TARGET_LINE =
+  "  - { id: target, kind: reference-line, value: 90, label: Target, shade: below }";
+const PANELS_LINE = "panels: { by: region, order: data, sharedScale: true }\n";
+
+/** Changes to a starter's text that show the rest of what the sheet draws. */
+const SAMPLES: Record<
+  string,
+  { label: string; edit: (text: string) => string }
+> = {
+  authored: { label: "As the starter", edit: (text) => text },
+  lowest: {
+    label: "Panels, lowest first",
+    edit: (text) => text.replace("order: data,", "order: lowest-last-first,"),
+  },
+  own: {
+    label: "Panels, own scales",
+    edit: (text) => text.replace("sharedScale: true", "sharedScale: false"),
+  },
+  marks: {
+    label: "Range, notes, shade above",
+    edit: (text) =>
+      text.replace(
+        TARGET_LINE,
+        [
+          TARGET_LINE.replace("shade: below", "shade: above"),
+          '  - { id: summer, kind: range, axis: x, from: "2026-06", to: "2026-08", label: Summer }',
+          '  - { id: dip, kind: note, at: { x: "2026-07", series: South }, text: Strike week }',
+        ].join("\n"),
+      ),
+  },
+  one: {
+    label: "One chart, no panels",
+    edit: (text) =>
+      text
+        .replace(PANELS_LINE, "")
+        .replace(
+          TARGET_LINE,
+          [
+            TARGET_LINE,
+            '  - { id: dip, kind: note, at: { x: "2026-07", series: South }, text: Strike week }',
+          ].join("\n"),
+        ),
+  },
+  off: {
+    label: "No emphasis",
+    edit: (text) =>
+      text.replace(
+        "emphasis: { mode: rule, rule: furthest-below-reference }\n",
+        "emphasis: { mode: off }\n",
+      ),
+  },
+  area: {
+    label: "Form: area (general drawing)",
+    edit: (text) => text.replace("form: line", "form: area"),
+  },
+  columns: {
+    label: "Form: columns (general drawing)",
+    edit: (text) => text.replace("form: line", "form: columns"),
+  },
+  donut: {
+    label: "Form: donut (not drawn yet)",
+    edit: (text) => text.replace("form: line", "form: donut"),
+  },
+};
+
+const STEPS = [
+  ["", "As authored"],
+  ["step-overview", "Overview"],
+  ["step-target", "Target"],
+  ["step-lowest", "Lowest"],
+] as const;
+const WIDTHS: SheetWidth[] = ["full", "column", "phone"];
+const SCHEMES: ColourScheme[] = ["light", "dark"];
+
+const query = new URLSearchParams(window.location.search);
+const pick = <T extends string>(
+  name: string,
+  allowed: readonly T[],
+  fallback: T,
+): T => {
+  const value = query.get(name);
+  return allowed.includes(value as T) ? (value as T) : fallback;
+};
+
+function Switch<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset
+      style={{
+        border: 0,
+        margin: 0,
+        padding: 0,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <legend
+        style={{
+          float: "left",
+          width: 64,
+          padding: 0,
+          fontSize: 12,
+          color: "var(--muted-foreground)",
+        }}
+      >
+        {label}
+      </legend>
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          data-switch={`${label.toLowerCase()}:${id}`}
+          aria-pressed={id === value}
+          onClick={() => onChange(id)}
+          style={{
+            font: "inherit",
+            fontSize: 12,
+            lineHeight: "16px",
+            padding: "4px 10px",
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            cursor: "pointer",
+            background: id === value ? "var(--foreground)" : "var(--card)",
+            color: id === value ? "var(--background)" : "var(--foreground)",
+          }}
+        >
+          {text}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+function Spike() {
+  const starters = Object.keys(CHART_STARTERS);
+  const [starter, setStarter] = useState(() =>
+    pick("starter", starters, "figures-and-note"),
+  );
+  const [sample, setSample] = useState(() =>
+    pick("sample", Object.keys(SAMPLES), "authored"),
+  );
+  const [step, setStep] = useState(() =>
+    pick(
+      "step",
+      STEPS.map(([id]) => id),
+      "",
+    ),
+  );
+  const [width, setWidth] = useState(() => pick("width", WIDTHS, "full"));
+  const [scheme, setScheme] = useState(() => pick("scheme", SCHEMES, "light"));
+  const [selectable, setSelectable] = useState(
+    () => query.get("select") === "1",
+  );
+  const [selected, setSelected] = useState<ChartSheetSelection | null>(null);
+
+  useEffect(() => {
+    for (const [name, value] of Object.entries(schemeAttributes(scheme)))
+      document.documentElement.setAttribute(name, value);
+  }, [scheme]);
+
+  const loaded = useMemo(
+    () =>
+      loadChart(
+        (SAMPLES[sample] ?? SAMPLES.authored!).edit(
+          CHART_STARTERS[starter as keyof typeof CHART_STARTERS],
+        ),
+      ),
+    [starter, sample],
+  );
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "var(--background)",
+        color: "var(--foreground)",
+        font: "14px/20px var(--font-sans, system-ui, sans-serif)",
+      }}
+    >
+      <header
+        style={{
+          display: "grid",
+          gap: 8,
+          padding: "12px 20px",
+          borderBottom: "1px solid var(--border)",
+        }}
+      >
+        <p data-spike-label style={{ margin: 0, fontSize: 12 }}>
+          <strong>Spike, not a product page.</strong> RS-42 Chart Studio,
+          DG-555: the real chart sheet component, drawn from the chart
+          format&apos;s starters.
+        </p>
+        <Switch
+          label="Starter"
+          value={starter}
+          options={starters.map(
+            (id) =>
+              [
+                id,
+                (CHART_STARTER_LABELS as Record<string, string>)[id] ?? id,
+              ] as const,
+          )}
+          onChange={setStarter}
+        />
+        <Switch
+          label="Sample"
+          value={sample}
+          options={Object.entries(SAMPLES).map(
+            ([id, item]) => [id, item.label] as const,
+          )}
+          onChange={setSample}
+        />
+        <Switch label="Step" value={step} options={STEPS} onChange={setStep} />
+        <Switch
+          label="Width"
+          value={width}
+          options={WIDTHS.map((id) => [id, id] as const)}
+          onChange={setWidth}
+        />
+        <Switch
+          label="Scheme"
+          value={scheme}
+          options={SCHEMES.map((id) => [id, id] as const)}
+          onChange={setScheme}
+        />
+        <label style={{ fontSize: 12, display: "flex", gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={selectable}
+            onChange={(event) => {
+              setSelectable(event.target.checked);
+              setSelected(null);
+            }}
+          />
+          Selectable (as an editor would use it)
+          <output data-spike-selected style={{ marginLeft: 8 }}>
+            {selectable
+              ? selected
+                ? `Selected: ${selected.kind}${selected.id ? ` ${selected.id}` : ""}`
+                : "Nothing selected"
+              : ""}
+          </output>
+        </label>
+      </header>
+      <main style={{ padding: 24, display: "grid", justifyItems: "center" }}>
+        {loaded.chart ? (
+          <ChartSheet
+            chart={loaded.chart}
+            stepId={step || null}
+            width={width}
+            selected={selectable ? selected : null}
+            onSelect={selectable ? setSelected : undefined}
+          />
+        ) : (
+          <pre data-spike-diagnostics style={{ whiteSpace: "pre-wrap" }}>
+            {loaded.diagnostics
+              .map((item) => `${item.path}: ${item.message}`)
+              .join("\n")}
+          </pre>
+        )}
+      </main>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Spike />
+  </StrictMode>,
+);

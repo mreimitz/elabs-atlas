@@ -1,0 +1,466 @@
+/**
+ * DG-555: what a chart sheet draws, worked out from a chart of the chart format, version 1
+ * (docs/chart-format.md). Pure and React free: the same chart, step and width always give the
+ * same model, so the layout, the scale, the side of a reference line's label and the text
+ * alternatives are tested without a browser (scripts/tests/chart-sheet-model.test.mjs). The
+ * component (chart-sheet.tsx, chart-sheet-plot.tsx) draws this model and decides nothing.
+ *
+ * Exports
+ * - `chartSheetModel(chart, { step?, width? })` the model (see `ChartSheetModel` in the types).
+ * - `SHEET_WIDTHS` the pixel width of each preview width; `PART_SPANS` the columns, of twelve,
+ *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn.
+ * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
+ *   chart library's general drawing) or `none` (not drawable yet).
+ * - `niceScale(low, high)` the value axis that holds a span: `{ domain, ticks }`.
+ */
+import { chartForm } from "../spec/chart-schema.mjs";
+import {
+  chartFigure,
+  chartPanels,
+  chartSeries,
+  computeChartValues,
+  fillChartText,
+  formatChartNumber,
+  resolveChartState,
+} from "../spec/chart-values.mjs";
+
+/** The width of the sheet, in pixels, at each preview width. */
+export const SHEET_WIDTHS = Object.freeze({
+  full: 960,
+  column: 620,
+  phone: 390,
+});
+/** The sheet's side padding, in pixels, at each preview width. */
+const SHEET_PADDING = Object.freeze({ full: 36, column: 36, phone: 16 });
+/** The columns, of twelve, a named part width takes. */
+export const PART_SPANS = Object.freeze({
+  quarter: 3,
+  third: 4,
+  half: 6,
+  "two-thirds": 8,
+  full: 12,
+});
+/** The narrowest a panel is drawn, in pixels; at most three panels sit in a row. */
+export const PANEL_MIN_WIDTH = 170;
+const PANEL_MAX_COLUMNS = 3;
+
+/**
+ * The types the chart library's general drawing takes (`ChartType` of the chart package,
+ * 6.0.0). A form whose `draws` is not one of them (a donut, a key figure) is not drawable yet.
+ */
+const AUTO_TYPES = Object.freeze([
+  "line",
+  "area",
+  "bar",
+  "pie",
+  "scatter",
+  "radar",
+  "funnel",
+  "candlestick",
+  "heatmap",
+  "calendar",
+  "waterfall",
+  "dumbbell",
+  "unit",
+  "treemap",
+  "histogram",
+  "box",
+  "strip",
+  "bump",
+  "stream",
+  "choropleth",
+]);
+
+/** How a form is drawn: by the sheet itself, by the library's general drawing, or not yet. */
+export function sheetDrawMode(formId) {
+  if (formId === "line") return "line";
+  const form = chartForm(formId);
+  return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
+}
+
+/** The smallest of 1, 2, 2.5, 5 times a power of ten that is at least `raw`. */
+function niceStep(raw) {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  for (const factor of [1, 2, 2.5, 5, 10])
+    if (factor * power >= raw * (1 - 1e-9)) return factor * power;
+  return 10 * power;
+}
+
+/** A number freed of the binary noise a multiplication by a decimal step leaves. */
+const clean = (number) => Number(number.toPrecision(12));
+
+/**
+ * The value axis that holds `low` to `high`: both ends on a nice step, at most four steps
+ * apart where the span allows it. A flat span gets one unit of room on each side.
+ */
+export function niceScale(low, high) {
+  if (!Number.isFinite(low) || !Number.isFinite(high))
+    return { domain: [0, 1], ticks: [0, 1] };
+  if (low > high) [low, high] = [high, low];
+  if (low === high) {
+    const room = Math.abs(low) > 0 ? niceStep(Math.abs(low) / 10) : 1;
+    low -= room;
+    high += room;
+  }
+  const step = niceStep((high - low) / 4);
+  const from = clean(Math.floor(low / step + 1e-9) * step);
+  const to = clean(Math.ceil(high / step - 1e-9) * step);
+  const ticks = [];
+  for (let index = 0; clean(from + index * step) <= to; index += 1)
+    ticks.push(clean(from + index * step));
+  return { domain: [from, to], ticks };
+}
+
+/** A shown text slot, filled; null when it is switched off or empty. */
+function textSlot(slot, values, fill) {
+  if (!slot.show || slot.text.trim() === "") return null;
+  return fill
+    ? fillChartText(slot.text, values)
+    : { text: slot.text, unresolved: [] };
+}
+
+const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
+
+/** The series a figure is about, when it names one. */
+function figureSeries(name, values) {
+  if (name === "lowest-last") return values.lowest?.key ?? null;
+  if (name === "highest-last") return values.highest?.key ?? null;
+  if (name === "largest-gain") return values.gain?.key ?? null;
+  return null;
+}
+
+/** The parts as laid out at a width: which are drawn, and how many columns each takes. */
+function layoutParts(chart, values, width) {
+  const authored =
+    chart.parts.length > 0
+      ? chart.parts
+      : [{ id: "chart", kind: "chart", width: "full" }];
+  const parts = [];
+  for (const part of authored) {
+    if (width === "phone" && part.phone === "hide") continue;
+    // A phone stacks every part; a text column keeps figures side by side and gives the chart
+    // and a text the whole row.
+    const span =
+      width === "phone" || (width === "column" && part.kind !== "figure")
+        ? 12
+        : PART_SPANS[part.width];
+    if (part.kind === "figure") {
+      const figure = chartFigure(chart, part.value, { values });
+      const seriesKey = figureSeries(part.value, values);
+      parts.push({
+        id: part.id,
+        kind: "figure",
+        span,
+        figure: part.value,
+        value: figure.value,
+        label: figure.label,
+        seriesKey,
+        emphasised: seriesKey !== null && seriesKey === values.emphasis.key,
+      });
+    } else if (part.kind === "text")
+      parts.push({
+        id: part.id,
+        kind: "text",
+        span,
+        ...fillChartText(part.text, values),
+      });
+    else parts.push({ id: part.id, kind: "chart", span });
+  }
+  return parts;
+}
+
+/** How a last value stands to a reference line. */
+const relationOf = (last, value) =>
+  last < value ? "below" : last > value ? "above" : "on";
+
+/** One sentence per series: its name, first and last value, and where it ends against the line. */
+function describeSeries(series, values, lines) {
+  const number = (value) =>
+    withUnit(formatChartNumber(value, values), values.unit);
+  return series.map((item) => {
+    if (item.first === null) return `${item.name}: no values.`;
+    const span =
+      item.count > 1
+        ? `from ${number(item.first.y)} (${item.first.x}) to ${number(item.last.y)} (${item.last.x})`
+        : `${number(item.last.y)} (${item.last.x})`;
+    const against = lines
+      .map((line) => {
+        const name = line.label || "the reference line";
+        const relation = relationOf(item.last.y, line.value);
+        return `ends ${relation === "on" ? "on" : relation} ${name} (${number(line.value)})`;
+      })
+      .join(", ");
+    return `${item.name}: ${span}${against ? `, ${against}` : ""}${item.emphasised ? "; emphasised" : ""}.`;
+  });
+}
+
+/** The low and high of a list of numbers, or null when it is empty. */
+function extent(numbers) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const number of numbers) {
+    if (number < low) low = number;
+    if (number > high) high = number;
+  }
+  return low <= high ? [low, high] : null;
+}
+
+/**
+ * One drawing of the chart: the rows the library reads (`x` and one `s<n>` field per series),
+ * its series and the marks drawn in it.
+ */
+function buildPanel({
+  key,
+  title,
+  series,
+  xValues,
+  state,
+  values,
+  first,
+  split,
+}) {
+  const emphasisKey = values.emphasis.key;
+  const drawn = series.map((item, index) => {
+    const emphasised = emphasisKey !== null && item.key === emphasisKey;
+    return {
+      key: item.key,
+      name: item.name,
+      dataKey: `s${index}`,
+      emphasised,
+      // `plain`: nothing is emphasised, every series is drawn alike.
+      tone:
+        emphasisKey === null ? "plain" : emphasised ? "emphasis" : "context",
+      count: item.points.length,
+      first: item.points[0] ?? null,
+      last: item.points.at(-1) ?? null,
+      points: item.points,
+    };
+  });
+  const byX = drawn.map(
+    (item) => new Map(item.points.map((point) => [point.x, point.y])),
+  );
+  const data = xValues.map((x) => {
+    const row = { x };
+    for (const [index, item] of drawn.entries())
+      row[item.dataKey] = byX[index].get(x) ?? null;
+    return row;
+  });
+  const lasts = drawn
+    .filter((item) => item.last !== null)
+    .map((item) => item.last.y);
+  // The panel's last value: the mean of its series' last values, as `chartPanels` ranks it.
+  const last =
+    lasts.length > 0
+      ? lasts.reduce((sum, value) => sum + value, 0) / lasts.length
+      : null;
+  const number = (value) =>
+    withUnit(formatChartNumber(value, values), values.unit);
+
+  const lines = state.marks.filter((mark) => mark.kind === "reference-line");
+  const referenceLines = lines.map((mark) => ({
+    id: mark.id,
+    value: mark.value,
+    label: mark.label,
+    text: [mark.label, number(mark.value)].filter(Boolean).join(" "),
+    // The label sits at the end of the line, where the data ends: under the line when the
+    // data ends on or above it, so the data line never runs through the label.
+    labelSide: last !== null && last >= mark.value ? "below" : "above",
+    // Split into panels, the label is written once, in the first panel.
+    showLabel: !split || first,
+    shade: mark.shade,
+  }));
+  const ranges = state.marks
+    .filter((mark) => mark.kind === "range")
+    .map((mark) => ({
+      id: mark.id,
+      axis: mark.axis,
+      from: mark.from,
+      to: mark.to,
+      label: mark.label,
+      showLabel: !split || first,
+    }));
+  const notes = [];
+  for (const mark of state.marks) {
+    if (mark.kind !== "note") continue;
+    // A note on a series is drawn where that series is; one without, on the first drawing.
+    const on = mark.at.series
+      ? drawn.find((item) => item.key === mark.at.series)
+      : first
+        ? drawn.find((item) =>
+            item.points.some((point) => point.x === mark.at.x),
+          )
+        : undefined;
+    const point = on?.points.find((candidate) => candidate.x === mark.at.x);
+    if (!on || !point) continue;
+    notes.push({
+      id: mark.id,
+      x: mark.at.x,
+      y: point.y,
+      series: on.key,
+      text: mark.text,
+    });
+  }
+
+  const single = drawn.length === 1 ? drawn[0] : null;
+  const sentences = describeSeries(drawn, values, lines);
+  return {
+    key,
+    title,
+    lastText: single?.last ? number(single.last.y) : null,
+    emphasised: drawn.some((item) => item.emphasised),
+    series: drawn.map(({ points: _points, ...item }) => item),
+    data,
+    marks: { referenceLines, ranges, notes },
+    description: [
+      ...sentences,
+      ...notes.map((note) => `Note at ${note.x}: ${note.text}`),
+    ].join(" "),
+    values: [
+      ...drawn.flatMap((item) => item.points.map((point) => point.y)),
+      ...lines.map((mark) => mark.value),
+      ...ranges
+        .filter((range) => range.axis === "y")
+        .flatMap((range) => [range.from, range.to]),
+    ],
+  };
+}
+
+/** The model of a chart sheet: everything the component draws, at one step and one width. */
+export function chartSheetModel(chart, options = {}) {
+  const width = Object.hasOwn(SHEET_WIDTHS, options.width ?? "")
+    ? options.width
+    : "full";
+  const step = chart.steps.some((item) => item.id === options.step)
+    ? options.step
+    : null;
+  const state = resolveChartState(chart, step);
+  const values = computeChartValues(chart, { step });
+  const form = chartForm(chart.form);
+  const mode = sheetDrawMode(chart.form);
+
+  const headline = textSlot(chart.text.headline, values, true);
+  const subheader = textSlot(chart.text.subheader, values, true);
+  // A source line holds no value placeholders (docs/chart-format.md, "text").
+  const source = textSlot(chart.text.source, values, false);
+  const parts = layoutParts(chart, values, width);
+
+  const xColumn = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  );
+  const xIndex = chart.data.columns.indexOf(xColumn);
+  const xValues = [
+    ...new Set(
+      chart.data.rows.map((row) => row[xIndex]).filter((x) => x !== null),
+    ),
+  ];
+
+  // Panels belong to the sheet's own drawing; the library's general drawing is one chart.
+  const names = mode === "line" ? chartPanels(chart, { step }) : [];
+  const split = names.length > 0;
+  const by = split
+    ? chart.data.columns.findIndex((column) => column.key === state.panels.by)
+    : -1;
+  const built = split
+    ? names.map((name, index) =>
+        buildPanel({
+          key: String(name),
+          title: String(name),
+          series: chartSeries(
+            chart,
+            chart.data.rows.filter((row) => row[by] === name),
+          ),
+          xValues,
+          state,
+          values,
+          first: index === 0,
+          split,
+        }),
+      )
+    : [
+        buildPanel({
+          key: "chart",
+          title: chart.title,
+          series: chartSeries(chart),
+          xValues,
+          state,
+          values,
+          first: true,
+          split,
+        }),
+      ];
+
+  const shared = !split || state.panels.sharedScale;
+  const all = extent(built.flatMap((panel) => panel.values));
+  const sharedScale = all ? niceScale(all[0], all[1]) : niceScale(0, 1);
+  const panels = built.map(({ values: own, ...panel }) => {
+    const span = shared ? null : extent(own);
+    const scale = span ? niceScale(span[0], span[1]) : sharedScale;
+    return {
+      ...panel,
+      y: {
+        domain: scale.domain,
+        // A small panel names the two ends of its axis; one chart, every step.
+        ticks: split ? [scale.domain[0], scale.domain.at(-1)] : scale.ticks,
+      },
+    };
+  });
+
+  const chartPart = parts.find((part) => part.kind === "chart");
+  const inner =
+    ((SHEET_WIDTHS[width] - 2 * SHEET_PADDING[width]) *
+      (chartPart?.span ?? 12)) /
+    12;
+  const columns = split
+    ? Math.max(
+        1,
+        Math.min(
+          PANEL_MAX_COLUMNS,
+          panels.length,
+          Math.floor(inner / PANEL_MIN_WIDTH),
+        ),
+      )
+    : 1;
+
+  const unresolved = [
+    ...new Set(
+      [headline, subheader, ...parts.filter((part) => part.kind === "text")]
+        .filter(Boolean)
+        .flatMap((item) => item.unresolved),
+    ),
+  ];
+
+  return {
+    width,
+    pixelWidth: SHEET_WIDTHS[width],
+    step,
+    form: {
+      id: chart.form,
+      label: form?.label ?? chart.form,
+      mode,
+      draws: form?.draws ?? null,
+      stacked: chart.form.startsWith("stacked-"),
+    },
+    // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
+    name: headline?.text ?? chart.title,
+    headline,
+    subheader,
+    source,
+    unresolved,
+    parts,
+    plot: {
+      split,
+      columns,
+      sharedScale: shared,
+      x: {
+        key: xColumn.key,
+        label: xColumn.label,
+        type: xColumn.type,
+        values: xValues,
+      },
+      unit: values.unit,
+      decimals: values.decimals,
+      emphasis: { mode: values.emphasis.mode, key: values.emphasis.key },
+      panels,
+    },
+  };
+}

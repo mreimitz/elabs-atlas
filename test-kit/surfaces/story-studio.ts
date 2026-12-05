@@ -1,7 +1,7 @@
 // The pack test kit's Vite façade "story-studio" (test-kit/surfaces/vite.mjs,
 // docs/organization-pack.md, "Vite façades"): the story studio and story editor: studio model and
 // store, chooser, map, cards, the design editor, template preview and compare. Load it with
-// `testServer().load("story-studio")`. The export list is part of the kit contract under
+// `(await testServer()).load("story-studio")`. The export list is part of the kit contract under
 // KIT_VERSION: add a name deliberately, never remove or rename one.
 export {
   DesignDataProvider,

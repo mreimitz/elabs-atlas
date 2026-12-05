@@ -1,7 +1,7 @@
 // The pack test kit's harnesses and authoring (docs/organization-pack.md, "The pack test kit",
 // "Harnesses and authoring"): the organization words, the authoring package as the pack
-// builds it, and the layout measurement harness.
-import { existsSync } from "node:fs";
+// builds it, the layout measurement harness and the pack's catalog curation.
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPack } from "./core.mjs";
@@ -135,4 +135,43 @@ export async function layoutHarness({ id } = {}) {
     );
   }
   return Object.freeze(groups);
+}
+
+/**
+ * `curateCatalog(provenance?, { id? })` (since 1.1.0): the active pack's curated catalog as
+ * `node scripts/curate-pack-catalog.mjs` regenerates it (docs/organization-pack.md, "Curation
+ * tooling"), without writing anything: one `{ path, file, text }` per file the command writes,
+ * `path` its repository path, `file` the file it writes, `text` the regenerated text. Curation
+ * reads `provenance` (default: a fresh copy of the pack's recorded provenance manifest) and
+ * records each icon's catalog entry and folder in it, as the command does. The curation reads the
+ * active pack, so `id` may only name it; a pack without a curation is refused by the core
+ * (`PackCurationError`).
+ */
+export async function curateCatalog(provenance, { id } = {}) {
+  const active = (await loadPack()).id;
+  if (id !== undefined && id !== active)
+    throw new PackTestKitError(
+      `curateCatalog({ id: "${id}" }) curates the active pack only (active: ${active}); run the check with ATLAS_PACK=${id}`,
+    );
+  for (const path of [
+    "scripts/curate-pack-catalog.mjs",
+    "scripts/pack-curation.mjs",
+  ])
+    if (!existsSync(join(root, path)))
+      throw new PackTestKitError(
+        `curateCatalog() needs ${path}, which this tree does not carry`,
+      );
+  const [{ curatePackCatalog, packIconFile }, { packCuration }] =
+    await Promise.all([
+      import(pathToFileURL(join(root, "scripts/curate-pack-catalog.mjs")).href),
+      import(pathToFileURL(join(root, "scripts/pack-curation.mjs")).href),
+    ]);
+  const manifest =
+    provenance ??
+    JSON.parse(
+      readFileSync(packIconFile(root, packCuration(root).provenance), "utf8"),
+    );
+  return [...curatePackCatalog(root, manifest)].map(([path, text]) =>
+    Object.freeze({ path, file: packIconFile(root, path), text }),
+  );
 }

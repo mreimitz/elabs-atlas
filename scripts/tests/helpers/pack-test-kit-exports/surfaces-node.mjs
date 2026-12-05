@@ -93,5 +93,6 @@ export default {
       "productName",
       "wording",
     ],
+    "pack-plugin": ["atlasPack", "browserPackData"],
   },
 };

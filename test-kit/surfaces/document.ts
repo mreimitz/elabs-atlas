@@ -1,7 +1,7 @@
 // The pack test kit's Vite façade "document" (test-kit/surfaces/vite.mjs,
 // docs/organization-pack.md, "Vite façades"): the document editor engine, whitepaper, placeholders,
 // references, front matter, embeds, and the editor's ProseMirror state. Load it with
-// `testServer().load("document")`. The export list is part of the kit contract under KIT_VERSION:
+// `(await testServer()).load("document")`. The export list is part of the kit contract under KIT_VERSION:
 // add a name deliberately, never remove or rename one.
 export { createAtlasEditor } from "../../src/document-editor/engine/create-editor";
 export {

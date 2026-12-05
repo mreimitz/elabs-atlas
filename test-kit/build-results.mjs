@@ -5,8 +5,10 @@
 // `packIcons`, `packModule` and `catalogTexts` take the pack as an argument in the core, so any
 // pack `id` works. `catalogRead`, `starterContent` and `releaseIcons` call core code that reads
 // the pack the process loaded (ATLAS_PACK) once per process: they refuse any other `id`, naming
-// the pack the check has to run with.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+// the pack the check has to run with. `packStarterContent` stages another pack's starter tree in
+// a child process with that pack active, as the build of that pack would.
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -76,19 +78,31 @@ function iconUrlPath(urlPath) {
  * `packIcons({ id? })`: the icons a build with the pack ships. `index` is the whole icon index
  * (the base index with the pack's sets), `indexText` its text as the build writes it, and
  * `file(urlPath)` the absolute file behind an icon URL path (`/icons/<set>/<file>`, a folder of a
- * set too) or the folder of icon set `/icons/<set>`, or null when there is none.
+ * set too) or the folder of icon set `/icons/<set>`, or null when there is none. A design piece
+ * (`/icons/design/<name>`) the pack declares is the pack's artwork file, as the dev server serves
+ * it and the release build writes it over the base piece (1.0 returned the base copy for a piece the pack declares; corrected in 1.1.0); any other is the base file.
  */
 export async function packIcons({ id } = {}) {
   const pack = await loadPack({ id });
-  const { layeredIconIndex, iconIndexText, shippedIconFile } = await at(
-    "server/organization-pack-plugin.mjs",
-  );
+  const [{ layeredIconIndex, iconIndexText, shippedIconFile }, decorations] =
+    await Promise.all([
+      at("server/organization-pack-plugin.mjs"),
+      at("server/organization-pack-decorations.mjs"),
+    ]);
   const index = layeredIconIndex(pack);
+  let artwork = null;
   return Object.freeze({
     index,
     indexText: iconIndexText(index),
     file(urlPath) {
-      const file = shippedIconFile(pack, iconUrlPath(urlPath));
+      const path = iconUrlPath(urlPath);
+      // The pack's declared pieces, read at the first design URL (a broken piece throws there).
+      artwork ??= path.startsWith(decorations.DESIGN_URL_FOLDER)
+        ? decorations.packDesignArtwork(pack)
+        : null;
+      const file =
+        artwork?.find(({ url }) => url === path)?.file ??
+        shippedIconFile(pack, path);
       return existsSync(file) ? file : null;
     },
   });
@@ -170,6 +184,71 @@ export async function starterContent({ id } = {}) {
     files: await build.starterContentFiles(root, { env }),
     designContent: await build.starterDesignContent(root, { env }),
     projectFiles: await build.starterProjectFiles(root),
+  };
+}
+
+/** The child process that stages a pack's starter content (`packStarterContent`). */
+const STAGE_STARTERS = `
+const [, buildUrl, from, outDir, resultFile] = process.argv;
+const { writeFileSync } = await import("node:fs");
+const build = await import(buildUrl);
+const env = process.env;
+const paths = await build.stageStarterContent({ outDir, from, env });
+writeFileSync(resultFile, JSON.stringify({
+  paths,
+  files: await build.starterContentFiles(from, { env }),
+  designContent: [...(await build.starterDesignContent(from, { env }))],
+  projectFiles: await build.starterProjectFiles(from),
+}));
+`;
+
+/**
+ * `packStarterContent({ id? })` (since 1.1.0): `starterContent()` for any pack of the checkout,
+ * the same `{ dir, paths, files, designContent, projectFiles }`. The active pack (or no `id`) is
+ * `starterContent()` itself; another pack is staged by the build's own functions in a child
+ * process with `ATLAS_PACK=<id>`, since the build reads some of its pack once per process.
+ */
+export async function packStarterContent({ id } = {}) {
+  const pack = await loadPack({ id });
+  if (pack.id === (await loadPack()).id) return starterContent();
+  const build = needs("packStarterContent()", "scripts/build-managed.mjs");
+  const dir = scratch("starters");
+  const out = join(dir, "starter-content");
+  const result = join(dir, "result.json");
+  await new Promise((done, fail) =>
+    execFile(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        STAGE_STARTERS,
+        pathToFileURL(join(root, build)).href,
+        root,
+        out,
+        result,
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, ATLAS_PACK: pack.id },
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (error, _stdout, stderr) =>
+        error
+          ? fail(
+              new Error(
+                `packStarterContent({ id: "${pack.id}" }): the build's starter staging failed: ${String(stderr).trim() || error.message}`,
+              ),
+            )
+          : done(),
+    ),
+  );
+  const staged = JSON.parse(readFileSync(result, "utf8"));
+  return {
+    dir: out,
+    paths: staged.paths,
+    files: staged.files,
+    designContent: new Map(staged.designContent),
+    projectFiles: staged.projectFiles,
   };
 }
 

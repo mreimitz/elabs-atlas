@@ -8,6 +8,7 @@ export default {
     catalogTexts: "available",
     catalogRead: "available",
     starterContent: "available",
+    packStarterContent: "available",
     releaseIcons: "available",
     buildBoundary: "available",
   },

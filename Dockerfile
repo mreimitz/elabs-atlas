@@ -110,6 +110,8 @@ COPY scripts/check-organization-words.mjs ./scripts/
 # their fixtures from the staged kit data (test-kit/data/kind-baseline, layout-baseline,
 # layout-quality and dialect).
 COPY scripts/kind-baseline.mjs scripts/layout-baseline.mjs scripts/layout-quality.mjs scripts/acts-measure.mjs ./scripts/
+# The catalog curation of the kit's curateCatalog(): the command's regeneration and its settings.
+COPY scripts/curate-pack-catalog.mjs scripts/pack-curation.mjs ./scripts/
 COPY server/catalog-fs.mjs ./server/
 COPY schema/arch-diagram.v2.schema.json schema/story-template.v1.json ./schema/
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
@@ -118,7 +120,7 @@ COPY scripts/restore-job.mjs scripts/restore-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 # The atlas command and its imports; the Dockerfile names the runtime base `atlas version` prints.
 COPY Dockerfile ./
-COPY scripts/atlas.mjs scripts/pack-checks.mjs scripts/register-css-test-loader.mjs scripts/css-test-loader.mjs ./scripts/
+COPY scripts/atlas.mjs scripts/pack-checks.mjs scripts/register-css-test-loader.mjs scripts/css-test-loader.mjs scripts/pack-check-reporter.mjs ./scripts/
 COPY scripts/release/version.mjs ./scripts/release/
 # `atlas pack check --edition` and `atlas edition` (DG-393) read the declaration schema at this path.
 COPY scripts/edition-check.mjs scripts/edition-image.mjs ./scripts/

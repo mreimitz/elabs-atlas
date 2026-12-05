@@ -7,5 +7,6 @@ export default {
     authoringPackage: "available",
     checkAuthoringPackage: "available",
     layoutHarness: "available",
+    curateCatalog: "available",
   },
 };

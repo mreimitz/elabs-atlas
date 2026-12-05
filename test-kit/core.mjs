@@ -69,6 +69,10 @@ export const SERVER_MODULES = withSurfaces(
 export const CORE_FILES = Object.freeze({
   "base-starters": "workspace/starters",
   "design-artwork": "public/icons/design",
+  // The core's two icon index files (since 1.1.0): the source index and the one the app serves
+  // from public/; a pack's sets are not in them (packIcons().index is the layered index).
+  "icon-index": "src/icons/index.json",
+  "public-icon-index": "public/icons/index.json",
   "served-skills": "mcp/skills",
   "default-tokens.light":
     "node_modules/@elabs-ai/components-tokens/dist/themes/light.css",

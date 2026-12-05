@@ -1,6 +1,6 @@
 // The pack test kit's Vite façade "theme-ui" (test-kit/surfaces/vite.mjs,
 // docs/organization-pack.md, "Vite façades"): the app theme, drawing palette, illustration tokens,
-// comment ink, brand logo and mark, wording. Load it with `testServer().load("theme-ui")`. The
+// comment ink, brand logo and mark, wording. Load it with `(await testServer()).load("theme-ui")`. The
 // export list is part of the kit contract under KIT_VERSION: add a name deliberately, never remove
 // or rename one.
 export { INK_TOKENS, INK_WASH, inkWash } from "../../src/comments/marks/ink";

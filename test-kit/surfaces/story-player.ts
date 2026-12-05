@@ -1,6 +1,6 @@
 // The pack test kit's Vite façade "story-player" (test-kit/surfaces/vite.mjs,
 // docs/organization-pack.md, "Vite façades"): the story player: slides, steps, embeds, navigation,
-// adapters, scene sources. Load it with `testServer().load("story-player")`. The export list is
+// adapters, scene sources. Load it with `(await testServer()).load("story-player")`. The export list is
 // part of the kit contract under KIT_VERSION: add a name deliberately, never remove or rename one.
 export {
   controlsFor,

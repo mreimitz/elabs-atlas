@@ -21,6 +21,10 @@ export const VITE_SURFACES = Object.freeze({
   "theme-ui": "test-kit/surfaces/theme-ui.ts",
   "starters-ui": "test-kit/surfaces/starters-ui.ts",
   links: "test-kit/surfaces/links.ts",
+  layout: "test-kit/surfaces/layout.ts",
+  "style-profiles": "test-kit/surfaces/style-profiles.ts",
+  "illustration-tokens": "test-kit/surfaces/illustration-tokens.ts",
+  "story-studio-map-fixtures": "test-kit/surfaces/story-studio-map-fixtures.ts",
   // The render surfaces: one render entry of the core's tests each.
   "erd-entry": "test-kit/surfaces/erd-entry.ts",
   "erd-layout-entry": "test-kit/surfaces/erd-layout-entry.ts",

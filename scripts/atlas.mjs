@@ -41,10 +41,15 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** The longest one check file may run before it fails (`--test-timeout` changes it). */
+export const DEFAULT_TEST_TIMEOUT_MS = 300000;
+
 export const USAGE = `Usage: atlas <command> [options]
 
 Commands:
-  pack check [--pack <id>]     validate the organization pack and run its checks
+  pack check [--pack <id>] [--test-timeout <ms>]
+                               validate the organization pack and run its checks
+                               (a check file is stopped after --test-timeout, default 300000 ms)
   pack check --edition <path> [--manifest <file>] [--in-build]
                                check an edition repository's atlas.edition.json and its pack
                                (--in-build: also this builder and the image build's arguments)
@@ -68,6 +73,7 @@ const OPTIONS = {
     "--edition": "value",
     "--manifest": "value",
     "--in-build": "flag",
+    "--test-timeout": "value",
   },
   build: {
     "--pack": "value",
@@ -139,6 +145,13 @@ export function parseAtlasArgs(argv) {
       throw new UsageError("--edition and --pack cannot be combined.");
     if (options["in-build"] && options.edition === undefined)
       throw new UsageError("--in-build needs --edition.");
+    if (
+      options["test-timeout"] !== undefined &&
+      !/^[1-9][0-9]{0,8}$/.test(options["test-timeout"])
+    )
+      throw new UsageError("--test-timeout needs a number of milliseconds.");
+    if (options["test-timeout"] !== undefined && options.edition !== undefined)
+      throw new UsageError("--test-timeout cannot be combined with --edition.");
   }
   if (
     command === "build" &&
@@ -216,7 +229,36 @@ export function versionFacts({
  * Run a child; returns its exit status (1 when it could not start). With `capture`, the
  * child's output is collected, echoed once it exits, and returned as `{status, output}`.
  */
-export function runChild(command, args, { env, cwd = root, capture } = {}) {
+export function runChild(
+  command,
+  args,
+  { env, cwd = root, capture, stream } = {},
+) {
+  if (stream) {
+    // Output reaches the terminal as it is written, and is also kept for the caller.
+    return new Promise((resolvePromise) => {
+      let output = "";
+      const child = spawn(command, args, {
+        cwd,
+        env: env ?? process.env,
+        stdio: ["inherit", "pipe", "pipe"],
+      });
+      const tee = (target) => (chunk) => {
+        target.write(chunk);
+        output = (output + chunk.toString("utf8")).slice(-1024 * 1024);
+      };
+      child.stdout.on("data", tee(process.stdout));
+      child.stderr.on("data", tee(process.stderr));
+      let settled = false;
+      const settle = (status) => {
+        if (settled) return;
+        settled = true;
+        resolvePromise({ status, output });
+      };
+      child.on("error", () => settle(1));
+      child.on("close", (code) => settle(code ?? 1));
+    });
+  }
   if (!capture) {
     const result = spawnSync(command, args, {
       cwd,
@@ -565,36 +607,59 @@ export function main(argv, deps = {}) {
       stderr(
         `Pack ${id}: ${probes.length} warning${probes.length === 1 ? "" : "s"}; its checks name core folders.\n`,
       );
-    if (files.length > 0) {
-      // The same flags `pnpm test` gives the pack checks (they import CSS-bearing modules).
-      const result = run(
-        "node",
-        [
-          "--import",
-          resolve(root, "scripts/register-css-test-loader.mjs"),
-          "--test",
-          ...files,
-        ],
-        {
-          env,
-          cwd: packRoot,
-          capture: true,
-        },
+    const done = () => {
+      stdout(
+        `Pack ${id}: valid; ${files.length} own check file${files.length === 1 ? "" : "s"} passed.\n`,
       );
-      const status = typeof result === "number" ? result : result?.status;
-      if (status !== 0) {
-        stderr(`Pack ${id}: its own checks failed.\n`);
-        if (missingContentEngine(result?.output ?? ""))
-          stderr(
-            "The checks need the built content engine (.managed/content-engine.mjs): run atlas build first.\n",
-          );
-        return 1;
-      }
-    }
-    stdout(
-      `Pack ${id}: valid; ${files.length} own check file${files.length === 1 ? "" : "s"} passed.\n`,
+      return 0;
+    };
+    if (files.length === 0) return done();
+    // The same flags `pnpm test` gives the pack checks (they import CSS-bearing modules). Node
+    // stops a check file that runs past the limit (the limit is per file), and the run ends when
+    // the tests are done even if a check left a server or timer open (--test-force-exit).
+    const testTimeout = Number(
+      options["test-timeout"] ?? DEFAULT_TEST_TIMEOUT_MS,
     );
-    return 0;
+    const result = run(
+      "node",
+      [
+        "--import",
+        resolve(root, "scripts/register-css-test-loader.mjs"),
+        "--test",
+        "--test-reporter=spec",
+        "--test-reporter-destination=stdout",
+        `--test-reporter=${resolve(root, "scripts/pack-check-reporter.mjs")}`,
+        "--test-reporter-destination=stderr",
+        `--test-timeout=${testTimeout}`,
+        "--test-force-exit",
+        ...files,
+      ],
+      { env, cwd: packRoot, capture: true, stream: true },
+    );
+    const finish = (result) => {
+      const status = typeof result === "number" ? result : result?.status;
+      if (status === 0) return done();
+      stderr(`Pack ${id}: its own checks failed.\n`);
+      if (
+        /still running when the limit ended the file/.test(result?.output ?? "")
+      )
+        stderr(
+          `A check did not finish within ${testTimeout} ms; the test named above as still running is the one that hung (atlas pack check --test-timeout <ms> changes the limit).\n`,
+        );
+      else if (/test timed out after \d+ms/.test(result?.output ?? ""))
+        stderr(
+          `A check did not finish within ${testTimeout} ms (atlas pack check --test-timeout <ms> changes the limit).\n`,
+        );
+      if (missingContentEngine(result?.output ?? ""))
+        stderr(
+          "The checks need the built content engine (.managed/content-engine.mjs): run atlas build first.\n",
+        );
+      return 1;
+    };
+    // The default runner streams, so it answers with a promise; a plain runner answers at once.
+    return typeof result?.then === "function"
+      ? result.then(finish)
+      : finish(result);
   }
   if (command === "build") {
     if (options.edition !== undefined) {

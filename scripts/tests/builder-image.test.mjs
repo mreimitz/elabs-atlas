@@ -123,6 +123,7 @@ test("everything the atlas command imports is copied into the builder and allowe
     "scripts/release/version.mjs",
     "scripts/register-css-test-loader.mjs",
     "scripts/css-test-loader.mjs",
+    "scripts/pack-check-reporter.mjs",
     "scripts/build-managed.mjs",
     "server/organization-pack.mjs",
     "scripts/dev-managed.mjs",
@@ -1259,6 +1260,8 @@ test("the pack test kit and every capability module load in a builder-shaped tre
     "scripts/layout-baseline.mjs",
     "scripts/layout-quality.mjs",
     "scripts/acts-measure.mjs",
+    "scripts/curate-pack-catalog.mjs",
+    "scripts/pack-curation.mjs",
     "test-kit/vite-server.mjs",
     "schema/arch-diagram.v2.schema.json",
     "schema/story-template.v1.json",
@@ -1614,6 +1617,8 @@ test("the kit's harness files enter the builder context, and nothing beside them
     "scripts/layout-baseline.mjs",
     "scripts/layout-quality.mjs",
     "scripts/acts-measure.mjs",
+    "scripts/curate-pack-catalog.mjs",
+    "scripts/pack-curation.mjs",
   ]) {
     assert.ok(inImage(file, paths), `${file} is copied into the builder`);
     assert.equal(parity.dockerignoreAdmits(ignore, file), true, file);

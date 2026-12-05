@@ -38,6 +38,7 @@
 !edition-template/atlas.edition.schema.json
 !scripts/register-css-test-loader.mjs
 !scripts/css-test-loader.mjs
+!scripts/pack-check-reporter.mjs
 # atlas dev in the builder (DG-390)
 !scripts/dev-managed.mjs
 !scripts/dev-entra-fake.mjs
@@ -61,6 +62,9 @@
 !scripts/layout-baseline.mjs
 !scripts/layout-quality.mjs
 !scripts/acts-measure.mjs
+# The catalog curation of the kit's curateCatalog().
+!scripts/curate-pack-catalog.mjs
+!scripts/pack-curation.mjs
 !server/catalog-fs.mjs
 !schema/arch-diagram.v2.schema.json
 !schema/story-template.v1.json

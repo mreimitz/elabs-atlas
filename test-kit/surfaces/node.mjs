@@ -12,4 +12,5 @@ export const NODE_SURFACES = Object.freeze({
   "document-model": "test-kit/surfaces/document-model.mjs",
   "hosted-catalog": "test-kit/surfaces/hosted-catalog.mjs",
   hosted: "test-kit/surfaces/hosted.mjs",
+  "pack-plugin": "test-kit/surfaces/pack-plugin.mjs",
 });

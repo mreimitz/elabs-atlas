@@ -1,7 +1,7 @@
 // The pack test kit's Vite façade "diagram" (test-kit/surfaces/vite.mjs, docs/organization-pack.md,
 // "Vite façades"): compile, check, dialect, schema builders, aliases, upgrade, layout, viewer
 // manifest and snapshot, legend, node and edge styles, interaction, editor snippets. Load it with
-// `testServer().load("diagram")`. The export list is part of the kit contract under KIT_VERSION:
+// `(await testServer()).load("diagram")`. The export list is part of the kit contract under KIT_VERSION:
 // add a name deliberately, never remove or rename one.
 export { buildLegendForKind } from "../../src/chrome/build-legend";
 export {

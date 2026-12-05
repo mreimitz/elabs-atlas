@@ -1,7 +1,7 @@
 // The pack test kit's Vite façade "catalog-browser" (test-kit/surfaces/vite.mjs,
 // docs/organization-pack.md, "Vite façades"): the catalog browser: the bundled and release
 // catalogs, catalog merge, the design pieces, icon search. Load it with
-// `testServer().load("catalog-browser")`. The export list is part of the kit contract under
+// `(await testServer()).load("catalog-browser")`. The export list is part of the kit contract under
 // KIT_VERSION: add a name deliberately, never remove or rename one.
 export {
   BUNDLED_CATALOG,

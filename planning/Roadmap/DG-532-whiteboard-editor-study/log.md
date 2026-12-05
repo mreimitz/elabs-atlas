@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+* **Status**: set to `active`; the Whiteboards orchestrator dispatches the study build (base dd6c6908f).
+* **Owner decision**: the Android tablet has a supported pen; the owner runs the tablet session this coming week once the study build is ready.
+* **Owner decision**: if the tablet session is the only open step, the item retires on the desktop evidence and the tablet rows move to DG-544 as a launch gate; DG-534 does not wait for them.
 * **Owner decision**: the reference tablet is the owner's Android tablet. Both devices are now settled; exact model details are recorded with the baseline.
 * **Owner decision**: the desktop reference device is the owner's development Mac; the owner still names the tablet before the tablet run.
 * **Hardening**: Grounded the study in the code (no free-form canvas exists; candidates A, B, C named), corrected the harness claim (`load-managed.mjs` is HTTP only), and added fixture generation and versioning, the measurement table, repetitions and the three planted regressions.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-05T00:44:16Z"
+timestamp: "2026-12-05T13:24:21Z"
 status: "planned"
 ---
 
@@ -162,9 +162,9 @@ Performance values are starting targets until DG-532's device and network eviden
 - The desktop reference device for the study and the launch proof is the owner's development Mac; the tablet is the owner's Android tablet; model details are recorded with the baseline (2026-12-05).
 - Deferred: workshop tools, unapproved external board migration, new engagement features.
 
-## Proposed defaults (not yet confirmed)
+## Proposed defaults (accepted by the owner 2026-12-05)
 
-Each item lists its own; the ones that shape several items:
+The owner accepted these as written on 2026-12-05; a change needs evidence and a log entry in the item that makes it. Each item lists its own; the ones that shape several items:
 
 - Editor foundation: Atlas's own canvas primitives first; an alternative only if the study shows recurring failures after focused fixes.
 - Snap capture 8 px, release 12 px; grid 16 board units; placed images capped at 480×360 board units.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard editor study and foundation decision"
 description: "Prove on a named desktop and a named physical tablet, through the hosted app, that Atlas can deliver fast, precise and recoverable board editing, and record the editor foundation the later slices build on, with release thresholds set from the measured evidence."
 tags: ["roadmap", "DG-532"]
-timestamp: "2026-12-05T00:44:16Z"
-status: "planned"
+timestamp: "2026-12-05T13:24:21Z"
+status: "active"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
 
@@ -85,6 +85,8 @@ experience-engineer for the study build; the primary agent records the decision.
 - Performance values in the launch criteria are starting targets; thresholds are fixed only after device and network evidence.
 
 - The desktop reference device is the owner's development Mac, the machine the hosted walk runs on today; its model, display refresh rate and browser version are recorded with the baseline. The reference tablet is the owner's Android tablet; its model, Android and browser version, display refresh rate and pen are recorded with the baseline. The pen rows need a pen that tablet supports; if it has none, they stay unproven and the item says so. (owner 2026-12-05)
+- The tablet has a supported pen, and the owner runs the tablet session (S8 and the tablet half of S2) in the week of 2026-12-07 once the study build is ready (owner 2026-12-05).
+- If the tablet session is the only open step when everything else is met, this item retires on the desktop evidence and the tablet rows move to [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) as a launch gate, so the launch still waits for them; board editing ([DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md)) does not (owner 2026-12-05).
 
 ## Proposed defaults
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard asset kind, source contract and lifecycle"
 description: "Add a managed whiteboard kind: versioned exact YAML with stable object, frame, layout-cell and step IDs, server validation of geometry and references, revision preconditions, the ordinary lifecycle (create, find, search, move, tag, trash, restore, history, proposals, approval), and the shared scope and authorization contract every later slice uses; reachable through MCP core discovery and the opt-in whiteboard facade."
 tags: ["roadmap", "DG-533"]
-timestamp: "2026-12-05T00:19:55Z"
-status: "planned"
+timestamp: "2026-12-05T13:24:21Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -84,6 +84,8 @@ dialect-engineer for the source format and schema; platform-engineer for the hos
 - Scoped share links, access changes and ordinary copies are available through MCP; sending sharing emails stays in Atlas (existing exclusion, owner 2026-10-11).
 
 ## Proposed defaults
+
+Accepted as written by the owner on 2026-12-05; a change needs evidence and a log entry.
 
 - First starters: blank, Architecture review and Decision board.
 - Link spelling for scopes as listed under "Scope addressing and links".

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T10:17:03Z"
+timestamp: "2026-12-05T13:24:47Z"
 status: "active"
 ---
 
@@ -99,8 +99,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
-* [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `planned`
-* [DG-533-whiteboard-asset-kind](DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `planned`
+* [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
+* [DG-533-whiteboard-asset-kind](DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `active`
 * [DG-534-whiteboard-canvas-editing](DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `planned`
 * [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `planned`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `planned`

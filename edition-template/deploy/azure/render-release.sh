@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Moves the private render service (<app>-render, DG-382) to the atlas-render
-# image of a registry task run (or ATLAS_RENDER_IMAGE, an edition's release,
+# image of a registry task run (or ATLAS_RENDER_IMAGE, already published,
 # by digest in this registry), when the deployment runs one (renderService
 # in infra/azure/main.bicep). Called by azure-release.sh before the app rolls
-# over, so Chromium security fixes arrive with every release.
+# over, so Chromium security fixes arrive with every deployment.
 #
 # The render app runs in single revision mode: the new revision replaces the
 # old one once its /healthz probes pass. A deployment without the render app
 # is left alone. A run that pushed no render image, or a failed update, fails
-# the release before the app changes.
+# the deployment before the app changes.
 #
 #   render-release.sh <registry login server>
 #
@@ -32,7 +36,7 @@ if [[ "${found}" != "${render_app}" ]]; then
 fi
 
 if [[ -n "${ATLAS_RENDER_IMAGE:-}" ]]; then
-  # An edition's release names the Atlas release's render image.
+  # Images already published: the Atlas release's render image, by digest.
   in_registry "${server}" "${ATLAS_RENDER_IMAGE}" ||
     fail "ATLAS_RENDER_IMAGE is not ${server}/<repository>@sha256:<64 hex>; production is unchanged."
   image="${ATLAS_RENDER_IMAGE}"

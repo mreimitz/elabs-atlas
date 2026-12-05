@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Part of the reference for deploying already-published Atlas images to your
+# own installation; Atlas's release never runs it (a release only builds,
+# checks and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Starts one execution of the atlas-admin job to grant the first Atlas
 # administrator (docs/managed-deployment.md, "Provisioning order", step 6).
 # Run it on your own machine after `az login`, once you have signed in to

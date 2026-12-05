@@ -17,7 +17,7 @@ This folder contains repository instructions for Claude Code. `CLAUDE.md` is the
 | `skills/next-wp/`                    | Roadmap runner: next DG items in worktree subagents, validate, retire  |
 | `skills/repo-cleanup/`               | Read-only audit of tokens, docs and repo bloat (vendored, Biome style) |
 | `commands/quality.md`                | `/quality` — all gates, reported honestly                              |
-| `commands/release.md`                | `/release` — release preparation up to the human tag step              |
+| `commands/release.md`                | `/release` — publish release images, manifest and notes; never deploys |
 | `commands/update-brand-ui.md`        | `/update-brand-ui` — six-package design-system bump                    |
 | `commands/next-wp.md`                | `/next-wp` — pointer to the roadmap runner skill                       |
 | `commands/repo-cleanup.md`           | `/repo-cleanup` — pointer to the audit skill                           |

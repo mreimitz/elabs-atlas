@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Container Apps jobs of a release.
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
+# Container Apps jobs of a deployment.
 #
 #   job.sh update <job> <image>   point the job's container at <image>
 #   job.sh run <job> [<image>]    optionally point it at <image>, start one

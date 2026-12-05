@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // DG-81 alerts: one email-only action group, log alerts on the lines the app
 // and the jobs already write, PostgreSQL diagnostics and a storage alert, and,
 // only with an amount, a resource-group budget. main.bicep deploys this module

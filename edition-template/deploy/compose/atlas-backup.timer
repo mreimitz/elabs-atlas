@@ -1,3 +1,7 @@
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Starts atlas-backup.service daily at 02:00 UTC (DG-402), the hour of Atlas's own Azure
 # backup job. Persistent: a run missed while the host was off starts when it is back.
 [Unit]

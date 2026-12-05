@@ -1,4 +1,8 @@
 #!/bin/sh
+# Part of the reference for deploying already-published Atlas images to your
+# own installation; Atlas's release never runs it (a release only builds,
+# checks and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The nightly backup of the compose target (contract E2, DG-402): runs the compose service
 # `backup` (profile backup) once, which commits the current YAML of every document to the
 # private Git repository ATLAS_BACKUP_GIT_URL names, over SSH, as the atlas_backup account.

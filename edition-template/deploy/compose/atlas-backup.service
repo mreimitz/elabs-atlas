@@ -1,3 +1,7 @@
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The nightly backup of the compose target (DG-402): one run of deploy/compose/backup.sh,
 # started by atlas-backup.timer. Replace /srv/acme-atlas with the edition repository's folder
 # on this host and User= with the account that runs Docker, then:

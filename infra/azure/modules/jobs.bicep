@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Container Apps jobs running the atlas-ops image (the Dockerfile's `ops`
 // target): database grants and roles, migrations, the nightly backup and
 // the one-time administrator bootstrap, and (restoreJob = true) the manual
@@ -45,7 +49,7 @@ param keyVaultUri string
 @description('Key Vault secret names (see main.bicep).')
 param secretNames object
 
-@description('Job names (contract with the release workflow and the operators).')
+@description('Job names (contract with the deploy scripts and the operators).')
 param jobNames object
 
 @description('Application database name.')
@@ -81,8 +85,8 @@ var resources = {
 // Two manual jobs with the same image, identity, secrets and environment and
 // one fixed phase each, so no start needs an argument override (the Azure
 // CLI may read a value that starts with -- as one of its own options):
-// atlas-db-roles applies the grants after every migration (the release
-// workflow), atlas-db-roles-init creates or corrects the roles before the
+// atlas-db-roles applies the grants after every migration (the deploy
+// scripts), atlas-db-roles-init creates or corrects the roles before the
 // first migration and rotates passwords (docs/managed-deployment.md).
 var dbRolesJobs = [
   {

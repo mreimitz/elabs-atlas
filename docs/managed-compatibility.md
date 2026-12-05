@@ -203,7 +203,7 @@ exits non-zero on any regression, with one line per failed expectation. CI runs 
 - `--engine <path>` checks a previously built engine bundle (`content-engine.mjs`, as produced by
   `scripts/build-managed-engine.mjs`) instead of building the current source.
 - `--corpus <dir>` uses another corpus directory (used by the runner's own tests).
-- `--previous <git-ref>` checks whether that commit (the live release, before a new one goes out)
+- `--previous <git-ref>` checks whether that commit (the release that serves now, before a new one is deployed)
   can read the current corpus; see "Previous version" below. It cannot be combined with
   `--engine` or `--update`.
 - `--update` regenerates the case expectations in `corpus.json` from the engine. It refuses to run
@@ -232,9 +232,10 @@ until the new version returns, and its text stays intact. Exit 2 when the ref is
 build fails.
 
 It proves what the corpus covers, through the previous version's content engine only: not the
-previous application's database schema (a release with a migration cannot be rolled back by
-switching, `docs/managed-deployment.md`), its routes or its rendering. The release step names the
-live commit to pass (`.claude/commands/release.md`, step 3); nothing runs it automatically.
+previous application's database schema (a release with a migration cannot be undone by
+switching, `docs/managed-deployment.md`), its routes or its rendering. The release command runs it
+against the previous published release (`.claude/commands/release.md`, step 0); nothing runs it
+automatically.
 
 This does not prove visual layout/rendering, editor quick-fix UI, the previous application's
 routes and schema, database durability, concurrent publication, external identity, Azure readiness,

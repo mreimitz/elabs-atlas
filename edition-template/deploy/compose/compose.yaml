@@ -1,3 +1,7 @@
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The reference deploy target of an edition (contract C4, DG-393): the edition image, the
 # core's operations (atlas-ops) and render (atlas-render) images of the same Atlas release, and
 # PostgreSQL 16, on one machine. Step 3 of contract C5:

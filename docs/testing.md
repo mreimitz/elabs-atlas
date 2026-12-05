@@ -115,7 +115,7 @@ Pure tests in `component-roundtrip.test.mjs` cover both layout directions and `l
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request. The workflow token is read-only (`permissions: contents: read`), and every third-party action is pinned by full commit SHA with a `# vX.Y.Z` comment. `scripts/tests/ci-workflow.test.mjs` (part of `pnpm test`) parses the file and fails if a gate below disappears, if the default permissions widen, or if an action is not SHA-pinned. It checks `.github/workflows/release.yml` the same way: every action SHA-pinned with a version comment, and an action both workflows use pinned to the same commit in both.
+`.github/workflows/ci.yml` runs on every push and pull request. The workflow token is read-only (`permissions: contents: read`), and every third-party action is pinned by full commit SHA with a `# vX.Y.Z` comment. `scripts/tests/ci-workflow.test.mjs` (part of `pnpm test`) parses the file and fails if a gate below disappears, if the default permissions widen, or if an action is not SHA-pinned. It checks the publish-only `.github/workflows/release-artifacts.yml` the same way: every action SHA-pinned with a version comment, and an action both workflows use pinned to the same commit in both.
 
 | Job             | What it runs                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -124,7 +124,7 @@ Pure tests in `component-roundtrip.test.mjs` cover both layout directions and `l
 | `managed-db`    | `pnpm build:managed`, then `node scripts/test-managed-db.mjs`: every PostgreSQL integration suite (contract, migration, authorization) against throwaway postgres:16 containers. |
 | `managed-e2e`   | The hosted browser proof (`node scripts/tests/managed-e2e-browser.mjs`); evidence is uploaded for 14 days.                                                                       |
 
-A broken contract, migration or authorization fixture fails `managed-db` (or `verify`); `.github/workflows/release.yml` repeats the database suites before it builds the release image, so such a failure also blocks the release. Remote runs depend on GitHub Actions being available for the account. The CI and Release workflows are disabled since 2026-11-06 (owner decision, billing); until the owner re-enables them, the local proof runs are the only gate.
+A broken contract, migration or authorization fixture fails `managed-db` (or `verify`); the release proof (`pnpm release`) refuses without a green full-gate stamp, so such a failure also blocks the release. Remote runs depend on GitHub Actions being available for the account. The Release artifacts workflow is disabled since 2026-11-06 (owner decision, billing), and CI runs only its quick jobs; the local proof runs are the gate.
 
 ## Settings, administration and the hosted mode
 

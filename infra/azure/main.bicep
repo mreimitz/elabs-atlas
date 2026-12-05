@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Atlas Internal V1 on Azure Container Apps: one production environment.
 // Contract and operating rules: docs/managed-deployment.md.
 //
@@ -18,8 +22,8 @@
 //                            convertService, the private convert service
 //                            `atlas-convert` (modules/convert.bicep).
 //                            Every Key Vault secret below must exist first,
-//                            and the images must be in the registry (the
-//                            release task pushes them). Re-running it
+//                            and the images must be in the registry (import
+//                            the published release's images). Re-running it
 //                            later replaces the app's template and traffic:
 //                            pass the currently deployed images and release.
 
@@ -126,10 +130,10 @@ param registrySku string = 'Standard'
 @description('Log Analytics retention in days.')
 param logRetentionDays int = 30
 
-@description('Optional object ID of the release workflow\'s service principal (GitHub OIDC). Grants AcrPush on the registry and the custom release roles: listing the Container Apps of this resource group, and the release actions on each resource a release touches (docs/managed-deployment.md, The release role). Empty: assign them yourself.')
+@description('Optional object ID of a deploy pipeline\'s service principal (for example GitHub OIDC running the reference deploy kit). Grants AcrPush on the registry and the custom deploy roles: listing the Container Apps of this resource group, and the deploy actions on each resource a deployment touches (docs/managed-deployment.md). Empty: assign them yourself.')
 param deploymentPrincipalId string = ''
 
-@description('Optional object ID of the registry release task\'s managed identity (`az acr task show --query identity.principalId`). Grants the same custom release roles as deploymentPrincipalId and AcrPull on the registry. Empty: assign them yourself.')
+@description('Optional object ID of the managed identity of the registry task that deploys (the reference deploy kit\'s release-task.yaml; `az acr task show --query identity.principalId`). Grants the same custom deploy roles as deploymentPrincipalId and AcrPull on the registry. Empty: assign them yourself.')
 param releaseTaskPrincipalId string = ''
 
 @description('Optional object ID of the person or group maintaining the Key Vault secrets (Key Vault Secrets Officer). Empty: assign it yourself.')
@@ -138,7 +142,7 @@ param keyVaultOfficerPrincipalId string = ''
 // ---------------------------------------------------------------------------
 // Workloads (deployWorkloads = true)
 
-@description('Container App name (the release workflow\'s ATLAS_CONTAINER_APP).')
+@description('Container App name (ATLAS_CONTAINER_APP of the deploy scripts).')
 param appName string = 'atlas'
 
 @description('Runtime image, for example crexample.azurecr.io/atlas@sha256:... Required with deployWorkloads.')
@@ -147,7 +151,7 @@ param appImage string = ''
 @description('Operations image, for example crexample.azurecr.io/atlas-ops@sha256:... Required with deployWorkloads.')
 param opsImage string = ''
 
-@description('Release version of appImage (ATLAS_RELEASE_VERSION, for example 1.0.0). The release workflow sets it on every revision it creates.')
+@description('Release version of appImage (ATLAS_RELEASE_VERSION, for example 1.0.0). The deploy scripts set it on every revision they create.')
 param releaseVersion string = ''
 
 @description('Release commit of appImage (ATLAS_RELEASE_COMMIT).')
@@ -519,25 +523,26 @@ module environment 'modules/environment.bicep' = {
   }
 }
 
-// The release identities (DG-64): the release workflow's service principal
-// and the registry release task's managed identity. Neither holds Contributor,
-// and neither holds a release role on the whole resource group: each gets the
-// custom release role below on exactly the resources a release touches (the
+// The deploy identities (DG-64): a deploy pipeline's service principal and
+// the managed identity of the registry task that deploys (the reference
+// kit's). Neither holds Contributor, and neither holds a deploy role on the
+// whole resource group: each gets the custom role below on exactly the
+// resources a deployment touches (the
 // app and its render and convert services, the jobs it runs, the environment,
 // the workload identities it keeps and the registry), a narrower job-image
 // role on the jobs whose image it only updates, and on the resource group one
 // action only, listing the Container Apps (render-release.sh and
-// convert-release.sh look for their service by name). So a release identity
+// convert-release.sh look for their service by name). So a deploy identity
 // cannot read, change or start any other resource here: not the manual
 // restore job (DG-80) or its executions, which carry a person's session
 // token, and not the administrator bootstrap job's executions, which carry
-// the first administrator. What scoping does not close: a release identity
+// the first administrator. What scoping does not close: a deploy identity
 // still sets the image of atlas-migrate, which start-restore.sh copies into a
 // restore (docs/managed-threat-model.md, DG-80 row). No data action and no
 // exclusion; image reads go through AcrPull or AcrPush on the registry.
 // scripts/tests/deploy-infra.test.mjs maps every `az` call of scripts/deploy/
 // to one of these actions where it acts and pins every scope. Not yet checked
-// against Azure; a full release under them is in pilot acceptance (DG-456).
+// against Azure; a full deployment under them is in pilot acceptance (DG-456).
 // Deploying with either principal set needs the right to write role
 // definitions and role assignments on the resource group (Owner, or User
 // Access Administrator); docs/managed-deployment.md names the actions.
@@ -550,7 +555,7 @@ resource releaseRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-
   name: releaseRoleName
   properties: {
     roleName: 'Atlas release, list apps (${resourceGroup().name}, ${suffix})'
-    description: 'Lists the Container Apps of one resource group, for an Atlas release. Every other release action is granted per resource.'
+    description: 'Lists the Container Apps of one resource group, for an Atlas deployment. Every other deploy action is granted per resource.'
     type: 'CustomRole'
     assignableScopes: [
       resourceGroup().id
@@ -568,14 +573,14 @@ resource releaseRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-
   }
 }
 
-// The release actions, assigned per resource below. Its display name differs
+// The deploy actions, assigned per resource below. Its display name differs
 // from every name the group-wide role has had, so the redeploy that renames
 // that role cannot collide with this one (display names are unique).
 resource releaseResourceRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
   name: releaseResourceRoleName
   properties: {
     roleName: 'Atlas release, per resource (${resourceGroup().name}, ${suffix})'
-    description: 'Releases Atlas, assigned per resource: updates the Container Apps and their revisions and traffic, updates, starts and stops the jobs it runs, joins the environment, assigns the workload identities and reads the registry, its tasks and runs.'
+    description: 'Deploys Atlas images, assigned per resource: updates the Container Apps and their revisions and traffic, updates, starts and stops the jobs it runs, joins the environment, assigns the workload identities and reads the registry, its tasks and runs.'
     type: 'CustomRole'
     assignableScopes: [
       resourceGroup().id
@@ -606,13 +611,13 @@ resource releaseResourceRoleDefinition 'Microsoft.Authorization/roleDefinitions@
   }
 }
 
-// The jobs a release only points at the new image (azure-release.sh `job.sh
+// The jobs a deployment only points at the new image (azure-release.sh `job.sh
 // update`): read and update, never start one or read its executions.
 resource releaseJobImageRoleDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (!empty(deploymentPrincipalId) || !empty(releaseTaskPrincipalId)) {
   name: releaseJobImageRoleName
   properties: {
     roleName: 'Atlas release, job image (${resourceGroup().name}, ${suffix})'
-    description: 'Reads an Atlas job and updates its image, for an Atlas release. Cannot start the job or read its executions.'
+    description: 'Reads an Atlas job and updates its image, for an Atlas deployment. Cannot start the job or read its executions.'
     type: 'CustomRole'
     assignableScopes: [
       resourceGroup().id
@@ -656,9 +661,9 @@ resource releaseTaskRelease 'Microsoft.Authorization/roleAssignments@2022-04-01'
 }
 
 // The per-resource assignments. Each list names the resources one role is
-// assigned on, for each release identity (releaseGrants pairs them). Apps and
+// assigned on, for each deploy identity (releaseGrants pairs them). Apps and
 // jobs exist only with the workloads; without them their lists are empty.
-// Nothing here names the restore job or its identity (DG-80), so no release
+// Nothing here names the restore job or its identity (DG-80), so no deploy
 // identity holds any action on them: a role reaches a resource only through
 // an assignment on that resource or on the group, and the group-wide one
 // above lists Container Apps only.
@@ -669,11 +674,11 @@ func releaseGrants(principalIds array, names array) array =>
 var releaseAppNames = deployWorkloads
   ? concat([appName], renderService ? ['${appName}-render'] : [], convertService ? ['${appName}-convert'] : [])
   : []
-// The jobs a release runs (job.sh run): the migrations and the grants.
+// The jobs a deployment runs (job.sh run): the migrations and the grants.
 var releaseRunJobNames = deployWorkloads ? [jobNames.migrate, jobNames.dbRoles] : []
-// The jobs a release only points at the new image (job.sh update).
+// The jobs a deployment only points at the new image (job.sh update).
 var releaseImageJobNames = deployWorkloads ? [jobNames.dbRolesInit, jobNames.backup, jobNames.admin] : []
-// The identities a release keeps on an app or a job it updates.
+// The identities a deployment keeps on an app or a job it updates.
 var releaseIdentityNames = concat(
   [
     appIdentity.name

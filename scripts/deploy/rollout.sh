@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Rolls the Container App `atlas` to a new image without routing traffic to
-# it before it is ready (docs/managed-deployment.md, "Release workflow"):
+# it before it is ready (docs/managed-deployment.md):
 #
 #   1. find the revision serving production and pin all traffic to it by
 #      name, so a new revision receives none;

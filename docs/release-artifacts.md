@@ -177,6 +177,22 @@ Run it from a clean checkout of the commit to prove. Exit 0 means every step beh
 
 The published rc.3 artifacts above provide real registry, multi-platform build, native-smoke and previous-release upgrade evidence. The throwaway-registry script is a separate diagnostic and was not run as part of that publication. The disabled GitHub release workflow has not been exercised by this release.
 
+## Deploying a published release
+
+Atlas's own release ends when the images are published, the manifest and release note are written and the release record is stored. It never migrates a database, starts or switches a revision, or changes anything in an installation: deploying is a separate act, done by whoever runs the installation (an edition deploying its own copy, or an operator of the reference kit). The sequence below is the operator's. Names such as `atlas-migrate` are those of the Azure reference kit; the compose kit has the same stages as services.
+
+1. **Read the release manifest.** Take `release-manifest.json` of the release from its folder under `docs/releases/`. Note the image digests, the database schema version (`schema`), `migration.added` and whether the previous release still runs afterwards (`migration.previousReleaseRuns`), and the `contractChanges` you must act on (pack, API, MCP, environment keys). Check that the release is newer than the one that serves now (`scripts/deploy/current-release.sh` prints it).
+2. **Copy the images by digest.** Copy or import `atlas`, `atlas-ops` and, if you run it, `atlas-render` into your own registry, and refer to each by `name@sha256:...`. A tag is never what you deploy.
+3. **Back up the database.** Take a fresh backup, or a point-in-time restore point, before the first migration, and confirm you can read it.
+4. **Stop the writers, if the release adds a migration.** Before the first migration, take the app out of service so that no request and no app replica writes to the database, and make sure no scheduled job runs during the window (in the Azure kit `atlas-backup` is the only scheduled one; `atlas-restore` and `atlas-admin` start only when you start them; in the compose kit the backup timer or cron entry). Atlas has no maintenance mode that does this for you. If a migration fails they stay stopped, and they come back only once the database is at a schema the version you start reads.
+5. **Migrate and grant.** Run the new `atlas-ops` image's migrate job, wait for success, then its grants job. The migrate job records each migration's rollback mark and stops with a clear code when the schema is not one it accepts.
+6. **Roll out the services and wait for readiness.** Start the new runtime and, if you run it, the render service, each by digest, and wait until `/health/ready`, `/api/version` (the release you named) and the sign-in and MCP checks pass before any traffic is sent to it. Keep the previous revision until you are satisfied.
+7. **Point the other jobs at the new `atlas-ops` image** (backup, administrator and restore), then restart the schedules.
+
+If the release added no migration, or every added migration is marked add-only, the previous revision still runs on the migrated database and you can switch back to it. After any other schema change, never switch traffic back to the old revision on the migrated database: restore the backup to a new database server and point the previous version at it, or fix forward with a newer release. Both cases and the add-only mark are in [managed-deployment.md](managed-deployment.md#deploying-a-release); the same rule for a local Docker stack is in [local-operations.md](local-operations.md#upgrading-a-release-that-changes-the-schema). An upgrade that skips several releases (many schema versions at once) is rehearsed first on a restored copy of the production database; a released procedure for that case is not published yet.
+
+Two reference kits automate the sequence for an edition: `edition-template/deploy/azure` (Azure Container Apps, [deploy-to-azure.md](deploy-to-azure.md)) and `edition-template/deploy/compose` (one host with Docker Compose). For a single-person Docker install see [local-operations.md](local-operations.md). Nothing in `pnpm release` runs any of this.
+
 ## Remaining acceptance
 
 - The pack test kit in the builder and checking a pack's declared Atlas range: DG-392.

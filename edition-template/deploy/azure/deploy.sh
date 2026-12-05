@@ -1,4 +1,8 @@
 #!/bin/sh
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Step 5 of contract C5 for the target azure (DG-402): rolls the edition out by digest to an
 # existing Azure Container Apps deployment (docs/deploy-to-azure.md of Atlas). Started by the
 # kit's entry, deploy/deploy.sh azure, which checked settings.json. Needs the Azure CLI, signed
@@ -9,7 +13,7 @@
 # It starts the registry task settings.json names (registryTask, created from
 # release-task.yaml) with the digest and the Atlas release's operations and render images
 # (from the env file), and waits for its run. The task runs release.sh in the registry, under
-# the task's managed identity: one release at a time, the migration with the operations image
+# the task's managed identity: one deployment at a time, the migration with the operations image
 # before the switch, then rollout.sh, which starts the digest as a revision without traffic,
 # checks /health/ready, /api/version (the release it named), /api/session and /mcp, moves the
 # traffic only then, checks again and moves it back if that fails. A failed run therefore
@@ -97,13 +101,13 @@ ops=$(image ATLAS_OPS_IMAGE)
 render=$(image ATLAS_RENDER_IMAGE)
 command -v az >/dev/null 2>&1 || usage 'az not found; install the Azure CLI and sign in (az login)'
 
-echo "deploy.sh: releasing $digest to $app ($group) with the task $task of $registry" >&2
+echo "deploy.sh: deploying $digest to $app ($group) with the task $task of $registry" >&2
 echo "deploy.sh: operations $ops, render $render" >&2
 run=$(az acr task run --subscription "$subscription" --registry "$registry" --name "$task" \
   --set "editionImage=$digest" --set "opsImage=$ops" --set "renderImage=$render" \
   --set "subscription=$subscription" --set "resourceGroup=$group" --set "containerApp=$app" \
   --no-logs --query runId --output tsv) || {
-  echo "deploy.sh: step 5, starting the task $task failed (status $?); nothing was released." >&2
+  echo "deploy.sh: step 5, starting the task $task failed (status $?); nothing was deployed." >&2
   exit 1
 }
 case $run in

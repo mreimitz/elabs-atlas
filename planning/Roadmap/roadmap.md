@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T13:24:47Z"
+timestamp: "2026-12-05T13:44:37Z"
 status: "active"
 ---
 
@@ -120,9 +120,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
+* [DG-553-a-release-publishes-images](DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
-* [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`
+* [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`
 * [DG-80-backup-restore](DG-80-backup-restore/item.md) — Protected backups and verified one-hour/four-hour recovery · `active`
 * [DG-81-managed-observability](DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `active`
 * [DG-87-ui-present-mode-cinema](DG-87-ui-present-mode-cinema/item.md) — Present mode as cinema · `archived`

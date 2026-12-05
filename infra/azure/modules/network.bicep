@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Virtual network for the Container Apps environment and the private
 // PostgreSQL flexible server, plus the private DNS zone the server resolves in.
 

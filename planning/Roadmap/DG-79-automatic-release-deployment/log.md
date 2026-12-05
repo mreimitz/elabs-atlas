@@ -1,5 +1,9 @@
 # DG-79 log
 
+## 2026-12-05
+
+* **Archived by owner decision (DG-553)**: a release publishes images only and never deploys. `.github/workflows/release.yml` and `infra/azure/release-task.yaml` are deleted by DG-553; the reference deploy kit (`edition-template/deploy/`) stays. The open live checks from this item in DG-456 are reworded as checks on a live installation.
+
 ## 2026-12-01
 
 * **Gap closed in code (from DG-61, base e31ae319)**: `/release` passes `origin/main`'s full tested SHA as the run value `commit`; the task's first step (`scripts/deploy/release-commit.sh`) refuses the run unless its clone is exactly that commit, and the release step records it as `ATLAS_RUN_COMMIT`, so the revision's `ATLAS_RELEASE_COMMIT` is the real SHA and `/release` step 1 can use it as `<live>`. Releases made before this still show `acr-run-<id>`. Unit-tested in throwaway git repositories; the live registry run stays in pilot acceptance (DG-456).

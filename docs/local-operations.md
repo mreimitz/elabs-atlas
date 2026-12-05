@@ -3,7 +3,7 @@
 The Docker Desktop installation exposes **Settings → Administration → Updates** and
 **GitHub backup** to its local administrator. These operations belong to the local
 Docker deployment. Ordinary Vite authoring remains independent; Azure keeps its
-existing release workflow and SSH backup job.
+own deployment sequence and SSH backup job.
 
 ## Setup and normal use
 
@@ -22,7 +22,7 @@ Open `http://localhost:<dockerPort>`, reload, and open Settings. The initial boo
 an operations service, two generated secrets and an encrypted configuration volume.
 Existing PostgreSQL data and secrets are retained. Never use `down -v` to update.
 
-Updates default to the repository in the repository's deploy settings (`deploy/azure/settings.json`, `repository.slug`; empty when the file still has a placeholder). Enter a GitHub `owner/repository`; private
+Updates default to the repository that the installation's deploy settings record (`repository.slug`; empty when none is recorded). Enter a GitHub `owner/repository`; private
 repositories need a fine-grained token with Contents read permission. Atlas checks
 once a day and when **Check for updates** is pressed. Only stable three-part versions
 (`1.2.3` or `v1.2.3`) qualify. Installing requires **Install update… → Install and restart**.

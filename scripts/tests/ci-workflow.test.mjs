@@ -1,6 +1,6 @@
 // DG-61 — the CI workflow keeps every required gate, a read-only default token, and
-// SHA-pinned third-party actions; the release workflow pins its actions the same way.
-// Parses .github/workflows/ci.yml and release.yml; nothing is executed.
+// SHA-pinned third-party actions; the publish-only release-artifacts workflow pins its actions
+// the same way. Parses .github/workflows/ci.yml and release-artifacts.yml; nothing is executed.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -91,7 +91,7 @@ async function pinnedActions(name) {
   return pinned;
 }
 
-for (const name of ["ci.yml", "release.yml"]) {
+for (const name of ["ci.yml", "release-artifacts.yml"]) {
   test(`every action in ${name} is pinned by full commit SHA`, async () => {
     await pinnedActions(name);
   });
@@ -102,11 +102,13 @@ test("an action both workflows use is pinned to the same commit in both", async 
   const ci = new Map(
     (await pinnedActions("ci.yml")).map(([a, sha, v]) => [a, `${sha} ${v}`]),
   );
-  for (const [action, sha, version] of await pinnedActions("release.yml"))
+  for (const [action, sha, version] of await pinnedActions(
+    "release-artifacts.yml",
+  ))
     if (ci.has(action))
       assert.equal(
         `${sha} ${version}`,
         ci.get(action),
-        `${action} differs between ci.yml and release.yml`,
+        `${action} differs between ci.yml and release-artifacts.yml`,
       );
 });

@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // The Container App `<app>-convert` (DG-388): the private convert service
 // (services/convert/), Docling on CPU, that turns one uploaded PDF, Word,
 // PowerPoint or Excel file into Markdown, pictures and an import report for

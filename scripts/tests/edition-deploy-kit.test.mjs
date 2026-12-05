@@ -324,15 +324,6 @@ test("the registry task file passes exactly the values deploy.sh sets, and runs 
     task,
     /cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ bash deploy\/azure\/release\.sh$/m,
   );
-  // The same Azure CLI image as Atlas's own task.
-  const atlas = readFileSync(
-    join(root, "infra/azure/release-task.yaml"),
-    "utf8",
-  );
-  assert.equal(
-    task.match(/mcr\.microsoft\.com\/azure-cli:[0-9.]+/)[0],
-    atlas.match(/mcr\.microsoft\.com\/azure-cli:[0-9.]+/)[0],
-  );
 });
 
 test("deploy/deploy.sh azure: a run that does not succeed, or does not finish in time, exits 1 and names its log", () => {
@@ -351,7 +342,7 @@ test("deploy/deploy.sh azure: a run that does not succeed, or does not finish in
     [
       { fail: [['"acr task run "*', 1]] },
       {},
-      /starting the task acme-release failed \(status 1\); nothing was released/,
+      /starting the task acme-release failed \(status 1\); nothing was deployed/,
     ],
     [{ run: "" }, {}, /answered no run ID/],
   ]) {

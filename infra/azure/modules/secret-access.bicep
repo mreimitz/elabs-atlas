@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Key Vault Secrets User for one workload identity, assigned on each listed
 // secret and never on the vault: the identity can read exactly these secrets
 // (every version) and no other. Every secret must already exist, so main.bicep

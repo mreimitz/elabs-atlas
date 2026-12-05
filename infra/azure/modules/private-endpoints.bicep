@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Private endpoints for the PostgreSQL flexible server and the Key Vault in an
 // existing virtual network (for example one an IT team provides), with the
 // private DNS zones that make their usual host names resolve to the endpoint

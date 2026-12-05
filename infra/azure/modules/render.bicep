@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // The Container App `<app>-render` (DG-382): the private render service of
 // DG-226 (services/render/), one warm headless Chromium that draws story
 // slides, history and compare pictures and the story PDF for the web app.

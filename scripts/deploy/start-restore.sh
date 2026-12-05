@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Part of the reference for deploying already-published Atlas images to your
+# own installation; Atlas's release never runs it (a release only builds,
+# checks and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Starts one execution of the atlas-restore job: documents of one nightly
 # backup commit restored into the running server, never overwriting anything
 # (docs/managed-runbooks.md, "8a. Documents from the nightly git backup").
@@ -20,15 +24,15 @@
 # The job exists only when the template ran with restoreJob=true, which needs
 # the Key Vault secret atlas-backup-git-read-key (a read-only deploy key of
 # the backup repository); without it this script refuses before starting
-# anything. The image is the one atlas-migrate runs, which every release
-# updates, so the restore runs the live release's code.
+# anything. The image is the one atlas-migrate runs, which every deployment
+# updates, so the restore runs the code of the release that is live.
 #
 # Your session cookie value (__Host-atlas_session) is read from a hidden
 # prompt, or from standard input when that is not a terminal, never from the
 # arguments. It reaches the job only inside an execution template
 # (`az containerapp job start --yaml`), written with mode 0600 into a private
 # temporary directory that is removed on every exit. The token is visible to
-# readers of the job execution, which a release identity can read: sign out
+# readers of the job execution, which a deploy identity can read: sign out
 # of Atlas right after the run, which revokes it.
 #
 # Environment: optional ATLAS_JOB_TIMEOUT_SECONDS (3900) and
@@ -187,7 +191,7 @@ jq -e --arg job "${job}" '
     and (($t.containers[0].volumeMounts // []) | length) == 0' "${work}/job.json" >/dev/null ||
   fail "Job ${job} is not the restore job of infra/azure/modules/jobs.bicep (manual, one container ${job} running node scripts/restore-job.mjs without volume mounts); nothing was started."
 
-# The live release's ops image: the one atlas-migrate runs.
+# The ops image of the release that is live: the one atlas-migrate runs.
 log "Reading the ops image of ${image_job}."
 az containerapp job show --name "${image_job}" --resource-group "${rg}" --output json >"${work}/image.json" ||
   fail "Could not read job ${image_job} in ${rg}; nothing was started."

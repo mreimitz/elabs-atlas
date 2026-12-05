@@ -1,3 +1,7 @@
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The filled-in copy of env.example holds secrets; it is never committed.
 .env
 # The lock of a running rollout (deploy.sh); a lock left by a rollout that was killed outright

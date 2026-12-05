@@ -1,22 +1,21 @@
-# Deploy Atlas to Azure
+# Deploy your own copy of Atlas on Azure (reference)
 
-A step-by-step guide to put the hosted (managed) Atlas on Azure, switch on automatic updates from GitHub releases, and start the nightly backup to a separate private GitHub repository. It is written for the person who sets this up once and then looks after it.
+A step-by-step guide to run the hosted (managed) Atlas on your own Azure subscription from the published release images, and to start the nightly backup to a separate private GitHub repository. It is the reference for an operator: the person or organization that runs an installation and decides when a new release goes live. Atlas's own release publishes images and never deploys anything to your subscription; you copy the images you choose into your registry and deploy them with the steps below or with the reference kit in `edition-template/deploy/azure`.
 
-> **Status (2026-10-05), historical.** When this guide was written, none of it had been run on Azure or GitHub. That sentence is the record of that date.
+> **Status.** This guide was written on 2026-10-05, before any of it had run on Azure, and has been revised since. It has not been followed end to end on a new resource group since the release stopped deploying (owner decision 2026-12-05). Commands marked _(unverified)_ are still unverified. If a step fails, stop and keep the error message; nothing in this guide deletes data.
 >
-> **Status (2026-11-07), from the repository only.** The recorded public host, the decommissioned hosts and the names of the earlier resources are in the repository's deploy settings (`deploy/azure/settings.json`; `node scripts/pack-value.mjs azure.host`, `azure.decommissionedHosts`; "Deploy settings" in `docs/organization-pack.md`). This file has not been checked against Azure. Commands marked _(unverified)_ are still unverified. If a step fails, stop and keep the error message; nothing in this guide deletes data.
->
-> A decommissioned host will not return. Do not target it, restore it, or use it as a fallback. The subscription, resource group, registry, task and PostgreSQL server names recorded beside it are in the same settings (`azure.subscription` and so on). Decommissioning a host does not say those resources are gone. Do not type them into a command. Use one only when the lookup for the current host prints that same value (`.claude/commands/release.md`, step 0).
->
-> The shell variables in Steps 1–9 (`RG=rg-atlas-prod`, `$ACR`, and the rest) are placeholders for a new setup. They are not the names of the deployment above.
+> The shell variables in Steps 1–9 (`RG=rg-atlas-prod`, `$ACR`, and the rest) are placeholders for a new setup. Use the names of your own installation.
 
-The exact reference for every resource, setting, secret, database permission and workflow stage is [managed-deployment.md](managed-deployment.md). This guide tells you what to do, in order.
+The exact reference for every resource, setting, secret, database permission and deployment step is [managed-deployment.md](managed-deployment.md). This guide tells you what to do, in order.
 
 ## What you will end up with
 
 ```text
-GitHub (this repository)                       Azure resource group
-  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops, atlas-render, atlas-convert images)
+Published release (images, manifest)           Azure resource group
+  atlas, atlas-ops, atlas-render, atlas-convert
+        │  you copy them by digest
+        ▼
+                                  ──► Container Registry (your copies of the four images)
                                     │
                                     └──────────► Container Apps environment (private network)
                                                    ├─ atlas            the app, https://atlas.<domain>
@@ -29,13 +28,13 @@ GitHub (this repository)                       Azure resource group
                                                  PostgreSQL 16 (private, automatic backups)
                                                  Key Vault (all secrets; each part reads only its own)
                                                  Log Analytics (logs)
-Entra ID: sign-in app "Atlas", eligibility group, readiness probe user, deployment identity for GitHub
+Entra ID: sign-in app "Atlas", eligibility group, readiness probe user, optional deployment identity
 ```
 
-The arrow from a published `vX.Y.Z` release is the GitHub Actions path. While Actions is off, a release is the registry task in [Releasing](#releasing). The task and registry are the ones step 0 of `.claude/commands/release.md` finds for the recorded host, not a name carried over from the decommissioned host.
+Nothing in this picture updates itself. A new release reaches the installation only when you deploy it ([Deploying a new release](#deploying-a-new-release)).
 
 - **Sign-in:** employees sign in with their organization (Entra) account. Members of the eligibility group get in, and so does any colleague an Atlas administrator invites. Guests, disabled accounts and other tenants never do.
-- **Updates:** the current path is a Container Registry task, started on purpose with `/release` or `az acr task run` (see [Releasing](#releasing)). It builds the head of GitHub `main` and gives the new version traffic only after it reports ready. `/release` discovers the registry and the task from the app that serves the recorded host. The setup below creates a task named `atlas-release` for a new environment; that name is not assumed for the current host. The GitHub Release workflow is the other path, and only while GitHub Actions is available. Actions were turned off on 2026-11-06 (billing).
+- **Updates:** you choose a published release, copy its images by digest into your registry and deploy it ([Deploying a new release](#deploying-a-new-release)). The new version gets traffic only after it reports ready. Publishing a GitHub release or an image never changes your installation.
 - **Backup:** every night at 02:00 UTC, the current version of every diagram (including Personal areas and private drafts) is committed to your private backup repository. PostgreSQL's own automatic backups (35 days) cover full disaster recovery.
 
 ## Before you start
@@ -46,7 +45,7 @@ The arrow from a published `vX.Y.Z` release is the GitHub Actions path. While Ac
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Owner on the target Azure subscription or resource group               | The template creates resources and assigns roles to managed identities.                             |
 | An Entra administrator who can grant admin consent for Microsoft Graph | Only if you choose `application` directory access (see Step 4); the default needs no admin consent. |
-| Admin rights on this GitHub repository                                 | Environment, variables and release publishing.                                                      |
+| Read access to the published release                                   | Its release manifest and images (public registry or the registry your edition pulls from).          |
 | A GitHub account that can create a private repository                  | The backup repository.                                                                              |
 | The approvals the platform plan asks for                               | Region, budget and tiers (gate G-AZURE), Entra permissions (G-IDENTITY), named operator (G-OPS).    |
 
@@ -54,7 +53,7 @@ The arrow from a published `vX.Y.Z` release is the GitHub Actions path. While Ac
 
 - Azure CLI 2.60 or newer with the Container Apps extension: `az extension add --name containerapp --upgrade`
 - `jq`, `openssl`, `ssh-keygen`, `git`, and optionally the GitHub CLI `gh`
-- A clone of this repository (the commands below run from its root)
+- A clone of this repository, or of your edition's repository (the commands below run from its root)
 
 **Shell variables used throughout.** Open one terminal and keep it for the whole setup. Commands that set secrets put values on the command line; to keep them out of your shell history, run `set +o history` (bash) or `setopt HIST_IGNORE_SPACE` and prefix those lines with a space (zsh).
 
@@ -62,7 +61,6 @@ The arrow from a published `vX.Y.Z` release is the GitHub Actions path. While Ac
 export SUB="<subscription id>"
 export LOCATION="westeurope"          # your approved region
 export RG="rg-atlas-prod"
-export GH_REPO="<owner>/<repository>" # this repository; the pack records it: node scripts/pack-value.mjs repository.slug
 export BACKUP_REPO="<owner>/atlas-backup"
 mkdir -p ~/atlas-azure && chmod 700 ~/atlas-azure
 az login
@@ -79,23 +77,18 @@ done
 az group create --name "$RG" --location "$LOCATION"
 ```
 
-## Step 2 — Create the deployment identity for GitHub
+## Step 2 — Create the deployment identity (optional)
 
-GitHub signs in to Azure without any stored password (OpenID Connect federation). The identity may only push images and update the app in this resource group.
+Skip this step if you deploy as yourself from your own machine. If your own CI system deploys, give it an identity that may only push images and update the app in this resource group. Federation (OpenID Connect) lets the CI system sign in without a stored password; use the issuer and subject of your CI system.
 
 ```sh
-DEPLOY_APP_ID=$(az ad app create --display-name "atlas-github-deploy" --query appId -o tsv)
+DEPLOY_APP_ID=$(az ad app create --display-name "atlas-deploy" --query appId -o tsv)
 DEPLOY_SP_ID=$(az ad sp create --id "$DEPLOY_APP_ID" --query id -o tsv)
-az ad app federated-credential create --id "$DEPLOY_APP_ID" --parameters "{
-  \"name\": \"github-production\",
-  \"issuer\": \"https://token.actions.githubusercontent.com\",
-  \"subject\": \"repo:${GH_REPO}:environment:production\",
-  \"audiences\": [\"api://AzureADTokenExchange\"]
-}"
+# az ad app federated-credential create --id "$DEPLOY_APP_ID" --parameters <issuer, subject and audience of your CI system>
 ME_ID=$(az ad signed-in-user show --query id -o tsv)
 ```
 
-`DEPLOY_SP_ID` gets AcrPush on the registry and the custom release roles, each on only the resources a release touches, in Step 3 ([The release role](managed-deployment.md#the-release-role)); creating those roles takes Owner or User Access Administrator on the resource group; `ME_ID` gets permission to write Key Vault secrets.
+`DEPLOY_SP_ID` gets AcrPush on the registry and the custom deploy roles, each on only the resources a deployment touches, in Step 3 ([The deploy role](managed-deployment.md#the-deploy-role)); creating those roles takes Owner or User Access Administrator on the resource group; `ME_ID` gets permission to write Key Vault secrets. Without this step, leave `deploymentPrincipalId` empty.
 
 ## Step 3 — Create the foundation (network, database server, registry, Key Vault)
 
@@ -106,7 +99,7 @@ cp infra/azure/main.parameters.example.json ~/atlas-azure/main.parameters.json
 Edit `~/atlas-azure/main.parameters.json` (keep it outside the repository; it holds internal IDs):
 
 - `deployWorkloads`: `false`
-- `deploymentPrincipalId`: the value of `$DEPLOY_SP_ID`
+- `deploymentPrincipalId`: the value of `$DEPLOY_SP_ID` (empty if you skipped Step 2)
 - `keyVaultOfficerPrincipalId`: the value of `$ME_ID`
 - Sizes (`postgresSkuName`, `appCpu`, …) if your approval says otherwise. Leave the identity values for Step 7.
 - `privateNetwork`: `false` only if a policy forbids creating virtual networks (for example "DenyVnetCreation"). The environment then runs on the Azure-managed network, and the database gets a public endpoint that accepts only Azure services, over TLS with password authentication. Private endpoints can be added later without moving data (see the next point).
@@ -236,73 +229,51 @@ rm -P ~/atlas-azure/backup-key 2>/dev/null || shred -u ~/atlas-azure/backup-key
 
 The backup job checks GitHub's server key against GitHub's published keys and refuses anything else. Only the backup job can read the key from Key Vault; the app and the other jobs cannot.
 
-## Step 7 — Configure GitHub
+## Step 7 — Choose the published release
 
-1. **Environment.** In this repository: _Settings → Environments → New environment_ `production`. Under _Deployment branches and tags_, choose _Selected branches and tags_ and add the tag rule `v*` and the branch `main`. Do **not** add required reviewers (that would make updates manual).
-2. **Variables** of that environment (no secrets):
+Pick the release you will run and read its release manifest (`release-manifest.json`, published with the release notes): the digests of `atlas`, `atlas-ops`, `atlas-render` (and `atlas-convert` when it is listed), the database schema version, whether it adds migrations, and any contract change you must act on ([Deploying a published release](release-artifacts.md#deploying-a-published-release)). Write down its version and commit; Step 9 records them on the app.
 
 ```sh
-gh variable set AZURE_CLIENT_ID       --env production --repo "$GH_REPO" --body "$DEPLOY_APP_ID"
-gh variable set AZURE_TENANT_ID       --env production --repo "$GH_REPO" --body "$TENANT_ID"
-gh variable set AZURE_SUBSCRIPTION_ID --env production --repo "$GH_REPO" --body "$SUB"
-gh variable set ATLAS_RESOURCE_GROUP  --env production --repo "$GH_REPO" --body "$RG"
-gh variable set ATLAS_ACR_NAME        --env production --repo "$GH_REPO" --body "$ACR"
+export VERSION="<release version>"      # for example 1.0.0, from the manifest
+export COMMIT="<release commit>"        # the full SHA from the manifest
 ```
 
-Keep the default app and job names unless you changed them in the template.
+## Step 8 — Copy the release images into your registry
 
-## Step 8 — First release: build and push the images
-
-```sh
-gh release create v1.0.0 --repo "$GH_REPO" --target main --title "Atlas 1.0.0" --notes "First hosted release"
-gh run watch --repo "$GH_REPO"
-```
-
-**If GitHub Actions cannot run** (for example a billing or spending-limit block), build the images in your registry instead and continue below; the release workflow takes over from the next release:
+The Container App and its jobs pull only from your registry, so copy each image of the release into it, keeping the digest. Atlas builds nothing in your registry.
 
 ```sh
-git switch main && git pull --ff-only
-COMMIT=$(git rev-parse HEAD)
-# az acr build reads .dockerignore with its own matcher, which drops files that
-# Docker keeps (such as workspace/examples/*.yaml). Let Docker pick the files.
-rm -rf ~/atlas-azure/ctx && printf 'FROM scratch\nCOPY . /\n' > ~/atlas-azure/ctx.Dockerfile
-docker buildx build -q -f ~/atlas-azure/ctx.Dockerfile --output type=local,dest="$HOME/atlas-azure/ctx" .
-az acr build --registry "$ACR" --platform linux/amd64 --image atlas:1.0.0 --image "atlas:$COMMIT" ~/atlas-azure/ctx
-az acr build --registry "$ACR" --platform linux/amd64 --target ops --image atlas-ops:1.0.0 --image "atlas-ops:$COMMIT" ~/atlas-azure/ctx
-```
-
-Each build runs in Azure (about 10–15 minutes) and skips the workflow's checks, so run `pnpm check` and `pnpm smoke:managed` locally first. Then use `COMMIT` from here instead of `git rev-list` below.
-
-The **Release** workflow verifies the commit (all checks, database tests, image smoke tests; this can take about an hour), then pushes the two images. **This first time, its deploy job fails** because the app does not exist yet. That is expected; nothing in Azure changed except the registry.
-
-```sh
+SRC="<registry and namespace the release was published to>"
+az acr import --name "$ACR" --source "$SRC/atlas@sha256:<digest of atlas>"         --image "atlas:$VERSION"
+az acr import --name "$ACR" --source "$SRC/atlas-ops@sha256:<digest of atlas-ops>" --image "atlas-ops:$VERSION"
 LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
-APP_IMAGE="$LOGIN_SERVER/atlas@$(az acr repository show -n "$ACR" --image atlas:1.0.0 --query digest -o tsv)"
-OPS_IMAGE="$LOGIN_SERVER/atlas-ops@$(az acr repository show -n "$ACR" --image atlas-ops:1.0.0 --query digest -o tsv)"
-COMMIT=$(git rev-list -n 1 v1.0.0)
+APP_IMAGE="$LOGIN_SERVER/atlas@$(az acr repository show -n "$ACR" --image "atlas:$VERSION" --query digest -o tsv)"
+OPS_IMAGE="$LOGIN_SERVER/atlas-ops@$(az acr repository show -n "$ACR" --image "atlas-ops:$VERSION" --query digest -o tsv)"
 ```
+
+Compare each digest with the manifest. If your edition builds its own app image, use the edition's image for `APP_IMAGE` and follow `edition-template/deploy/azure`.
 
 ## Step 9 — Start the app and the jobs
 
 Edit `~/atlas-azure/main.parameters.json` again:
 
-| Parameter                  | Value                                                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `deployWorkloads`          | `true`                                                                                                                                |
-| `appImage`, `opsImage`     | `$APP_IMAGE`, `$OPS_IMAGE`                                                                                                            |
-| `releaseVersion`           | `1.0.0`                                                                                                                               |
-| `releaseCommit`            | `$COMMIT`                                                                                                                             |
-| `publicOrigin`             | `$ORIGIN` (exactly, no trailing slash)                                                                                                |
-| `entraTenantId`            | `$TENANT_ID`                                                                                                                          |
-| `entraClientId`            | `$SIGNIN_APP_ID`                                                                                                                      |
-| `entraEligibilityGroupIds` | `$GROUP_ID` (comma-separated if several)                                                                                              |
-| `entraMembershipMode`      | `transitive`                                                                                                                          |
-| `entraReadinessObjectId`   | `$PROBE_ID`                                                                                                                           |
-| Session and Graph limits   | Keep the example values unless security asks otherwise (8 h session, 1 h idle).                                                       |
-| `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                                                               |
-| `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)).                                 |
-| `renderService`            | `false` for this first run: the first release built no render image. Turn it on later with [The render service](#the-render-service). |
-| `convertService`           | `false` (default). Turn it on later with [The convert service](#the-convert-service).                                                 |
+| Parameter                  | Value                                                                                                                       |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `deployWorkloads`          | `true`                                                                                                                      |
+| `appImage`, `opsImage`     | `$APP_IMAGE`, `$OPS_IMAGE`                                                                                                  |
+| `releaseVersion`           | `$VERSION`                                                                                                                  |
+| `releaseCommit`            | `$COMMIT`                                                                                                                   |
+| `publicOrigin`             | `$ORIGIN` (exactly, no trailing slash)                                                                                      |
+| `entraTenantId`            | `$TENANT_ID`                                                                                                                |
+| `entraClientId`            | `$SIGNIN_APP_ID`                                                                                                            |
+| `entraEligibilityGroupIds` | `$GROUP_ID` (comma-separated if several)                                                                                    |
+| `entraMembershipMode`      | `transitive`                                                                                                                |
+| `entraReadinessObjectId`   | `$PROBE_ID`                                                                                                                 |
+| Session and Graph limits   | Keep the example values unless security asks otherwise (8 h session, 1 h idle).                                             |
+| `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                                                     |
+| `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)).                       |
+| `renderService`            | `false` for this first run, so only two images are needed. Turn it on later with [The render service](#the-render-service). |
+| `convertService`           | `false` (default). Turn it on later with [The convert service](#the-convert-service).                                       |
 
 ```sh
 az deployment group create --resource-group "$RG" --name atlas \
@@ -378,17 +349,9 @@ run_job atlas-backup
 
 Open the backup repository on GitHub: there is a commit "Atlas backup …" with an `atlas-backup-manifest.json`. While Atlas is still empty the backup only holds the manifest. A night without changes makes no commit.
 
-## Step 13 — Check the automatic update
+## Step 13 — Check that you can deploy the next release
 
-Publish the next release (for example after merging a change):
-
-```sh
-gh release create v1.0.1 --repo "$GH_REPO" --target main --title "Atlas 1.0.1" --notes "…"
-```
-
-The workflow verifies, pushes, updates the database, starts the new version next to the old one without traffic, waits until it reports ready, switches all traffic, checks again, and switches back if that check fails. Watch it with `gh run watch`; the run summary names the old and new revision.
-
-**From now on, every published stable release deploys itself.** Drafts and pre-releases never deploy; an older version never replaces a newer one.
+When a newer release is published, deploy it as described in [Deploying a new release](#deploying-a-new-release). Nothing updates by itself: until you do, the installation keeps running the version you started in Step 9.
 
 ## Day to day
 
@@ -398,7 +361,7 @@ Hosted MCP is on by default, so an AI assistant (Claude Code, VS Code, other MCP
 
 - Each person creates a personal API key in Atlas under _Settings → Personal → API keys_ (at most five, with an expiry they choose), then follows _Settings → MCP connection_, which shows the server address and ready-to-copy client setup.
 - A suspended or departed person's keys stop working with their account.
-- To switch it off for everyone, [change the setting](#changing-a-setting-outside-a-release) `ATLAS_MCP_ENABLED=false`, and set `mcpEnabled` to `false` in your parameter file so a later template run keeps it off. The endpoint then answers that it is disabled; keys stay listed. Turn it back on the same way with `true`.
+- To switch it off for everyone, [change the setting](#changing-a-setting-outside-a-deployment) `ATLAS_MCP_ENABLED=false`, and set `mcpEnabled` to `false` in your parameter file so a later template run keeps it off. The endpoint then answers that it is disabled; keys stay listed. Turn it back on the same way with `true`.
 
 ### The render service
 
@@ -425,19 +388,18 @@ Template parameters: `renderService` (default `true`), `renderImage` (the `atlas
    az keyvault secret set --vault-name "$KV" --name atlas-render-service-token --value "$(gen)" --output none
    ```
 
-2. Release once ([Releasing](#releasing)); every run of the registry task builds and pushes `atlas-render` next to `atlas` and `atlas-ops`. Take the image of that run by digest:
+2. Copy the release's `atlas-render` image into your registry by digest, as in Step 8, and take its reference:
 
    ```sh
-   RUN=<run id>          # az acr task list-runs -r "$ACR" -o table
-   LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
-   RENDER_IMAGE="$LOGIN_SERVER/atlas-render@$(az acr repository show -n "$ACR" --image "atlas-render:$RUN" --query digest -o tsv)"
+   az acr import --name "$ACR" --source "$SRC/atlas-render@sha256:<digest of atlas-render>" --image "atlas-render:$VERSION"
+   RENDER_IMAGE="$LOGIN_SERVER/atlas-render@$(az acr repository show -n "$ACR" --image "atlas-render:$VERSION" --query digest -o tsv)"
    ```
 
-3. In `~/atlas-azure/main.parameters.json` set `renderService` to `true` and `renderImage` to `$RENDER_IMAGE`. Copy the live app image and release into it first (see the note under [Releasing](#releasing)), then run the template command of Step 9. It gives `id-atlas-render` read access to the token secret only, starts `atlas-render`, and starts a new app revision with the two settings. A first run may fail to read the secret while the new permission spreads; repeat it after five minutes _(unverified)_.
+3. In `~/atlas-azure/main.parameters.json` set `renderService` to `true` and `renderImage` to `$RENDER_IMAGE`. Copy the live app image and release into it first (see the note under [Deploying a new release](#deploying-a-new-release)), then run the template command of Step 9. It gives `id-atlas-render` read access to the token secret only, starts `atlas-render`, and starts a new app revision with the two settings. A first run may fail to read the secret while the new permission spreads; repeat it after five minutes _(unverified)_.
 
 The service opens Atlas pages at `publicOrigin` from inside the environment, so the environment's outbound route must reach that address (also a custom domain).
 
-**Keeping Chromium up to date.** Chromium security fixes arrive only with a new `atlas-render` image. Every release run builds one, and the release moves `atlas-render` to it by digest before the app rolls over (`scripts/deploy/render-release.sh`); a run that pushed no render image, or a failed update, stops the release before the app changes. A deployment without `atlas-render` is left alone. Keep `renderImage` in your parameter file in step with the live image before a template run (see the note under [Releasing](#releasing)).
+**Keeping Chromium up to date.** Chromium security fixes arrive only with a new `atlas-render` image. Every release publishes one. When you deploy a release, move `atlas-render` to its image by digest before the app rolls over (`scripts/deploy/render-release.sh`); a missing render image, or a failed update, stops that deployment before the app changes. A deployment without `atlas-render` is left alone. Keep `renderImage` in your parameter file in step with the live image before a template run (see the note under [Deploying a new release](#deploying-a-new-release)).
 
 **Checking it.**
 
@@ -454,7 +416,7 @@ az containerapp revision restart -n atlas-render -g "$RG" \
   --revision "$(az containerapp show -n atlas-render -g "$RG" --query properties.latestRevisionName -o tsv)"
 ```
 
-Then start a new app revision so it reads the new value: [Changing a setting outside a release](#changing-a-setting-outside-a-release), with `--revision-suffix render-$(date +%Y%m%d)`.
+Then start a new app revision so it reads the new value: [Changing a setting outside a deployment](#changing-a-setting-outside-a-deployment), with `--revision-suffix render-$(date +%Y%m%d)`.
 
 **Turning it off.** Set `renderService` to `false` and run the template: the app loses the two settings and the token permissions are no longer created. The template never deletes, so remove the container and the old permissions by hand: `az containerapp delete -n atlas-render -g "$RG"`, and `az role assignment delete` for `id-atlas-render` and for `id-atlas-app` on the secret `atlas-render-service-token`.
 
@@ -485,24 +447,23 @@ Template parameters: `convertService` (default `false`), `convertImage` (the `at
    az keyvault secret set --vault-name "$KV" --name atlas-convert-service-token --value "$(gen)" --output none
    ```
 
-2. Release once ([Releasing](#releasing)); every run of the registry task builds and pushes `atlas-convert` (about 2.5 GB, most of it the models and the CPU build of PyTorch) next to the other images. Take the image of that run by digest:
+2. Copy the release's `atlas-convert` image (about 2.5 GB, most of it the models and the CPU build of PyTorch) into your registry by digest, as in Step 8, and take its reference:
 
    ```sh
-   RUN=<run id>          # az acr task list-runs -r "$ACR" -o table
-   LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
-   CONVERT_IMAGE="$LOGIN_SERVER/atlas-convert@$(az acr repository show -n "$ACR" --image "atlas-convert:$RUN" --query digest -o tsv)"
+   az acr import --name "$ACR" --source "$SRC/atlas-convert@sha256:<digest of atlas-convert>" --image "atlas-convert:$VERSION"
+   CONVERT_IMAGE="$LOGIN_SERVER/atlas-convert@$(az acr repository show -n "$ACR" --image "atlas-convert:$VERSION" --query digest -o tsv)"
    ```
 
-3. In `~/atlas-azure/main.parameters.json` set `convertService` to `true` and `convertImage` to `$CONVERT_IMAGE`. Copy the live app image and release into it first (see the note under [Releasing](#releasing)), then run the template command of Step 9. It adds the profile `convert` to the environment, gives `id-atlas-convert` read access to the token secret only, starts `atlas-convert` on that profile, and starts a new app revision with the two settings _(unverified on Azure: no deployment has run it yet)_.
+3. In `~/atlas-azure/main.parameters.json` set `convertService` to `true` and `convertImage` to `$CONVERT_IMAGE`. Copy the live app image and release into it first (see the note under [Deploying a new release](#deploying-a-new-release)), then run the template command of Step 9. It adds the profile `convert` to the environment, gives `id-atlas-convert` read access to the token secret only, starts `atlas-convert` on that profile, and starts a new app revision with the two settings _(unverified on Azure: no deployment has run it yet)_.
 
-**Keeping it up to date.** Every release run builds a new `atlas-convert` image, and the release moves `atlas-convert` to it by digest before the app rolls over (`scripts/deploy/convert-release.sh`, log line "Convert service atlas-convert on …"); a run that pushed no convert image, or a failed update, stops the release before the app changes. A deployment without `atlas-convert` is left alone. Keep `convertImage` in your parameter file in step with the live image before a template run.
+**Keeping it up to date.** A release that lists an `atlas-convert` image publishes a new one. When you deploy it, move `atlas-convert` to it by digest before the app rolls over (`scripts/deploy/convert-release.sh`, log line "Convert service atlas-convert on …"); a missing convert image, or a failed update, stops that deployment before the app changes. A deployment without `atlas-convert` is left alone. Keep `convertImage` in your parameter file in step with the live image before a template run.
 
 **Checking it.**
 
 - `az containerapp revision list -n atlas-convert -g "$RG" --query "[].{revision:name, health:properties.healthState, running:properties.runningState}" -o table` shows `Healthy` once the service's `GET /healthz` answers 200, which it does after every engine has loaded its models.
 - The service's log (`log-atlas`) has one line per conversion with its job id, media type, size, page and picture counts, outcome and duration; it never logs the file name, the content or the token.
 
-**Replacing the token** works like the render service's: set a new `atlas-convert-service-token`, restart the latest `atlas-convert` revision, then start a new app revision ([Changing a setting outside a release](#changing-a-setting-outside-a-release), with `--revision-suffix convert-$(date +%Y%m%d)`). Imports fail with a refused call between the two restarts.
+**Replacing the token** works like the render service's: set a new `atlas-convert-service-token`, restart the latest `atlas-convert` revision, then start a new app revision ([Changing a setting outside a deployment](#changing-a-setting-outside-a-deployment), with `--revision-suffix convert-$(date +%Y%m%d)`). Imports fail with a refused call between the two restarts.
 
 **Turning it off.** Set `convertService` to `false` and run the template: the app loses the two settings, the token permissions are no longer created, and the profile `convert` is left out of the environment _(unverified: whether Azure removes a dedicated profile the template no longer lists)_. The template never deletes, so remove the container and the old permissions by hand: `az containerapp delete -n atlas-convert -g "$RG"`, and `az role assignment delete` for `id-atlas-convert` and for `id-atlas-app` on the secret `atlas-convert-service-token`. Check in the portal that no `convert` node is still billed.
 
@@ -520,9 +481,9 @@ When you share a folder, Atlas emails each person you added from your own mailbo
 
 ### Finding colleagues when sharing
 
-People search is on by default: the share dialog finds colleagues by name through Microsoft Graph. If your tenant does not allow it, the dialog says search is unavailable and offers "Add by directory ID" instead. To switch it off, [change the setting](#changing-a-setting-outside-a-release) `ATLAS_ENTRA_PRINCIPAL_SEARCH=false`, and set `principalSearchEnabled` to `false` in your parameter file.
+People search is on by default: the share dialog finds colleagues by name through Microsoft Graph. If your tenant does not allow it, the dialog says search is unavailable and offers "Add by directory ID" instead. To switch it off, [change the setting](#changing-a-setting-outside-a-deployment) `ATLAS_ENTRA_PRINCIPAL_SEARCH=false`, and set `principalSearchEnabled` to `false` in your parameter file.
 
-### Changing a setting outside a release
+### Changing a setting outside a deployment
 
 Production traffic is pinned to one named revision, so a changed setting starts a new revision **without traffic**; switch to it once it is ready _(unverified)_:
 
@@ -536,51 +497,33 @@ az containerapp ingress traffic set -n atlas -g "$RG" --revision-weight "$NEW=10
 
 Wait until the `curl` answers `"status":"ready"` before the last command. To undo, set the weights the other way round.
 
-### Releasing
+### Deploying a new release
 
-**On command, from the registry (the current path).** Commits to `main` never go live by themselves. A release of the recorded host is started on purpose with `/release`, which first discovers the registry and the task (`.claude/commands/release.md`, step 0) and always ships the head of GitHub `main`. Do not pass a registry or task name from the decommissioned host. For a new environment, after the task in the block below exists, the same ship is the `az acr task run` line at the end of that block, with `commit` set to the full SHA of `main` that was tested. It uses no GitHub Actions minutes: a task in the container registry (`infra/azure/release-task.yaml`) clones `main`, prepares the build context with `scripts/deploy/registry-context.sh` (the registry's builder mis-reads nested `.dockerignore` exceptions and would drop starter content), builds and pushes the three images (`atlas`, `atlas-ops` and `atlas-render`; a failed render build stops the release before anything changes), and runs `scripts/deploy/azure-release.sh`. That script waits for older runs to finish, names the release `1.<UTC yymmdd>.<UTC hhmmss>`, refuses it unless it is newer than production, runs the migrations and the database grants, points the other jobs at the new operations image, and rolls the app over with `scripts/deploy/rollout.sh` (no traffic before the readiness checks pass, traffic back to the old revision if they fail after the switch). Before the app, it moves `atlas-render`, when the deployment runs it, to the run's render image with `scripts/deploy/render-release.sh`. The task reruns no tests; `/release` runs `pnpm check` on one commit of `main` first and passes that commit's full SHA as the run value `commit`. The task's first step (`scripts/deploy/release-commit.sh`) refuses the run before anything is built unless its clone is exactly that commit, so a commit that landed after the tests never ships untested, and a run without `commit` is refused. The release records that SHA on the revision as `ATLAS_RELEASE_COMMIT` (DG-61). Where the tests run is the owner's decision of 2026-12-01, following the one of 2026-11-06 that local proof runs are the only gate; the owner may move them into the task later. List runs with `az acr task list-runs -r "$ACR" -o table`; read a finished run with `az acr task logs -r "$ACR" --run-id <id>`.
+A new release changes your installation only when you deploy it. The operations sequence is [Deploying a published release](release-artifacts.md#deploying-a-published-release); this section is the Azure form of it.
 
-Set it up once. A fine-grained GitHub token for the repository only (Contents: read) is stored as the Key Vault secret `github-release-token`; it is read here without printing it, and the task keeps its own copy for cloning. When the token expires, releases fail at the clone: store a new one and run `az acr task update … --git-access-token` the same way. The task is created without a commit trigger. `az acr task update --commit-trigger-enabled false` fails in Azure CLI 2.x with `Object of type set is not JSON serializable`; switch the trigger off through the Azure API instead. The deployment's first host (the pack's `links.earlierOrigins`) is decommissioned (owner, 2026-11-07) and will not return. A task created for that host on 2026-10-11, including any webhook left behind, is not a release path. Do not target that host, its task, or its webhook.
+1. **Read the manifest** of the release (Step 7): the digests, the schema version, `migration.added`, `migration.previousReleaseRuns` and the contract changes.
+2. **Copy the images** by digest into your registry (Step 8, and the render and convert images if you run them). Compare each digest with the manifest.
+3. **Back up the database.** Use a fresh PostgreSQL point-in-time restore point, and run `run_job atlas-backup` so the git backup is current too.
+4. **Stop the writers, if the release adds a migration.** Record the app's ingress and replica settings (`az containerapp show -n atlas -g "$RG"`), then take it out of service as the restore runbook does: `az containerapp ingress disable -n atlas -g "$RG"`, and let it scale to zero replicas with `az containerapp update -n atlas -g "$RG" --min-replicas 0` _(unverified: confirm no replica is left running before you migrate)_. The only scheduled job is `atlas-backup`: deploy outside its schedule and check that no execution of it is running (`az containerapp job execution list -n atlas-backup -g "$RG"`). Do not change its schedule with a template run here; step 7 says why a template run can put older images back. `atlas-admin` and `atlas-restore` run only when you start them. Atlas has no maintenance mode that does this. If the migration fails, leave the app out of service until the database is at a schema the version you start reads.
+5. **Migrate and grant.** Point `atlas-migrate` at the new `atlas-ops` digest and run it, then `atlas-db-roles` (`run_job`, Step 10). Wait for **Succeeded** each time; on failure restore the job's previous image and stop.
+6. **Roll out.** Put back the replica settings you recorded in step 4 and roll the Container App over by digest: the new revision starts without traffic, you check `/health/ready` on its own address, and only then move traffic (the commands under [Changing a setting outside a deployment](#changing-a-setting-outside-a-deployment) show the switch; `scripts/deploy/rollout.sh` automates it, including the checks and the move back). Move `atlas-render` and `atlas-convert` first with `scripts/deploy/render-release.sh` and `scripts/deploy/convert-release.sh`, point `atlas-db-roles-init`, `atlas-backup` and `atlas-admin` at the new `atlas-ops` image, and enable ingress again (`az containerapp ingress enable` with the settings you recorded) once the new revision is ready.
+7. **Keep the previous revision** active until you are satisfied. Record the new image digests and release in your parameter file: a later template run (Steps 3 and 9) sets the images and `releaseVersion` from it, so first copy the live digests and release into it (`az containerapp show -n atlas -g "$RG"`, and `-n atlas-render` for `renderImage`), or the template run puts an older version back.
 
-```sh
-az acr task create --registry "$ACR" --name atlas-release \
-  --context "https://github.com/$GH_REPO.git#main" --file infra/azure/release-task.yaml \
-  --git-access-token "$(az keyvault secret show --vault-name "$KV" --name github-release-token --query value -o tsv)" \
-  --commit-trigger-enabled false --pull-request-trigger-enabled false --base-image-trigger-enabled false \
-  --assign-identity --timeout 7200 --set subscription="$SUB" --set resourceGroup="$RG" --output none
-az acr task show -r "$ACR" -n atlas-release --query identity.principalId -o tsv   # the task's identity
-```
+`scripts/deploy/current-release.sh` prints which release serves and which one went before it. The reference kit in `edition-template/deploy/azure` does steps 5 to 7 in one script (`deploy/deploy.sh azure <digest>`, from a registry task in your own registry under its own managed identity, which you create with `release-task.yaml` of the kit); the kit deploys images that are already published and builds none. Whoever controls that identity can change what the app and the jobs run, so limit it to people you trust with production.
 
-Put that ID into `releaseTaskPrincipalId` in your parameter file and run the template again as in Step 9, with the live image digests and release copied in first (see below). It gives the task's identity the custom release roles, each on only the resources a release touches, and AcrPull on the registry, nothing more ([The release role](managed-deployment.md#the-release-role)); creating those roles takes Owner or User Access Administrator. Then release:
+- A release **without a database change** switches with no interruption and the previous revision stays as the way back.
+- A release **with a database change** (a new file in `server/managed/migrations/`) has a window in which the old version runs on the new schema; stopping the writers (step 4) keeps it short and harmless. Deploy such a release outside working hours.
+- An upgrade that skips several releases (many schema versions at once) is rehearsed first on a restored copy of the production database; a released procedure for that case is not published yet.
 
-```sh
-SHA="$(git rev-parse --verify 'origin/main^{commit}')"   # the commit you tested
-az acr task run -r "$ACR" -n atlas-release \
-  --set commit="$SHA" --set subscription="$SUB" --set resourceGroup="$RG"   # a release of that commit
-```
+### Going back to the previous version
 
-Never give `commit` to `az acr task create`: a fixed value would make every later run refuse once `main` moves.
-
-The task's identity can update the app and the jobs, and so change what they run, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`, and `-n atlas-render` for `renderImage`), or the template run puts an older version back.
-
-**From GitHub (when Actions is available).** The release workflow below does the same from a published GitHub release:
-
-- Use tags `vMAJOR.MINOR.PATCH`. Publish the GitHub release; that's all. Note that the automatic releases above are named `1.<date>.<time>`, so a tag must be newer than that to deploy.
-- A release **without a database change** switches with no interruption and can be rolled back.
-- A release **with a database change** (a new file in `server/managed/migrations/`) has a window of a few minutes between the database update and the switch, in which the old version may answer some requests with errors. It **cannot be rolled back** to the previous version afterwards; fix forward with a new release. Prefer to publish such releases outside working hours.
-- A promoted pre-release (switched to a full release) deploys like a new release.
-
-### Rolling back (only if the bad release changed no database tables)
-
-```sh
-gh workflow run release.yml --repo "$GH_REPO" -f tag=v1.0.0 -f allow_older=true
-```
-
-In an emergency, switch traffic back directly (the previous revision stays active for this; the run summary names it):
+After a release that changed **no** database tables, or only add-only migrations (the release note says so), deploy the previous release by digest the same way, or in an emergency switch traffic back directly (the previous revision stays active for this):
 
 ```sh
 az containerapp ingress traffic set -n atlas -g "$RG" --revision-weight <previous revision>=100 <new revision>=0
 ```
+
+After any other schema change, never switch traffic back to the old revision on the migrated database. Restore the backup taken before the migration to a **new** database server, point the previous version at it (the database URL secrets), start it there, and accept the loss of changes made after the backup; or fix forward with a newer release ([Deploying a release](managed-deployment.md#deploying-a-release)).
 
 ### The nightly backup
 
@@ -601,18 +544,18 @@ Restoring through the import makes every imported diagram a shared diagram owned
 
 ## Maintenance
 
-| What                        | When                           | How                                                                                                                                                                                                       |
-| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entra client secret         | Before it expires (1 year)     | Repeat Step 4c, then start a new revision so it reads the secret ([changing a setting](#changing-a-setting-outside-a-release), with `--revision-suffix secret-$(date +%Y%m%d)`).                          |
-| Database passwords          | As your policy requires        | Replace the password secret and the matching URL secret together (Step 5), then `run_job atlas-db-roles-init` and start a new app revision ([changing a setting](#changing-a-setting-outside-a-release)). |
-| Backup deploy key           | Yearly, or when someone leaves | Create a new key (Step 6), add it, replace the secret, then delete the old deploy key on GitHub.                                                                                                          |
-| Render service token        | Yearly, or when exposed        | [Replacing the token](#the-render-service).                                                                                                                                                               |
-| Render service image        | Every release                  | The release moves `atlas-render` to its new image; check the run log line "Render service atlas-render on …" ([Keeping Chromium up to date](#the-render-service)).                                        |
-| Convert service token       | Yearly, or when exposed        | [Replacing the token](#the-convert-service).                                                                                                                                                              |
-| Convert service image       | Every release                  | The release moves `atlas-convert` to its new image; check the run log line "Convert service atlas-convert on …".                                                                                          |
-| Cursor keys                 | Yearly                         | Prepend a new key: `k2:<new>,k1:<old>`; drop the old one a day later.                                                                                                                                     |
-| API key pepper              | Never                          | Replacing it signs every personal API key out.                                                                                                                                                            |
-| Base image security updates | Monthly                        | Update the pinned Node image digest in the Dockerfile, publish a release.                                                                                                                                 |
+| What                        | When                           | How                                                                                                                                                                                                          |
+| --------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Entra client secret         | Before it expires (1 year)     | Repeat Step 4c, then start a new revision so it reads the secret ([changing a setting](#changing-a-setting-outside-a-deployment), with `--revision-suffix secret-$(date +%Y%m%d)`).                          |
+| Database passwords          | As your policy requires        | Replace the password secret and the matching URL secret together (Step 5), then `run_job atlas-db-roles-init` and start a new app revision ([changing a setting](#changing-a-setting-outside-a-deployment)). |
+| Backup deploy key           | Yearly, or when someone leaves | Create a new key (Step 6), add it, replace the secret, then delete the old deploy key on GitHub.                                                                                                             |
+| Render service token        | Yearly, or when exposed        | [Replacing the token](#the-render-service).                                                                                                                                                                  |
+| Render service image        | With every release you deploy  | Move `atlas-render` to the release's image; check the log line "Render service atlas-render on …" ([Keeping Chromium up to date](#the-render-service)).                                                      |
+| Convert service token       | Yearly, or when exposed        | [Replacing the token](#the-convert-service).                                                                                                                                                                 |
+| Convert service image       | With every release you deploy  | Move `atlas-convert` to the release's image; check the log line "Convert service atlas-convert on …".                                                                                                        |
+| Cursor keys                 | Yearly                         | Prepend a new key: `k2:<new>,k1:<old>`; drop the old one a day later.                                                                                                                                        |
+| API key pepper              | Never                          | Replacing it signs every personal API key out.                                                                                                                                                               |
+| Base image security updates | Monthly                        | Deploy the newest release: it carries the updated base image.                                                                                                                                                |
 
 ## Moving into a network your IT team provides
 
@@ -648,8 +591,7 @@ The app and the jobs are not affected: they read the vault through its private e
 | Sign-in ends on "Sign-in is temporarily unavailable"                        | Entra, Graph or the database could not be reached, or Entra refused the code exchange. The app log's `request-failed` line names Entra's `oauth` error and its numeric `entra` (AADSTS) codes: `invalid_client` with 700025 or 7000215 means the redirect URI is not under the **Web** platform or the client secret is wrong.                 |
 | Nobody can sign in, readiness is red                                        | Delegated mode (default): the client ID, tenant or client secret is wrong. Application mode: `User.Read.All` is missing, is the delegated kind, or has no admin consent; or the probe user is not in the eligibility group. If people see "Need admin approval" at sign-in, an administrator must grant consent for the delegated permissions. |
 | Step 9 fails: a Key Vault secret could not be read                          | The new read permissions were not applied yet: wait five minutes and repeat Step 9. If it keeps failing, check that the secret exists with exactly the name from Step 4c, 5 or 6.                                                                                                                                                              |
-| Release run fails in _Verify_                                               | A check failed on the tagged commit; production is untouched. Fix and publish a new release.                                                                                                                                                                                                                                                   |
-| Release run fails in _Deploy_ before the switch                             | The new revision never became ready or the migration failed; production stayed on the old version. Read the run log and the app log of the new revision.                                                                                                                                                                                       |
+| A deployment fails before the traffic switch                                | The new revision never became ready or the migration failed; traffic stayed on the old version (if you stopped the writers, bring them back only on a schema the old version reads). Read the job or script log and the app log of the new revision.                                                                                           |
 | Story pictures, compare pictures or the PDF say there is no render service  | `renderService` was `false` or the template has not run since it was turned on; check _Settings_ and `az containerapp show -n atlas -g "$RG" --query "properties.template.containers[0].env[?name=='ATLAS_RENDER_SERVICE_URL']"`.                                                                                                              |
 | Pictures fail and the render service is "not reachable" or refuses the call | Check `atlas-render`'s revision health ([The render service](#the-render-service)). A refused call after replacing the token means one container still has the old value: restart it.                                                                                                                                                          |
 | File import says there is no convert service                                | `convertService` is `false` (the default) or the template has not run since it was turned on; see [The convert service](#the-convert-service).                                                                                                                                                                                                 |
@@ -666,10 +608,10 @@ App and job logs are in the Log Analytics workspace `log-atlas` (_Container App 
 
 These are known and not yet built or not yet verified:
 
-- A production deployment runs on Azure and is updated by the registry release task (`/release`), but this guide has not been followed end to end on a new resource group since; commands marked _(unverified)_ are still unverified. Expect to adjust details during a new setup. The GitHub release workflows have never run: Release and Release artifacts are disabled (owner decision 2026-11-06); only CI runs on GitHub, since the public launch (2026-12-02).
+- A production deployment runs on Azure and is updated by its operator, but this guide has not been followed end to end on a new resource group since; commands marked _(unverified)_ are still unverified. Expect to adjust details during a new setup. Atlas's own release deploys nothing (owner decision 2026-12-05); the GitHub workflow Release artifacts is disabled (owner decision 2026-11-06), and only CI runs on GitHub, since the public launch (2026-12-02).
 - No restore job for bulk re-import from the backup repository.
 - Alerts and a budget are in the template but off by default: set `alertEmails` (and `budgetAmount` with `budgetStartDate` for the budget) and deploy again ([Monitoring and alerts](managed-deployment.md#monitoring-and-alerts)). They have not yet been deployed or seen to deliver an email.
 - The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.
 - The security sign-off for AI assistant access (G-HOSTED-MCP) and the live check of colleague search in your tenant (G-IDENTITY) are not recorded, although both are on by default.
-- The two release identities (GitHub's deployment identity and the release task's) get custom release roles instead of Contributor, each only on the resources a release touches and never on the restore job, but their actions and scopes have not yet been checked against Azure; a full release under them is in pilot acceptance. A deployment set up with Contributor keeps it until the template is run again with both identity IDs and the old Contributor assignments are removed by hand. Even with the narrower roles, whoever controls a release identity could change a job or the app it releases and so read its secrets, and the image it sets for the migrations job runs in the next restore.
+- The two deploy identities (a deployment service principal and a deploying task's managed identity) get custom deploy roles instead of Contributor, each only on the resources a deployment touches and never on the restore job, but their actions and scopes have not yet been checked against Azure; a full deployment under them is in pilot acceptance. A deployment set up with Contributor keeps it until the template is run again with both identity IDs and the old Contributor assignments are removed by hand. Even with the narrower roles, whoever controls a deploy identity could change a job or the app it deploys and so read its secrets, and the image it sets for the migrations job runs in the next restore.
 - Retention of the database backups (35 days) and of the backup repository is a placeholder until the retention decision (G-RETENTION).

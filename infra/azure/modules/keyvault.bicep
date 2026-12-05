@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Key Vault holding every deployment secret (names in main.bicep and
 // docs/managed-deployment.md). RBAC authorization, soft delete and purge
 // protection. The only role assigned on the whole vault is the optional

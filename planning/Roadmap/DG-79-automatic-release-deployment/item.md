@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Stable-release automatic deployment and application rollback"
 description: "Stable-release automatic deployment and application rollback"
 tags: ["roadmap","DG-79","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-24T20:00:00Z"
-status: "active"
+timestamp: "2026-12-05T12:30:00Z"
+status: "archived"
 priority: "P0"
 release: "internal-v1"
 milestone: "M4"
@@ -23,6 +23,8 @@ mcp: "n/a: deployment automation, no hosted capability"
 Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. Bounded implementation slices are authorized; Azure provisioning, spending, corporate identity registration and production promotion remain owner actions. Progress and evidence are in this item's log.
 
 ## Owner decisions that change this item
+
+- Owner decision of 2026-12-05 (DG-553): a release of this repository publishes images only and never deploys; the deploying GitHub release workflow and the build-and-deploy registry task are deleted. This item is archived: automatic deployment on a release is no longer wanted. Deploying a published release is the operator's act (the reference deploy kit); its live checks stay in DG-456, reworded.
 
 - Owner decisions of 2026-10-05: an update deploys when a stable GitHub release is published (the `released` event), to production only. Read "the test deployment and then production" as "production", and "candidate slot swap" as "zero-traffic revision, readiness check, traffic switch".
 - The "Initial launch boundary" below (prove the automation against test or preproduction targets first; enable production automation only at DG-83) is superseded by the production-only decision. The item still needs observed runs on GitHub and Azure to close.

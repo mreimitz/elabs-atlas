@@ -77,7 +77,7 @@ People need only their organization account, never a GitHub account or a local d
 - **Publication:** the assigned diagram owner or a folder owner approves a specific submitted revision. Self-approval is allowed and audited. A stale proposal cannot overwrite a newer publication.
 - **History:** retain every saved version while the document exists, preserving exact YAML. Compare versions and restore by appending a new revision; published restores use approval.
 - **Downloads:** allowed for authorized users and explicitly ungoverned afterward. Atlas cannot recall downloaded files or guarantee source-lineage enforcement on reimports.
-- **Updates:** an operator installs new releases; a failed release stops or rolls back without reverting user data.
+- **Updates:** a release publishes new images; an operator deploys a published release to an installation, and stops or rolls back a failed deployment without reverting user data.
 - **Recovery:** saved work and its history are backed up and can be restored; the recovery targets are the operator's to set.
 
 ## 4. Architecture
@@ -113,6 +113,6 @@ A release is ready when:
 2. Folder inheritance/restrictions, ownership changes and source-linked revocation work through direct requests as well as the UI.
 3. Private edit -> immutable proposal -> owner/self-approval -> publication succeeds without changing another user's drafts or losing concurrent edits.
 4. History/compare/restore/download work with preserved source content, reference snapshots, permissions and audit.
-5. A release can be stopped or rolled back with saved data intact.
+5. An operator can stop a deployment of the release, or roll the installation back to the previous release, with saved data intact.
 6. A restore from backup brings back saved work and does not reinstate revoked access.
 7. The hosted browser proof (`scripts/tests/managed-e2e-browser.mjs`) passes.

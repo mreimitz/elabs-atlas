@@ -1,7 +1,11 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Private Azure Container Registry for the atlas and atlas-ops images.
 // Pull by managed identity only (AcrPull for the app and job identities);
-// the admin user is disabled. Push by the release workflow's identity; the
-// registry release task's identity reads the images it built (AcrPull).
+// the admin user is disabled. Push by a deploy pipeline's identity; the
+// identity of the registry task that deploys reads image digests (AcrPull).
 
 @description('Azure region.')
 param location string
@@ -23,10 +27,10 @@ param sku string
 @description('Principal IDs (managed identities) that may pull images.')
 param pullPrincipalIds array
 
-@description('Optional principal ID of the release workflow (GitHub OIDC service principal) that pushes images. Empty: no assignment.')
+@description('Optional principal ID of a deploy pipeline (for example a GitHub OIDC service principal) that pushes images. Empty: no assignment.')
 param pushPrincipalId string
 
-@description('Optional principal ID of the registry release task\'s managed identity, which reads the digests of the images it built. Empty: no assignment.')
+@description('Optional principal ID of the managed identity of the registry task that deploys, which reads image digests. Empty: no assignment.')
 param taskPullPrincipalId string = ''
 
 var acrPullRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')

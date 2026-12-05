@@ -1,4 +1,8 @@
 #!/bin/sh
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Step 5 of contract C5 for the target compose (DG-393, DG-402): rolls the edition out by digest
 # on this machine. Started by the kit's entry, deploy/deploy.sh compose, which checked
 # settings.json; it can also be run on its own. Needs Docker and curl; no GitHub, no cloud

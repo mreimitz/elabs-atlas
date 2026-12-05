@@ -3,9 +3,9 @@
  * plain language for the people who use Atlas. The history starts at the hosted go-live
  * (2026-10-11).
  *
- * `/release` drafts the entry for what it is about to put live, before the release runs, so a
- * new entry has no `version` yet; once the release has its name, `/release` records it here
- * and that edit ships with the next release (`.claude/commands/release.md`). React-free, so the
+ * `/release` drafts the entry for what it is about to publish, before the images are built, so
+ * the entry inside those images has no `version` yet; once the release has its name, `/release`
+ * records it here and that edit ships with the next release (`.claude/commands/release.md`). React-free, so the
  * order, shape and wording rules are unit-tested on their own (settings-ui.test.mjs).
  */
 
@@ -34,7 +34,7 @@ export interface FixedFeedback {
 export interface ReleaseNote {
   /** The release day, `YYYY-MM-DD` (UTC). */
   date: string;
-  /** The release name (`ATLAS_RELEASE_VERSION`), once the release has run. */
+  /** The release name (`ATLAS_RELEASE_VERSION`), once the release is published. */
   version?: string;
   title: string;
   summary?: string;
@@ -870,7 +870,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = withPackReleaseTexts(
   packText.releaseNotes,
 );
 
-/** `1.<yymmdd>.<hhmmss>`: the name `scripts/deploy/azure-release.sh` gives a release. */
+/** `1.<yymmdd>.<hhmmss>`: the date name a release carries (its build name, `ATLAS_BUILD`). */
 const RELEASE_NAME = /^1\.(\d{1,6})\.(\d{1,6})$/;
 
 /**

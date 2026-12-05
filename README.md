@@ -206,14 +206,14 @@ An organization changes its **theme** and **seed content** and nothing else. Bot
 - File format: [YAML dialect v1](docs/dialect-v1.md) (and [v0](docs/dialect-v0.md), [v2](docs/dialect-v2.md))
 - Hosted server: [managed server](docs/managed-server.md), [platform contract](docs/managed-platform-contract.md), [storage](docs/managed-storage.md), [policy](docs/managed-policy.md)
 - AI clients: [hosted MCP](docs/managed-mcp.md) and [personal API keys](docs/managed-api-keys.md)
-- Releases: [release artifacts](docs/release-artifacts.md) (versions, image labels, release manifest and note)
+- Releases: [release artifacts](docs/release-artifacts.md) (versions, image labels, release manifest and note). A release publishes images; deploying one is the operator's separate step.
 - Catalog: [managed catalog](docs/managed-catalog.md)
 
 ## Contributing
 
 Work is planned in the [planning bundle](planning/index.md), an Open Knowledge Format folder managed by the tool in `.claude/okf/`. Agent instructions for Claude Code, Codex and other assistants are in [`.claude/CLAUDE.md`](.claude/CLAUDE.md) and [AGENTS.md](AGENTS.md).
 
-On GitHub, the CI workflow checks every push and pull request; the release workflows are switched off.
+On GitHub, the CI workflow checks every push and pull request; the workflow that publishes release images is switched off.
 
 ## Attribution
 

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Part of the reference for deploying already-published Atlas images to your
+# own installation; Atlas's release never runs it (a release only builds,
+# checks and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Offline checks of the deployment definitions; no network and no Azure login:
 # actionlint (which also runs shellcheck on workflow run blocks), shellcheck
 # of scripts/deploy and of the edition template's deploy kit (whose Azure

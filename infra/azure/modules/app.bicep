@@ -1,10 +1,14 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // The Container App `atlas`: the managed server image behind external HTTPS
-// ingress. Multiple revision mode, so the release workflow can start a new
+// ingress. Multiple revision mode, so a deployment (scripts/deploy) can start a new
 // revision with no traffic, wait for its readiness and then switch traffic
 // (scripts/deploy/rollout.sh).
 //
 // Re-running this module replaces the app's template and traffic with these
-// parameters. Once the release workflow manages the app, run it only with
+// parameters. Once the deploy scripts manage the app, run it only with
 // the currently deployed image and release (docs/managed-deployment.md).
 
 @description('Azure region.')
@@ -111,7 +115,7 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
               // calls Entra and Graph, and with one replica an Entra or
               // Graph outage would take the whole site out of rotation and
               // defeat the decided read-only outage grace (G-REVOCATION).
-              // The release workflow still switches traffic only after
+              // The deploy scripts still switch traffic only after
               // /health/ready answers 200 on the new revision's own FQDN.
               type: 'Readiness'
               httpGet: {

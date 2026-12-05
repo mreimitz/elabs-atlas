@@ -29,8 +29,6 @@ const app = read("infra/azure/modules/app.bicep");
 const render = read("infra/azure/modules/render.bicep");
 const convert = read("infra/azure/modules/convert.bicep");
 const environmentModule = read("infra/azure/modules/environment.bicep");
-const releaseTask = read("infra/azure/release-task.yaml");
-const workflow = read(".github/workflows/release.yml");
 const rollout = read("scripts/deploy/rollout.sh");
 const contract = read("docs/managed-deployment.md");
 const example = JSON.parse(read("infra/azure/main.parameters.example.json"));
@@ -471,28 +469,6 @@ test("render service (DG-382): internal-only Container App with one warm replica
   // (d) The app reaches it on its internal HTTPS origin only.
   assert.doesNotMatch(main, /http:\/\/\$\{render/);
   assert.equal(count(main, /'https:\/\/\$\{render!\.outputs\.fqdn\}'/g), 2);
-  // The release task builds the third image from its own Dockerfile, with
-  // its own deny-by-default context, after the other two, and pushes it.
-  const step = (id) => {
-    const at = releaseTask.indexOf(`  - id: ${id}\n`);
-    assert.ok(at > 0, id);
-    return at;
-  };
-  assert.match(
-    releaseTask,
-    /- id: render-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp services\/render\/Dockerfile\.dockerignore \.dockerignore\n/,
-  );
-  assert.match(
-    releaseTask,
-    /- id: build-render\n {4}build: -t \$Registry\/atlas-render:\{\{\.Run\.ID\}\} -f services\/render\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
-  );
-  assert.ok(step("build-ops") < step("render-context"));
-  assert.ok(step("render-context") < step("build-render"));
-  assert.ok(step("build-render") < step("push"));
-  assert.match(
-    releaseTask,
-    /- id: push\n {4}push:\n {6}- \$Registry\/atlas:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-ops:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-render:\{\{\.Run\.ID\}\}\n/,
-  );
   // The local image script builds the same Dockerfile.
   assert.match(
     read("scripts/local-image.mjs"),
@@ -658,28 +634,6 @@ test("convert service (DG-388): internal-only Container App on its dedicated pro
   assert.equal(example.parameters.convertService.value, false);
   assert.equal(example.parameters.convertCpu.value, "8.0");
   assert.equal(example.parameters.convertMemory.value, "16Gi");
-  // The release task builds the fourth image from its own Dockerfile, with
-  // its own deny-by-default context, after the render image, and pushes it.
-  const step = (id) => {
-    const at = releaseTask.indexOf(`  - id: ${id}\n`);
-    assert.ok(at > 0, id);
-    return at;
-  };
-  assert.match(
-    releaseTask,
-    /- id: convert-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp services\/convert\/Dockerfile\.dockerignore \.dockerignore\n/,
-  );
-  assert.match(
-    releaseTask,
-    /- id: build-convert\n {4}build: -t \$Registry\/atlas-convert:\{\{\.Run\.ID\}\} -f services\/convert\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
-  );
-  assert.ok(step("build-render") < step("convert-context"));
-  assert.ok(step("convert-context") < step("build-convert"));
-  assert.ok(step("build-convert") < step("push"));
-  assert.match(
-    releaseTask,
-    /- id: push\n {4}push:\n {6}- \$Registry\/atlas:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-ops:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-render:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-convert:\{\{\.Run\.ID\}\}\n/,
-  );
   assert.match(
     read("scripts/local-image.mjs"),
     /"services\/convert\/Dockerfile"/,
@@ -1298,18 +1252,10 @@ const AZ_COMMANDS = {
   login: { other: "signs in with the task's identity; no resource" },
   "account set": { other: "a local CLI setting; no resource" },
   "extension add": { other: "installs a CLI extension; no resource" },
-  "acr login": {
-    actions: [REGISTRY_READ],
-    other: "AcrPush (the registry's data plane)",
-  },
   "acr show": { actions: [REGISTRY_READ] },
   "acr repository show": {
     actions: [REGISTRY_READ],
     other: "AcrPull or AcrPush (the registry's data plane)",
-  },
-  "acr repository update": {
-    actions: [REGISTRY_READ],
-    other: "AcrPush (the registry's data plane); the release workflow only",
   },
   "acr task show-run": {
     actions: ["Microsoft.ContainerRegistry/registries/runs/read"],
@@ -1886,77 +1832,6 @@ test("example parameters: template parameters only, placeholder values only", ()
   );
 });
 
-test("release workflow: stable releases only, serialized deploys, OIDC, no inline untrusted input", () => {
-  // `released`: a stable publication or a promotion of a pre-release, never
-  // a pre-release or a draft.
-  assert.match(workflow, /release:\n {4}types: \[released\]\n/);
-  assert.doesNotMatch(workflow, /types: \[[^\]]*published/);
-  assert.match(workflow, /workflow_dispatch:\n {4}inputs:/);
-  assert.match(
-    workflow,
-    /github\.event\.release\.draft == false && github\.event\.release\.prerelease == false/,
-  );
-  assert.match(
-    workflow,
-    /group: atlas-production\n {6}cancel-in-progress: false/,
-  );
-  assert.match(workflow, /allow_older:/);
-  assert.match(workflow, /environment: production/);
-  assert.match(workflow, /id-token: write/);
-  assert.match(workflow, /^permissions:\n {2}contents: read$/m);
-  for (const step of [
-    "pnpm install --frozen-lockfile",
-    "pnpm format:check",
-    "pnpm check",
-    "node scripts/test-managed-db.mjs",
-    "pnpm build:managed",
-    "pnpm image:managed",
-    "pnpm smoke:managed",
-    "docker build --target ops",
-    "pnpm smoke:ops atlas-ops-release",
-  ])
-    assert.ok(workflow.includes(step), step);
-  // The ops image is smoke-tested after it is built, and exactly that tag is
-  // saved and pushed.
-  assert.ok(
-    workflow.indexOf("docker build --target ops --tag atlas-ops-release .") <
-      workflow.indexOf("pnpm smoke:ops atlas-ops-release"),
-  );
-  assert.match(
-    workflow,
-    /docker save elabs-internal-v1-test atlas-ops-release/,
-  );
-  assert.match(workflow, /OPS_LOCAL_TAG: atlas-ops-release/);
-  // Every job but the two the deploy runs follows the new ops image.
-  for (const job of ["JOB_DB_ROLES_INIT", "JOB_BACKUP", "JOB_ADMIN"])
-    assert.match(
-      workflow,
-      new RegExp(
-        `bash scripts/deploy/job\\.sh update "\\$\\{${job}\\}" "\\$\\{OPS_IMAGE\\}"`,
-      ),
-      job,
-    );
-  assert.match(
-    workflow,
-    /JOB_DB_ROLES_INIT: \$\{\{ vars\.ATLAS_JOB_DB_ROLES_INIT \|\| 'atlas-db-roles-init' \}\}/,
-  );
-  // No ${{ }} expression inside a run script: inputs reach the shell only
-  // through environment variables (script injection).
-  const lines = workflow.split("\n");
-  let runIndent = -1;
-  for (const line of lines) {
-    const indent = line.length - line.trimStart().length;
-    if (runIndent >= 0 && line.trim() && indent <= runIndent) runIndent = -1;
-    const run = line.match(/^(\s*)(- )?run: (.*)$/);
-    if (run) {
-      assert.ok(!run[3].includes("${{"), line);
-      if (run[3] === "|") runIndent = run[1].length + (run[2] ? 2 : 0);
-      continue;
-    }
-    if (runIndent >= 0) assert.ok(!line.includes("${{"), line);
-  }
-});
-
 test("the vault refuses template deployments, so a deployer cannot read secrets through a parameter reference", () => {
   const vault = read("infra/azure/modules/keyvault.bicep");
   assert.match(vault, /enabledForTemplateDeployment: false/);
@@ -2145,26 +2020,4 @@ test("monitoring dashboard (DG-81): the workbook holds exactly the documented lo
   assert.match(workbook, /sourceId: logAnalyticsWorkspaceId/);
   assert.match(workbook, /serializedData: string\(workbookContent\)/);
   assert.match(monitoring, /map\(workbookQueries, panel => \{/);
-});
-
-test("the release task refuses any commit but the one /release tested, and records it (DG-61)", () => {
-  // The first step compares the clone with the SHA /release passed, before
-  // the context is prepared or anything is built.
-  const steps = [...releaseTask.matchAll(/^ {2}- id: ([a-z-]+)\n/gm)].map(
-    (match) => match[1],
-  );
-  assert.equal(steps[0], "commit");
-  assert.ok(steps.indexOf("commit") < steps.indexOf("context"));
-  assert.match(
-    releaseTask,
-    /\n {2}- id: commit\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ bash scripts\/deploy\/release-commit\.sh\n {4}env: \["ATLAS_RELEASE_SHA=\{\{\.Values\.commit\}\}"\]\n/,
-  );
-  // The revision records the tested SHA, never the run's own commit value.
-  assert.match(
-    releaseTask,
-    /\n {6}- ATLAS_RUN_COMMIT=\{\{\.Values\.commit\}\}\n/,
-  );
-  assert.doesNotMatch(releaseTask, /\{\{\.Run\.Commit\}\}/);
-  const release = read(".claude/commands/release.md");
-  assert.match(release, /--set commit=/);
 });

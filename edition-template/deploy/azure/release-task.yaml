@@ -1,6 +1,10 @@
-# The registry task of the edition's azure target (contract C4, DG-402): the release step of
-# Atlas's own task (infra/azure/release-task.yaml), for images that already are in the
-# registry. Created once, from the edition repository and this file:
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
+# The registry task of the edition's azure target (contract C4, DG-402): one step, release.sh
+# (byte-identical to Atlas's scripts/deploy/azure-release.sh), for images that already are in
+# the registry. Created once, from the edition repository and this file:
 #
 #   az acr task create --registry <registry> --name <registryTask> \
 #     --context https://github.com/<owner>/<repository>.git#main \
@@ -9,7 +13,7 @@
 #
 # deploy/deploy.sh azure starts it with every value below (`az acr task run --set`), read from
 # settings.json and the env file; nothing is stored in the task. release.sh then waits for
-# older runs, names the release, migrates with the operations image, moves the render service
+# older runs, names the deployed version, migrates with the operations image, moves the render service
 # and rolls the Container App over behind the readiness checks of rollout.sh, all by digest.
 #
 # Steps 2 and 4 of contract C5 are not steps of this task: the edition image's build arguments

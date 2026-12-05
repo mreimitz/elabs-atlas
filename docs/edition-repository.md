@@ -230,17 +230,17 @@ A failure after the switch prints how to roll back: the command `deploy/deploy.s
 ./deploy/deploy.sh azure [<image>@sha256:<digest>]
 ```
 
-It rolls the edition out to an existing Azure Container Apps deployment (`docs/deploy-to-azure.md`) through a registry task, with the same release step and rollout as Atlas's own (`infra/azure/release-task.yaml`). `deploy/azure/` holds:
+It rolls the edition out to an existing Azure Container Apps deployment (`docs/deploy-to-azure.md`) as the edition's own act: it deploys images that are already published, never builds one and never runs because Atlas published a release. The deploy runs as a registry task in the edition's own registry, under that task's managed identity. `deploy/azure/` holds:
 
 | File                | What it is                                                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `settings.json`     | The deployment's names, the same keys as Atlas's own `deploy/azure/settings.json`; no secret, no image.        |
+| `settings.json`     | The deployment's names (subscription, resource group, registry, task, app); no secret, no image.               |
 | `env.example`       | `ATLAS_OPS_IMAGE` and `ATLAS_RENDER_IMAGE`, the Atlas release's images by digest in the deployment's registry. |
 | `release-task.yaml` | The registry task: one step, `release.sh`, in the Azure CLI image, under the task's managed identity.          |
 | `deploy.sh`         | Starts the task and waits for its run.                                                                         |
-| `release.sh` …      | `release.sh`, `rollout.sh`, `render-release.sh`, `job.sh`, `current-release.sh`, `lib.sh`: the release step.   |
+| `release.sh` …      | `release.sh`, `rollout.sh`, `render-release.sh`, `job.sh`, `current-release.sh`, `lib.sh`: the deploy step.    |
 
-The release step is the same code for both: Atlas's own task runs `scripts/deploy/azure-release.sh`, `rollout.sh` and the others of this repository, which are byte-identical copies of `edition-template/deploy/azure/` (regular files, never symbolic links, which a registry task's clone, a build context, an archive or a Windows checkout may drop; `scripts/tests/deploy-scripts.test.mjs` fails on any difference, so a change is made in both). Atlas's task finds the images its run pushed; an edition's task is given all three, the edition image and the Atlas release's operations and render images, each `<login server>/<repository>@sha256:<64 hex>` of the deployment's own registry, and refuses anything else before production changes. Only Atlas's folder has the convert service's step, because an Atlas release publishes no convert image.
+The deploy step is the code in `edition-template/deploy/azure/`. `scripts/deploy/` of Atlas holds byte-identical copies of most of it (regular files, never symbolic links, which a registry task's clone, a build context, an archive or a Windows checkout may drop; `scripts/tests/deploy-scripts.test.mjs` fails on any difference, so a change is made in both). The edition's task is given all three images, the edition image and the Atlas release's operations and render images, each `<login server>/<repository>@sha256:<64 hex>` of the deployment's own registry, and refuses anything else before production changes. The operator's sequence around it (read the manifest, back up, stop the writers before a migration, recover by restoring to a new server) is in [release artifacts](release-artifacts.md#deploying-a-published-release).
 
 Once per deployment: push the edition image to the deployment's registry (`push.sh` with `EDITION_REGISTRY` that registry), import the Atlas release's `atlas-ops` and `atlas-render` by digest (`az acr import`, digests from its release manifest) and name them in `deploy/azure/.env`, fill in `settings.json`, and create the task from the edition repository (the command is at the top of `release-task.yaml`). Steps 2 and 4 are not task steps: the edition image's build arguments come from its builder (`atlas edition args`), which a registry build step cannot run first, so `build.sh`, `smoke.sh` and `push.sh` run on a machine with Docker.
 

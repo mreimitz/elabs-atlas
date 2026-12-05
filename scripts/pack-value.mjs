@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints one deploy value, for shell scripts and the /release command:
+// Prints one deploy value, for shell scripts:
 // `node scripts/pack-value.mjs azure.resourceGroup` reads deploy/azure/settings.json (a list
 // prints one item per line) and refuses (exit 2, message on stderr) settings that still hold
 // placeholders, unless --allow-placeholder is given. `wording.<key>` prints the active

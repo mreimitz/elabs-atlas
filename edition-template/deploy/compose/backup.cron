@@ -1,3 +1,7 @@
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The nightly backup of the compose target (DG-402), for cron where systemd is not used
 # (atlas-backup.timer does the same). Daily at 02:00 UTC: CRON_TZ is read by cronie (Fedora,
 # RHEL); on a cron without it, keep the host's clock in UTC. Replace /srv/acme-atlas with the

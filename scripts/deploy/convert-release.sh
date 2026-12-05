@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Moves the private convert service (<app>-convert, DG-388) to the
 # atlas-convert image of a registry task run, when the deployment runs one
 # (convertService in infra/azure/main.bicep). Called by azure-release.sh
 # after render-release.sh and before the app rolls over.
 #
+# Atlas's release publishes no atlas-convert image: an installation that runs
+# the convert service pushes atlas-convert:<run ID> to its own registry before
+# this script runs; without it the script stops.
+#
 # The convert app runs in single revision mode: the new revision replaces the
 # old one once its /healthz probes pass (the models have loaded). A
 # deployment without the convert app is left alone. A run that pushed no
-# convert image, or a failed update, fails the release before the app
-# changes.
+# convert image, or a failed update, fails the deployment before the
+# app changes.
 #
 #   convert-release.sh <registry login server>
 #

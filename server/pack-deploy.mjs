@@ -1,9 +1,11 @@
-// Deploy settings (docs/organization-pack.md, "Deploy settings"): the Azure names, hosts and
-// repository that release and deploy scripts need. Since pack contract 2 they are no part of the
-// organization pack: they live in `deploy/<target>/settings.json` at the repository root (the
-// edition repository's deploy folder, contract C), today the one target `azure`. Values are data,
-// never secrets. Scripts read them through `node scripts/pack-value.mjs <path>`; nothing else
-// names them.
+// Deploy settings (docs/organization-pack.md, "Deploy settings"): the names of one Azure
+// installation and the repository, for operators who deploy their own copy from published images
+// with the reference deploy kit; Atlas's release never reads them (a release only publishes
+// images). The local operations service reads `repository.slug` as its default update repository.
+// Since pack contract 2 they are no part of the organization pack: they live in
+// `deploy/<target>/settings.json` at the repository root (the edition repository's deploy folder,
+// contract C), today the one target `azure`. Values are data, never secrets. Scripts read them
+// through `node scripts/pack-value.mjs <path>`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,15 +125,12 @@ export function loadDeploySettings({
 }
 
 /**
- * The value at a dotted path, or the derived `repository.taskContext` (build context of the
- * registry release task) and `repository.cloneUrl`. Returns a string or a list of strings;
- * undefined when the path names nothing.
+ * The value at a dotted path, or the derived `repository.cloneUrl`. Returns a string or a list
+ * of strings; undefined when the path names nothing.
  */
 export function deployValue(settings, path) {
   if (path === "repository.cloneUrl")
     return `https://github.com/${settings.repository.slug}.git`;
-  if (path === "repository.taskContext")
-    return `${deployValue(settings, "repository.cloneUrl")}#${settings.repository.branch}`;
   let value = settings;
   for (const part of path.split(".")) {
     if (!value || typeof value !== "object" || !Object.hasOwn(value, part))

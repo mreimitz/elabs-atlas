@@ -1,4 +1,8 @@
 #!/bin/sh
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The deploy kit (contract C5 step 5, DG-402): one command for every target.
 #
 #   deploy/deploy.sh <target> [<image>@sha256:<digest>] [target options]

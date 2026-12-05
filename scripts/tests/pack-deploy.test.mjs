@@ -107,7 +107,7 @@ test("no organization pack carries deploy settings, in its manifest, its folder 
   }
 });
 
-test("values print one per line for lists; the repository's clone address and task context are derived", () => {
+test("values print one per line for lists; the repository's clone address is derived, and no registry task context is (DG-553)", () => {
   const dir = withSettings(REAL);
   try {
     const settings = loadDeploySettings({ root: dir });
@@ -116,15 +116,12 @@ test("values print one per line for lists; the repository's clone address and ta
       deployValue(settings, "repository.cloneUrl"),
       "https://github.com/example/atlas.git",
     );
-    assert.equal(
-      deployValue(settings, "repository.taskContext"),
-      "https://github.com/example/atlas.git#main",
-    );
+    // The deleted build-and-deploy registry task's build context is no deploy value any more.
+    assert.equal(deployValue(settings, "repository.taskContext"), undefined);
     assert.equal(deployValue(settings, "azure"), undefined);
     for (const [path, expected] of [
       ["azure.resourceGroup", "rg-atlas\n"],
       ["azure.decommissionedHosts", "old.example.org\nolder.example.org\n"],
-      ["repository.taskContext", "https://github.com/example/atlas.git#main\n"],
     ]) {
       const io = capture();
       assert.equal(run([path], {}, io.out, io.err, { root: dir }), 0, path);

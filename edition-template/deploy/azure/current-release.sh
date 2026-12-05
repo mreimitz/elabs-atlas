@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # Prints the ATLAS_RELEASE_VERSION of the revision that serves production
-# (empty when none is recorded) and nothing else on stdout: the release steps
+# (empty when none is recorded) and nothing else on stdout: the deploy steps
 # read it as the deployed version.
 #
 # On stderr it also names the last good release to roll back to (DG-81): the

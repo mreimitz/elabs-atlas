@@ -1,5 +1,5 @@
 {
-  "$comment": "deploy/azure (contract C4, DG-402): the names of the existing Azure deployment the edition rolls out to, the same keys as Atlas's own deploy/azure/settings.json. deploy/deploy.sh azure reads subscription, resourceGroup, registry, registryTask and containerApp; the others are for the operator. Names only: no secret, no image (the images are in .env, see env.example).",
+  "$comment": "Reference for deploying already-published Atlas images to your own installation; Atlas's release never runs it (a release only builds, checks and publishes images; see Atlas's docs/release-artifacts.md). deploy/azure (contract C4, DG-402): the names of the existing Azure deployment the edition rolls out to, the same keys as Atlas's own deploy/azure/settings.json. deploy/deploy.sh azure reads subscription, resourceGroup, registry, registryTask and containerApp; the others are for the operator. Names only: no secret, no image (the images are in .env, see env.example).",
   "target": "azure",
   "azure": {
     "subscription": "<your-subscription>",

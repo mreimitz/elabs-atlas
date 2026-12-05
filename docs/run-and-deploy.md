@@ -77,7 +77,7 @@ Details: [local Docker stack with Entra sign-in](managed-server.md#local-docker-
 
 ## Deploy
 
-- Azure: [Deploy Atlas to Azure](deploy-to-azure.md), with the full reference in [managed deployment](managed-deployment.md). Deployment values (tenant, groups, registry, resource names) come from the repository's deploy settings (`deploy/azure/settings.json`), never from code or the pack.
+- Azure: [Deploy your own copy of Atlas on Azure](deploy-to-azure.md), with the full reference in [managed deployment](managed-deployment.md). You deploy a published release yourself, as in [Deploying a published release](release-artifacts.md#deploying-a-published-release); Atlas's release never deploys. Deployment values (tenant, groups, registry, resource names) are your own installation's.
 - Your own servers: build the images with `pnpm image:managed` and `pnpm image:ops` and run them as in [the managed server guide](managed-server.md); operations are in [runbooks](managed-runbooks.md).
 
 ## Dependencies

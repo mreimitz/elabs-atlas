@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Azure Database for PostgreSQL flexible server 16 with private access (VNet
 // integration), or, without a delegated subnet, the public-access mode: either
 // reached through a private endpoint (private-endpoints.bicep) with public

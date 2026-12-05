@@ -1,4 +1,8 @@
 #!/bin/sh
+# Part of the reference for deploying already-published Atlas images to your
+# own installation; Atlas's release never runs it (a release only builds,
+# checks and publishes images; see Atlas's docs/release-artifacts.md).
+#
 # The certificate step of deploy/compose (contract C4, DG-393). Runs as root in the postgres
 # image with the volume `tls` at /tls and no network, on every `docker compose up`. It creates
 # once, and never replaces: a private CA, a certificate for the host `db` signed by it (ten

@@ -15,13 +15,6 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import {
-  compareVersions,
-  guardDeployment,
-  parseReleaseTag,
-  revisionSuffix,
-  runReleaseVersion,
-} from "../deploy/release-version.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const stub = fileURLToPath(
@@ -30,82 +23,6 @@ const stub = fileURLToPath(
 const hasTools = ["bash", "jq"].every(
   (tool) => spawnSync("sh", ["-c", `command -v ${tool}`]).status === 0,
 );
-
-test("release tags: exactly vMAJOR.MINOR.PATCH", () => {
-  assert.deepEqual(parseReleaseTag("v1.2.3"), {
-    version: "1.2.3",
-    parts: [1, 2, 3],
-  });
-  assert.deepEqual(parseReleaseTag("v0.10.0").parts, [0, 10, 0]);
-  for (const tag of [
-    "1.2.3",
-    "v1.2",
-    "v1.2.3-rc.1",
-    "v1.2.3+build",
-    "v01.2.3",
-    "v1.2.3 ",
-    "V1.2.3",
-    "v1.2.3\n",
-    "",
-    undefined,
-    "v1.2.3;rm",
-  ])
-    assert.throws(
-      () => parseReleaseTag(tag),
-      { code: "tag-invalid" },
-      String(tag),
-    );
-});
-
-test("version guard: only newer releases replace production unless allowed", () => {
-  assert.equal(compareVersions([1, 10, 0], [1, 9, 9]), 1);
-  assert.equal(compareVersions([1, 2, 3], [1, 2, 3]), 0);
-  assert.equal(compareVersions([0, 9, 9], [1, 0, 0]), -1);
-  const guard = (candidate, deployed, allowOlder = false) =>
-    guardDeployment({ candidate, deployed, allowOlder }).allowed;
-  assert.equal(guard("1.2.4", "1.2.3"), true);
-  assert.equal(guard("1.10.0", "1.9.0"), true);
-  assert.equal(guard("2.0.0", "1.99.99"), true);
-  assert.equal(guard("1.2.3", "1.2.3"), false);
-  assert.equal(guard("1.2.2", "1.2.3"), false);
-  assert.equal(guard("1.2.2", "1.2.3", true), true);
-  assert.equal(guard("1.2.3", "1.2.3", true), true);
-  // First provisioning: nothing recorded yet.
-  assert.equal(guard("1.0.0", ""), true);
-  // Something that is not a version needs the explicit override.
-  assert.equal(guard("1.0.0", "dev"), false);
-  assert.equal(guard("1.0.0", "dev", true), true);
-  assert.throws(() => guard("v1.0.0", "1.0.0"), { code: "candidate-invalid" });
-  const cli = (...args) => runReleaseVersion(args);
-  assert.deepEqual(cli("tag", "v3.1.4"), { output: "3.1.4", exitCode: 0 });
-  assert.equal(cli("guard", "1.0.1", "1.0.0", "false").exitCode, 0);
-  assert.equal(cli("guard", "1.0.0", "1.0.0", "false").exitCode, 1);
-  assert.match(cli("guard", "0.9.0", "1.0.0", "false").output, /allow_older/);
-  assert.throws(() => cli("guard", "1.0.0", "1.0.0", "yes"), { code: "usage" });
-  assert.throws(() => cli("deploy"), { code: "usage" });
-});
-
-test("revision suffixes are valid, distinct per attempt and bounded", () => {
-  assert.equal(
-    revisionSuffix({ version: "1.12.0", runId: "9876543210", attempt: "2" }),
-    "v1-12-0-r9876543210-2",
-  );
-  const suffix = revisionSuffix({
-    version: "999999999.999999999.999999999",
-    runId: "99999999999999999999",
-    attempt: "9999",
-  });
-  assert.match(suffix, /^[a-z][a-z0-9-]*[a-z0-9]$/);
-  assert.doesNotMatch(suffix, /--/);
-  // atlas--<suffix> stays well inside the revision name limit.
-  assert.ok(`atlas--${suffix}`.length <= 64);
-  assert.throws(() =>
-    revisionSuffix({ version: "1.0.0", runId: "0", attempt: "1" }),
-  );
-  assert.throws(() =>
-    revisionSuffix({ version: "1.0.0", runId: "1", attempt: "x" }),
-  );
-});
 
 // --- Shell scripts against the az/curl stand-in -----------------------------
 
@@ -623,9 +540,6 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     "job.sh",
     "lib.sh",
     "lint.sh",
-    "push-images.sh",
-    "registry-context.sh",
-    "release-commit.sh",
     "render-release.sh",
     "rollout.sh",
     "start-admin-bootstrap.sh",
@@ -637,105 +551,6 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     assert.doesNotMatch(text, /set -x|PASSWORD|SECRET|DATABASE_URL/, name);
   }
 });
-
-// --- The tested commit (release-commit.sh, DG-61) ------------------------
-
-const hasGit = spawnSync("sh", ["-c", "command -v git"]).status === 0;
-
-/** A throwaway clone with one commit; returns its directory and SHA. */
-function clone() {
-  const dir = mkdtempSync(join(tmpdir(), "atlas-release-commit-"));
-  const git = (...args) =>
-    spawnSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "t",
-        GIT_AUTHOR_EMAIL: "t@example.invalid",
-        GIT_COMMITTER_NAME: "t",
-        GIT_COMMITTER_EMAIL: "t@example.invalid",
-      },
-    });
-  assert.equal(git("init", "-q").status, 0);
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  assert.equal(git("add", "file.txt").status, 0);
-  assert.equal(git("commit", "-q", "-m", "one").status, 0);
-  const sha = git("rev-parse", "HEAD").stdout.trim();
-  return { dir, sha, git };
-}
-
-function releaseCommit(cwd, sha) {
-  const env = { PATH: process.env.PATH, HOME: cwd };
-  if (sha !== undefined) env.ATLAS_RELEASE_SHA = sha;
-  return spawnSync("bash", [join(root, "scripts/deploy/release-commit.sh")], {
-    cwd,
-    encoding: "utf8",
-    env,
-    timeout: 30_000,
-    killSignal: "SIGKILL",
-  });
-}
-
-test(
-  "release-commit.sh: the task builds only the commit /release tested",
-  { skip: !(hasTools && hasGit) },
-  () => {
-    const { dir, sha, git } = clone();
-    try {
-      const ok = releaseCommit(dir, sha);
-      assert.equal(ok.status, 0, ok.stderr);
-      assert.match(ok.stderr, new RegExp(`Building the tested commit ${sha}`));
-      // main moved after the gate: the clone is at a newer commit.
-      writeFileSync(join(dir, "file.txt"), "two\n");
-      assert.equal(git("commit", "-q", "-am", "two").status, 0);
-      const moved = releaseCommit(dir, sha);
-      assert.equal(moved.status, 1);
-      assert.match(
-        moved.stderr,
-        new RegExp(`clone is at [0-9a-f]{40}, not the tested commit ${sha}`),
-      );
-      assert.match(moved.stderr, /Nothing was built\./);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test(
-  "release-commit.sh: a run without a full SHA, or a clone without git metadata, is refused",
-  { skip: !(hasTools && hasGit) },
-  () => {
-    const { dir, sha } = clone();
-    const bare = mkdtempSync(join(tmpdir(), "atlas-release-commit-bare-"));
-    try {
-      // Not given, rendered empty or as Go's "<no value>", abbreviated,
-      // upper case, or with a trailing newline.
-      for (const value of [
-        undefined,
-        "",
-        "<no value>",
-        sha.slice(0, 12),
-        sha.toUpperCase(),
-        `${sha}\n`,
-        "main",
-      ]) {
-        const result = releaseCommit(dir, value);
-        assert.equal(result.status, 1, String(value));
-        assert.match(
-          result.stderr,
-          /needs the full SHA of the commit \/release tested/,
-          String(value),
-        );
-      }
-      const result = releaseCommit(bare, sha);
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /clone has no readable git commit/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(bare, { recursive: true, force: true });
-    }
-  },
-);
 
 // --- Private service releases (render-release.sh, DG-382; convert-release.sh, DG-388)
 
@@ -1018,7 +833,7 @@ test(
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /Older runs \(ca1\) are still releasing after 0 s; production is unchanged by run ca2\./,
+        /Older runs \(ca1\) are still deploying after 0 s; production is unchanged by run ca2\./,
       );
       assertProductionUnchanged(h, before);
     } finally {
@@ -1040,7 +855,7 @@ test(
       {
         deployed: "1.0",
         error:
-          /Production runs release "1\.0", which is not MAJOR\.MINOR\.PATCH; release by hand\./,
+          /Production runs release "1\.0", which is not MAJOR\.MINOR\.PATCH; deploy by hand\./,
       },
       {
         runs: [

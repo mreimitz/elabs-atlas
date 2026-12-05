@@ -1,3 +1,7 @@
+// Reference for deploying already-published Atlas images to your own
+// installation (its Azure setup); Atlas's release never runs it (a release
+// only builds, checks and publishes images; see docs/release-artifacts.md).
+//
 // Log Analytics workspace and the Container Apps environment (VNet-integrated
 // when a subnet is given, otherwise on the Azure-managed network)
 // (workload profiles, Consumption profile) that runs the app and the jobs,

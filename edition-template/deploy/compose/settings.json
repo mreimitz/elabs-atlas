@@ -1,4 +1,4 @@
 {
-  "$comment": "deploy/compose (contract C4, DG-393): the target. Its names and addresses (COMPOSE_PROJECT_NAME, EDITION_PORT, ATLAS_PUBLIC_ORIGIN) are in .env, where Docker Compose reads them (see env.example); this file does not repeat them. No secrets.",
+  "$comment": "Reference for deploying already-published Atlas images to your own installation; Atlas's release never runs it (a release only builds, checks and publishes images; see Atlas's docs/release-artifacts.md). deploy/compose (contract C4, DG-393): the target. Its names and addresses (COMPOSE_PROJECT_NAME, EDITION_PORT, ATLAS_PUBLIC_ORIGIN) are in .env, where Docker Compose reads them (see env.example); this file does not repeat them. No secrets.",
   "target": "compose"
 }

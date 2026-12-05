@@ -1,32 +1,39 @@
 #!/usr/bin/env bash
-# Releases one set of images to the Container App of an Azure deployment: the
-# release step of a registry task. One file for both callers (DG-402): Atlas's
-# own task (infra/azure/release-task.yaml, as scripts/deploy/azure-release.sh)
-# and an edition's (deploy/azure/release-task.yaml of the edition template),
-# each a byte-identical copy of the other (scripts/tests/deploy-scripts.test.mjs
-# compares them). Runs in the Azure CLI image with the task's managed identity:
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
 #
-#   1. wait until older runs of the same task have finished, so releases
-#      reach production one at a time and in the order of their commits;
-#   2. name the release 1.<UTC yymmdd>.<UTC hhmmss> and refuse it unless it is
-#      newer than the release serving production;
+# Deploys one set of images to the Container App of an Azure deployment: the
+# deploy step of a registry task the installation's operator creates. One file
+# for both kits (DG-402): scripts/deploy/azure-release.sh and an edition's
+# deploy/azure/release.sh (run by deploy/azure/release-task.yaml of the
+# edition template), each a byte-identical copy of the other
+# (scripts/tests/deploy-scripts.test.mjs compares them). Runs in the Azure CLI
+# image with the task's managed identity:
+#
+#   1. wait until older runs of the same task have finished, so deployments
+#      reach production one at a time and in the order they were started;
+#   2. name the deployed version 1.<UTC yymmdd>.<UTC hhmmss> and refuse it
+#      unless it is newer than the version serving production;
 #   3. run the migrations and the database grants with the new operations
 #      image, then point the other jobs at it;
 #   4. move the private render service (<app>-render, DG-382), when the
-#      deployment has one, to the release's atlas-render image, so Chromium
-#      security fixes arrive with every release, and, where this folder holds
-#      convert-release.sh (Atlas's own, DG-388), the private convert service;
+#      deployment has one, to the given atlas-render image, so Chromium
+#      security fixes arrive with every deployment, and, where this folder
+#      holds convert-release.sh (scripts/deploy only, DG-388), the private
+#      convert service;
 #   5. roll the Container App over with rollout.sh, which moves traffic only
 #      after the readiness checks pass and moves it back if they fail after
 #      the switch.
 #
 # The images, always by digest and always from this registry:
-# - Atlas's task (ATLAS_APP_IMAGE unset): atlas, atlas-ops and atlas-render
-#   as this run pushed them (<image>:<run ID>).
-# - An edition's task: ATLAS_APP_IMAGE (the edition image), ATLAS_OPS_IMAGE
-#   and ATLAS_RENDER_IMAGE (the Atlas release's, imported into this
-#   registry), each <login server>/<repository>@sha256:<64 hex>; all three or
-#   none.
+# - A task that builds the images itself (ATLAS_APP_IMAGE unset): atlas,
+#   atlas-ops and atlas-render as this run pushed them (<image>:<run ID>).
+#   Atlas's own repository has no such task (DG-553).
+# - Images already published (an edition's task): ATLAS_APP_IMAGE (the
+#   edition image), ATLAS_OPS_IMAGE and ATLAS_RENDER_IMAGE (the Atlas
+#   release's, imported into this registry), each
+#   <login server>/<repository>@sha256:<64 hex>; all three or none.
 #
 # Environment: ATLAS_ACR_NAME, ATLAS_RUN_ID, ATLAS_SUBSCRIPTION,
 # ATLAS_RESOURCE_GROUP; optional ATLAS_RUN_COMMIT (empty on a manual run),
@@ -63,7 +70,7 @@ az login --identity --output none
 az account set --subscription "${ATLAS_SUBSCRIPTION}"
 az extension add --name containerapp --upgrade --only-show-errors
 
-# 1. One release at a time, oldest first.
+# 1. One deployment at a time, oldest first.
 mine="$(az acr task show-run --registry "${registry}" --run-id "${run}" --output json)"
 task="$(jq -r '.task // empty' <<<"${mine}")"
 created="$(jq -r '.createTime // empty' <<<"${mine}")"
@@ -77,12 +84,12 @@ while true; do
       | .runId] | join(" ")')"
   [[ -n "${older}" ]] || break
   ((SECONDS < deadline)) ||
-    fail "Older runs (${older}) are still releasing after ${queue_timeout} s; production is unchanged by run ${run}."
+    fail "Older runs (${older}) are still deploying after ${queue_timeout} s; production is unchanged by run ${run}."
   log "Waiting for older runs to finish: ${older}."
   sleep 30
 done
 
-# 2. The release name, newer than production.
+# 2. The deployed version's name, newer than production.
 stamp="$(date -u +%y%m%d.%H%M%S)"
 release_version="1.$((10#${stamp%.*})).$((10#${stamp#*.}))"
 [[ "${release_version}" =~ ${semver} ]] || fail "Release name ${release_version} is not MAJOR.MINOR.PATCH."
@@ -91,16 +98,17 @@ release_commit="${ATLAS_RUN_COMMIT:-acr-run-${run}}"
 deployed="$(bash "${here}/current-release.sh")"
 if [[ -n "${deployed}" ]]; then
   [[ "${deployed}" =~ ${semver} ]] ||
-    fail "Production runs release \"${deployed:0:64}\", which is not MAJOR.MINOR.PATCH; release by hand."
+    fail "Production runs release \"${deployed:0:64}\", which is not MAJOR.MINOR.PATCH; deploy by hand."
   newer_than "${release_version}" "${deployed}" ||
     fail "${release_version} is not newer than the deployed ${deployed}; production is unchanged."
 fi
-log "Releasing ${release_version} (${release_commit}) over ${deployed:-an unrecorded release}."
+log "Deploying release ${release_version} (${release_commit}) over ${deployed:-an unrecorded release}."
 
 # 3. The images by digest, the database, the jobs.
 server="$(az acr show --name "${registry}" --query loginServer --output tsv)"
 if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}" ]]; then
-  # An edition's release: the images it names, each in this registry by digest.
+  # Images already published (an edition's task): the images it names, each in this
+  # registry by digest.
   for name in ATLAS_APP_IMAGE ATLAS_OPS_IMAGE ATLAS_RENDER_IMAGE; do
     # One expansion with a default: under set -u, bash 5 refuses "${!name:0:200}" for an unset
     # name before fail can say which image is missing.
@@ -139,4 +147,4 @@ fi
 suffix="v${release_version//./-}-r$(tr '[:upper:]' '[:lower:]' <<<"${run}")"
 IMAGE="${app_image}" RELEASE_VERSION="${release_version}" RELEASE_COMMIT="${release_commit}" \
   REVISION_SUFFIX="${suffix}" bash "${here}/rollout.sh"
-log "Released ${release_version} (${release_commit}) as ${app}--${suffix}."
+log "Deployed release ${release_version} (${release_commit}) as ${app}--${suffix}."

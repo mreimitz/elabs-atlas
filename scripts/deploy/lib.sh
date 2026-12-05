@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Helpers shared by the release deployment scripts (DG-402: Atlas's
+# Reference for deploying already-published Atlas images to your own
+# installation; Atlas's release never runs it (a release only builds, checks
+# and publishes images; see Atlas's docs/release-artifacts.md).
+#
+# Helpers shared by the deployment scripts (DG-402: Atlas's
 # scripts/deploy and the edition template's azure target hold byte-identical
 # copies; scripts/tests/deploy-scripts.test.mjs compares them).
 # Sourced, never run.

@@ -53,7 +53,38 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    date: "2026-12-03",
+    date: "2026-12-05",
+    title: "A calmer document reader and finer print control",
+    changes: [
+      {
+        type: "improved",
+        text: "The Web view of a document centres its text at a comfortable reading width, while wide figures and tables still use the extra room.",
+      },
+      {
+        type: "improved",
+        text: "Contents and Comments share one panel on the right in the Web view and in Pages. In a narrow window the panel opens over the document instead of squeezing the text.",
+      },
+      {
+        type: "new",
+        text: "A footer under the document shows how far through it you have read.",
+      },
+      {
+        type: "new",
+        text: "Basic document designs can set the size and spacing of lists, headings, leads, sidebars and the table of contents in print, and choose list marker shapes and colours.",
+      },
+      {
+        type: "new",
+        text: "Place a table of contents anywhere in a document. Pages and PDF fill in its entries and page numbers.",
+      },
+      {
+        type: "fixed",
+        text: "Library folders open faster in large libraries.",
+      },
+    ],
+  },
+  {
+    date: "2026-12-04",
+    version: "1.261204.85322",
     title: "Faithful document and story designs",
     changes: [
       {

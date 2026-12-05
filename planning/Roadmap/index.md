@@ -65,6 +65,20 @@
 * [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.
 * [Real-time collaboration across Atlas assets](DG-530-real-time-asset-collaboration/) - Browse real-time collaboration across atlas assets.
 * [Upgrade a hosted server across many releases](DG-531-multi-release-upgrade/) - Browse upgrade a hosted server across many releases.
+* [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
+* [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
+* [Whiteboard canvas editing: objects, selection, undo and saves](DG-534-whiteboard-canvas-editing/) - Browse whiteboard canvas editing: objects, selection, undo and saves.
+* [Whiteboard ink and Smart assist](DG-535-whiteboard-ink/) - Browse whiteboard ink and smart assist.
+* [Whiteboard images, clipboard and quick actions](DG-536-whiteboard-media-clipboard-quick-actions/) - Browse whiteboard images, clipboard and quick actions.
+* [Whiteboard governed asset placement](DG-537-whiteboard-asset-placement/) - Browse whiteboard governed asset placement.
+* [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
+* [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
+* [Whiteboard scoped references in Documents](DG-540-whiteboard-document-embeds/) - Browse whiteboard scoped references in documents.
+* [Whiteboard review and recovery](DG-541-whiteboard-review-recovery/) - Browse whiteboard review and recovery.
+* [Whiteboard copy and scoped export](DG-542-whiteboard-copy-export/) - Browse whiteboard copy and scoped export.
+* [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
+* [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
+* [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

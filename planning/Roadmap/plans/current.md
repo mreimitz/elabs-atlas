@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-02T10:27:01Z"
+timestamp: "2026-12-05T00:44:16Z"
 status: "active"
 ---
 
@@ -216,6 +216,10 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## External authoring package and focused skills (2026-11-01)
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
+
+## Whiteboards (2026-12-05)
+
+[DG-532 to DG-545 delivery plan](2026-12-05-whiteboards-plan.md): a hosted editor study on desktop and tablet that fixes the editor foundation and thresholds, the whiteboard kind with its scope and access contract, canvas editing, then in parallel precision and line styles, ink, media and clipboard, governed asset placement, layouts, and review and recovery; then the walkthrough and Story scene, scoped Document embeds, copy and scoped export, and launch acceptance on the integrated hosted build; merge follows the first release. Hardened on 2026-12-05 against the code: canvas editing was split (DG-545 is new), review and recovery moved ahead of Document embeds, and the walkthrough no longer waits for Present mode. The plan carries the fixtures, the MCP budget, a risk register and the launch gates. Unscheduled; DG-532 and DG-533 can start now. Simultaneous editing stays in DG-530. One open decision is listed in the plan.
 
 ## Search (2026-11-30)
 

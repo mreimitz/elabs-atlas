@@ -1,0 +1,159 @@
+---
+type: "Roadmap Item"
+title: "Whiteboard copy and scoped export"
+description: "Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks."
+tags: ["roadmap", "DG-542"]
+timestamp: "2026-12-05T00:35:24Z"
+status: "planned"
+depends_on: ["DG-539"]
+mcp: "in-item"
+---
+
+# Whiteboard copy and scoped export
+
+## Goal
+
+Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks.
+
+## Why it matters
+
+Handoff and reuse are part of the first release. Copy shares its object remapping with the later merge slice, and export reuses the Story and figure rendering so output matches the board.
+
+## Milestones
+
+- [ ] Whole-board copy with independent native objects and Atlas references kept; starters reuse the same path
+- [ ] Frame or selection copy across boards with new local IDs, preserved layout, internal connectors and a list of excluded items or unresolved bindings
+- [ ] PNG of a frame or selection; ordered PDF of chosen frames or steps with preview, titles, theme and readable sizing; surrounding material excluded; restricted tiles stay placeholders; revocation during export discards the output
+- [ ] Contract amendment: the exports exclusion gains a dated Whiteboard exception, recorded in the managed contract, its document and the contract test
+- [ ] MCP: copy and frame copy; whiteboard render and export return the exact scope, revision and an expiring authorized link
+- [ ] Craft review: a named reviewer checks the export dialog, its preview and the produced PNG and PDF in Light and Dark before READY (no mock exists; the reviewer's captures become the reference)
+
+## Scope
+
+- Whole-board copy and starters; frame and selection copy across boards; scoped PNG and ordered PDF export with preview; MCP copy, render and export; the contract amendment for Whiteboard exports.
+- **One remapping module.** Copy across boards, paste (DG-536), selective restore (DG-541) and merge (DG-543) all give objects new IDs and rebind connectors, groups, layouts and steps. This item owns that module (`src/whiteboard/remap.ts`, pure, also run by the server for whole-board copy) and its report of what was left out.
+- **Export runs on the server for both callers.** Today every Atlas export is made in the browser and only recorded on the server, and the diagram exporter is bound to the flow canvas, so it cannot draw a board. A board export needs a link an AI client can fetch, so it is rendered by the render service from a static board page, the same static renderer the Story scene uses (DG-539), under a short-lived grant. The browser uses the same operation and downloads the result.
+
+## Dependencies
+
+- [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md): export orders frames and steps and reuses the static board renderer and its placeholder handling.
+
+## Affected interfaces
+
+Read on 2026-12-05.
+
+- **Copy:** `canMakeCopy` and `makeCopy` in `src/managed/copy-document.ts`; the server copy in `server/managed/content-services.mjs` behind `POST /api/v1/copies` (`server/managed/routes/copies.mjs`), which makes a private same-kind copy in the Personal folder. The whiteboard is added as a kind; placements keep their document IDs and views, uploaded images are copied as the board's own media (DG-536), comments and history are not copied. `copy-document-link-kind.test.mjs`, `managed-copy-routes.test.mjs` and `managed-copy-data.test.mjs` must stay green.
+- **Frame and selection copy:** no server route. The client reads the source scope, remaps, and writes to the target through the ordinary board save (etag, retry key). The clipboard payload of DG-536 carries the same shape.
+- **Export today:** `ExportMenu` in `src/io/export-menu.tsx`; `src/io/export.ts` captures the flow canvas element and cannot be reused; `server/managed/export-records.mjs` only records an export.
+- **Render service:** `RENDER_JOB_KINDS`, `MAX_RENDER_PAGES` (30) and the 60 s deadline in `server/managed/render-jobs.mjs`; `render-service-client.mjs`; `render-grant.mjs` (90 s grant bound to person, document and revision); expiring links as in `story-render-images.mjs` (5 minutes). A board export adds a job kind and a static page route that draws one scope per page. Without the render service configured, the operation answers "not available" (as the Story PDF does), and the browser offers no export.
+- **Contract:** a new operation (proposed ID `createWhiteboardExport`) with `x-authorization-action: export.create`, like `createStoryPdf`. The `exports` entry under `x-managed-mcp.exclusions.excluded` in `schema/managed-api.v1.json` keeps its two operations (`createExportRecord`, `createStoryPdf`); see "Contract wording" below.
+- **MCP:** `server/managed/mcp/whiteboard-tools.mjs` (verbs `copy`, `render`, `export`).
+- **Docs:** `docs/managed-mcp.md`, `docs/managed-platform-contract.md`.
+- **Tests to add:** `scripts/tests/whiteboard-remap.test.mjs`, walk step `whiteboardCopyExportWalk`, DB suite `managed-whiteboard-export`, additions to `scripts/tests/managed-contract.test.mjs`.
+
+## Ownership
+
+experience-engineer for copy and export UI; platform-engineer for export service, contract and MCP.
+
+## Settled decisions
+
+- Whiteboard is a first-class governed asset. Desktop and tablet get full editing; phones read, explore and present (owner 2026-12-05).
+- Simultaneous editing stays in [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md); this item works for one author at a time with revision preconditions. Workshop facilitation is a separate question.
+- AI clients may export boards (owner 2026-12-05): a narrow Whiteboard-only exception to the `exports` exclusion of 2026-11-12. An AI client gets a short-lived link to a scoped PNG or ordered PDF under the same permission checks; every other export stays browser-only. The exclusion entry is amended with the new date and the contract takes a minor version bump.
+- Copy and merge share the same object remapping and permission checks.
+
+## Proposed defaults
+
+- Export link lifetime 5 minutes (the Story image value); one export at most 30 pages (the render limit); PNG at 2× up to 8,192 px on the long side.
+- PDF pages are A4 landscape; each page holds one frame or step fitted with a 10 mm margin, its title above and its caption below; the theme is the one chosen in the dialog, Light by default.
+- A copy is named "Copy of {title}" and lands in the Personal folder, as for other kinds.
+- Items left out of a cross-board copy: placements the copier cannot read, and connectors with an end outside the selection (kept unbound when one end is inside).
+
+## Open decisions
+
+- None.
+
+## Contract wording
+
+Written so `scripts/tests/managed-contract.test.mjs` can enforce it. The test today requires every `excluded` entry to have exactly the keys `family`, `reason`, `decided`, `decision`, `operations`, requires each listed operation to exist and to be referenced by no tool, and pins each family's date in one map.
+
+- The `exports` entry keeps `operations: ["createExportRecord", "createStoryPdf"]`.
+- Its `decided` becomes `2026-12-05`, the pinned map in the test changes in the same commit, and `decision` names both owner decisions (2026-11-12, and 2026-12-05 for the Whiteboard exception).
+- Its `reason` gains one sentence: Whiteboard scoped export is the single exception; an AI client receives a short-lived link under the same permission checks.
+- **New assertion:** among all contract operations whose `x-authorization-action` is `export.create`, exactly one is referenced by an MCP tool, the Whiteboard export operation, and every other one is listed in the `exports` exclusion. A future export operation therefore fails the test until it is either excluded or the owner widens the exception.
+- Fail-without-fix proof for the assertion: point a test-only tool at `createStoryPdf` and see the test fail.
+
+## Acceptance (pass/fail)
+
+Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/2026-12-05-whiteboards-plan.md), "Fixtures and cast"): **Author** (edit on the board's folder), **Reader** (read on the board, no access to the restricted source), **Outsider** (no access to the folder), **Admin**; boards `wb-small` (12 objects, 2 frames), `wb-representative` (100 objects, 20 placements, 8 steps) and `wb-stress` (500 objects, 50 images).
+
+Extra fixtures: `wb-walk`, `src-restricted` (DG-537, DG-539); `wb-target` (an empty board the Author can edit); `wb-readonly` (a board the Author can only read).
+
+| # | Fixture | Actor and access | Action | Observable result | Proof |
+| --- | --- | --- | --- | --- | --- |
+| C1 | object sets with groups, connectors in and out of the selection, a layout, steps, colliding IDs | n/a | Remap into a target | New unique IDs; internal connectors, groups, layout cells and steps rebound; outside connectors unbound and reported; geometry offset exact | Unit `whiteboard-remap.test.mjs` |
+| C2 | `wb-walk` | Author | "Make a copy"; edit a sticky in the copy; open the original | The copy is in Personal, private; the original is unchanged; placements point at the same sources and views; no comments or history copied | Walk `whiteboardCopyExportWalk`; DB suite |
+| C3 ◆ | `wb-walk` with `src-restricted` | Reader with copy rights on the board | Make a copy; read it over the API | The copy holds the placement as a restricted reference; the response and the copy's stored text contain no title or text of the restricted source | DB suite `managed-whiteboard` |
+| C4 | `wb-walk`, `wb-target` | Author, keyboard only | Select a frame, Copy, open `wb-target`, Paste | Frame with contents at the viewport centre, internal connectors kept, a notice lists what was left out | Walk |
+| C5 | `wb-walk`, `wb-readonly` | Author | Paste into `wb-readonly` | Refused with "You can only view this whiteboard." and nothing written | Walk |
+| C6 ◆ | `wb-target` | Author | Paste with the save response aborted, then the automatic retry | One set of pasted objects, one revision | Walk; DB suite `managed-content-idempotency` |
+| C7 | `wb-walk`, Light and Dark | Author | Export, "PNG", scope a frame | A PNG whose pixel size equals the frame's box × scale, nothing outside the frame, the chosen theme | Render check (image size and a pixel probe outside the frame) |
+| C8 | `wb-walk` | Author | Export, "PDF", tick two frames and one step, drag the second above the first in the preview, export | Three pages in the previewed order; each title and caption in the PDF text in that order; no object outside each scope | Render check (text extraction as in `pdf-page-extent.test.mjs`) |
+| C9 ◆ | `wb-walk` with `src-restricted` | Reader | Export PNG and PDF of the frame holding the restricted tile | Placeholder in both; no text of the source in the PDF text layer or the PNG's metadata | Render check; DB suite `managed-whiteboard-export` |
+| C10 ◆ | `wb-walk` | Reader; Admin | The render job is held after the grant; Admin removes Reader's access; the job is released | No file, no link, no export record; "This export was stopped because your access changed." | DB suite and walk |
+| C11 ◆ | an issued export link | Reader; Outsider; signed-out visitor | Fetch within lifetime; after expiry; after Reader's access is removed; by the others | Reader gets the file once valid; expired and revoked answer not-found; the others never get it | DB suite |
+| C12 | `wb-walk` | Author's key; Reader's key; Outsider's key | `whiteboard` verbs `copy`, `render` (PNG of a scope), `export` (ordered PDF) | Author and Reader: scope, revision ID, expiry and link, the file equal to the browser's for the same input; Outsider: not-found; every export writes an export record | `managed-mcp.test.mjs`, DB suite `managed-mcp` |
+| C13 | the contract | n/a | Run the contract test | The assertions of "Contract wording" hold | `managed-contract.test.mjs` |
+| C14 ◆ | the contract with a test-only tool on `createStoryPdf` | n/a | Run the contract test | Fails | Planted regression, quoted in READY |
+| C15 | server without the render service | Author; Author's key | Open Export; call `export` | The browser shows "Export is not available on this server."; MCP answers the typed not-available error | DB suite |
+| C16 | `wb-stress` | Author | Export a 30-page PDF; ask for 31 | 30 pages within the deadline; 31 is refused before rendering with "Choose at most 30 pages." | DB suite, timing recorded |
+
+- Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.
+- Not proved here: the render service on the hosted deployment ([DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md)); the hosted run is a line of DG-544.
+
+Proof needed: unit (remap), walk step `whiteboardCopyExportWalk`, render checks, DB (copy and export access, links), contract test with planted regression, MCP parity and negative tests.
+
+## MCP slice
+
+- **`whiteboard` verbs added:** `copy` (`documentId`; optional `title`; or `scope` plus `targetId`, `etag`, `expectedRevisionId`, `retryKey` for a frame or selection copy; answers new IDs and the left-out list), `render` (`documentId`, `scope`, `theme`, `scale`; answers a PNG link), `export` (`documentId`, `pages`: ordered list of `{frame}` or `{step}`, `theme`; answers a PDF link). Each answer carries `scope`, `revisionId`, `expiresAt`, `url`.
+- **Docs rows:** the three verbs in `docs/managed-mcp.md`; the exception paragraph in `docs/managed-platform-contract.md`.
+- **Versions:** MCP contract next minor; API contract next minor (new operation, amended exclusion).
+- **Budget:** nothing in the default list. About 2,000 bytes in the `whiteboards` group.
+
+## Interaction specification
+
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+
+No mock exists for this item.
+
+**Make a copy:** the entry in the board's menu, as for other kinds. A toast "Copy created" with "Open".
+
+**Copy across boards:** ordinary Copy and Paste. After a paste that left something out, a notice above the canvas: "{n} items were not copied." with "Details" (a list: "A reference you cannot open", "A connector to something outside the selection").
+
+**Export dialog** ("Export whiteboard"), opened from the board menu or the selection's quick menu:
+
+- Format: "PNG image" or "PDF document".
+- PNG: "What to export" (the current selection, or a frame from a select); "Scale" (1×, 2×, 3×); "Theme" (Light, Dark).
+- PDF: a check list of frames and steps in board order with "Select all"; ticked entries appear in the preview column as page thumbnails that can be reordered by drag or with Alt+Up and Alt+Down; each thumbnail shows its page number and title.
+- The preview draws with the same static renderer as the output; while it loads, grey pages of the right aspect.
+- Buttons: "Cancel" and the primary "Export". While rendering the button shows a spinner and "Exporting…", the dialog stays open and "Cancel" stops the job.
+- Focus order: format, the scope controls, the preview list, Cancel, Export.
+
+**States:** nothing chosen (Export disabled, "Choose at least one frame or step."); more than 30 pages ("Choose at most 30 pages."); done (the file downloads, toast "Export ready"); failed ("The export could not be made. Try again." with "Try again"); stopped for access ("This export was stopped because your access changed."); render service absent ("Export is not available on this server.").
+
+**Phone:** no export dialog under 600 px width.
+
+**Exact wording:** as quoted above, plus "Export whiteboard", "What to export", "Scale", "Theme", "Select all", "Exporting…", "Copy created", "You can only view this whiteboard."
+
+## Visual states
+
+- No mock exists for copy or export. The interaction specification above describes every state; the craft review captures each in Light and Dark and those captures become the reference.
+
+## Test / gate
+
+`pnpm gate` while building, plus the database suites (`pnpm gate --db` or one named suite) and the walk steps (`pnpm gate --walk -- --only <step>`) the change reaches. When MCP tools, guides or skills change: `pnpm mcp:reference --check`, `scripts/tests/managed-contract.test.mjs`, `scripts/tests/managed-authoring-capabilities.test.mjs` and `scripts/tests/managed-mcp-guide-size.test.mjs`. `pnpm words:check` before READY. The full proof runs once, on merged main, by the test supervisor.
+
+## Linked research
+
+- [RS-40](/Research/RS-40-atlas-whiteboards/topic.md)
+- RS-40 outputs: [Whiteboard concept](/Research/RS-40-atlas-whiteboards/outputs/2026-12-04-whiteboard-concept.md), [MCP concept](/Research/RS-40-atlas-whiteboards/outputs/2026-12-05-whiteboard-mcp.md)

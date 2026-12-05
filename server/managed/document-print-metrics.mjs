@@ -13,6 +13,29 @@ export const DOCUMENT_TYPOGRAPHY_METRICS = Object.freeze({
       "title-leading",
       "heading-size",
       "heading-leading",
+      "subheading-size",
+      "subheading-leading",
+      "list-size",
+      "list-leading",
+      "list-small-size",
+      "list-small-leading",
+      "list-large-size",
+      "list-large-leading",
+      "lead-size",
+      "lead-leading",
+      "lead-small-size",
+      "lead-small-leading",
+      "lead-large-size",
+      "lead-large-leading",
+      "sidebar-small-size",
+      "sidebar-small-leading",
+      "sidebar-large-size",
+      "sidebar-large-leading",
+      "contents-title-size",
+      "contents-title-leading",
+      "contents-row-size",
+      "contents-row-leading",
+      "list-marker-size",
       "sidebar-size",
       "sidebar-leading",
       "sidebar-title-size",
@@ -32,6 +55,11 @@ export const DOCUMENT_TYPOGRAPHY_METRICS = Object.freeze({
       "paragraph-before",
       "paragraph-after",
       "heading-before",
+      "subheading-before",
+      "subheading-after",
+      "subheading-tracking",
+      "contents-title-after",
+      "contents-row-after",
       "title-after",
       "heading-tracking",
       "sidebar-title-tracking",
@@ -56,6 +84,7 @@ export const DOCUMENT_LAYOUT_METRICS = Object.freeze({
       "heading-after",
       "footer-title-inset",
       "legal-code-inset",
+      "contents-indent",
     ].map((name) => [name, points()]),
   ),
   ...Object.fromEntries(
@@ -65,8 +94,20 @@ export const DOCUMENT_LAYOUT_METRICS = Object.freeze({
   ),
 });
 export const DOCUMENT_PRINT_CHOICES = Object.freeze({
+  "list-marker-colour": {
+    accent: "var(--atlas-brand-brand-accent)",
+    ink: "var(--atlas-brand-brand-ink)",
+    bullet: "var(--atlas-brand-document-bullet)",
+  },
   ligatures: { normal: "normal", none: "none" },
   "descriptor-position": { flow: "static", above: "absolute" },
+  "descriptor-align": { start: "start", center: "center", end: "end" },
+  "contents-leaders": { none: "none", dots: "block" },
+  "unordered-list-markers": {
+    disc: "disc",
+    circle: "circle",
+    square: "square",
+  },
   "footer-title-align": { start: "start", center: "center", end: "end" },
   "legal-code-position": { flow: "static", end: "absolute" },
   "ordered-list-markers": { native: "decimal", tabbed: "none" },
@@ -97,5 +138,15 @@ export function documentPrintVariables(manifest) {
   }
   if (manifest?.layout?.["ordered-list-markers"] === "tabbed")
     result["--basic-ordered-marker-display"] = "block";
+  const alignment = manifest?.layout?.["descriptor-align"];
+  if (
+    typeof alignment === "string" &&
+    Object.hasOwn(DOCUMENT_PRINT_CHOICES["descriptor-align"], alignment)
+  ) {
+    result["--basic-descriptor-left"] = alignment === "end" ? "auto" : "0";
+    result["--basic-descriptor-right"] = alignment === "start" ? "auto" : "0";
+  }
+  if (manifest?.layout?.["contents-leaders"] === "dots")
+    result["--basic-contents-label-flex"] = "0 1 auto";
   return result;
 }

@@ -43,6 +43,14 @@ export function resolvedDocumentDesign(
   return {
     ...family,
     name,
+    nativeContents: ["typography", "layout"].some((group) =>
+      Object.keys((manifest?.[group] ?? {}) as Record<string, unknown>).some(
+        (key) => key.startsWith("contents-"),
+      ),
+    ),
+    nativeLists: Object.keys(
+      (manifest?.typography ?? {}) as Record<string, unknown>,
+    ).some((key) => /^list-(?:(?:small|large)-)?(?:size|leading)$/.test(key)),
     diagramFrame: designDiagramFrame(manifest) ?? undefined,
     variables: {
       ...family.variables,

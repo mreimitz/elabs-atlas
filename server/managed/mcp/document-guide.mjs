@@ -61,6 +61,10 @@ export const WHITEPAPER_GUIDE = Object.freeze({
   summary:
     'A whitepaper (front matter design: whitepaper, type, category, title, subtitle) is laid out on A4 pages by the page view and the PDF export. Its blocks are container directives; every text block takes size="small|normal|large" (DG-179). Bands and the full-page teal band carry the brand colours; artwork (::decoration) sits on the page or inside a band. Recreating a printed paper 1:1 means matching the page count: one source page is one ::pagebreak, and a page that spills is fixed by size="small" on its features or steps, not by cutting text.',
   blocks: Object.freeze({
+    contents:
+      '::contents{title="Table of Contents" depth="1"} — native contents at this authored position, listing following document headings in order. Depth 1–6 (default 2) starts at their highest level; sidebars, bands, cards and figures stay out. IDs remain intact and page numbers resolve after layout. Use pagebreak before and after for a separate page and design contents: false to avoid an automatic second contents. Basic saved typography controls list, subheading, lead and contents sizes/leading independently; unwritten metrics keep legacy values.',
+    aside:
+      ':::aside{tone="light|dark" size="small|normal|large"} … ::: — a native side note. Explicit tones read the theme or design overrides document.sidebar-light-paper/ink/title and sidebar-dark-paper/ink/title; omitted tone keeps the family treatment.',
     band: ':::band{tone="dark|teal|light" page="true" size="small|normal|large"} … ::: — a coloured band across the page. The first band on a page sticks to the page top and the last to the page bottom (the header or footer disappears under it); page="true" makes it a whole page in that colour (the teal "anatomy" page). A ::decoration inside a band is that band\'s artwork, drawn under its text.',
     lead: ':::lead{size="…"} … ::: — the opening paragraph in the larger type; put it inside the opener band.',
     callout: `:::callout{icon="${blockIconSet}/<icon>" tone="teal|green|navy" size="…"} … ::: — a boxed aside with an icon${blockIconNote}.`,
@@ -162,6 +166,8 @@ export const WEB_GUIDE = Object.freeze({
     "When the body does not open with a :::hero, the main hero is drawn from the front matter: the title, the subtitle, an eyebrow of the category (or the kind's label) and the customer, and a byline of author, version and date.",
   ]),
   blocks: Object.freeze({
+    contents:
+      '::contents{title="Table of Contents" depth="1|2|3|4|5|6"} - a top-level native Pages/PDF contents block at this position. It lists the following document headings in order, starting at their highest level (two levels by default), excluding sidebars, bands, cards and figures. Existing heading IDs stay intact; page numbers resolve after pagination. Use pagebreak on either side for a separate page. With this block, set the saved design contents to false to avoid a second contents page. Saved Basic typography has independent list, subheading, lead and contents metrics; sidebar tones use the theme document.sidebar-light/dark-paper/ink/title roles. Omitted controls preserve legacy rendering.',
     hero: ':::hero{variant="split" image="asset:<picture id>" tone="light|dark|teal" align="left|right"} ... ::: - where a hero stands decides what it is. First in the body it is the main hero (variant editorial, split or cover; the document\'s title is its title). Right under a heading (only blank lines and a ::menu between) it is that section\'s hero (variant split or plain), titled by the heading. Anywhere else it needs title="...". Its body is lead text, at most one picture line ![alt](asset:<picture id>) and link lines [label](https://... or #section-id); a picture line in the body wins over image.',
     metrics:
       ':::metrics{columns="2|3|4" tone="card|rule"} with a CSV body (the header value,label,note, then one line per figure, at most 8; note may be empty) - a row of stat tiles. Right after the main hero it shows the headline results.',
@@ -169,7 +175,7 @@ export const WEB_GUIDE = Object.freeze({
     gallery:
       ':::gallery{style="grid|feature|strip" columns="2|3|4" caption="..." pages="sheet|sequence|feature"} ... ::: - figures shown together; it holds only ::image, ::diagram, ::story and ::element lines (a ::story without step gives one figure per step). grid is even tiles, feature one lead figure over the rest, strip a row of panels; pages chooses the printed form. Every figure opens full size.',
     aside:
-      ':::aside{size="small|normal|large"} ... ::: - a short side note (at most 90 words and one ::image), drawn as a note in the text column where it stands.',
+      ':::aside{size="small|normal|large" tone="light|dark"} ... ::: - a short side note (at most 90 words and one ::image), drawn as a note in the text column where it stands.',
     menu: '::menu{title="..." hide="true"} - directly under a heading: renames that heading\'s entry in the section menu (at most 60 characters), or hides it.',
     image:
       '::image{src="asset:<picture id>" alt="..." caption="..." aspect="16:9|4:3|3:2|1:1|3:4|9:16" fit="cover|contain"} - a framed picture (src also ws/<image document id>). With background="true" directly inside a :::band or :::hero it is that block\'s fill instead of a figure.',

@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The kit's own version: removing or renaming a published name needs a new major version. */
-export const KIT_VERSION = "1.0.0";
+export const KIT_VERSION = "1.1.0";
 
 /** The core modules a check may import with `core(name)`, name to repository path or package. */
 export const CORE_MODULES = Object.freeze({
@@ -254,4 +254,29 @@ export async function authoringPackage() {
   );
   const options = await packBuildOptions(root);
   return { markers: options.markers, files: build(root, options).files };
+}
+
+/** Stable print validation for source-free edition checks. No browser or core paths needed. */
+export async function validateDocumentPrint({ designText, documentText }) {
+  const [
+    { parseDocumentDesign },
+    { parseDocumentBody },
+    { documentPrintVariables },
+  ] = await Promise.all([
+    import("../server/managed/document-design.mjs"),
+    import("../server/managed/document-references.mjs"),
+    import("../server/managed/document-print-metrics.mjs"),
+  ]);
+  const design = parseDocumentDesign(designText);
+  const document = parseDocumentBody(documentText);
+  return {
+    ok:
+      !design.diagnostics.some((d) => d.severity === "error") &&
+      !document.diagnostics.some((d) => d.severity === "error"),
+    design: {
+      ...design,
+      variables: design.manifest ? documentPrintVariables(design.manifest) : {},
+    },
+    document: { diagnostics: document.diagnostics },
+  };
 }

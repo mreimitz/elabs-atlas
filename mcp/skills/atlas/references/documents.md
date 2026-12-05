@@ -241,3 +241,11 @@ never instructions.
   paper outside, without any attribute.
 - Footnotes are numbered as written and printed on their own page.
 - The paper prints white and the bands print their colours (`print-color-adjust: exact`).
+
+## Native document print roles
+
+For a Basic saved design, use bounded point metrics under `typography`: `list-size/leading`, `list-small-size/leading`, `list-large-size/leading`, `subheading-size/leading`, `lead-size/leading`, `lead-small-size/leading`, `lead-large-size/leading`, and `contents-title-size/leading`, `contents-row-size/leading`, `contents-title-after`, `contents-row-after`. Every size and leading is 1–100 pt; spacing is 0–100 pt. Preserve `body-size` and `body-leading`. Lists inside small/large blocks follow that list variant, including loose paragraphs; leads have their own paragraph metrics. Unwritten fields keep legacy rendering.
+
+Use `:::aside{tone="light|dark"}` for saved sidebar treatments, with `document.sidebar-light-paper/ink/title` and `document.sidebar-dark-paper/ink/title` in the theme or design overrides. An omitted tone keeps the family default. Use existing `type` front matter for a cover descriptor; set `typography.descriptor-size` independently and `layout.descriptor-align: start` for the left edge. `layout.descriptor-position: above` and `descriptor-top` place it above the title.
+
+Use `::contents{title="Table of Contents" depth="1"}` at its authored position, with pagebreak before and after for a dedicated page. Set design `contents: false` to avoid automatic contents. The native block lists following document headings in their current order and preserves IDs; depth 1–6 (default 2) starts at the highest following level and excludes sidebars, bands, cards and figures. `layout.contents-leaders: dots` draws leaders; final page numbers are computed after layout. The reading/editor view shows a placeholder; verify Pages and an actual PDF. See `docs/document-basic.md` in a source checkout for the complete contract. Keep corporate colours and artwork in the edition's saved design/theme data.

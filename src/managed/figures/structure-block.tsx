@@ -15,6 +15,7 @@
  * Owner request 2026-10-21: `::space` (an empty line of the visual editor) is one line of
  * empty space, the height of a line of body text, on screen and on paper.
  */
+import { AuthoredContentsBlock } from "../document-export/contents";
 import { cn } from "@elabs-ai/components-ui";
 import type { ReactNode } from "react";
 import type { StructureBlock } from "../document-embeds";
@@ -118,6 +119,8 @@ export function StructureBlockView({
 }) {
   if (block.name === "pagebreak") return <PageBreakMark />;
   if (block.name === "space") return <SpaceMark />;
+  if (block.name === "contents")
+    return <AuthoredContentsBlock attributes={block.attributes} />;
   if (isWhitepaperBlock(block.name))
     return (
       <WhitepaperBlock name={block.name} attributes={block.attributes}>

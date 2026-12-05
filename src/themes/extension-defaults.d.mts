@@ -20,3 +20,5 @@ export declare const EXTENSION_DEFAULTS: Readonly<
 /** `group.role` of a consumer to the `group.role` it follows (see the module). */
 export declare const ROLE_FOLLOWS: Readonly<Record<string, string>>;
 export declare function extensionRoles(group: string): string[];
+
+export declare const DOCUMENT_SIDEBAR_ROLES: Readonly<Record<string, string>>;

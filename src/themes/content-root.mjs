@@ -50,7 +50,10 @@ import {
   emitThemeRoot,
   themePropertyNames,
 } from "../spec/theme-css.mjs";
-import { EXTENSION_DEFAULTS } from "./extension-defaults.mjs";
+import {
+  EXTENSION_DEFAULTS,
+  DOCUMENT_SIDEBAR_ROLES,
+} from "./extension-defaults.mjs";
 import { CORPORATE_THEME } from "./corporate/corporate-theme.mjs";
 
 /** The theme a content root carries when its host names none: the shipped corporate theme. */
@@ -200,6 +203,31 @@ export function resolveContentTheme(theme) {
     // The default, without re-emitting it.
   } else if (isEffective(theme)) {
     if (!BASE_ALIASES.includes(theme.name)) resolved = resolveEffective(theme);
+    else {
+      // Base historically draws through the corporate fallback. Keep every existing role
+      // unchanged; carry only the new authored sidebar roles through that compatibility seam.
+      const effective = resolveEffective(theme);
+      const schemes = {};
+      for (const scheme of SCHEMES) {
+        const properties = { ...CORPORATE_RESOLVED[scheme] };
+        for (const role of Object.keys(DOCUMENT_SIDEBAR_ROLES)) {
+          const from = theme.origin?.[scheme]?.[`document.${role}`];
+          if (
+            from === "content" ||
+            (typeof from === "string" && from.startsWith("design:"))
+          ) {
+            const property = brandProperty("document", role);
+            properties[property] = effective[scheme][property];
+          }
+        }
+        schemes[scheme] = properties;
+      }
+      resolved = freezeResolved(
+        CORPORATE_RESOLVED.name,
+        schemes.light,
+        schemes.dark,
+      );
+    }
   } else if (isResolved(theme)) {
     try {
       validateResolvedContentTheme(theme);

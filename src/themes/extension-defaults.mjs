@@ -48,7 +48,28 @@ export const EXTENSION_GROUPS = Object.freeze([
   "illustration",
 ]);
 
-const { roles: ROLES, follows: FOLLOWS } = extensionDefaultsData;
+const { roles: packRoles, follows: FOLLOWS } = extensionDefaultsData;
+// Core vocabulary stays available in editions whose default table predates these roles.
+export const DOCUMENT_SIDEBAR_ROLES = Object.freeze({
+  "sidebar-light-paper": "brand.surface-alt",
+  "sidebar-light-ink": "brand.ink",
+  "sidebar-light-title": "brand.ink-strong",
+  "sidebar-dark-paper": "document.band",
+  "sidebar-dark-ink": "brand.ink-inverse",
+  "sidebar-dark-title": "brand.ink-inverse",
+});
+const ROLES = {
+  ...packRoles,
+  document: {
+    ...packRoles.document,
+    ...Object.fromEntries(
+      Object.entries(DOCUMENT_SIDEBAR_ROLES).map(([role, source]) => [
+        role,
+        packRoles.document?.[role] ?? source,
+      ]),
+    ),
+  },
+};
 
 /**
  * A consumer role to the brand role it follows when a nearer layer wrote the brand role than wrote
@@ -60,6 +81,12 @@ export const ROLE_FOLLOWS = Object.freeze({
   ...Object.fromEntries(
     Object.entries(ROLES.illustration ?? {}).map(([role, source]) => [
       `illustration.${role}`,
+      source,
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(DOCUMENT_SIDEBAR_ROLES).map(([role, source]) => [
+      `document.${role}`,
       source,
     ]),
   ),

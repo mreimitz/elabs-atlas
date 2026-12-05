@@ -405,6 +405,8 @@ A check imports only Node's built-in modules (`node:test`, `node:fs`, …), the 
 
 ## The pack test kit
 
+Kit 1.1.0 adds `validateDocumentPrint({ designText, documentText })`, a stable source-free validation interface. It answers `{ ok, design: { manifest, diagnostics, variables }, document: { diagnostics } }` through the same saved design and document grammar validators as hosted writes. Invalid designs return null manifest and no CSS variables. Diagnostics keep their codes, severities and source locations. This validates data only; real Pages/PDF rendering still needs browser proof.
+
 `@atlas/pack-test-kit` (`test-kit/index.mjs`, at `/app/test-kit/` in the builder image) is the interface a pack check tests against, so a check does not break when the core moves a file. The test loader (`scripts/register-css-test-loader.mjs`, which `pnpm test`, `pnpm gate` and `atlas pack check` use) resolves the name. `KIT_VERSION` is the kit's own version: removing or renaming a published name needs a new major version. Every core module is imported only when asked for, and an unknown name is refused with `PackTestKitError` listing the published names.
 
 | Export                                        | What it gives                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

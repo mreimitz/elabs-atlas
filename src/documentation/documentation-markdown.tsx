@@ -25,6 +25,8 @@ export interface MarkdownNode {
   children?: MarkdownNode[];
   value?: string;
   depth?: number;
+  /** A validated authored heading identity, retained separately from its visible text. */
+  headingId?: string;
   url?: string;
   alt?: string;
   ordered?: boolean;
@@ -57,6 +59,9 @@ export interface MarkdownExtension {
 
 /** DG-410: the heading base of the Markdown being drawn, for Markdown nested inside it. */
 const HeadingBaseContext = createContext<2 | 3>(3);
+
+/** Native print keeps authored identities; ordinary reading draws no heading identifiers. */
+export const PrintHeadingIdentityContext = createContext(false);
 
 /**
  * The heading an in-page `#anchor` link scrolls to: the first body heading of `scope` whose text,
@@ -92,9 +97,10 @@ function render(
   key: number,
   nodes: ReadonlyMap<string, NodeRenderer> = NO_NODES,
   headingBase: 2 | 3 = 3,
+  printHeadingIdentity = false,
 ): ReactNode {
   const children = node.children?.map((child, index) =>
-    render(child, index, nodes, headingBase),
+    render(child, index, nodes, headingBase, printHeadingIdentity),
   );
   switch (node.type) {
     case "root":
@@ -107,6 +113,9 @@ function render(
       return (
         <ProseHeading
           key={key}
+          data-document-heading={
+            printHeadingIdentity ? node.headingId : undefined
+          }
           level={
             Math.min(6, (node.depth ?? 1) + headingBase - 1) as
               2 | 3 | 4 | 5 | 6
@@ -344,6 +353,7 @@ export function DocumentationMarkdown({
   variant?: "document";
 }) {
   const around = useContext(HeadingBaseContext);
+  const printHeadingIdentity = useContext(PrintHeadingIdentityContext);
   const { tree, nodes, headingBase } = useMemo(() => {
     let tree = parseCapped(text);
     if (!extensions?.length)
@@ -366,7 +376,7 @@ export function DocumentationMarkdown({
       className="flex min-w-0 flex-col gap-4 break-words [&_table]:min-w-0 [&_p]:leading-relaxed"
     >
       <HeadingBaseContext.Provider value={headingBase}>
-        {render(tree, 0, nodes, headingBase)}
+        {render(tree, 0, nodes, headingBase, printHeadingIdentity)}
       </HeadingBaseContext.Provider>
     </div>
   );

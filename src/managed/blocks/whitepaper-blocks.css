@@ -790,3 +790,26 @@ a.atlas-cta__button:focus-visible {
 .atlas-aside[data-size="large"] {
   font-size: 1em;
 }
+
+.atlas-aside[data-tone="light"] {
+  --atlas-sidebar-paper: var(--atlas-brand-document-sidebar-light-paper);
+  --atlas-sidebar-ink: var(--atlas-brand-document-sidebar-light-ink);
+  --atlas-sidebar-title: var(--atlas-brand-document-sidebar-light-title);
+}
+.atlas-aside[data-tone="dark"] {
+  --atlas-sidebar-paper: var(--atlas-brand-document-sidebar-dark-paper);
+  --atlas-sidebar-ink: var(--atlas-brand-document-sidebar-dark-ink);
+  --atlas-sidebar-title: var(--atlas-brand-document-sidebar-dark-title);
+}
+.atlas-aside[data-tone] {
+  background: var(--atlas-sidebar-paper);
+  color: var(--atlas-sidebar-ink);
+}
+.atlas-aside[data-tone] h1,
+.atlas-aside[data-tone] h2,
+.atlas-aside[data-tone] h3,
+.atlas-aside[data-tone] h4,
+.atlas-aside[data-tone] h5,
+.atlas-aside[data-tone] h6 {
+  color: var(--atlas-sidebar-title);
+}

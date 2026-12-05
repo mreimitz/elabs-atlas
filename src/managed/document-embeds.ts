@@ -408,6 +408,7 @@ export interface StructureBlock {
 export const STRUCTURE_DIRECTIVES = [
   "pagebreak",
   "space",
+  "contents",
   "columns",
   "column",
   "image",
@@ -426,7 +427,12 @@ export const STRUCTURE_DIRECTIVES = [
 ] as const;
 
 /** The structure directives written as one `::name` line. */
-export const LEAF_STRUCTURES = ["pagebreak", "space", "image"] as const;
+export const LEAF_STRUCTURES = [
+  "pagebreak",
+  "space",
+  "image",
+  "contents",
+] as const;
 
 /**
  * DG-374: what a `ws/` embed directive asks for, as its own text writes it: the

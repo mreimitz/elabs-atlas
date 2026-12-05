@@ -21,10 +21,13 @@
  * without a contents page gets none.
  */
 import { organizationName } from "../../pack/wording";
-import { useId, useMemo, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { useDesignOverrides } from "../../catalog/design-overrides";
-import { DocumentationMarkdown } from "../../documentation/documentation-markdown";
+import {
+  DocumentationMarkdown,
+  PrintHeadingIdentityContext,
+} from "../../documentation/documentation-markdown";
 import { FIGURE_LABELS } from "../figures/diagram-figure";
 import { maskPartHeads } from "../bundle-parts-extension";
 import type { AssetSource } from "../document-assets";
@@ -43,6 +46,12 @@ import { PLAIN_DESIGN, PrintCover } from "./designs/plain";
 import type { DocumentDesign } from "./designs/types";
 import { IllustrationPrintContext } from "../../illustration/inline";
 import { LIGHT_THEME, appThemes } from "../../themes/app-theme";
+import {
+  PrintContents,
+  AuthoredContentsContext,
+  type AuthoredContents,
+  type PrintHeading,
+} from "./contents";
 import { contentThemeRoot } from "../../themes/content-root.mjs";
 
 export const PRINT_LABELS = {
@@ -50,13 +59,7 @@ export const PRINT_LABELS = {
   organization: organizationName,
 } as const;
 
-export interface PrintHeading {
-  /** The heading element's id in the print view. */
-  id: string;
-  /** 1 to 6. */
-  level: number;
-  text: string;
-}
+export type { PrintHeading } from "./contents";
 
 /**
  * The print view in its own React root, under the light theme paper is drawn in. Owner
@@ -82,48 +85,7 @@ export function paperTree(
 /** The plain design's cover (DG-141's one cover), drawn when no design is given. */
 export { PrintCover };
 
-/** The contents page; nothing when the body has no heading. */
-export function PrintContents({
-  entries,
-}: {
-  entries: readonly PrintHeading[];
-}) {
-  const titleId = useId();
-  if (entries.length === 0) return null;
-  const top = Math.min(...entries.map((entry) => entry.level));
-  return (
-    <nav
-      data-slot="document-print-contents"
-      aria-labelledby={titleId}
-      className="flex flex-col gap-6 text-foreground"
-    >
-      <h2 id={titleId} className="m-0 text-2xl font-semibold">
-        {PRINT_LABELS.contents}
-      </h2>
-      <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {entries.map((entry) => (
-          <li
-            key={entry.id}
-            data-level={entry.level}
-            style={{ paddingInlineStart: `${(entry.level - top) * 1.25}rem` }}
-          >
-            <a
-              href={`#${entry.id}`}
-              data-slot="document-print-contents-entry"
-              className="flex items-baseline gap-3 text-foreground no-underline"
-            >
-              <span className="min-w-0 flex-1 break-words">{entry.text}</span>
-              <span
-                data-print-page-of={entry.id}
-                className="w-[4ch] shrink-0 text-right tabular-nums text-muted-foreground"
-              />
-            </a>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
+export { PrintContents } from "./contents";
 
 export interface PrintViewProps {
   /** The document's text as saved, front matter included. */
@@ -134,6 +96,7 @@ export interface PrintViewProps {
   audience: ExportAudience;
   /** The contents entries (`printHeadings` of the drawn body); none: no contents page. */
   contents: readonly PrintHeading[];
+  authoredContents?: AuthoredContents;
   /** Handed every read and draw the view starts (`print-settle.ts`). */
   track?: (work: Promise<unknown>) => void;
   /** For a customer: handed the error of an included text the export filter refuses. */
@@ -149,6 +112,7 @@ export function PrintView({
   cover,
   audience,
   contents,
+  authoredContents = {},
   track,
   refuse,
   design = PLAIN_DESIGN,
@@ -188,53 +152,73 @@ export function PrintView({
   // DG-323: the print root carries its theme (paper is light in the Pages view and the PDF).
   const theme = contentThemeRoot("light", design.theme);
   return (
-    <FigureDisplayContext.Provider value={display}>
-      {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
-      <StoryPartPaperContext.Provider value={PaperStoryPart}>
-        <IllustrationPrintContext.Provider value={design.id}>
-          {/* DG-467: the design's default frame for diagram embeds without their own. */}
-          <DiagramFrameDefaultContext.Provider
-            value={design.diagramFrame ?? null}
-          >
-            <div
-              data-slot="document-print"
-              data-audience={audience}
-              data-design={design.id}
-              data-design-name={design.name ?? design.id}
-              data-atlas-theme={theme["data-atlas-theme"]}
-              style={theme.style}
-              // No background of its own: the page paints the paper (`print.css`), and the page
-              // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
-              // root hid every decoration except in the margins).
-              className="flex flex-col text-foreground"
-            >
-              <Cover
-                fields={cover}
-                placements={design.placements}
-                logo={design.logo}
-              />
-              {design.contents ? <PrintContents entries={contents} /> : null}
-              <article
-                data-slot="document-print-body"
-                className="flex min-w-0 flex-col gap-4"
+    <PrintHeadingIdentityContext.Provider value={true}>
+      <AuthoredContentsContext.Provider value={authoredContents}>
+        <FigureDisplayContext.Provider value={display}>
+          {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
+          <StoryPartPaperContext.Provider value={PaperStoryPart}>
+            <IllustrationPrintContext.Provider value={design.id}>
+              {/* DG-467: the design's default frame for diagram embeds without their own. */}
+              <DiagramFrameDefaultContext.Provider
+                value={design.diagramFrame ?? null}
               >
-                <DocumentationMarkdown
-                  text={drawn}
-                  extensions={extensions}
-                  variant="document"
-                />
-              </article>
-            </div>
-          </DiagramFrameDefaultContext.Provider>
-        </IllustrationPrintContext.Provider>
-      </StoryPartPaperContext.Provider>
-    </FigureDisplayContext.Provider>
+                <div
+                  data-slot="document-print"
+                  data-audience={audience}
+                  data-design={design.id}
+                  data-design-name={design.name ?? design.id}
+                  data-native-lists={design.nativeLists ? "" : undefined}
+                  data-list-markers={
+                    design.variables["--basic-unordered-list-markers"]
+                  }
+                  data-native-contents={
+                    design.nativeContents ||
+                    Object.keys(authoredContents).length > 0
+                      ? ""
+                      : undefined
+                  }
+                  data-atlas-theme={theme["data-atlas-theme"]}
+                  style={theme.style}
+                  // No background of its own: the page paints the paper (`print.css`), and the page
+                  // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
+                  // root hid every decoration except in the margins).
+                  className="flex flex-col text-foreground"
+                >
+                  <Cover
+                    fields={cover}
+                    placements={design.placements}
+                    logo={design.logo}
+                  />
+                  {design.contents ? (
+                    <PrintContents
+                      entries={contents}
+                      native={design.nativeContents}
+                    />
+                  ) : null}
+                  <article
+                    data-slot="document-print-body"
+                    className="flex min-w-0 flex-col gap-4"
+                  >
+                    <DocumentationMarkdown
+                      text={drawn}
+                      extensions={extensions}
+                      variant="document"
+                    />
+                  </article>
+                </div>
+              </DiagramFrameDefaultContext.Provider>
+            </IllustrationPrintContext.Provider>
+          </StoryPartPaperContext.Provider>
+        </FigureDisplayContext.Provider>
+      </AuthoredContentsContext.Provider>
+    </PrintHeadingIdentityContext.Provider>
   );
 }
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 /** A card's or a figure's own title is no heading of the document; nor is a screen-reader one. */
-const NOT_CONTENTS = ".sr-only, [data-card], figure";
+const NOT_CONTENTS =
+  '.sr-only, [data-card], figure, [data-slot="atlas-contents"]';
 
 /**
  * A heading's words for its contents entry. A mark hidden from screen readers is drawing, not
@@ -262,17 +246,29 @@ function headingWords(heading: Element): string {
 export function printHeadings(body: ParentNode): PrintHeading[] {
   const found: PrintHeading[] = [];
   const taken = new Set<string>();
+  const authored = new Set(
+    Array.from(
+      body.querySelectorAll<HTMLElement>("[data-document-heading]"),
+    ).map((heading) => heading.dataset.documentHeading),
+  );
   for (const heading of Array.from(
     body.querySelectorAll<HTMLElement>(HEADINGS),
   )) {
     if (heading.closest(NOT_CONTENTS)) continue;
     const words = headingWords(heading);
     if (!words) continue;
-    const own = heading.id;
-    const id =
-      own && !taken.has(own) && !own.startsWith("print-h-")
+    const sourceId = heading.dataset.documentHeading;
+    const own = sourceId || heading.id;
+    let id =
+      own && !taken.has(own) && (sourceId || !own.startsWith("print-h-"))
         ? own
-        : `print-h-${found.length + 1}`;
+        : "";
+    if (!id) {
+      let number = found.length + 1;
+      do {
+        id = `print-h-${number++}`;
+      } while (taken.has(id) || authored.has(id));
+    }
     taken.add(id);
     heading.setAttribute("data-print-heading", id);
     found.push({ id, level: Number(heading.tagName.slice(1)), text: words });

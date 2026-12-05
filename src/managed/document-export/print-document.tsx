@@ -83,6 +83,7 @@ import {
   paperTree,
   type PrintHeading,
 } from "./print-view";
+import { authoredContentsOf, type AuthoredContents } from "./contents";
 import { LIGHT_THEME } from "../../themes/app-theme";
 
 export interface PrintDocumentInput {
@@ -324,7 +325,10 @@ export async function layoutPrintDocument(
 
   try {
     const tracker = createSettleTracker();
-    const view = (contents: readonly PrintHeading[]) =>
+    const view = (
+      contents: readonly PrintHeading[],
+      authoredContents: AuthoredContents = {},
+    ) =>
       paperTree(
         createElement(PrintView, {
           text: shown.text,
@@ -333,6 +337,7 @@ export async function layoutPrintDocument(
           cover,
           audience,
           contents,
+          authoredContents,
           track: tracker.track,
           refuse,
           design,
@@ -356,7 +361,8 @@ export async function layoutPrintDocument(
     // contents page lists none.
     const headings = body ? printHeadings(body) : [];
     const contents = design.contents ? headings : [];
-    flushSync(() => root.render(view(contents)));
+    const authoredContents = body ? authoredContentsOf(body, headings) : {};
+    flushSync(() => root.render(view(contents, authoredContents)));
     await nextFrame();
     // The contents page can use a weight the body did not.
     await within(fontsReady(), left(), signal);

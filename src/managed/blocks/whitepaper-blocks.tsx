@@ -220,6 +220,9 @@ export function WhitepaperBlock({
       return (
         <aside
           data-slot="atlas-aside"
+          data-tone={
+            a.tone === "light" || a.tone === "dark" ? a.tone : undefined
+          }
           {...size}
           className="atlas-wp atlas-aside"
         >

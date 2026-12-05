@@ -118,6 +118,9 @@ export interface DocumentDesign {
   }>;
   /** Whether the document gets a contents page after the cover. */
   contents: boolean;
+  /** Optional saved native contents typography or leaders. */
+  nativeContents?: boolean;
+  nativeLists?: boolean;
   /** The running boxes of every page after the cover; the cover has none. */
   running: readonly RunningBox[];
   /** Where the design's artwork goes. */

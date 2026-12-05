@@ -1914,7 +1914,7 @@ test("DG-261: ::project takes ref, show=card|name and internal, one line only, a
   );
 });
 
-test("DG-253: an aside takes size and internal, in block form, with at most one picture", () => {
+test("DG-253: an aside takes size, internal and light/dark tone, in block form, with at most one picture", () => {
   const picture = `::image{src="asset:${U}" alt="x"}`;
   const ok = [
     ":::aside\nA note.\n:::",
@@ -1923,7 +1923,11 @@ test("DG-253: an aside takes size and internal, in block form, with at most one 
     `${callout(" placement=inline")}\nIn the text.\n:::`,
   ].join("\n\n");
   assert.deepEqual(parse(`${ok}\n`).diagnostics, []);
-  assert.deepEqual(directiveSpecOf("aside")?.keys, ["size", "internal"]);
+  assert.deepEqual(directiveSpecOf("aside")?.keys, [
+    "size",
+    "internal",
+    "tone",
+  ]);
   assert.deepEqual(directiveSpecOf("callout")?.enums.placement, [
     "inline",
     "margin",

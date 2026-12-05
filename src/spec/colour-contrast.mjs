@@ -277,6 +277,14 @@ export const CONTRAST_PAIRS = Object.freeze([
     "document.heading-3",
   ]),
   ...pairs("graphic", "brand.surface", ["document.bullet"]),
+  ...pairs("text", "document.sidebar-light-paper", [
+    "document.sidebar-light-ink",
+    "document.sidebar-light-title",
+  ]),
+  ...pairs("text", "document.sidebar-dark-paper", [
+    "document.sidebar-dark-ink",
+    "document.sidebar-dark-title",
+  ]),
   ...pairs("graphic", "diagram.ground", ["diagram.hero", "diagram.other"]),
   ...pairs("text", "diagram.ground", ["diagram.typography"]),
   ...pairs("graphic", "diagram.ground", ["diagram.muted"]),

@@ -18,7 +18,7 @@ const load = async (file) =>
       logLevel: "error",
     })
   ).module;
-const { DocumentationMarkdown } = await load(
+const { DocumentationMarkdown, PrintHeadingIdentityContext } = await load(
   "src/documentation/documentation-markdown.tsx",
 );
 const { DOCUMENT_BODY_EXTENSIONS } = await load(
@@ -45,6 +45,23 @@ test("a hand-written valid id is removed too, with no element id in its place", 
   assert.doesNotMatch(html, /root"|id="|href=/);
   assert.match(html, />Overview</);
   assert.match(html, />Setext</);
+});
+
+test("native print retains the validated identity without drawing it as heading text", () => {
+  const html = renderToStaticMarkup(
+    h(
+      PrintHeadingIdentityContext.Provider,
+      { value: true },
+      h(DocumentationMarkdown, {
+        text: "## Parts of this design {#s-vmc}",
+        extensions: DOCUMENT_BODY_EXTENSIONS,
+      }),
+    ),
+  );
+  assert.match(html, /data-document-heading="s-vmc"/);
+  assert.doesNotMatch(html, /\{#/);
+  assert.match(html, />Parts of this design<\/h4>/);
+  assert.doesNotMatch(html, /\sid="|href=/);
 });
 
 test("an invalid id, a mid-heading id and braces in other blocks stay as typed", () => {

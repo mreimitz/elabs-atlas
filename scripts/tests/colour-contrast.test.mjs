@@ -1,3 +1,4 @@
+import { EXTENSION_DEFAULTS } from "../../src/themes/extension-defaults.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -29,8 +30,12 @@ test("every pair names a role and a surface in the form an effective theme carri
   assert.ok(CONTRAST_PAIRS.length > 20);
   for (const { role, on, kind } of CONTRAST_PAIRS) {
     assert.match(role, /^(brand|slide|document|diagram|illustration)\./);
-    assert.match(on, /^(brand|slide|diagram|illustration)\./);
+    assert.match(on, /^(brand|slide|document|diagram|illustration)\./);
     assert.ok(CONTRAST_THRESHOLD[kind] > 0);
+    for (const name of [role, on]) {
+      const [group, key] = name.split(".");
+      assert.ok(Object.hasOwn(EXTENSION_DEFAULTS[group] ?? {}, key), name);
+    }
   }
 });
 

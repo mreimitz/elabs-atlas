@@ -43,6 +43,12 @@
   --atlas-brand-document-table-header: oklch(0.44 0.14 116.5);
   --atlas-brand-document-bullet: oklch(0.44 0.14 116.5);
   --atlas-brand-document-band: oklch(0.3 0.021 257);
+  --atlas-brand-document-sidebar-light-paper: oklch(0.96 0.003 257);
+  --atlas-brand-document-sidebar-light-ink: oklch(0.4 0.021 257);
+  --atlas-brand-document-sidebar-light-title: oklch(0.3 0.021 257);
+  --atlas-brand-document-sidebar-dark-paper: oklch(0.3 0.021 257);
+  --atlas-brand-document-sidebar-dark-ink: oklch(0.95 0.004 257);
+  --atlas-brand-document-sidebar-dark-title: oklch(0.95 0.004 257);
   --atlas-brand-diagram-ground: oklch(0.21 0.012 257);
   --atlas-brand-diagram-hero: oklch(0.875 0.148 116.5);
   --atlas-brand-diagram-other: oklch(0.715 0.084 241.8);

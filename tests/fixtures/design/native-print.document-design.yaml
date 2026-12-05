@@ -1,0 +1,58 @@
+design: example-native-print
+version: 1.0.0
+theme: base
+family: basic
+contents: false
+typography:
+  opening-space: 24
+  body-size: 12
+  body-leading: 20
+  title-size: 30
+  title-leading: 36
+  heading-size: 16
+  heading-leading: 22
+  subheading-size: 12
+  subheading-leading: 18
+  list-size: 10
+  list-leading: 16
+  list-small-size: 8
+  list-small-leading: 12
+  list-large-size: 13
+  list-large-leading: 19
+  list-marker-size: 9
+  lead-size: 15
+  lead-leading: 21
+  lead-small-size: 11
+  lead-small-leading: 17
+  lead-large-size: 17
+  lead-large-leading: 24
+  sidebar-size: 9
+  sidebar-leading: 13
+  sidebar-small-size: 8
+  sidebar-small-leading: 12
+  sidebar-large-size: 11
+  sidebar-large-leading: 16
+  descriptor-size: 10
+  contents-title-size: 24
+  contents-title-leading: 30
+  contents-title-after: 18
+  contents-row-size: 11
+  contents-row-leading: 18
+  contents-row-after: 4
+layout:
+  descriptor-position: above
+  descriptor-top: 0
+  descriptor-align: start
+  contents-leaders: dots
+  ordered-list-markers: tabbed
+  unordered-list-markers: square
+  list-marker-colour: bullet
+# These are neutral test colours, not a corporate palette.
+overrides:
+  document:
+    sidebar-light-paper: '#eeeeee'
+    sidebar-light-ink: '#222222'
+    sidebar-light-title: '#333333'
+    sidebar-dark-paper: '#222222'
+    sidebar-dark-ink: '#eeeeee'
+    sidebar-dark-title: '#ffffff'

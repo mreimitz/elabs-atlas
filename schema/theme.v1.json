@@ -712,6 +712,24 @@
         },
         "band": {
           "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-light-paper": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-light-ink": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-light-title": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-dark-paper": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-dark-ink": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "sidebar-dark-title": {
+          "$ref": "#/$defs/scheme-colour"
         }
       }
     },

@@ -145,13 +145,14 @@
  *   callout  icon (required), tone teal|green|navy, size, placement
  *            inline|margin (DG-253: margin draws it as a note in the text
  *            column; there is no margin track, owner decision 2026-10-29)
- *   aside    size, internal; a side note drawn in the text column (DG-253):
+ *   aside    size, internal, tone light|dark; a side note drawn in the text column (DG-253):
  *            Markdown with at most one ::image; past 90 words, long-aside
  *   quote    by, role, tone light|dark, size
  *   features columns 1|2, layout grid|list, size; holds `feature` blocks
  *   feature  title (required), icon; directly inside a `features` only
  *   steps    columns 1|2, size; its ordered list is drawn as numbered steps
  *   band     tone dark|teal|light, page true|false, size
+ *   contents title, depth 1..6; native Pages/PDF contents at this position
  *   lead     size; the large intro paragraph
  *   columns  ratio, divider, size
  *   cta      title, href, label (all required)
@@ -604,6 +605,14 @@ const SPECS = {
   pagebreak: { keys: [], required: [], leafOnly: true },
   // Owner request 2026-10-21: one line of space, an empty line of the visual editor.
   space: { keys: [], required: [], leafOnly: true },
+  // A native contents block at an authored position. Only following document headings count.
+  contents: {
+    keys: ["title", "depth"],
+    required: [],
+    leafOnly: true,
+    topLevel: true,
+    enums: { depth: ["1", "2", "3", "4", "5", "6"] },
+  },
   // DG-161: a framed picture (an attached `asset:` picture or a `ws/` Image asset).
   image: {
     keys: [
@@ -666,10 +675,10 @@ const SPECS = {
   // column. Its body is Markdown with at most one ::image; past ASIDE_WORDS
   // words it gets the long-aside warning.
   aside: {
-    keys: ["size", "internal"],
+    keys: ["size", "internal", "tone"],
     required: [],
     containerOnly: true,
-    enums: { size: SIZES },
+    enums: { size: SIZES, tone: ["light", "dark"] },
   },
   // DG-249 (RS-20 contract §1): a dark quote's background picture.
   quote: {

@@ -152,3 +152,67 @@ test("the document print root carries data-atlas-theme and the light properties 
   for (const [name, value] of Object.entries(emitted.light.properties))
     assert.ok(style.includes(`${name}:${value}`), `${name}: ${value}`);
 });
+
+test("a base-backed document design retains explicit sidebar overrides on its print root", async () => {
+  const { contentThemeRoot } = await load("src/themes/content-root.mjs", []);
+  const base = mergeThemeLayers([], SHIPPED_BASE, { name: "base" });
+  assert.equal(
+    contentThemeRoot("light", base),
+    contentThemeRoot("light"),
+    "an unmodified base retains the legacy fallback",
+  );
+  const design = mergeThemeLayers(
+    [
+      {
+        origin: "design:example-print",
+        layer: designLayer("document-design", {
+          overrides: {
+            document: {
+              "sidebar-light-paper": "#eeeeee",
+              "sidebar-dark-title": { light: "#ffffff", dark: "#cccccc" },
+            },
+          },
+        }),
+      },
+    ],
+    SHIPPED_BASE,
+    { name: "base" },
+  );
+  assert.equal(
+    contentThemeRoot("light", design).style[
+      "--atlas-brand-document-sidebar-light-paper"
+    ],
+    "#eeeeee",
+  );
+  assert.equal(
+    contentThemeRoot("light", design).style[
+      "--atlas-brand-document-sidebar-dark-title"
+    ],
+    "#ffffff",
+  );
+  assert.equal(
+    contentThemeRoot("dark", design).style[
+      "--atlas-brand-document-sidebar-dark-title"
+    ],
+    "#cccccc",
+  );
+});
+
+test("new base-backed sidebar roles preserve all previously rendered base properties", async () => {
+  const { contentThemeRoot } = await load("src/themes/content-root.mjs", []);
+  const before = contentThemeRoot("light").style;
+  const design = mergeThemeLayers(
+    [
+      {
+        origin: "design:example-sidebar",
+        layer: { document: { "sidebar-light-paper": "#abcdef" } },
+      },
+    ],
+    SHIPPED_BASE,
+    { name: "base" },
+  );
+  const after = contentThemeRoot("light", design).style;
+  for (const [property, value] of Object.entries(before))
+    if (!property.startsWith("--atlas-brand-document-sidebar-"))
+      assert.equal(after[property], value, property);
+});

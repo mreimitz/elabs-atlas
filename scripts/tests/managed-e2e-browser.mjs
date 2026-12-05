@@ -100365,6 +100365,7 @@ function walkSteps(origin) {
     // Step 21s (DG-166 to DG-169): the whitepaper design in the preview, the paged view and the PDF,
     // the catalog's Design family and the Whitepaper template.
     admin(whitepaperWalk, starter),
+    admin(nativeDocumentPrintWalk, starter),
     // Step 21s2 (DG-323, formerly DG-178): design change writes refused with design-moved for an
     // administrator and a reader; the design reads from the default theme, not editable. DG-328:
     // the administrator's bar links to the design in Design, so the seeded designs must exist.
@@ -108555,4 +108556,352 @@ try {
 } finally {
   const passed = await finish();
   process.exitCode = environment ? ENVIRONMENT_EXIT : passed ? 0 : 1;
+}
+
+/** Saved generic print roles measured on actual hosted Pages and the PDF surface. */
+async function nativeDocumentPrintWalk(origin, { admin, adminName }) {
+  const tag = randomUUID().slice(0, 8);
+  const who = `${adminName}: native document print`;
+  const name = `walk-native-print-${tag}`;
+  const base = join(root, "tests/fixtures/design");
+  const design = readFileSync(
+    join(base, "native-print.document-design.yaml"),
+    "utf8",
+  ).replaceAll("example-native-print", name);
+  const text = readFileSync(join(base, "native-print.md"), "utf8").replaceAll(
+    "example-native-print",
+    name,
+  );
+  const themeBefore = await keepTheme(admin);
+  const viewportBefore = admin.viewportSize();
+  const defaults = (
+    await apiAgain(admin, "GET", "/api/v1/design-area?limit=50")
+  ).body.defaults;
+  const area = (await apiAgain(admin, "GET", "/api/v1/design-area?limit=50"))
+    .body;
+  const folder = area.children.items.find(
+    (item) => item.slot === "design-documents",
+  ).id;
+  const draft = await apiAgain(admin, "POST", "/api/v1/design-drafts", {
+    newDocumentDesign: { name, label: "Native print proof", family: "basic" },
+  });
+  expect(draft.status).toBe(201);
+  const id = draft.body.documentId;
+  const save = async (yaml) => {
+    const head = await apiAgain(admin, "GET", `/api/v1/documents/${id}`);
+    return apiAgain(
+      admin,
+      "POST",
+      `/api/v1/documents/${id}/revisions`,
+      {
+        expectedRevisionId: head.body.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary: "Native print proof",
+      },
+      { "If-Match": head.etag },
+    );
+  };
+  const saved = await save(design);
+  expect(saved.status).toBe(201);
+  const before = (await apiAgain(admin, "GET", `/api/v1/documents/${id}`)).body
+    .headRevisionId;
+  const invalid = await save(design.replace("list-size: 10", "list-size: 101"));
+  const after = (await apiAgain(admin, "GET", `/api/v1/documents/${id}`)).body
+    .headRevisionId;
+  check(
+    `${who}: invalid saved metrics are refused atomically`,
+    invalid.status === 422 && before === after,
+    outcome(invalid),
+  );
+  const proposal = await apiAgain(admin, "POST", "/api/v1/proposals", {
+    targetFolderId: folder,
+    submittedDocumentId: id,
+    submittedRevisionId: before,
+    expectedPublicationId: null,
+    summary: "Disposable native print proof",
+  });
+  expect(proposal.status).toBe(201);
+  const review = await apiAgain(
+    admin,
+    "GET",
+    `/api/v1/proposals/${proposal.body.id}`,
+  );
+  const approved = await apiAgain(
+    admin,
+    "POST",
+    `/api/v1/proposals/${proposal.body.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: before,
+      comment: "Disposable proof only",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  expect(approved.status).toBe(201);
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: personal.body.root.id,
+    title: "Native print proof",
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  expect(made.status).toBe(201);
+  const docId = made.body.id;
+  const storedBefore = await headOf(admin, docId);
+  const measure = () =>
+    admin.evaluate(() => {
+      const scope =
+        document.querySelector(
+          '[data-slot="document-print-surface"] .pagedjs_pages',
+        ) ?? document.querySelector('[data-slot="paged-view"]');
+      const elements = [...scope.querySelectorAll("p, li, h2, h3, h4, h5")];
+      const metric = (text) => {
+        const node = elements.find(
+          (element) => element.textContent.trim() === text,
+        );
+        if (!node) return null;
+        const style = getComputedStyle(node);
+        const rect = node.getBoundingClientRect();
+        return {
+          size: parseFloat(style.fontSize) * 0.75,
+          leading: parseFloat(style.lineHeight) * 0.75,
+          ink: style.color,
+          x: rect.left,
+          y: rect.top,
+        };
+      };
+      const sidebars = [
+        ...scope.querySelectorAll('[data-slot="atlas-aside"]'),
+      ].map((node) => ({
+        tone: node.dataset.tone,
+        paper: getComputedStyle(node).backgroundColor,
+        ink: getComputedStyle(node).color,
+        title: getComputedStyle(node.querySelector("h5")).color,
+      }));
+      const rows = [
+        ...scope.querySelectorAll(
+          '[data-slot="document-print-contents-entry"]',
+        ),
+      ].map((node) => ({
+        title: node.querySelector('[data-slot="document-print-contents-label"]')
+          .textContent,
+        page: node.querySelector("[data-print-page-of]").textContent,
+        href: node.getAttribute("href"),
+        numberRight: node
+          .querySelector("[data-print-page-of]")
+          .getBoundingClientRect().right,
+        leader: getComputedStyle(
+          node.querySelector('[data-slot="document-print-contents-leader"]'),
+        ).borderBottomStyle,
+      }));
+      const descriptor = scope.querySelector(
+        '[data-slot="document-basic-descriptor"]',
+      );
+      const rect = descriptor.getBoundingClientRect();
+      const ordered = elements.find(
+        (element) =>
+          element.tagName === "LI" &&
+          element.textContent.trim() === "Normal list item",
+      );
+      const unordered = scope.querySelector("ul li");
+      return {
+        markers: {
+          ordered: getComputedStyle(ordered, "::before").color,
+          unordered: getComputedStyle(unordered, "::marker").color,
+          size:
+            parseFloat(getComputedStyle(ordered, "::before").fontSize) * 0.75,
+          display: getComputedStyle(ordered, "::before").display,
+          kind: getComputedStyle(unordered.closest("ul")).listStyleType,
+        },
+        pages: scope.querySelectorAll(".pagedjs_page").length,
+        body: metric("Body paragraph remains at its original size."),
+        heading: metric("First chapter"),
+        subheading: metric("Subheading"),
+        normalList: metric("Normal list item"),
+        smallList: metric("Small list item"),
+        looseList: metric("Loose list paragraph."),
+        largeList: metric("Large list item"),
+        lead: metric("Large subtitle remains editable."),
+        smallLead: metric("Small lead paragraph."),
+        contentsTitle: metric("Table of Contents"),
+        sidebars,
+        rows,
+        descriptor: {
+          size: parseFloat(getComputedStyle(descriptor).fontSize) * 0.75,
+          x: rect.left,
+          y: rect.top,
+        },
+        title: metric("Native print example"),
+      };
+    });
+  const assertMetrics = (where, metrics) => {
+    for (const [key, size, leading] of [
+      ["body", 12, 20],
+      ["heading", 16, 22],
+      ["subheading", 12, 18],
+      ["normalList", 10, 16],
+      ["smallList", 8, 12],
+      ["looseList", 8, 12],
+      ["largeList", 13, 19],
+      ["lead", 17, 24],
+      ["smallLead", 11, 17],
+      ["contentsTitle", 24, 30],
+    ])
+      check(
+        `${who} (${where}): ${key} has independent size and leading`,
+        Math.abs(metrics[key]?.size - size) < 0.02 &&
+          Math.abs(metrics[key]?.leading - leading) < 0.02,
+        JSON.stringify(metrics[key]),
+      );
+    check(
+      `${who} (${where}): saved marker colour, size and shape reach both lists`,
+      metrics.markers.ordered === metrics.markers.unordered &&
+        Math.abs(metrics.markers.size - 9) < 0.02 &&
+        metrics.markers.display === "block" &&
+        metrics.markers.kind === "square",
+      JSON.stringify(metrics.markers),
+    );
+    check(
+      `${who} (${where}): native contents keep chapter order, IDs and final page numbers`,
+      JSON.stringify(metrics.rows.map((row) => [row.title, row.page])) ===
+        JSON.stringify([
+          ["First chapter", "3"],
+          ["Second chapter", "4"],
+        ]) &&
+        metrics.rows.every(
+          (row) =>
+            row.href ===
+              ["#chapter-one", "#chapter-two"][metrics.rows.indexOf(row)] &&
+            row.leader === "dotted",
+        ) &&
+        Math.abs(metrics.rows[0].numberRight - metrics.rows[1].numberRight) < 1,
+      JSON.stringify(metrics.rows),
+    );
+    check(
+      `${who} (${where}): light and dark saved sidebar roles are independent`,
+      JSON.stringify(metrics.sidebars) ===
+        JSON.stringify([
+          {
+            tone: "light",
+            paper: "rgb(238, 238, 238)",
+            ink: "rgb(34, 34, 34)",
+            title: "rgb(51, 51, 51)",
+          },
+          {
+            tone: "dark",
+            paper: "rgb(34, 34, 34)",
+            ink: "rgb(238, 238, 238)",
+            title: "rgb(255, 255, 255)",
+          },
+        ]),
+      JSON.stringify(metrics.sidebars),
+    );
+    check(
+      `${who} (${where}): descriptor is independently sized above the title at its left edge`,
+      Math.abs(metrics.descriptor.size - 10) < 0.02 &&
+        Math.abs(metrics.descriptor.x - metrics.title.x) < 1 &&
+        metrics.descriptor.y < metrics.title.y,
+      JSON.stringify({ descriptor: metrics.descriptor, title: metrics.title }),
+    );
+  };
+  try {
+    for (const [label, width, theme] of [
+      ["desktop-light", 1280, LIGHT],
+      ["desktop-dark", 1280, DARK],
+      ["phone-light", 390, LIGHT],
+      ["phone-dark", 390, DARK],
+    ]) {
+      await admin.setViewportSize({ width: 1280, height: 900 });
+      await preferTheme(admin, theme);
+      await admin.goto(`${origin}/#m/doc/${docId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        admin.locator('[data-slot="markdown-document-workspace"]'),
+      ).toBeVisible({ timeout: 60000 });
+      await admin.getByRole("radio", { name: "Pages", exact: true }).click();
+      await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+        "data-status",
+        "ready",
+        { timeout: 90000 },
+      );
+      await admin.setViewportSize({ width, height: 900 });
+      await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+        "data-status",
+        "ready",
+        { timeout: 90000 },
+      );
+      const metrics = await measure();
+      assertMetrics(label, metrics);
+      writeFileSync(
+        join(out, `native-print-${label}.json`),
+        JSON.stringify(metrics, null, 2),
+      );
+      await shot(admin, `native-print-${label}`);
+    }
+    await admin.setViewportSize({ width: 1280, height: 900 });
+    await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+      "data-status",
+      "ready",
+      { timeout: 90000 },
+    );
+    await admin.evaluate(() => {
+      window.__nativePrintOriginal = window.print;
+      window.print = () => {
+        window.__nativePrintReady = true;
+      };
+    });
+    const wide = admin.getByRole("button", { name: "Export", exact: true });
+    if (await wide.isVisible()) await wide.click();
+    else {
+      await admin
+        .getByRole("button", { name: "Document options", exact: true })
+        .click();
+      await admin
+        .getByRole("menuitem", { name: "Export", exact: true })
+        .click();
+    }
+    await admin.getByRole("menuitem", { name: "PDF", exact: true }).click();
+    await admin.waitForFunction(
+      () => window.__nativePrintReady === true,
+      null,
+      { timeout: 90000 },
+    );
+    const metrics = await measure();
+    assertMetrics("PDF", metrics);
+    await admin.pdf({
+      path: join(out, "native-print.pdf"),
+      printBackground: true,
+      preferCSSPageSize: true,
+    });
+    await admin.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    const documentAfter = await headOf(admin, docId);
+    check(
+      `${who}: rendering preserves saved heading and media identities`,
+      documentAfter.yaml === storedBefore.yaml &&
+        documentAfter.document.headRevisionId ===
+          storedBefore.document.headRevisionId,
+    );
+    const defaultsAfter = (
+      await apiAgain(admin, "GET", "/api/v1/design-area?limit=50")
+    ).body.defaults;
+    check(
+      `${who}: new print roles leave tenant defaults unchanged`,
+      JSON.stringify(defaults) === JSON.stringify(defaultsAfter),
+    );
+  } finally {
+    await admin.evaluate(() => {
+      if (window.__nativePrintOriginal) {
+        window.dispatchEvent(new Event("afterprint"));
+        window.print = window.__nativePrintOriginal;
+        delete window.__nativePrintOriginal;
+      }
+    });
+    await restoreTheme(admin, themeBefore);
+    if (viewportBefore) await admin.setViewportSize(viewportBefore);
+  }
 }

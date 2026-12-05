@@ -131,6 +131,121 @@
           "minimum": 1,
           "maximum": 100
         },
+        "subheading-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "subheading-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-small-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-small-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-large-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-large-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-small-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-small-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-large-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "lead-large-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-small-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-small-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-large-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sidebar-large-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "contents-title-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "contents-title-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "contents-row-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "contents-row-leading": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "list-marker-size": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        },
         "sidebar-size": {
           "type": "number",
           "minimum": 1,
@@ -202,6 +317,31 @@
           "maximum": 100
         },
         "heading-before": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "subheading-before": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "subheading-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "subheading-tracking": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "contents-title-after": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "contents-row-after": {
           "type": "number",
           "minimum": 0,
           "maximum": 100
@@ -303,6 +443,11 @@
           "minimum": 0,
           "maximum": 100
         },
+        "contents-indent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
         "descriptor-top": {
           "type": "number",
           "minimum": -200,
@@ -323,11 +468,23 @@
           "minimum": -200,
           "maximum": 200
         },
+        "list-marker-colour": {
+          "enum": ["accent", "ink", "bullet"]
+        },
         "ligatures": {
           "enum": ["normal", "none"]
         },
         "descriptor-position": {
           "enum": ["flow", "above"]
+        },
+        "descriptor-align": {
+          "enum": ["start", "center", "end"]
+        },
+        "contents-leaders": {
+          "enum": ["none", "dots"]
+        },
+        "unordered-list-markers": {
+          "enum": ["disc", "circle", "square"]
         },
         "footer-title-align": {
           "enum": ["start", "center", "end"]
@@ -964,6 +1121,24 @@
               "$ref": "#/$defs/scheme-colour"
             },
             "band": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-light-paper": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-light-ink": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-light-title": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-dark-paper": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-dark-ink": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "sidebar-dark-title": {
               "$ref": "#/$defs/scheme-colour"
             }
           }

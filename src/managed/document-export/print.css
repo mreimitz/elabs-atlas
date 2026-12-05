@@ -295,3 +295,42 @@
 [data-footnote-marker][data-footnote-number]:not([data-split-from])::marker {
   content: attr(data-footnote-number) ". ";
 }
+
+/* An authored contents block follows authored page breaks; automatic contents keeps its page. */
+[data-slot="atlas-contents"] [data-slot="document-print-contents"] {
+  break-after: auto;
+}
+
+/* An explicit sidebar tone wins over every family's legacy heading and surface treatment. */
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone] {
+  background: var(--atlas-sidebar-paper);
+  color: var(--atlas-sidebar-ink);
+}
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h1,
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h2,
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h3,
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h4,
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h5,
+[data-slot="document-print"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-aside"][data-tone]
+  h6 {
+  color: var(--atlas-sidebar-title);
+}

@@ -1,7 +1,8 @@
 /**
  * DG-137: a heading id (`## Parts of this design {#s-vmc}`) is part of the saved text, not of
  * the heading's words, so the safe renderer does not draw it. Rendering only: no element id,
- * anchor or link is drawn in its place, and the source and the saved text are never changed.
+ * anchor or link is drawn in its place. Validated metadata lets native print retain that identity;
+ * the source and the saved text are never changed.
  *
  * The parser (`parseDocumentBody`) reads an id as a trailing `{#…}` at the very end of the
  * heading line, and the id counts when it matches `HEADING_ID_PATTERN`. The same rule applies
@@ -28,6 +29,7 @@ function withoutId(heading: MarkdownNode): MarkdownNode {
   const rest = children.slice(0, -1);
   return {
     ...heading,
+    headingId: match[1],
     children: value ? [...rest, { ...last, value }] : rest,
   };
 }

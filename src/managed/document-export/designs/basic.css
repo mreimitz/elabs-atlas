@@ -81,7 +81,9 @@
   [data-slot="document-basic-descriptor"] {
   position: var(--basic-descriptor-position, static);
   top: var(--basic-descriptor-top, 0pt);
-  right: 0;
+  left: var(--basic-descriptor-left, auto);
+  right: var(--basic-descriptor-right, 0);
+  text-align: var(--basic-descriptor-align, inherit);
   font-size: var(--basic-descriptor-size, 14pt);
   line-height: 1;
   color: var(--atlas-brand-brand-accent);
@@ -251,4 +253,216 @@
 }
 [data-slot="document-print"][data-design="basic"] ol li {
   margin-bottom: var(--basic-ordered-list-after, 6pt);
+}
+
+/* Optional native print roles. Fallbacks retain the original Basic metrics. */
+[data-slot="document-print"][data-design="basic"] h5 {
+  font-size: var(--basic-subheading-size, var(--basic-heading-size, 14pt));
+  line-height: var(
+    --basic-subheading-leading,
+    var(--basic-heading-leading, 21pt)
+  );
+  margin-top: var(--basic-subheading-before, var(--basic-heading-before, 10pt));
+  margin-bottom: var(
+    --basic-subheading-after,
+    var(--basic-paragraph-after, 12pt)
+  );
+  letter-spacing: var(
+    --basic-subheading-tracking,
+    var(--basic-heading-tracking, 1pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"] [data-size="small"] {
+  --basic-sized-list-size: var(
+    --basic-list-small-size,
+    var(--basic-list-size, var(--basic-body-size, 11pt))
+  );
+  --basic-sized-list-leading: var(
+    --basic-list-small-leading,
+    var(--basic-list-leading, var(--basic-body-leading, 16.5pt))
+  );
+}
+[data-slot="document-print"][data-design="basic"] [data-size="large"] {
+  --basic-sized-list-size: var(
+    --basic-list-large-size,
+    var(--basic-list-size, var(--basic-body-size, 11pt))
+  );
+  --basic-sized-list-leading: var(
+    --basic-list-large-leading,
+    var(--basic-list-leading, var(--basic-body-leading, 16.5pt))
+  );
+}
+[data-slot="document-print"][data-design="basic"] li,
+[data-slot="document-print"][data-design="basic"] li p {
+  font-size: var(
+    --basic-sized-list-size,
+    var(--basic-list-size, var(--basic-body-size, 11pt))
+  );
+  line-height: var(
+    --basic-sized-list-leading,
+    var(--basic-list-leading, var(--basic-body-leading, 16.5pt))
+  );
+}
+[data-slot="document-print"][data-design="basic"][data-list-markers] ul {
+  list-style-type: var(--basic-unordered-list-markers, disc);
+}
+[data-slot="document-print"][data-design="basic"] li::marker,
+[data-slot="document-print"][data-design="basic"] ol li::before {
+  font-size: var(--basic-list-marker-size, inherit);
+  color: var(--basic-list-marker-colour, inherit);
+}
+[data-slot="document-print"][data-design="basic"] ul li::marker {
+  color: var(--basic-list-marker-colour, var(--atlas-brand-brand-accent));
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-lead"] {
+  --basic-current-lead-size: var(
+    --basic-lead-size,
+    var(--basic-body-size, 11pt)
+  );
+  --basic-current-lead-leading: var(
+    --basic-lead-leading,
+    var(--basic-body-leading, 16.5pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-lead"][data-size="small"] {
+  --basic-current-lead-size: var(
+    --basic-lead-small-size,
+    var(--basic-lead-size, var(--basic-body-size, 11pt))
+  );
+  --basic-current-lead-leading: var(
+    --basic-lead-small-leading,
+    var(--basic-lead-leading, var(--basic-body-leading, 16.5pt))
+  );
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-lead"][data-size="large"] {
+  --basic-current-lead-size: var(
+    --basic-lead-large-size,
+    var(--basic-lead-size, var(--basic-body-size, 11pt))
+  );
+  --basic-current-lead-leading: var(
+    --basic-lead-large-leading,
+    var(--basic-lead-leading, var(--basic-body-leading, 16.5pt))
+  );
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-lead"] p {
+  font-size: var(--basic-current-lead-size);
+  line-height: var(--basic-current-lead-leading);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-aside"][data-size="small"] {
+  --basic-current-sidebar-size: var(
+    --basic-sidebar-small-size,
+    var(--basic-sidebar-size, 10pt)
+  );
+  --basic-current-sidebar-leading: var(
+    --basic-sidebar-small-leading,
+    var(--basic-sidebar-leading, 15pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-aside"][data-size="large"] {
+  --basic-current-sidebar-size: var(
+    --basic-sidebar-large-size,
+    var(--basic-sidebar-size, 10pt)
+  );
+  --basic-current-sidebar-leading: var(
+    --basic-sidebar-large-leading,
+    var(--basic-sidebar-leading, 15pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] p {
+  font-size: var(--basic-current-sidebar-size, var(--basic-sidebar-size, 10pt));
+  line-height: var(
+    --basic-current-sidebar-leading,
+    var(--basic-sidebar-leading, 15pt)
+  );
+}
+/* Preserve the existing closing/legal treatments ahead of general sidebar metrics. */
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-band"]
+  [data-slot="atlas-aside"][data-size="small"]
+  p {
+  font-size: var(--basic-legal-size, 8pt);
+  line-height: var(--basic-legal-leading, 12pt);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"] {
+  gap: var(--basic-contents-title-after, 18pt);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"]
+  h2 {
+  margin: 0;
+  font-size: var(--basic-contents-title-size, 18pt);
+  line-height: var(--basic-contents-title-leading, 24pt);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"]
+  ol {
+  list-style: none;
+  padding: 0;
+  gap: var(--basic-contents-row-after, 4.5pt);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"]
+  li {
+  margin: 0;
+  font-size: var(--basic-contents-row-size, var(--basic-body-size, 11pt));
+  line-height: var(
+    --basic-contents-row-leading,
+    var(--basic-body-leading, 16.5pt)
+  );
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"]
+  li::before {
+  display: none;
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents-label"] {
+  flex: var(--basic-contents-label-flex, 1 1 0%);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents-leader"] {
+  display: var(--basic-contents-leaders, none);
+  flex: 1 0 1em;
+  border-bottom: 1px dotted currentColor;
+}
+
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-aside"][data-tone] {
+  background: var(--atlas-sidebar-paper);
+  color: var(--atlas-sidebar-ink);
+}
+[data-slot="document-print"][data-design="basic"]
+  [data-slot="atlas-aside"][data-tone]
+  h5 {
+  color: var(--atlas-sidebar-title);
+}
+
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents"]
+  h2 {
+  color: var(--atlas-brand-document-heading-2);
+}
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-slot="document-print-contents-entry"],
+[data-slot="document-print"][data-design="basic"][data-native-contents]
+  [data-print-page-of] {
+  color: var(--atlas-brand-brand-ink);
+}
+
+/* Loose list paragraphs keep their list role inside leads and other text treatments. */
+[data-slot="document-print"][data-design="basic"] [data-slot="atlas-lead"] li p,
+[data-slot="document-print"][data-design="basic"][data-native-lists] li p {
+  font-size: var(
+    --basic-sized-list-size,
+    var(--basic-list-size, var(--basic-body-size, 11pt))
+  );
+  line-height: var(
+    --basic-sized-list-leading,
+    var(--basic-list-leading, var(--basic-body-leading, 16.5pt))
+  );
 }

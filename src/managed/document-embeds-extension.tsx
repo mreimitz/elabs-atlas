@@ -674,7 +674,10 @@ function embedsExtension(
           } as FramedImageNode);
         if (
           block &&
-          container === (block.name !== "pagebreak" && block.name !== "space")
+          container ===
+            (block.name !== "pagebreak" &&
+              block.name !== "space" &&
+              block.name !== "contents")
         ) {
           const fill = backgroundOf(block);
           const children = [

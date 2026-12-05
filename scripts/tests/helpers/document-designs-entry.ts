@@ -51,3 +51,5 @@ export {
   stepNumber,
 } from "../../../src/managed/document-export/print-view";
 export { FaqBlock, FaqItem } from "../../../src/managed/blocks/faq-block";
+
+export { authoredContentsOf } from "../../../src/managed/document-export/contents";

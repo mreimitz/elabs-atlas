@@ -193,8 +193,15 @@ function byOffset(
 }
 
 /** DG-249: a hero as the Web view draws it; its children are its parts in `parts` order. */
+export interface WebTitleAnchor {
+  block: string;
+  offset: number;
+  title: string;
+}
+
 interface WebHeroNode extends MarkdownNode {
   type: "atlasWebHero";
+  titleAnchor?: WebTitleAnchor;
   /** The synthesised hero's placement key (it has no text). */
   webOffset?: number;
   hero: {
@@ -523,15 +530,24 @@ function drawHeroes(
       block.marks.includes("main")
     );
   });
+  const firstHeading = opened.find(isHeading);
+  // Explicit metadata wins. Otherwise a lone opening Markdown title is the document title,
+  // even when the workspace uses a shorter name. Keep its node and anchors, drawing it once.
+  const ownTitle =
+    Boolean(meta?.name?.trim()) &&
+    typeof frontMatter?.hero !== "string" &&
+    body.synthesisedHero &&
+    !(typeof frontMatter?.title === "string" && frontMatter.title.trim()) &&
+    opened.find((node) => node.type !== "yaml") === firstHeading &&
+    firstHeading?.depth === 1 &&
+    opened.filter((node) => isHeading(node) && node.depth === 1).length === 1;
+  if (ownTitle) facts.title = headingText(firstHeading);
   const mainTitle = mainNode
     ? (mainNode as MarkdownNode & { block: HeroModel }).block.title ||
       facts.title
     : body.synthesisedHero
       ? facts.title
       : undefined;
-  // A body whose first heading is a top-level one repeating the title: the hero draws it once,
-  // as its title (the heading keeps its node, so its line, contents entry and anchors stay).
-  const firstHeading = opened.find(isHeading);
   const titleAt =
     firstHeading &&
     firstHeading.depth === 1 &&
@@ -646,8 +662,16 @@ function drawHeroes(
   if (synthesised) {
     const variant =
       synthesised.marks.find((m) => VARIANTS.has(m)) ?? "editorial";
+    const sourceHeading = titleHeading ? blockOf(titleHeading) : undefined;
     const hero: WebHeroNode = {
       type: "atlasWebHero",
+      titleAnchor: sourceHeading?.id.startsWith("heading ")
+        ? {
+            block: sourceHeading.id,
+            offset: sourceHeading.offset,
+            title: headingText(titleHeading!),
+          }
+        : undefined,
       webOffset: synthesised.offset,
       hero: {
         position: "main",

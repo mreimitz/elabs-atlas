@@ -1,10 +1,10 @@
 /**
  * The Web view's columns. RS-33 contract 1 (DG-372, decision D1) replaced the one shared column
  * of DG-247 and issue #22 (68ch to 64rem, every block on the same left and right edge) with the
- * reader's frame: a text track of at most 608 px, a wide track from the same start line, a lane
- * and a rail column at wide containers (`tests/fixtures/document-reader/frame/tracks.cases.json`).
+ * reader's frame. The owner-approved correction centres the 632 px text and wider content on
+ * one axis, without reserved columns (`tests/fixtures/document-reader/frame/tracks.cases.json`).
  * Issue #22's complaint (a 1259 px column at a 1570 px pane) cannot come back: the text stops at
- * 608 px at every width.
+ * 632 px at every width.
  *
  * The values are read from `web-grid.css` as applied by JSDOM for a container width
  * (`helpers/reader-frame-css.mjs`). JSDOM has no layout: drawn pixels at the acceptance widths
@@ -75,9 +75,9 @@ const CASES = JSON.parse(
   ),
 );
 
-test("the Web text track stops at 608 px and the edges are the frame's at the acceptance widths", () => {
+test("the Web text track stops at 632 px and the edges are the frame's at the acceptance widths", () => {
   // RS-33 D1 (DG-372) replaced DG-247's one column of 68ch to 64rem (issue #22: 1024 px from a
-  // 1280 px pane): the text is at most 608 px wide at every width.
+  // 1280 px pane): the text is at most 632 px wide at every width.
   for (const pane of [1718, 1392, 1208, 1040, 800, 390]) {
     const expected = CASES.find((entry) => entry.pane === pane);
     assert.ok(expected, `${pane}px is a fixture width`);
@@ -85,23 +85,26 @@ test("the Web text track stops at 608 px and the edges are the frame's at the ac
     assert.equal(drawn.textStart, expected.textStart, `${pane}px: text start`);
     assert.equal(drawn.textEnd, expected.textEnd, `${pane}px: text end`);
     assert.equal(drawn.wideEnd, expected.wideEnd, `${pane}px: wide end`);
-    assert.ok(drawn.text <= 608, `${pane}px: the text is at most 608 px`);
+    assert.ok(drawn.text <= 632, `${pane}px: the text is at most 632 px`);
   }
   assert.equal(
     cssFrame(CSS, 1570).text,
-    608,
-    "issue #22's 1570 px pane: 608 px of text",
+    632,
+    "issue #22's 1570 px pane: 632 px of text",
   );
 });
 
-test("body and wide share one start line; wide runs past the text's end from a 760 px container", () => {
-  // RS-33 D1 (DG-372) replaced DG-247's "body and wide are one column with the same edges":
-  // they keep one left edge, and wide extends to the end gutter or across the lane.
+test("body and wide share one centre; wide extends symmetrically beyond the text", () => {
+  // The tracks have distinct edges and equal centres, independent of navigation panels.
   for (const pane of [
-    390, 640, 759, 760, 959, 960, 1039, 1040, 1207, 1208, 1718,
+    390, 632, 640, 759, 760, 959, 960, 1039, 1040, 1207, 1208, 1718,
   ]) {
     const drawn = cssFrame(CSS, pane);
-    assert.equal(drawn.wideStart, drawn.textStart, `${pane}px: one left edge`);
+    assert.equal(
+      drawn.wideStart + drawn.wideEnd,
+      drawn.textStart + drawn.textEnd,
+      `${pane}px: one centre`,
+    );
     if (pane >= 760)
       assert.ok(drawn.wideEnd > drawn.textEnd, `${pane}px: wide past the text`);
   }

@@ -54,8 +54,15 @@ export interface PreviewSection {
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 const PROSE = '[data-slot="documentation-prose"]';
-/** What the Web reader draws beside the text, not from it (DG-378). */
-const NOT_TEXT = "svg, [data-web-footnote-copy], [data-web-end]";
+/** Reader furniture is not authored text, including metadata beneath a promoted title. */
+const NOT_TEXT = [
+  "svg",
+  "[data-web-footnote-copy]",
+  "[data-web-end]",
+  "[data-web-heading-anchor]",
+  "[data-web-heading-status]",
+  '[data-slot="atlas-web-hero"][data-variant="masthead"] :is([data-part="eyebrow"], [data-part="subtitle"], [data-part="strip"], [data-part="since"])',
+].join(", ");
 
 /**
  * The rendered text's fragments under `root`, in reading order: `root` itself when it is the

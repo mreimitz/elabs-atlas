@@ -21,6 +21,7 @@ import type { MenuGroup, MenuSection, WebMenu } from "./web-menu";
 export const OUTLINE_LABELS = {
   nav: "Contents",
   contents: "Contents",
+  sections: "Sections",
   figures: "Figures",
   tabs: "Outline",
   editSection: "Edit this section",

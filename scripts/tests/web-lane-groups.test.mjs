@@ -278,13 +278,13 @@ test("comment anchors address the blocks inside a group as they address the flat
   assert.deepEqual(inGroup, anchorsOf(flat));
 });
 
-test("with a lane the group spans text and lane and its stack stands in the lane; without one neither draws a box", async () => {
+test("notes stay in flow at every width without a reserved lane", async () => {
   const markup = await draw(TEXT);
   for (const [pane, lane] of [
     [800, false],
-    [1000, true],
+    [1000, false],
     [1100, false],
-    [1600, true],
+    [1600, false],
   ]) {
     const { document, style } = styledAt(
       css,
@@ -321,7 +321,7 @@ test("with a lane the group spans text and lane and its stack stands in the lane
   }
 });
 
-test("a group of figures alone takes effect only once one of them earned the lane", async () => {
+test("figure groups stay in flow even with a previously margin-sized figure", async () => {
   const markup = (size) => `<div data-presentation="web">
     <div data-slot="documentation-prose" data-variant="document">
       <div data-web-lane-group="paragraph#0" data-role="paragraph" data-conditional="" style="--atlas-lane-rows:1">
@@ -330,7 +330,7 @@ test("a group of figures alone takes effect only once one of them earned the lan
       </div>
     </div></div>`;
   for (const [size, active] of [
-    ["margin", true],
+    ["margin", false],
     ["wide", false],
     ["body", false],
   ]) {

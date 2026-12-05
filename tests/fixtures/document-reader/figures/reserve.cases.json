@@ -23,7 +23,7 @@
     "viewport": 900,
     "expected": {
       "source": "known",
-      "track": "margin",
+      "track": "body",
       "width": 234,
       "height": 630
     }

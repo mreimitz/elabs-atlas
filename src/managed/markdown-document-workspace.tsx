@@ -165,6 +165,8 @@ import {
 } from "./bundle-parts";
 import { BundlePartsList } from "./bundle-parts-list";
 import { DocumentContents } from "./document-contents-panel";
+import { bodyWords } from "./document-web/reading-time";
+import { useIncludedWords } from "./document-web/include-words";
 import { CommentsReader } from "../comments/comments-reader";
 import { popTopLayer } from "../shell/layer-stack";
 import { FloatingComposer } from "../comments/floating-composer";
@@ -522,7 +524,7 @@ export function MarkdownPreview({
   margin?: boolean;
   /**
    * DG-248: the Web presentation's section navigation, held at the top of the pane as it scrolls.
-   * DG-375: the outline rail from a 1040 px pane, the Contents bar below (`WebSectionMenu`).
+   * The reader docks its outline in the shared inspector; standalone previews keep a compact bar.
    */
   menu?: ReactNode;
   /** DG-284: whose reading place the pane keeps (`reading-anchor.ts`); absent: none is kept. */
@@ -575,7 +577,7 @@ export function MarkdownPreview({
         <h2 id={id} className="sr-only">
           {MARKDOWN_WORKSPACE_LABELS.preview}
         </h2>
-        {/* DG-375: beside the outline rail the header starts with the text (`web-outline.css`). */}
+        {/* The approval summary follows the centred prose measure. */}
         {web && header ? (
           <div data-slot="markdown-preview-header" className="px-6">
             {header}
@@ -1482,7 +1484,7 @@ export function DocumentPreview({
   const bundle = useHoldsParts();
   if (picture !== null) return <ImagePreview source={picture} />;
   if (template) return <TemplatePreviewPane />;
-  const withContents = contents && !bundle && view === "paged";
+  const withContents = contents && !bundle;
   // DG-163: the paged view, when chosen and when the page knows the document's name.
   if (view === "paged" && paged) {
     const pages = (
@@ -1519,7 +1521,13 @@ export function DocumentPreview({
       </CommentMarginContext.Provider>
     </ReadingOverlayContext.Provider>
   );
-  return withContents ? <DocumentContents>{text}</DocumentContents> : text;
+  return withContents ? (
+    <IndexedDocumentContents presentation={view === "web" ? "web" : undefined}>
+      {text}
+    </IndexedDocumentContents>
+  ) : (
+    text
+  );
 }
 
 /** Whether the edited text is a research bundle with parts (its preview is `BundlePreview`). */
@@ -1564,12 +1572,24 @@ function useReadingPlace(): ReadingPlace | null {
  * DG-284 (RS-24 §4, "Canonical heading index"): the pages' contents panel over the document's
  * own heading index, the one the Web section menu reads.
  */
-function IndexedDocumentContents({ children }: { children: ReactNode }) {
+function IndexedDocumentContents({
+  children,
+  presentation,
+}: {
+  children: ReactNode;
+  presentation?: "web";
+}) {
   const text = useMarkdownText();
   const { references } = useContext(PreviewReferencesContext);
   const name = useContext(PagedInputContext)?.name ?? "";
   const menu = useWebMenu(text, references, name);
-  return <DocumentContents menu={menu}>{children}</DocumentContents>;
+  const ownWords = useMemo(() => bodyWords(text), [text]);
+  const words = ownWords + useIncludedWords(text, references);
+  return (
+    <DocumentContents menu={menu} presentation={presentation} words={words}>
+      {children}
+    </DocumentContents>
+  );
 }
 
 /** DG-163: what the paged view needs beyond the text, from the page. */

@@ -377,7 +377,10 @@ export function ThreadView({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="col-span-2 flex flex-col gap-3 px-3 pb-3">
+      <div
+        data-slot="comment-thread-body"
+        className="col-span-2 flex flex-col gap-3 px-3 pb-3"
+      >
         {first ? (
           <Text as="span" variant="meta" tone="muted">
             <Written entry={first} />

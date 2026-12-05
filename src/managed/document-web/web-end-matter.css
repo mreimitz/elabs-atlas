@@ -7,14 +7,6 @@
 [data-presentation="web"] [data-web-footnote-copy] {
   display: none;
 }
-@container atlas-web ((width >= 960px) and (width < 1040px)) or (width >= 1208px) {
-  [data-presentation="web"]
-    [data-web-lane-group]:not([data-conditional])
-    > [data-web-lane-stack]
-    > [data-web-footnote-copy] {
-    display: block;
-  }
-}
 /* A heading's copy, hidden, does not take the heading's place before the block that follows. */
 [data-presentation="web"]
   [data-web-block][data-role="heading"]
@@ -162,5 +154,20 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-presentation="web"] [data-web-heading-anchor] {
     transition: opacity 150ms ease-out;
+  }
+}
+
+/* A promoted authored title keeps its section link beside the title, outside its words. */
+[data-presentation="web"] [data-slot="web-title-heading"] {
+  padding-inline-end: 2rem;
+}
+[data-presentation="web"]
+  [data-slot="web-title-heading"]
+  > [data-web-heading-anchor] {
+  inset-block-start: 0.625rem;
+}
+@container atlas-web (width >= 760px) {
+  [data-presentation="web"] [data-slot="web-title-heading"] {
+    padding-inline-end: 0;
   }
 }

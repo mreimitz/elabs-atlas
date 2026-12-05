@@ -146,7 +146,7 @@ test("DG-253, DG-372: asides and a margin callout are notes on the body track wi
   );
 });
 
-test("DG-372, DG-378: the footnotes list is the role table's footnotes block, on the body track at every width; with a lane its note stands beside the paragraph that refers to it", async () => {
+test("DG-372, DG-378: the footnotes list is the role table's footnotes block, on the body track at every width; its inline copy stays hidden and the note remains in the list", async () => {
   const markup = await draw("A claim.[^n]\n\n[^n]: The note.\n");
   const wrapper = wrapperOf(markup, "footnotes#0");
   assert.match(wrapper ?? "", /data-role="footnotes"/);
@@ -165,9 +165,9 @@ test("DG-372, DG-378: the footnotes list is the role table's footnotes block, on
   // neither box draws and the copy is not drawn. The list is on the body track at every width.
   for (const [pane, lane] of [
     [800, false],
-    [1000, true],
+    [1000, false],
     [1100, false],
-    [1600, true],
+    [1600, false],
   ]) {
     const { document, style } = styledAt(
       css,

@@ -1,21 +1,7 @@
-/* DG-247, DG-372: the Web presentation's grid. The preview pane is an inline-size container
- * (`atlas-web`); the document's prose is one grid with the named lines full, wide, body and, when
- * there is a lane, lane. DG-372 (RS-33 contract 1, "the frame") replaced DG-247's one shared
- * column (68ch to 64rem) with the reader's frame: a 608 px text track, a 40 px gap, a 280 px lane
- * (at least 200) when the document area is at least 960 px, a 248 px rail column from a 1040 px
- * container (empty until the outline rail, DG-375), gutters of 48 and 40 (20 and 20 below a
- * 760 px area). Body and wide share one start line at every width. `reader-frame.ts`
- * (`resolveFrame`) is the same frame as a function; `scripts/tests/web-reader-frame.test.mjs`
- * resolves these templates at every width and proves they draw its edges and
- * `tests/fixtures/document-reader/frame/tracks.cases.json`. The margin track is back with the lane
- * (DG-372 reverses DG-253 there): a margin block marked `data-lane-track="margin"` takes it; with
- * no lane it stays a note on the body track.
- * Each block sits in a wrapper that names its track (`web-layout-extension.tsx`); a node without one stays on the body track.
- * Container queries only, never `@media`: the grid follows the pane, not the window. Every rule
- * is scoped to `[data-presentation="web"]`, which the paged view and the PDF never draw, and
- * Paged.js is never given this file; the one exception is a product page (DG-311), whose column
- * keeps the Web view's earlier gutter and measure (RS-33 contract 1 section 7: its own two
- * variables, unchanged) and whose name and lead keep their own title and dek sizes. */
+/* The document Web reader uses centred body and wide tracks, with Contents in the shared
+ * right inspector (owner decision 2026-12-04). The frame follows its pane through container
+ * units, including when an inspector takes space. Pages/PDF never load these rules. Product
+ * and project profiles retain their own measure and typography. */
 
 /* The reading pane: the container, on the card surface (RS-33 D4, tokens.json `surfaces`). */
 [data-slot="markdown-preview"][data-presentation="web"] {
@@ -30,89 +16,24 @@
   --atlas-web-measure: clamp(68ch, 80cqw, 64rem);
 }
 
-/* The frame, one template per range of container widths (`resolveFrame`). The gap between text
- * and lane is a track of its own, so the grid has no column gap; rows have none either, spacing
- * is by role (below). `--atlas-reader-pad-start` and `-end` are the distances from the full
- * track's edges to the wide track's, for a block on the full track that keeps its text on the
- * page's tracks. Below a 760 px area: gutters of 20 and 20, the text up to 608 px, wide to the
- * end gutter. */
+/* Owner decision 2026-12-04: prose and wide blocks share the reader's centre. Navigation
+ * lives in the right inspector; notes stay in flow. Flexible outer gutters surround a bounded
+ * wide track, whose equal inner wings centre the narrower prose. There is no breakpoint that
+ * changes the alignment model. Full-track blocks reuse the wide track's symmetric gutters. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"] {
-  --atlas-reader-pad-start: 20px;
-  --atlas-reader-pad-end: 20px;
+  --atlas-reader-wing: max(0px, (min(928px, 100cqi - 40px) - 632px) / 2);
+  --atlas-reader-pad-start: max(20px, (100cqi - 928px) / 2);
+  --atlas-reader-pad-end: max(20px, (100cqi - 928px) / 2);
   display: grid;
   gap: 0;
   grid-template-columns:
-    [full-start] 20px
-    [body-start wide-start] minmax(0, 608px)
-    [body-end] minmax(0, 1fr)
-    [wide-end] 20px
+    [full-start] minmax(20px, 1fr)
+    [wide-start] var(--atlas-reader-wing)
+    [body-start] minmax(0, 632px)
+    [body-end] var(--atlas-reader-wing)
+    [wide-end] minmax(20px, 1fr)
     [full-end];
-}
-/* From 760 px: gutters of 48 and 40; wide (no lane) runs to the end gutter. */
-@container atlas-web (width >= 760px) {
-  [data-presentation="web"]
-    [data-slot="documentation-prose"][data-variant="document"] {
-    --atlas-reader-pad-start: 48px;
-    --atlas-reader-pad-end: 40px;
-    grid-template-columns:
-      [full-start] 48px
-      [body-start wide-start] minmax(0, 608px)
-      [body-end] minmax(0, 1fr)
-      [wide-end] 40px
-      [full-end];
-  }
-}
-/* From 960 px (no rail): the lane, and the block (gutters, text, gap, lane) centred on a whole
- * pixel once it reaches its 1016 px. */
-@container atlas-web (width >= 960px) {
-  [data-presentation="web"]
-    [data-slot="documentation-prose"][data-variant="document"] {
-    --atlas-reader-centre: round(down, max(0px, (100cqi - 1016px) / 2), 1px);
-    --atlas-reader-pad-start: calc(var(--atlas-reader-centre) + 48px);
-    --atlas-reader-pad-end: max(
-      40px,
-      100cqi - 976px - var(--atlas-reader-centre)
-    );
-    grid-template-columns:
-      [full-start] calc(var(--atlas-reader-centre) + 48px)
-      [body-start wide-start] 608px
-      [body-end] 40px
-      [lane-start] minmax(200px, 280px)
-      [lane-end wide-end] minmax(40px, 1fr)
-      [full-end];
-  }
-}
-/* From 1040 px: the rail column; the area beside it has no lane until 1208 px. */
-@container atlas-web (width >= 1040px) {
-  [data-presentation="web"]
-    [data-slot="documentation-prose"][data-variant="document"] {
-    --atlas-reader-pad-start: 48px;
-    --atlas-reader-pad-end: 40px;
-    grid-template-columns:
-      [rail-start] 248px
-      [rail-end full-start] 48px
-      [body-start wide-start] minmax(0, 608px)
-      [body-end] minmax(0, 1fr)
-      [wide-end] 40px
-      [full-end];
-  }
-}
-/* From 1208 px: rail and lane. */
-@container atlas-web (width >= 1208px) {
-  [data-presentation="web"]
-    [data-slot="documentation-prose"][data-variant="document"] {
-    --atlas-reader-pad-start: 48px;
-    --atlas-reader-pad-end: max(40px, 100cqi - 1224px);
-    grid-template-columns:
-      [rail-start] 248px
-      [rail-end full-start] 48px
-      [body-start wide-start] 608px
-      [body-end] 40px
-      [lane-start] minmax(200px, 280px)
-      [lane-end wide-end] minmax(40px, 1fr)
-      [full-end];
-  }
 }
 
 /* The body track is the default; :where() keeps it below every track rule. */
@@ -198,51 +119,6 @@
   > [data-web-block]:first-child {
   --atlas-space-before: inherit;
 }
-@container atlas-web ((width >= 960px) and (width < 1040px)) or (width >= 1208px) {
-  [data-presentation="web"] [data-web-lane-group]:not([data-conditional]),
-  [data-presentation="web"]
-    [data-web-lane-group][data-conditional]:has(
-      > [data-web-lane-stack] > [data-size="margin"]
-    ) {
-    display: grid;
-    grid-column: body-start / lane-end;
-    grid-template-columns: subgrid;
-    grid-template-rows: repeat(var(--atlas-lane-rows, 1), auto) 1fr;
-    align-items: start;
-  }
-  [data-presentation="web"]
-    [data-web-lane-group]:not([data-conditional])
-    > [data-web-lane-stack],
-  [data-presentation="web"]
-    [data-web-lane-group][data-conditional]:has(
-      > [data-web-lane-stack] > [data-size="margin"]
-    )
-    > [data-web-lane-stack] {
-    display: flex;
-    flex-direction: column;
-    grid-column: lane;
-    grid-row: 1 / -1;
-    margin-block-start: 0;
-  }
-  /* Inside a group the space above is the group's; its first block and the stack's first start
-   * at its top, so the margin block's top is its anchor's. */
-  [data-presentation="web"]
-    [data-web-lane-group]:is(
-      :not([data-conditional]),
-      :has(> [data-web-lane-stack] > [data-size="margin"])
-    )
-    > :first-child,
-  [data-presentation="web"]
-    [data-web-lane-group]:is(
-      :not([data-conditional]),
-      :has(> [data-web-lane-stack] > [data-size="margin"])
-    )
-    > [data-web-lane-stack]
-    > :first-child {
-    margin-block-start: 0;
-  }
-}
-
 /* A band and a dark quote on the full track: their own children take the same tracks
  * (subgrid), so their text keeps the body measure while the fill spans the width. */
 @container atlas-web (width >= 40rem) {
@@ -431,8 +307,8 @@
 
 /* Headings: Markdown `#` is a chapter (h2), `##` a section (h3), `###` a subsection (h4) in the
  * Web presentation (RS-33 contract 3 section 1; `documentation-markdown.tsx`, `headingBase`;
- * the Pages view and the PDF keep h3, h4 and h5). Chapter 30/36, tracking -0.012em; section
- * 22/28; subsection 17/24; all 600, balanced, on the strong foreground token (`--foreground-1`,
+ * the Pages view and the PDF keep h3, h4 and h5). Chapter 28/34, tracking -0.012em; section
+ * 22/28; subsection 18/26; all 600, balanced, on the strong foreground token (`--foreground-1`,
  * the theme's ordered neutral ramp). Below a 640 px container: chapter 24/30, section 20/26.
  * The paged view and the PDF keep the document scale: this file is never theirs. */
 [data-presentation="web"]
@@ -450,8 +326,8 @@
   > [data-web-block]
   > h2 {
   margin-block-start: 4.5rem;
-  font-size: 1.875rem;
-  line-height: 2.25rem;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
   letter-spacing: -0.012em;
 }
 [data-presentation="web"]
@@ -466,8 +342,8 @@
   [data-slot="documentation-prose"][data-variant="document"]
   > [data-web-block]
   > h4 {
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
+  font-size: 1.125rem;
+  line-height: 1.625rem;
 }
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
@@ -537,17 +413,17 @@
   color: var(--muted-foreground);
 }
 
-/* Body 19/31 (17/28 below a 640 px container), lead 22/33 (19/28), tables 16/26, captions
+/* Body 18/29 (17/28 below a 640 px container), lead 20/30 (19/28), tables 16/26, captions
  * 14/20 with 10 px above, list items 8 px apart, inline code 0.9em of its text. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"] {
-  font-size: 1.1875rem;
-  line-height: 1.9375rem;
+  font-size: 1.125rem;
+  line-height: 1.8125rem;
 }
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
   p {
-  line-height: 1.9375rem;
+  line-height: 1.8125rem;
 }
 /* The renderer's paragraphs, lists and quotes carry the 14 px `text-body` role of the prose
  * components, which beats the size they would inherit: the Web body sets it on them. Tables,
@@ -574,8 +450,8 @@
   > [data-web-block]
   > :is(ul, ol, blockquote)
   :is(p, li) {
-  font-size: 1.1875rem;
-  line-height: 1.9375rem;
+  font-size: 1.125rem;
+  line-height: 1.8125rem;
 }
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
@@ -615,8 +491,8 @@
   > [data-web-lane-group]
   > [data-web-block][data-role="lead"]
   :is(p, li) {
-  font-size: 1.375rem;
-  line-height: 2.0625rem;
+  font-size: 1.25rem;
+  line-height: 1.875rem;
 }
 @container atlas-web (width < 40rem) {
   [data-presentation="web"]
@@ -732,15 +608,15 @@
 [data-presentation="web"] .atlas-web-hero [data-part="text"] > * {
   margin: 0;
 }
-/* DG-372 (RS-33 contract 1, `tokens.json`): the main title 44/48, 600, tracking -0.02em, on the
+/* DG-372 (RS-33 contract 1, `tokens.json`): the main title 36/42, 600, tracking -0.02em, on the
  * strong foreground token; 32/36 below a 640 px container (DG-285 had 40/44). It is styled by its
  * `data-part="title"` hook, whatever its element. */
 [data-presentation="web"]
   .atlas-web-hero[data-position="main"]
   [data-part="title"] {
-  font-size: 2.75rem;
+  font-size: 2.25rem;
   font-weight: 600;
-  line-height: 3rem;
+  line-height: 2.625rem;
   letter-spacing: -0.02em;
   color: var(--foreground-1);
   text-wrap: balance;

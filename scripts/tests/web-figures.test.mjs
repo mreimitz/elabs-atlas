@@ -695,7 +695,7 @@ test("DG-374: in a Web block every figure has one frame, its size class, its num
   assert.deepEqual(Object.fromEntries(report), {
     "image#0": "wide",
     "image#1": "body",
-    "image#2": "margin",
+    "image#2": "body",
     "image#3": "body",
     "diagram#0": "wide",
   });
@@ -710,8 +710,8 @@ test("DG-374: in a Web block every figure has one frame, its size class, its num
   );
   assert.equal(window0.style.width, `${wide.drawnWidth}px`);
   assert.equal(window0.style.maxWidth, "100%");
-  assert.equal(frames[2].getAttribute("data-track"), "margin");
-  assert.match(frames[2].className, /(^| )p-4\.5( |$)/);
+  assert.equal(frames[2].getAttribute("data-track"), "body");
+  assert.match(frames[2].className, /(^| )p-7( |$)/);
   assert.match(frames[0].className, /p-7/);
   // The theme's radius scale, never a hard-coded radius.
   assert.match(frames[0].className, /rounded-xl border border-border bg-muted/);

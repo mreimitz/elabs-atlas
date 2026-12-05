@@ -1,10 +1,5 @@
-/* DG-375 (RS-33 contract 3 §3, decision D3): the outline rail and the narrow Contents bar of the
- * Web presentation (`web-outline-rail.tsx`, `web-section-menu.tsx`). The reading pane is the
- * `atlas-web` container (`web-grid.css`): from 1040 px its frame has a 248 px rail column, empty
- * in the prose grid, and the rail stands over it, held at the top of the pane with its own
- * scroll; below 1040 px the rail is not drawn and the 40 px Contents bar is. Container queries,
- * never the window's width. Colours and surfaces are the theme's tokens. The Pages view and the
- * PDF never draw either. */
+/* The Web outline uses the shared right Contents/Comments inspector. The reader itself
+ * reserves no navigation track. All colours follow the active theme. */
 
 /* The holder stays at the top of the pane and takes no room; the rail hangs from it. */
 [data-presentation="web"] [data-slot="web-outline"] {
@@ -15,19 +10,17 @@
   height: 0;
 }
 
-@container atlas-web (width >= 1040px) {
-  [data-presentation="web"] [data-slot="web-outline"] {
-    display: block;
-  }
-  [data-presentation="web"] [data-slot="web-section-menu"] {
-    display: none;
-  }
-  /* What the pane draws above the prose (the approval summary) starts with the text, beside the
-   * rail, not under it: the rail column and the frame's start gutter. */
-  [data-presentation="web"]:has([data-slot="web-outline"])
-    [data-slot="markdown-preview-header"] {
-    padding-inline-start: 296px;
-  }
+/* The shared right inspector owns the outline. Standalone previews keep their compact
+ * Contents control, without an in-reader rail at any width. */
+[data-presentation="web"] [data-slot="web-outline"][data-docked] {
+  display: block;
+  position: static;
+  height: 100%;
+}
+[data-presentation="web"] [data-slot="markdown-preview-header"] {
+  width: min(632px, calc(100% - 40px));
+  margin-inline: auto;
+  padding-inline: 0;
 }
 
 [data-presentation="web"] [data-slot="web-outline-rail"] {
@@ -46,6 +39,13 @@
   line-height: 20px;
 }
 
+[data-presentation="web"] [data-slot="web-outline-rail"][data-docked] {
+  position: static;
+  width: 100%;
+  height: 100%;
+  padding: 4px 0;
+  background-color: transparent;
+}
 [data-presentation="web"] [data-slot="web-outline-tabs"] {
   margin-block-end: 14px;
 }
@@ -217,4 +217,13 @@
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
+}
+
+/* An overlaid inspector uses touch-sized, wrapping navigation rows. */
+[data-slot="document-contents"][data-overlay]
+  [data-presentation="web"]
+  :is([data-slot="web-outline-entry"], [data-slot="web-outline-figure"]) {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

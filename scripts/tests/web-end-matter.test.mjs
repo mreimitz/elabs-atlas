@@ -160,13 +160,13 @@ test("the end matter comes in the contract's order: notes, assets, the closing b
   }
 });
 
-test("the assets sit in the lane beside the notes where the frame has one, on the text track after them otherwise; previous and next and the colophon on the text track", () => {
+test("assets follow the notes on the text track at every width; previous, next and colophon stay on that track", () => {
   const markup = draw(TEXT);
   for (const [pane, lane] of [
     [800, false],
-    [1000, true],
+    [1000, false],
     [1100, false],
-    [1600, true],
+    [1600, false],
   ]) {
     const { document, style } = styledAt(CSS, pane, html(markup));
     const assets = document.querySelector('[data-web-end="assets"]');
@@ -296,9 +296,9 @@ test("each footnote is copied beside the block that first refers to it, through 
     assert.equal(markup.split(id).length - 1, 1, id);
   for (const [pane, lane] of [
     [800, false],
-    [1000, true],
+    [1000, false],
     [1100, false],
-    [1600, true],
+    [1600, false],
   ]) {
     const { document, style } = styledAt(CSS, pane, html(markup));
     const copies = Array.from(

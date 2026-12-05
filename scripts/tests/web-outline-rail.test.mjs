@@ -92,7 +92,56 @@ const { readingMinutes } = await load(
   "src/managed/document-web/reading-time.ts",
 );
 
+const { headingLinesExtension } = await load(
+  "src/managed/bundle-parts-extension.tsx",
+);
 const menuOf = (text) => deriveWebMenu(text, () => null, "");
+
+test("a lone authored title wins over a shorter workspace name without being repeated", () => {
+  const text =
+    "# Delivery plan for the analytics programme {#plan}\n\n## Scope\n\nA readable paragraph.";
+  const render = (source) =>
+    new JSDOM(
+      renderToStaticMarkup(
+        h(DocumentationMarkdown, {
+          text: source,
+          variant: "document",
+          extensions: [
+            ...bodyExtensionsOf(source, null, { images: null }),
+            headingLinesExtension,
+            readerWebLayoutExtension(source, { name: "Plan" }, null),
+          ],
+        }),
+      ),
+    ).window.document;
+  const page = render(text);
+  assert.equal(page.querySelectorAll("h1").length, 1);
+  assert.equal(
+    page.querySelector("h1").textContent.trim(),
+    "Delivery plan for the analytics programme",
+  );
+  assert.equal(
+    [...page.querySelectorAll("h2, h3")].filter((node) =>
+      node.textContent.includes("Delivery plan"),
+    ).length,
+    0,
+  );
+  assert.ok(
+    page.querySelector("h1").hasAttribute("data-heading-line"),
+    "the authored anchor is preserved",
+  );
+  const explicit = render(`---\ntitle: Explicit title\n---\n\n${text}`);
+  assert.equal(
+    explicit.querySelector("h1").textContent.trim(),
+    "Explicit title",
+  );
+  assert.ok(
+    [...explicit.querySelectorAll("h2, h3")].some((node) =>
+      node.textContent.includes("Delivery plan"),
+    ),
+    "a distinct heading under an explicit title stays authored content",
+  );
+});
 
 /**
  * The Web view draws a heading's `{#id}` as no element id (DG-137): the menu's ids name the
@@ -368,29 +417,23 @@ test("20 chapters of 8 sections: one open chapter, 28 entries, the rail scrolls 
   assert.match(railRule, /font-size:\s*14px;\s*line-height:\s*20px/);
 });
 
-test("the stylesheet: rail from 1040 px, the bar below; theme tokens only, no !important", () => {
+test("the stylesheet: outline docks in the inspector without a width-dependent left rail", () => {
   const css = readFileSync(
     `${root}src/managed/document-web/web-outline.css`,
     "utf8",
   );
-  const wide = css.match(
-    /@container atlas-web \(width >= 1040px\) \{([\s\S]*?)\n\}/,
-  )?.[1];
-  assert.ok(wide, "a 1040 px container query");
+  assert.doesNotMatch(css, /@container atlas-web/);
   assert.match(
-    wide,
-    /\[data-slot="web-outline"\]\s*\{\s*display:\s*block;/,
-    "the rail shows from 1040 px",
+    css,
+    /\[data-slot="web-outline"\]\[data-docked\]\s*\{\s*display: block;\s*position: static;/,
   );
   assert.match(
-    wide,
-    /\[data-slot="web-section-menu"\]\s*\{\s*display:\s*none;/,
-    "the bar does not",
+    css,
+    /\[data-slot="web-outline-rail"\]\[data-docked\]\s*\{\s*position: static;\s*width: 100%;/,
   );
   assert.match(
     css,
     /^\[data-presentation="web"\] \[data-slot="web-outline"\] \{\s*display: none;/m,
-    "below 1040 px no rail",
   );
   assert.doesNotMatch(css, /!important/);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/i);

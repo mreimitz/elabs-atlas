@@ -2,9 +2,9 @@
  * `masthead`, drawn by `masthead-extension.tsx`) and the lead under it. Only under
  * `[data-presentation="web"]`: the paged view and the PDF never draw it.
  *
- * Sizes from the RS-33 prototype: 56 px above, 28 px below and a rule under it; the eyebrow, the
+ * Reading opening: 32 px above, 24 px below and a rule under it; the eyebrow, the
  * title (its type is the frame's title rule in web-grid.css), the dek 21/30 (19/28 on a phone),
- * then the trust strip 24 px under it, 14/20, gaps of 8 by 14. Title, dek and lead keep the text
+ * then the trust strip 16 px under it, 14/20, gaps of 8 by 14. Title, dek and lead keep the text
  * measure; the strip may run across the wide track. At 1440 by 900 a two-line title, a two-line
  * dek and a one-line strip come to about 330 px, under the 400 px cap.
  *
@@ -22,7 +22,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: 1.5rem;
-  padding-block: 3.5rem 1.75rem;
+  padding-block: 2rem 1.5rem;
   border-block-end: 1px solid var(--border);
 }
 @container atlas-web (width < 40rem) {
@@ -40,7 +40,7 @@
 [data-presentation="web"]
   .atlas-web-hero[data-position="main"][data-variant="masthead"]
   :is([data-part="eyebrow"], [data-part="title"], [data-part="subtitle"]) {
-  max-width: 38rem;
+  max-width: 39.5rem;
 }
 [data-presentation="web"]
   .atlas-web-hero[data-position="main"][data-variant="masthead"]
@@ -75,7 +75,7 @@
   .atlas-web-hero[data-position="main"][data-variant="masthead"]
   [data-part="strip"] {
   gap: 0.5rem 0.875rem;
-  margin-block-start: 1.5rem;
+  margin-block-start: 1rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
@@ -171,7 +171,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  max-width: 38rem;
+  max-width: 39.5rem;
   margin-block-start: 1.75rem;
   color: var(--foreground);
   font-size: 1.375rem;

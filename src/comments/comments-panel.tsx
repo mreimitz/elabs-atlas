@@ -136,7 +136,13 @@ function useSearch(documentId: string): string {
   return state.documentId === documentId ? state.query : "";
 }
 
-function ListFilters({ query }: { query: string }) {
+function ListFilters({
+  query,
+  reading = false,
+}: {
+  query: string;
+  reading?: boolean;
+}) {
   const filter = useComments((s) => s.filter);
   const sort = useComments((s) => s.sort);
   return (
@@ -164,7 +170,9 @@ function ListFilters({ query }: { query: string }) {
               icon={<ListFilter />}
               variant={
                 filter.people === "everyone" && sort === "position"
-                  ? "outline"
+                  ? reading
+                    ? "ghost"
+                    : "outline"
                   : "secondary"
               }
               size="icon-sm"
@@ -206,6 +214,7 @@ function ListFilters({ query }: { query: string }) {
         </DropdownMenu>
       </div>
       <ToggleGroup
+        data-slot="comments-status-filter"
         type="single"
         variant="segmented"
         size="sm"
@@ -546,9 +555,12 @@ function ThreadList({
 export function CommentsPanelBody({
   start,
   readOnly = false,
+  appearance = "panel",
 }: {
   start?: PanelStart;
   readOnly?: boolean;
+  /** The document's flat conversation treatment; other inspectors keep their card presentation. */
+  appearance?: "panel" | "reading";
 }) {
   const composer = useComments((s) => s.composer);
   const host = useComments((s) => s.host);
@@ -564,6 +576,7 @@ export function CommentsPanelBody({
     <div
       className="bg-surface-muted flex h-full min-h-0 flex-1 flex-col"
       data-slot="comments-body"
+      data-appearance={appearance}
     >
       <div
         className={cn(
@@ -625,7 +638,7 @@ export function CommentsPanelBody({
         ) : start && !readOnly ? (
           <AddField start={start} busy={busy} />
         ) : null}
-        <ListFilters query={query} />
+        <ListFilters query={query} reading={appearance === "reading"} />
       </div>
       <ThreadList
         query={query}

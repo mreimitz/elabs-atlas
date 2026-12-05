@@ -25,6 +25,11 @@ const storage = new Map();
 
 before(async () => {
   window = installEditorDom();
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   window.matchMedia = (query) => ({
     matches: false,
     media: query,
@@ -184,13 +189,13 @@ async function settle() {
     await React.act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 }
 
-async function mount(content) {
+async function mount(content, props = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const reactRoot = client.createRoot(host);
   const render = (next) =>
     React.act(async () => {
-      reactRoot.render(React.createElement(M.DocumentContents, null, next));
+      reactRoot.render(React.createElement(M.DocumentContents, props, next));
     });
   await render(content);
   await settle();
@@ -261,7 +266,7 @@ const link = (host, text) =>
 const marked = (host) =>
   host.querySelector('[aria-current="location"]')?.textContent;
 const closeButton = (panel) =>
-  panel.querySelector('button[aria-label="Close inspector"]');
+  panel.querySelector('button[aria-label="Close document panel"]');
 const press = (element) =>
   React.act(async () => {
     element.dispatchEvent(
@@ -293,7 +298,7 @@ test("contents panel: lists the page's chapters and sections right of the page a
   assert.equal(layout.lastElementChild, panel);
   // DG-272: the diagram panels' chrome; its title and X sit above the list, which scrolls on
   // its own. Where the page offers no comments there is no tab list.
-  assert.ok(panel.querySelector('[data-slot="inspector-panel"]'));
+  assert.ok(panel.querySelector('[data-slot="document-reader-panel"]'));
   const list = panel.querySelector('[data-slot="document-contents-list"]');
   assert.ok(list.querySelector('nav[data-slot="table-of-contents"]'));
   assert.ok(closeButton(panel));
@@ -556,13 +561,25 @@ test("DG-272: where the page offers comments, Contents and Comments are tabs of 
     const panel = () =>
       view.host.querySelector('[data-slot="document-contents"]');
     const title = () =>
-      panel().querySelector('[data-slot="inspector-panel"] h3')?.textContent;
+      panel().querySelector(
+        '[data-slot="document-panel-header"] [aria-selected="true"]',
+      )?.textContent;
     // The panel claims the dock: the page's own Comments panel stays out.
     assert.equal(M.commentsDock.get().claims, 1);
     assert.equal(panel().dataset.state, "open");
     assert.equal(panel().dataset.tab, "contents");
     const tabs = panel().querySelector('[role="tablist"]');
     assert.ok(tabs, "a tab list");
+    assert.equal(
+      tabs.closest('[data-slot="document-panel-header"]') !== null,
+      true,
+      "the tabs are the header",
+    );
+    assert.equal(
+      panel().querySelector('[data-slot="inspector-panel"]'),
+      null,
+      "no duplicated inspector title band",
+    );
     assert.deepEqual(
       [...tabs.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent),
       ["Contents", "Comments"],
@@ -627,6 +644,68 @@ test("DG-272: where the page offers comments, Contents and Comments are tabs of 
     // Unbinding also stops the list's polling.
     M.comments.unbind("d1");
     M.commentsDock.set({ offered: false, claims: 0 });
+  }
+});
+
+test("reading progress stays below the panel body and follows real scroll position through closing and reopening", async () => {
+  M.setStorageAccount({ tenantId: "t", id: "progress-reader" });
+  M.previewViewActions.setContents(true);
+  fakeLayout();
+  const view = await mount(
+    preview([
+      ["h3", "Introduction", 0],
+      ["h3", "Scope", 900],
+    ]),
+    { words: 1000 },
+  );
+  try {
+    const scroller = view.host.querySelector('[data-slot="markdown-preview"]');
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, value: 1400 },
+    });
+    const footer = view.host.querySelector(
+      '[data-slot="document-reading-progress"]',
+    );
+    assert.ok(footer, "a shared reading footer exists");
+    assert.equal(
+      footer.previousElementSibling.dataset.slot,
+      "document-panel-body",
+      "the footer is outside the scrolling tab content",
+    );
+    const progress = footer.querySelector('[role="progressbar"]');
+    assert.equal(progress.getAttribute("aria-label"), "Reading progress");
+    await React.act(async () => {
+      scroller.scrollTop = 500;
+      scroller.dispatchEvent(new window.Event("scroll"));
+    });
+    await settle();
+    assert.equal(progress.getAttribute("aria-valuenow"), "50");
+    assert.equal(progress.getAttribute("aria-valuetext"), "50% read");
+    assert.equal(
+      footer.querySelector('[data-slot="document-reading-status"]').textContent,
+      "50% read 2 min left",
+    );
+    await press(closeButton(view.host));
+    await settle();
+    assert.equal(footer.hidden, true, "closing the panel hides progress too");
+    scroller.scrollTop = 1000;
+    await press(
+      view.host.querySelector('[data-slot="document-contents-show"]'),
+    );
+    await settle();
+    assert.equal(footer.hidden, false);
+    assert.equal(
+      progress.getAttribute("aria-valuenow"),
+      "100",
+      "reopening measures the latest position",
+    );
+    assert.equal(
+      footer.querySelector('[data-slot="document-reading-status"]').textContent,
+      "100% read done",
+    );
+  } finally {
+    await view.unmount();
   }
 });
 

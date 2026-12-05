@@ -1,29 +1,10 @@
 /**
- * DG-373 (RS-33 contract 3 §2, decision D6): the Web presentation's layout with the masthead.
- *
- * `readerWebLayoutExtension` is the Web layout (`webLayoutExtension`) whose synthesised main hero
- * is drawn as the masthead: the default opening of every document whose body writes no main hero
- * and whose front matter names no `hero` variant. Such a document used to open with its kind's
- * RS-20 default hero; that default is gone (D6). A hero the author chose, in the body or by the
- * front matter's `hero`, draws as RS-20 defines, unchanged.
- *
- * The masthead takes the hero's title (or the body's first heading when it repeats the title),
- * its eyebrow from the kind's label and the front matter's `category`, the subtitle as its dek and
- * the trust strip (`TrustStrip`). The opening band's lead the hero would have taken as its dek is
- * drawn under the masthead as the document's lead paragraph, not inside it. The band's picture is
- * the masthead's picture only when `heroPicture` allows it (`MastheadPicture`); the band's brand
- * artwork decorates the masthead's corner at its own shape and is never stretched into a picture
- * box. The trust strip's facts are the page's (`useMastheadFacts`). The block keeps its placement
- * (`hero#main`) but is always on the wide track (contract 3 §2), whatever track the kind's default
- * hero variant would have taken: a split or cover default puts the hero on the full track, whose
- * padded subgrid would set the text off the body's start line and squeeze the lead into a gutter.
- *
- * DG-374 fix round 3 (RS-33 contract 2 §3): the masthead is drawn from the first paint with what
- * the text gives (eyebrow, the front matter's title, dek); its title from the page's name and its
- * strip's facts (owner, date) come with the page's document. Until it is there, the masthead of
- * a page (`place`, the page's document path) holds the height it was last drawn at
- * (`useRememberedBox`, under `masthead|d:<digest of the path>`), so a repeat visit does not push
- * the body down when they arrive.
+ * The Web layout's default typographic masthead. Explicit author-selected heroes keep their
+ * own presentation. The masthead uses the prose track; one with artwork that can accompany its
+ * text uses the wide track. The authored heading node keeps its anchors when used as the title.
+ * The trust strip reads page metadata and reference facts. An opening band's lead follows the
+ * masthead; its illustration is qualified by heroPicture and is never stretched. Remembered
+ * masthead height prevents late metadata from moving the body on a repeat visit.
  */
 import { useRef, type ReactNode } from "react";
 import {
@@ -37,15 +18,21 @@ import type {
 import { coverFields } from "../document-export/cover-fields";
 import { readFrontMatter } from "../document-front-matter";
 import { DocumentHero } from "./document-hero";
+import { WebHeadingAnchor } from "./web-end-matter-view";
 import { MastheadPicture, TrustStrip, type MastheadFacts } from "./masthead";
 import { refDigest } from "./figure-size-memory";
 import { bodyWords } from "./reading-time";
 import { useRememberedBox } from "./remembered-box";
-import { webLayoutExtension, type WebHeroMeta } from "./web-layout-extension";
+import {
+  webLayoutExtension,
+  type WebHeroMeta,
+  type WebTitleAnchor,
+} from "./web-layout-extension";
 
 /** The synthesised hero as the Web layout leaves it (`WebHeroNode` of web-layout-extension). */
 interface HeroNode extends MarkdownNode {
   type: "atlasWebHero";
+  titleAnchor?: WebTitleAnchor;
   webOffset?: number;
   hero: { title?: string; subtitle?: string };
   parts: { picture: boolean; background: boolean; heading: boolean };
@@ -53,6 +40,7 @@ interface HeroNode extends MarkdownNode {
 
 interface MastheadNode extends MarkdownNode {
   type: "atlasWebMasthead";
+  titleAnchor?: WebTitleAnchor;
   eyebrow?: string;
   title?: string;
   subtitle?: string;
@@ -128,6 +116,7 @@ function toMasthead(
       : null;
   const masthead: MastheadNode = {
     type: "atlasWebMasthead",
+    titleAnchor: hero.titleAnchor,
     position: hero.position,
     eyebrow: mastheadEyebrow(frontMatter),
     title: hero.hero.title,
@@ -152,7 +141,7 @@ function toMasthead(
   const { placement, wideTrack: _wide, ...rest } = block as Placed;
   const placed: Placed = {
     ...rest,
-    placement: { ...placement, track: "wide" },
+    placement: { ...placement, track: picture ? "wide" : "body" },
     children: [
       masthead,
       ...(lead.length
@@ -207,6 +196,20 @@ function WebMasthead({
       eyebrow={masthead.eyebrow}
       title={masthead.title}
       heading={heading}
+      headingAnchor={
+        masthead.titleAnchor
+          ? {
+              block: masthead.titleAnchor.block,
+              offset: masthead.titleAnchor.offset,
+              action: (
+                <WebHeadingAnchor
+                  id={masthead.titleAnchor.block.slice("heading ".length)}
+                  title={masthead.titleAnchor.title}
+                />
+              ),
+            }
+          : undefined
+      }
       subtitle={masthead.subtitle}
       picture={
         picture ? <MastheadPicture>{picture}</MastheadPicture> : undefined

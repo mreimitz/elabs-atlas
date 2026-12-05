@@ -535,7 +535,7 @@ test("DG-373: the masthead takes no byline; an opening band's art decorates its 
   assert.doesNotMatch(picture.section, /data-part="(?:background|decoration)"/);
 });
 
-test("DG-373: the masthead is on the wide track for every kind, so its text starts on the body's line", async () => {
+test("DG-373: the typographic masthead is on the body track for every kind", async () => {
   // RS-33 contract 3 §2 and contract 1: a split default (customer story, product description) put
   // the hero on the full track, whose padded subgrid set the text 65 px inside the body and drew
   // the lead in a 48 px gutter.
@@ -558,7 +558,7 @@ test("DG-373: the masthead is on the wide track for every kind, so its text star
     );
     const block = markup.match(/<div data-web-block="hero#main"[^>]*>/)?.[0];
     assert.ok(block, kind);
-    assert.match(block, /data-track="wide"/, kind);
+    assert.match(block, /data-track="body"/, kind);
     assert.doesNotMatch(block, /data-wide-track=/, kind);
     assert.match(
       markup,

@@ -626,23 +626,27 @@ const CONTENTS = 'data-slot="document-contents-layout"';
 const MENU = 'data-slot="web-section-menu"';
 
 test("DG-184: the contents panel stands beside a document only while reading it", () => {
-  // DG-252: the pages view is the one view left with the contents panel (Continuous is retired).
+  // Both reading modes use the shared right inspector. Editors and bundles keep their own chrome.
   ui.previewViewActions.setView("paged");
   assert.ok(page(PLAIN).includes(CONTENTS), "reading a document, paged");
-  // DG-248 (RS-20 contract §4): the Web view, the default, draws the section menu instead.
+  // Web retains its navigation controller, rendering the outline into that same inspector.
   ui.previewViewActions.setView("web");
   assert.equal(
     page(PLAIN).includes(CONTENTS),
-    false,
+    true,
     "reading a document in Web",
   );
   const chapters = page("# Design\n\nWords.\n\n# Flow\n\nWords.\n");
   assert.equal(
     chapters.includes(CONTENTS),
-    false,
+    true,
     "a document with chapters in Web",
   );
-  assert.ok(chapters.includes(MENU), "the Web view's section menu");
+  assert.equal(chapters.includes(MENU), false, "no duplicate Web contents bar");
+  assert.ok(
+    chapters.includes('data-slot="web-reader-navigation"'),
+    "Web keeps its outline controller",
+  );
   for (const [shown, markup] of [
     ["editing", page(PLAIN, { editable: true, mode: "edit" })],
     ["presenting", page(PLAIN, { presentation: true })],

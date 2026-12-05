@@ -63,6 +63,8 @@ export interface DocumentHeroProps {
   title?: string;
   /** A sub hero's section heading; a main hero's first body heading when it repeats `title`. */
   heading?: ReactNode;
+  /** A promoted authored title keeps its section link and source identity. */
+  headingAnchor?: { block: string; offset: number; action: ReactNode };
   subtitle?: string;
   /** The lead paragraphs: the hero's own, then an opening band's lead (P3). */
   dek?: ReactNode;
@@ -127,6 +129,7 @@ export function DocumentHero({
   eyebrow,
   title,
   heading,
+  headingAnchor,
   subtitle,
   dek,
   byline,
@@ -171,7 +174,19 @@ export function DocumentHero({
             </p>
           ) : null}
           {titled ? (
-            <TitleHeading heading={heading} className="text-balance" />
+            headingAnchor ? (
+              <div
+                data-slot="web-title-heading"
+                data-web-block={headingAnchor.block}
+                data-offset={headingAnchor.offset}
+                className="relative flex min-w-0 flex-col"
+              >
+                <TitleHeading heading={heading} className="text-balance" />
+                {headingAnchor.action}
+              </div>
+            ) : (
+              <TitleHeading heading={heading} className="text-balance" />
+            )
           ) : title ? (
             <h1 data-part="title" className="text-balance">
               {title}

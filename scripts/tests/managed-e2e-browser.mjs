@@ -28536,7 +28536,7 @@ async function documentExportWalk(
   await shot(admin, "t21o-contents-entry-keeps-zoom");
   // Hidden, the panel slides shut and a faint button in the page's top right corner shows it
   // again. DG-272: the panel's own X hides it, as a diagram panel's does.
-  await contents.getByRole("button", { name: "Close inspector" }).click();
+  await contents.getByRole("button", { name: "Close document panel" }).click();
   const showContents = admin.locator('[data-slot="document-contents-show"]');
   await verify(
     `${who}: the hidden contents panel leaves a show button in the page's top right corner`,
@@ -44136,7 +44136,11 @@ async function webPresentationWalk(origin, { admin, adminName }) {
       measured.diagramDrawn <= natural + 1 &&
       track !== null &&
       onTrack(measured.diagram, measured.grid, track.start, track.end) &&
-      Math.abs((measured.diagram?.left ?? -9) - (measured.body?.left ?? 0)) <= 1
+      Math.abs(
+        (measured.diagram?.left ?? -9) +
+          (measured.diagram?.right ?? -9) -
+          ((measured.body?.left ?? 0) + (measured.body?.right ?? 0)),
+      ) <= 2
     );
   };
   /**
@@ -44262,9 +44266,13 @@ async function webPresentationWalk(origin, { admin, adminName }) {
     // DG-372: the row of four stands on the wide track, from the paragraph's start line (one
     // left edge); it was the paragraph's left and right edges, the one shared column.
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): four metrics stand on the wide track, from a paragraph's start line`,
+      `${who} (${theme}, ${VIEWPORT.width}px): four metrics stand on the wide track centred with the prose`,
       onTrack(column.metrics, wide.grid, frame.wideStart, frame.wideEnd) &&
-        Math.abs((column.metrics?.left ?? -9) - (column.body?.left ?? 0)) <= 1,
+        Math.abs(
+          (column.metrics?.left ?? -9) +
+            (column.metrics?.right ?? -9) -
+            ((column.body?.left ?? 0) + (column.body?.right ?? 0)),
+        ) <= 2,
       JSON.stringify({ ...column, frame }),
     );
     const faq = preview.locator(
@@ -44467,37 +44475,669 @@ const READER_TRACKS = JSON.parse(
  * container's start. The walk's copy of `resolveFrame` (src/managed/document-web/reader-frame.ts);
  * `documentReaderWalk` proves it equals tracks.cases.json before any step reads it.
  */
+/** The approved document companion: one header, flat conversations, and a shared progress footer. */
+async function documentReaderPanelWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: document reading panel`;
+  const themeBefore = await keepTheme(admin);
+  const suffix = randomUUID().slice(0, 8);
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const paragraph =
+    "The delivery plan connects goals, responsibilities and milestones. Readers should understand the scope quickly, follow the reading order and move between sections without losing their place. A comfortable text measure keeps the discussion easy to follow and leaves room for the figures that explain the work.";
+  const headings = [
+    "Goal",
+    "Why it matters",
+    "Scope",
+    "Deliverables",
+    "Milestones",
+    "Related documents",
+  ];
+  const text = [
+    "# Delivery plan for the analytics programme {#panel-title}",
+    "",
+    ...headings.flatMap((heading, index) => [
+      `## ${heading} {#panel-${index}}`,
+      "",
+      ...Array.from({ length: 5 }, () => `${paragraph}\n`),
+    ]),
+  ].join("\n");
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: personal.body.root.id,
+    title: `Reading panel ${suffix}`,
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: creates a private reading fixture`,
+    made.status === 201 && Boolean(made.body?.id),
+    `${made.status}`,
+  );
+  const id = made.body.id;
+  const before = await headOf(admin, id);
+  const notes = [
+    "Can we name an owner for each deliverable?",
+    "Please add the review date.",
+    "Keep the related links together.",
+  ];
+  for (const [index, body] of notes.entries()) {
+    const posted = await apiAgain(
+      admin,
+      "POST",
+      `/api/v1/documents/${id}/comments`,
+      {
+        anchor: { kind: "block", blockId: `panel-${[2, 4, 5][index]}` },
+        anchorLabel: headings[[2, 4, 5][index]],
+        mode: "comment",
+        body,
+      },
+    );
+    check(
+      `${who}: adds sample conversation ${index + 1}`,
+      posted.status === 201,
+      `${posted.status}`,
+    );
+  }
+  const panel = admin.locator('[data-slot="document-contents"]');
+  const footer = panel.locator('[data-slot="document-reading-progress"]');
+  const track = panel.getByRole("progressbar", {
+    name: "Reading progress",
+    exact: true,
+  });
+  const show = admin.locator('[data-slot="document-contents-show"]');
+  const close = panel.getByRole("button", {
+    name: "Close document panel",
+    exact: true,
+  });
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const tab = (name) => panel.getByRole("tab", { name, exact: true });
+  const setProgress = async (scroller, percent) => {
+    await scroller.dispatchEvent("wheel", { deltaY: 1 });
+    await scroller.evaluate((root, percent) => {
+      root.scrollTop =
+        ((root.scrollHeight - root.clientHeight) * percent) / 100;
+      root.dispatchEvent(new Event("scroll"));
+    }, percent);
+    await expect(track).toHaveAttribute("aria-valuenow", String(percent));
+    await expect
+      .poll(() =>
+        track.locator('[data-slot="progress-indicator"]').evaluate((fill) => {
+          const t = fill.parentElement.getBoundingClientRect();
+          const f = fill.getBoundingClientRect();
+          const visible = Math.max(
+            0,
+            Math.min(t.right, f.right) - Math.max(t.left, f.left),
+          );
+          return Math.abs(
+            (visible / t.width) * 100 -
+              Number(fill.parentElement.getAttribute("aria-valuenow")),
+          );
+        }),
+      )
+      .toBeLessThan(0.5);
+  };
+  const frameIsQuiet = async (label) =>
+    verify(
+      `${who} (${label}): one header and a two-pixel progress separator pinned under either tab`,
+      async () => {
+        await expect(
+          panel.locator('[data-slot="document-panel-header"]'),
+        ).toHaveCount(1);
+        await expect(
+          panel.locator('[data-slot="document-panel-header"] [role="tab"]'),
+        ).toHaveCount(2);
+        await expect(
+          panel.locator('[data-slot="inspector-panel"]'),
+        ).toHaveCount(0);
+        await expect(
+          panel.locator('[data-slot="web-outline-progress"]'),
+        ).toHaveCount(0);
+        await expect(
+          panel.locator('[data-slot="web-outline-foot"]'),
+        ).toHaveCount(0);
+        await expect(footer).toHaveCount(1);
+        await expect(footer).toBeVisible();
+        const geometry = await footer.evaluate((root) => {
+          const container = root.closest(
+            '[data-slot="document-panel-container"]',
+          );
+          const p = container.getBoundingClientRect();
+          const f = root.getBoundingClientRect();
+          const t = root
+            .querySelector('[role="progressbar"]')
+            .getBoundingClientRect();
+          const body = container
+            .querySelector('[data-slot="document-panel-body"]')
+            .getBoundingClientRect();
+          const close = container
+            .querySelector('[data-slot="document-panel-close"]')
+            .getBoundingClientRect();
+          // Resolve semantic color mixes through the browser's canvas into sRGB.
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          const luminance = (color) => {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+            const rgb = [...context.getImageData(0, 0, 1, 1).data]
+              .slice(0, 3)
+              .map((value) => {
+                const v = value / 255;
+                return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+              });
+            return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+          };
+          const background = luminance(
+            getComputedStyle(container).backgroundColor,
+          );
+          const contrast = (foreground) => {
+            const l = luminance(foreground);
+            return (
+              (Math.max(l, background) + 0.05) /
+              (Math.min(l, background) + 0.05)
+            );
+          };
+          const status = root.querySelector(
+            '[data-slot="document-reading-status"]',
+          );
+          const textNodes = [
+            status,
+            ...container.querySelectorAll(
+              '[data-slot="document-panel-tabs"] [role="tab"], [data-slot="web-outline-entry"] [data-part="label"], [data-slot="comments-count"]',
+            ),
+          ];
+          return {
+            bottom: Math.abs(p.bottom - f.bottom),
+            line: t.height,
+            width: Math.abs(t.width - p.width),
+            bodyEnd: body.bottom,
+            footerTop: f.top,
+            border: getComputedStyle(container).borderLeftWidth,
+            shadow: getComputedStyle(container).boxShadow,
+            sideways: container.scrollWidth > container.clientWidth + 1,
+            closeInset: p.right - close.right,
+            textContrast: Math.min(
+              ...textNodes.map((node) =>
+                contrast(getComputedStyle(node).color),
+              ),
+            ),
+            progressContrast: contrast(
+              getComputedStyle(
+                root.querySelector('[data-slot="progress-indicator"]'),
+              ).backgroundColor,
+            ),
+          };
+        });
+        expect(geometry.bottom).toBeLessThanOrEqual(1);
+        expect(geometry.width).toBeLessThanOrEqual(1);
+        expect(geometry.line).toBe(2);
+        expect(geometry.bodyEnd).toBeLessThanOrEqual(geometry.footerTop + 1);
+        expect(geometry.border).toBe("0px");
+        expect(geometry.shadow).toBe("none");
+        expect(geometry.sideways).toBe(false);
+        expect(geometry.closeInset).toBeCloseTo(16, 0);
+        expect(geometry.textContrast).toBeGreaterThanOrEqual(4.5);
+        expect(geometry.progressContrast).toBeGreaterThanOrEqual(3);
+      },
+    );
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await preferTheme(admin, theme);
+      await admin.setViewportSize(VIEWPORT);
+      await admin.goto(`${origin}/#m/doc/${id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      const workspace = admin.locator(
+        '[data-slot="markdown-document-workspace"]',
+      );
+      await expect(workspace).toHaveAttribute("data-mode", /./, {
+        timeout: 60000,
+      });
+      if ((await workspace.getAttribute("data-mode")) === "edit")
+        await admin.locator('[data-slot="managed-document-edit"]').click();
+      await admin.locator('[data-preview-view="web"]').first().click();
+      await expect(preview).toBeVisible({ timeout: 60000 });
+      if (await show.isVisible()) await show.click();
+      await expect(panel).toHaveAttribute("data-state", "open");
+      await expect(tab("Contents")).toBeVisible();
+      await tab("Contents").click();
+      await verify(`${who} (${theme}): the actual theme is applied`, async () =>
+        expect(await appliedTheme(admin)).toBe(theme),
+      );
+      await frameIsQuiet(`${theme}, Web Contents`);
+      await setProgress(preview, 32);
+      await shot(admin, `document-panel-contents-${theme}`);
+      const footerBefore = await footer.boundingBox();
+      await tab("Comments").click();
+      const list = panel.locator('[data-slot="comments-list"]');
+      await expect(list.locator("[data-comment-conversation]")).toHaveCount(3);
+      await expect(panel.locator('[data-slot="comments-count"]')).toHaveText(
+        "3",
+      );
+      await frameIsQuiet(`${theme}, Web Comments`);
+      await expect(track).toHaveAttribute("aria-valuenow", "32");
+      expect(
+        Math.abs((await footer.boundingBox()).y - footerBefore.y),
+      ).toBeLessThanOrEqual(1);
+      await verify(
+        `${who} (${theme}): conversations retain avatars and actions without card borders or shadows`,
+        async () => {
+          const styles = await list
+            .locator("[data-comment-conversation]")
+            .evaluateAll((rows) =>
+              rows.map((row) => ({
+                border: getComputedStyle(row).borderWidth,
+                shadow: getComputedStyle(row).boxShadow,
+                avatar:
+                  row.querySelector('[data-slot="person-avatar"]') !== null,
+              })),
+            );
+          expect(
+            styles.every(
+              (row) =>
+                row.border === "0px" && row.shadow === "none" && row.avatar,
+            ),
+          ).toBe(true);
+        },
+      );
+      const search = panel.getByRole("searchbox", {
+        name: "Search comments",
+        exact: true,
+      });
+      await search.fill("review date");
+      await expect(list.locator("[data-comment-conversation]")).toHaveCount(1);
+      await search.fill("");
+      await expect(list.locator("[data-comment-conversation]")).toHaveCount(3);
+      await list.locator('[data-slot="comment-reply-link"]').first().click();
+      await expect(panel.locator('[data-slot="comment-thread"]')).toHaveCount(
+        1,
+      );
+      await expect(
+        panel.locator(
+          '[data-slot="comment-thread"] [data-slot="comment-composer"]',
+        ),
+      ).toBeVisible();
+      await expect(footer).toBeVisible();
+      await verify(
+        `${who} (${theme}): reply controls fit inside the flat conversation and filters have no raised segments`,
+        async () => {
+          const composer = panel.locator('[data-slot="comment-composer"]');
+          const fits = await composer.evaluate((root) => {
+            const panel = root
+              .closest('[data-slot="document-panel-container"]')
+              .getBoundingClientRect();
+            return [...root.querySelectorAll("textarea, button")].every(
+              (node) => {
+                const r = node.getBoundingClientRect();
+                return r.left >= panel.left + 15 && r.right <= panel.right - 15;
+              },
+            );
+          });
+          expect(fits).toBe(true);
+          const filter = panel.locator('[data-slot="comments-status-filter"]');
+          await expect(filter).toHaveCSS(
+            "background-color",
+            "rgba(0, 0, 0, 0)",
+          );
+          await expect(filter.locator('[data-state="on"]')).toHaveCSS(
+            "box-shadow",
+            "none",
+          );
+        },
+      );
+      await shot(admin, `document-panel-comments-${theme}`);
+      await tab("Contents").click();
+      await admin.locator('[data-preview-view="paged"]').first().click();
+      const desk = admin.locator('[data-slot="paged-view-desk"]');
+      await expect(desk).toBeVisible({ timeout: 60000 });
+      await expect(
+        panel.locator('[data-slot="document-contents-list"]'),
+      ).toBeVisible({ timeout: 60000 });
+      await setProgress(desk, 48);
+      await frameIsQuiet(`${theme}, Pages Contents`);
+      await tab("Comments").click();
+      await expect(panel.locator('[data-slot="comments-body"]')).toBeVisible();
+      await expect(track).toHaveAttribute("aria-valuenow", "48");
+      await frameIsQuiet(`${theme}, Pages Comments`);
+      await shot(admin, `document-panel-pages-${theme}`);
+      await close.click();
+      await expect(footer).toBeHidden();
+      await expect(show).toBeFocused();
+      await show.click();
+      await expect(track).toHaveAttribute("aria-valuenow", "48");
+      await admin.locator('[data-preview-view="web"]').first().click();
+      await expect(preview).toBeVisible({ timeout: 60000 });
+      await setProgress(preview, 100);
+      await expect(
+        panel.locator('[data-slot="document-reading-status"]'),
+      ).toHaveText("100% read done");
+      await setProgress(preview, 0);
+      for (const width of [390, 320]) {
+        await admin.setViewportSize({ width, height: 844 });
+        await expect(panel).toHaveAttribute("data-overlay", "");
+        if (await show.isVisible()) await show.click();
+        await frameIsQuiet(`${theme}, ${width}px`);
+        await expect(tab("Contents")).toBeFocused();
+        const button = await close.boundingBox();
+        expect(button.width).toBeGreaterThanOrEqual(44);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        await shot(admin, `document-panel-phone-${theme}-${width}`);
+        await tab("Comments").click();
+        await list.locator('[data-slot="comment-reply-link"]').first().click();
+        await expect(
+          panel.locator('[data-slot="comment-composer"] textarea'),
+        ).toBeVisible();
+        await shot(admin, `document-panel-phone-comments-${theme}-${width}`);
+        await admin.keyboard.press("Escape");
+        await expect(panel).toHaveAttribute("data-state", "closed");
+        await expect(footer).toBeHidden();
+        await expect(show).toBeFocused();
+      }
+    }
+    const after = await headOf(admin, id);
+    check(
+      `${who}: navigation and comment reading preserve the document and its revision`,
+      after.yaml === before.yaml &&
+        after.document.headRevisionId === before.document.headRevisionId,
+      `${before.document.headRevisionId} ${after.document.headRevisionId}`,
+    );
+  } finally {
+    await restoreTheme(admin, themeBefore);
+    await admin.setViewportSize(VIEWPORT);
+  }
+}
+
+async function documentReaderLayoutWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: centred document reader`;
+  const themeBefore = await keepTheme(admin);
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const title = "Delivery plan for the analytics programme";
+  const paragraph =
+    "The delivery plan connects the goals, responsibilities and milestones of a shared analytics programme. Readers should understand the scope quickly, follow a clear reading order and move between sections without losing their place. A comfortable text measure gives each paragraph enough space while keeping related notes and figures close to the discussion.";
+  const text = [
+    `# ${title} {#plan}`,
+    "",
+    ...["Goal", "Scope", "Deliverables"].flatMap((name) => [
+      `## ${name}`,
+      "",
+      paragraph,
+      "",
+      paragraph,
+      "",
+      paragraph,
+      "",
+      ...(name === "Deliverables"
+        ? [
+            "| Deliverable | Owner | Status | Audience |",
+            "| --- | --- | --- | --- |",
+            "| Shared model | Platform team | Ready | Everyone |",
+            "",
+          ]
+        : []),
+    ]),
+  ].join("\n");
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: personal.body.root.id,
+    title: "Delivery plan",
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: creates a private reading fixture`,
+    made.status === 201 && Boolean(made.body?.id),
+    `${made.status}`,
+  );
+  const before = await headOf(admin, made.body.id);
+  const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const inspector = admin.locator('[data-slot="document-contents"]');
+  const show = admin.locator('[data-slot="document-contents-show"]');
+  const measures = [];
+  for (const theme of [LIGHT, DARK]) {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(VIEWPORT);
+    await admin.goto(`${origin}/#m/doc/${made.body.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    check(
+      `${who}: ${theme} theme is applied`,
+      (await appliedTheme(admin)) === theme,
+    );
+    await expect(workspace).toHaveAttribute("data-mode", /./, {
+      timeout: 60000,
+    });
+    if ((await workspace.getAttribute("data-mode")) === "edit")
+      await admin.locator('[data-slot="managed-document-edit"]').click();
+    await expect(preview).toBeVisible({ timeout: 60000 });
+    for (const width of [
+      1440, 1280, 1040, 1039, 960, 959, 768, 390, 320, 2000,
+    ]) {
+      await admin.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() =>
+          admin.evaluate(() => {
+            const layout = document.querySelector(
+              '[data-slot="document-contents-layout"]',
+            );
+            const panel = document.querySelector(
+              '[data-slot="document-contents"]',
+            );
+            return (
+              panel.hasAttribute("data-overlay") ===
+              layout.getBoundingClientRect().width < 1040
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(
+        preview.locator('[data-role="paragraph"] > p').first(),
+      ).toBeVisible();
+      // Closing and opening the inspector exercises both available canvas sizes independently.
+      for (const open of [false, true]) {
+        if (open && (await show.isVisible())) await show.click();
+        if (!open && (await inspector.getAttribute("data-state")) === "open")
+          await inspector
+            .getByRole("button", { name: "Close document panel" })
+            .click();
+        await expect(inspector).toHaveAttribute(
+          "data-state",
+          open ? "open" : "closed",
+        );
+        if ((await inspector.getAttribute("data-overlay")) === null)
+          await expect
+            .poll(async () => Math.round((await inspector.boundingBox()).width))
+            .toBe(open ? 288 : 0);
+        // Wait for the inspector's width transition, so each measurement uses its settled canvas.
+        await inspector.evaluate(async (root) => {
+          root.getBoundingClientRect();
+          await Promise.allSettled(
+            root
+              .getAnimations({ subtree: true })
+              .map((animation) => animation.finished),
+          );
+        });
+        const measure = await preview.evaluate((root) => {
+          const box = (el) => {
+            const r = el.getBoundingClientRect();
+            return { left: r.left, right: r.right, width: r.width };
+          };
+          const body = root.querySelector('[data-role="paragraph"] > p');
+          const table = root.querySelector('[data-role="table"]');
+          const panel = document.querySelector(
+            '[data-slot="document-contents"]',
+          );
+          return {
+            reader: box(root),
+            body: box(body),
+            wide: box(table),
+            font: getComputedStyle(body).fontSize,
+            titles: [...root.querySelectorAll("h1")].map((h) =>
+              h.textContent.trim(),
+            ),
+            leftRail: !!root.querySelector('[data-slot="web-outline-rail"]'),
+            sideways: root.scrollWidth > root.clientWidth + 1,
+            panel: box(panel),
+            overlay: panel.hasAttribute("data-overlay"),
+          };
+        });
+        const centre = (b) => (b.left + b.right) / 2;
+        await verify(
+          `${who} (${theme}, ${width}px, inspector ${open ? "open" : "closed"}): prose and wide content share the available canvas centre`,
+          async () => {
+            expect(
+              Math.abs(centre(measure.body) - centre(measure.reader)),
+            ).toBeLessThanOrEqual(2);
+            expect(
+              Math.abs(centre(measure.wide) - centre(measure.reader)),
+            ).toBeLessThanOrEqual(2);
+            expect(measure.body.width).toBeLessThanOrEqual(632);
+            expect(measure.wide.width).toBeGreaterThanOrEqual(
+              measure.body.width,
+            );
+            if (measure.reader.width > 968)
+              expect(measure.wide.width).toBeGreaterThan(measure.body.width);
+            if (!measure.overlay)
+              expect(measure.panel.width).toBe(open ? 288 : 0);
+            expect(measure.titles).toEqual([title]);
+            expect(measure.leftRail).toBe(false);
+            expect(measure.sideways).toBe(false);
+            expect(measure.font).toBe(
+              measure.reader.width < 640 ? "17px" : "18px",
+            );
+            if (open && !measure.overlay)
+              expect(measure.panel.left).toBeGreaterThanOrEqual(
+                measure.reader.right - 1,
+              );
+          },
+          JSON.stringify(measure),
+        );
+        measures.push({ theme, width, open, ...measure });
+      }
+      if ([1440, 390, 320].includes(width)) {
+        await shot(admin, `reader-centred-panel-${theme}-${width}`);
+        if ((await inspector.getAttribute("data-overlay")) !== null)
+          await inspector
+            .getByRole("button", { name: "Close document panel" })
+            .click();
+        await shot(admin, `reader-centred-${theme}-${width}`);
+      }
+    }
+    await admin.setViewportSize({ width: 1280, height: 1000 });
+    if ((await inspector.getAttribute("data-state")) === "open")
+      await inspector
+        .getByRole("button", { name: "Close document panel" })
+        .click();
+    await admin.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await verify(
+      `${who} (${theme}): text enlarged to 200 percent stays readable without sideways prose scrolling`,
+      async () => {
+        const enlarged = await preview.evaluate((root) => ({
+          sideways: root.scrollWidth > root.clientWidth + 1,
+          font: parseFloat(
+            getComputedStyle(root.querySelector('[data-role="paragraph"] > p'))
+              .fontSize,
+          ),
+        }));
+        expect(enlarged.sideways).toBe(false);
+        expect(enlarged.font).toBeGreaterThanOrEqual(34);
+      },
+    );
+    await admin.evaluate(() => {
+      document.documentElement.style.fontSize = "";
+    });
+    await admin.setViewportSize(VIEWPORT);
+    if (await show.isVisible()) await show.click();
+    await inspector
+      .locator('[data-slot="web-outline-entry"]')
+      .filter({
+        has: admin.locator('[data-part="title"]', { hasText: /^Goal$/ }),
+      })
+      .click();
+    await expect
+      .poll(() =>
+        admin.evaluate(() => document.activeElement?.textContent?.trim()),
+      )
+      .toBe("Goal");
+    await admin.locator('[data-preview-view="paged"]').click();
+    await expect(admin.locator('[data-slot="paged-view-desk"]')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(inspector).toHaveAttribute("data-state", "open");
+    await verify(
+      `${who} (${theme}): Pages retains the section being read`,
+      async () => {
+        await expect(
+          admin
+            .locator('[data-slot="paged-view-desk"]')
+            .getByRole("heading", { name: "Goal", exact: true }),
+        ).toBeInViewport({ ratio: 0.1, timeout: 60000 });
+      },
+    );
+    await verify(
+      `${who} (${theme}): Pages keeps Contents on the right beside Comments`,
+      async () => {
+        const desk = await admin
+          .locator('[data-slot="paged-view-desk"]')
+          .boundingBox();
+        const panel = await inspector.boundingBox();
+        expect(panel.x).toBeGreaterThanOrEqual(desk.x + desk.width - 1);
+        await expect(
+          inspector.getByRole("tab", { name: "Contents", exact: true }),
+        ).toBeVisible();
+        await expect(
+          inspector.getByRole("tab", { name: "Comments", exact: true }),
+        ).toBeVisible();
+      },
+    );
+    await shot(admin, `reader-centred-pages-${theme}`);
+    await admin.locator('[data-preview-view="web"]').click();
+    await expect(preview).toBeVisible();
+    await verify(
+      `${who} (${theme}): returning to Web retains the section being read`,
+      async () => {
+        await expect(
+          preview.getByRole("heading", { name: "Goal", exact: true }),
+        ).toBeInViewport({ ratio: 0.1 });
+      },
+    );
+  }
+  const after = await headOf(admin, made.body.id);
+  check(
+    `${who}: reading and switching modes preserve the authored text and revision`,
+    after.yaml === before.yaml &&
+      after.document.headRevisionId === before.document.headRevisionId,
+  );
+  report.readerCentred = measures;
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+}
+
 function readerFrame(pane) {
-  const F = READER_FRAME;
-  const rail = pane >= F.railFrom;
-  const area = pane - (rail ? F.rail : 0);
-  const narrow = area < F.narrowBelow;
-  const start = narrow ? F.gutterNarrow : F.gutterStart;
-  const end = narrow ? F.gutterNarrow : F.gutterEnd;
-  const lane = area >= F.laneFrom;
-  const text = Math.min(F.text, area - start - end);
-  const laneWidth = lane
-    ? Math.max(F.laneMin, Math.min(F.lane, area - start - F.text - F.gap - end))
-    : 0;
-  const wide = lane
-    ? text + F.gap + laneWidth
-    : Math.min(F.text + F.gap + F.lane, area - start - end);
-  const offset =
-    (rail
-      ? F.rail
-      : Math.max(0, Math.floor((area - (start + wide + end)) / 2))) + start;
+  const text = Math.min(READER_FRAME.text, pane - 2 * READER_FRAME.gutter);
+  const wide = Math.min(READER_FRAME.wide, pane - 2 * READER_FRAME.gutter);
   return {
     pane,
-    rail,
-    lane,
-    textStart: offset,
-    textEnd: offset + text,
-    laneStart: lane ? offset + text + F.gap : null,
-    laneEnd: lane ? offset + text + F.gap + laneWidth : null,
-    wideStart: offset,
-    wideEnd: offset + wide,
+    rail: false,
+    lane: false,
+    textStart: (pane - text) / 2,
+    textEnd: (pane + text) / 2,
+    laneStart: null,
+    laneEnd: null,
+    wideStart: (pane - wide) / 2,
+    wideEnd: (pane + wide) / 2,
     text,
-    laneWidth,
+    laneWidth: 0,
     wide,
   };
 }
@@ -45072,7 +45712,10 @@ async function documentReaderWalk(origin, { admin, adminName }) {
           ["body", "wide"].includes(block.track) &&
           block.column !== "lane" &&
           !(block.wideTrack === "full" && width >= 1024) &&
-          !near(block.left, frame.textStart),
+          !near(
+            block.left,
+            block.column === "wide" ? frame.wideStart : frame.textStart,
+          ),
       );
       const widest = Math.max(
         ...seen.blocks
@@ -45080,7 +45723,7 @@ async function documentReaderWalk(origin, { admin, adminName }) {
           .map((block) => block.right),
       );
       record(
-        `${who} (${at}): the body paragraph stands on the text track ${frame.textStart}..${frame.textEnd}, the wide blocks reach ${frame.wideEnd}, every body and wide block starts on one left edge, the rail column is empty, nothing scrolls sideways (DG-372)`,
+        `${who} (${at}): the body paragraph stands on the text track ${frame.textStart}..${frame.textEnd}, the wide blocks reach ${frame.wideEnd}, body and wide content share one centre, no left rail is reserved, nothing scrolls sideways (DG-372)`,
         near(seen.container, width) &&
           near(seen.body?.left, frame.textStart) &&
           near(seen.body?.right, frame.textEnd) &&
@@ -46353,26 +46996,11 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
         seen.list && seen.items === 2,
         `${seen.list} ${seen.items}`,
       );
-      if (width === 1392)
-        record(
-          `${who} (${at}): each note stands in the lane beside the paragraph that refers to it`,
-          seen.lane.length === 2 &&
-            seen.lane.every(
-              (copy, i) =>
-                copy.shown &&
-                copy.n === String(i + 1) &&
-                Math.abs(copy.top) <= 2 &&
-                copy.past >= 24 &&
-                copy.text.includes(i === 0 ? "first note" : "second note"),
-            ),
-          JSON.stringify(seen.lane),
-        );
-      else
-        record(
-          `${who} (${at}): without a lane no note is drawn beside the text`,
-          seen.lane.length === 2 && seen.lane.every((copy) => !copy.shown),
-          JSON.stringify(seen.lane),
-        );
+      record(
+        `${who} (${at}): notes stay in the end list without duplicate copies beside the prose`,
+        seen.lane.length === 2 && seen.lane.every((copy) => !copy.shown),
+        JSON.stringify(seen.lane),
+      );
       record(
         `${who} (${at}): the assets list the include, its title and kind`,
         seen.assets.length === 1 &&
@@ -46399,7 +47027,7 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
         /^Updated /.test(seen.colophon),
         seen.colophon,
       );
-      if (width !== 1392) {
+      {
         const ref = preview
           .locator('sup[data-slot="document-footnote-ref"] a')
           .first();
@@ -46436,7 +47064,7 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
       (await opacity()) === "0",
       await opacity(),
     );
-    await heading.locator("h2").hover();
+    await heading.locator("h1, h2").hover();
     await admin.waitForTimeout(300);
     record(
       `${who} (${theme}): hovering the heading shows its section link`,
@@ -46448,7 +47076,7 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
     // reaches the heading's section link. It was: a click on the heading's text, then Tab; the
     // click focuses the shell's workspace region (`tabindex="-1"`, the skip link's target), so Tab
     // began at the region's first control, which the outline rail (DG-375) now is.
-    const previous = await heading.locator("h2").evaluate((h2) => {
+    const previous = await heading.locator("h1, h2").evaluate((h2) => {
       const tabbable = [
         ...document.querySelectorAll(
           "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]",
@@ -46509,8 +47137,11 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
     await verify(
       `${who} (${theme}): focus is on the Overview heading after its section link (DG-407)`,
       async () => {
-        await expect(heading.locator("h2")).toBeFocused();
-        await expect(heading.locator("h2")).toHaveAttribute("tabindex", "-1");
+        await expect(heading.locator("h1, h2")).toBeFocused();
+        await expect(heading.locator("h1, h2")).toHaveAttribute(
+          "tabindex",
+          "-1",
+        );
       },
     );
   }
@@ -47371,34 +48002,22 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
         ),
       ).map((title) => title.textContent?.trim()),
     }));
-  const fillHeight = () =>
-    rail
-      .locator('[data-slot="web-outline-progress"] [data-part="fill"]')
-      .evaluate((fill) => fill.getBoundingClientRect().height);
-  const foot = rail.locator('[data-slot="web-outline-foot"]');
-  const FOOT = /^\d+% read · (\d+ min left|done)$/;
-  /** The open sheet's rows, read once it has finished opening (it zooms in from 95 %). */
-  const sheetRows = () =>
-    menu.evaluate(async (sheet) => {
-      await Promise.all(
-        sheet
-          .getAnimations({ subtree: true })
-          .map((animation) => animation.finished.catch(() => undefined)),
-      );
-      const read = (slot) =>
-        Array.from(sheet.querySelectorAll(`[data-slot="${slot}"]`)).map(
-          (row) => ({
-            text: row.textContent?.trim() ?? "",
-            height: row.getBoundingClientRect().height,
-          }),
+  const fillWidth = () =>
+    admin
+      .locator(
+        '[data-slot="document-reading-track"] [data-slot="progress-indicator"]',
+      )
+      .evaluate((fill) => {
+        const t = fill.parentElement.getBoundingClientRect();
+        const f = fill.getBoundingClientRect();
+        return Math.max(
+          0,
+          Math.min(t.right, f.right) - Math.max(t.left, f.left),
         );
-      return {
-        title: read("web-section-menu-title"),
-        chapters: read("web-section-menu-tree-chapter"),
-        sections: read("web-section-menu-section"),
-        edit: read("web-section-menu-edit"),
-      };
-    });
+      });
+  const foot = admin.locator('[data-slot="document-reading-status"]');
+  const FOOT = /^\d+% read (\d+ min left|done)$/;
+  /** The open sheet's rows, read once it has finished opening (it zooms in from 95 %). */
   const table = [];
 
   for (const theme of [LIGHT, DARK]) {
@@ -47409,13 +48028,21 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
     const wide = await paneOf(1392, VIEWPORT.height);
     await scrollTo(null, 0);
     await verify(
-      `${who} (${at}): the rail is drawn at the pane's start, 248 px wide, and the Contents bar is not`,
+      `${who} (${at}): Contents docks to the right of the centred reader without a duplicate top bar`,
       async () => {
         expect(Math.abs(wide - 1392)).toBeLessThanOrEqual(1);
         await expect(rail).toBeVisible({ timeout: 30000 });
         await expect(bar).toBeHidden();
         const box = await rail.boundingBox();
-        expect(Math.abs((box?.width ?? 0) - 248)).toBeLessThanOrEqual(1);
+        const reader = await preview.boundingBox();
+        const inspector = await admin
+          .locator('[data-slot="document-contents"]')
+          .boundingBox();
+        expect(box?.width).toBeGreaterThan(200);
+        expect(
+          (inspector?.x ?? 0) - ((reader?.x ?? 0) + (reader?.width ?? 0)),
+        ).toBeGreaterThanOrEqual(-1);
+        expect(box?.x).toBeGreaterThanOrEqual(inspector?.x ?? 0);
       },
       `container ${wide}`,
     );
@@ -47439,7 +48066,7 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
       `${who} (${at}): without numbered figures the rail draws no figures tab (the figures step checks the tab with figures)`,
       (await rail.locator('[data-slot="web-outline-tabs"]').count()) === 0,
     );
-    const fillTop = await fillHeight();
+    const fillTop = await fillWidth();
     await expect(foot).toHaveText(FOOT, { timeout: 10000 });
     const footTop = (await foot.textContent())?.trim();
 
@@ -47457,7 +48084,7 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
         });
       },
     );
-    const fillRead = await fillHeight();
+    const fillRead = await fillWidth();
     const footRead = (await foot.textContent())?.trim();
     record(
       `${who} (${at}): the foot reads "N% read · M min left" or "done", and the progress line grows as the page scrolls`,
@@ -47601,7 +48228,7 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
     await expect(menu).toHaveCount(0, { timeout: 10000 });
     table.push({ theme, width: 1392, container: wide, footTop, footRead });
 
-    // 1039 and 390: the Contents bar and its sheet.
+    // At smaller widths Contents keeps the same outline; on a phone it overlays the page.
     for (const width of [1039, 390]) {
       at = `${theme}, container ${width}px`;
       if (width === 390) await admin.setViewportSize(PHONE);
@@ -47609,129 +48236,91 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
         width,
         width === 390 ? PHONE.height : VIEWPORT.height,
       );
-      await scrollTo(null, 0);
+      const inspector = admin.locator('[data-slot="document-contents"]');
+      const show = admin.locator('[data-slot="document-contents-show"]');
+      if (await show.isVisible()) await show.click();
       await verify(
-        `${who} (${at}): the rail is not drawn; the Contents bar is 40 px tall and names the title and the percent read`,
+        `${who} (${at}): Contents stays in the right inspector without a duplicate bar`,
         async () => {
           expect(Math.abs(pane - width)).toBeLessThanOrEqual(1);
-          await expect(rail).toBeHidden({ timeout: 10000 });
-          await expect(bar).toBeVisible({ timeout: 10000 });
-          const box = await bar.boundingBox();
-          expect(Math.abs((box?.height ?? 0) - 40)).toBeLessThanOrEqual(1);
+          await expect(inspector).toHaveAttribute("data-state", "open");
+          await expect(rail).toBeVisible();
+          await expect(bar).toHaveCount(0);
           await expect(
-            bar.locator('[data-slot="web-section-menu-current"]'),
-          ).toHaveText(docTitle);
-          await expect(
-            bar.locator('[data-slot="web-section-menu-percent"]'),
-          ).toHaveText(/^\d+%$/);
+            chapterEntries.locator('[data-part="title"]'),
+          ).toHaveText(chapters);
         },
-        `container ${pane}`,
       );
       await scrollTo(sections[1], 120);
       await verify(
-        `${who} (${at}): scrolled, the bar stays at the top of the pane and names "${sections[1]}"`,
+        `${who} (${at}): the current section and progress follow reading in the inspector`,
         async () => {
-          await expect(
-            bar.locator('[data-slot="web-section-menu-current"]'),
-          ).toHaveText(sections[1], { timeout: 10000 });
-          const stuck = await preview.evaluate((pane) => {
-            const shown = pane.querySelector('[data-slot="web-section-menu"]');
-            return {
-              position: shown ? getComputedStyle(shown).position : null,
-              top: shown
-                ? Math.round(
-                    shown.getBoundingClientRect().top -
-                      pane.getBoundingClientRect().top,
-                  )
-                : null,
-              scrolled: pane.scrollTop,
-            };
-          });
-          expect(stuck.position).toBe("sticky");
-          expect(stuck.scrolled).toBeGreaterThan(0);
-          expect(Math.abs(stuck.top ?? 99)).toBeLessThanOrEqual(1);
-          await expect(
-            bar.locator('[data-slot="web-section-menu-percent"]'),
-          ).not.toHaveText("0%");
+          await expect.poll(currentEntry).toEqual([sections[1]]);
+          await expect(foot).toHaveText(FOOT);
+          await expect(foot).not.toHaveText(/^0%/);
         },
       );
-      await bar.locator('[data-slot="web-section-menu-open"]').click();
-      await expect(menu).toBeVisible({ timeout: 10000 });
-      const rows = await sheetRows();
-      const all = [
-        ...rows.title,
-        ...rows.chapters,
-        ...rows.sections,
-        ...rows.edit,
-      ];
-      record(
-        `${who} (${at}): the sheet opens the whole tree: the title, the chapters and their sections`,
-        JSON.stringify(rows.title.map((row) => row.text)) ===
-          JSON.stringify([docTitle]) &&
-          JSON.stringify(rows.chapters.map((row) => row.text)) ===
-            JSON.stringify(chapters) &&
-          JSON.stringify(rows.sections.map((row) => row.text)) ===
-            JSON.stringify(sections),
-        JSON.stringify(rows),
+      const rows = await entries.evaluateAll((list) =>
+        list.map((row) => ({
+          text: row.textContent?.trim(),
+          height: row.getBoundingClientRect().height,
+        })),
       );
       if (width === 390) {
-        // DG-284 (RS-24 §4): touch rows; 43.5 as the reading walk's tree reads a 44 px row.
         record(
-          `${who} (${at}): every row of the sheet is at least 44 px tall`,
-          all.length > 0 && all.every((row) => row.height >= 43.5),
-          JSON.stringify(all.map((row) => Math.round(row.height * 10) / 10)),
+          `${who} (${at}): the inspector overlays the page and every navigation row is at least 44 px`,
+          (await inspector.getAttribute("data-overlay")) !== null &&
+            rows.length > 0 &&
+            rows.every((row) => row.height >= 43.5),
+          JSON.stringify(rows),
         );
-        // DG-254 (owner answer 2026-10-29, 4): section editing is offered on a wide screen only.
-        record(
-          `${who} (${at}): on a phone the sheet offers no Edit this section (DG-254: a wide screen only)`,
-          rows.edit.length === 0,
-          JSON.stringify(rows.edit),
-        );
-      } else
-        record(
-          `${who} (${at}): the sheet offers Edit this section for the chapter being read`,
-          rows.edit.length === 1 && rows.edit[0].text === "Edit this section",
-          JSON.stringify(rows.edit),
-        );
+        expect(
+          await rail.locator('[data-slot="web-outline-entry-menu"]').count(),
+        ).toBe(0);
+      } else {
+        const row = rail
+          .locator('[data-slot="web-outline-chapter"]')
+          .filter({ has: entryTitled(chapters[0]) });
+        await row.hover();
+        await row.locator('[data-slot="web-outline-entry-menu"]').click();
+        await expect(editItem).toHaveText("Edit this section");
+        await admin.keyboard.press("Escape");
+      }
       await shot(admin, `outline-contents-${theme}-${width}`);
-      // DG-407: a pick from the sheet closes it and moves focus to the heading.
-      await menu
-        .locator('[data-slot="web-section-menu-tree-chapter"]')
-        .filter({ hasText: chapters[1] })
+      await chapterEntries
+        .filter({
+          has: admin.locator('[data-part="title"]', { hasText: chapters[1] }),
+        })
         .click();
-      await expect(menu).toHaveCount(0, { timeout: 10000 });
-      // DG-407: keyboard focus follows the pick to the heading it names.
       await verify(
-        `${who} (${at}): focus is on the heading "${chapters[1]}" after the pick (DG-407)`,
-        () =>
-          expect
-            .poll(
-              () =>
-                admin.evaluate(() => {
-                  const el = document.activeElement;
-                  return {
-                    heading: /^H[1-6]$/.test(el?.tagName ?? ""),
-                    tabindex: el?.getAttribute("tabindex") ?? null,
-                    text: (el?.textContent ?? "").trim(),
-                  };
-                }),
-              { timeout: 10000 },
+        `${who} (${at}): a pick focuses the heading and closes an overlaid inspector`,
+        async () => {
+          await expect
+            .poll(() =>
+              admin.evaluate(() => ({
+                tag: document.activeElement?.tagName,
+                text: document.activeElement?.textContent?.trim(),
+                tab: document.activeElement?.getAttribute("tabindex"),
+              })),
             )
             .toMatchObject({
-              heading: true,
-              tabindex: "-1",
+              tag: "H2",
               text: expect.stringContaining(chapters[1]),
-            }),
+              tab: "-1",
+            });
+          if (width === 390)
+            await expect(inspector).toHaveAttribute("data-state", "closed");
+        },
       );
-
       table.push({
         theme,
         width,
         container: pane,
-        rows: all.map((row) => Math.round(row.height * 10) / 10),
+        rows: rows.map((row) => row.height),
       });
     }
   }
+
   report.outline = table;
   console.log(`OUTLINE ${JSON.stringify(table)}`);
 
@@ -47806,19 +48395,7 @@ const webFiguresParagraph = (lead) =>
 
 /** The tracks of a Web container `pane` px wide (`src/managed/document-web/reader-frame.ts`). */
 function webFiguresFrame(pane) {
-  const rail = pane >= 1040;
-  const area = pane - (rail ? 248 : 0);
-  const narrow = area < 760;
-  const start = narrow ? 20 : 48;
-  const end = narrow ? 20 : 40;
-  const lane = area >= 960;
-  const text = Math.min(608, area - start - end);
-  const laneWidth = lane
-    ? Math.max(200, Math.min(280, area - start - 608 - 40 - end))
-    : 0;
-  const wide = lane
-    ? text + 40 + laneWidth
-    : Math.min(608 + 40 + 280, area - start - end);
+  const { lane, text, laneWidth, wide } = readerFrame(pane);
   return { lane, text, laneWidth, wide };
 }
 
@@ -48531,7 +49108,7 @@ async function documentWebFiguresWalk(origin, { admin, adminName }) {
             : null,
         };
         const tabbed = record(
-          `${who} (${at}): with numbered figures the rail draws Contents and Figures tabs, Figures counting the ten numbered figures`,
+          `${who} (${at}): with numbered figures the outline draws Sections and Figures tabs, Figures counting the ten numbered figures`,
           shownTab.tabs === 1 && shownTab.count === "10",
           JSON.stringify(shownTab),
         );
@@ -48581,7 +49158,7 @@ async function documentWebFiguresWalk(origin, { admin, adminName }) {
           );
           await rail
             .locator('[data-slot="web-outline-tab"]')
-            .filter({ hasText: "Contents" })
+            .filter({ hasText: "Sections" })
             .click();
         }
       }
@@ -76976,7 +77553,9 @@ function walkContext(origin) {
  */
 async function expectContentsAndCommentsTabs(page, who) {
   const dock = page.locator('[data-slot="document-contents"]');
-  const title = dock.locator('[data-slot="inspector-panel"] h3').first();
+  const title = dock.locator(
+    '[data-slot="document-panel-header"] [role="tab"][aria-selected="true"]',
+  );
   const region = page.getByRole("region", { name: "Comments", exact: true });
   const tab = (name) => dock.getByRole("tab", { name, exact: true });
   await verify(
@@ -76988,7 +77567,11 @@ async function expectContentsAndCommentsTabs(page, who) {
       await expect(dock).toHaveAttribute("data-tab", "comments");
       // DG-273: the heading also holds the thread count and the people's avatars.
       await expect(title).toHaveText(/^Comments/);
-      await expect(dock.getByRole("tab")).toHaveText(["Contents", "Comments"]);
+      await expect(
+        dock.locator('[data-slot="document-panel-header"] [role="tab"]'),
+      ).toHaveCount(2);
+      await expect(tab("Contents")).toBeVisible();
+      await expect(tab("Comments")).toBeVisible();
       await expect(tab("Comments")).toHaveAttribute("aria-selected", "true");
       await expect(region).toHaveCount(1);
       expect(await dock.locator('[data-slot="comments-panel"]').count()).toBe(
@@ -76998,7 +77581,9 @@ async function expectContentsAndCommentsTabs(page, who) {
       // panels, such as Details, stay mounted, inert).
       expect(
         await page
-          .locator('[data-slot="inspector-panel"]:not([inert])')
+          .locator(
+            ':is([data-slot="inspector-panel"], [data-slot="document-reader-panel"]):not([inert])',
+          )
           .count(),
       ).toBe(1);
     },
@@ -77012,7 +77597,9 @@ async function expectContentsAndCommentsTabs(page, who) {
       });
       await expect(title).toHaveText("Contents");
       await expect(
-        dock.locator('[data-slot="document-contents-list"]'),
+        dock.locator(
+          '[data-slot="document-contents-list"], [data-slot="document-navigation"]',
+        ),
       ).toBeVisible();
       await expect(region).toHaveCount(0);
     },
@@ -77021,7 +77608,7 @@ async function expectContentsAndCommentsTabs(page, who) {
   await expect(dock).toHaveAttribute("data-tab", "comments", {
     timeout: 10000,
   });
-  await dock.getByRole("button", { name: "Close inspector" }).click();
+  await dock.getByRole("button", { name: "Close document panel" }).click();
   const corner = page.locator('[data-slot="document-contents-show"]');
   await verify(
     `${who}: X closes the panel, whichever tab it shows`,
@@ -77056,7 +77643,7 @@ async function expectContentsAndCommentsTabs(page, who) {
           .poll(
             async () => {
               const box = await dock
-                .locator('[data-slot="inspector-panel"]')
+                .locator('[data-slot="document-reader-panel"]')
                 .boundingBox();
               return box
                 ? Math.round(box.x + box.width) - Math.round(box.x)
@@ -79556,35 +80143,36 @@ async function documentCommentsReaderWalk(browser, origin, { ownerName }) {
       `${who} (${theme}): the Comments toggle opens the panel in View mode`,
       () => expect(panel(dana)).toBeVisible({ timeout: 10000 }),
     );
-    // DG-248 (decision 2026-10-27): Contents and Comments as tabs are read beside the pages
-    // (DG-252 retired the Continuous view they were read in), the checks unchanged; Web has no
-    // contents panel, and its Comments are the page's own panel.
+    // Owner decision 2026-12-04: both layouts share the right Contents/Comments panel.
     await setControl(dana, '[data-preview-view="paged"]');
     await expectContentsAndCommentsTabs(dana, `${who} (${theme})`);
     await setControl(dana, '[data-preview-view="web"]');
     const webCard = panel(dana).locator(`li[data-thread="${ids.bracket}"]`);
     const webReply = `Reply in Web ${suffix} ${tag}`;
     await verify(
-      `${who} (${theme}): in Web the Comments panel is the page's own, without a contents panel`,
+      `${who} (${theme}): Web keeps Contents and Comments in the same right panel as Pages`,
       async () => {
         await expect(panel(dana)).toBeVisible({ timeout: 10000 });
+        const dock = dana.locator('[data-slot="document-contents"]');
+        await expect(dock).toHaveCount(1);
+        await expect(dock).toHaveAttribute("data-tab", "comments");
         await expect(
-          dana.locator('[data-slot="document-contents"]'),
+          dock.locator('[data-slot="document-reader-panel"]'),
+        ).toHaveCount(1);
+        await expect(
+          dana.locator('[data-slot="comments-panel"]:visible'),
+        ).toHaveCount(1);
+        await dock.getByRole("tab", { name: "Contents", exact: true }).click();
+        await expect(
+          dock.locator('[data-slot="web-outline-rail"]'),
+        ).toBeVisible();
+        await expect(
+          preview(dana).locator('[data-slot="web-outline-rail"]'),
         ).toHaveCount(0);
-        // DG-375 (RS-33 contract 3 §3): the section navigation is the outline rail on a pane of
-        // at least 1040 px and the Contents bar below; the pane beside the panel says which.
-        const pane = await dana
-          .locator(
-            '[data-slot="markdown-preview"][data-presentation="web"] [data-slot="documentation-prose"]',
-          )
-          .first()
-          .evaluate((prose) => prose.getBoundingClientRect().width);
-        const [shown, hidden] =
-          pane >= 1040
-            ? ["web-outline-rail", "web-section-menu"]
-            : ["web-section-menu", "web-outline-rail"];
-        await expect(dana.locator(`[data-slot="${shown}"]`)).toBeVisible();
-        await expect(dana.locator(`[data-slot="${hidden}"]`)).toBeHidden();
+        await expect(
+          preview(dana).locator('[data-slot="web-section-menu"]'),
+        ).toHaveCount(0);
+        await dock.getByRole("tab", { name: "Comments", exact: true }).click();
         await expect(webCard).toBeVisible({ timeout: 10000 });
       },
     );
@@ -99796,6 +100384,8 @@ function walkSteps(origin) {
     // Step 21t3b (RS-33: DG-372, DG-373, DG-376): the document reader's frame, type, masthead and
     // bands on a whitepaper at 1440x900 and containers of 1392 and 390 px, both themes.
     admin(documentReaderWalk),
+    admin(documentReaderLayoutWalk),
+    admin(documentReaderPanelWalk),
     // Step 21t3c (DG-375): the outline rail at a container of 1392 px, the Contents bar and its
     // sheet at 1039 and 390 px, on the outline fixture, both themes.
     admin(documentOutlineWalk),

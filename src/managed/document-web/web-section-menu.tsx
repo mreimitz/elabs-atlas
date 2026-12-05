@@ -1,26 +1,12 @@
 /**
- * DG-248 (RS-20 contract §4), DG-375 (RS-33 contract 3 §3, decision D3): the Web presentation's
- * section navigation, from the document's own headings (`deriveWebMenu`), so every document with
- * headings has it without anything new being written; one without chapters has none.
- *
- * On a reading pane of at least 1040 px it is the outline rail (`web-outline-rail.tsx`) in the
- * frame's rail column. Below that it is the Contents control in a 40 px bar that stays at the top
- * of the pane: the control, the heading being read (the document's title above the first
- * chapter) and the percent read; the control opens the whole tree as a sheet, the title first.
- * Which one shows is the pane's container query (`web-outline.css`); both read one position.
- * The bar's chapter row and its "More" overflow (`chaptersThatFit`, DG-248) are retired.
- *
- * The heading being read is the last listed heading above the reading line, 140 px under the top
- * of the pane (`OUTLINE_READING_LINE`). `[` and `]` go to the previous and next listed heading
- * from anywhere in the document (not while typing). A pick scrolls the heading to just under the
- * bar (the top of the pane beside the rail), holds it there while the content above it settles
- * (pictures and includes draw only as they come near), and moves focus to it, as the reading
- * view's contents panel does (`document-contents-panel.tsx`).
- *
- * An included document's chapters come from the part's own text, read once for the menu through
- * the figures' part reader (the include draws from the same memory).
+ * Web document navigation, using the canonical heading index and one reading position. In the
+ * reader it portals its outline into the shared right Contents/Comments inspector. The compact
+ * bar remains for standalone previews. Includes, figure links, changed-section marks, section
+ * editing, progress and keyboard navigation keep the same model in either presentation.
  */
 import { focusHeading } from "./focus-heading";
+import { createPortal } from "react-dom";
+import { DocumentNavigationContext } from "../document-navigation-context";
 import {
   useContext,
   useEffect,
@@ -456,7 +442,9 @@ const fromReading = (target: EventTarget | null, box: HTMLElement) => {
   const node = target as Node | null;
   if (!node || typeof node.nodeType !== "number") return false;
   return (
-    box.contains(node) ||
+    (box.closest('[data-slot="document-contents-layout"]') ?? box).contains(
+      node,
+    ) ||
     node === box.ownerDocument.body ||
     node === box.ownerDocument.documentElement
   );
@@ -496,6 +484,7 @@ function ReaderNavigation({
   // DG-254 (owner answer 2026-10-29, 1): "Edit this section" on a chapter's menu, where the page
   // offers it (a wide screen, a person who may edit the document).
   const editSection = useContext(SectionEditContext);
+  const dock = useContext(DocumentNavigationContext);
   const anchor = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const position = useReaderPosition(anchor, menu, bar);
@@ -552,36 +541,52 @@ function ReaderNavigation({
       }
     : null;
 
+  const outlineView = (
+    <OutlineRail
+      docked={dock !== null}
+      outline={outline}
+      state={state}
+      progress={position.progress}
+      foot={foot.text}
+      figures={figures}
+      onGo={(stop) => {
+        position.go(stop);
+        dock?.onPick();
+      }}
+      onFigure={(element) => {
+        position.show(element);
+        dock?.onPick();
+      }}
+      onEdit={onEdit}
+      picking={position.picking}
+    />
+  );
   return (
     <div ref={anchor} data-slot="web-reader-navigation" className="contents">
-      <OutlineRail
-        outline={outline}
-        state={state}
-        progress={position.progress}
-        foot={foot.text}
-        figures={figures}
-        onGo={position.go}
-        onFigure={position.show}
-        onEdit={onEdit}
-        picking={position.picking}
-      />
-      <ContentsBar
-        barRef={bar}
-        menu={menu}
-        state={state}
-        percent={foot.percent}
-        progress={position.progress}
-        dots={dots}
-        onGo={position.go}
-        onEdit={onEdit}
-        picking={position.picking}
-      />
+      {dock
+        ? dock.target
+          ? createPortal(outlineView, dock.target)
+          : null
+        : outlineView}
+      {!dock ? (
+        <ContentsBar
+          barRef={bar}
+          menu={menu}
+          state={state}
+          percent={foot.percent}
+          progress={position.progress}
+          dots={dots}
+          onGo={position.go}
+          onEdit={onEdit}
+          picking={position.picking}
+        />
+      ) : null}
     </div>
   );
 }
 
 /**
- * Below 1040 px: the Contents control in a 40 px bar, the heading being read (the document's
+ * Standalone preview: the Contents control in a 40 px bar, the heading being read (the document's
  * title above the first chapter) and the percent read. The control opens the whole tree as a
  * sheet: the title (to the top), every chapter with its sections, and "Edit this section" for the
  * chapter being read where the page offers it.

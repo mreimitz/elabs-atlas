@@ -1942,6 +1942,70 @@ test("DG-317: a top-level block holding a heading in its middle is the section i
   }
 });
 
+test("comment chips follow the body edge when a title reserves space for its section link", () => {
+  const host = document.createElement("div");
+  host.innerHTML =
+    '<div data-slot="documentation-prose"><header data-slot="atlas-web-hero"><div data-slot="web-title-heading"><h1>Delivery plan</h1></div></header><p>The first delivery is ready.</p></div>';
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  prose.querySelector("h1").getBoundingClientRect = () =>
+    new window.DOMRect(0, 0, 368, 42);
+  prose.querySelector("p").getBoundingClientRect = () =>
+    new window.DOMRect(0, 80, 400, 58);
+  try {
+    assert.equal(
+      m.measurePreview(
+        prose,
+        "# Delivery plan {#delivery}\n\nThe first delivery is ready.",
+        host,
+        [],
+      ).edge,
+      400,
+    );
+  } finally {
+    host.remove();
+  }
+});
+
+test("a promoted document title keeps comment context in authored text, without masthead metadata", () => {
+  const text = "# Delivery plan {#delivery}\n\nThe first delivery is ready.\n";
+  const host = document.createElement("div");
+  host.innerHTML = [
+    '<div data-slot="documentation-prose">',
+    '<header data-slot="atlas-web-hero" data-variant="masthead">',
+    '<div data-slot="web-title-heading"><h1>Delivery plan</h1><button data-web-heading-anchor="">Copy link</button><span data-web-heading-status="">Link copied</span></div>',
+    '<p data-part="subtitle">Programme overview</p>',
+    '<div data-part="strip">Alex Admin Draft Updated today 1 min read</div>',
+    '<p data-part="since">Two sections changed since your last visit</p>',
+    "</header><p>The first delivery is ready.</p></div>",
+  ].join("");
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  try {
+    const found = m.previewAnchorOfSelection(
+      prose,
+      text,
+      rangeOf(prose, "The first delivery"),
+    );
+    assert.equal(found.anchor.blockId, "delivery");
+    assert.equal(found.anchor.prefix, "Delivery plan ");
+    assert.equal(found.anchor.suffix, " is ready.");
+    const section = m.previewSections(prose, text)[0];
+    const read = m.readRange(prose, m.sectionRange(prose, section));
+    assert.equal(read, "Delivery plan The first delivery is ready.");
+    assert.equal(
+      m.locatePreviewQuote(prose, section, found.anchor)?.toString(),
+      "The first delivery",
+    );
+    assert.equal(
+      m.previewAnchorOfSelection(prose, text, rangeOf(prose, "Alex Admin")),
+      null,
+    );
+  } finally {
+    host.remove();
+  }
+});
+
 test("DG-378: no comment anchor attaches to a footnote's lane copy or to the end matter; the note is found in the end list", () => {
   const text = [
     "## Claims {#claims}",

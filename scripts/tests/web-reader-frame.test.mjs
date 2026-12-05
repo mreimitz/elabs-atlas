@@ -75,9 +75,9 @@ test("web-grid.css draws the fixtures' tracks at the 16 listed container widths"
     assert.deepEqual(edges(drawn), expected, `${expected.pane}px`);
     // Body and wide share one start line; full never runs under the rail.
     assert.equal(
-      drawn.textStart,
-      drawn.wideStart,
-      `${expected.pane}px: one left edge`,
+      drawn.textStart + drawn.textEnd,
+      drawn.wideStart + drawn.wideEnd,
+      `${expected.pane}px: one centre line`,
     );
     assert.equal(
       drawn.fullStart,
@@ -125,33 +125,25 @@ test("web-grid.css and resolveFrame agree at every width from 320 to 2000 px", a
   }
 });
 
-test("the rail is a grid column and the grid has no uniform gap", () => {
-  const drawn = styledAt(
+test("the reading grid reserves no navigation column and spacing stays role-based", () => {
+  const drawn = cssFrame(CSS, 1392);
+  assert.equal(drawn.rail, false);
+  assert.equal(drawn.lane, false);
+  assert.equal(drawn.text, 632);
+  assert.equal(drawn.wide, 928);
+  assert.equal(drawn.textStart + drawn.textEnd, 1392);
+  assert.equal(drawn.wideStart + drawn.wideEnd, 1392);
+  const { document, style } = styledAt(
     CSS,
     1392,
-    '<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"></div></div>',
+    '<div data-presentation="web"><div data-slot="documentation-prose" data-variant="document"></div></div>',
   );
-  const prose = drawn.style(
-    drawn.document.querySelector('[data-slot="documentation-prose"]'),
+  assert.equal(
+    style(
+      document.querySelector('[data-slot="documentation-prose"]'),
+    ).getPropertyValue("gap"),
+    "0",
   );
-  assert.match(
-    prose.getPropertyValue("grid-template-columns").replace(/\s+/g, " "),
-    /^\[rail-start\] 248px \[rail-end full-start\]/,
-  );
-  // JSDOM keeps the shorthand as written: the gap is 0 (spacing is by role).
-  assert.equal(prose.getPropertyValue("gap"), "0");
-  // The rail is never a margin or a padding on the prose (spike F4).
-  for (const property of [
-    "margin",
-    "margin-left",
-    "margin-inline",
-    "margin-inline-start",
-    "padding",
-    "padding-left",
-    "padding-inline",
-    "padding-inline-start",
-  ])
-    assert.equal(prose.getPropertyValue(property), "", property);
 });
 
 test("a column block stacks below 640 px of its own width, and columns are exempt from R2", async () => {

@@ -333,7 +333,7 @@ test("the asset icon shows in directory rows and routes, never in running text",
   }
 });
 
-test("the reference body is 17/27 at every width, with no lead size; other archetypes keep 19/31", async () => {
+test("the reference body is 17/27 at every width, with no lead size; other archetypes use 18/29", async () => {
   for (const pane of [1200, 600]) {
     const { document, style } = await page(REFERENCE, { pane });
     const prose = document.querySelectorAll(
@@ -349,8 +349,8 @@ test("the reference body is 17/27 at every width, with no lead size; other arche
   const p = article.document.querySelector(
     '[data-slot="documentation-prose"] > [data-web-block] > p',
   );
-  assert.equal(px(article.style(p).fontSize), "19px");
-  assert.equal(px(article.style(p).lineHeight), "31px");
+  assert.equal(px(article.style(p).fontSize), "18px");
+  assert.equal(px(article.style(p).lineHeight), "29px");
 });
 
 test("a reference numbers its chapters and the sections after the first chapter", async () => {

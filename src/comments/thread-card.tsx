@@ -220,6 +220,7 @@ export function CardFace({
             <Text
               as="span"
               variant="meta"
+              data-slot="comment-author"
               className="text-foreground truncate font-semibold"
             >
               {author}
@@ -248,6 +249,7 @@ export function CardFace({
             variant="caption"
             tone="muted"
             title={anchorWords(thread)}
+            data-slot="comment-location"
             className="bg-muted inline-flex max-w-full items-start gap-1 self-start rounded-sm px-1.5"
           >
             <MapPin aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
@@ -307,6 +309,7 @@ export function CardFace({
         <Text
           as="span"
           ref={clamp.ref}
+          data-slot="comment-body"
           variant="body"
           tone={resolved && !open ? "muted" : undefined}
           className={
@@ -428,6 +431,9 @@ export function ThreadCard({
   return (
     <li
       {...cardItemProps(thread.id, thread.status, inPanel)}
+      data-comment-conversation=""
+      data-expanded={expanded || undefined}
+      data-focused={focused || undefined}
       data-slot={expanded ? "comment-thread" : undefined}
       aria-label={expanded ? `Thread ${number}` : undefined}
       className={cn(
@@ -467,6 +473,7 @@ export function ThreadCard({
       {expanded ? open : null}
       {replies > 0 || reply || canReattach ? (
         <div
+          data-slot="comment-card-footer"
           className={cn(
             "col-span-2 flex items-center gap-2 pb-1.5 ps-3 pe-2",
             // A divider only above the replies' faces; a lone Reply sits under the words.

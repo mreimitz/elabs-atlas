@@ -131,12 +131,13 @@ const proseOf = (scroller: HTMLElement) =>
   scroller.querySelector(PROSE);
 
 /**
- * The text's right edge, where a mark's leader starts: the first paragraph's (the body's
- * measure, in the web layout and the continuous one alike), else the text's own.
+ * The body's right edge, where a mark's leader starts. A masthead title can be narrower to
+ * leave room for its section link; it must not pull comment chips over the body text.
  */
 function proseEdge(prose: Element, scroller: HTMLElement): number {
   const [first = prose] = proseParts(prose);
   const line = Array.from(first.querySelectorAll("p, h1, h2, h3, h4, h5, h6"))
+    .filter((each) => !each.closest('[data-slot="atlas-web-hero"]'))
     .map((each) => elementBox(each, scroller))
     .find((box) => box !== null);
   const box = line ?? elementBox(first, scroller);

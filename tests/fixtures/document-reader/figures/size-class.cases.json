@@ -32,7 +32,7 @@
     }
   },
   {
-    "name": "tall and narrow: the lane, height capped",
+    "name": "tall and narrow: the body, height capped",
     "size": {
       "width": 261,
       "height": 703
@@ -40,15 +40,15 @@
     "pane": 1392,
     "viewport": 900,
     "expected": {
-      "track": "margin",
+      "track": "body",
       "drawnWidth": 234,
       "drawnHeight": 630,
-      "inset": 23,
+      "inset": 199,
       "capped": true
     }
   },
   {
-    "name": "tall and narrow on a tall screen: the lane, natural size",
+    "name": "tall and narrow on a tall screen: the body, natural size",
     "size": {
       "width": 261,
       "height": 703
@@ -56,15 +56,15 @@
     "pane": 1392,
     "viewport": 1200,
     "expected": {
-      "track": "margin",
+      "track": "body",
       "drawnWidth": 261,
       "drawnHeight": 703,
-      "inset": 9,
+      "inset": 185,
       "capped": false
     }
   },
   {
-    "name": "tall and narrow, lane folded: the body, height capped",
+    "name": "tall and narrow, without a lane: the body, height capped",
     "size": {
       "width": 261,
       "height": 703
@@ -75,7 +75,7 @@
       "track": "body",
       "drawnWidth": 234,
       "drawnHeight": 630,
-      "inset": 187,
+      "inset": 199,
       "capped": true
     }
   },
@@ -91,7 +91,7 @@
       "track": "body",
       "drawnWidth": 560,
       "drawnHeight": 400,
-      "inset": 24,
+      "inset": 36,
       "capped": false
     }
   },
@@ -107,7 +107,7 @@
       "track": "body",
       "drawnWidth": 300,
       "drawnHeight": 300,
-      "inset": 154,
+      "inset": 166,
       "capped": false
     }
   },
@@ -123,7 +123,7 @@
       "track": "body",
       "drawnWidth": 294,
       "drawnHeight": 630,
-      "inset": 157,
+      "inset": 169,
       "capped": true
     }
   },

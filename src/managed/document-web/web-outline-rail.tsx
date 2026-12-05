@@ -1,18 +1,7 @@
 /**
- * DG-375 (RS-33 contract 3 §3, decision D3): the outline rail, on a reading pane of at least
- * 1040 px, in the frame's 248 px rail column (`reader-frame.ts`, `web-grid.css`); below that the
- * Contents bar of `web-section-menu.tsx` shows instead (`web-outline.css` switches them by the
- * pane's container query). It stays at the top of the pane with its own scroll.
- *
- * The chapters, numbered; the open chapter's sections (the open chapter holds the reader's
- * position); the heading being read (`aria-current`) and its chapter marked; a 2 px progress line
- * beside the entries, filled to the share scrolled; the foot, "N% read · M min left" or "done".
- * With numbered figures in the document a second tab lists them with their captions; choosing
- * one brings it into view. Up and Down (Home, End) move between entries, Enter goes; one entry
- * is in the Tab order (the last focused, else the one being read). A chapter's own menu keeps
- * "Edit this section" where the page offers it (DG-254). The document's title is not an entry.
- * DG-379: a chapter that holds a change since the reader's previous view carries one dot after
- * its title (`ChangedDot`, with its words for assistive technology); the others carry none.
+ * The Web outline: numbered chapters, the current chapter's sections, figure links, progress
+ * and changed-section marks. In the shared right inspector it fills the available height and
+ * scrolls independently. Arrow keys/Home/End move among entries; a pick focuses its heading.
  */
 import {
   useEffect,
@@ -66,6 +55,7 @@ export function OutlineRail({
   onFigure,
   onEdit,
   picking,
+  docked = false,
 }: {
   outline: readonly OutlineChapter[];
   state: OutlineState;
@@ -77,6 +67,8 @@ export function OutlineRail({
   /** "Edit this section" for chapter `group`; null where the page does not offer it. */
   onEdit: ((group: number) => void) | null;
   picking: () => boolean;
+  /** In the shared Contents/Comments inspector, outside the scrolling reading canvas. */
+  docked?: boolean;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -87,6 +79,7 @@ export function OutlineRail({
 
   // The rail is as tall as the pane it stays in.
   useLayoutEffect(() => {
+    if (docked) return;
     const pane = holder.current?.closest<HTMLElement>(
       '[data-slot="markdown-preview"]',
     );
@@ -96,7 +89,7 @@ export function OutlineRail({
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
     return () => observer.disconnect();
-  }, []);
+  }, [docked]);
 
   // The entry being read stays in view in the rail's own scroll (20 chapters of 8 sections).
   const reading = state.current;
@@ -166,9 +159,11 @@ export function OutlineRail({
 
   const contents = (
     <div data-slot="web-outline-contents" onKeyDown={moveFocus}>
-      <span aria-hidden="true" data-slot="web-outline-progress">
-        <span data-part="fill" style={{ transform: `scaleY(${progress})` }} />
-      </span>
+      {!docked ? (
+        <span aria-hidden="true" data-slot="web-outline-progress">
+          <span data-part="fill" style={{ transform: `scaleY(${progress})` }} />
+        </span>
+      ) : null}
       <ol data-slot="web-outline-chapters">
         {outline.map((chapter) => {
           const open = state.open === chapter.group;
@@ -248,11 +243,12 @@ export function OutlineRail({
   );
 
   return (
-    <div ref={holder} data-slot="web-outline">
+    <div ref={holder} data-slot="web-outline" data-docked={docked || undefined}>
       <nav
         ref={rail}
         aria-label={OUTLINE_LABELS.nav}
         data-slot="web-outline-rail"
+        data-docked={docked || undefined}
         style={height !== null ? { height } : undefined}
       >
         {figures.length > 0 ? (
@@ -263,7 +259,7 @@ export function OutlineRail({
               data-slot="web-outline-tabs"
             >
               <TabsTrigger value="contents" data-slot="web-outline-tab">
-                {OUTLINE_LABELS.contents}
+                {docked ? OUTLINE_LABELS.sections : OUTLINE_LABELS.contents}
               </TabsTrigger>
               <TabsTrigger value="figures" data-slot="web-outline-tab">
                 {OUTLINE_LABELS.figures}
@@ -276,7 +272,7 @@ export function OutlineRail({
         ) : (
           contents
         )}
-        <p data-slot="web-outline-foot">{foot}</p>
+        {!docked ? <p data-slot="web-outline-foot">{foot}</p> : null}
       </nav>
     </div>
   );

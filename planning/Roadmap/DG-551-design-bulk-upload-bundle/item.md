@@ -29,7 +29,7 @@ The 2027 update uploaded 49 artwork pieces one by one through the browser file p
 ## Scope
 
 - Theme image library: replace `artwork` `maxProperties: 64` with a limit sized for a full rebrand, recorded in the contract; accept SVG, PNG, JPEG and WebP; a larger size limit for backgrounds and photos than for logos and icons; a kind per piece (logo, icon, element, background, photo). The SVG safety checks stay. Story designs, document designs and the diagram look ([DG-550](/Roadmap/DG-550-theme-diagram-look/item.md)) name a piece the same way; `asset:<id>` stays valid for existing story designs.
-- Not here: catalog product icons, which stay in the catalog with its own upload (RS-41 plan, open question 4).
+- Not here: catalog product icons, which stay in the catalog with its own upload (owner decision 2026-12-05).
 - Upload outside the model: the session sends the content hashes it needs; the server answers which it lacks and returns short-lived, single-use upload links; files go by plain HTTP. Covers artwork, fonts and template pictures. The picture and font checks of the single upload apply.
 - Bundle import: one manifest lists the package members, their texts and file hashes, and creates or updates the package draft in one transaction. The edition-fork bundle of the 2027 update is the model.
 - Bundle export of a published package or a draft, so an edition can keep its design in its repository.

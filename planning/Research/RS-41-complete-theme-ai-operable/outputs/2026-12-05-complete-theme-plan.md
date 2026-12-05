@@ -31,6 +31,8 @@ browser.
 5. An AI session goes as far as proposal, preview and impact report. Approval and the tenant default
    stay with a person in the browser.
 6. Fonts become files uploaded with the theme.
+7. Catalog product icons stay in the catalog with their own upload; the theme package carries brand
+   pictures only.
 
 ## The gaps today
 
@@ -84,8 +86,8 @@ on 2026-12-05:
 | MCP pictures | The media stage takes base64 of at most 3 MiB; one MCP request is at most about 4 MiB | `server/managed/mcp/transport.mjs` |
 
 Product icons in the catalog are a separate store with the same limits (SVG or PNG, 512 KiB, one per
-upload, `server/catalog-core.mjs`). They describe products, not the brand, so this plan leaves them
-in the catalog (open question 4).
+upload, `server/catalog-core.mjs`). They describe products, not the brand, so they stay in the catalog
+with their own upload (owner decision 2026-12-05).
 
 ## Delivery steps
 
@@ -233,8 +235,6 @@ A person then approves it and sets the default in the browser.
 2. How are existing stories and documents that pin an old story or document design version mapped to
    package versions during migration?
 3. Do font licence records need a review step of their own, or is the proposal review enough?
-4. Should a rebrand also replace catalog product icons through the package, or do they stay with the
-   catalog and its own upload?
 
 # Citations
 

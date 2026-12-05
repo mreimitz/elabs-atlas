@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "A release publishes images only; the deploy kit is a labelled reference"
 description: "Releasing Atlas means building, checking and publishing its images with a manifest and release notes, and nothing more. No command, workflow, task or document of this repository presents a release as deploying, migrating a live database or switching traffic. The deploy-from-published-images template stays as a clearly labelled reference for operators who run their own copy."
 tags: ["roadmap", "DG-553"]
-timestamp: "2026-12-05T12:10:23Z"
-status: "active"
+timestamp: "2026-12-05T20:43:08Z"
+status: "done"
 mcp: "n/a: no hosted capability changes; release tooling and documentation only"
 ---
 

@@ -86,7 +86,6 @@
 * [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
 * [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
 * [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
-* [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

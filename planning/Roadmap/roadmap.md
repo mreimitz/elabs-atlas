@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-05T13:44:37Z"
+timestamp: "2026-12-05T20:43:09Z"
 status: "active"
 ---
 
@@ -120,7 +120,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
-* [DG-553-a-release-publishes-images](DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`
@@ -543,6 +542,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-525-legacy-over-long-titles](completed/DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `done`
 * [DG-526-add-node-chooser-target](completed/DG-526-add-node-chooser-target/item.md) — Element edit: Add node chooser leaves out the open diagram and its includers · `done`
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
+* [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

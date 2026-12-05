@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-03T16:32:30Z"
+timestamp: "2026-12-05T20:43:08Z"
 status: "current"
 ---
 
@@ -3173,6 +3173,20 @@ Completed 2026-12-03. Roadmap item: [DG-528](/Roadmap/completed/DG-528-try-atlas
 - `infra/local/`
 - `deploy/docker-desktop/`
 - `scripts/release/`
+
+### DG-553 — A release publishes images only; the deploy kit is a labelled reference
+
+Completed 2026-12-05. Roadmap item: [DG-553](/Roadmap/completed/DG-553-a-release-publishes-images/item.md).
+
+**Shipped:** A release publishes images only (65718bb02): /release and pnpm release build, check and publish images with a manifest and release notes and read or change no cloud resource; the GitHub deploy workflow, the build-and-deploy registry task and the release's Azure steps are deleted; the deploy-from-published-images template and Azure setup files stay as a labelled operator reference; docs, README, product policy and instructions describe deployment as the operator's separate act, and tests pin the publish-only wording.
+
+**Planned vs delivered:** Milestone 2 reworded at delivery: the root deploy settings file stays without its task context, because the Azure setup guide and the local operations service still read it.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-56 — Folder access and ownership management UI
 

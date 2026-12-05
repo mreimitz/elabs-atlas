@@ -40,10 +40,31 @@ import { assertReleaseNotes } from "./helpers/release-note-checks.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
+/**
+ * The core's newest named release, read once from the core history under the neutral pack.
+ * The pack's own release below is dated the day after it, so it stays the newest named entry
+ * whatever releases the core history gains.
+ */
+const CORE_NEWEST = await (async () => {
+  const cleanups = [];
+  try {
+    const { RELEASE_NOTES } = await sandbox(
+      { after: (fn) => cleanups.push(fn) },
+      {},
+    ).import("src/settings/release-notes.ts");
+    return RELEASE_NOTES.find((note) => note.version);
+  } finally {
+    for (const fn of cleanups) fn();
+  }
+})();
+const OWN_DAY = new Date(Date.parse(`${CORE_NEWEST.date}T00:00:00Z`) + 864e5)
+  .toISOString()
+  .slice(0, 10);
+
 /** The release this pack shipped on its own, with the feedback it fixed. */
 const OWN_RELEASE = {
-  date: "2026-11-19",
-  version: "1.261119.223246",
+  date: OWN_DAY,
+  version: `1.${OWN_DAY.slice(2).replaceAll("-", "")}.223246`,
   title: "Stories and a faster Atlas",
   summary: "Stories get their own page, and pages open faster.",
   changes: [
@@ -238,7 +259,12 @@ test("a core draft dated before a pack's newest named entry still comes first an
 test("a malformed pack entry is refused at load, naming the entry and what is wrong", (t) => {
   const bad = (change) => ({ entries: [{ ...OWN_RELEASE, ...change }] });
   for (const [file, problem] of [
-    [bad({ changes: [] }), /entries\[0\] \(1\.261119\.223246\) has no changes/],
+    [
+      bad({ changes: [] }),
+      new RegExp(
+        `entries\\[0\\] \\(${OWN_RELEASE.version.replaceAll(".", "\\.")}\\) has no changes`,
+      ),
+    ],
     [
       bad({ changes: [{ type: "added", text: "A thing." }] }),
       /entries\[0\] .*has a change that is not/,
@@ -327,7 +353,7 @@ test("a pack entry worded with internals fails the core's release note rules", a
   );
   assert.throws(
     () => assertReleaseNotes(RELEASE_NOTES, releaseTime),
-    /1\.261119\.223246/,
+    new RegExp(OWN_RELEASE.version.replaceAll(".", "\\.")),
   );
   // A release name whose day is not the entry's date: flagged.
   const late = await sandbox(t, {

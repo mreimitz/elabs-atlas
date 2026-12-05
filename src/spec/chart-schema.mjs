@@ -1,0 +1,232 @@
+/**
+ * The chart format, version 1 (DG-554; RS-42 Chart Studio concept): its constants, the catalogue
+ * of chart forms and its limits. Pure data, React free, no Node APIs: the reader and validator
+ * (chart-source.mjs), the computed values (chart-values.mjs) and the starters
+ * (chart-starters.mjs) all read from here, and so can a server, MCP or a browser.
+ *
+ * A form answers a reader's question (`CHART_QUESTIONS`). A form is `buildable` when the chart
+ * block of a document already has a chart type that draws it (`draws` names that type); a form
+ * that is not buildable is in the catalogue so it can be shown as coming, and a chart source
+ * naming it is refused (`form-not-buildable`).
+ */
+
+export const CHART_VERSION = 1;
+
+/** Capacity limits. `bytes` stays under the server's limit for one asset source (2,000,000). */
+export const CHART_LIMITS = Object.freeze({
+  /** UTF-8 bytes of the whole source. */
+  bytes: 1_000_000,
+  rows: 5000,
+  columns: 50,
+  /** Characters of one text or date cell. */
+  cell: 200,
+  /** Series drawn (values of the series column, or number columns on y). */
+  series: 50,
+  marks: 30,
+  parts: 6,
+  steps: 30,
+  /** Characters of a title, a label, a unit or a series name picked for emphasis. */
+  label: 200,
+  /** Characters of a headline, subheader, source line, note or text part. */
+  text: 600,
+  /** Characters of a step's narration. */
+  narration: 2000,
+  /** UTF-8 bytes of `design` written as JSON. */
+  design: 16_000,
+  /** Levels of nesting inside `design`. */
+  designDepth: 8,
+});
+
+/** Every code a diagnostic can carry. */
+export const CHART_DIAGNOSTIC_CODES = Object.freeze([
+  "yaml-syntax",
+  "yaml-duplicate-key",
+  "yaml-unsupported",
+  "not-a-chart",
+  "unsupported-version",
+  "unknown-prop",
+  "missing-prop",
+  "wrong-type",
+  "not-in-enum",
+  "out-of-range",
+  "bad-id",
+  "duplicate-id",
+  "unknown-form",
+  "form-not-buildable",
+  "duplicate-column",
+  "bad-row",
+  "bad-cell",
+  "unknown-column",
+  "bad-column-type",
+  "bad-encoding",
+  "bad-parts",
+  "unknown-reference",
+  "rule-needs-reference",
+  "unknown-placeholder",
+  "unsafe-design",
+  "capacity-exceeded",
+]);
+
+/** IDs of marks, parts and steps: one ID space in a chart. */
+export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** A column key. */
+export const COLUMN_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+export const COLUMN_TYPES = Object.freeze(["date", "number", "text"]);
+export const PANEL_ORDERS = Object.freeze([
+  "data",
+  "lowest-last-first",
+  "highest-last-first",
+]);
+export const MARK_KINDS = Object.freeze(["reference-line", "range", "note"]);
+export const RANGE_AXES = Object.freeze(["x", "y"]);
+export const MARK_SHADES = Object.freeze(["off", "below", "above"]);
+export const EMPHASIS_MODES = Object.freeze(["rule", "pick", "off"]);
+export const EMPHASIS_RULES = Object.freeze([
+  "furthest-below-reference",
+  "highest-last",
+  "largest-change",
+]);
+export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
+export const PART_WIDTHS = Object.freeze({
+  figure: Object.freeze(["quarter", "third", "half"]),
+  chart: Object.freeze(["two-thirds", "full"]),
+  text: Object.freeze(["third", "half", "full"]),
+});
+/** The width a part has when its source names none. */
+export const PART_DEFAULT_WIDTH = Object.freeze({
+  figure: "quarter",
+  chart: "full",
+  text: "full",
+});
+export const PHONE_MODES = Object.freeze(["show", "hide"]);
+export const TEXT_SLOTS = Object.freeze(["headline", "subheader", "source"]);
+
+/** The values a figure part can show; each is computed from the data (chart-values.mjs). */
+export const FIGURE_VALUES = Object.freeze([
+  "below-count",
+  "lowest-last",
+  "highest-last",
+  "average-last",
+  "largest-gain",
+]);
+
+/**
+ * The value placeholders a headline, a subheader or a text part may hold, written `{name}`.
+ * Only a dotted lower-case name in braces is a placeholder; any other brace is plain text.
+ */
+export const CHART_PLACEHOLDERS = Object.freeze([
+  "series.count",
+  "reference.value",
+  "reference.label",
+  "below.count",
+  "lowest.name",
+  "lowest.value",
+  "highest.name",
+  "highest.value",
+  "average.last",
+  "gain.name",
+  "gain.value",
+  "emphasis.name",
+]);
+export const PLACEHOLDER_PATTERN = /\{([a-z][a-z-]*\.[a-z][a-z-]*)\}/g;
+
+/** The placeholder names in a text, in order, repeated as written. */
+export function placeholdersIn(text) {
+  return typeof text === "string"
+    ? [...text.matchAll(PLACEHOLDER_PATTERN)].map((match) => match[1])
+    : [];
+}
+
+/** The ten questions a reader might ask (RS-42, "Grouping of forms"), in catalogue order. */
+export const CHART_QUESTIONS = Object.freeze(
+  [
+    ["change", "How did it change?"],
+    ["compare", "Which is bigger?"],
+    ["goal", "How far from the goal?"],
+    ["whole", "What makes up the whole?"],
+    ["drivers", "What drove the change?"],
+    ["spread", "How is it spread?"],
+    ["pattern", "Where is the pattern?"],
+    ["flow", "How does it flow or connect?"],
+    ["place", "Where does it happen?"],
+    ["number", "What is the number?"],
+  ].map(([id, label]) => Object.freeze({ id, label })),
+);
+
+// [id, label, questions, draws]: `draws` is the document chart block's type that draws the
+// form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none does.
+const FORMS = [
+  ["line", "Line", ["change"], "line"],
+  ["area", "Area", ["change"], "area"],
+  ["stacked-area", "Stacked area", ["change"], "area"],
+  ["stream", "Stream", ["change"], "stream"],
+  ["columns", "Columns over time", ["change"], "bar"],
+  ["slope", "Slope", ["change"], null],
+  ["rank-over-time", "Ranking over time", ["change"], "bump"],
+  ["calendar", "Calendar", ["change", "pattern"], "calendar"],
+  ["candlestick", "Price candles", ["change"], "candlestick"],
+  ["bars", "Bars", ["compare"], "bar"],
+  ["ranked-bars", "Ranked bars", ["compare"], "bar"],
+  ["grouped-bars", "Grouped bars", ["compare"], "bar"],
+  ["stacked-bars", "Stacked bars", ["compare", "whole"], "bar"],
+  ["dot-plot", "Dot plot", ["compare"], null],
+  ["radar", "Radar", ["compare"], "radar"],
+  ["parallel-lines", "Parallel lines", ["compare"], null],
+  ["two-point-rows", "Two-point rows", ["goal"], "dumbbell"],
+  ["arrow-plot", "Arrow plot", ["goal"], null],
+  ["target-bar", "Target bar", ["goal"], null],
+  ["bars-against-reference", "Bars against a reference line", ["goal"], "bar"],
+  ["area-against-threshold", "Area against a threshold", ["goal"], "area"],
+  ["before-after", "Before and after", ["goal"], null],
+  ["pie", "Pie", ["whole"], "pie"],
+  ["donut", "Donut with total", ["whole"], "donut"],
+  ["treemap", "Treemap", ["whole"], "treemap"],
+  ["unit-chart", "Unit chart", ["whole"], "unit"],
+  ["waterfall", "Waterfall", ["drivers"], "waterfall"],
+  ["bridge-subtotals", "Bridge with subtotals", ["drivers"], null],
+  ["driver-tree", "Driver tree", ["drivers"], null],
+  ["histogram", "Histogram", ["spread"], "histogram"],
+  ["box", "Box", ["spread"], "box"],
+  ["strip", "Strip", ["spread"], "strip"],
+  ["scatter", "Scatter", ["spread"], "scatter"],
+  ["bubble", "Bubble", ["spread"], null],
+  ["density", "Density", ["spread"], null],
+  ["heat-grid", "Heat grid", ["pattern"], "heatmap"],
+  ["cohort-grid", "Cohort grid", ["pattern"], null],
+  ["funnel", "Funnel", ["flow"], "funnel"],
+  ["flow", "Flow between stages", ["flow"], null],
+  ["tree", "Tree", ["flow"], null],
+  ["network", "Network", ["flow"], null],
+  ["filled-map", "Filled map", ["place"], "choropleth"],
+  ["symbol-map", "Map with sized symbols", ["place"], null],
+  ["key-figure", "Key figure", ["number"], "kpi"],
+  ["figure-with-trend", "Figure with trend", ["number"], null],
+  ["gauge", "Gauge", ["number"], null],
+  ["table-with-small-charts", "Table with small charts", ["number"], null],
+];
+
+/** The form catalogue, in the order of the questions. */
+export const CHART_FORMS = Object.freeze(
+  FORMS.map(([id, label, questions, draws]) =>
+    Object.freeze({
+      id,
+      label,
+      questions: Object.freeze(questions),
+      buildable: draws !== null,
+      draws,
+    }),
+  ),
+);
+
+const FORMS_BY_ID = new Map(CHART_FORMS.map((form) => [form.id, form]));
+
+/** The catalogue entry of a form, or null. */
+export function chartForm(id) {
+  return FORMS_BY_ID.get(id) ?? null;
+}
+
+/** The forms that answer one question, in catalogue order. */
+export function formsForQuestion(questionId) {
+  return CHART_FORMS.filter((form) => form.questions.includes(questionId));
+}

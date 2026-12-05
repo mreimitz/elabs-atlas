@@ -1,0 +1,101 @@
+/**
+ * DG-554: the chart starters a new chart of form `line` is created from. Three arrangements of
+ * the same sample (on-time delivery by region over one year): the chart alone, key figures above
+ * it, and key figures with a short text beside it. Each is a valid chart source
+ * (chart-source.mjs) in neutral words; the figures and the headline are computed from the data
+ * (chart-values.mjs), so they stay right when an author changes the numbers or the target.
+ */
+
+const MONTHS = 12;
+/** Share of orders delivered on time, in percent, per month of the sample year. */
+const SAMPLE = {
+  North: [91, 92, 91, 93, 92, 94, 93, 94, 95, 94, 95, 96],
+  East: [88, 89, 90, 89, 91, 92, 91, 92, 93, 92, 93, 94],
+  South: [90, 89, 89, 88, 87, 88, 86, 87, 85, 86, 85, 84],
+  West: [86, 87, 88, 88, 89, 90, 90, 91, 91, 92, 92, 93],
+  Central: [92, 91, 92, 92, 91, 92, 91, 92, 91, 92, 91, 92],
+  Islands: [84, 85, 84, 86, 87, 86, 88, 87, 88, 89, 88, 89],
+};
+
+const rows = Object.entries(SAMPLE)
+  .flatMap(([region, values]) =>
+    values
+      .slice(0, MONTHS)
+      .map(
+        (value, month) =>
+          `    - [2026-${String(month + 1).padStart(2, "0")}, ${region}, ${value}]`,
+      ),
+  )
+  .join("\n");
+
+const HEAD = `chart: 1
+title: On-time delivery 2026
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: region, label: Region, type: text }
+    - { key: on_time, label: On-time delivery, type: number, unit: "%" }
+  rows:
+${rows}
+encoding:
+  x: month
+  y: on_time
+  series: region
+panels: { by: region, order: data, sharedScale: true }
+marks:
+  - { id: target, kind: reference-line, value: 90, label: Target, shade: below }
+emphasis: { mode: rule, rule: furthest-below-reference }
+text:
+  headline:
+    text: "{below.count} of {series.count} regions ended the year below the {reference.value} % target"
+  subheader:
+    text: Share of orders delivered on time, by region and month.
+  source:
+    text: "On-time delivery, share of orders, monthly, 2026. Source: sample data."
+`;
+
+const STEPS = `steps:
+  - id: step-overview
+    title: Six regions, one year
+    narration: Most lines rise.
+    state: { marks: [], emphasis: { mode: off } }
+  - id: step-target
+    title: The target
+    narration: A region is on target when December reaches the line.
+    state: { marks: [target], emphasis: { mode: off } }
+  - id: step-lowest
+    title: The one going the wrong way
+    narration: South started on target and lost ground.
+    state: { marks: [target], emphasis: { mode: rule, rule: furthest-below-reference } }
+`;
+
+const FIGURES = `  - { id: figure-below, kind: figure, value: below-count, width: quarter }
+  - { id: figure-lowest, kind: figure, value: lowest-last, width: quarter }
+  - { id: figure-average, kind: figure, value: average-last, width: quarter, phone: hide }
+  - { id: figure-gain, kind: figure, value: largest-gain, width: quarter, phone: hide }
+`;
+
+/** The starters by ID, in the order they are offered. */
+export const CHART_STARTERS = Object.freeze({
+  "chart-only": `${HEAD}parts:
+  - { id: chart, kind: chart, width: full }
+${STEPS}`,
+  "figures-above": `${HEAD}parts:
+${FIGURES}  - { id: chart, kind: chart, width: full }
+${STEPS}`,
+  "figures-and-note": `${HEAD}parts:
+${FIGURES}  - { id: chart, kind: chart, width: two-thirds }
+  - id: note
+    kind: text
+    width: third
+    text: South is the only region that ended the year lower than it began. The other five gained between zero and seven points.
+${STEPS}`,
+});
+
+/** What each starter is called where it is offered. */
+export const CHART_STARTER_LABELS = Object.freeze({
+  "chart-only": "Chart only",
+  "figures-above": "Key figures above",
+  "figures-and-note": "Key figures and a note",
+});

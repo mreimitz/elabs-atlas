@@ -1,0 +1,1340 @@
+/**
+ * The chart source format, version 1 (DG-554; RS-42 Chart Studio concept). Parse, validate and
+ * normalize a chart's YAML, and write a chart back as YAML. Pure and React free: no Node APIs,
+ * no I/O, so a server, MCP and the browser can share it. It never throws on user input, and it
+ * treats the source as data: nothing in it is run. Constants, the form catalogue and the limits
+ * are in chart-schema.mjs; the values computed from the data are in chart-values.mjs.
+ *
+ * The shape (every key not listed is refused):
+ *
+ *   chart: 1                      # format version (required)
+ *   title: On-time delivery 2026  # required
+ *   form: line                    # required; a buildable form of the catalogue (`CHART_FORMS`)
+ *   data:                         # required
+ *     columns:                    # at least one; `key` unique
+ *       - { key: month, label: Month, type: date }
+ *       - { key: region, label: Region, type: text }
+ *       - { key: on_time, label: On-time delivery, type: number, unit: "%" }
+ *     rows:                       # one list per row, one cell per column, in column order
+ *       - [2026-01, North, 91]
+ *   encoding:                     # required
+ *     x: month                    # any column
+ *     y: on_time                  # one number column, or a list of them
+ *     series: region              # optional text column; then `y` is one column
+ *   panels: { by: region, order: data|lowest-last-first|highest-last-first, sharedScale: true }
+ *   marks:
+ *     - { id, kind: reference-line, value: 90, label?, shade?: off|below|above }
+ *     - { id, kind: range, from, to, axis?: x|y, label? }  # y: a band of values, two numbers,
+ *         # `from` below `to`; x: a period, two values of the x column. Default: y for two
+ *         # numbers, otherwise x
+ *     - { id, kind: note, at: { x: <x value>, series?: <series> }, text }
+ *   emphasis: { mode: rule|pick|off, rule?: furthest-below-reference|highest-last|
+ *               largest-change, pick?: <series> }
+ *   text:
+ *     headline: { text, show?: true|false }     # also subheader and source
+ *   parts:                        # required; in reading order; exactly one `chart`; at most 6
+ *     - { id, kind: figure, value: <FIGURE_VALUES>, width?: quarter|third|half, phone?: show|hide }
+ *     - { id, kind: chart, width?: two-thirds|full }
+ *     - { id, kind: text, text, width?: third|half|full, phone?: show|hide }
+ *   steps:                        # the walkthrough; each step is a state of this chart
+ *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
+ *         panels?: <panels> | off } }
+ *   design: { … }                 # plain data handed to the drawing library; see below
+ *
+ * Cells: a number cell is a finite number or empty (null, a gap); a text cell is text; a date
+ * cell is `YYYY`, `YYYY-MM` or `YYYY-MM-DD` (a bare year may be written as a number). A series is
+ * a value of the `series` column, or (with no `series` column) a `y` column; `emphasis.pick` and
+ * a note's `at.series` name it by that value or that column key. Marks, parts and steps share
+ * one ID space (`ID_PATTERN`). A headline, a subheader and a text part may hold value
+ * placeholders (`CHART_PLACEHOLDERS`, written `{below.count}`); an unknown one is refused.
+ * `state.marks` lists the marks a step shows (absent: all of them). `design` is passed through
+ * as written and never interpreted here: mappings, lists, text, numbers and booleans only, at
+ * most `CHART_LIMITS.designDepth` deep and `CHART_LIMITS.design` bytes as JSON, no markup, no
+ * script text and no prototype keys. Anchors, aliases, explicit tags and several documents are
+ * refused, as in the whiteboard source.
+ *
+ * Exports
+ * - `parseChart(text, { maxBytes? })` `{ value, document, diagnostics }`: the YAML read. `value`
+ *   is the plain value (null when the text is unreadable or over the byte limit).
+ * - `validateChart(value)` the diagnostics of a plain value.
+ * - `normalizeChart(value)` the chart with every default filled in (for a valid value).
+ * - `loadChart(text, options)` `{ chart, diagnostics }`: all three, `chart` null when any
+ *   diagnostic is reported; each diagnostic carries the 1-based `line` of its place when found.
+ * - `serializeChart(chart)` a normalized chart as YAML text; loading it gives the same chart.
+ *
+ * Diagnostic: `{ code, severity: "error", path, message, limit?, line? }`; `path` is the place
+ * (`marks[2].value`, "" for the whole source), `limit` names the limit of a `capacity-exceeded`
+ * (a key of `CHART_LIMITS`). Every diagnostic is an error: a valid chart has none. At most 200
+ * are reported.
+ */
+import {
+  Document,
+  LineCounter,
+  isAlias,
+  isMap,
+  isPair,
+  isScalar,
+  isSeq,
+  parseDocument,
+  visit,
+} from "yaml";
+import {
+  CHART_LIMITS,
+  CHART_PLACEHOLDERS,
+  CHART_VERSION,
+  COLUMN_KEY_PATTERN,
+  COLUMN_TYPES,
+  EMPHASIS_MODES,
+  EMPHASIS_RULES,
+  FIGURE_VALUES,
+  ID_PATTERN,
+  MARK_KINDS,
+  MARK_SHADES,
+  PANEL_ORDERS,
+  PART_DEFAULT_WIDTH,
+  PART_KINDS,
+  PART_WIDTHS,
+  PHONE_MODES,
+  RANGE_AXES,
+  TEXT_SLOTS,
+  chartForm,
+  placeholdersIn,
+} from "./chart-schema.mjs";
+
+const MAX_DIAGNOSTICS = 200;
+const UTF8 = new TextEncoder();
+
+const ROOT_KEYS = [
+  "chart",
+  "title",
+  "form",
+  "data",
+  "encoding",
+  "panels",
+  "marks",
+  "emphasis",
+  "text",
+  "parts",
+  "steps",
+  "design",
+];
+const MARK_FIELDS = {
+  "reference-line": [
+    ["id", "kind", "value"],
+    ["label", "shade"],
+  ],
+  range: [
+    ["id", "kind", "from", "to"],
+    ["axis", "label"],
+  ],
+  note: [["id", "kind", "at", "text"], []],
+};
+const PART_FIELDS = {
+  figure: [
+    ["id", "kind", "value"],
+    ["width", "phone"],
+  ],
+  chart: [["id", "kind"], ["width"]],
+  text: [
+    ["id", "kind", "text"],
+    ["width", "phone"],
+  ],
+};
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+// ── Paths and diagnostics ──────────────────────────────────────────────────
+
+/** `["marks", 2, "value"]` → `marks[2].value`. */
+function pathText(segments) {
+  let out = "";
+  for (const segment of segments)
+    out +=
+      typeof segment === "number"
+        ? `[${segment}]`
+        : out
+          ? `.${segment}`
+          : segment;
+  return out;
+}
+
+/** `marks[2].value` → `["marks", 2, "value"]`. */
+function pathSegments(path) {
+  return (path.match(/[^.[\]]+|\[\d+\]/g) ?? []).map((part) =>
+    part.startsWith("[") ? Number(part.slice(1, -1)) : part,
+  );
+}
+
+const isRecord = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isMissing = (value) => value === undefined || value === null;
+
+const describe = (value) =>
+  value === null || value === undefined
+    ? "nothing"
+    : Array.isArray(value)
+      ? "a list"
+      : typeof value === "object"
+        ? "a mapping"
+        : typeof value === "string"
+          ? JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}…` : value)
+          : String(value);
+
+const count = (n) => n.toLocaleString("en-US");
+const list = (values) => values.map((value) => `\`${value}\``).join(", ");
+
+class Report {
+  constructor() {
+    this.items = [];
+  }
+  add(code, segments, message, extra) {
+    if (this.items.length >= MAX_DIAGNOSTICS) return;
+    this.items.push({
+      code,
+      severity: "error",
+      path: pathText(segments),
+      message,
+      ...extra,
+    });
+  }
+}
+
+// ── Parse ──────────────────────────────────────────────────────────────────
+
+const firstLine = (message) => String(message).split("\n")[0];
+
+/** Reads the text as YAML. Over the byte limit nothing is parsed. */
+export function parseChart(text, options = {}) {
+  const report = new Report();
+  if (typeof text !== "string") {
+    report.add("not-a-chart", [], "The source is not text.");
+    return { value: null, document: null, diagnostics: report.items };
+  }
+  const maxBytes = options.maxBytes ?? CHART_LIMITS.bytes;
+  const bytes = UTF8.encode(text).length;
+  if (bytes > maxBytes) {
+    report.add(
+      "capacity-exceeded",
+      [],
+      `The source is ${count(bytes)} bytes; the limit is ${count(maxBytes)} bytes.`,
+      { limit: "bytes" },
+    );
+    return { value: null, document: null, diagnostics: report.items };
+  }
+  const lineCounter = new LineCounter();
+  let document;
+  try {
+    document = parseDocument(text, { lineCounter, prettyErrors: false });
+  } catch {
+    report.add("yaml-syntax", [], "The source is not readable YAML.");
+    return { value: null, document: null, diagnostics: report.items };
+  }
+  document.lineCounter = lineCounter;
+  for (const error of document.errors) {
+    const line = lineCounter.linePos(error.pos?.[0] ?? 0).line;
+    if (error.code === "DUPLICATE_KEY")
+      report.add(
+        "yaml-duplicate-key",
+        [],
+        "A key appears twice in one mapping.",
+        { line },
+      );
+    else if (error.code === "MULTIPLE_DOCS")
+      report.add(
+        "yaml-unsupported",
+        [],
+        "The source holds more than one YAML document.",
+        { line },
+      );
+    else
+      report.add(
+        "yaml-syntax",
+        [],
+        `The YAML cannot be read: ${firstLine(error.message)}`,
+        { line },
+      );
+  }
+  if (report.items.length > 0)
+    return { value: null, document, diagnostics: report.items };
+  visit(document, (_key, node) => {
+    if (report.items.length > 0) return visit.BREAK;
+    let problem = null;
+    if (isAlias(node)) problem = "an alias";
+    else if (node && typeof node === "object" && !isPair(node) && node.anchor)
+      problem = "an anchor";
+    // The parser sets `tag` only for a tag written in the source (`!!str 1`, `!thing x`).
+    else if (node && typeof node === "object" && !isPair(node) && node.tag)
+      problem = "an explicit tag";
+    if (problem === null) return undefined;
+    const line = lineCounter.linePos(node.range?.[0] ?? 0).line;
+    report.add(
+      "yaml-unsupported",
+      [],
+      `The source uses ${problem}; a chart is plain YAML.`,
+      { line },
+    );
+    return visit.BREAK;
+  });
+  if (report.items.length > 0)
+    return { value: null, document, diagnostics: report.items };
+  let value;
+  try {
+    value = document.toJS({ maxAliasCount: 0 });
+  } catch {
+    report.add("yaml-syntax", [], "The YAML cannot be read.");
+    return { value: null, document, diagnostics: report.items };
+  }
+  return { value: value ?? null, document, diagnostics: [] };
+}
+
+// ── Validate: small checks ─────────────────────────────────────────────────
+
+function checkKeys(report, value, segments, allowed) {
+  for (const key of Object.keys(value))
+    if (!allowed.includes(key))
+      report.add(
+        "unknown-prop",
+        [...segments, key],
+        `\`${key}\` is not a property here. Allowed: ${list(allowed)}.`,
+      );
+}
+
+function requireKeys(report, value, segments, keys) {
+  let ok = true;
+  for (const key of keys) {
+    if (!isMissing(value[key])) continue;
+    ok = false;
+    report.add("missing-prop", [...segments, key], `\`${key}\` is required.`);
+  }
+  return ok;
+}
+
+/** A mapping at `segments`, or a `wrong-type` diagnostic. */
+function checkRecord(report, value, segments, what) {
+  if (isRecord(value)) return true;
+  report.add(
+    "wrong-type",
+    segments,
+    `${what} is a mapping; found ${describe(value)}.`,
+  );
+  return false;
+}
+
+function checkList(report, value, segments, what) {
+  if (Array.isArray(value)) return true;
+  report.add(
+    "wrong-type",
+    segments,
+    `${what} is a list; found ${describe(value)}.`,
+  );
+  return false;
+}
+
+/** Text of at most `CHART_LIMITS[limit]` characters; not empty unless `empty` is allowed. */
+function checkText(
+  report,
+  value,
+  segments,
+  { limit = "text", empty = false } = {},
+) {
+  if (typeof value !== "string") {
+    report.add(
+      "wrong-type",
+      segments,
+      `Text is expected here; found ${describe(value)}.`,
+    );
+    return false;
+  }
+  if (!empty && value.trim() === "") {
+    report.add("out-of-range", segments, "This text must not be empty.");
+    return false;
+  }
+  if (value.length > CHART_LIMITS[limit]) {
+    report.add(
+      "capacity-exceeded",
+      segments,
+      `This text has ${count(value.length)} characters; the limit is ${count(CHART_LIMITS[limit])}.`,
+      { limit },
+    );
+    return false;
+  }
+  return true;
+}
+
+/** Text that may hold value placeholders: every `{name.part}` in it must be a known one. */
+function checkPlaceholders(report, value, segments) {
+  for (const name of new Set(placeholdersIn(value)))
+    if (!CHART_PLACEHOLDERS.includes(name))
+      report.add(
+        "unknown-placeholder",
+        segments,
+        `\`{${name}}\` is not a value this chart can fill in. Known: ${list(CHART_PLACEHOLDERS.map((known) => `{${known}}`))}.`,
+      );
+}
+
+function checkEnum(report, value, segments, choices) {
+  if (choices.includes(value)) return true;
+  report.add(
+    typeof value === "string" ? "not-in-enum" : "wrong-type",
+    segments,
+    `${describe(value)} is not allowed here. Use one of: ${list(choices)}.`,
+  );
+  return false;
+}
+
+function checkBoolean(report, value, segments) {
+  if (typeof value === "boolean") return true;
+  report.add(
+    "wrong-type",
+    segments,
+    `\`true\` or \`false\` is expected here; found ${describe(value)}.`,
+  );
+  return false;
+}
+
+function checkFinite(report, value, segments) {
+  if (typeof value === "number" && Number.isFinite(value)) return true;
+  report.add(
+    typeof value === "number" ? "out-of-range" : "wrong-type",
+    segments,
+    `A finite number is expected here; found ${describe(value)}.`,
+  );
+  return false;
+}
+
+function claimId(report, ids, value, segments, what) {
+  if (typeof value !== "string" || !ID_PATTERN.test(value)) {
+    report.add(
+      "bad-id",
+      segments,
+      `${describe(value)} is no ID: start with a letter, then letters, digits, \`_\` or \`-\`, at most 64 characters.`,
+    );
+    return false;
+  }
+  if (ids.has(value)) {
+    report.add(
+      "duplicate-id",
+      segments,
+      `The ID \`${value}\` is already used by ${ids.get(value)}; marks, parts and steps share one set of IDs.`,
+    );
+    return false;
+  }
+  ids.set(value, what);
+  return true;
+}
+
+function overLimit(report, length, segments, limit, what) {
+  if (length <= CHART_LIMITS[limit]) return false;
+  report.add(
+    "capacity-exceeded",
+    segments,
+    `The chart has ${count(length)} ${what}; the limit is ${count(CHART_LIMITS[limit])}.`,
+    { limit },
+  );
+  return true;
+}
+
+// ── Validate: data ─────────────────────────────────────────────────────────
+
+const DATE_PATTERN = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/** A date cell as text (`2026`, `2026-01`, `2026-01-31`), or null when it is no date. */
+function dateText(value) {
+  const text =
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1000 &&
+    value <= 9999
+      ? String(value)
+      : value;
+  if (typeof text !== "string") return null;
+  const match = DATE_PATTERN.exec(text);
+  if (!match) return null;
+  const month = match[2] === undefined ? 1 : Number(match[2]);
+  const day = match[3] === undefined ? 1 : Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return null;
+  const days = new Date(Date.UTC(Number(match[1]), month, 0)).getUTCDate();
+  return day <= days ? text : null;
+}
+
+/** The value an x cell is compared by: a date or text as text, a number as itself. */
+const xKey = (type, cell) => (type === "date" ? dateText(cell) : cell);
+
+/**
+ * Checks `data`. Returns `{ columns: Map<key, { type, index }>, rows }` when the table is sound
+ * enough to check references against, otherwise null.
+ */
+function checkData(report, data) {
+  if (!checkRecord(report, data, ["data"], "`data`")) return null;
+  checkKeys(report, data, ["data"], ["columns", "rows"]);
+  if (!requireKeys(report, data, ["data"], ["columns", "rows"])) return null;
+  const before = report.items.length;
+  const columns = new Map();
+  const types = [];
+  if (checkList(report, data.columns, ["data", "columns"], "`columns`")) {
+    if (data.columns.length === 0)
+      report.add(
+        "out-of-range",
+        ["data", "columns"],
+        "A chart needs at least one column.",
+      );
+    overLimit(
+      report,
+      data.columns.length,
+      ["data", "columns"],
+      "columns",
+      "columns",
+    );
+    for (const [index, column] of data.columns
+      .slice(0, CHART_LIMITS.columns)
+      .entries()) {
+      const at = ["data", "columns", index];
+      types.push(null);
+      if (!checkRecord(report, column, at, "A column")) continue;
+      checkKeys(report, column, at, ["key", "label", "type", "unit"]);
+      if (!requireKeys(report, column, at, ["key", "type"])) continue;
+      if (
+        typeof column.key !== "string" ||
+        !COLUMN_KEY_PATTERN.test(column.key)
+      )
+        report.add(
+          "bad-id",
+          [...at, "key"],
+          `${describe(column.key)} is no column key: start with a letter, then letters, digits or \`_\`, at most 64 characters.`,
+        );
+      else if (columns.has(column.key))
+        report.add(
+          "duplicate-column",
+          [...at, "key"],
+          `The column key \`${column.key}\` is used twice.`,
+        );
+      else if (checkEnum(report, column.type, [...at, "type"], COLUMN_TYPES)) {
+        columns.set(column.key, { type: column.type, index });
+        types[index] = column.type;
+      }
+      if (!isMissing(column.label))
+        checkText(report, column.label, [...at, "label"], { limit: "label" });
+      if (!isMissing(column.unit)) {
+        if (
+          checkText(report, column.unit, [...at, "unit"], { limit: "label" }) &&
+          column.type !== "number"
+        )
+          report.add(
+            "bad-column-type",
+            [...at, "unit"],
+            "Only a number column has a unit.",
+          );
+      }
+    }
+  }
+  if (!checkList(report, data.rows, ["data", "rows"], "`rows`")) return null;
+  if (overLimit(report, data.rows.length, ["data", "rows"], "rows", "rows"))
+    return null;
+  if (report.items.length > before) return null;
+  for (const [index, row] of data.rows.entries()) {
+    const at = ["data", "rows", index];
+    if (!Array.isArray(row) || row.length !== types.length) {
+      report.add(
+        "bad-row",
+        at,
+        `A row is a list with one cell per column (${types.length}); found ${Array.isArray(row) ? `${row.length} cells` : describe(row)}.`,
+      );
+      continue;
+    }
+    for (const [cellIndex, cell] of row.entries()) {
+      const type = types[cellIndex];
+      const cellAt = [...at, cellIndex];
+      if (typeof cell === "string" && cell.length > CHART_LIMITS.cell) {
+        report.add(
+          "capacity-exceeded",
+          cellAt,
+          `This cell has ${count(cell.length)} characters; the limit is ${count(CHART_LIMITS.cell)}.`,
+          { limit: "cell" },
+        );
+        continue;
+      }
+      if (type === "number") {
+        if (
+          cell === null ||
+          (typeof cell === "number" && Number.isFinite(cell))
+        )
+          continue;
+        report.add(
+          "bad-cell",
+          cellAt,
+          `A cell of a number column is a finite number or empty; found ${describe(cell)}.`,
+        );
+      } else if (type === "date") {
+        if (dateText(cell) !== null) continue;
+        report.add(
+          "bad-cell",
+          cellAt,
+          `A cell of a date column is a date written YYYY, YYYY-MM or YYYY-MM-DD; found ${describe(cell)}.`,
+        );
+      } else if (typeof cell !== "string")
+        report.add(
+          "bad-cell",
+          cellAt,
+          `A cell of a text column is text (quote a number or a date); found ${describe(cell)}.`,
+        );
+    }
+  }
+  return report.items.length > before ? null : { columns, rows: data.rows };
+}
+
+/** A column key at `segments` that names a column of one of `types`. */
+function checkColumn(report, table, value, segments, types, role) {
+  if (typeof value !== "string") {
+    report.add(
+      "wrong-type",
+      segments,
+      `A column key is expected here; found ${describe(value)}.`,
+    );
+    return false;
+  }
+  if (!table) return false;
+  const column = table.columns.get(value);
+  if (!column) {
+    report.add(
+      "unknown-column",
+      segments,
+      `The data has no column \`${value}\`. Columns: ${list([...table.columns.keys()])}.`,
+    );
+    return false;
+  }
+  if (types && !types.includes(column.type)) {
+    report.add(
+      "bad-column-type",
+      segments,
+      `${role} needs a ${types.join(" or ")} column; \`${value}\` is a ${column.type} column.`,
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Checks `encoding`. Returns `{ x, xType, xValues: Set, series: string[] }` (what marks,
+ * emphasis and steps refer to) when the encoding and the table are sound, otherwise null.
+ */
+function checkEncoding(report, encoding, table) {
+  const at = ["encoding"];
+  if (!checkRecord(report, encoding, at, "`encoding`")) return null;
+  checkKeys(report, encoding, at, ["x", "y", "series"]);
+  if (!requireKeys(report, encoding, at, ["x", "y"])) return null;
+  const before = report.items.length;
+  checkColumn(report, table, encoding.x, [...at, "x"], null, "`x`");
+  const many = Array.isArray(encoding.y);
+  const y = many ? encoding.y : [encoding.y];
+  if (y.length === 0)
+    report.add("out-of-range", [...at, "y"], "`y` names at least one column.");
+  for (const [index, key] of y.entries()) {
+    const yAt = many ? [...at, "y", index] : [...at, "y"];
+    if (!checkColumn(report, table, key, yAt, ["number"], "`y`")) continue;
+    if (y.indexOf(key) !== index)
+      report.add("bad-encoding", yAt, `\`y\` names \`${key}\` twice.`);
+    else if (key === encoding.x)
+      report.add(
+        "bad-encoding",
+        yAt,
+        `\`${key}\` is already on \`x\`; a column is on one axis only.`,
+      );
+  }
+  const hasSeries = !isMissing(encoding.series);
+  if (hasSeries) {
+    const ok = checkColumn(
+      report,
+      table,
+      encoding.series,
+      [...at, "series"],
+      ["text"],
+      "`series`",
+    );
+    if (ok && encoding.series === encoding.x)
+      report.add(
+        "bad-encoding",
+        [...at, "series"],
+        `\`${encoding.series}\` is already on \`x\`; the series column is another column.`,
+      );
+    if (y.length > 1)
+      report.add(
+        "bad-encoding",
+        [...at, "y"],
+        "With a `series` column, `y` is one column: the series come from the column's values.",
+      );
+  }
+  if (!table || report.items.length > before) return null;
+  const xColumn = table.columns.get(encoding.x);
+  const xValues = new Set(
+    table.rows.map((row) => xKey(xColumn.type, row[xColumn.index])),
+  );
+  let series = y;
+  if (hasSeries) {
+    const index = table.columns.get(encoding.series).index;
+    series = [...new Set(table.rows.map((row) => row[index]))];
+  }
+  if (overLimit(report, series.length, at, "series", "series")) return null;
+  return { x: encoding.x, xType: xColumn.type, xValues, series };
+}
+
+// ── Validate: devices ──────────────────────────────────────────────────────
+
+function checkPanels(report, panels, segments, table) {
+  if (!checkRecord(report, panels, segments, "`panels`")) return;
+  checkKeys(report, panels, segments, ["by", "order", "sharedScale"]);
+  if (requireKeys(report, panels, segments, ["by"]))
+    checkColumn(
+      report,
+      table,
+      panels.by,
+      [...segments, "by"],
+      ["text"],
+      "`panels.by`",
+    );
+  if (!isMissing(panels.order))
+    checkEnum(report, panels.order, [...segments, "order"], PANEL_ORDERS);
+  if (!isMissing(panels.sharedScale))
+    checkBoolean(report, panels.sharedScale, [...segments, "sharedScale"]);
+}
+
+/** A series named at `segments`: text, and one of the chart's series when they are known. */
+function checkSeriesName(report, value, segments, drawn) {
+  if (!checkText(report, value, segments, { limit: "label" })) return;
+  if (drawn && !drawn.series.includes(value))
+    report.add(
+      "unknown-reference",
+      segments,
+      `The chart has no series ${describe(value)}. Series: ${list(drawn.series.slice(0, 12))}${drawn.series.length > 12 ? ", …" : ""}.`,
+    );
+}
+
+/** An x value at `segments`: one that occurs in the x column. */
+function checkXValue(report, value, segments, drawn) {
+  if (typeof value !== "string" && typeof value !== "number") {
+    report.add(
+      "wrong-type",
+      segments,
+      `A value of the x column is expected here; found ${describe(value)}.`,
+    );
+    return;
+  }
+  if (!drawn) return;
+  const key = xKey(drawn.xType, value);
+  if (key === null || !drawn.xValues.has(key))
+    report.add(
+      "unknown-reference",
+      segments,
+      `${describe(value)} is no value of the x column \`${drawn.x}\`.`,
+    );
+}
+
+/** The axis a range lies on: as written, else y for two numbers and x for anything else. */
+const rangeAxis = (mark) =>
+  mark.axis ??
+  (typeof mark.from === "number" && typeof mark.to === "number" ? "y" : "x");
+
+function checkMarks(report, marks, ids, drawn) {
+  const kinds = new Map();
+  if (!checkList(report, marks, ["marks"], "`marks`")) return kinds;
+  overLimit(report, marks.length, ["marks"], "marks", "marks");
+  for (const [index, mark] of marks.slice(0, CHART_LIMITS.marks).entries()) {
+    const at = ["marks", index];
+    if (!checkRecord(report, mark, at, "A mark")) continue;
+    if (!isMissing(mark.id))
+      if (claimId(report, ids, mark.id, [...at, "id"], "a mark"))
+        kinds.set(mark.id, mark.kind);
+    if (isMissing(mark.kind)) {
+      requireKeys(report, mark, at, ["id", "kind"]);
+      continue;
+    }
+    if (!checkEnum(report, mark.kind, [...at, "kind"], MARK_KINDS)) continue;
+    const [required, optional] = MARK_FIELDS[mark.kind];
+    checkKeys(report, mark, at, [...required, ...optional]);
+    requireKeys(report, mark, at, required);
+    if (!isMissing(mark.label))
+      checkText(report, mark.label, [...at, "label"], { limit: "label" });
+    if (mark.kind === "reference-line") {
+      if (!isMissing(mark.value))
+        checkFinite(report, mark.value, [...at, "value"]);
+      if (!isMissing(mark.shade))
+        checkEnum(report, mark.shade, [...at, "shade"], MARK_SHADES);
+    } else if (mark.kind === "range") {
+      if (
+        !isMissing(mark.axis) &&
+        !checkEnum(report, mark.axis, [...at, "axis"], RANGE_AXES)
+      )
+        continue;
+      if (isMissing(mark.from) || isMissing(mark.to)) continue;
+      if (rangeAxis(mark) === "x") {
+        checkXValue(report, mark.from, [...at, "from"], drawn);
+        checkXValue(report, mark.to, [...at, "to"], drawn);
+      } else if (
+        checkFinite(report, mark.from, [...at, "from"]) &&
+        checkFinite(report, mark.to, [...at, "to"]) &&
+        mark.from >= mark.to
+      )
+        report.add(
+          "out-of-range",
+          [...at, "to"],
+          "`to` is above `from` in a band of values.",
+        );
+    } else {
+      if (!isMissing(mark.text)) checkText(report, mark.text, [...at, "text"]);
+      if (isMissing(mark.at)) continue;
+      if (!checkRecord(report, mark.at, [...at, "at"], "`at`")) continue;
+      checkKeys(report, mark.at, [...at, "at"], ["x", "series"]);
+      if (requireKeys(report, mark.at, [...at, "at"], ["x"]))
+        checkXValue(report, mark.at.x, [...at, "at", "x"], drawn);
+      if (!isMissing(mark.at.series))
+        checkSeriesName(report, mark.at.series, [...at, "at", "series"], drawn);
+    }
+  }
+  return kinds;
+}
+
+/**
+ * Checks an emphasis mapping. `hasReference` is whether the chart has a reference line: the
+ * rule that reads one needs it.
+ */
+function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
+  if (!checkRecord(report, emphasis, segments, "`emphasis`")) return;
+  checkKeys(report, emphasis, segments, ["mode", "rule", "pick"]);
+  if (!requireKeys(report, emphasis, segments, ["mode"])) return;
+  if (!checkEnum(report, emphasis.mode, [...segments, "mode"], EMPHASIS_MODES))
+    return;
+  if (!isMissing(emphasis.rule))
+    checkEnum(report, emphasis.rule, [...segments, "rule"], EMPHASIS_RULES);
+  if (!isMissing(emphasis.pick))
+    checkSeriesName(report, emphasis.pick, [...segments, "pick"], drawn);
+  if (emphasis.mode === "rule") {
+    if (isMissing(emphasis.rule))
+      report.add(
+        "missing-prop",
+        [...segments, "rule"],
+        `Emphasis by rule names its \`rule\`: ${list(EMPHASIS_RULES)}.`,
+      );
+    else if (emphasis.rule === "furthest-below-reference" && !hasReference)
+      report.add(
+        "rule-needs-reference",
+        [...segments, "rule"],
+        "This rule reads a reference line, and the chart has none. Add a mark of kind `reference-line`, or choose another rule.",
+      );
+  } else if (emphasis.mode === "pick" && isMissing(emphasis.pick))
+    report.add(
+      "missing-prop",
+      [...segments, "pick"],
+      "Emphasis by pick names the series in `pick`.",
+    );
+}
+
+function checkTextSlots(report, text) {
+  if (!checkRecord(report, text, ["text"], "`text`")) return;
+  checkKeys(report, text, ["text"], TEXT_SLOTS);
+  for (const slot of TEXT_SLOTS) {
+    const value = text[slot];
+    if (isMissing(value)) continue;
+    const at = ["text", slot];
+    if (!checkRecord(report, value, at, `\`${slot}\``)) continue;
+    checkKeys(report, value, at, ["text", "show"]);
+    if (!isMissing(value.text)) {
+      const ok = checkText(report, value.text, [...at, "text"], {
+        empty: true,
+      });
+      if (ok && slot !== "source")
+        checkPlaceholders(report, value.text, [...at, "text"]);
+    }
+    if (!isMissing(value.show))
+      checkBoolean(report, value.show, [...at, "show"]);
+  }
+}
+
+function checkParts(report, parts, ids) {
+  if (!checkList(report, parts, ["parts"], "`parts`")) return;
+  overLimit(report, parts.length, ["parts"], "parts", "parts");
+  let charts = 0;
+  for (const [index, part] of parts.slice(0, CHART_LIMITS.parts).entries()) {
+    const at = ["parts", index];
+    if (!checkRecord(report, part, at, "A part")) continue;
+    if (!isMissing(part.id))
+      claimId(report, ids, part.id, [...at, "id"], "a part");
+    if (isMissing(part.kind)) {
+      requireKeys(report, part, at, ["id", "kind"]);
+      continue;
+    }
+    if (!checkEnum(report, part.kind, [...at, "kind"], PART_KINDS)) continue;
+    if (part.kind === "chart") charts += 1;
+    const [required, optional] = PART_FIELDS[part.kind];
+    checkKeys(report, part, at, [...required, ...optional]);
+    requireKeys(report, part, at, required);
+    if (!isMissing(part.width))
+      checkEnum(report, part.width, [...at, "width"], PART_WIDTHS[part.kind]);
+    if (part.kind !== "chart" && !isMissing(part.phone))
+      checkEnum(report, part.phone, [...at, "phone"], PHONE_MODES);
+    if (part.kind === "figure" && !isMissing(part.value))
+      checkEnum(report, part.value, [...at, "value"], FIGURE_VALUES);
+    if (part.kind === "text" && !isMissing(part.text))
+      if (checkText(report, part.text, [...at, "text"]))
+        checkPlaceholders(report, part.text, [...at, "text"]);
+  }
+  if (charts !== 1)
+    report.add(
+      "bad-parts",
+      ["parts"],
+      `A chart has exactly one part of kind \`chart\`; found ${charts}.`,
+    );
+}
+
+function checkSteps(report, steps, ids, table, drawn, markKinds) {
+  if (!checkList(report, steps, ["steps"], "`steps`")) return;
+  overLimit(report, steps.length, ["steps"], "steps", "steps");
+  for (const [index, step] of steps.slice(0, CHART_LIMITS.steps).entries()) {
+    const at = ["steps", index];
+    if (!checkRecord(report, step, at, "A step")) continue;
+    checkKeys(report, step, at, ["id", "title", "narration", "state"]);
+    if (requireKeys(report, step, at, ["id"]))
+      claimId(report, ids, step.id, [...at, "id"], "a step");
+    if (!isMissing(step.title))
+      checkText(report, step.title, [...at, "title"], { limit: "label" });
+    if (!isMissing(step.narration))
+      checkText(report, step.narration, [...at, "narration"], {
+        limit: "narration",
+      });
+    if (isMissing(step.state)) continue;
+    const stateAt = [...at, "state"];
+    if (!checkRecord(report, step.state, stateAt, "`state`")) continue;
+    const state = step.state;
+    checkKeys(report, state, stateAt, ["marks", "emphasis", "panels"]);
+    if (
+      !isMissing(state.marks) &&
+      checkList(report, state.marks, [...stateAt, "marks"], "`marks`")
+    )
+      for (const [markIndex, id] of state.marks.entries()) {
+        const markAt = [...stateAt, "marks", markIndex];
+        if (typeof id !== "string")
+          report.add(
+            "wrong-type",
+            markAt,
+            `A mark ID is expected here; found ${describe(id)}.`,
+          );
+        else if (!markKinds.has(id))
+          report.add(
+            "unknown-reference",
+            markAt,
+            `The chart has no mark \`${id}\`.`,
+          );
+      }
+    // A step that hides the reference line may keep the rule: nothing is emphasised then.
+    if (!isMissing(state.emphasis))
+      checkEmphasis(
+        report,
+        state.emphasis,
+        [...stateAt, "emphasis"],
+        drawn,
+        [...markKinds.values()].includes("reference-line"),
+      );
+    if (!isMissing(state.panels) && state.panels !== "off")
+      checkPanels(report, state.panels, [...stateAt, "panels"], table);
+  }
+}
+
+// ── Validate: design ───────────────────────────────────────────────────────
+
+const MARKUP = /<[A-Za-z!/?]/;
+const SCRIPT =
+  /^\s*(?:async\s+)?function\b|=>|\bjavascript\s*:|\b(?:eval|Function)\s*\(/;
+
+function checkDesignValue(report, value, segments, depth) {
+  if (report.items.length >= MAX_DIAGNOSTICS) return;
+  if (value === null || typeof value === "boolean") return;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      report.add(
+        "out-of-range",
+        segments,
+        `A number in \`design\` is finite; found ${describe(value)}.`,
+      );
+    return;
+  }
+  if (typeof value === "string") {
+    if (MARKUP.test(value) || SCRIPT.test(value))
+      report.add(
+        "unsafe-design",
+        segments,
+        "`design` holds plain option values only: no markup and no script text.",
+      );
+    return;
+  }
+  if (typeof value !== "object") {
+    report.add(
+      "wrong-type",
+      segments,
+      `\`design\` holds mappings, lists, text, numbers and booleans; found ${describe(value)}.`,
+    );
+    return;
+  }
+  if (depth > CHART_LIMITS.designDepth) {
+    report.add(
+      "capacity-exceeded",
+      segments,
+      `\`design\` is nested more than ${CHART_LIMITS.designDepth} levels deep.`,
+      { limit: "designDepth" },
+    );
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries())
+      checkDesignValue(report, item, [...segments, index], depth + 1);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key) || MARKUP.test(key))
+      report.add(
+        "unsafe-design",
+        [...segments, key],
+        `\`${key}\` is not allowed as a key in \`design\`.`,
+      );
+    else checkDesignValue(report, value[key], [...segments, key], depth + 1);
+  }
+}
+
+function checkDesign(report, design) {
+  if (!checkRecord(report, design, ["design"], "`design`")) return;
+  const before = report.items.length;
+  checkDesignValue(report, design, ["design"], 1);
+  if (report.items.length > before) return;
+  const bytes = UTF8.encode(JSON.stringify(design)).length;
+  if (bytes > CHART_LIMITS.design)
+    report.add(
+      "capacity-exceeded",
+      ["design"],
+      `\`design\` is ${count(bytes)} bytes as JSON; the limit is ${count(CHART_LIMITS.design)}.`,
+      { limit: "design" },
+    );
+}
+
+// ── Validate ───────────────────────────────────────────────────────────────
+
+/** The diagnostics of a plain value (what `parseChart` returns as `value`). */
+export function validateChart(value) {
+  const report = new Report();
+  if (!isRecord(value) || isMissing(value.chart)) {
+    report.add(
+      "not-a-chart",
+      [],
+      "A chart source is a mapping that starts with `chart: 1`.",
+    );
+    return report.items;
+  }
+  if (value.chart !== CHART_VERSION) {
+    report.add(
+      "unsupported-version",
+      ["chart"],
+      `This is chart format ${describe(value.chart)}; only version ${CHART_VERSION} is read.`,
+    );
+    return report.items;
+  }
+  checkKeys(report, value, [], ROOT_KEYS);
+  requireKeys(
+    report,
+    value,
+    [],
+    ["title", "form", "data", "encoding", "parts"],
+  );
+  if (!isMissing(value.title))
+    checkText(report, value.title, ["title"], { limit: "label" });
+  if (!isMissing(value.form)) {
+    const form = chartForm(value.form);
+    if (typeof value.form !== "string")
+      report.add(
+        "wrong-type",
+        ["form"],
+        `A form name is expected here; found ${describe(value.form)}.`,
+      );
+    else if (!form)
+      report.add(
+        "unknown-form",
+        ["form"],
+        `${describe(value.form)} is no chart form of the catalogue.`,
+      );
+    else if (!form.buildable)
+      report.add(
+        "form-not-buildable",
+        ["form"],
+        `The form \`${form.id}\` (${form.label}) cannot be drawn yet.`,
+      );
+  }
+  const table = isMissing(value.data) ? null : checkData(report, value.data);
+  const drawn = isMissing(value.encoding)
+    ? null
+    : checkEncoding(report, value.encoding, table);
+  if (!isMissing(value.panels))
+    checkPanels(report, value.panels, ["panels"], table);
+  const ids = new Map();
+  const markKinds = isMissing(value.marks)
+    ? new Map()
+    : checkMarks(report, value.marks, ids, drawn);
+  if (!isMissing(value.emphasis))
+    checkEmphasis(
+      report,
+      value.emphasis,
+      ["emphasis"],
+      drawn,
+      [...markKinds.values()].includes("reference-line"),
+    );
+  if (!isMissing(value.text)) checkTextSlots(report, value.text);
+  if (!isMissing(value.parts)) checkParts(report, value.parts, ids);
+  if (!isMissing(value.steps))
+    checkSteps(report, value.steps, ids, table, drawn, markKinds);
+  if (!isMissing(value.design)) checkDesign(report, value.design);
+  return report.items;
+}
+
+// ── Normalize ──────────────────────────────────────────────────────────────
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+function normalPanels(panels) {
+  return {
+    by: panels.by,
+    order: panels.order ?? "data",
+    sharedScale: panels.sharedScale ?? true,
+  };
+}
+
+function normalEmphasis(emphasis) {
+  const mode = emphasis?.mode ?? "off";
+  return {
+    mode,
+    rule: mode === "rule" ? emphasis.rule : null,
+    pick: mode === "pick" ? emphasis.pick : null,
+  };
+}
+
+/** The chart with defaults filled in. Expects a value `validateChart` accepts. */
+export function normalizeChart(value) {
+  const columns = value.data.columns.map((column) => ({
+    key: column.key,
+    label: column.label ?? column.key,
+    type: column.type,
+    unit: column.unit ?? null,
+  }));
+  const rows = value.data.rows.map((row) =>
+    row.map((cell, index) =>
+      columns[index].type === "date" ? dateText(cell) : cell,
+    ),
+  );
+  const xType = columns.find((column) => column.key === value.encoding.x).type;
+  const x = (cell) => (xType === "date" ? dateText(cell) : cell);
+  const marks = (value.marks ?? []).map((mark) => {
+    if (mark.kind === "reference-line")
+      return {
+        id: mark.id,
+        kind: mark.kind,
+        value: mark.value,
+        label: mark.label ?? "",
+        shade: mark.shade ?? "off",
+      };
+    if (mark.kind === "range") {
+      const period = rangeAxis(mark) === "x";
+      return {
+        id: mark.id,
+        kind: mark.kind,
+        axis: period ? "x" : "y",
+        from: period ? x(mark.from) : mark.from,
+        to: period ? x(mark.to) : mark.to,
+        label: mark.label ?? "",
+      };
+    }
+    return {
+      id: mark.id,
+      kind: mark.kind,
+      at: { x: x(mark.at.x), series: mark.at.series ?? null },
+      text: mark.text,
+    };
+  });
+  const text = {};
+  for (const slot of TEXT_SLOTS)
+    text[slot] = {
+      text: value.text?.[slot]?.text ?? "",
+      show: value.text?.[slot]?.show ?? true,
+    };
+  const parts = value.parts.map((part) => {
+    const out = { id: part.id, kind: part.kind };
+    if (part.kind === "figure") out.value = part.value;
+    if (part.kind === "text") out.text = part.text;
+    out.width = part.width ?? PART_DEFAULT_WIDTH[part.kind];
+    if (part.kind !== "chart") out.phone = part.phone ?? "show";
+    return out;
+  });
+  const steps = (value.steps ?? []).map((step) => {
+    const state = step.state ?? {};
+    return {
+      id: step.id,
+      title: step.title ?? "",
+      narration: step.narration ?? "",
+      state: {
+        marks: isMissing(state.marks) ? null : [...state.marks],
+        emphasis: isMissing(state.emphasis)
+          ? null
+          : normalEmphasis(state.emphasis),
+        panels: isMissing(state.panels)
+          ? null
+          : state.panels === "off"
+            ? "off"
+            : normalPanels(state.panels),
+      },
+    };
+  });
+  return {
+    chart: CHART_VERSION,
+    title: value.title,
+    form: value.form,
+    data: { columns, rows },
+    encoding: {
+      x: value.encoding.x,
+      y: Array.isArray(value.encoding.y)
+        ? [...value.encoding.y]
+        : [value.encoding.y],
+      series: value.encoding.series ?? null,
+    },
+    panels: isMissing(value.panels) ? null : normalPanels(value.panels),
+    marks,
+    emphasis: normalEmphasis(value.emphasis),
+    text,
+    parts,
+    steps,
+    design: isMissing(value.design) ? null : clone(value.design),
+  };
+}
+
+// ── Load ───────────────────────────────────────────────────────────────────
+
+/** The 1-based line of the place a diagnostic names (its key for a key problem). */
+function lineOf(document, path) {
+  if (!document?.lineCounter || !document.contents) return undefined;
+  let node = document.contents;
+  let keyNode = null;
+  for (const segment of pathSegments(path)) {
+    if (typeof segment === "number") {
+      if (!isSeq(node) || !node.items[segment]) break;
+      node = node.items[segment];
+      keyNode = null;
+    } else {
+      if (!isMap(node)) break;
+      const pair = node.items.find(
+        (item) => isScalar(item.key) && String(item.key.value) === segment,
+      );
+      if (!pair) break;
+      keyNode = pair.key;
+      node = pair.value ?? pair.key;
+    }
+  }
+  const start = (keyNode ?? node)?.range?.[0];
+  return typeof start === "number"
+    ? document.lineCounter.linePos(start).line
+    : undefined;
+}
+
+/** Parse, validate and normalize one source. */
+export function loadChart(text, options = {}) {
+  const parsed = parseChart(text, options);
+  if (parsed.diagnostics.length > 0)
+    return { chart: null, diagnostics: parsed.diagnostics };
+  const diagnostics = validateChart(parsed.value).map((item) => {
+    const line = lineOf(parsed.document, item.path);
+    return line === undefined ? item : { ...item, line };
+  });
+  if (diagnostics.length > 0) return { chart: null, diagnostics };
+  return { chart: normalizeChart(parsed.value), diagnostics: [] };
+}
+
+// ── Serialize ──────────────────────────────────────────────────────────────
+
+function plainEmphasis(emphasis) {
+  const out = { mode: emphasis.mode };
+  if (emphasis.mode === "rule") out.rule = emphasis.rule;
+  if (emphasis.mode === "pick") out.pick = emphasis.pick;
+  return out;
+}
+
+/**
+ * A normalized chart (what `loadChart` returns) as YAML text. Defaults that say nothing are left
+ * out; loading the text gives the same chart. Rows and columns are written one per line.
+ */
+export function serializeChart(chart) {
+  const out = {
+    chart: CHART_VERSION,
+    title: chart.title,
+    form: chart.form,
+    data: {
+      columns: chart.data.columns.map((column) => ({
+        key: column.key,
+        label: column.label,
+        type: column.type,
+        ...(column.unit === null ? {} : { unit: column.unit }),
+      })),
+      rows: chart.data.rows,
+    },
+    encoding: {
+      x: chart.encoding.x,
+      y: chart.encoding.y.length === 1 ? chart.encoding.y[0] : chart.encoding.y,
+      ...(chart.encoding.series === null
+        ? {}
+        : { series: chart.encoding.series }),
+    },
+  };
+  if (chart.panels) out.panels = chart.panels;
+  if (chart.marks.length > 0)
+    out.marks = chart.marks.map((mark) => {
+      const label = mark.label ? { label: mark.label } : {};
+      if (mark.kind === "reference-line")
+        return {
+          id: mark.id,
+          kind: mark.kind,
+          value: mark.value,
+          ...label,
+          shade: mark.shade,
+        };
+      if (mark.kind === "range")
+        return {
+          id: mark.id,
+          kind: mark.kind,
+          axis: mark.axis,
+          from: mark.from,
+          to: mark.to,
+          ...label,
+        };
+      return {
+        id: mark.id,
+        kind: mark.kind,
+        at: {
+          x: mark.at.x,
+          ...(mark.at.series === null ? {} : { series: mark.at.series }),
+        },
+        text: mark.text,
+      };
+    });
+  out.emphasis = plainEmphasis(chart.emphasis);
+  out.text = chart.text;
+  out.parts = chart.parts;
+  if (chart.steps.length > 0)
+    out.steps = chart.steps.map((step) => {
+      const state = {};
+      if (step.state.marks !== null) state.marks = step.state.marks;
+      if (step.state.emphasis !== null)
+        state.emphasis = plainEmphasis(step.state.emphasis);
+      if (step.state.panels !== null) state.panels = step.state.panels;
+      return {
+        id: step.id,
+        ...(step.title ? { title: step.title } : {}),
+        ...(step.narration ? { narration: step.narration } : {}),
+        ...(Object.keys(state).length > 0 ? { state } : {}),
+      };
+    });
+  if (chart.design !== null) out.design = chart.design;
+  const document = new Document(out, { aliasDuplicateObjects: false });
+  for (const key of ["columns", "rows"]) {
+    const node = document.getIn(["data", key]);
+    if (isSeq(node)) for (const item of node.items) item.flow = true;
+  }
+  return document.toString({ lineWidth: 0, flowCollectionPadding: false });
+}

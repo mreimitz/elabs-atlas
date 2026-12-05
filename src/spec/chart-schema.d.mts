@@ -1,0 +1,143 @@
+/** Types of chart-schema.mjs: constants, form catalogue and limits of the chart format (DG-554). */
+export declare const CHART_VERSION: 1;
+
+export interface ChartLimits {
+  readonly bytes: number;
+  readonly rows: number;
+  readonly columns: number;
+  readonly cell: number;
+  readonly series: number;
+  readonly marks: number;
+  readonly parts: number;
+  readonly steps: number;
+  readonly label: number;
+  readonly text: number;
+  readonly narration: number;
+  readonly design: number;
+  readonly designDepth: number;
+}
+export declare const CHART_LIMITS: ChartLimits;
+export type ChartLimit = keyof ChartLimits;
+
+export type ChartDiagnosticCode =
+  | "yaml-syntax"
+  | "yaml-duplicate-key"
+  | "yaml-unsupported"
+  | "not-a-chart"
+  | "unsupported-version"
+  | "unknown-prop"
+  | "missing-prop"
+  | "wrong-type"
+  | "not-in-enum"
+  | "out-of-range"
+  | "bad-id"
+  | "duplicate-id"
+  | "unknown-form"
+  | "form-not-buildable"
+  | "duplicate-column"
+  | "bad-row"
+  | "bad-cell"
+  | "unknown-column"
+  | "bad-column-type"
+  | "bad-encoding"
+  | "bad-parts"
+  | "unknown-reference"
+  | "rule-needs-reference"
+  | "unknown-placeholder"
+  | "unsafe-design"
+  | "capacity-exceeded";
+export declare const CHART_DIAGNOSTIC_CODES: readonly ChartDiagnosticCode[];
+
+export declare const ID_PATTERN: RegExp;
+export declare const COLUMN_KEY_PATTERN: RegExp;
+
+export type ColumnType = "date" | "number" | "text";
+export type PanelOrder = "data" | "lowest-last-first" | "highest-last-first";
+export type MarkKind = "reference-line" | "range" | "note";
+export type RangeAxis = "x" | "y";
+export type MarkShade = "off" | "below" | "above";
+export type EmphasisMode = "rule" | "pick" | "off";
+export type EmphasisRule =
+  "furthest-below-reference" | "highest-last" | "largest-change";
+export type PartKind = "figure" | "chart" | "text";
+export type FigureWidth = "quarter" | "third" | "half";
+export type ChartPartWidth = "two-thirds" | "full";
+export type TextPartWidth = "third" | "half" | "full";
+export type PhoneMode = "show" | "hide";
+export type TextSlot = "headline" | "subheader" | "source";
+export type FigureValue =
+  | "below-count"
+  | "lowest-last"
+  | "highest-last"
+  | "average-last"
+  | "largest-gain";
+export type ChartPlaceholder =
+  | "series.count"
+  | "reference.value"
+  | "reference.label"
+  | "below.count"
+  | "lowest.name"
+  | "lowest.value"
+  | "highest.name"
+  | "highest.value"
+  | "average.last"
+  | "gain.name"
+  | "gain.value"
+  | "emphasis.name";
+
+export declare const COLUMN_TYPES: readonly ColumnType[];
+export declare const PANEL_ORDERS: readonly PanelOrder[];
+export declare const MARK_KINDS: readonly MarkKind[];
+export declare const RANGE_AXES: readonly RangeAxis[];
+export declare const MARK_SHADES: readonly MarkShade[];
+export declare const EMPHASIS_MODES: readonly EmphasisMode[];
+export declare const EMPHASIS_RULES: readonly EmphasisRule[];
+export declare const PART_KINDS: readonly PartKind[];
+export declare const PART_WIDTHS: {
+  readonly figure: readonly FigureWidth[];
+  readonly chart: readonly ChartPartWidth[];
+  readonly text: readonly TextPartWidth[];
+};
+export declare const PART_DEFAULT_WIDTH: {
+  readonly figure: FigureWidth;
+  readonly chart: ChartPartWidth;
+  readonly text: TextPartWidth;
+};
+export declare const PHONE_MODES: readonly PhoneMode[];
+export declare const TEXT_SLOTS: readonly TextSlot[];
+export declare const FIGURE_VALUES: readonly FigureValue[];
+export declare const CHART_PLACEHOLDERS: readonly ChartPlaceholder[];
+export declare const PLACEHOLDER_PATTERN: RegExp;
+export declare function placeholdersIn(text: unknown): string[];
+
+export type ChartQuestionId =
+  | "change"
+  | "compare"
+  | "goal"
+  | "whole"
+  | "drivers"
+  | "spread"
+  | "pattern"
+  | "flow"
+  | "place"
+  | "number";
+export interface ChartQuestion {
+  readonly id: ChartQuestionId;
+  readonly label: string;
+}
+export declare const CHART_QUESTIONS: readonly ChartQuestion[];
+
+export interface ChartForm {
+  readonly id: string;
+  readonly label: string;
+  readonly questions: readonly ChartQuestionId[];
+  /** A chart type of the document chart block draws this form today. */
+  readonly buildable: boolean;
+  /** That chart type; null when the form is not buildable. */
+  readonly draws: string | null;
+}
+export declare const CHART_FORMS: readonly ChartForm[];
+export declare function chartForm(id: unknown): ChartForm | null;
+export declare function formsForQuestion(
+  questionId: ChartQuestionId,
+): ChartForm[];

@@ -1,0 +1,88 @@
+/** Types of chart-values.mjs: the values a chart computes from its data and marks (DG-554). */
+import type {
+  ChartPlaceholder,
+  EmphasisMode,
+  FigureValue,
+} from "./chart-schema.mjs";
+import type {
+  Chart,
+  ChartCell,
+  ChartEmphasis,
+  ChartMark,
+  ChartPanels,
+} from "./chart-source.mjs";
+
+export interface ChartSeriesPoint {
+  x: ChartCell;
+  y: number;
+}
+export interface ChartSeries {
+  /** The series column's value, or the y column's key. */
+  key: string;
+  name: string;
+  points: ChartSeriesPoint[];
+}
+export declare function chartSeries(
+  chart: Chart,
+  rows?: ChartCell[][],
+): ChartSeries[];
+
+export interface ChartStateView {
+  marks: ChartMark[];
+  emphasis: ChartEmphasis;
+  panels: ChartPanels | null;
+}
+export declare function resolveChartState(
+  chart: Chart,
+  stepId?: string | null,
+): ChartStateView;
+
+export interface NamedValue {
+  key: string;
+  name: string;
+  value: number;
+}
+export interface ChartValues {
+  /** Decimals numbers are written with: the most any y value has, at most 3. */
+  decimals: number;
+  /** The unit of the first y column. */
+  unit: string | null;
+  series: { count: number; keys: string[] };
+  /** The first reference line shown; null when none is. */
+  reference: { id: string; value: number; label: string } | null;
+  /** The series whose last value is under the reference line; null without a line. */
+  below: { count: number; keys: string[] } | null;
+  lowest: NamedValue | null;
+  highest: NamedValue | null;
+  /** The mean of the last values. */
+  average: { last: number } | null;
+  /** The series with the largest last minus first; `value` is that difference. */
+  gain: NamedValue | null;
+  emphasis: { mode: EmphasisMode; key: string | null; name: string | null };
+}
+export interface ChartValueOptions {
+  /** A step of the walkthrough; the chart as authored when absent. */
+  step?: string | null;
+}
+export declare function computeChartValues(
+  chart: Chart,
+  options?: ChartValueOptions,
+): ChartValues;
+export declare function chartPanels(
+  chart: Chart,
+  options?: ChartValueOptions,
+): string[];
+export declare function formatChartNumber(
+  number: number,
+  values: Pick<ChartValues, "decimals">,
+  options?: { signed?: boolean },
+): string;
+export declare function chartFigure(
+  chart: Chart,
+  name: FigureValue,
+  options?: ChartValueOptions & { values?: ChartValues },
+): { value: string | null; label: string };
+export declare function fillChartText(
+  text: string,
+  values: ChartValues,
+): { text: string; unresolved: (ChartPlaceholder | string)[] };

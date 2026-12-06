@@ -374,6 +374,13 @@ test("forecast card: where it lands, the range, the method in words", () => {
   assert.equal(visual.type, "projection");
   assert.equal(visual.rows.length, 13);
   assert.equal(visual.target, 4500000);
+  // DG-554: the target is named in the legend, where the projected line cannot paint over it.
+  assert.deepEqual(visual.legend, [
+    "Solid line: actual",
+    "Dashed line: projection",
+    "Shaded: likely range (±8%)",
+    "Dotted line: Quarter target €4.5M",
+  ]);
   // Up to today the range is the value itself; after it the range opens.
   const today = visual.rows[visual.todayIndex];
   assert.equal(today.low, today.value);

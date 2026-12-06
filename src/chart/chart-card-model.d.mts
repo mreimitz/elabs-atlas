@@ -153,7 +153,6 @@ export interface ProjectionVisual {
   todayLabel: string;
   periods: number;
   target: number | null;
-  targetLabel: string;
   axisLabel: string;
   legend: string[];
   format: CardAxisFormat;

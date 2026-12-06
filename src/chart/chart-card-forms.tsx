@@ -8,6 +8,7 @@
  * numbers in text beside the drawing, so there is nothing to act on inside it. A miss, a
  * projection and a held zone are told by shape, dash or weight as well as by colour.
  */
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   AreaBand,
   BulletChart,
@@ -39,6 +40,7 @@ import type {
   TrendVisual,
   WaffleVisual,
 } from "./chart-card-model.mjs";
+import { clampLabel, placeZoneLabels } from "./chart-card-labels.mjs";
 import { CardArrowIcon, HIDE_COMPACT, SHOW_COMPACT } from "./chart-card-parts";
 import { SHEET_INK } from "./chart-sheet-shared";
 
@@ -207,23 +209,88 @@ function ProgressBar({ visual }: VisualProps<ProgressVisual>) {
   );
 }
 
+/** The measured track and the widths of its drawn labels, in pixels. */
+interface TrackMeasure {
+  width: number;
+  zones: number[];
+  ticks: number[];
+}
+
+const widthOf = (element: Element | null | undefined) =>
+  element ? element.getBoundingClientRect().width : 0;
+
+/**
+ * Measures the track and its labels, again whenever any of them changes size (a web font
+ * arriving, a card resized). Null until measured: a render without layout places the labels
+ * by their share of the track alone.
+ */
+function useTrackMeasure(zoneCount: number, tickCount: number) {
+  const row = useRef<HTMLDivElement>(null);
+  const zoneLabels = useRef<(HTMLSpanElement | null)[]>([]);
+  const tickLabels = useRef<(HTMLSpanElement | null)[]>([]);
+  const [measure, setMeasure] = useState<TrackMeasure | null>(null);
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const read = () => {
+      const next: TrackMeasure = {
+        width: widthOf(element),
+        zones: Array.from({ length: zoneCount }, (_, index) =>
+          widthOf(zoneLabels.current[index]),
+        ),
+        ticks: Array.from({ length: tickCount }, (_, index) =>
+          widthOf(tickLabels.current[index]),
+        ),
+      };
+      setMeasure((previous) =>
+        previous &&
+        previous.width === next.width &&
+        previous.zones.join() === next.zones.join() &&
+        previous.ticks.join() === next.ticks.join()
+          ? previous
+          : next,
+      );
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    for (const label of [...zoneLabels.current, ...tickLabels.current])
+      if (label) observer.observe(label);
+    return () => observer.disconnect();
+  }, [zoneCount, tickCount]);
+  return { row, zoneLabels, tickLabels, measure };
+}
+
+/** Unmeasured, a label leans inwards by its share of the track, so it stays inside it. */
+const inwards = (at: number) => ({
+  left: `${at * 100}%`,
+  transform: `translateX(-${at * 100}%)`,
+});
+
 function Track({ visual, title }: VisualProps<TrackVisual>) {
   const { marker, series } = visual;
+  const { row, zoneLabels, tickLabels, measure } = useTrackMeasure(
+    visual.zones.length,
+    visual.ticks.length,
+  );
+  // DG-554: a label is written whole or not at all, and always inside the card
+  // (chart-card-labels.mjs).
+  const placed = measure
+    ? placeZoneLabels(visual.zones, measure.zones, measure.width)
+    : null;
   return (
     <div className="grid gap-2">
       <div role="img" aria-label={visual.alt}>
         <div aria-hidden="true" className="relative" style={{ height: 22 }}>
           <span
-            className="absolute bottom-0 flex flex-col items-center text-xs leading-4 font-semibold tabular-nums"
-            style={{
-              left: `${marker.at * 100}%`,
-              transform: `translateX(-${marker.at * 100}%)`,
-            }}
+            className="absolute bottom-0 flex flex-col items-center text-xs leading-4 font-semibold whitespace-nowrap tabular-nums"
+            style={inwards(marker.at)}
           >
             {marker.text}
           </span>
         </div>
-        <div aria-hidden="true" className="relative">
+        <div aria-hidden="true" className="relative" ref={row}>
           <div className="flex h-2.5 overflow-hidden rounded-sm">
             {visual.zones.map((zone) => (
               <span
@@ -247,33 +314,60 @@ function Track({ visual, title }: VisualProps<TrackVisual>) {
           />
         </div>
         <div aria-hidden="true" className="relative" style={{ height: 16 }}>
-          {visual.ticks.map((tick) => (
-            <span
-              key={tick.at}
-              className="absolute top-0.5 text-xs leading-4 tabular-nums"
-              style={{
-                ...muted,
-                left: `${tick.at * 100}%`,
-                transform: "translateX(-50%)",
-              }}
-            >
-              {tick.text}
-            </span>
-          ))}
+          {visual.ticks.map((tick, index) => {
+            const size = measure?.ticks[index] ?? 0;
+            return (
+              <span
+                key={tick.at}
+                ref={(element) => {
+                  tickLabels.current[index] = element;
+                }}
+                className="absolute top-0.5 text-xs leading-4 whitespace-nowrap tabular-nums"
+                style={{
+                  ...muted,
+                  ...(measure
+                    ? {
+                        left: clampLabel(
+                          tick.at * measure.width - size / 2,
+                          size,
+                          measure.width,
+                        ),
+                      }
+                    : inwards(tick.at)),
+                }}
+              >
+                {tick.text}
+              </span>
+            );
+          })}
         </div>
-        <div aria-hidden="true" className="flex">
-          {visual.zones.map((zone) => (
-            <span
-              key={zone.key}
-              className={`min-w-0 truncate text-center text-xs leading-4 ${zone.holds ? "font-semibold" : ""}`}
-              style={{
-                width: `${(zone.to - zone.from) * 100}%`,
-                color: zone.holds ? undefined : SHEET_INK.muted,
-              }}
-            >
-              {zone.label}
-            </span>
-          ))}
+        <div aria-hidden="true" className="relative" style={{ height: 16 }}>
+          {visual.zones.map((zone, index) => {
+            const place = placed?.[index];
+            return (
+              <span
+                key={zone.key}
+                ref={(element) => {
+                  zoneLabels.current[index] = element;
+                }}
+                data-zone-label={zone.key}
+                data-dropped={place && !place.shown ? "" : undefined}
+                className={`absolute top-0 text-xs leading-4 whitespace-nowrap ${zone.holds ? "font-semibold" : ""}`}
+                style={{
+                  color: zone.holds ? undefined : SHEET_INK.muted,
+                  ...(place
+                    ? {
+                        left: place.left,
+                        // Kept in the layout, so it is measured again on a wider card.
+                        visibility: place.shown ? undefined : "hidden",
+                      }
+                    : inwards((zone.from + zone.to) / 2)),
+                }}
+              >
+                {zone.label}
+              </span>
+            );
+          })}
         </div>
       </div>
       {series ? (
@@ -373,9 +467,6 @@ function Projection({
           <Grid
             horizontal
             highlightRowValues={target === null ? [] : [target]}
-            highlightRowLabel={(value) =>
-              value === target ? visual.targetLabel : undefined
-            }
             highlightRowStrokeDasharray="2 3"
             highlightColumnValues={[today]}
             highlightColumnLabel={(value) =>
@@ -391,8 +482,8 @@ function Projection({
             stroke={SHEET_INK.emphasis}
             strokeWidth={2.5}
           />
-          {/* A compact card has no room for the value ticks: the target line carries its
-              value, and the facts below name the range. */}
+          {/* A compact card has no room for the value ticks: the legend names the target
+              and its value, and the facts below name the range. */}
           {compact ? null : <YAxis tickCount={4} valueFormat={visual.format} />}
           <XAxis />
         </LineChart>
@@ -594,7 +685,9 @@ function Box({ visual, title, compact }: VisualProps<BoxVisual>) {
     >
       <DistributionChart
         margin={
-          compact ? { left: 8, right: 12, bottom: 4 } : { left: 24, right: 16 }
+          // The last value tick is centred on the plot's end: the right margin holds half of
+          // a tick such as "30 min" (DG-554).
+          compact ? { left: 8, right: 12, bottom: 4 } : { left: 24, right: 24 }
         }
         kind="box"
         orientation="horizontal"

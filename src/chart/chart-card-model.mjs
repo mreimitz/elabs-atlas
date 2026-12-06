@@ -81,6 +81,7 @@ export const CARD_DRAW_WORDS = Object.freeze({
   actual: "Solid line: actual",
   projection: "Dashed line: projection",
   likelyRange: "Shaded: likely range",
+  targetLine: "Dotted line",
   thisLine: "Strong line",
   referenceLine: "Faint line",
   normalBand: "Shaded",
@@ -616,12 +617,18 @@ const FORMS = {
               todayLabel: CARD_DRAW_WORDS.today,
               periods: n.periods,
               target: isNumber(n.target) ? n.target : null,
-              targetLabel: target ? `${target.label} ${target.valueText}` : "",
               axisLabel: `${capital(singularNoun(noun))} 1 to ${n.periods}`,
               legend: [
                 CARD_DRAW_WORDS.actual,
                 CARD_DRAW_WORDS.projection,
                 `${CARD_DRAW_WORDS.likelyRange} (±${card.values.band})`,
+                // The target is named here, not on its line: a label in the plot sits under
+                // the projected line and its range whenever the projection reaches the target.
+                ...(isNumber(n.target) && target
+                  ? [
+                      `${CARD_DRAW_WORDS.targetLine}: ${target.label} ${target.valueText}`,
+                    ]
+                  : []),
               ],
               format: axisFormat(measure),
               alt: card.sentence,

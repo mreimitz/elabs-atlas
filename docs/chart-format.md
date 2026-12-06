@@ -335,6 +335,14 @@ line when it can be found. At most 200 are reported. The functions never throw o
   chart. It writes canonical text: comments and the author's layout of the original source are
   not kept.
 
+## Checks
+
+A valid chart can still mislead or lose a reader: a pie with a negative slice, a waterfall whose
+axis no longer starts at zero, no source line, colours a colour-blind reader cannot tell apart.
+The chart checks (`src/chart/chart-checks.mjs`, DG-561) read a normalized chart and list what to
+fix, each with a severity and a route to the place where it is fixed. A check never refuses a
+chart. Every check, its threshold and its route: [Chart checks](chart-checks.md).
+
 ## Starters
 
 `CHART_STARTERS` holds three valid sources for the form `line` on one sample (on-time delivery

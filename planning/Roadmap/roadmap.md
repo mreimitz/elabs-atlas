@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T08:49:36Z"
+timestamp: "2026-12-07T08:49:38Z"
 status: "active"
 ---
 
@@ -106,7 +106,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-558-chart-walkthrough](DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `planned`
 * [DG-559-chart-data-upload](DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `active`
 * [DG-560-chart-page-export](DG-560-chart-page-export/item.md) — Chart page and downloads · `planned`
-* [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `planned`
+* [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-562-chart-figure-cards](DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `planned`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
 * [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`

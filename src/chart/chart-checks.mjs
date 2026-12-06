@@ -1,0 +1,518 @@
+/**
+ * DG-561 (milestone 1): the chart checks. A check reads a chart as a reader will meet it and says
+ * in one plain sentence what to fix and why it matters to that reader: unreadable on a phone,
+ * colours that cannot be told apart, no headline for a screen reader to announce, no source, a
+ * bar axis that does not start at zero, too many series, a form that does not fit the data.
+ * The contract (every check, its severity, its threshold and its fix route) is
+ * docs/chart-checks.md.
+ *
+ * Pure and React free, no DOM and no Node APIs: the chart editor, the server and MCP import the
+ * same module, so they never disagree about a chart. A check never changes the chart; it is
+ * advice with a route to the fix, and a chart that fails a check is still a valid chart.
+ *
+ * Exports
+ * - `CHART_CHECK_SEVERITIES`: `blocking`, `warning`, `hint`, the most severe first.
+ * - `CHART_CHECK_LIMITS`: every threshold a check uses.
+ * - `CHART_CHECKS`: the catalogue, one entry per check, in the order results are listed.
+ * - `checkChart(chart, { palette? })`: `{ results, notRun }` for a normalized chart (the `chart`
+ *   of `loadChart`). `palette` is the theme's categorical chart colours in drawing order
+ *   (`--chart-1`, `--chart-2`, ...), resolved to colour values; without it the two colour checks
+ *   are listed in `notRun` instead of guessed.
+ */
+import { chartForm } from "../spec/chart-schema.mjs";
+import { chartSeries } from "../spec/chart-values.mjs";
+import {
+  DESIGN_OPTIONS,
+  designSpec,
+  designValue,
+} from "./chart-design-options.mjs";
+import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
+
+/** The severities, the most severe first. */
+export const CHART_CHECK_SEVERITIES = Object.freeze([
+  "blocking",
+  "warning",
+  "hint",
+]);
+
+/** Every threshold a check uses (product calls, DG-561 log 2026-12-06). */
+export const CHART_CHECK_LIMITS = Object.freeze({
+  /** Categories on a category axis a phone-width chart (about 360 px of drawing) still reads. */
+  phoneCategories: 12,
+  /** Characters of a category label or series name a phone shows whole. */
+  labelLength: 20,
+  /** The smallest Oklab distance (times 100) at which two series colours are told apart. */
+  colourDistance: 5,
+  /** Series a reader can match to a key or to line-end names. */
+  series: 6,
+  /** Series of a line chart that emphasises one: the others are grey context. */
+  seriesWithEmphasis: 12,
+  /** Slices a reader can compare in a pie. */
+  pieSlices: 6,
+});
+
+const LIMITS = CHART_CHECK_LIMITS;
+
+/**
+ * The catalogue. `group` gathers checks for a panel; `palette` marks a check that needs the
+ * theme's colours; `applies` says, in words, which charts it reads.
+ */
+export const CHART_CHECKS = Object.freeze(
+  [
+    {
+      id: "bars-from-zero",
+      group: "axis",
+      severity: "blocking",
+      label: "Bars start at zero",
+      applies: "Bar-drawn forms and waterfalls.",
+    },
+    {
+      id: "pie-negative",
+      group: "form",
+      severity: "blocking",
+      label: "A pie has no negative slice",
+      applies: "Pie and donut.",
+    },
+    {
+      id: "source-missing",
+      group: "source",
+      severity: "warning",
+      label: "Source line",
+      applies: "Every chart, key-figure cards included.",
+    },
+    {
+      id: "screen-reader-description",
+      group: "screen-reader",
+      severity: "warning",
+      label: "Description for screen readers",
+      applies: "Every drawn form; not key-figure cards.",
+    },
+    {
+      id: "colours-distinct",
+      group: "colour",
+      severity: "warning",
+      label: "Colours told apart",
+      applies: "Forms the chart library colours by series, slice or column.",
+      palette: true,
+    },
+    {
+      id: "colours-colour-blind",
+      group: "colour",
+      severity: "warning",
+      label: "Colours told apart with colour blindness",
+      applies: "Forms the chart library colours by series, slice or column.",
+      palette: true,
+    },
+    {
+      id: "too-many-series",
+      group: "series",
+      severity: "warning",
+      label: "Number of series",
+      applies:
+        "Line, area, stream, bar, radar and scatter forms without panels.",
+    },
+    {
+      id: "pie-too-many-slices",
+      group: "form",
+      severity: "warning",
+      label: "Number of slices",
+      applies: "Pie and donut.",
+    },
+    {
+      id: "line-unordered-categories",
+      group: "form",
+      severity: "warning",
+      label: "A line runs over an order",
+      applies: "Line, area and stream forms with a text column across.",
+    },
+    {
+      id: "phone-categories",
+      group: "phone",
+      severity: "warning",
+      label: "Categories on a phone",
+      applies:
+        "Forms with a category axis (bars, two-point rows, waterfall, funnel, radar, heat grid) and a text column across.",
+    },
+    {
+      id: "phone-long-labels",
+      group: "phone",
+      severity: "hint",
+      label: "Label length on a phone",
+      applies: "Every drawn form; not key-figure cards.",
+    },
+  ].map((check) => Object.freeze({ palette: false, ...check })),
+);
+
+const CHECKS_BY_ID = new Map(CHART_CHECKS.map((check) => [check.id, check]));
+
+/** Library types the general drawing colours one colour per series, by palette order. */
+const SERIES_COLOURED = new Set([
+  "area",
+  "stream",
+  "bar",
+  "radar",
+  "scatter",
+  "bump",
+  "dumbbell",
+  "box",
+  "strip",
+  "histogram",
+]);
+/** Library types whose slices are the categories of the x column. */
+const SLICED = new Set(["pie", "donut"]);
+/** Library types with a category axis that every category takes a share of. */
+const CATEGORY_AXIS = new Set([
+  "bar",
+  "dumbbell",
+  "waterfall",
+  "funnel",
+  "radar",
+  "heatmap",
+]);
+/** Library types that join their points in the order of the x column. */
+const JOINED = new Set(["line", "area", "stream"]);
+/** Library types whose series a reader tells apart by colour or by name. */
+const SERIES_READ = new Set([
+  "line",
+  "area",
+  "stream",
+  "bar",
+  "radar",
+  "scatter",
+]);
+
+const VISION_WORDS = Object.freeze({
+  deuteranopia: "red-green colour blindness (deuteranopia)",
+  protanopia: "red-green colour blindness (protanopia)",
+  tritanopia: "blue-yellow colour blindness (tritanopia)",
+});
+
+const MONTHS = [
+  ["jan", "january"],
+  ["feb", "february"],
+  ["mar", "march"],
+  ["apr", "april"],
+  ["may", "may"],
+  ["jun", "june"],
+  ["jul", "july"],
+  ["aug", "august"],
+  ["sep", "september", "sept"],
+  ["oct", "october"],
+  ["nov", "november"],
+  ["dec", "december"],
+].flat();
+const WEEKDAYS = [
+  ["mon", "monday"],
+  ["tue", "tuesday", "tues"],
+  ["wed", "wednesday"],
+  ["thu", "thursday", "thurs"],
+  ["fri", "friday"],
+  ["sat", "saturday"],
+  ["sun", "sunday"],
+].flat();
+
+const shown = (slot) => slot.show && slot.text.trim() !== "";
+const quote = (text) => `“${text}”`;
+const listed = (names) =>
+  names.length > 3
+    ? `${names.slice(0, 3).map(quote).join(", ")} and ${names.length - 3} more`
+    : names.map(quote).join(", ");
+
+/** The column of the chart named `key`, and its index. */
+function column(chart, key) {
+  const index = chart.data.columns.findIndex((item) => item.key === key);
+  return { index, column: chart.data.columns[index] ?? null };
+}
+
+/** The distinct values of the x column, in row order, gaps left out. */
+function xValues(chart) {
+  const { index } = column(chart, chart.encoding.x);
+  if (index === -1) return [];
+  const seen = new Set();
+  for (const row of chart.data.rows)
+    if (row[index] !== null && row[index] !== undefined) seen.add(row[index]);
+  return [...seen];
+}
+
+/** Whether text categories read as a sequence: they carry numbers, or are months or weekdays. */
+function readsAsSequence(values) {
+  const words = values.map((value) =>
+    String(value).trim().toLowerCase().replace(/\.$/, ""),
+  );
+  return (
+    words.every((word) => /\d/.test(word)) ||
+    words.every((word) => MONTHS.includes(word)) ||
+    words.every((word) => WEEKDAYS.includes(word))
+  );
+}
+
+/** The things the drawing tells apart by colour, in palette order, and the route to each. */
+function colouredThings(chart, draws) {
+  const spec = designSpec(chart);
+  const colourBy = DESIGN_OPTIONS.find((option) => option.id === "colour-by");
+  const byKey = designValue(chart, colourBy);
+  if (spec.colorBy && typeof byKey === "string") {
+    const { index, column: picked } = column(chart, byKey);
+    if (picked?.type === "text") {
+      const names = [
+        ...new Set(
+          chart.data.rows.map((row) => row[index]).filter((v) => v !== null),
+        ),
+      ];
+      return names.map((name) => ({
+        name: String(name),
+        fix: "colour by a column with fewer values, or by none",
+        route: { view: "chart", setting: "colour-by" },
+      }));
+    }
+    return [];
+  }
+  if (SLICED.has(draws))
+    return drawnSlices(chart, spec).map((name) => ({
+      name: String(name),
+      fix: "group the small slices as Other, or draw bars",
+      route: sliceRoute(draws),
+    }));
+  if (SERIES_COLOURED.has(draws))
+    return chartSeries(chart).map((series) => ({
+      name: String(series.name),
+      fix: "show fewer series, or split them into one small chart each",
+      route: { view: "chart", select: { kind: "series", id: series.key } },
+    }));
+  return [];
+}
+
+/** The slices a pie draws: the categories, the smallest grouped as Other past `groupSmall`. */
+function drawnSlices(chart, spec = designSpec(chart)) {
+  const all = xValues(chart);
+  const kept = spec.groupSmall?.max;
+  return typeof kept === "number" && all.length > kept
+    ? [...all.slice(0, kept), "Other"]
+    : all;
+}
+
+const sliceRoute = (draws) =>
+  draws === "pie"
+    ? { view: "chart", setting: "slices-kept" }
+    : { view: "chart", section: "form" };
+
+/** The closest pair of colours, for `vision`, among the pairs `keep` lets through. */
+function closestPair(things, palette, vision, keep = () => true) {
+  let worst = null;
+  for (let i = 0; i < things.length; i += 1)
+    for (let j = i + 1; j < things.length; j += 1) {
+      const a = palette[i % palette.length];
+      const b = palette[j % palette.length];
+      if (!keep(a, b)) continue;
+      const distance = colourDistance(a, b, vision);
+      if (distance === null) continue;
+      if (!worst || distance < worst.distance)
+        worst = { i, j, distance, vision };
+    }
+  return worst;
+}
+
+function result(id, message, route, detail = {}) {
+  const check = CHECKS_BY_ID.get(id);
+  return {
+    id,
+    group: check.group,
+    severity: check.severity,
+    message,
+    route,
+    detail,
+  };
+}
+
+/** The checks of a drawn form (not a key-figure card form). */
+function drawnChecks(chart, form, options, results, notRun) {
+  const draws = form?.draws ?? null;
+  const x = column(chart, chart.encoding.x).column;
+  const categories = x?.type === "text" ? xValues(chart) : [];
+  const series = chartSeries(chart);
+  const spec = designSpec(chart);
+
+  if (draws === "waterfall" && spec.zoomToDifferences === true)
+    results.push(
+      result(
+        "bars-from-zero",
+        "The value axis is zoomed to the changes, so it no longer starts at zero and a small change looks large: switch off Zoom to the changes so every bar shows its true size.",
+        { view: "chart", setting: "waterfall-zoom" },
+        { setting: "waterfall-zoom" },
+      ),
+    );
+
+  if (SLICED.has(draws)) {
+    const negatives = series.flatMap((item) =>
+      item.points.filter((point) => point.y < 0).map((point) => point.x),
+    );
+    if (negatives.length > 0)
+      results.push(
+        result(
+          "pie-negative",
+          `A pie cannot show the negative value of ${listed(negatives.map(String))}: its slices only make a whole when every value is above zero, so draw these numbers as bars.`,
+          { view: "chart", section: "form" },
+          { categories: negatives.map(String) },
+        ),
+      );
+    const slices = drawnSlices(chart, spec);
+    if (slices.length > LIMITS.pieSlices)
+      results.push(
+        result(
+          "pie-too-many-slices",
+          `This pie has ${slices.length} slices, and past ${LIMITS.pieSlices} a reader can no longer compare their sizes: keep the largest and group the rest as Other, or draw bars.`,
+          sliceRoute(draws),
+          { slices: slices.length, limit: LIMITS.pieSlices },
+        ),
+      );
+  }
+
+  if (!shown(chart.text.source)) results.push(sourceResult());
+
+  if (!shown(chart.text.headline))
+    results.push(
+      result(
+        "screen-reader-description",
+        "A screen reader announces this chart by its headline, and it has none, so a reader who cannot see it hears only its title: write a headline that says what the reader should take away.",
+        { view: "chart", select: { kind: "headline" } },
+      ),
+    );
+
+  const palette = Array.isArray(options.palette) ? options.palette : null;
+  const things = colouredThings(chart, draws);
+  if (things.length >= 2) {
+    if (!palette || palette.length === 0) {
+      notRun.push({ id: "colours-distinct", reason: "no-palette" });
+      notRun.push({ id: "colours-colour-blind", reason: "no-palette" });
+    } else {
+      const normal = closestPair(things, palette, "normal");
+      if (!normal) {
+        notRun.push({ id: "colours-distinct", reason: "palette-unread" });
+        notRun.push({ id: "colours-colour-blind", reason: "palette-unread" });
+      } else {
+        if (normal.distance < LIMITS.colourDistance)
+          results.push(colourResult("colours-distinct", things, normal));
+        // Only pairs a reader with normal vision tells apart: the others are reported above.
+        const apart = (a, b) =>
+          (colourDistance(a, b, "normal") ?? 0) >= LIMITS.colourDistance;
+        const blind = SIMULATED_VISIONS.map((vision) =>
+          closestPair(things, palette, vision, apart),
+        )
+          .filter(Boolean)
+          .sort((a, b) => a.distance - b.distance)[0];
+        if (blind && blind.distance < LIMITS.colourDistance)
+          results.push(colourResult("colours-colour-blind", things, blind));
+      }
+    }
+  }
+
+  if (SERIES_READ.has(draws) && chart.panels === null) {
+    const limit =
+      draws === "line" && chart.emphasis.mode !== "off"
+        ? LIMITS.seriesWithEmphasis
+        : LIMITS.series;
+    if (series.length > limit)
+      results.push(
+        result(
+          "too-many-series",
+          `This chart draws ${series.length} series, more than a reader can match to their names (${limit} at most): split it into one small chart per series, or keep only the ones the story is about.`,
+          { view: "chart", section: "panels" },
+          { series: series.length, limit },
+        ),
+      );
+  }
+
+  if (
+    JOINED.has(draws) &&
+    categories.length >= 3 &&
+    !readsAsSequence(categories)
+  )
+    results.push(
+      result(
+        "line-unordered-categories",
+        `A line joins its points in order, but ${listed(categories.map(String))} have no order of their own, so the line suggests a trend that is not there: draw bars, or put a date or number column across.`,
+        { view: "chart", section: "form" },
+        { column: x.key },
+      ),
+    );
+
+  if (CATEGORY_AXIS.has(draws) && categories.length > LIMITS.phoneCategories)
+    results.push(
+      result(
+        "phone-categories",
+        `On a phone ${categories.length} categories share a width of about 360 pixels, too little to read each one (${LIMITS.phoneCategories} at most): group the small ones, or keep the ones the story is about.`,
+        { view: "data", column: x.key },
+        { categories: categories.length, limit: LIMITS.phoneCategories },
+      ),
+    );
+
+  const labels = [
+    ...categories.map((label) => ({ label: String(label), column: x.key })),
+    ...(series.length > 1
+      ? series.map((item) => ({
+          label: String(item.name),
+          column: chart.encoding.series ?? item.key,
+        }))
+      : []),
+  ];
+  const long = labels.find((item) => item.label.length > LIMITS.labelLength);
+  if (long)
+    results.push(
+      result(
+        "phone-long-labels",
+        `${quote(long.label)} has ${long.label.length} characters, and on a phone a label longer than ${LIMITS.labelLength} is cut off: shorten it in the data so a reader sees the whole name.`,
+        { view: "data", column: long.column },
+        { label: long.label, column: long.column, limit: LIMITS.labelLength },
+      ),
+    );
+}
+
+function colourResult(id, things, pair) {
+  const a = things[pair.i].name;
+  const b = things[pair.j].name;
+  const who =
+    pair.vision === "normal"
+      ? "a reader"
+      : `a reader with ${VISION_WORDS[pair.vision]}`;
+  return result(
+    id,
+    `${quote(a)} and ${quote(b)} are drawn in colours ${who} cannot tell apart, so the key cannot say which is which: ${things[pair.j].fix}.`,
+    things[pair.j].route,
+    {
+      things: [a, b],
+      vision: pair.vision,
+      distance: Math.round(pair.distance * 10) / 10,
+      limit: LIMITS.colourDistance,
+    },
+  );
+}
+
+const sourceResult = () =>
+  result(
+    "source-missing",
+    "The chart shows no source line, so a reader cannot tell where the numbers come from or whether to trust them: name the source under the chart.",
+    { view: "chart", select: { kind: "source" } },
+  );
+
+const rank = (severity) => CHART_CHECK_SEVERITIES.indexOf(severity);
+const order = new Map(CHART_CHECKS.map((check, index) => [check.id, index]));
+
+/**
+ * Checks a normalized chart. `results` lists what to fix, the most severe first, then in
+ * catalogue order; `notRun` lists the checks that apply but could not run, with the reason
+ * (`no-palette`, `palette-unread`).
+ */
+export function checkChart(chart, options = {}) {
+  const results = [];
+  const notRun = [];
+  const form = chartForm(chart.form);
+  if (form?.card) {
+    if (!shown(chart.text.source)) results.push(sourceResult());
+  } else drawnChecks(chart, form, options, results, notRun);
+  results.sort(
+    (a, b) =>
+      rank(a.severity) - rank(b.severity) ||
+      (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+  );
+  return { results, notRun };
+}

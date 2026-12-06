@@ -5,6 +5,7 @@
  * Machado, Oliveira and Fernandes (2009), applied in linear RGB by an SVG `feColorMatrix`; no
  * colour is changed in the chart itself, only in the preview.
  */
+import { VISION_MATRICES } from "./chart-colour-vision.mjs";
 export type VisionCheck =
   "off" | "deuteranopia" | "protanopia" | "tritanopia" | "grayscale";
 
@@ -25,21 +26,11 @@ export const VISION_CHECKS: readonly VisionCheck[] = [
   "grayscale",
 ];
 
-/** The 3 by 3 simulation of each deficiency, rows R, G, B. */
-const MATRICES: Record<Exclude<VisionCheck, "off" | "grayscale">, number[]> = {
-  protanopia: [
-    0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882,
-    -0.048116, 1.051998,
-  ],
-  deuteranopia: [
-    0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182,
-    0.04294, 0.968881,
-  ],
-  tritanopia: [
-    1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733,
-    0.691367, 0.3039,
-  ],
-};
+/**
+ * The 3 by 3 simulation of each deficiency, rows R, G, B: shared with the chart checks
+ * (DG-561), so the preview and the colour check see the same colours.
+ */
+const MATRICES = VISION_MATRICES;
 
 /** The `values` of a 4 by 5 `feColorMatrix` for a deficiency (alpha untouched). */
 export function visionMatrix(

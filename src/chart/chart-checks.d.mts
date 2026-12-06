@@ -1,0 +1,105 @@
+import type { Chart } from "../spec/chart-source.mjs";
+import type { DesignAxis } from "./chart-design-options.mjs";
+import type { Vision } from "./chart-colour-vision.mjs";
+
+/** How much a failed check matters, the most severe first. */
+export type ChartCheckSeverity = "blocking" | "warning" | "hint";
+export type ChartCheckGroup =
+  "axis" | "form" | "source" | "screen-reader" | "colour" | "series" | "phone";
+export type ChartCheckId =
+  | "bars-from-zero"
+  | "pie-negative"
+  | "source-missing"
+  | "screen-reader-description"
+  | "colours-distinct"
+  | "colours-colour-blind"
+  | "too-many-series"
+  | "pie-too-many-slices"
+  | "line-unordered-categories"
+  | "phone-categories"
+  | "phone-long-labels";
+
+/** A section of the chart editor's inspector a route can open. */
+export type ChartCheckSection = "form" | "panels";
+
+/**
+ * Where the fix is, as data: the editor's view, and in the Chart view one thing to select
+ * (a sheet selection), one inspector section, or one drawing option (a `DESIGN_OPTIONS` id);
+ * in the Data view the column to show.
+ */
+export type ChartCheckRoute =
+  | {
+      view: "chart";
+      select: {
+        kind: "headline" | "subheader" | "source" | "series" | "axis";
+        /** The series' key, or the axis. */
+        id?: string | DesignAxis;
+      };
+    }
+  | { view: "chart"; section: ChartCheckSection }
+  | { view: "chart"; setting: string }
+  | { view: "data"; column?: string };
+
+export interface ChartCheck {
+  id: ChartCheckId;
+  group: ChartCheckGroup;
+  severity: ChartCheckSeverity;
+  /** The check's short name, for a list of checks. */
+  label: string;
+  /** Which charts it reads, in words. */
+  applies: string;
+  /** Needs the theme's categorical colours (`checkChart`'s `palette`). */
+  palette: boolean;
+}
+
+export interface ChartCheckResult {
+  id: ChartCheckId;
+  group: ChartCheckGroup;
+  severity: ChartCheckSeverity;
+  /** One plain sentence: what to fix and why it matters to a reader. */
+  message: string;
+  route: ChartCheckRoute;
+  /** What the check found: the names, counts, limit or colour distance behind the message. */
+  detail: {
+    things?: [string, string];
+    vision?: Vision;
+    distance?: number;
+    limit?: number;
+    series?: number;
+    slices?: number;
+    categories?: number | string[];
+    label?: string;
+    column?: string;
+    setting?: string;
+  };
+}
+
+/** A check that applies to the chart but could not run, and why. */
+export interface ChartCheckNotRun {
+  id: ChartCheckId;
+  reason: "no-palette" | "palette-unread";
+}
+
+export const CHART_CHECK_SEVERITIES: readonly ChartCheckSeverity[];
+export const CHART_CHECK_LIMITS: Readonly<{
+  phoneCategories: number;
+  labelLength: number;
+  colourDistance: number;
+  series: number;
+  seriesWithEmphasis: number;
+  pieSlices: number;
+}>;
+export const CHART_CHECKS: readonly ChartCheck[];
+
+export interface CheckChartOptions {
+  /**
+   * The theme's categorical chart colours in drawing order (`--chart-1`, `--chart-2`, ...),
+   * resolved to colour values (hex, `oklch()`, `rgb()`, `hsl()`).
+   */
+  palette?: readonly string[];
+}
+/** Checks a normalized chart: what to fix, the most severe first, and what could not run. */
+export function checkChart(
+  chart: Chart,
+  options?: CheckChartOptions,
+): { results: ChartCheckResult[]; notRun: ChartCheckNotRun[] };

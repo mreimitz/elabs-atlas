@@ -8,7 +8,8 @@
     "DC-06",
     "DC-07",
     "DC-08",
-    "DC-09"
+    "DC-09",
+    "DC-10"
   ],
   "allocated_rm": [
     "DG-84",
@@ -493,7 +494,8 @@
     "DG-563",
     "DG-564",
     "DG-565",
-    "DG-566"
+    "DG-566",
+    "DG-567"
   ],
   "allocated_rs": [
     "RS-01",
@@ -539,8 +541,8 @@
     "RS-41",
     "RS-42"
   ],
-  "next_dc": 10,
-  "next_rm": 567,
+  "next_dc": 11,
+  "next_rm": 568,
   "next_rs": 43,
   "range_dc": [
     1,

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-06T08:31:28Z"
+timestamp: "2026-12-06T08:38:12Z"
 status: "active"
 ---
 
@@ -100,7 +100,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-533-whiteboard-asset-kind](DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `active`
 * [DG-534-whiteboard-canvas-editing](DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `planned`
 * [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `planned`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `planned`
@@ -133,6 +132,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`
 * [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
 * [DG-566-chart-map-form](DG-566-chart-map-form/item.md) — Map charts · `planned`
+* [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`
@@ -555,6 +555,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-525-legacy-over-long-titles](completed/DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `done`
 * [DG-526-add-node-chooser-target](completed/DG-526-add-node-chooser-target/item.md) — Element edit: Add node chooser leaves out the open diagram and its includers · `done`
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
+* [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
@@ -646,6 +647,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DC-07-workspace-catalog-and-mcp](../Docu/DC-07-workspace-catalog-and-mcp/doc.md) — Workspace, catalog and MCP · `current`
 * [DC-08-managed-platform](../Docu/DC-08-managed-platform/doc.md) — Managed platform · `current`
 * [DC-09-organization-pack](../Docu/DC-09-organization-pack/doc.md) — Organization pack and open-source split · `current`
+* [DC-10-whiteboards](../Docu/DC-10-whiteboards/doc.md) — Whiteboards · `current`
 
 ## Now / Next / Later
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard editor study and foundation decision"
 description: "Prove on a named desktop and a named physical tablet, through the hosted app, that Atlas can deliver fast, precise and recoverable board editing, and record the editor foundation the later slices build on, with release thresholds set from the measured evidence."
 tags: ["roadmap", "DG-532"]
-timestamp: "2026-12-05T13:24:21Z"
+timestamp: "2026-12-06T08:38:12Z"
 status: "active"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
@@ -28,13 +28,13 @@ Every later Whiteboard slice inherits the editor foundation. The research propos
 
 ## Scope
 
-- A study build behind a development-only flag in hosted dev mode (`pnpm dev`); no route, kind or contract ships from this item. The build stores its boards as plain documents of an existing kind or in memory behind the flag; it does not register the `whiteboard` kind ([DG-533](/Roadmap/DG-533-whiteboard-asset-kind/item.md) does).
+- A study build behind a development-only flag in hosted dev mode (`pnpm dev`); no route, kind or contract ships from this item. The build stores its boards as plain documents of an existing kind or in memory behind the flag; it does not register the `whiteboard` kind ([DG-533](/Roadmap/completed/DG-533-whiteboard-asset-kind/item.md) does).
 - Code finding that shapes the study (checked 2026-12-05): Atlas has no free-form canvas today. Its only canvas is the diagram canvas on `@xyflow/react` 12.11.1 (through `src/compat/flow/index.ts`), which is node-and-edge based and has no snapping (`HelperLines` of the flow package is exported but unused). The nearest free-form parts are the slide rectangle editor (`src/story-editor/rect-layer.tsx`, `src/story-editor/snap-lines.tsx`, `src/story/slide-snap.ts` with an 8 px snap), the freehand feedback pen (`src/feedback/marks.ts`, `src/feedback/feedback-overlay.tsx`) and the seeded sketch-line maths (`src/comments/marks/rough.ts`). No ink, sketch-render or canvas library is installed.
 - Candidates, compared on the same two fixtures and the same script:
   - **A (first):** a board surface on the existing flow canvas: objects as nodes, connectors as edges, frames and layouts as parent nodes, an ink layer above the viewport, snapping from `slide-snap.ts` generalized to board units.
   - **B (only if A leaves recurring failures after focused fixes):** an own scene layer (SVG or 2D canvas) that reuses `rect-layer.tsx` move and resize, `slide-snap.ts` and `rough.ts`, with the flow canvas used only inside diagram tiles.
   - **C (only if A and B both fail):** an embeddable open-source sketch editor. A canvas SDK whose production license keys would bind self-hosting operators is not a candidate unless the owner decides otherwise.
-- The study honours the model invariants listed in [DG-533](/Roadmap/DG-533-whiteboard-asset-kind/item.md) ("Model invariants"). If the evidence shows an invariant cannot hold (for example board-unit coordinates or stable IDs under the chosen foundation), the study records it in its finding and DG-533's log before DG-533 freezes its schema milestone.
+- The study honours the model invariants listed in [DG-533](/Roadmap/completed/DG-533-whiteboard-asset-kind/item.md) ("Model invariants"). If the evidence shows an invariant cannot hold (for example board-unit coordinates or stable IDs under the chosen foundation), the study records it in its finding and DG-533's log before DG-533 freezes its schema milestone.
 
 ### Fixtures: how they are made and versioned
 

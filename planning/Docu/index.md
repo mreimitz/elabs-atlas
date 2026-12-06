@@ -11,3 +11,4 @@
 * [Workspace, catalog and MCP](DC-07-workspace-catalog-and-mcp/) - Browse workspace, catalog and mcp.
 * [Managed platform](DC-08-managed-platform/) - Browse managed platform.
 * [Organization pack and open-source split](DC-09-organization-pack/) - Browse organization pack and open-source split.
+* [Whiteboards](DC-10-whiteboards/) - Browse whiteboards.

@@ -415,6 +415,7 @@
 * [Legacy over-long titles: the four gaps left after DG-523](DG-525-legacy-over-long-titles/) - Browse legacy over-long titles: the four gaps left after dg-523.
 * [Element edit: Add node chooser leaves out the open diagram and its includers](DG-526-add-node-chooser-target/) - Browse element edit: add node chooser leaves out the open diagram and its includers.
 * [Try Atlas on Docker Desktop from published images](DG-528-try-atlas-on-docker-desktop/) - Browse try atlas on docker desktop from published images.
+* [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

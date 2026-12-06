@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-05T13:24:21Z"
+timestamp: "2026-12-06T08:38:12Z"
 status: "planned"
 ---
 
@@ -20,7 +20,7 @@ Research: [RS-40](../../Research/RS-40-atlas-whiteboards/topic.md), in particula
 | Level | Item | Needs | What it delivers | MCP |
 | --- | --- | --- | --- | --- |
 | 1 | [DG-532](../DG-532-whiteboard-editor-study/item.md) Editor study and foundation decision | none | Versioned fixtures, the timing harness, a measured baseline on a named desktop and tablet, the editor foundation, fixed thresholds. | n/a |
-| 1 | [DG-533](../DG-533-whiteboard-asset-kind/item.md) Whiteboard kind, source contract and lifecycle | none | Exact-YAML board with stable IDs, revisions, search, lifecycle, the scope grammar, the part-level reference edge and the opt-in MCP group. | in-item |
+| 1 | [DG-533](../completed/DG-533-whiteboard-asset-kind/item.md) Whiteboard kind, source contract and lifecycle | none | Exact-YAML board with stable IDs, revisions, search, lifecycle, the scope grammar, the part-level reference edge and the opt-in MCP group. | in-item |
 | 2 | [DG-534](../DG-534-whiteboard-canvas-editing/item.md) Canvas editing: objects, selection, undo and saves | DG-532, DG-533 | Objects, selection, groups, frames, connectors, undo and redo, the save loop with in-session recovery. | in-item |
 | 3 | [DG-545](../DG-545-whiteboard-precision-line-styles/item.md) Precision and line styles | DG-534 | Snapping, guides, exact dimensions, Clean and Sketch, patterns, Add connected item, Tidy selection. | in-item |
 | 3 | [DG-535](../DG-535-whiteboard-ink/item.md) Ink and Smart assist | DG-534 | Pen, brushes, width, colors, whole-stroke erase, Smart assist. | in-item |
@@ -33,6 +33,7 @@ Research: [RS-40](../../Research/RS-40-atlas-whiteboards/topic.md), in particula
 | 5 | [DG-542](../DG-542-whiteboard-copy-export/item.md) Copy and scoped export | DG-539 | Board and frame copy, the shared remapping, scoped PNG and ordered PDF, the Whiteboard export exception over MCP. | in-item |
 | 6 | [DG-544](../DG-544-whiteboard-launch-acceptance/item.md) Launch acceptance | DG-535, DG-536, DG-540, DG-541, DG-542, DG-545, DG-382, DG-291 | First-release proof on the integrated hosted build and the paired study. | n/a |
 | 7 | [DG-543](../DG-543-whiteboard-merge/item.md) Merge and consolidation | DG-541, DG-542 | Merge in Atlas only, resumable, with transaction-time retirement. After the first release. | excluded |
+| 8 | [DG-567](../DG-567-whiteboard-stale-proposal-combine/item.md) Combine a stale proposal | DG-533, DG-543 | Combine a stale Public proposal with the current board in Atlas; MCP keeps refusing it. Added when DG-533 retired (owner decision 2026-12-05). | excluded |
 
 ```text
 DG-532 --+
@@ -105,6 +106,7 @@ Measured on 2026-12-05: the default tool list is 58,573 of 61,440 bytes; MCP con
 | DG-542 | `copy`, `render`, `export` | 2,000 | 21,400 |
 | DG-540 | none (a directive line in the Document text) | 0 | 21,400 |
 | DG-543 | none (excluded) | 0 | 21,400 |
+| DG-567 | none (excluded) | 0 | 21,400 |
 
 The whole facade is estimated at about 21,400 bytes, 65% of the proposed ceiling. These are estimates from the size of comparable existing facades, not measurements; each item measures on landing and records the number in its log. If a slice would cross the ceiling, its verbs move to a second opt-in facade in the same group, and the default list is not touched. Other groups grow slightly: `stories` (scene type), `comments` (anchor), `documents` (embed answer), `media` (board owner).
 

@@ -20,6 +20,7 @@
   * Folder-publication inheritance: the first revision of a folder publication does not inherit the Personal original's set of every ID it ever declared. Accepted as low risk: later proposals come from the original, whose chain still blocks reuse.
   * Restore from a backup excludes whiteboards: restoring a backup brings no board back (`restore-services.mjs` `RESTORABLE_KINDS` is diagram, component and doc; a board is reported under `other-kinds`). Trash and restore of a single board are unaffected.
 * **MCP slice**: the opt-in `whiteboards` group (the `whiteboard` tool: contract, read, create, validate, write), `find` and `guide` for boards, MCP contract 4.35.0.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-05
 

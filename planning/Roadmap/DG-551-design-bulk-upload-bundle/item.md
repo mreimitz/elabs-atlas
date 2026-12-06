@@ -17,7 +17,7 @@ A theme holds every image of a rebrand (logos, icons, elements, backgrounds, pho
 
 ## Why it matters
 
-The 2027 update uploaded 49 artwork pieces one by one through the browser file picker; over MCP each piece would pass base64 through the model at most 512 KiB a call. A theme holds at most 64 pieces, logos included, in SVG or PNG only, so a rebrand's photos and large backgrounds do not fit, and only a story design can reach a larger picture (a document's Image asset).
+The 2027 update uploaded 49 artwork pieces one by one through the browser file picker; over MCP each piece would pass base64 through the model at most 512 KiB a call. A theme holds at most 64 pieces, logos included, in SVG or PNG only, so a rebrand's photos and large backgrounds do not fit, and only a story design can reach a larger picture (a document's Image asset). The partner edition needs about 133 pieces and had to split its design across two themes (rc.4 production, 2026-12-06).
 
 ## Milestones
 

@@ -5,8 +5,10 @@ import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { slideNodes } from "../story-player/slide/slide-steps";
 import {
   embedMode,
+  isChartEmbed,
   isSceneEmbed,
   isSlideEmbed,
+  type EmbedNode,
 } from "../story-player/slide/slide-embeds";
 import { drawSlideEmbeds } from "../story-player/slide/slide-embed-figures";
 import type { FigureRenderer, FigureTheme } from "./figures/figure-renderer";
@@ -74,7 +76,11 @@ export function slideOfReferences(
   };
 }
 
-/** No reference fallback: restricted, missing and stale entries must keep their placeholders. */
+/**
+ * No reference fallback: restricted, missing and stale entries must keep their placeholders.
+ * DG-554: a slide's `::chart-asset` is drawn by the chart figures (`figures/slide-charts.tsx`,
+ * loaded only when a slide places a chart); every other embed by the diagram figures.
+ */
 export async function drawResolvedSlideEmbeds(
   slides: readonly PresentationTreeNode[],
   references: DocumentReferences | null,
@@ -96,19 +102,57 @@ export async function drawResolvedSlideEmbeds(
   const hasScenes = (references?.embeds ?? []).some(
     (entry) => entry.name === "scene" || entry.name === "slide",
   );
+  const hasCharts =
+    (references?.embeds ?? []).some((entry) => entry.name === "chart-asset") &&
+    slides.some((slide) =>
+      slideNodes(slide).some((node) => isChartEmbed(node as EmbedNode)),
+    );
+  if (parts.size === 0 && !hasScenes && !hasCharts)
+    return {
+      embed: () => null,
+      storySteps: () => 0,
+      liveSource: () => null,
+      release: () => undefined,
+    };
+  const charts = hasCharts
+    ? await (
+        await import("./figures/slide-charts")
+      ).drawSlideCharts(slides, references?.embeds ?? [], signal, theme)
+    : null;
   if (parts.size === 0 && !hasScenes)
-    return { embed: () => null, storySteps: () => 0, release: () => undefined };
-  return drawSlideEmbeds(slides, {
-    renderer:
-      renderer ?? (await import("./figures/render-figure")).figureRenderer(),
-    part: (ref) => parts.get(ref) ?? null,
-    title: (ref) => parts.get(ref)?.title ?? "",
-    scene: sceneOfReferences(references),
-    slide: slideOfReferences(references),
-    signal,
-    contentTheme,
-    theme,
-  });
+    return {
+      embed: (node: EmbedNode) => charts?.embed(node) ?? null,
+      storySteps: () => 0,
+      liveSource: () => null,
+      release: () => charts?.release(),
+    };
+  let figures;
+  try {
+    figures = await drawSlideEmbeds(slides, {
+      renderer:
+        renderer ?? (await import("./figures/render-figure")).figureRenderer(),
+      part: (ref) => parts.get(ref) ?? null,
+      title: (ref) => parts.get(ref)?.title ?? "",
+      scene: sceneOfReferences(references),
+      slide: slideOfReferences(references),
+      signal,
+      contentTheme,
+      theme,
+    });
+  } catch (error) {
+    charts?.release();
+    throw error;
+  }
+  if (!charts) return figures;
+  return {
+    ...figures,
+    embed: (node: EmbedNode) =>
+      isChartEmbed(node) ? charts.embed(node) : figures.embed(node),
+    release: () => {
+      figures.release();
+      charts.release();
+    },
+  };
 }
 
 /** Draw the reference identities resolved for this session in its successful manifest view. */
@@ -121,7 +165,11 @@ export const drawHostedSlideEmbeds: DrawSlideEmbeds = async (
   if (
     !slides.some((slide) =>
       slideNodes(slide).some(
-        (node) => embedMode(node) || isSceneEmbed(node) || isSlideEmbed(node),
+        (node) =>
+          embedMode(node) ||
+          isSceneEmbed(node) ||
+          isSlideEmbed(node) ||
+          isChartEmbed(node),
       ),
     )
   )

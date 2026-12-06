@@ -55,6 +55,8 @@ export const EMBED_LEAVES = Object.freeze([
   "catalog",
   // DG-224 (S23): one scene of another story, drawn on the slide as a figure.
   "scene",
+  // DG-554: a saved chart (kind `chart`), drawn static at the revision the save pins.
+  "chart-asset",
 ]);
 export const EMBED_CONTAINERS = Object.freeze(["chart", "datatable"]);
 const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);

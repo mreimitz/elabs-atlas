@@ -11,6 +11,8 @@ import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
 installDom();
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const server = await ssrTestServer(root, {
+  // DG-554: the charts package is ESM without file extensions: Vite resolves it, not Node.
+  ssr: { noExternal: [/components-charts/, /@visx/] },
   plugins: [
     {
       name: "no-css",
@@ -592,4 +594,123 @@ title: Hosted slides
   assert.equal(f.calls.length, 0);
   drawn.release();
   assert.equal(f.held(), 0);
+});
+
+// DG-554: a saved chart on a slide (`::chart-asset`) is drawn by the chart figures at the
+// revision the story pinned; a chart the reader may not see is the restricted placeholder.
+test("a placed chart is read at its pin and drawn; a restricted one is the placeholder", async () => {
+  const f = fixture();
+  const { replacePartReader } = await load(
+    "src/managed/figures/part-content.ts",
+  );
+  const { CHART_STARTERS } = await import("../../src/spec/chart-starters.mjs");
+  const { DOCUMENT_EMBED_LABELS } = await load(
+    "src/managed/figures/embed-placeholder.tsx",
+  );
+  const chartText = CHART_STARTERS["chart-only"];
+  const read = [];
+  const previous = replacePartReader({
+    async read(part) {
+      read.push(part);
+      return {
+        text: chartText,
+        diagram: null,
+        documentation: null,
+        element: () => null,
+      };
+    },
+    peek: () => undefined,
+  });
+  try {
+    const slides = compilePresentation(
+      `---
+kind: customer-pitch
+template: corporate
+title: Hosted charts
+---
+
+--- {#s-chart layout=title-content}
+# Chart
+::chart-asset{ref=ws/chart title="Delivery" caption="Source: ops"}
+
+--- {#s-hidden layout=title-content}
+# Hidden
+::chart-asset{ref=ws/secret}
+`,
+      contract,
+    ).tree.slides;
+    const chart = {
+      kind: "chart",
+      documentId: "chart",
+      revisionId: "pinned-chart",
+      publicationId: "chart-publication",
+      title: "Secret-free title",
+    };
+    const references = {
+      ...refs,
+      embeds: [
+        {
+          reference: "ws/chart",
+          name: "chart-asset",
+          status: "published",
+          target: chart,
+        },
+        {
+          reference: "ws/secret",
+          name: "chart-asset",
+          status: "restricted",
+          target: null,
+        },
+      ],
+    };
+    const drawn = await drawResolvedSlideEmbeds(slides, references);
+    assert.deepEqual(
+      read.map((part) => [
+        part.documentId,
+        part.revisionId,
+        part.publicationId,
+      ]),
+      [["chart", "pinned-chart", "chart-publication"]],
+      "only the readable chart is read, at its pin",
+    );
+    const markup = slides
+      .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+      .filter((node) => node.type === "embed")
+      .map((node) => drawn.embed(node) ?? "");
+    assert.match(
+      markup[0],
+      /data-embed="chart-asset"[^>]*data-ref="ws\/chart"/,
+    );
+    assert.match(markup[0], /<slide-chart-sheet data-chart="chart-\d+">/);
+    assert.match(markup[0], /Delivery/);
+    assert.match(markup[0], /<figcaption[^>]*>Source: ops<\/figcaption>/);
+    assert.doesNotMatch(markup[1], /slide-chart-sheet/);
+    assert.match(markup[1], /data-chart-status="restricted"/);
+    assert.ok(markup[1].includes(DOCUMENT_EMBED_LABELS.restricted));
+    // No diagram renderer work for a chart.
+    assert.equal(f.calls.length, 0);
+
+    // The element draws the registered chart's sheet in a light-DOM box.
+    const key = /data-chart="(chart-\d+)"/.exec(markup[0])[1];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const element = document.createElement("slide-chart-sheet");
+    element.dataset.chart = key;
+    host.append(element);
+    assert.equal(element.hasAttribute("data-render-pending"), true);
+    for (let i = 0; i < 40 && element.hasAttribute("data-render-pending"); i++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+    const box = host.querySelector('[data-slot="slide-chart"]');
+    assert.ok(box, "the sheet's box is in the light DOM");
+    assert.ok(
+      box.querySelector('[data-part="chart-sheet"]'),
+      "the chart page's sheet is drawn",
+    );
+    assert.match(box.textContent, /2 of 6 regions/);
+    assert.equal(element.hasAttribute("data-render-pending"), false);
+    host.remove();
+    drawn.release();
+  } finally {
+    replacePartReader(previous);
+  }
 });

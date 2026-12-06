@@ -117,920 +117,920 @@
     {
       "category": "tool",
       "id": "access",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["access"]
     },
     {
       "category": "tool",
       "id": "activity",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["activity"]
     },
     {
       "category": "tool",
       "id": "admin_audit_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_audit_list"]
     },
     {
       "category": "tool",
       "id": "admin_orphaned_folders",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_orphaned_folders"]
     },
     {
       "category": "tool",
       "id": "admin_recover_owner",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_recover_owner"]
     },
     {
       "category": "tool",
       "id": "admin_set_administrator",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_set_administrator"]
     },
     {
       "category": "tool",
       "id": "admin_user_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_user_get"]
     },
     {
       "category": "tool",
       "id": "admin_user_sign_out",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_user_sign_out"]
     },
     {
       "category": "tool",
       "id": "admin_user_suspend",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_user_suspend"]
     },
     {
       "category": "tool",
       "id": "admin_user_unsuspend",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_user_unsuspend"]
     },
     {
       "category": "tool",
       "id": "admin_users_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["admin_users_list"]
     },
     {
       "category": "tool",
       "id": "asset_access_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["asset_access_get"]
     },
     {
       "category": "tool",
       "id": "asset_access_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["asset_access_set"]
     },
     {
       "category": "tool",
       "id": "asset_parts_unreadable",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["asset_parts_unreadable"]
     },
     {
       "category": "tool",
       "id": "asset_stats",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["asset_stats"]
     },
     {
       "category": "tool",
       "id": "authoring_capabilities",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["authoring_capabilities"]
     },
     {
       "category": "tool",
       "id": "catalog_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["catalog_get"]
     },
     {
       "category": "tool",
       "id": "catalog_missing",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["catalog_missing"]
     },
     {
       "category": "tool",
       "id": "catalog_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["catalog_read"]
     },
     {
       "category": "tool",
       "id": "catalog_update",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["catalog_update"]
     },
     {
       "category": "tool",
       "id": "chart",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["chart"]
     },
     {
       "category": "tool",
       "id": "comment",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment"]
     },
     {
       "category": "tool",
       "id": "comment_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_create"]
     },
     {
       "category": "tool",
       "id": "comment_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_list"]
     },
     {
       "category": "tool",
       "id": "comment_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_read"]
     },
     {
       "category": "tool",
       "id": "comment_reattach",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_reattach"]
     },
     {
       "category": "tool",
       "id": "comment_reopen",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_reopen"]
     },
     {
       "category": "tool",
       "id": "comment_reply",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_reply"]
     },
     {
       "category": "tool",
       "id": "comment_resolve",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["comment_resolve"]
     },
     {
       "category": "tool",
       "id": "component_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_create"]
     },
     {
       "category": "tool",
       "id": "component_link",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_link"]
     },
     {
       "category": "tool",
       "id": "component_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_list"]
     },
     {
       "category": "tool",
       "id": "component_matches",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_matches"]
     },
     {
       "category": "tool",
       "id": "component_publish",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_publish"]
     },
     {
       "category": "tool",
       "id": "component_replace",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_replace"]
     },
     {
       "category": "tool",
       "id": "component_replacements",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_replacements"]
     },
     {
       "category": "tool",
       "id": "component_status",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["component_status"]
     },
     {
       "category": "tool",
       "id": "compose_add_flows",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["compose_add_flows"]
     },
     {
       "category": "tool",
       "id": "compose_add_nodes",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["compose_add_nodes"]
     },
     {
       "category": "tool",
       "id": "compose_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["compose_set"]
     },
     {
       "category": "tool",
       "id": "deleted_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["deleted_get"]
     },
     {
       "category": "tool",
       "id": "deleted_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["deleted_list"]
     },
     {
       "category": "tool",
       "id": "deleted_restore",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["deleted_restore"]
     },
     {
       "category": "tool",
       "id": "design",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["design"]
     },
     {
       "category": "tool",
       "id": "diagram_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_create"]
     },
     {
       "category": "tool",
       "id": "diagram_kinds",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_kinds"]
     },
     {
       "category": "tool",
       "id": "diagram_move",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_move"]
     },
     {
       "category": "tool",
       "id": "diagram_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_read"]
     },
     {
       "category": "tool",
       "id": "diagram_rename",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_rename"]
     },
     {
       "category": "tool",
       "id": "diagram_render",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_render"]
     },
     {
       "category": "tool",
       "id": "diagram_trash",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_trash"]
     },
     {
       "category": "tool",
       "id": "diagram_write",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["diagram_write"]
     },
     {
       "category": "tool",
       "id": "document_block_delete",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_block_delete"]
     },
     {
       "category": "tool",
       "id": "document_block_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_block_get"]
     },
     {
       "category": "tool",
       "id": "document_block_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_block_list"]
     },
     {
       "category": "tool",
       "id": "document_block_put",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_block_put"]
     },
     {
       "category": "tool",
       "id": "document_changed_since_visit",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_changed_since_visit"]
     },
     {
       "category": "tool",
       "id": "document_copy",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_copy"]
     },
     {
       "category": "tool",
       "id": "document_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_create"]
     },
     {
       "category": "tool",
       "id": "document_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_list"]
     },
     {
       "category": "tool",
       "id": "document_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_read"]
     },
     {
       "category": "tool",
       "id": "document_read_flattened",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_read_flattened"]
     },
     {
       "category": "tool",
       "id": "document_validate",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_validate"]
     },
     {
       "category": "tool",
       "id": "document_write",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["document_write"]
     },
     {
       "category": "tool",
       "id": "find",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["find"]
     },
     {
       "category": "tool",
       "id": "folder_access_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_access_get"]
     },
     {
       "category": "tool",
       "id": "folder_access_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_access_set"]
     },
     {
       "category": "tool",
       "id": "folder_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_create"]
     },
     {
       "category": "tool",
       "id": "folder_delete",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_delete"]
     },
     {
       "category": "tool",
       "id": "folder_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_get"]
     },
     {
       "category": "tool",
       "id": "folder_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_list"]
     },
     {
       "category": "tool",
       "id": "folder_publication_approve",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_approve"]
     },
     {
       "category": "tool",
       "id": "folder_publication_continue",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_continue"]
     },
     {
       "category": "tool",
       "id": "folder_publication_decide",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_decide"]
     },
     {
       "category": "tool",
       "id": "folder_publication_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_get"]
     },
     {
       "category": "tool",
       "id": "folder_publication_item",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_item"]
     },
     {
       "category": "tool",
       "id": "folder_publication_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publication_list"]
     },
     {
       "category": "tool",
       "id": "folder_publish",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publish"]
     },
     {
       "category": "tool",
       "id": "folder_publish_preview",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_publish_preview"]
     },
     {
       "category": "tool",
       "id": "folder_rename",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["folder_rename"]
     },
     {
       "category": "tool",
       "id": "guide",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["guide"]
     },
     {
       "category": "tool",
       "id": "history",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["history"]
     },
     {
       "category": "tool",
       "id": "history_compare",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["history_compare"]
     },
     {
       "category": "tool",
       "id": "history_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["history_list"]
     },
     {
       "category": "tool",
       "id": "history_restore",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["history_restore"]
     },
     {
       "category": "tool",
       "id": "history_snapshot",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["history_snapshot"]
     },
     {
       "category": "tool",
       "id": "image_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["image_create"]
     },
     {
       "category": "tool",
       "id": "inbox",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["inbox"]
     },
     {
       "category": "tool",
       "id": "layout_report",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["layout_report"]
     },
     {
       "category": "tool",
       "id": "library_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["library_list"]
     },
     {
       "category": "tool",
       "id": "lock",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["lock"]
     },
     {
       "category": "tool",
       "id": "media",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["media"]
     },
     {
       "category": "tool",
       "id": "people",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["people"]
     },
     {
       "category": "tool",
       "id": "personal_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["personal_get"]
     },
     {
       "category": "tool",
       "id": "product",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product"]
     },
     {
       "category": "tool",
       "id": "product_attributes_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_attributes_set"]
     },
     {
       "category": "tool",
       "id": "product_catalog_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_catalog_set"]
     },
     {
       "category": "tool",
       "id": "product_children_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_children_set"]
     },
     {
       "category": "tool",
       "id": "product_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_create"]
     },
     {
       "category": "tool",
       "id": "product_gallery_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_gallery_set"]
     },
     {
       "category": "tool",
       "id": "product_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_get"]
     },
     {
       "category": "tool",
       "id": "product_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_list"]
     },
     {
       "category": "tool",
       "id": "product_people_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_people_set"]
     },
     {
       "category": "tool",
       "id": "product_set_default",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_set_default"]
     },
     {
       "category": "tool",
       "id": "product_uses",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["product_uses"]
     },
     {
       "category": "tool",
       "id": "project",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project"]
     },
     {
       "category": "tool",
       "id": "project_application_decide",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_application_decide"]
     },
     {
       "category": "tool",
       "id": "project_apply",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_apply"]
     },
     {
       "category": "tool",
       "id": "project_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_create"]
     },
     {
       "category": "tool",
       "id": "project_follow",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_follow"]
     },
     {
       "category": "tool",
       "id": "project_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_get"]
     },
     {
       "category": "tool",
       "id": "project_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_list"]
     },
     {
       "category": "tool",
       "id": "project_release_add",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_release_add"]
     },
     {
       "category": "tool",
       "id": "project_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_set"]
     },
     {
       "category": "tool",
       "id": "project_stage_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["project_stage_set"]
     },
     {
       "category": "tool",
       "id": "proposal",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal"]
     },
     {
       "category": "tool",
       "id": "proposal_approve",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_approve"]
     },
     {
       "category": "tool",
       "id": "proposal_decide",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_decide"]
     },
     {
       "category": "tool",
       "id": "proposal_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_get"]
     },
     {
       "category": "tool",
       "id": "proposal_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_list"]
     },
     {
       "category": "tool",
       "id": "proposal_review",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_review"]
     },
     {
       "category": "tool",
       "id": "proposal_submit",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["proposal_submit"]
     },
     {
       "category": "tool",
       "id": "public_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["public_get"]
     },
     {
       "category": "tool",
       "id": "publication_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["publication_read"]
     },
     {
       "category": "tool",
       "id": "publications_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["publications_list"]
     },
     {
       "category": "tool",
       "id": "published_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["published_read"]
     },
     {
       "category": "tool",
       "id": "session_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["session_get"]
     },
     {
       "category": "tool",
       "id": "shared_documents",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_documents"]
     },
     {
       "category": "tool",
       "id": "shared_folder_create",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_folder_create"]
     },
     {
       "category": "tool",
       "id": "shared_folder_delete",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_folder_delete"]
     },
     {
       "category": "tool",
       "id": "shared_folder_update",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_folder_update"]
     },
     {
       "category": "tool",
       "id": "shared_folders",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_folders"]
     },
     {
       "category": "tool",
       "id": "shared_item_move",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_item_move"]
     },
     {
       "category": "tool",
       "id": "shared_list",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["shared_list"]
     },
     {
       "category": "tool",
       "id": "spec_compile",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["spec_compile"]
     },
     {
       "category": "tool",
       "id": "spec_schema",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["spec_schema"]
     },
     {
       "category": "tool",
       "id": "spec_validate",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["spec_validate"]
     },
     {
       "category": "tool",
       "id": "story",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["story"]
     },
     {
       "category": "tool",
       "id": "story_template_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["story_template_read"]
     },
     {
       "category": "tool",
       "id": "story_template_schema",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["story_template_schema"]
     },
     {
       "category": "tool",
       "id": "story_template_write",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["story_template_write"]
     },
     {
       "category": "tool",
       "id": "tags_get",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["tags_get"]
     },
     {
       "category": "tool",
       "id": "tags_set",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["tags_set"]
     },
     {
       "category": "tool",
       "id": "tags_suggest",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["tags_suggest"]
     },
     {
       "category": "tool",
       "id": "template_fields",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["template_fields"]
     },
     {
       "category": "tool",
       "id": "theme_read",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["theme_read"]
     },
     {
       "category": "tool",
       "id": "theme_write",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["theme_write"]
     },
     {
       "category": "tool",
       "id": "thread",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["thread"]
     },
     {
       "category": "tool",
       "id": "tools_enable",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["tools_enable"]
     },
     {
       "category": "tool",
       "id": "trash",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["trash"]
     },
     {
       "category": "tool",
       "id": "whiteboard",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["whiteboard"]
     },
     {
       "category": "tool",
       "id": "workspace_tree",
-      "versions": ["4.38.0"],
+      "versions": ["4.39.0"],
       "operations": ["workspace_tree"]
     }
   ],
   "operations": [
     {
       "name": "access",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
@@ -1038,7 +1038,7 @@
     },
     {
       "name": "activity",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 20480,
       "cost": 3,
@@ -1046,7 +1046,7 @@
     },
     {
       "name": "admin_audit_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1054,7 +1054,7 @@
     },
     {
       "name": "admin_orphaned_folders",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1062,7 +1062,7 @@
     },
     {
       "name": "admin_recover_owner",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
@@ -1070,7 +1070,7 @@
     },
     {
       "name": "admin_set_administrator",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 1,
@@ -1078,7 +1078,7 @@
     },
     {
       "name": "admin_user_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1086,7 +1086,7 @@
     },
     {
       "name": "admin_user_sign_out",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1094,7 +1094,7 @@
     },
     {
       "name": "admin_user_suspend",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 1,
@@ -1102,7 +1102,7 @@
     },
     {
       "name": "admin_user_unsuspend",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1110,7 +1110,7 @@
     },
     {
       "name": "admin_users_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1118,7 +1118,7 @@
     },
     {
       "name": "asset_access_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1126,7 +1126,7 @@
     },
     {
       "name": "asset_access_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
@@ -1134,7 +1134,7 @@
     },
     {
       "name": "asset_parts_unreadable",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1142,7 +1142,7 @@
     },
     {
       "name": "asset_stats",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1150,7 +1150,7 @@
     },
     {
       "name": "authoring_capabilities",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1158,7 +1158,7 @@
     },
     {
       "name": "catalog_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1166,7 +1166,7 @@
     },
     {
       "name": "catalog_missing",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1174,7 +1174,7 @@
     },
     {
       "name": "catalog_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1182,7 +1182,7 @@
     },
     {
       "name": "catalog_update",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
@@ -1190,7 +1190,7 @@
     },
     {
       "name": "chart",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -1198,7 +1198,7 @@
     },
     {
       "name": "comment",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 2878124,
       "cost": 4,
@@ -1206,7 +1206,7 @@
     },
     {
       "name": "comment_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
@@ -1214,7 +1214,7 @@
     },
     {
       "name": "comment_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1222,7 +1222,7 @@
     },
     {
       "name": "comment_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1230,7 +1230,7 @@
     },
     {
       "name": "comment_reattach",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
@@ -1238,7 +1238,7 @@
     },
     {
       "name": "comment_reopen",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
@@ -1246,7 +1246,7 @@
     },
     {
       "name": "comment_reply",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
@@ -1254,7 +1254,7 @@
     },
     {
       "name": "comment_resolve",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
@@ -1262,7 +1262,7 @@
     },
     {
       "name": "component_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 2,
@@ -1270,7 +1270,7 @@
     },
     {
       "name": "component_link",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 2,
@@ -1278,7 +1278,7 @@
     },
     {
       "name": "component_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,
@@ -1286,7 +1286,7 @@
     },
     {
       "name": "component_matches",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
@@ -1294,7 +1294,7 @@
     },
     {
       "name": "component_publish",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 4,
@@ -1302,7 +1302,7 @@
     },
     {
       "name": "component_replace",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 1064960,
       "cost": 6,
@@ -1310,7 +1310,7 @@
     },
     {
       "name": "component_replacements",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,
@@ -1318,7 +1318,7 @@
     },
     {
       "name": "component_status",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1326,7 +1326,7 @@
     },
     {
       "name": "compose_add_flows",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
@@ -1334,7 +1334,7 @@
     },
     {
       "name": "compose_add_nodes",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
@@ -1342,7 +1342,7 @@
     },
     {
       "name": "compose_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
@@ -1350,7 +1350,7 @@
     },
     {
       "name": "deleted_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1358,7 +1358,7 @@
     },
     {
       "name": "deleted_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1366,7 +1366,7 @@
     },
     {
       "name": "deleted_restore",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 1,
@@ -1374,7 +1374,7 @@
     },
     {
       "name": "design",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 802816,
       "cost": 4,
@@ -1382,7 +1382,7 @@
     },
     {
       "name": "diagram_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -1390,7 +1390,7 @@
     },
     {
       "name": "diagram_kinds",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1398,7 +1398,7 @@
     },
     {
       "name": "diagram_move",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1406,7 +1406,7 @@
     },
     {
       "name": "diagram_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1414,7 +1414,7 @@
     },
     {
       "name": "diagram_rename",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1422,7 +1422,7 @@
     },
     {
       "name": "diagram_render",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -1430,7 +1430,7 @@
     },
     {
       "name": "diagram_trash",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1438,7 +1438,7 @@
     },
     {
       "name": "diagram_write",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -1446,7 +1446,7 @@
     },
     {
       "name": "document_block_delete",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1454,7 +1454,7 @@
     },
     {
       "name": "document_block_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1462,7 +1462,7 @@
     },
     {
       "name": "document_block_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1470,7 +1470,7 @@
     },
     {
       "name": "document_block_put",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 3227648,
       "cost": 3,
@@ -1478,7 +1478,7 @@
     },
     {
       "name": "document_changed_since_visit",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1486,7 +1486,7 @@
     },
     {
       "name": "document_copy",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
@@ -1494,7 +1494,7 @@
     },
     {
       "name": "document_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -1502,7 +1502,7 @@
     },
     {
       "name": "document_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1510,7 +1510,7 @@
     },
     {
       "name": "document_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
@@ -1518,7 +1518,7 @@
     },
     {
       "name": "document_read_flattened",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 12,
@@ -1526,7 +1526,7 @@
     },
     {
       "name": "document_validate",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -1534,7 +1534,7 @@
     },
     {
       "name": "document_write",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -1542,7 +1542,7 @@
     },
     {
       "name": "find",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1550,7 +1550,7 @@
     },
     {
       "name": "folder_access_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
@@ -1558,7 +1558,7 @@
     },
     {
       "name": "folder_access_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
@@ -1566,7 +1566,7 @@
     },
     {
       "name": "folder_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
@@ -1574,7 +1574,7 @@
     },
     {
       "name": "folder_delete",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1582,7 +1582,7 @@
     },
     {
       "name": "folder_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1590,7 +1590,7 @@
     },
     {
       "name": "folder_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1598,7 +1598,7 @@
     },
     {
       "name": "folder_publication_approve",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1606,7 +1606,7 @@
     },
     {
       "name": "folder_publication_continue",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1614,7 +1614,7 @@
     },
     {
       "name": "folder_publication_decide",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1622,7 +1622,7 @@
     },
     {
       "name": "folder_publication_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1630,7 +1630,7 @@
     },
     {
       "name": "folder_publication_item",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1638,7 +1638,7 @@
     },
     {
       "name": "folder_publication_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1646,7 +1646,7 @@
     },
     {
       "name": "folder_publish",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1654,7 +1654,7 @@
     },
     {
       "name": "folder_publish_preview",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -1662,7 +1662,7 @@
     },
     {
       "name": "folder_rename",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
@@ -1670,7 +1670,7 @@
     },
     {
       "name": "guide",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1678,7 +1678,7 @@
     },
     {
       "name": "history",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
@@ -1686,7 +1686,7 @@
     },
     {
       "name": "history_compare",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
@@ -1694,7 +1694,7 @@
     },
     {
       "name": "history_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1702,7 +1702,7 @@
     },
     {
       "name": "history_restore",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
@@ -1710,7 +1710,7 @@
     },
     {
       "name": "history_snapshot",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
@@ -1718,7 +1718,7 @@
     },
     {
       "name": "image_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4251648,
       "cost": 5,
@@ -1726,7 +1726,7 @@
     },
     {
       "name": "inbox",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 18432,
       "cost": 2,
@@ -1734,7 +1734,7 @@
     },
     {
       "name": "layout_report",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -1742,7 +1742,7 @@
     },
     {
       "name": "library_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1750,7 +1750,7 @@
     },
     {
       "name": "lock",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 2,
@@ -1758,7 +1758,7 @@
     },
     {
       "name": "media",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4227072,
       "cost": 4,
@@ -1766,7 +1766,7 @@
     },
     {
       "name": "people",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 32768,
       "cost": 2,
@@ -1774,7 +1774,7 @@
     },
     {
       "name": "personal_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1782,7 +1782,7 @@
     },
     {
       "name": "product",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 4,
@@ -1790,7 +1790,7 @@
     },
     {
       "name": "product_attributes_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1798,7 +1798,7 @@
     },
     {
       "name": "product_catalog_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1806,7 +1806,7 @@
     },
     {
       "name": "product_children_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1814,7 +1814,7 @@
     },
     {
       "name": "product_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
@@ -1822,7 +1822,7 @@
     },
     {
       "name": "product_gallery_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1830,7 +1830,7 @@
     },
     {
       "name": "product_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1838,7 +1838,7 @@
     },
     {
       "name": "product_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
@@ -1846,7 +1846,7 @@
     },
     {
       "name": "product_people_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1854,7 +1854,7 @@
     },
     {
       "name": "product_set_default",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
@@ -1862,7 +1862,7 @@
     },
     {
       "name": "product_uses",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
@@ -1870,7 +1870,7 @@
     },
     {
       "name": "project",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
@@ -1878,7 +1878,7 @@
     },
     {
       "name": "project_application_decide",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 4,
@@ -1886,7 +1886,7 @@
     },
     {
       "name": "project_apply",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 2,
@@ -1894,7 +1894,7 @@
     },
     {
       "name": "project_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
@@ -1902,7 +1902,7 @@
     },
     {
       "name": "project_follow",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1910,7 +1910,7 @@
     },
     {
       "name": "project_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -1918,7 +1918,7 @@
     },
     {
       "name": "project_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
@@ -1926,7 +1926,7 @@
     },
     {
       "name": "project_release_add",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 5,
@@ -1934,7 +1934,7 @@
     },
     {
       "name": "project_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
@@ -1942,7 +1942,7 @@
     },
     {
       "name": "project_stage_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 4,
@@ -1950,7 +1950,7 @@
     },
     {
       "name": "proposal",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 4,
@@ -1958,7 +1958,7 @@
     },
     {
       "name": "proposal_approve",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
@@ -1966,7 +1966,7 @@
     },
     {
       "name": "proposal_decide",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
@@ -1974,7 +1974,7 @@
     },
     {
       "name": "proposal_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1982,7 +1982,7 @@
     },
     {
       "name": "proposal_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1990,7 +1990,7 @@
     },
     {
       "name": "proposal_review",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
@@ -1998,7 +1998,7 @@
     },
     {
       "name": "proposal_submit",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
@@ -2006,7 +2006,7 @@
     },
     {
       "name": "public_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2014,7 +2014,7 @@
     },
     {
       "name": "publication_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -2022,7 +2022,7 @@
     },
     {
       "name": "publications_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2030,7 +2030,7 @@
     },
     {
       "name": "published_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -2038,7 +2038,7 @@
     },
     {
       "name": "session_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2046,7 +2046,7 @@
     },
     {
       "name": "shared_documents",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2054,7 +2054,7 @@
     },
     {
       "name": "shared_folder_create",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -2062,7 +2062,7 @@
     },
     {
       "name": "shared_folder_delete",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2070,7 +2070,7 @@
     },
     {
       "name": "shared_folder_update",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -2078,7 +2078,7 @@
     },
     {
       "name": "shared_folders",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2086,7 +2086,7 @@
     },
     {
       "name": "shared_item_move",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
@@ -2094,7 +2094,7 @@
     },
     {
       "name": "shared_list",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2102,7 +2102,7 @@
     },
     {
       "name": "spec_compile",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -2110,7 +2110,7 @@
     },
     {
       "name": "spec_schema",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2118,7 +2118,7 @@
     },
     {
       "name": "spec_validate",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -2126,7 +2126,7 @@
     },
     {
       "name": "story",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 6,
@@ -2134,7 +2134,7 @@
     },
     {
       "name": "story_template_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -2142,7 +2142,7 @@
     },
     {
       "name": "story_template_schema",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2150,7 +2150,7 @@
     },
     {
       "name": "story_template_write",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -2158,7 +2158,7 @@
     },
     {
       "name": "tags_get",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2166,7 +2166,7 @@
     },
     {
       "name": "tags_set",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2174,7 +2174,7 @@
     },
     {
       "name": "tags_suggest",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2182,7 +2182,7 @@
     },
     {
       "name": "template_fields",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 16,
@@ -2190,7 +2190,7 @@
     },
     {
       "name": "theme_read",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
@@ -2198,7 +2198,7 @@
     },
     {
       "name": "theme_write",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -2206,7 +2206,7 @@
     },
     {
       "name": "thread",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
@@ -2214,7 +2214,7 @@
     },
     {
       "name": "tools_enable",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2222,7 +2222,7 @@
     },
     {
       "name": "trash",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 3,
@@ -2230,7 +2230,7 @@
     },
     {
       "name": "whiteboard",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
@@ -2238,7 +2238,7 @@
     },
     {
       "name": "workspace_tree",
-      "version": "4.38.0",
+      "version": "4.39.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,

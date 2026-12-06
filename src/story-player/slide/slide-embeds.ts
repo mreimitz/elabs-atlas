@@ -292,6 +292,65 @@ export function sceneEmbedMarkup(
   return `<figure ${head} data-scene-type="${escape(drawn.type)}"><div data-part="tile" role="group" aria-label="${escape(`${drawn.label}. ${drawn.title}`)}"><span data-part="tile-label">${escape(drawn.label)}</span><span data-part="tile-title">${escape(drawn.title)}</span></div>${figcaption}</figure>`;
 }
 
+/** DG-554: whether `node` is a `::chart-asset` embed (a saved chart, drawn static). */
+export function isChartEmbed(node: EmbedNode): boolean {
+  return node?.type === "embed" && node.name === "chart-asset";
+}
+
+/**
+ * DG-554: the element a placed chart is drawn in. The hosted figures define it
+ * (`managed/figures/slide-charts.tsx`); the slide only writes it, with the key of the chart text
+ * the caller registered, and sees it as an empty box until then.
+ */
+export const SLIDE_CHART_ELEMENT = "slide-chart-sheet";
+
+/**
+ * What was drawn for one `::chart-asset`: `chart`, the key its text is registered under (the
+ * element draws it) and the chart's title; `placeholder`, the card of a chart this reader may not
+ * see (or one that could not be read), with nothing of the chart.
+ */
+export type DrawnChart =
+  | { kind: "chart"; key: string; title: string }
+  | { kind: "placeholder"; status: string | null; card: PlaceholderNode };
+
+/**
+ * DG-554: the trusted markup of a `::chart-asset`, or null to keep the renderer's placeholder
+ * (nothing drawn: the save has not resolved it yet). The reference's own `title` and
+ * `description` stand above the chart and `caption` below it, as in a document; builds,
+ * `data-id` and the link as for a diagram embed.
+ */
+export function chartEmbedMarkup(
+  node: EmbedNode,
+  drawn: DrawnChart | null,
+): string | null {
+  if (!isChartEmbed(node) || !drawn) return null;
+  const a = attributesOf(node);
+  const caption = a.caption?.trim() ?? "";
+  const title = a.title?.trim() ?? "";
+  const description = a.description?.trim() ?? "";
+  const id = typeof node.id === "string" ? ` data-id="${escape(node.id)}"` : "";
+  const build =
+    node.build && typeof node.build === "object"
+      ? (node.build as Record<string, unknown>)
+      : {};
+  const builds = ["reveal", "only", "animate"]
+    .filter((key) => typeof build[key] === "string")
+    .map((key) => ` data-${key}="${escape(build[key])}"`)
+    .join("");
+  const head = `data-embed="chart-asset" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}${linkAttributes(node)}`;
+  const figcaption = caption
+    ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
+    : "";
+  if (drawn.kind === "placeholder")
+    return `<figure ${head}${drawn.status ? ` data-chart-status="${escape(drawn.status)}"` : ""}>${placeholderMarkup(drawn.card)}${figcaption}</figure>`;
+  const heading =
+    title || description
+      ? `<div data-part="chart-heading">${title ? `<p data-part="chart-title">${escape(title)}</p>` : ""}${description ? `<p data-part="chart-description">${escape(description)}</p>` : ""}</div>`
+      : "";
+  const label = caption || title || drawn.title;
+  return `<figure ${head} role="group" aria-label="${escape(label)}">${heading}<div data-part="frames"><${SLIDE_CHART_ELEMENT} data-chart="${escape(drawn.key)}"></${SLIDE_CHART_ELEMENT}></div>${figcaption}</figure>`;
+}
+
 /**
  * The player CSS for diagram embeds (engine layer, with `slidePlayerCss`). The template's own
  * `[data-embed]` rule centres an embed's children (`align-items: center`) and wins over this
@@ -314,9 +373,13 @@ export function slideEmbedCss(): string {
 :is([data-embed="scene"], [data-embed="slide"]) [data-part="tile"] { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-sizing: border-box; padding: 32px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 16px; overflow: hidden; }
 :is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-label"] { align-self: flex-start; padding: 4px 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; color: var(--pr-muted); font-size: 20px; line-height: 1.3; }
 :is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-title"] { font-size: 36px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
-:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
-:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder-text { margin: 0; max-width: 40em; color: var(--pr-muted); font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
+:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
+:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder-text { margin: 0; max-width: 40em; color: var(--pr-muted); font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+[data-embed="chart-asset"] [data-part="chart-heading"] { flex: none; display: flex; flex-direction: column; gap: 4px; }
+[data-embed="chart-asset"] [data-part="chart-title"] { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.25; }
+[data-embed="chart-asset"] [data-part="chart-description"] { margin: 0; color: var(--pr-muted); font-size: 22px; line-height: 1.35; }
+[data-embed="chart-asset"] ${SLIDE_CHART_ELEMENT} { grid-area: 1 / 1; position: relative; display: block; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
 @media print {
   [data-embed-live] [data-part="viewport"] { cursor: auto; }
   [data-embed-live] slot[data-part="live-canvas"] { display: none; }

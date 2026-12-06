@@ -61,6 +61,7 @@ const SELF = uuid(501);
 const DIAGRAM = uuid(502);
 const DOC = uuid(503);
 const STORY = uuid(504);
+const CHART = uuid(505);
 const AT = "2026-12-01T10:00:00.000Z";
 
 const part = (type, id, label = "Label") => ({
@@ -152,6 +153,15 @@ test("on a slide only a whole document or a scene is offered, and a diagram asks
   assert.equal(choice.choiceNeedsStep(diagram), true);
   const story = choice.referenceChoice(found(STORY, "story", "L"), slide);
   assert.equal(choice.choiceNeedsStep(story), true);
+  // DG-554 (stories): a saved chart goes on a slide whole, at once, as in a body.
+  for (const extra of [{}, { part: part("card", "chart") }]) {
+    const item = found(CHART, "chart", "Revenue", extra);
+    const chart = choice.referenceChoice(item, slide);
+    assert.equal(chart.form.form, "chart-asset");
+    assert.equal(choice.choiceNeedsStep(chart), false);
+    assert.equal(choice.choiceLine(chart), `::chart-asset{ref="ws/${CHART}"}`);
+    assert.equal(choice.choiceLine(chart), server(item));
+  }
   // In a body, a whole diagram inserts at once.
   assert.equal(
     choice.choiceNeedsStep(

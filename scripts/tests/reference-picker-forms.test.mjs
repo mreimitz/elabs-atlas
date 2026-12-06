@@ -379,7 +379,10 @@ test("every embed directive the grammar knows has a picker form", () => {
     show: "card",
   });
   assert.deepEqual(model.formsFor(CHART_PICK), ["chart-asset"]);
-  assert.deepEqual(model.formsFor(CHART_PICK, { slide: true }), []);
+  // DG-554 (stories): a slide places a chart as a document does.
+  assert.deepEqual(model.formsFor(CHART_PICK, { slide: true }), [
+    "chart-asset",
+  ]);
   assert.deepEqual(model.directiveFor(CHART_PICK, { form: "chart-asset" }), {
     name: "chart-asset",
     attributes: { ref: `ws/${CHART_PICK.documentId}` },

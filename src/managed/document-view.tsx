@@ -191,7 +191,11 @@ import {
   markdownTextStore,
   useManagedEditing,
 } from "./editing/use-managed-editing";
-import type { ReferencesSource } from "./use-document-references";
+import {
+  useDocumentReferencesState,
+  type ReferencesSource,
+} from "./use-document-references";
+import { stalePinsActions } from "./stale-pins";
 import { asksReferences } from "./image-asset-page";
 import type { BundlePlace } from "./bundle-parts";
 import {
@@ -1103,6 +1107,26 @@ export function ManagedDocumentPage({
       : shownPath === path);
   const storyView =
     storyRoute?.view ?? (published ? "publication-live" : "revision-live");
+  // DG-554: a story read in the story route publishes its head revision's stale pins to the
+  // document bar's notice and Update pins (`stale-pins.ts`), as the Markdown workspace does for a
+  // document and a story's editor. The server lists them only for a person who may save it.
+  const storyPinsSource =
+    shownHere &&
+    document?.kind === "story" &&
+    storyRoute &&
+    !published &&
+    permissions?.edit
+      ? references
+      : undefined;
+  const storyPins = useDocumentReferencesState(storyPinsSource, "live")
+    .references?.stalePins;
+  useEffect(() => {
+    if (!storyPinsSource || !("revisionId" in storyPinsSource)) return;
+    const { documentId: pinsDocument, revisionId: pinsRevision } =
+      storyPinsSource;
+    stalePinsActions.show(pinsDocument, pinsRevision, storyPins);
+    return () => stalePinsActions.clear(pinsDocument, pinsRevision);
+  }, [storyPinsSource, storyPins]);
   useLayoutEffect(() => {
     if (!shownHere || document?.kind !== "story" || presentation || canvasOnly)
       return;

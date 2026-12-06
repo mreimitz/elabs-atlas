@@ -75,6 +75,9 @@ forms are drawn as cards.
 7. To show the chart inside a Markdown document, place it there with
    `::chart-asset{ref=ws/<chart id>}` ([documents](documents.md)); the document pins the
    revision it saw, and a later chart save shows as a stale pin until the document is repinned.
+   A story's slide takes the same line (`story` verb `write`; see the `atlas-stories` skill): the
+   chart is drawn static on the slide, pinned to the revision the story's save saw, and a later
+   story save pins its current revision.
 8. Tell the person where the chart is. A successful save is not visual proof: they see it drawn
    when they open it in Atlas.
 
@@ -315,9 +318,10 @@ validate again before saving.
 
 ## Not possible yet
 
-- Placing a chart in a story or a whiteboard is coming and is not available yet. A Markdown
-  document places a saved chart with `::chart-asset{ref=ws/<chart id>}`, pinned to its revision
-  at save ([documents](documents.md), "Charts in a document"). A document's own chart block
+- Placing a chart on a whiteboard is coming and is not available yet. A Markdown document and a
+  story's slide place a saved chart with `::chart-asset{ref=ws/<chart id>}`, pinned to its
+  revision at save ([documents](documents.md), "Charts in a document"). On a slide the chart is
+  drawn static: its walkthrough steps do not play as story beats yet. A document's own chart block
   (`document_block_put` kind `chart`) is a separate, older format that does not reference a chart
   asset.
 - No live data, data connections, filters or refresh: new numbers are a new revision.

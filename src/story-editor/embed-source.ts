@@ -42,6 +42,8 @@ export const EMBED_SETTINGS: Record<
   catalog: {},
   scene: {},
   chart: {},
+  // DG-554: a saved chart placed whole; only its free keys (title, caption, ...).
+  "chart-asset": {},
   datatable: {},
 };
 export const LENSES = ["technical", "visual"] as const;

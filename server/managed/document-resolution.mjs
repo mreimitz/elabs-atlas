@@ -1196,8 +1196,10 @@ export function createDocumentResolution(config) {
             blockViews: await blockViewsOf(tx, d, r),
           });
           // DG-469: a Markdown document's stale pins, for a person who may save it only.
+          // DG-554 (1.71.0): a story's too (its envelope's and its slides' pins).
           const stalePins =
-            d.kind === "doc" && (await mayWrite(tx, actor, state, documentId))
+            (d.kind === "doc" || d.kind === "story") &&
+            (await mayWrite(tx, actor, state, documentId))
               ? await staleRows(tx, actor, state, {
                   pins: r.dependencies ?? [],
                   excludePrivate: d.visibility !== "private",

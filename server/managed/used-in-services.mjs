@@ -23,7 +23,8 @@ import { boundEntryReferences } from "./product-catalog.mjs";
  *   or unreadable target is the same `not-found`.
  * - Source: never trashed, of kind diagram, component or doc (and, for a
  *   document's own Used in, DG-256, a product whose defaults or children pin
- *   it; a project's uses keep the three). A source with a legacy title
+ *   it and, DG-554, a story whose slides pin it; a project's uses keep the
+ *   three). A source with a legacy title
  *   (over 512 code points or 2048 bytes) is listed too, its title shown
  *   shortened (DG-525, shown-title.mjs). First, from metadata only (its folder's chain
  *   and grants), a source whose folder the caller cannot reach is skipped
@@ -55,8 +56,13 @@ const SOURCE_KINDS = Object.freeze(["diagram", "component", "doc"]);
 // DG-256: a document's Used in also lists the products that pin it (a
 // product's `defaults` and `children`, migration 057). Product uses
 // (`productCandidates`) and project uses keep SOURCE_KINDS: a parent product
-// is not a use of its sub-product.
-const USED_IN_SOURCE_KINDS = Object.freeze([...SOURCE_KINDS, "product"]);
+// is not a use of its sub-product. DG-554: and the stories whose slides pin it
+// (a chart, an image or a diagram placed on a slide).
+const USED_IN_SOURCE_KINDS = Object.freeze([
+  ...SOURCE_KINDS,
+  "product",
+  "story",
+]);
 const BATCH = 100;
 // Denials a list skips silently, exactly as the live list scan; any other
 // denial (unavailable policy, lost session) fails the page.

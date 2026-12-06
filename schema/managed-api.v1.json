@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.70.0",
+    "version": "1.71.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -44599,7 +44599,7 @@
       },
       "DocumentReferences": {
         "type": "object",
-        "description": "DG-137: a document revision's or publication's parts resolved for one reader: statuses and exact identities, never part content. changedSinceApproval counts the parts flagged in the publication live view and is 0 in every other view. DG-469 (1.23.0): stalePins is present exactly in a revision's answer for a Markdown document (kind doc) the caller may save (document.write): the pins of that revision whose target's head for the caller is another revision (StalePin), empty when none is stale. A save of the unchanged text pins every listed reference to its head.",
+        "description": "DG-137: a document revision's or publication's parts resolved for one reader: statuses and exact identities, never part content. changedSinceApproval counts the parts flagged in the publication live view and is 0 in every other view. DG-469 (1.23.0): stalePins is present exactly in a revision's answer for a Markdown document (kind doc) the caller may save (document.write): the pins of that revision whose target's head for the caller is another revision (StalePin), empty when none is stale. A save of the unchanged text pins every listed reference to its head. DG-554 (1.71.0): a story (kind story) the caller may save carries it too, for every pin of the revision (its envelope's and its slides').",
         "properties": {
           "view": {
             "type": "string",
@@ -44650,7 +44650,7 @@
           },
           "stalePins": {
             "type": "array",
-            "description": "DG-469: the revision's stale pins for a person who may save the document, listed by target document id; absent for anyone else and in a publication's answer.",
+            "description": "DG-469: the revision's stale pins for a person who may save the document, listed by target document id; absent for anyone else and in a publication's answer. DG-554 (1.71.0): a Markdown document's or a story's.",
             "maxItems": 99,
             "items": {
               "$ref": "#/components/schemas/StalePin"
@@ -47375,7 +47375,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["diagram", "component", "doc", "product"]
+            "enum": ["diagram", "component", "doc", "product", "story"]
           },
           "title": {
             "type": "string",
@@ -51915,7 +51915,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.38.0"
+      "version": "4.39.0"
     },
     "limits": {
       "bodyBytes": 4259840,

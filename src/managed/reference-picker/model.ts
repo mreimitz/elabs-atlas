@@ -374,7 +374,7 @@ export type KindFilter =
   | "story"
   | "project"
   | "product"
-  /** DG-554: saved charts (kind `chart`), placed by `::chart-asset`; not on a slide. */
+  /** DG-554: saved charts (kind `chart`), placed by `::chart-asset`, in a document or on a slide. */
   | "chart"
   | "catalog";
 
@@ -564,8 +564,8 @@ export function formsFor(
   if (pick.source === "catalog") return ["catalog"];
   if (pick.kind === "project") return ["project"];
   if (pick.kind === "product") return ["product"];
-  // DG-554: a chart is placed whole; a slide places none (the picker offers no charts there).
-  if (pick.kind === "chart") return context.slide ? [] : ["chart-asset"];
+  // DG-554: a chart is placed whole, in a document and on a slide alike.
+  if (pick.kind === "chart") return ["chart-asset"];
   if (pick.kind === "doc") return ["include"];
   // DG-224 (S23): a story is embedded as a section of it (by default its default route, which
   // needs no choice, so the `@` menu inserts it whole) or as one scene. A slide places one scene:

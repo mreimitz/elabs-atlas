@@ -60,6 +60,7 @@ const USED_IN_SOURCE_KINDS = Object.freeze([
   "component",
   "doc",
   "product",
+  "story",
 ]);
 
 const iso = (time) => new Date(time).toISOString();

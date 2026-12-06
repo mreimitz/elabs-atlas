@@ -32,7 +32,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.35.0: DG-533 (the whiteboard facade); 4.36.0: DG-554 (the chart facade);
 // 4.37.0: DG-554 (chart contract parts schema and starter, the card starters in create).
 // 4.38.0: DG-554 (::chart-asset places a saved chart in a Markdown document).
-export const MCP_CONTRACT_VERSION = "4.38.0";
+// 4.39.0: DG-554 (::chart-asset places a saved chart on a story's slide).
+export const MCP_CONTRACT_VERSION = "4.39.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -28,6 +28,7 @@ const KIND_LABEL: Record<UsedInEntry["kind"], string> = {
   component: "Component",
   doc: "Document",
   product: "Product",
+  story: "Story",
 };
 
 export interface UsedInRow {

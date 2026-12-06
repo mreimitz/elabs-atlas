@@ -3566,8 +3566,11 @@ export const parseReviewProposalPage = pageOf(
 export interface UsedInEntry {
   id: string;
   documentId: string;
-  /** DG-256: `product` for a product whose defaults or children pin the document. */
-  kind: "diagram" | "component" | "doc" | "product";
+  /**
+   * DG-256: `product` for a product whose defaults or children pin the document; DG-554: `story`
+   * for a story whose slides pin it.
+   */
+  kind: "diagram" | "component" | "doc" | "product" | "story";
   title: string;
   latest: boolean;
   published: boolean;
@@ -3590,6 +3593,7 @@ function parseUsedInEntry(value: unknown, where: string): UsedInEntry {
       "component",
       "doc",
       "product",
+      "story",
     ]),
     title: string(v.title, `${where}.title`, {
       min: 1,

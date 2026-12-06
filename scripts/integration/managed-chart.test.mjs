@@ -29,7 +29,8 @@ import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
  * access gets not-found from the read, the save and the search; the `chart` MCP tool
  * creates, reads, writes and lists as the key's person; and a chart placed in a document
  * (`::chart-asset`) is pinned at save, listed in its used-in, shown to a person who may not
- * read it as the neutral placeholder, and repinned by a save after a newer revision.
+ * read it as the neutral placeholder, and repinned by a save after a newer revision; and the
+ * same on a story's slide (a story's revision references carry its stale pins too).
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-chart
  */
@@ -575,6 +576,185 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
       assert.deepEqual(fresh.json.stalePins, []);
       // The earlier revision keeps its pin.
       assert.equal((await pins(pinnedAt))[0].dependency_revision_id, chartHead);
+    },
+  );
+
+  await t.test(
+    "placed on a story's slide: a save pins the chart, refuses a wrong kind and an unreadable chart, used-in lists the story, a newer revision is a stale pin a re-save updates, and a non-reader gets the placeholder",
+    async () => {
+      const peer = await w.employee("Story peer");
+      const shared = await w.restricted("Shared stories", owner, [
+        [author, "contributor"],
+        [peer, "contributor"],
+      ]);
+      // The story's design (`w.deck` names it): published, so the story saves.
+      const template = await w.createTemplate(
+        author,
+        "Chart story design",
+        w.manifest("1.0.0"),
+      );
+      const designPublished = await w.publish(template.id);
+      assert.equal(designPublished.status, 201, designPublished.body);
+      const chart = await made("Slide chart");
+      const chartHead = (await w.record(chart.id)).headRevisionId;
+      const storyText = (id) =>
+        w.deck("Chart story") +
+        `\n--- {#s-chart layout=title-content}\n# The chart\n\n::chart-asset{ref=ws/${id} caption="By region"}\n`;
+      const chartPins = async (revisionId) =>
+        (
+          await w.db.query(
+            "SELECT reference, kind, document_id, dependency_revision_id FROM revision_dependencies WHERE revision_id=$1 AND kind='chart' ORDER BY reference",
+            [revisionId],
+          )
+        ).rows;
+      const references = async (who, id, revisionId, view = "live") =>
+        send(
+          who,
+          "GET",
+          `/api/v1/documents/${id}/revisions/${revisionId}/references?view=${view}`,
+        );
+      const chartEntry = (answer) =>
+        answer.json.embeds.find((entry) => entry.name === "chart-asset");
+
+      // The save pins the chart's head (it has no publication) as a chart pin.
+      const story = await w.presentation(
+        author,
+        shared.id,
+        "Chart story",
+        storyText(chart.id),
+      );
+      assert.equal(story.kind, "story");
+      const pinnedAt = (await w.record(story.id)).headRevisionId;
+      assert.deepEqual(await chartPins(pinnedAt), [
+        {
+          reference: `ws/${chart.id}`,
+          kind: "chart",
+          document_id: chart.id,
+          dependency_revision_id: chartHead,
+        },
+      ]);
+
+      // A wrong kind and a chart the saver cannot read are refused with the documents'
+      // messages, and nothing is stored.
+      const refusal = async (text) => {
+        let caught;
+        await assert.rejects(w.save(author, story.id, text), (error) => {
+          caught = error;
+          return true;
+        });
+        assert.equal(caught.code, "invalid-content", String(caught));
+        return (caught.diagnostics ?? []).map((d) => d.message).join("\n");
+      };
+      const notChart = await send(author, "POST", "/api/v1/documents", {
+        folderId: shared.id,
+        title: "Not a chart",
+        kind: "doc",
+        yaml: "# Not a chart\n",
+        schemaVersion: "1",
+        dependencySelections: [],
+      });
+      assert.equal(notChart.status, 201, notChart.body);
+      assert.match(
+        await refusal(storyText(notChart.json.id)),
+        /::chart-asset takes a chart, not this kind of item\./,
+      );
+      const secret = await send(stranger, "POST", "/api/v1/documents", {
+        ...createBody("Secret slide chart", chartText("Secret slide chart")),
+        folderId: w.hidden.id,
+      });
+      assert.equal(secret.status, 201, secret.body);
+      const unreadable = await refusal(storyText(secret.json.id));
+      assert.match(unreadable, /names nothing you can read/);
+      assert.ok(!unreadable.includes("Secret slide chart"));
+      assert.equal((await w.record(story.id)).headRevisionId, pinnedAt);
+
+      // The author reads the embed as the pinned chart revision; the peer, who may read the
+      // story but not the chart, gets the restricted placeholder and nothing of the chart.
+      const forAuthor = await references(author, story.id, pinnedAt);
+      assert.equal(forAuthor.status, 200, forAuthor.body);
+      assert.deepEqual(chartEntry(forAuthor), {
+        directive: chartEntry(forAuthor).directive,
+        name: "chart-asset",
+        reference: `ws/${chart.id}`,
+        status: "draft",
+        target: {
+          documentId: chart.id,
+          kind: "chart",
+          title: "Slide chart",
+          revisionId: chartHead,
+          publicationId: null,
+        },
+      });
+      assert.deepEqual(forAuthor.json.stalePins, []);
+      const forPeer = await references(peer, story.id, pinnedAt);
+      assert.equal(forPeer.status, 200, forPeer.body);
+      assert.equal(chartEntry(forPeer).status, "restricted");
+      assert.equal(chartEntry(forPeer).target, undefined);
+      assert.ok(!forPeer.body.includes("Slide chart"));
+      assert.ok(!forPeer.body.includes(chartHead));
+
+      // Used in: the chart's author sees the story.
+      const usedIn = await send(
+        author,
+        "GET",
+        `/api/v1/documents/${chart.id}/used-in`,
+      );
+      assert.equal(usedIn.status, 200, usedIn.body);
+      assert.ok(
+        usedIn.json.items.some(
+          (item) => item.documentId === story.id && item.kind === "story",
+        ),
+        usedIn.body,
+      );
+
+      // A newer chart revision: the story's pin is stale for its writer, not for the peer.
+      const moved = await save(
+        author,
+        chart.id,
+        chartText("Slide chart", { subheader: "A newer slide wording." }),
+      );
+      assert.equal(moved.status, 201, moved.body);
+      const newHead = (await w.record(chart.id)).headRevisionId;
+      const stale = await references(author, story.id, pinnedAt);
+      assert.equal(stale.status, 200, stale.body);
+      assert.deepEqual(
+        stale.json.stalePins.map((pin) => [
+          pin.reference,
+          pin.kind,
+          pin.pinned.revisionId,
+          pin.head.revisionId,
+        ]),
+        [[`ws/${chart.id}`, "chart", chartHead, newHead]],
+      );
+      assert.deepEqual(
+        (await references(peer, story.id, pinnedAt)).json.stalePins ?? [],
+        [],
+      );
+      const kept = await references(author, story.id, pinnedAt, "pinned");
+      assert.equal(chartEntry(kept).target.revisionId, chartHead);
+
+      // Update pins: the story's unchanged text saved again pins the new head.
+      const repinned = await save(
+        author,
+        story.id,
+        storyText(chart.id),
+        "Update pins",
+      );
+      assert.equal(repinned.status, 201, repinned.body);
+      const repinnedAt = (await w.record(story.id)).headRevisionId;
+      assert.notEqual(repinnedAt, pinnedAt);
+      assert.equal(
+        (await chartPins(repinnedAt))[0].dependency_revision_id,
+        newHead,
+      );
+      assert.deepEqual(
+        (await references(author, story.id, repinnedAt)).json.stalePins,
+        [],
+      );
+      assert.equal(
+        (await chartPins(pinnedAt))[0].dependency_revision_id,
+        chartHead,
+      );
     },
   );
 

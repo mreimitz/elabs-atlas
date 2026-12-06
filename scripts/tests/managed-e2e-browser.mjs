@@ -443,6 +443,7 @@ import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
+import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
@@ -98208,6 +98209,22 @@ async function chartPlaceWalk(origin, people) {
 }
 
 /**
+ * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player (the
+ * print page shows its caption only: it draws no slide embed yet); a newer chart revision shows the stale-pin notice on the story, and Update pins
+ * pins the new one (scripts/tests/helpers/chart-story-walk.mjs).
+ */
+async function chartStoryWalk(origin, people) {
+  await runChartStoryWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-440: the hosted server's CSP, XSS and CSRF protections, proven in a real browser.
  *
  * Under `pnpm dev:managed` the app page itself comes from Vite (hot reload), so the app
@@ -102348,6 +102365,8 @@ function walkSteps(origin) {
     adminAndReader(whiteboardCreateWalk),
     admin(chartCreateWalk),
     admin(chartPlaceWalk),
+    // Its story names the corporate design, release starter content: without it the create is 422.
+    admin(chartStoryWalk, starter),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
     admin(securityHeadersWalk),
     // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.

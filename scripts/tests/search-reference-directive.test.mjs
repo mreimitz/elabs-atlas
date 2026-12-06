@@ -170,9 +170,11 @@ test("a chart writes its ::chart-asset line", () => {
       `::chart-asset{ref="ws/${ID}"}`,
       JSON.stringify(part),
     );
-  // The picker's Charts view writes the same bytes; a slide places no chart.
+  // The picker's Charts view writes the same bytes, in a document and on a slide.
   assert.deepEqual(model.formsFor(pick("chart")), ["chart-asset"]);
-  assert.deepEqual(model.formsFor(pick("chart"), { slide: true }), []);
+  assert.deepEqual(model.formsFor(pick("chart"), { slide: true }), [
+    "chart-asset",
+  ]);
   assert.equal(
     server("chart", undefined),
     browser("chart", model.defaultForm(pick("chart"))),

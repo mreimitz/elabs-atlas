@@ -125,6 +125,17 @@ test("DG-256: a product that pins the document lists as a Product row", () => {
   assert.equal(row.href, `#m/doc/${uuid(4)}`);
 });
 
+test("DG-554: a story whose slide pins the document lists as a Story row", () => {
+  const [story] = parsed([
+    entry(5, { kind: "story", title: "Quarterly review", latest: true }),
+  ]).items;
+  assert.equal(story.kind, "story");
+  const row = ui.usedInRow(story);
+  assert.equal(row.kind, "Story");
+  assert.equal(row.title, "Quarterly review");
+  assert.equal(row.href, `#m/doc/${uuid(5)}`);
+});
+
 test("Load more through the pager keeps each document once and hands the cursor on", async () => {
   const seen = [];
   const pages = {

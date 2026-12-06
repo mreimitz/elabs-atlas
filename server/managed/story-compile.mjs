@@ -214,6 +214,8 @@ export const EMBED_ATTRIBUTES = {
   slide: {},
   catalog: {},
   scene: {},
+  // DG-554: a saved chart; `description` is its own (documents' grammar).
+  "chart-asset": {},
   chart: {},
   datatable: {},
 };
@@ -1772,7 +1774,10 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       const attributes = {};
       for (const attribute of node.attributes) {
         if (elementKey(node, attribute.key)) continue;
-        if (!EMBED_FREE.has(attribute.key)) {
+        if (
+          !EMBED_FREE.has(attribute.key) &&
+          !(node.name === "chart-asset" && attribute.key === "description")
+        ) {
           report(
             "L-006",
             "error",

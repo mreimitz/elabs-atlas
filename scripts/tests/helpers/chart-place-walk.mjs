@@ -129,8 +129,10 @@ export async function runChartPlaceWalk(
     `${who}: the document's pinned view still names the first chart revision`,
     typeof firstPin === "string" &&
       firstPin === chartNow.body?.headRevisionId &&
-      firstPin !== edited.body?.headRevisionId,
-    `${firstPin} ${chartNow.body?.headRevisionId}`,
+      // The revision POST answers the new Revision itself: its `id` is the chart's new head.
+      typeof edited.body?.id === "string" &&
+      firstPin !== edited.body.id,
+    `${firstPin} ${chartNow.body?.headRevisionId} ${edited.body?.id}`,
   );
   const notice = author.locator('[data-slot="stale-pins"]');
   const update = author.locator('[data-slot="update-pins"]');

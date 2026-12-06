@@ -18,7 +18,7 @@ export declare const PART_SPANS: Readonly<
 export declare const PANEL_MIN_WIDTH: number;
 
 /** `line`: the sheet's own drawing; `auto`: the library's general drawing; `none`: not yet. */
-export type SheetDrawMode = "line" | "auto" | "none";
+export type SheetDrawMode = "line" | "auto" | "card" | "none";
 export declare function sheetDrawMode(formId: string): SheetDrawMode;
 
 export interface SheetScale {

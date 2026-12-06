@@ -2,7 +2,8 @@
  * RS-42 spike (DG-555). The page opens on the chart Create step (`src/chart/chart-create.tsx`);
  * creating a chart leads into the real chart editor (`src/chart/chart-editor.tsx`), which holds
  * the chart's text in memory: nothing is saved. `?view=editor` opens the editor at once on the
- * `starter`; `?view=gallery` is the sheet gallery described next.
+ * `starter`; `?view=gallery` is the sheet gallery described next; `?view=cards` shows the
+ * key-figure card forms (DG-562, `cards.tsx`).
  *
  * The gallery: the real chart sheet (`src/chart/chart-sheet.tsx`) on the three
  * starters of the chart format, with a switch for the step of the walkthrough, the three
@@ -15,6 +16,7 @@
 import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../src/index.css";
+import { Cards } from "./cards";
 import { ChartCreate } from "../../../src/chart/chart-create";
 import { ChartEditor } from "../../../src/chart/chart-editor";
 import {
@@ -383,6 +385,16 @@ function Studio() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {query.get("view") === "gallery" ? <Gallery /> : <Studio />}
+    {query.get("view") === "cards" ? (
+      <Cards
+        form={query.get("form")}
+        scheme={pick("scheme", SCHEMES, "light")}
+        narrow={Number(query.get("narrow")) || 312}
+      />
+    ) : query.get("view") === "gallery" ? (
+      <Gallery />
+    ) : (
+      <Studio />
+    )}
   </StrictMode>,
 );

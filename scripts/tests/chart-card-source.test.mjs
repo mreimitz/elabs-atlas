@@ -20,6 +20,7 @@ import {
 import {
   CHART_CARD_FORMS,
   CHART_DIAGNOSTIC_CODES,
+  CARD_DRAWS,
   CHART_FORMS,
   CHART_QUESTIONS,
   chartForm,
@@ -74,7 +75,7 @@ function refuses(starter, change, code, path) {
 }
 const many = (n, make) => Array.from({ length: n }, (_, index) => make(index));
 
-test("the catalogue lists twelve card forms: valid sources, not drawn yet", () => {
+test("the catalogue lists twelve card forms: valid sources, drawn as cards", () => {
   assert.deepEqual(
     CHART_CARD_FORMS.map((form) => form.id),
     CARD_FORMS,
@@ -84,8 +85,8 @@ test("the catalogue lists twelve card forms: valid sources, not drawn yet", () =
     assert.equal(chartForm(form.id), form);
     assert.equal(form.card, true);
     assert.equal(form.valid, true);
-    assert.equal(form.draws, null, `${form.id} has no drawing yet`);
-    assert.equal(form.buildable, false);
+    assert.equal(form.draws, CARD_DRAWS, `${form.id} is drawn as cards`);
+    assert.equal(form.buildable, true);
     assert.ok(
       form.asks.endsWith("?"),
       `${form.id} names the question it answers`,
@@ -268,8 +269,8 @@ test("the example of docs/chart-format.md is a valid card chart", async () => {
   const { chart, diagnostics } = loadChart(example);
   assert.deepEqual(diagnostics, []);
   assert.equal(chart.form, "pace");
-  // The page says in plain words that these forms are not drawn yet.
-  assert.match(section, /Nothing in Atlas draws a card from them yet/);
+  // The page says in plain words that the chart sheet draws these forms.
+  assert.match(section, /The chart sheet draws all twelve\s+as cards/);
   for (const form of CARD_FORMS)
     assert.ok(section.includes(`#### \`${form}\``), `no section for ${form}`);
 });

@@ -1030,15 +1030,19 @@ function ChartSettings({
                 align="end"
                 className="max-h-80 overflow-y-auto"
               >
-                {CHART_FORMS.filter((form) => form.buildable).map((form) => (
-                  <DropdownMenuItem
-                    key={form.id}
-                    data-form={form.id}
-                    onSelect={() => apply((now) => edits.setForm(now, form.id))}
-                  >
-                    {form.label}
-                  </DropdownMenuItem>
-                ))}
+                {CHART_FORMS.filter((form) => form.buildable && !form.card).map(
+                  (form) => (
+                    <DropdownMenuItem
+                      key={form.id}
+                      data-form={form.id}
+                      onSelect={() =>
+                        apply((now) => edits.setForm(now, form.id))
+                      }
+                    >
+                      {form.label}
+                    </DropdownMenuItem>
+                  ),
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

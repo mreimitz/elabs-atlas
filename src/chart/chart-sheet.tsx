@@ -16,16 +16,9 @@
  * its title and carries a text alternative; a selectable thing is a button; the emphasised
  * panel and figure are never told by colour alone.
  */
-import {
-  lazy,
-  Suspense,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
 import { prefersReducedMotion } from "../motion";
-import type { Chart } from "../spec/chart-source.mjs";
+import { isCardChart, type Chart } from "../spec/chart-source.mjs";
 import {
   chartSheetModel,
   type SheetPart,
@@ -38,6 +31,7 @@ import {
   type ChartSheetSelection,
   type ChartSheetThing,
 } from "./chart-sheet-shared";
+import { SHEET_FOCUS, SheetThing as Thing } from "./chart-sheet-thing";
 
 export type { ChartSheetSelection, ChartSheetThing, SheetWidth };
 
@@ -46,6 +40,14 @@ let plotLoad: Promise<typeof import("./chart-sheet-plot")> | null = null;
 export const loadChartSheetPlot = () =>
   (plotLoad ??= import("./chart-sheet-plot"));
 const ChartSheetPlot = lazy(loadChartSheetPlot);
+
+/** The card sheet's chunk (it holds the chart package too), loaded once. */
+let cardLoad: Promise<typeof import("./chart-card-sheet")> | null = null;
+export const loadChartCardSheet = () =>
+  (cardLoad ??= import("./chart-card-sheet"));
+const ChartCardSheet = lazy(() =>
+  loadChartCardSheet().then((module) => ({ default: module.ChartCardSheet })),
+);
 
 export interface ChartSheetProps {
   /** A valid chart, as `loadChart` returns it. */
@@ -75,8 +77,7 @@ export interface ChartSheetProps {
   className?: string;
 }
 
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const FOCUS = SHEET_FOCUS;
 
 /** A text being edited in place: what it is, and the text as authored. */
 interface TextEdit {
@@ -130,60 +131,40 @@ function TextEditor({
   );
 }
 
-/** A thing of the sheet: a button when the sheet is selectable, plain content otherwise. */
-function Thing({
-  kind,
-  id,
-  selected,
-  onSelect,
-  onEdit,
-  block = false,
-  children,
-}: {
-  kind: ChartSheetThing;
-  id?: string;
-  selected?: ChartSheetSelection | null;
-  onSelect?: (selection: ChartSheetSelection) => void;
-  /** Given, a double click (or Enter on the selected thing) starts editing its text. */
-  onEdit?: () => void;
-  /** Fills its row (a part); otherwise as wide as its text. */
-  block?: boolean;
-  children: ReactNode;
-}) {
-  if (!onSelect) return <>{children}</>;
-  const on = isSheetSelected(selected, kind, id);
-  return (
-    <button
-      type="button"
-      data-thing={kind}
-      data-selected={on ? "" : undefined}
-      aria-pressed={on}
-      className={`rounded-sm text-left font-[inherit] text-inherit ${block ? "block w-full" : ""} ${FOCUS}`}
-      style={{ boxShadow: on ? SHEET_SELECTED_RING : undefined }}
-      onClick={() => onSelect(id === undefined ? { kind } : { kind, id })}
-      onDoubleClick={onEdit}
-      onKeyDown={
-        onEdit
-          ? (event) => {
-              // The first Enter selects (the button's click); on the selected text it edits.
-              if (event.key === "Enter" && on) {
-                event.preventDefault();
-                onEdit();
-              }
-            }
-          : undefined
-      }
-    >
-      {children}
-    </button>
-  );
-}
-
 const spanOf = (part: SheetPart): CSSProperties => ({
   gridColumn: `span ${part.span} / span ${part.span}`,
 });
 
-export function ChartSheet({
+/**
+ * The sheet of a chart. A key-figure card chart (DG-562) is drawn by the card sheet, in the
+ * same frame; its texts are selected here and edited in the chart's source.
+ */
+export function ChartSheet(props: ChartSheetProps) {
+  const { chart } = props;
+  if (!isCardChart(chart)) return <DrawnChartSheet {...props} />;
+  return (
+    <Suspense
+      fallback={
+        <div
+          data-part="chart-sheet-loading"
+          aria-hidden="true"
+          style={{ minHeight: 240 }}
+        />
+      }
+    >
+      <ChartCardSheet
+        chart={chart}
+        width={props.width}
+        selected={props.selected}
+        onSelect={props.onSelect}
+        paper={props.paper}
+        className={props.className}
+      />
+    </Suspense>
+  );
+}
+
+function DrawnChartSheet({
   chart,
   stepId = null,
   width,

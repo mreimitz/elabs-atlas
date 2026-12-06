@@ -481,13 +481,16 @@ test("the model is the same for the same chart, step and width", () => {
   );
 });
 
-test("how a form is drawn: the sheet's own lines, the library's general drawing, or not yet", () => {
+test("how a form is drawn: the sheet's own lines, the library's general drawing, cards, or not yet", () => {
   assert.equal(sheetDrawMode("line"), "line");
   assert.equal(sheetDrawMode("area"), "auto");
   assert.equal(sheetDrawMode("stacked-bars"), "auto");
   // Types the library's general drawing does not take.
   assert.equal(sheetDrawMode("donut"), "none");
   assert.equal(sheetDrawMode("key-figure"), "none");
+  // Key-figure card forms: the card sheet.
+  for (const form of CHART_FORMS)
+    if (form.card) assert.equal(sheetDrawMode(form.id), "card");
   // Forms nothing draws today.
   assert.equal(sheetDrawMode("slope"), "none");
   assert.equal(sheetDrawMode("no-such-form"), "none");

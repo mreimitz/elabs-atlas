@@ -33,6 +33,9 @@ export declare function fillCardText(
   values: Readonly<Record<string, string>>,
 ): { text: string; unresolved: string[] };
 
+export declare function singularNoun(noun: unknown): string;
+export declare function countNoun(count: number | string, noun: string): string;
+
 export declare function percentChange(
   actual: unknown,
   baseline: unknown,

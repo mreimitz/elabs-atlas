@@ -4,15 +4,16 @@
  * (chart-source.mjs), the computed values (chart-values.mjs) and the starters
  * (chart-starters.mjs) all read from here, and so can a server, MCP or a browser.
  *
- * A form answers a reader's question (`CHART_QUESTIONS`). A form is `buildable` when the chart
- * block of a document already has a chart type that draws it (`draws` names that type); a form
- * that is not buildable is in the catalogue so it can be shown as coming, and a chart source
- * naming it is refused (`form-not-buildable`).
+ * A form answers a reader's question (`CHART_QUESTIONS`). A form is `buildable` when it is
+ * drawn today: the chart block of a document has a chart type that draws it (`draws` names that
+ * type), or it is a key-figure card form. A form that is not buildable is in the catalogue so
+ * it can be shown as coming, and a chart source naming it is refused (`form-not-buildable`).
  *
- * The twelve key-figure card forms (DG-562) are the exception, marked `card: true`: a source
- * naming one is `valid` (it loads and its values are computed), while nothing draws it yet, so
- * `buildable` stays false and `draws` null. `asks` is the reader's question the card pattern
- * states. Their own constants are in chart-card-schema.mjs.
+ * The twelve key-figure card forms (DG-562) are marked `card: true`: they have measures and
+ * card parts instead of an encoding, and the chart sheet draws them itself, as cards
+ * (`draws: "card"`, src/chart/chart-card-sheet.tsx), not through a chart type of the chart
+ * block. `asks` is the reader's question the card pattern states. Their own constants are in
+ * chart-card-schema.mjs.
  */
 
 export const CHART_VERSION = 1;
@@ -161,7 +162,10 @@ export const CHART_QUESTIONS = Object.freeze(
 
 // [id, label, questions, draws, asks?]: `draws` is the document chart block's type that draws
 // the form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none
-// does. A fifth entry marks a key-figure card form: the question its pattern states.
+// does. A fifth entry marks a key-figure card form: the question its pattern states; such a
+// form draws `CARD_DRAWS`, the card sheet, which is not a chart type of the chart block.
+/** What a key-figure card form `draws`: the chart sheet's own cards. */
+export const CARD_DRAWS = "card";
 const FORMS = [
   ["line", "Line", ["change"], "line"],
   ["area", "Area", ["change"], "area"],
@@ -210,34 +214,52 @@ const FORMS = [
   ["figure-with-trend", "Figure with trend", ["number"], null],
   ["gauge", "Gauge", ["number"], null],
   ["table-with-small-charts", "Table with small charts", ["number"], null],
-  ["target-bullet", "Target card", ["goal"], null, "Am I on target?"],
-  ["multi-baseline", "Baselines card", ["goal"], null, "Compared to what?"],
-  ["pace", "Pace card", ["goal"], null, "Will I make it by period end?"],
-  ["status-threshold", "Status card", ["goal"], null, "Should I act?"],
-  ["streak", "Streak card", ["goal"], null, "How reliable is it?"],
-  ["forecast", "Forecast card", ["change"], null, "Where will I land?"],
+  ["target-bullet", "Target card", ["goal"], CARD_DRAWS, "Am I on target?"],
+  [
+    "multi-baseline",
+    "Baselines card",
+    ["goal"],
+    CARD_DRAWS,
+    "Compared to what?",
+  ],
+  ["pace", "Pace card", ["goal"], CARD_DRAWS, "Will I make it by period end?"],
+  ["status-threshold", "Status card", ["goal"], CARD_DRAWS, "Should I act?"],
+  ["streak", "Streak card", ["goal"], CARD_DRAWS, "How reliable is it?"],
+  ["forecast", "Forecast card", ["change"], CARD_DRAWS, "Where will I land?"],
   [
     "trend-reference",
     "Trend card",
     ["change"],
-    null,
+    CARD_DRAWS,
     "Better or worse than normal?",
   ],
-  ["composition", "Composition card", ["whole"], null, "What is it made of?"],
-  ["movers", "Movers card", ["drivers"], null, "What changed most?"],
-  ["distribution", "Distribution card", ["spread"], null, "Is it consistent?"],
+  [
+    "composition",
+    "Composition card",
+    ["whole"],
+    CARD_DRAWS,
+    "What is it made of?",
+  ],
+  ["movers", "Movers card", ["drivers"], CARD_DRAWS, "What changed most?"],
+  [
+    "distribution",
+    "Distribution card",
+    ["spread"],
+    CARD_DRAWS,
+    "Is it consistent?",
+  ],
   [
     "ratio-unit",
     "Ratio card",
     ["number"],
-    null,
+    CARD_DRAWS,
     "How big is it in human terms?",
   ],
   [
     "hero-satellites",
     "Headline card",
     ["number"],
-    null,
+    CARD_DRAWS,
     "What is the headline?",
   ],
 ];
@@ -253,7 +275,7 @@ export const CHART_FORMS = Object.freeze(
       draws,
       /** A key-figure card form (DG-562): measures and cards instead of an encoding. */
       card: asks !== null,
-      /** A source naming this form is accepted: it is drawn, or it is a card form. */
+      /** A source naming this form is accepted: the form is drawn. */
       valid: draws !== null || asks !== null,
       /** The reader's question a card form states; null for the other forms. */
       asks,

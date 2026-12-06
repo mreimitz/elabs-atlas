@@ -186,8 +186,9 @@ mappings, lists, text, finite numbers, booleans and `null` only. It is refused w
 ## Forms
 
 `CHART_FORMS` lists every form with the reader's question it answers. A form is **buildable**
-when the chart block of a document already has a chart type that draws it (the catalogue's
-`draws` field names that type). A source naming a form that is not buildable is refused
+when it is drawn today: the chart block of a document has a chart type that draws it (the
+catalogue's `draws` field names that type), or it is a key-figure card form, which the chart
+sheet draws as cards (`draws: card`). A source naming a form that is not buildable is refused
 (`form-not-buildable`), one naming a form outside the catalogue with `unknown-form`. Buildable
 says a drawing exists for the form; it does not say this format is connected to it yet.
 
@@ -205,8 +206,8 @@ says a drawing exists for the form; it does not say this format is connected to 
 | What is the number?          | `key-figure`                                                                                     | `figure-with-trend`, `gauge`, `table-with-small-charts` |
 
 The twelve key-figure card forms are in the catalogue as well, with `card: true`,
-`valid: true`, `buildable: false` and `draws: null`: a source naming one is accepted, and no
-drawing exists for it yet. `valid` says a source naming the form is accepted (it is drawn, or it
+`valid: true`, `buildable: true` and `draws: card`: a source naming one is accepted, and the
+chart sheet draws it as cards. `valid` says a source naming the form is accepted (it is drawn, or it
 is a card form); `CHART_CARD_FORMS` lists the card forms. They are not in the table above; see
 [Key-figure card forms](#key-figure-card-forms).
 
@@ -330,10 +331,15 @@ A key-figure card states one measure: its value, what it is compared with, and o
 that says what that means. Twelve forms describe such cards, each answering one question of the
 reader.
 
-**Status: valid sources, not drawn.** `loadChart` accepts these forms, `serializeChart` writes
-them back, and `computeCardValues` computes everything a card states, including its sentence
-and a one-sentence text alternative. Nothing in Atlas draws a card from them yet. In the
-catalogue they are `valid: true` and `buildable: false`.
+**Status: valid sources, drawn on the chart sheet.** `loadChart` accepts these forms,
+`serializeChart` writes them back, and `computeCardValues` computes everything a card states,
+including its sentence and a one-sentence text alternative. The chart sheet draws all twelve
+as cards inside its usual frame (headline, subheader, parts, source line):
+`src/chart/chart-card-model.mjs` turns the computed values into what each card shows (every
+number and word of it), and `src/chart/chart-card-sheet.tsx` draws that. A card narrower than
+304 px takes a compact arrangement, whatever the width of the page. In the catalogue the forms
+are `valid: true`, `buildable: true` and `draws: card`. The chart editor's panels do not edit
+measures and cards yet; a card chart is edited as text.
 
 The modules are `src/spec/chart-card-schema.mjs` (constants, options and values of each form,
 the default sentences), `src/spec/chart-card-source.mjs` (validate, normalize, write; reached
@@ -460,6 +466,9 @@ computed values and cannot be the ID of a measure or a baseline (`bad-id`).
 - A duration ends with `s`, `min`, `h` or `d`; any other unit is written after the number
   (`42 points`).
 - A minus is `−`, a gain in a difference has `+`, and a value that rounds to zero has no sign.
+- A count of exactly one takes the noun in the singular: "1 week", "1 day", "11 weeks"
+  (`countNoun`, `singularNoun`). In a sentence, `{noun}` is written in the singular when it
+  follows a literal `1` or a placeholder whose value is `1`.
 
 ### Sentences and placeholders
 

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CHART_DIAGNOSTIC_CODES,
+  CARD_DRAWS,
   CHART_FORMS,
   CHART_LIMITS,
   CHART_QUESTIONS,
@@ -649,7 +650,7 @@ test("the written text keeps one row per line and leaves silent defaults out", (
 
 // ── Catalogue and starters ─────────────────────────────────────────────────
 
-test("the form catalogue: ten questions, unique forms, buildable ones drawn by a block chart type", () => {
+test("the form catalogue: ten questions, unique forms, buildable ones drawn by a block chart type or as cards", () => {
   assert.equal(CHART_QUESTIONS.length, 10);
   const ids = CHART_FORMS.map((form) => form.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -659,8 +660,10 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
     for (const question of form.questions)
       assert.ok(questions.has(question), form.id);
     assert.equal(form.buildable, form.draws !== null, form.id);
-    if (form.buildable)
+    if (form.card) assert.equal(form.draws, CARD_DRAWS, form.id);
+    else if (form.buildable)
       assert.ok(BLOCK_CHART_TYPES.includes(form.draws), form.id);
+    assert.ok(!BLOCK_CHART_TYPES.includes(CARD_DRAWS));
     assert.equal(chartForm(form.id), form);
   }
   for (const question of CHART_QUESTIONS)

@@ -37,12 +37,14 @@ import { ChoiceCards, type ChoiceCard } from "../home/choice-cards";
 import {
   CHART_FORMS,
   CHART_QUESTIONS,
+  chartForm,
   formsForQuestion,
   type ChartForm,
   type ChartQuestionId,
 } from "../spec/chart-schema.mjs";
 import { loadChart } from "../spec/chart-source.mjs";
 import {
+  CHART_CARD_STARTERS,
   CHART_STARTERS,
   type ChartStarterId,
 } from "../spec/chart-starters.mjs";
@@ -193,8 +195,16 @@ const STARTER_CARDS: readonly ChoiceCard<ChartStarterId>[] = [
   },
 ];
 
-/** The text of a new chart: the starter, in the chosen form. */
+/**
+ * The text of a new chart: the starter, in the chosen form. A key-figure card form has one
+ * starter of its own, with its measures and cards; the choice "around the chart" does not
+ * apply to it.
+ */
 export function newChartSource(form: string, starter: ChartStarterId): string {
+  const cards = (CHART_CARD_STARTERS as Record<string, string | undefined>)[
+    form
+  ];
+  if (chartForm(form)?.card && cards) return cards;
   return CHART_STARTERS[starter].replace(/^form: .*$/m, `form: ${form}`);
 }
 
@@ -227,7 +237,7 @@ export function ChartCreate({ onCreate }: ChartCreateProps) {
     id: item.id,
     label: item.label,
     illustration: <FormPicture form={item} />,
-    caption: FORM_CAPTIONS[item.id],
+    caption: FORM_CAPTIONS[item.id] ?? item.asks ?? undefined,
     unavailable: item.buildable ? undefined : { badge: COMING_NEXT },
   }));
 
@@ -339,21 +349,32 @@ export function ChartCreate({ onCreate }: ChartCreateProps) {
           {refused}
         </p>
 
-        <div className="flex flex-col gap-2">
-          <ChoiceCards
-            title="Around the chart"
-            labelId={startersLabel}
-            cards={STARTER_CARDS}
-            value={starter}
-            onChange={setStarter}
-            dataAttribute="data-starter"
-            wide
-          />
-          <p className="m-0 text-xs text-muted-foreground">
-            Headline, subheader and source line belong to every chart. Parts can
-            be added or removed later.
+        {chosen?.card ? (
+          <p
+            className="m-0 text-xs text-muted-foreground"
+            data-part="chart-create-cards"
+          >
+            {chosen.label} answers "{chosen.asks}" It starts with example
+            figures, a headline, a subheader and a source line; replace them
+            with your own.
           </p>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <ChoiceCards
+              title="Around the chart"
+              labelId={startersLabel}
+              cards={STARTER_CARDS}
+              value={starter}
+              onChange={setStarter}
+              dataAttribute="data-starter"
+              wide
+            />
+            <p className="m-0 text-xs text-muted-foreground">
+              Headline, subheader and source line belong to every chart. Parts
+              can be added or removed later.
+            </p>
+          </div>
+        )}
 
         <div className="flex justify-end">
           <Button

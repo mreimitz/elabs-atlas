@@ -80,10 +80,14 @@ const AUTO_TYPES = Object.freeze([
   "choropleth",
 ]);
 
-/** How a form is drawn: by the sheet itself, by the library's general drawing, or not yet. */
+/**
+ * How a form is drawn: by the sheet itself, by the library's general drawing, as key-figure
+ * cards (chart-card-model.mjs has their model), or not yet.
+ */
 export function sheetDrawMode(formId) {
   if (formId === "line") return "line";
   const form = chartForm(formId);
+  if (form?.card && form.buildable) return "card";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 

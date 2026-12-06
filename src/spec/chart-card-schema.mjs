@@ -7,8 +7,8 @@
  * chart-card-starters.mjs.
  *
  * A card form is a chart whose `form` is one of `CHART_CARD_FORMS` (chart-schema.mjs). It has
- * `measures` and card parts instead of an encoding. Nothing draws a card form yet: a source is
- * valid, loads and computes, and that is all.
+ * `measures` and card parts instead of an encoding. The chart sheet draws it as cards
+ * (src/chart/chart-card-model.mjs, chart-card-sheet.tsx).
  */
 
 /** Capacity limits of a card chart, beside `CHART_LIMITS` (which still apply). */

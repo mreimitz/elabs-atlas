@@ -131,17 +131,22 @@ export interface ChartForm {
   readonly id: string;
   readonly label: string;
   readonly questions: readonly ChartQuestionId[];
-  /** A chart type of the document chart block draws this form today. */
+  /** The form is drawn today: by a chart type of the document chart block, or as cards. */
   readonly buildable: boolean;
-  /** That chart type; null when the form is not buildable. */
+  /**
+   * That chart type, or `CARD_DRAWS` for a key-figure card form (drawn by the chart sheet's
+   * own cards); null when the form is not buildable.
+   */
   readonly draws: string | null;
   /** A key-figure card form (DG-562): measures and cards instead of an encoding. */
   readonly card: boolean;
-  /** A source naming this form is accepted: it is drawn, or it is a card form. */
+  /** A source naming this form is accepted: the form is drawn. */
   readonly valid: boolean;
   /** The reader's question a card form states; null for the other forms. */
   readonly asks: string | null;
 }
+/** What a key-figure card form `draws`: the chart sheet's own cards. */
+export declare const CARD_DRAWS: "card";
 export declare const CHART_FORMS: readonly ChartForm[];
 /** The key-figure card forms, in catalogue order. */
 export declare const CHART_CARD_FORMS: readonly ChartForm[];

@@ -12,7 +12,9 @@
  *   computed numbers, `values` the same as text by placeholder name (`CARD_VALUES`), `sentence`
  *   the authored or default sentence with its placeholders filled, `alt` the one-sentence text
  *   alternative.
- * - `fillCardText(text, values)` `{ text, unresolved }`, as `fillChartText` does for a chart.
+ * - `fillCardText(text, values)` `{ text, unresolved }`, as `fillChartText` does for a chart;
+ *   `{noun}` after a count of exactly one is written in the singular.
+ * - `singularNoun(noun)`, `countNoun(count, noun)` one of a plural noun, and a count with it.
  * - `formatCardNumber(number, measure, { signed?, delta? })` a number written in the measure's
  *   unit (`delta` writes a difference: percentage points for a percent measure).
  * - `formatCardDate(text, { year? })`, `formatAsOf(text)` a date cell and an as-of as words.
@@ -153,13 +155,47 @@ export function formatAsOf(text) {
   return `${day}, ${match[4]}:${match[5]}${match[6] ? ` ${CARD_WORDS.utc}` : ""}`;
 }
 
-/** Every placeholder replaced by its value; one without a value stays as written. */
+/**
+ * A plural noun as one of it: `days` → `day`, `deliveries` → `delivery`, `boxes` → `box`. Only
+ * the last word changes, by the regular English endings; a word that does not end in a plural
+ * `s` (`people`, `staff`) stays as written.
+ */
+export function singularNoun(noun) {
+  const text = String(noun ?? "");
+  const cut = text.search(/[A-Za-z]+$/);
+  if (cut === -1) return text;
+  const word = text.slice(cut);
+  let one = word;
+  if (/[^aeiou]ies$/i.test(word)) one = `${word.slice(0, -3)}y`;
+  else if (/(ch|sh|x|ss|zz)es$/i.test(word)) one = word.slice(0, -2);
+  else if (/[^su]s$/i.test(word) && !/is$/i.test(word)) one = word.slice(0, -1);
+  return text.slice(0, cut) + one;
+}
+
+/** A count and what it counts, the noun in the singular for exactly one: `1 day`, `3 days`. */
+export function countNoun(count, noun) {
+  return `${count} ${String(count) === "1" ? singularNoun(noun) : noun}`;
+}
+
+/**
+ * Every placeholder replaced by its value; one without a value stays as written. `{noun}`
+ * straight after a count of exactly one (a `1` as written, or a placeholder whose value is
+ * `1`) is written in the singular: `for 1 week`, never `for 1 weeks`.
+ */
 export function fillCardText(text, values) {
   const unresolved = [];
   const filled = String(text ?? "").replace(
     CARD_PLACEHOLDER_PATTERN,
-    (whole, name) => {
-      if (Object.hasOwn(values, name)) return values[name];
+    (whole, name, offset, source) => {
+      if (Object.hasOwn(values, name)) {
+        if (name !== "noun") return values[name];
+        const before = source.slice(0, offset);
+        const counted = /\{([^{}]+)\} $/.exec(before);
+        const one = counted
+          ? values[counted[1]] === "1"
+          : /(^|[^\d.,])1 $/.test(before);
+        return one ? singularNoun(values[name]) : values[name];
+      }
       if (!unresolved.includes(name)) unresolved.push(name);
       return whole;
     },
@@ -861,7 +897,7 @@ const FORMS = {
           targetShare === null ? "" : percentText(Math.round(targetShare)),
         method: words(CARD_WORDS.method, {
           window: String(projection.window),
-          noun,
+          noun: projection.window === 1 ? singularNoun(noun) : noun,
           band,
         }),
       },
@@ -1149,7 +1185,7 @@ const FORMS = {
             .map((unit) =>
               words(CARD_WORDS.unitShare, {
                 count: String(unit.count),
-                label: unit.label,
+                label: unit.count === 1 ? singularNoun(unit.label) : unit.label,
               }),
             )
             .join(CARD_WORDS.join),

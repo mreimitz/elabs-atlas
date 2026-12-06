@@ -21,6 +21,7 @@ import {
   PRODUCT_KIND,
   STORY_KIND,
   refuseWhiteboardKind,
+  refuseChartKind,
   storyAsset,
 } from "./documents.mjs";
 import { documentWriteTools } from "./document-write-tools.mjs";
@@ -84,6 +85,8 @@ export const WANTS = Object.freeze([
   "product",
   // DG-533: whiteboards, found with a link; a board has no directive.
   "whiteboard",
+  // DG-554: charts, found with a link like a board.
+  "chart",
 ]);
 
 /**
@@ -113,6 +116,8 @@ export function documentKindsFor(want) {
       return [PRODUCT_KIND];
     case "whiteboard":
       return ["whiteboard"];
+    case "chart":
+      return ["chart"];
     default:
       // DG-533: a search without a kind finds boards too (with their link).
       return [
@@ -123,13 +128,17 @@ export function documentKindsFor(want) {
         PROJECT_KIND,
         PRODUCT_KIND,
         "whiteboard",
+        // DG-554: and charts.
+        "chart",
       ];
   }
 }
 
 /** DG-515, DG-533: the kinds a reference search (`partTypes`) covers besides stories. */
 export function referenceKindsFor(want) {
-  return documentKindsFor(want).filter((kind) => kind !== "whiteboard");
+  return documentKindsFor(want).filter(
+    (kind) => kind !== "whiteboard" && kind !== "chart",
+  );
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -211,8 +220,8 @@ export function documentDirective(kind, documentId, title) {
  * id, or one the grammar refuses).
  */
 export function partOwnDirective(type, documentId, id, kind) {
-  // DG-533: no directive shows a whiteboard or any of its parts.
-  if (kind === "whiteboard") return undefined;
+  // DG-533, DG-554: no directive shows a whiteboard, a chart or any of their parts.
+  if (kind === "whiteboard" || kind === "chart") return undefined;
   const part = typeof id === "string" ? id : "";
   switch (type) {
     case "element":
@@ -259,8 +268,8 @@ function itemDirective(kind, documentId, want, title) {
   // DG-258: a product file is shown by its card (`show` defaults to card).
   if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
-  // DG-533: no directive shows a whiteboard; find gives its link instead.
-  if (kind === "whiteboard") return undefined;
+  // DG-533, DG-554: no directive shows a whiteboard or a chart; find gives its link instead.
+  if (kind === "whiteboard" || kind === "chart") return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -876,6 +885,7 @@ function readTools({
     // An Image asset read only as its publication stays refused (DG-145):
     // its etag goes only to a person who may read its head (imageHead).
     refuseWhiteboardKind(document.kind);
+    refuseChartKind(document.kind);
     if (document.kind !== DOCUMENT_KIND) throw wrongKind(document.kind);
     // The publication route names the revision's own pins "approved".
     const resolved = await references.publicationReferences({
@@ -1384,7 +1394,8 @@ function readTools({
       reference: `ws/${id}`,
       ...(directive ? { directive } : {}),
       // DG-533: a board has no directive; its link is where it opens.
-      ...(kind === "whiteboard" && addresses?.(id, kind)?.viewUrl
+      ...((kind === "whiteboard" || kind === "chart") &&
+      addresses?.(id, kind)?.viewUrl
         ? { viewUrl: addresses(id, kind).viewUrl }
         : {}),
     };
@@ -1615,6 +1626,7 @@ function readTools({
           return imageHead(args, value, etag);
         // DG-533: a board has no tool yet, so the refusal names none.
         refuseWhiteboardKind(value.kind);
+        refuseChartKind(value.kind);
         if (value.kind !== DOCUMENT_KIND) throw wrongKind(value.kind);
         const revisionId = args.revisionId ?? value.headRevisionId;
         const { yaml: markdown, ...revision } = await reads.getRevision({
@@ -1695,7 +1707,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive).",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (the same).",
 };
 const FIND_LIMIT = {
   type: "integer",

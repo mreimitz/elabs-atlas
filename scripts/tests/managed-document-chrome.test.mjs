@@ -138,6 +138,20 @@ test("a whiteboard offers no diagram control group", () => {
   );
 });
 
+// DG-554: a chart draws its own sheet: no diagram control applies to it.
+test("a chart offers no diagram control group", () => {
+  assert.deepEqual(
+    { ...ui.barControls("chart") },
+    {
+      diagram: false,
+      export: false,
+      history: false,
+      canvasView: false,
+      sidePanels: false,
+    },
+  );
+});
+
 test("the File menu leaves out Export YAML for a document and keeps it for every other kind", () => {
   const ids = (kind, yaml = "# Notes for {{customer}}\n") =>
     ui

@@ -40,6 +40,7 @@ import {
   ImageIcon,
   LayoutTemplate,
   NotebookText,
+  ChartLine,
   Package,
   Palette,
   Presentation,
@@ -189,6 +190,19 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     plural: "Whiteboards",
     icon: Shapes,
     listIcon: Shapes,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: false,
+  }),
+  // DG-554: a chart, one YAML source of a data table and the chart drawn from it (RS-42). The
+  // server stores and checks it; the Create dialog makes one from the default starter and the
+  // page shows it read only (`src/managed/charts/`) until its editor lands.
+  chart: Object.freeze({
+    id: "chart",
+    label: "Chart",
+    plural: "Charts",
+    icon: ChartLine,
+    listIcon: ChartLine,
     catalog: false,
     creatable: true,
     opensInDiagramEditor: false,

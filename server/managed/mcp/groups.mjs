@@ -28,6 +28,7 @@ export const TOOL_GROUPS = Object.freeze([
   "admin",
   "stories",
   "whiteboards",
+  "charts",
 ]);
 
 /** The groups `tools/list` offers without the header. */
@@ -60,6 +61,8 @@ export const GROUP_PURPOSES = Object.freeze({
     "Stories: the story contract, read, create, building one from a document, write, validate, render, a story's readiness and importing a PowerPoint template (story).",
   whiteboards:
     "Whiteboards: the board format, read (an overview, then objects in pages), create, validate and write (whiteboard).",
+  charts:
+    "Charts: the chart format, read, create, validate, write and list (chart).",
 });
 
 /**
@@ -246,6 +249,8 @@ const MEMBERS = {
   stories: ["story"],
   // DG-533: the opt-in whiteboard facade.
   whiteboards: ["whiteboard"],
+  // DG-554: the opt-in chart facade.
+  charts: ["chart"],
 };
 
 const GROUP_OF = new Map(

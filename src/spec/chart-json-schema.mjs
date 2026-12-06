@@ -1,0 +1,364 @@
+/**
+ * The published JSON Schema of a chart source, version 1 (DG-554). `pnpm schema:build` writes it
+ * to schema/chart.v1.json, for editor help and the MCP contract. It states the shape only;
+ * chart-source.mjs is the gate and adds what a schema cannot state (unique IDs, columns that
+ * exist and have the right type, cells that fit their column, exactly one chart part, safe
+ * `design` values and the byte limit). Its enums and limits come from chart-schema.mjs and
+ * chart-card-schema.mjs, so the two cannot name different values; a test holds the schema to
+ * the starters.
+ *
+ * A chart is one of two shapes, chosen by its form: a drawn form (an encoding and chart, figure
+ * and text parts) or a key-figure card form (DG-562: measures and card and text parts). The
+ * options of a card form differ per form and are checked only by the validator.
+ */
+import {
+  CHART_FORMS,
+  CHART_LIMITS,
+  CHART_VERSION,
+  COLUMN_KEY_PATTERN,
+  COLUMN_TYPES,
+  EMPHASIS_MODES,
+  EMPHASIS_RULES,
+  FIGURE_VALUES,
+  ID_PATTERN,
+  MARK_SHADES,
+  PANEL_ORDERS,
+  PART_WIDTHS,
+  PHONE_MODES,
+  RANGE_AXES,
+  TEXT_SLOTS,
+} from "./chart-schema.mjs";
+import {
+  AS_OF_PATTERN,
+  CARD_WIDTHS,
+  CHART_CARD_LIMITS,
+  CURRENCY_PATTERN,
+  DURATION_UNITS,
+  MAX_CARD_DECIMALS,
+  MEASURE_DIRECTIONS,
+} from "./chart-card-schema.mjs";
+
+const ref = (name) => ({ $ref: `#/$defs/${name}` });
+const label = { type: "string", maxLength: CHART_LIMITS.label };
+const words = { type: "string", maxLength: CHART_LIMITS.text };
+const scalar = { type: ["string", "number"] };
+
+/** A mapping with exactly these keys allowed. */
+const record = (required, properties, description) => ({
+  ...(description ? { description } : {}),
+  type: "object",
+  required,
+  additionalProperties: false,
+  properties,
+});
+
+const emphasis = record(
+  ["mode"],
+  {
+    mode: { enum: [...EMPHASIS_MODES] },
+    rule: { enum: [...EMPHASIS_RULES] },
+    pick: label,
+  },
+  "Which series is drawn in colour.",
+);
+
+const panels = record(
+  ["by"],
+  {
+    by: ref("columnKey"),
+    order: { enum: [...PANEL_ORDERS] },
+    sharedScale: { type: "boolean" },
+  },
+  "One small chart per value of a text column.",
+);
+
+const mark = (kind, required, properties, description) =>
+  record(
+    ["id", "kind", ...required],
+    { id: ref("id"), kind: { const: kind }, ...properties },
+    description,
+  );
+
+const part = (kind, required, properties) =>
+  record(["id", "kind", ...required], {
+    id: ref("id"),
+    kind: { const: kind },
+    width: { enum: [...PART_WIDTHS[kind]] },
+    ...properties,
+  });
+
+const common = {
+  chart: { const: CHART_VERSION, description: "Format version." },
+  title: { ...label, minLength: 1, description: "The chart's name." },
+  data: record(
+    ["columns", "rows"],
+    {
+      columns: {
+        type: "array",
+        minItems: 1,
+        maxItems: CHART_LIMITS.columns,
+        items: record(["key", "type"], {
+          key: ref("columnKey"),
+          label,
+          type: { enum: [...COLUMN_TYPES] },
+          unit: label,
+        }),
+      },
+      rows: {
+        type: "array",
+        maxItems: CHART_LIMITS.rows,
+        items: {
+          type: "array",
+          maxItems: CHART_LIMITS.columns,
+          items: { type: ["string", "number", "null"] },
+        },
+      },
+    },
+    "The table: one cell per column in every row.",
+  ),
+  text: record(
+    [],
+    Object.fromEntries(
+      TEXT_SLOTS.map((slot) => [
+        slot,
+        record([], { text: words, show: { type: "boolean" } }),
+      ]),
+    ),
+    "The headline, subheader and source line.",
+  ),
+  design: {
+    type: "object",
+    description:
+      "Plain option values handed to the drawing library; never interpreted by the format.",
+  },
+};
+
+const step = (properties) => ({
+  type: "array",
+  maxItems: CHART_LIMITS.steps,
+  items: record(["id"], {
+    id: ref("id"),
+    title: label,
+    narration: { type: "string", maxLength: CHART_LIMITS.narration },
+    ...properties,
+  }),
+});
+
+const drawnChart = {
+  title: "Drawn chart",
+  type: "object",
+  required: ["chart", "title", "form", "data", "encoding", "parts"],
+  additionalProperties: false,
+  properties: {
+    chart: common.chart,
+    title: common.title,
+    form: {
+      enum: CHART_FORMS.filter((form) => form.buildable && !form.card).map(
+        (form) => form.id,
+      ),
+      description: "The form the chart is drawn in.",
+    },
+    data: common.data,
+    encoding: record(
+      ["x", "y"],
+      {
+        x: ref("columnKey"),
+        y: {
+          anyOf: [
+            ref("columnKey"),
+            { type: "array", minItems: 1, items: ref("columnKey") },
+          ],
+        },
+        series: ref("columnKey"),
+      },
+      "Which columns are drawn.",
+    ),
+    panels,
+    marks: {
+      type: "array",
+      maxItems: CHART_LIMITS.marks,
+      items: {
+        oneOf: [
+          mark(
+            "reference-line",
+            ["value"],
+            {
+              value: { type: "number" },
+              label,
+              shade: { enum: [...MARK_SHADES] },
+            },
+            "A target, limit or average to read against.",
+          ),
+          mark(
+            "range",
+            ["from", "to"],
+            {
+              from: scalar,
+              to: scalar,
+              axis: { enum: [...RANGE_AXES] },
+              label,
+            },
+            "A band of values or a period.",
+          ),
+          mark(
+            "note",
+            ["at", "text"],
+            {
+              at: record(["x"], { x: scalar, series: label }),
+              text: words,
+            },
+            "One sentence at a point.",
+          ),
+        ],
+      },
+    },
+    emphasis,
+    text: common.text,
+    parts: {
+      type: "array",
+      minItems: 1,
+      maxItems: CHART_LIMITS.parts,
+      items: {
+        oneOf: [
+          part("figure", ["value"], {
+            value: { enum: [...FIGURE_VALUES] },
+            phone: { enum: [...PHONE_MODES] },
+          }),
+          part("chart", [], {}),
+          part("text", ["text"], {
+            text: words,
+            phone: { enum: [...PHONE_MODES] },
+          }),
+        ],
+      },
+    },
+    steps: step({
+      state: record([], {
+        marks: { type: "array", items: ref("id") },
+        emphasis,
+        panels: { anyOf: [{ const: "off" }, panels] },
+      }),
+    }),
+    design: common.design,
+  },
+};
+
+const number = { type: "number" };
+
+const measure = record(
+  ["id", "label"],
+  {
+    id: ref("id"),
+    label,
+    unit: {
+      ...label,
+      description:
+        "percent, percentage-points, currency, count, duration, or any text written after the number.",
+    },
+    currency: { type: "string", pattern: CURRENCY_PATTERN.source },
+    duration: { enum: Object.keys(DURATION_UNITS) },
+    decimals: { type: "integer", minimum: 0, maximum: MAX_CARD_DECIMALS },
+    direction: { enum: [...MEASURE_DIRECTIONS] },
+    accumulates: { type: "boolean" },
+    value: number,
+    series: ref("columnKey"),
+    labels: ref("columnKey"),
+    records: ref("columnKey"),
+    noun: label,
+    baselines: {
+      type: "array",
+      maxItems: CHART_CARD_LIMITS.baselines,
+      items: record(["id", "label"], {
+        id: ref("id"),
+        label,
+        value: number,
+        series: ref("columnKey"),
+      }),
+    },
+    thresholds: record(["onTrack"], { onTrack: number, atRisk: number }),
+    bands: {
+      type: "array",
+      maxItems: CHART_CARD_LIMITS.bands,
+      items: record(["label"], { label, to: number }),
+    },
+    limit: record(["value"], { value: number, label }),
+    normal: record(["low", "high"], { low: number, high: number, label }),
+  },
+  "What is measured: its value, unit and what it is compared with.",
+);
+
+const cardChart = {
+  title: "Key-figure card chart",
+  type: "object",
+  required: ["chart", "title", "form", "data", "measures", "parts"],
+  additionalProperties: false,
+  properties: {
+    chart: common.chart,
+    title: common.title,
+    form: {
+      enum: CHART_FORMS.filter((form) => form.card).map((form) => form.id),
+      description: "The key-figure card form.",
+    },
+    data: common.data,
+    period: record(
+      [],
+      {
+        label,
+        asOf: { type: "string", pattern: AS_OF_PATTERN.source },
+        day: { type: "integer", minimum: 0 },
+        days: { type: "integer", minimum: 1 },
+      },
+      "The period the cards speak about, and the position in it.",
+    ),
+    measures: {
+      type: "array",
+      minItems: 1,
+      maxItems: CHART_CARD_LIMITS.measures,
+      items: measure,
+    },
+    options: {
+      type: "object",
+      description:
+        "The options of the form; which ones exist depends on the form (docs/chart-format.md).",
+    },
+    text: common.text,
+    parts: {
+      type: "array",
+      minItems: 1,
+      maxItems: CHART_CARD_LIMITS.cards,
+      items: {
+        oneOf: [
+          record(["id", "kind", "measure"], {
+            id: ref("id"),
+            kind: { const: "card" },
+            measure: ref("id"),
+            title: label,
+            sentence: words,
+            width: { enum: [...CARD_WIDTHS] },
+            phone: { enum: [...PHONE_MODES] },
+          }),
+          part("text", ["text"], {
+            text: words,
+            phone: { enum: [...PHONE_MODES] },
+          }),
+        ],
+      },
+    },
+    steps: step({}),
+    design: common.design,
+  },
+};
+
+const schema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  title: "Atlas chart",
+  description:
+    "One chart: its data table, the form it is drawn in, and either an encoding with marks, emphasis and chart parts (a drawn form) or measures and cards (a key-figure card form); the text around it and a walkthrough of steps.",
+  oneOf: [drawnChart, cardChart],
+  $defs: {
+    id: { type: "string", pattern: ID_PATTERN.source },
+    columnKey: { type: "string", pattern: COLUMN_KEY_PATTERN.source },
+  },
+};
+
+export default Object.freeze(schema);

@@ -62,4 +62,9 @@ export const PICKABLE_TOOL_GROUPS: readonly PickableToolGroup[] = [
     label: "Whiteboards",
     purpose: "Read, create, check and write whiteboards.",
   },
+  {
+    name: "charts",
+    label: "Charts",
+    purpose: "Read, create, check, write and list charts.",
+  },
 ];

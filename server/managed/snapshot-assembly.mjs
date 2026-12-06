@@ -344,8 +344,9 @@ export function compareExactTexts({ before, after, kind }) {
   if (kind !== undefined && !entry) factFailure();
   const mode = entry?.compare ?? "yaml",
     limit = entry?.maxBytes ?? MAX_ASSET_SOURCE_BYTES;
-  if (mode !== "yaml" && mode !== "text" && mode !== "whiteboard")
-    factFailure();
+  // DG-554: `chart` reads as `whiteboard` does, with the wide read budget.
+  const wide = mode === "whiteboard" || mode === "chart";
+  if (mode !== "yaml" && mode !== "text" && !wide) factFailure();
   const absentBase = before === null;
   before ??= "";
   for (const yaml of [before, after]) {
@@ -378,9 +379,7 @@ export function compareExactTexts({ before, after, kind }) {
   const read = (yaml) => {
     const bound = yamlWriteProblem(yaml, limits);
     if (bound === null)
-      return mode === "whiteboard"
-        ? safeYaml(yaml, WHITEBOARD_READ_BUDGET)
-        : safeYaml(yaml);
+      return wide ? safeYaml(yaml, WHITEBOARD_READ_BUDGET) : safeYaml(yaml);
     if (READ_BUDGET_BOUNDS.has(bound.bound))
       factFailure("read-budget-exceeded");
     return { ok: false };

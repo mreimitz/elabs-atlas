@@ -106,7 +106,7 @@ function Facts({ facts, keyOnly }: { facts: CardFact[]; keyOnly: boolean }) {
           key={fact.label}
           className={`min-w-0 ${keyOnly && !fact.key ? HIDE_COMPACT : ""}`}
         >
-          <dt className="text-[11px] leading-4" style={muted}>
+          <dt className="text-xs leading-4" style={muted}>
             {fact.label}
           </dt>
           <dd className="m-0 inline-flex items-center gap-1 text-[13px] leading-5 font-medium tabular-nums">

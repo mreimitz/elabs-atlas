@@ -26,7 +26,9 @@
  *   (DG-222), so it is never publishable;
  *   `whiteboard` (DG-533) is a whiteboard's YAML source, checked on every
  *   save by src/spec/whiteboard-source.mjs `loadWhiteboard` (its capacity
- *   limits, its IDs never reused across the board's revisions).
+ *   limits, its IDs never reused across the board's revisions);
+ *   `chart` (DG-554) is a chart's YAML source, checked on every save by
+ *   src/spec/chart-source.mjs `loadChart` (its capacity limits included).
  * - `catalog`: the kind has catalog behaviour (DG-129): it holds a (role,
  *   vendor) catalog slot, a shared one needs `catalog.write`, its creation
  *   changes catalog policy and it claims its slot only in the Catalog
@@ -46,7 +48,8 @@
  *   only the server's own create links the object (a brand template,
  *   `story-template`, is the other `none` kind). The generic create
  *   refuses every `none` kind but a whiteboard (DG-533: a board carries no
- *   pins and is created by the generic create), and the story kind by its format (it
+ *   pins and is created by the generic create) and a chart (DG-554, the
+ *   same), and the story kind by its format (it
  *   follows its references, DG-288): a story is created only by
  *   content-services `createStory` (DG-227: POST /api/v1/stories and the
  *   MCP `story` (verb create)), a brand template by DG-222's create.
@@ -61,7 +64,8 @@
  *   `semanticStatus: "unavailable"` and no YAML parsing; `whiteboard`,
  *   DG-533: as `yaml`, read with the whiteboard read budget
  *   (safe-yaml.mjs `WHITEBOARD_READ_BUDGET`), so a board at its object
- *   limit still compares structurally).
+ *   limit still compares structurally; `chart`, DG-554: the same for a
+ *   chart at its row limit).
  * - `exportRoot` and `exportExtension`: the top-level directory and the file
  *   extension of an exported file of the kind (operator export and backup).
  * - `proposalSlots`: the area slots offered to a proposal of a new
@@ -438,6 +442,30 @@ const ENTRIES = [
     schemaVersion: "1",
     compare: "whiteboard",
     exportRoot: "whiteboards",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-554 (RS-42 Chart Studio concept): a chart, one YAML source of data,
+    // form, marks, text, parts and steps (src/spec/chart-source.mjs,
+    // docs/chart-format.md). It carries no pins; `maxBytes` is the format's
+    // own byte limit (`CHART_LIMITS.bytes`; a test keeps the two equal). It
+    // goes where a whiteboard goes: anywhere but the Catalog area.
+    id: "chart",
+    mediaType: "application/yaml",
+    maxBytes: 1000000,
+    format: "chart",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "chart",
+    exportRoot: "charts",
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,

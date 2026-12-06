@@ -1,5 +1,6 @@
 import { storyTools } from "./story-tools.mjs";
 import { whiteboardTools } from "./whiteboard-tools.mjs";
+import { chartTools } from "./chart-tools.mjs";
 import { withRetryKey } from "./retry-keys.mjs";
 import { createIllustrationBuildServices } from "../illustration-build-services.mjs";
 import { illustrationTools } from "./illustration-tools.mjs";
@@ -56,6 +57,7 @@ import {
   refuseProjectKind,
   refuseProductKind,
   refuseWhiteboardKind,
+  refuseChartKind,
   createdPins,
   OTHER_TOOL_HINTS,
   keyedOptions,
@@ -575,13 +577,15 @@ export const TREE_BUDGET_MS = 8000;
 // and Examples take every ordinary kind, components included, in any
 // structure their curators like; the former Diagrams, Documents and
 // Components sections are ordinary folders below Assets.
-// DG-533: a whiteboard too, as the browser's Publish to Public offers it.
+// DG-533: a whiteboard too, as the browser's Publish to Public offers it;
+// DG-554: and a chart.
 const DOCUMENT_LIKE = [
   "diagram",
   DOCUMENT_KIND,
   IMAGE_KIND,
   STORY_KIND,
   "whiteboard",
+  "chart",
 ];
 const OPEN_KINDS = [...DOCUMENT_LIKE, "component"];
 export const PROPOSAL_KINDS = Object.freeze({
@@ -1668,6 +1672,7 @@ export function createManagedTools({
         refuseProjectKind(value.kind);
         refuseProductKind(value.kind);
         refuseWhiteboardKind(value.kind);
+        refuseChartKind(value.kind);
         return {
           document: value,
           etag: tag,
@@ -4467,6 +4472,8 @@ export function createManagedTools({
       personalRootId,
     }),
   );
+  // DG-554: the chart facade (contract, read, create, validate, write, list).
+  tools.push(...chartTools({ reads, writes, proposals, personalRootId }));
   // DG-205: asset view counts; DG-379: changed since the last visit.
   if (views)
     tools.push(

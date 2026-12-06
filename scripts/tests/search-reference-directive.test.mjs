@@ -161,3 +161,13 @@ test("a whiteboard and its parts write no directive", () => {
     [{ type: "element", id: "frame-1", title: "Now" }],
   );
 });
+
+// DG-554: no directive shows a chart asset, so a chart carries none.
+test("a chart writes no directive", () => {
+  for (const part of [undefined, { type: "card", id: "chart" }])
+    assert.equal(
+      referenceItemDirective({ id: ID, kind: "chart", title: TITLE, part }),
+      undefined,
+      JSON.stringify(part),
+    );
+});

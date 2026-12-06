@@ -11,7 +11,7 @@
  * | diagram (and any YAML kind without its own reader) | `root` (the root description, when it has one), then every `element` (any object with an id, title, subtitle, description, icon, ref or component, at any depth), `flow` (a flow with a label or description) and `step` (a story step) |
  * | `doc` | the `lead` (text before the first heading, when there is any), then one `section` per heading |
  * | `story` | one `slide` per slide, then each `scene`, `section` and `route` of the front matter's `story` |
- * | `product`, `project`, `image` | one `card` |
+ * | `product`, `project`, `image`, `chart` (DG-554) | one `card` |
  * | `whiteboard` (DG-533) | one `element` per frame and layout, one `step` per step, one `element` without an id per named area, then one `element` per other object with words (`whiteboardTextItems`) |
  *
  * Each part has its `type`, its `id` as written in the source (null when it has none; a card
@@ -34,6 +34,8 @@ import { ARROW_RE } from "./dialect/ids";
 import { MARKDOWN_KIND, markdownSearchFields } from "./markdown-search-fields";
 import {
   asString,
+  CHART_KIND,
+  chartSearchFields,
   imageSearchFields,
   productSearchFields,
   projectSearchFields,
@@ -389,14 +391,16 @@ function yamlParts(parsed: unknown, kind: string | undefined): RawPart[] {
   const root = asMap(parsed);
   if (!root) return [];
   if (kind === WHITEBOARD_KIND) return whiteboardParts(root);
-  if (kind === "image")
+  if (kind === "image" || kind === CHART_KIND)
     return [
       {
         type: "card",
         id: null,
         label: asString(root.title)?.trim() ?? "",
         identifiers: [],
-        blocks: imageSearchFields(root).map((field) => field.trim()),
+        blocks: (kind === "image" ? imageSearchFields : chartSearchFields)(
+          root,
+        ).map((field) => field.trim()),
       },
     ];
   const card =

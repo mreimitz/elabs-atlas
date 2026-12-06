@@ -19,6 +19,7 @@ import {
   refuseProjectKind,
   refuseProductKind,
   refuseWhiteboardKind,
+  refuseChartKind,
   createdPins,
   keyedOptions,
   keyExtra,
@@ -479,6 +480,7 @@ function requireMarkdown(document, documentId) {
   refuseProjectKind(document?.kind);
   refuseProductKind(document?.kind);
   refuseWhiteboardKind(document?.kind);
+  refuseChartKind(document?.kind);
   if (document?.kind !== DOCUMENT_KIND)
     throw new ToolArgumentError([
       `Document ${documentId} is not a Markdown document (kind "doc"): save a diagram, component or catalog entry with diagram_write.`,

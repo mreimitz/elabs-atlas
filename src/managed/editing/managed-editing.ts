@@ -78,6 +78,8 @@ const MAX_BYTES: Readonly<Record<DocumentKind, number>> = Object.freeze({
   "document-design": 512_000,
   // DG-533: a whiteboard (server registry maxBytes).
   whiteboard: MAX_SOURCE_BYTES,
+  // DG-554: a chart (server registry maxBytes, the format's own byte limit).
+  chart: 1_000_000,
 });
 
 export function maxSourceBytes(kind: DocumentKind): number {
@@ -102,7 +104,9 @@ export function sourceFormat(kind: DocumentKind): SourceFormat {
     kind === "product" ||
     kind === "theme" ||
     kind === "document-design" ||
-    kind === "whiteboard"
+    kind === "whiteboard" ||
+    // DG-554: a chart's source too: the chart view reads it.
+    kind === "chart"
   )
     return "descriptor";
   // DG-221: a story's slides and a story template's manifest are held as plain text, so
@@ -563,7 +567,9 @@ export function saveCodec(kind: DocumentKind): SaveCodec {
     kind === "story-template" ||
     kind === "theme" ||
     kind === "document-design" ||
-    kind === "whiteboard"
+    kind === "whiteboard" ||
+    // DG-554: a chart's source too.
+    kind === "chart"
   )
     return IMAGE_CODEC;
   // DG-225: a story takes its own id passes, never a Markdown document's heading ids: its title

@@ -119,6 +119,7 @@ export const KIND_DETAIL: Readonly<Record<DocumentKind, string>> = {
   theme: "Theme",
   "document-design": "Document design",
   whiteboard: "Whiteboard",
+  chart: "Chart",
 };
 
 /**

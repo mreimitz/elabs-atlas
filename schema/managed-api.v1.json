@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.68.0",
+    "version": "1.69.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -22747,7 +22747,8 @@
                 "product",
                 "theme",
                 "document-design",
-                "whiteboard"
+                "whiteboard",
+                "chart"
               ],
               "maxLength": 32
             }
@@ -30268,7 +30269,7 @@
             "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. Absent for every other refusal."
           },
           "problems": {
-            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
+            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
             "type": "array",
             "maxItems": 16,
             "items": {
@@ -30294,7 +30295,7 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,63}$",
                       "maxLength": 64,
-                      "description": "DG-533 (1.68.0): a refused whiteboard's problem carries the dialect's diagnostic code (src/spec/whiteboard-source.mjs WHITEBOARD_DIAGNOSTIC_CODES), reused-id among them, so a client matches the code rather than the sentence. Absent on a story's problems."
+                      "description": "DG-533 (1.68.0): a refused whiteboard's problem carries the dialect's diagnostic code (src/spec/whiteboard-source.mjs WHITEBOARD_DIAGNOSTIC_CODES), reused-id among them, so a client matches the code rather than the sentence. DG-554 (1.69.0): a refused chart's problem carries the chart format's diagnostic code (src/spec/chart-schema.mjs CHART_DIAGNOSTIC_CODES) the same way. Absent on a story's problems."
                     }
                   },
                   "required": ["message", "sceneId", "line"],
@@ -32333,7 +32334,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -32628,6 +32630,53 @@
               "yaml": {
                 "type": "string",
                 "maxLength": 2000000
+              },
+              "schemaVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "dependencySelections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DependencySelection"
+                },
+                "maxItems": 0,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "folderId",
+              "title",
+              "kind",
+              "yaml",
+              "schemaVersion",
+              "dependencySelections"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "A chart (DG-554): `yaml` carries the exact UTF-8 chart YAML (`chart: 1`, docs/chart-format.md, schema/chart.v1.json), checked by the chart format on every create and save; an invalid chart or one past a size limit is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A chart carries no pins, so dependencySelections must be empty.",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": {
+                "const": "chart"
+              },
+              "yaml": {
+                "type": "string",
+                "maxLength": 1000000
               },
               "schemaVersion": {
                 "type": "string",
@@ -36440,7 +36489,8 @@
                     "product",
                     "theme",
                     "document-design",
-                    "whiteboard"
+                    "whiteboard",
+                    "chart"
                   ],
                   "maxLength": 4096
                 },
@@ -37021,7 +37071,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -37114,7 +37165,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37202,7 +37254,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37456,7 +37509,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -37542,7 +37596,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37623,7 +37678,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37735,7 +37791,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -37827,7 +37884,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37914,7 +37972,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -37997,7 +38056,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -38178,7 +38238,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -38349,7 +38410,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ],
                 "maxLength": 4096
               },
@@ -39577,7 +39639,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -39743,7 +39806,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -40149,7 +40213,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ]
           },
           "folderId": {
@@ -43034,7 +43099,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ]
               },
               "summary": {
@@ -43069,7 +43135,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ]
               },
               "summary": {
@@ -43107,7 +43174,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ]
               },
               "createdAt": {
@@ -44996,7 +45064,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 4096
           },
@@ -45071,7 +45140,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ]
               },
               {
@@ -45157,7 +45227,8 @@
                   "product",
                   "theme",
                   "document-design",
-                  "whiteboard"
+                  "whiteboard",
+                  "chart"
                 ]
               },
               {
@@ -48541,7 +48612,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 32
           },
@@ -48626,7 +48698,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ],
             "maxLength": 32
           },
@@ -49106,7 +49179,8 @@
               "product",
               "theme",
               "document-design",
-              "whiteboard"
+              "whiteboard",
+              "chart"
             ]
           },
           "title": {
@@ -51829,7 +51903,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.35.0"
+      "version": "4.36.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52658,6 +52732,27 @@
         "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); a placement whose document the person may not read answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids."
       },
       {
+        "name": "chart",
+        "group": "charts",
+        "operations": [
+          "getDocument",
+          "getRevision",
+          "getPublishedDocument",
+          "createDocument",
+          "saveRevision",
+          "listDocuments"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "history.read",
+          "publication.read",
+          "document.create",
+          "document.write"
+        ],
+        "authorization": "DG-554 facade (contract 4.36.0), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. Writes nothing. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter, with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
+      },
+      {
         "name": "asset_stats",
         "group": "documents",
         "operations": ["getDocumentViews"],
@@ -53237,7 +53332,8 @@
         "comments",
         "admin",
         "stories",
-        "whiteboards"
+        "whiteboards",
+        "charts"
       ],
       "default": ["core"],
       "all": "all",
@@ -53275,7 +53371,8 @@
         "trash",
         "project",
         "product",
-        "whiteboard"
+        "whiteboard",
+        "chart"
       ]
     },
     "deprecation": {

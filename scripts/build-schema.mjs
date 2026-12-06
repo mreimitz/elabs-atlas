@@ -8,6 +8,7 @@ import presentationTemplate from "../server/managed/story-template-schema.mjs";
 import theme from "../server/managed/theme-schema.mjs";
 import documentDesign from "../server/managed/document-design-schema.mjs";
 import whiteboard from "../src/spec/whiteboard-schema.mjs";
+import chart from "../src/spec/chart-json-schema.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const runner = { root, configFile: false, logLevel: "error" };
@@ -35,6 +36,8 @@ for (const [file, schema] of [
   ["document-design.v1.json", documentDesign],
   // DG-533: the whiteboard source; its source is the shared spec module.
   ["whiteboard.v1.json", whiteboard],
+  // DG-554: the chart source; its source is the shared spec module.
+  ["chart.v1.json", chart],
 ]) {
   writeFileSync(
     new URL(`../schema/${file}`, import.meta.url),

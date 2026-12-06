@@ -54,7 +54,7 @@ interface VisualProps<T> {
   still: boolean;
 }
 
-const CAPTION = "m-0 text-[11px] leading-4";
+const CAPTION = "m-0 text-xs leading-4";
 const muted = { color: SHEET_INK.muted } as const;
 
 /** The fill of a status zone: the tone's own colour, thinned; the held zone is stronger. */
@@ -89,7 +89,7 @@ function Bullet({ visual, title }: VisualProps<BulletVisual>) {
       <div
         aria-hidden="true"
         data-part="card-scale"
-        className={`${HIDE_COMPACT} flex justify-between text-[11px] leading-4 tabular-nums`}
+        className={`${HIDE_COMPACT} flex justify-between text-xs leading-4 tabular-nums`}
         style={{ color: SHEET_INK.muted }}
       >
         <span>{visual.scale.min}</span>
@@ -143,7 +143,7 @@ function Dots({ visual }: VisualProps<DotsVisual>) {
             />
             {dot.side === "none" ? null : (
               <span
-                className="absolute text-[11px] leading-4 whitespace-nowrap"
+                className="absolute text-xs leading-4 whitespace-nowrap"
                 style={{
                   ...muted,
                   // Kept inside the strip: a name near an end leans inwards.
@@ -250,7 +250,7 @@ function Track({ visual, title }: VisualProps<TrackVisual>) {
           {visual.ticks.map((tick) => (
             <span
               key={tick.at}
-              className="absolute top-0.5 text-[11px] leading-4 tabular-nums"
+              className="absolute top-0.5 text-xs leading-4 tabular-nums"
               style={{
                 ...muted,
                 left: `${tick.at * 100}%`,
@@ -265,7 +265,7 @@ function Track({ visual, title }: VisualProps<TrackVisual>) {
           {visual.zones.map((zone) => (
             <span
               key={zone.key}
-              className={`min-w-0 truncate text-center text-[11px] leading-4 ${zone.holds ? "font-semibold" : ""}`}
+              className={`min-w-0 truncate text-center text-xs leading-4 ${zone.holds ? "font-semibold" : ""}`}
               style={{
                 width: `${(zone.to - zone.from) * 100}%`,
                 color: zone.holds ? undefined : SHEET_INK.muted,
@@ -482,7 +482,7 @@ function Shares({ visual, keeps }: VisualProps<SharesVisual>) {
           >
             <span
               aria-hidden="true"
-              className="block size-2.5 self-center rounded-[2px]"
+              className="block size-2.5 self-center rounded-xs"
               style={{ background: shareInk(segment.index) }}
             />
             <span className="min-w-0 truncate">
@@ -549,7 +549,7 @@ function Movers({ visual, keeps }: VisualProps<MoversVisual>) {
                   <span aria-hidden="true" className="relative block h-2">
                     <span className="absolute inset-y-[-3px] left-1/2 border-l" />
                     <span
-                      className="absolute inset-y-0 rounded-[1px]"
+                      className="absolute inset-y-0 rounded-xs"
                       style={{
                         width: `${row.length * 50}%`,
                         background: SHEET_INK.context,

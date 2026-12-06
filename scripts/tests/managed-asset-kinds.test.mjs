@@ -35,6 +35,7 @@ import {
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { PROPOSAL_KINDS } from "../../server/managed/mcp/tools.mjs";
 import { readFileSync } from "node:fs";
+import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
 import { compareExactTexts } from "../../server/managed/snapshot-assembly.mjs";
 import {
   kindForPath,
@@ -69,8 +70,10 @@ const BEFORE_WHITEBOARD = [
   "project",
   "product",
 ];
-// DG-533: the whiteboard kind (migration 130), last in registry order.
-const KNOWN = [...BEFORE_WHITEBOARD, "whiteboard"];
+// DG-533: the whiteboard kind (migration 130).
+const BEFORE_CHART = [...BEFORE_WHITEBOARD, "whiteboard"];
+// DG-554: the chart kind (migration 132), last in registry order.
+const KNOWN = [...BEFORE_CHART, "chart"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -98,6 +101,9 @@ const UNKNOWN = [
   "Whiteboard",
   "whiteboards",
   "board",
+  // DG-554: only the exact chart kind id resolves.
+  "Chart",
+  "charts",
   "document-designs",
   "document_design",
   "design",
@@ -607,6 +613,7 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     project: "projects",
     product: "products",
     whiteboard: "whiteboards",
+    chart: "charts",
   });
 });
 
@@ -637,6 +644,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     project: "projects",
     product: "products",
     whiteboard: "whiteboards",
+    chart: "charts",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -671,6 +679,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
     allocateExportPaths(items, { prefix: "p" }).map((i) => [i.kind, i.path]),
     [
       ["catalog-entry", "p/catalog/Team/Same title.yaml"],
+      ["chart", "p/charts/Team/Same title.yaml"],
       ["component", "p/components/Team/Same title.yaml"],
       ["diagram", "p/diagrams/Team/Same title.yaml"],
       ["document-design", "p/document-designs/Team/Same title.yaml"],
@@ -1187,7 +1196,11 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   );
   // DG-145: the generic create never creates an Image asset; DG-533: it
   // creates a whiteboard, blank or from a starter.
-  assert.deepEqual(create.sort(), [...BEFORE_IMAGE, "whiteboard"].sort());
+  // DG-554: and a chart, from a starter or a given source.
+  assert.deepEqual(
+    create.sort(),
+    [...BEFORE_IMAGE, "whiteboard", "chart"].sort(),
+  );
   const sql = readFileSync(
     new URL(
       "../../server/managed/migrations/024-document-kind.sql",
@@ -1494,9 +1507,9 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ]),
   );
   assert.deepEqual(lists130, {
-    documents_kind_check: [...KNOWN].sort(),
-    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
-    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    documents_kind_check: [...BEFORE_CHART].sort(),
+    proposal_display_metadata_submitted_kind_check: [...BEFORE_CHART].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_CHART].sort(),
     reference_edges_kind_check: [
       ...storyPins.filter((k) => k !== "catalog"),
       "whiteboard",
@@ -1510,6 +1523,51 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     /target_scope IN \('board','frame','object','layout','step','area','rect'\)/,
   );
   assert.doesNotMatch(sql130, /PRIMARY KEY|DROP COLUMN|UPDATE public/);
+  // DG-554: migration 132, the newest kind CHECK, widens the same four lists
+  // by `chart` alone and adds no column (a chart carries no pins, and its
+  // search rows are the ones every kind has).
+  const sql132 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/132-chart-kind.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql132, /^-- rollback: add-only\n/);
+  const lists132 = Object.fromEntries(
+    [
+      ...sql132.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  assert.deepEqual(lists132, {
+    documents_kind_check: [...KNOWN].sort(),
+    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
+    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    reference_edges_kind_check: [
+      ...storyPins.filter((k) => k !== "catalog"),
+      "whiteboard",
+      "chart",
+    ].sort(),
+  });
+  assert.doesNotMatch(
+    sql132,
+    /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
+  );
+});
+
+// DG-554: the registry's byte limit for a chart is the chart format's own, so a chart the
+// format accepts is never refused for its size by the generic check, and the reverse.
+test("a chart's byte limit is the chart format's", () => {
+  assert.equal(assetKind("chart").maxBytes, CHART_LIMITS.bytes);
+  assert.equal(assetKind("chart").format, "chart");
+  assert.equal(assetKind("chart").compare, "chart");
+  assert.equal(assetKind("chart").dependencies, false);
 });
 
 test("compareExactTexts reads the compare mode and limit from the registry", () => {

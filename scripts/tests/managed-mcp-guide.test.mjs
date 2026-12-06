@@ -183,6 +183,8 @@ test("guide is a core facade with the thirteen topics, offered and in the contra
     "product",
     // DG-533: the whiteboard facade (group whiteboards).
     "whiteboard",
+    // DG-554: the chart facade (group charts).
+    "chart",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

@@ -763,6 +763,18 @@ test("a whiteboard is held as plain text and stored byte for byte", () => {
   assert.equal(codec.pins, false);
 });
 
+// DG-554: a chart's text is kept exactly as stored: no diagram pass, no ids, no pins.
+test("a chart is held as plain text and stored byte for byte", () => {
+  assert.equal(sourceFormat("chart"), "descriptor");
+  const codec = saveCodec("chart");
+  const chart = "# kept\nchart: 1\ntitle: On-time delivery # also kept\n";
+  for (const sample of [chart, "", "a  \r\n"]) {
+    assert.equal(codec.stored(sample), sample);
+    assert.equal(codec.prepare(sample, sample), sample);
+  }
+  assert.equal(codec.pins, false);
+});
+
 test("page selection: doc chooses the Markdown workspace, every YAML kind today's view", () => {
   assert.deepEqual(
     Object.fromEntries(KINDS.map((kind) => [kind, workspaceFor(kind)])),
@@ -794,6 +806,8 @@ test("the client's source format and size limit follow the server's kind registr
       "document-design",
       // DG-533: a whiteboard is a YAML board held as plain text, read by the board view only.
       "whiteboard",
+      // DG-554: a chart is a YAML source held as plain text, drawn by the chart sheet only.
+      "chart",
     ].sort(),
   );
   // DG-326: both design kinds are held as plain text, so a draft saves exactly what was typed
@@ -811,7 +825,8 @@ test("the client's source format and size limit follow the server's kind registr
             kind.format === "profile-descriptor" ||
             kind.id === "theme" ||
             kind.id === "document-design" ||
-            kind.id === "whiteboard"
+            kind.id === "whiteboard" ||
+            kind.id === "chart"
           ? "descriptor"
           : "yaml",
       kind.id,

@@ -1,0 +1,397 @@
+/**
+ * DG-554 (unit): the hosted MCP chart facade (server/managed/mcp/chart-tools.mjs) over an
+ * in-memory chart store: the format answer, read, create from a starter or a text, validate
+ * that stores nothing, a refused invalid save with field-level diagnostics, the stale-write
+ * conflict, retry replay, and the not-found answer for another person's chart. No network, no
+ * DB; the PostgreSQL parity runs in scripts/integration/managed-chart.test.mjs.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  classifyMessage,
+  createMcpProtocol,
+} from "../../server/managed/mcp/protocol.mjs";
+import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
+import { loadChart } from "../../src/spec/chart-source.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const actorFor = (id, now = Date.now()) => ({
+  id,
+  tenantId: TENANT,
+  objectId: ID(900),
+  sessionId: ID(901),
+  sessionVersion: "1",
+  identityVersion: "1",
+  verifiedAt: now - 1,
+  expiresAt: now + 3600000,
+  writableUntil: now + 3600000,
+  eligible: true,
+  complete: true,
+  groupIds: [],
+});
+
+const STARTER = CHART_STARTERS["chart-only"];
+/** The starter with a mark's value turned into text: refused at `marks[0].value`. */
+const INVALID = STARTER.replace("value: 90,", "value: ninety,");
+
+/**
+ * The chart facade over an in-memory store that keeps revisions, checks the etag and head as
+ * the content service does, refuses an invalid chart with the format's problems, and reads a
+ * chart only for its author.
+ */
+async function chartWorld() {
+  const { createManagedTools } =
+    await import("../../server/managed/mcp/tools.mjs");
+  const { answerPins } =
+    await import("../../server/managed/mcp-retry-binding.mjs");
+  const author = actorFor(ID(100));
+  const stranger = actorFor(ID(101));
+  const chart = ID(600);
+  let next = 0;
+  const docs = new Map();
+  const revisions = new Map();
+  const saves = [];
+  const creates = [];
+  const tag = (revisionId) => `"ch-${revisionId.slice(-4)}"`;
+  const append = (documentId, yaml, title = "On-time delivery") => {
+    next += 1;
+    const revisionId = ID(7000 + next);
+    revisions.set(revisionId, yaml);
+    docs.set(documentId, {
+      id: documentId,
+      kind: "chart",
+      title,
+      folderId: ID(1),
+      headRevisionId: revisionId,
+    });
+    return revisionId;
+  };
+  const notFound = () => new StoreError("not-found");
+  const readable = (actor, documentId) =>
+    actor?.id === author.id && docs.has(documentId);
+  const refuse = (yaml) => {
+    const { diagnostics } = loadChart(yaml);
+    if (!diagnostics.length) return;
+    const error = new StoreError("invalid-content");
+    error.storyProblems = diagnostics.map(({ code, message, path }) => ({
+      code,
+      message: path ? `${path}: ${message}` : message,
+    }));
+    throw error;
+  };
+  const reads = {
+    getDocument: async ({ actor, documentId }) => {
+      if (!readable(actor, documentId)) throw notFound();
+      const value = structuredClone(docs.get(documentId));
+      return { value, etag: tag(value.headRevisionId) };
+    },
+    getRevision: async ({ actor, documentId, revisionId }) => {
+      if (!readable(actor, documentId) || !revisions.has(revisionId))
+        throw notFound();
+      return { id: revisionId, documentId, yaml: revisions.get(revisionId) };
+    },
+    // The Public guard asks where a create goes: the Personal top is not Public.
+    getFolder: async ({ folderId }) => ({
+      value: { id: folderId, slot: "personal", parentId: null },
+    }),
+  };
+  const writes = {
+    createDocument: async ({ actor, input }) => {
+      assert.equal(actor.id, author.id);
+      refuse(input.yaml);
+      creates.push(input);
+      const documentId = ID(610 + creates.length);
+      const revisionId = append(documentId, input.yaml, input.title);
+      return {
+        value: structuredClone(docs.get(documentId)),
+        etag: tag(revisionId),
+        revisionId,
+      };
+    },
+    saveRevision: async ({ actor, documentId, input, ifMatch, dryRun }) => {
+      if (!readable(actor, documentId)) throw notFound();
+      const head = docs.get(documentId).headRevisionId;
+      if (ifMatch !== tag(head)) throw new StoreError("precondition-failed");
+      if (input.expectedRevisionId !== head) throw new StoreError("conflict");
+      refuse(input.yaml);
+      if (dryRun) return { dryRun: true, valid: true };
+      saves.push(input.yaml);
+      const revisionId = append(documentId, input.yaml);
+      return {
+        value: { id: revisionId, documentId, yaml: input.yaml },
+        etag: tag(revisionId),
+      };
+    },
+  };
+  const rows = new Map();
+  const retries = {
+    async find({ actor, key, request }) {
+      const row = rows.get(`${actor.id} ${key}`);
+      if (!row) return null;
+      if (row.request !== JSON.stringify(request))
+        throw new StoreError("conflict");
+      return row.binding;
+    },
+    async record({ actor, key, request, tool, verb, value }) {
+      const binding = { version: 1, tool, verb, answer: answerPins(value) };
+      rows.set(`${actor.id} ${key}`, {
+        request: JSON.stringify(request),
+        binding,
+      });
+      return binding;
+    },
+    async readDocument() {},
+    async readFolder() {},
+  };
+  const stub = {};
+  const tools = createManagedTools({
+    reads,
+    writes,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    proposals: { getPublishedDocument: async () => Promise.reject(notFound()) },
+    moves: stub,
+    whiteboards: { resolve: async () => Promise.reject(notFound()) },
+  });
+  const protocol = createMcpProtocol({ tools, retries });
+  const call = async (args, actor = author, name = "chart") => {
+    const body = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    };
+    const response = await protocol.request(classifyMessage(body), {
+      actor,
+      requestId: "req-chart",
+      logger: () => {},
+      bodyBytes: Buffer.byteLength(JSON.stringify(body)),
+      era: "legacy",
+    });
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      ok: response.result.isError !== true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+  const first = append(chart, STARTER);
+  return { call, chart, first, saves, creates, docs, tag, stranger, tools };
+}
+
+test("DG-554: the chart tool sits in the opt-in charts group with its six verbs", async () => {
+  const { tools } = await chartWorld();
+  const entry = tools.find((tool) => tool.name === "chart");
+  assert.ok(entry);
+  assert.equal(entry.group, "charts");
+  assert.deepEqual(entry.inputSchema.properties.verb.enum, [
+    "contract",
+    "read",
+    "create",
+    "validate",
+    "write",
+    "list",
+  ]);
+});
+
+test("DG-554: contract answers the format, its limits and one valid chart", async () => {
+  const { call } = await chartWorld();
+  const answer = await call({ verb: "contract" });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.version, 1);
+  assert.equal(answer.value.limits.bytes, CHART_LIMITS.bytes);
+  assert.deepEqual(answer.value.starters, Object.keys(CHART_STARTERS));
+  assert.ok(answer.value.forms.some((form) => form.buildable === true));
+  assert.ok(answer.value.diagnosticCodes.includes("missing-prop"));
+  assert.deepEqual(loadChart(answer.value.example).diagnostics, []);
+});
+
+test("DG-554: read answers the chart's exact text with its etag and head; another person's chart is not-found", async () => {
+  const { call, chart, first, tag, stranger } = await chartWorld();
+  const answer = await call({ verb: "read", documentId: chart });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.text, STARTER);
+  assert.equal(answer.value.etag, tag(first));
+  assert.equal(answer.value.headRevisionId, first);
+  assert.equal(answer.value.source, "head");
+  assert.deepEqual(answer.value.document, {
+    id: chart,
+    kind: "chart",
+    title: "On-time delivery",
+  });
+  const hidden = await call({ verb: "read", documentId: chart }, stranger);
+  assert.equal(hidden.ok, false);
+  assert.equal(hidden.value.code, "not-found");
+  const unknown = await call({ verb: "read", documentId: ID(699) });
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.value.code, "not-found");
+});
+
+test("DG-554: create makes a chart from the default starter under the given title, or from a text; never both", async () => {
+  const { call, creates } = await chartWorld();
+  const made = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Churn by region",
+  });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  assert.equal(made.value.valid, true);
+  assert.equal(creates.length, 1);
+  assert.equal(creates[0].kind, "chart");
+  assert.equal(creates[0].schemaVersion, "1");
+  assert.deepEqual(creates[0].dependencySelections, []);
+  assert.equal(creates[0].folderId, ID(1));
+  const stored = loadChart(creates[0].yaml);
+  assert.deepEqual(stored.diagnostics, []);
+  assert.equal(stored.chart.title, "Churn by region");
+  // The starter's data is kept as written.
+  assert.deepEqual(stored.chart.data, loadChart(STARTER).chart.data);
+  const given = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Given",
+    text: STARTER,
+  });
+  assert.equal(given.ok, true, JSON.stringify(given.value));
+  assert.equal(creates[1].yaml, STARTER);
+  const both = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Both",
+    text: STARTER,
+    starter: "chart-only",
+  });
+  assert.equal(both.ok, false);
+  assert.equal(creates.length, 2);
+});
+
+test("DG-554: an invalid chart is refused on create and write with validation-failed and field-level diagnostics; nothing is stored", async () => {
+  const { call, chart, first, saves, creates, docs, tag } = await chartWorld();
+  const local = loadChart(INVALID).diagnostics;
+  assert.ok(local.length > 0);
+  assert.ok(local.some((item) => item.path === "marks[0].value"));
+  const checked = await call({ verb: "validate", text: INVALID });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.valid, false);
+  assert.equal(checked.value.diagnosticCount, local.length);
+  assert.ok(
+    checked.value.diagnostics.some((item) => item.path === "marks[0].value"),
+  );
+  const created = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Bad",
+    text: INVALID,
+  });
+  assert.equal(created.ok, false);
+  assert.equal(created.value.code, "validation-failed");
+  assert.equal(created.value.valid, false);
+  assert.ok(
+    created.value.diagnostics.some((item) => item.path === "marks[0].value"),
+    JSON.stringify(created.value),
+  );
+  assert.equal(creates.length, 0);
+  const written = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    text: INVALID,
+  });
+  assert.equal(written.ok, false);
+  assert.equal(written.value.code, "validation-failed");
+  assert.ok(
+    written.value.diagnostics.some((item) => item.path === "marks[0].value"),
+    JSON.stringify(written.value),
+  );
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(chart).headRevisionId, first);
+});
+
+test("DG-554: a text past the byte limit is refused before any service is called", async () => {
+  const { call, creates } = await chartWorld();
+  const big = `${STARTER}# ${"x".repeat(CHART_LIMITS.bytes)}\n`;
+  const answer = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Big",
+    text: big,
+  });
+  assert.equal(answer.ok, false, JSON.stringify(answer.value).slice(0, 300));
+  assert.equal(creates.length, 0);
+});
+
+test("DG-554: write saves a valid text; a dry run and an unchanged text save nothing; an old etag names the live revision; a repeat replays one revision", async () => {
+  const { call, chart, first, saves, docs, tag } = await chartWorld();
+  const changed = STARTER.replace("label: Target", "label: Goal");
+  assert.deepEqual(loadChart(changed).diagnostics, []);
+  const base = {
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+  };
+  const dry = await call({ ...base, text: changed, dryRun: true });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(dry.value.dryRun, true);
+  assert.equal(dry.value.valid, true);
+  const same = await call({ ...base, text: STARTER });
+  assert.equal(same.ok, true, JSON.stringify(same.value));
+  assert.equal(same.value.unchanged, true);
+  assert.equal(same.value.revisionId, first);
+  assert.equal(saves.length, 0);
+  const written = await call({ ...base, text: changed });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.match(written.value.idempotencyKey, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(saves, [changed]);
+  const live = docs.get(chart).headRevisionId;
+  assert.notEqual(live, first);
+  assert.equal(written.value.etag, tag(live));
+  assert.equal(written.value.revision.yaml, undefined);
+  const stale = await call({ ...base, text: `${changed}# later\n` });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.value.code, "precondition-failed");
+  assert.equal(stale.value.currentRevisionId, live);
+  assert.equal(saves.length, 1);
+  const invented = await call({
+    ...base,
+    etag: tag(live),
+    expectedRevisionId: ID(9999),
+    text: `${changed}# later\n`,
+  });
+  assert.equal(invented.ok, false);
+  assert.equal(invented.value.code, "conflict");
+  assert.equal(invented.value.currentRevisionId, live);
+  const once = {
+    verb: "write",
+    documentId: chart,
+    etag: tag(live),
+    expectedRevisionId: live,
+    text: `${changed}# once\n`,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950f",
+  };
+  const firstTry = await call(once);
+  assert.equal(firstTry.ok, true, JSON.stringify(firstTry.value));
+  const again = await call(once);
+  assert.equal(again.ok, true, JSON.stringify(again.value));
+  assert.equal(again.value.replayed, true);
+  assert.equal(saves.length, 2);
+});
+
+test("DG-554: the diagram and Markdown tools refuse a chart, naming the chart tool", async () => {
+  const { refuseChartKind } =
+    await import("../../server/managed/mcp/documents.mjs");
+  const { CHART_FILE, CHART_HINT } =
+    await import("../../server/managed/mcp/errors.mjs");
+  assert.throws(
+    () => refuseChartKind("chart"),
+    (error) => error?.instead === CHART_FILE && error?.hint === CHART_HINT,
+  );
+  for (const kind of ["diagram", "doc", "whiteboard", undefined])
+    assert.doesNotThrow(() => refuseChartKind(kind), String(kind));
+  assert.match(CHART_HINT, /The chart tool/);
+  assert.match(CHART_HINT, /charts/);
+});

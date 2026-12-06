@@ -134,6 +134,11 @@ const FACADE_VERBS = Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },
   }),
+  // DG-554: a chart save or create in Public, as a board's.
+  chart: Object.freeze({
+    write: { kind: "save" },
+    create: { kind: "create", field: "folderId" },
+  }),
   story: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },

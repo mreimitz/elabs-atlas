@@ -1,0 +1,878 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas chart",
+  "description": "One chart: its data table, the form it is drawn in, and either an encoding with marks, emphasis and chart parts (a drawn form) or measures and cards (a key-figure card form); the text around it and a walkthrough of steps.",
+  "oneOf": [
+    {
+      "title": "Drawn chart",
+      "type": "object",
+      "required": ["chart", "title", "form", "data", "encoding", "parts"],
+      "additionalProperties": false,
+      "properties": {
+        "chart": {
+          "const": 1,
+          "description": "Format version."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "description": "The chart's name."
+        },
+        "form": {
+          "enum": [
+            "line",
+            "area",
+            "stacked-area",
+            "stream",
+            "columns",
+            "rank-over-time",
+            "calendar",
+            "candlestick",
+            "bars",
+            "ranked-bars",
+            "grouped-bars",
+            "stacked-bars",
+            "radar",
+            "two-point-rows",
+            "bars-against-reference",
+            "area-against-threshold",
+            "pie",
+            "donut",
+            "treemap",
+            "unit-chart",
+            "waterfall",
+            "histogram",
+            "box",
+            "strip",
+            "scatter",
+            "heat-grid",
+            "funnel",
+            "filled-map",
+            "key-figure"
+          ],
+          "description": "The form the chart is drawn in."
+        },
+        "data": {
+          "description": "The table: one cell per column in every row.",
+          "type": "object",
+          "required": ["columns", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "required": ["key", "type"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "$ref": "#/$defs/columnKey"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "type": {
+                    "enum": ["date", "number", "text"]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "rows": {
+              "type": "array",
+              "maxItems": 5000,
+              "items": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": ["string", "number", "null"]
+                }
+              }
+            }
+          }
+        },
+        "encoding": {
+          "description": "Which columns are drawn.",
+          "type": "object",
+          "required": ["x", "y"],
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/columnKey"
+            },
+            "y": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/columnKey"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/columnKey"
+                  }
+                }
+              ]
+            },
+            "series": {
+              "$ref": "#/$defs/columnKey"
+            }
+          }
+        },
+        "panels": {
+          "description": "One small chart per value of a text column.",
+          "type": "object",
+          "required": ["by"],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "$ref": "#/$defs/columnKey"
+            },
+            "order": {
+              "enum": ["data", "lowest-last-first", "highest-last-first"]
+            },
+            "sharedScale": {
+              "type": "boolean"
+            }
+          }
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "oneOf": [
+              {
+                "description": "A target, limit or average to read against.",
+                "type": "object",
+                "required": ["id", "kind", "value"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "reference-line"
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "shade": {
+                    "enum": ["off", "below", "above"]
+                  }
+                }
+              },
+              {
+                "description": "A band of values or a period.",
+                "type": "object",
+                "required": ["id", "kind", "from", "to"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "range"
+                  },
+                  "from": {
+                    "type": ["string", "number"]
+                  },
+                  "to": {
+                    "type": ["string", "number"]
+                  },
+                  "axis": {
+                    "enum": ["x", "y"]
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "description": "One sentence at a point.",
+                "type": "object",
+                "required": ["id", "kind", "at", "text"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "note"
+                  },
+                  "at": {
+                    "type": "object",
+                    "required": ["x"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": ["string", "number"]
+                      },
+                      "series": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 600
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "emphasis": {
+          "description": "Which series is drawn in colour.",
+          "type": "object",
+          "required": ["mode"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": ["rule", "pick", "off"]
+            },
+            "rule": {
+              "enum": [
+                "furthest-below-reference",
+                "highest-last",
+                "largest-change"
+              ]
+            },
+            "pick": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "text": {
+          "description": "The headline, subheader and source line.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "headline": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "subheader": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "source": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "kind", "value"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "figure"
+                  },
+                  "width": {
+                    "enum": ["quarter", "third", "half"]
+                  },
+                  "value": {
+                    "enum": [
+                      "below-count",
+                      "lowest-last",
+                      "highest-last",
+                      "average-last",
+                      "largest-gain"
+                    ]
+                  },
+                  "phone": {
+                    "enum": ["show", "hide"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["id", "kind"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "chart"
+                  },
+                  "width": {
+                    "enum": ["two-thirds", "full"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["id", "kind", "text"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "text"
+                  },
+                  "width": {
+                    "enum": ["third", "half", "full"]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  "phone": {
+                    "enum": ["show", "hide"]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "narration": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "state": {
+                "type": "object",
+                "required": [],
+                "additionalProperties": false,
+                "properties": {
+                  "marks": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/id"
+                    }
+                  },
+                  "emphasis": {
+                    "description": "Which series is drawn in colour.",
+                    "type": "object",
+                    "required": ["mode"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "enum": ["rule", "pick", "off"]
+                      },
+                      "rule": {
+                        "enum": [
+                          "furthest-below-reference",
+                          "highest-last",
+                          "largest-change"
+                        ]
+                      },
+                      "pick": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  "panels": {
+                    "anyOf": [
+                      {
+                        "const": "off"
+                      },
+                      {
+                        "description": "One small chart per value of a text column.",
+                        "type": "object",
+                        "required": ["by"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "$ref": "#/$defs/columnKey"
+                          },
+                          "order": {
+                            "enum": [
+                              "data",
+                              "lowest-last-first",
+                              "highest-last-first"
+                            ]
+                          },
+                          "sharedScale": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "design": {
+          "type": "object",
+          "description": "Plain option values handed to the drawing library; never interpreted by the format."
+        }
+      }
+    },
+    {
+      "title": "Key-figure card chart",
+      "type": "object",
+      "required": ["chart", "title", "form", "data", "measures", "parts"],
+      "additionalProperties": false,
+      "properties": {
+        "chart": {
+          "const": 1,
+          "description": "Format version."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "description": "The chart's name."
+        },
+        "form": {
+          "enum": [
+            "target-bullet",
+            "multi-baseline",
+            "pace",
+            "status-threshold",
+            "streak",
+            "forecast",
+            "trend-reference",
+            "composition",
+            "movers",
+            "distribution",
+            "ratio-unit",
+            "hero-satellites"
+          ],
+          "description": "The key-figure card form."
+        },
+        "data": {
+          "description": "The table: one cell per column in every row.",
+          "type": "object",
+          "required": ["columns", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "required": ["key", "type"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "$ref": "#/$defs/columnKey"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "type": {
+                    "enum": ["date", "number", "text"]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "rows": {
+              "type": "array",
+              "maxItems": 5000,
+              "items": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": ["string", "number", "null"]
+                }
+              }
+            }
+          }
+        },
+        "period": {
+          "description": "The period the cards speak about, and the position in it.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "asOf": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(\\d{2})-(\\d{2})(?:T(\\d{2}):(\\d{2})(Z)?)?$"
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "measures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "description": "What is measured: its value, unit and what it is compared with.",
+            "type": "object",
+            "required": ["id", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "percent, percentage-points, currency, count, duration, or any text written after the number."
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "duration": {
+                "enum": ["seconds", "minutes", "hours", "days"]
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3
+              },
+              "direction": {
+                "enum": ["higher-better", "lower-better"]
+              },
+              "accumulates": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "number"
+              },
+              "series": {
+                "$ref": "#/$defs/columnKey"
+              },
+              "labels": {
+                "$ref": "#/$defs/columnKey"
+              },
+              "records": {
+                "$ref": "#/$defs/columnKey"
+              },
+              "noun": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "baselines": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "label"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "series": {
+                      "$ref": "#/$defs/columnKey"
+                    }
+                  }
+                }
+              },
+              "thresholds": {
+                "type": "object",
+                "required": ["onTrack"],
+                "additionalProperties": false,
+                "properties": {
+                  "onTrack": {
+                    "type": "number"
+                  },
+                  "atRisk": {
+                    "type": "number"
+                  }
+                }
+              },
+              "bands": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "required": ["label"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "to": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "limit": {
+                "type": "object",
+                "required": ["value"],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "normal": {
+                "type": "object",
+                "required": ["low", "high"],
+                "additionalProperties": false,
+                "properties": {
+                  "low": {
+                    "type": "number"
+                  },
+                  "high": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "options": {
+          "type": "object",
+          "description": "The options of the form; which ones exist depends on the form (docs/chart-format.md)."
+        },
+        "text": {
+          "description": "The headline, subheader and source line.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "headline": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "subheader": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "source": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "kind", "measure"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "card"
+                  },
+                  "measure": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "sentence": {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  "width": {
+                    "enum": ["quarter", "third", "half", "two-thirds", "full"]
+                  },
+                  "phone": {
+                    "enum": ["show", "hide"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["id", "kind", "text"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "text"
+                  },
+                  "width": {
+                    "enum": ["third", "half", "full"]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  "phone": {
+                    "enum": ["show", "hide"]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "narration": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        },
+        "design": {
+          "type": "object",
+          "description": "Plain option values handed to the drawing library; never interpreted by the format."
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    },
+    "columnKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+    }
+  }
+}

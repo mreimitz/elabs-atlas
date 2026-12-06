@@ -31,7 +31,9 @@ export const PROJECT_PICK_KINDS: Readonly<
       kind !== "document-design" &&
       // DG-533: the guard list gained the whiteboard; whether a project names one is not
       // decided yet, so the picker offers what it offered before.
-      kind !== "whiteboard",
+      kind !== "whiteboard" &&
+      // DG-554: nor a chart, for the same reason.
+      kind !== "chart",
   ),
 };
 

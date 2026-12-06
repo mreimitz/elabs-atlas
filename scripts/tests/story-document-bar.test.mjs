@@ -518,7 +518,8 @@ test("a whiteboard's bar offers no Web or Pages view switch, as an image's does 
     bar("doc", "view").includes(VIEW_SWITCH),
     "a document draws its view switch",
   );
-  for (const kind of ["image", "whiteboard"])
+  // DG-554: nor does a chart's.
+  for (const kind of ["image", "whiteboard", "chart"])
     for (const mode of ["view", "edit"])
       assert.ok(
         !bar(kind, mode).includes(VIEW_SWITCH),

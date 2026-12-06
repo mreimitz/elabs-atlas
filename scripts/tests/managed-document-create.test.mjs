@@ -19,6 +19,8 @@ import {
   SUBJECT,
 } from "./helpers/managed-ui-fixtures.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
+import { loadChart } from "../../src/spec/chart-source.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const storage = new Map();
@@ -426,6 +428,66 @@ test("a whiteboard is refused client-side in Catalog without a request", async (
       text: "title: Board\nwhiteboard: 1\nobjects: []\n",
     }),
     /^Error: A whiteboard cannot be saved under Catalog; choose another folder\.$/,
+  );
+  assert.deepEqual(sent, []);
+});
+
+// DG-554: the Chart step creates through the generic create, kind `chart`, the default
+// starter under the author's title, and opens the chart in view (its editor arrives later).
+test("creating a chart sends the chart body made from the default starter and opens it in view", async () => {
+  const { chartStartText } =
+    await import("../../src/managed/charts/chart-start.ts");
+  const text = chartStartText("Delivery by region");
+  const loaded = loadChart(text);
+  assert.deepEqual(loaded.diagnostics, []);
+  assert.equal(loaded.chart.title, "Delivery by region");
+  assert.deepEqual(
+    loaded.chart.data,
+    loadChart(CHART_STARTERS["chart-only"]).chart.data,
+  );
+  const created = documentBody({
+    folderId: diagrams.id,
+    title: "Delivery by region",
+    kind: "chart",
+  });
+  const sent = scriptedCreate(created);
+  ui.setManagedRoutes(true);
+  assert.equal(
+    ui.managedCreateTarget.charts.savesAs,
+    "Saved as a chart in this folder.",
+  );
+  const result = await ui.managedCreateTarget.charts.create({
+    name: "Delivery by region",
+    folder: diagrams.id,
+    text,
+  });
+  const body = {
+    folderId: diagrams.id,
+    title: "Delivery by region",
+    kind: "chart",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  };
+  assert.deepEqual(sent, [body]);
+  const validate = managedValidator("CreateDocument");
+  assert.equal(validate(body), true, JSON.stringify(validate.errors));
+  assert.ok("open" in result);
+  result.open();
+  assert.equal(window.location.hash, `#m/doc/${created.id}`);
+  assert.equal(ui.modeStore.get().modes[`atlas:managed:${created.id}`], "view");
+  ui.setManagedRoutes(false);
+});
+
+test("a chart is refused client-side in Catalog without a request", async () => {
+  const sent = scriptedCreate(documentBody({ kind: "chart" }));
+  await assert.rejects(
+    ui.managedCreateTarget.charts.create({
+      name: "Chart",
+      folder: publicCatalog.id,
+      text: CHART_STARTERS["chart-only"],
+    }),
+    /^Error: A chart cannot be saved under Catalog; choose another folder\.$/,
   );
   assert.deepEqual(sent, []);
 });

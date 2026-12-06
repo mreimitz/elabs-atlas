@@ -13,6 +13,7 @@ import {
   type CreateResult,
   type StoryCreation,
   type WhiteboardCreation,
+  type ChartCreation,
   type DocumentCreation,
   type CreateSources,
   type CreateTarget,
@@ -60,6 +61,7 @@ export const MANAGED_CREATE_LABELS = {
   componentSavesAs: "Saved as a component in this folder.",
   documentSavesAs: "Saved as a document in this folder.",
   whiteboardSavesAs: "Saved as a whiteboard in this folder.",
+  chartSavesAs: "Saved as a chart in this folder.",
 } as const;
 
 /**
@@ -307,6 +309,33 @@ const managedWhiteboards: WhiteboardCreation = {
   },
 };
 
+/**
+ * DG-554: the Chart step. A chart is saved where a document is (never under Catalog), made from
+ * the default starter with the author's name as its title, and created with the generic create.
+ * It opens in view: the chart page is read only until its editor arrives.
+ */
+const managedCharts: ChartCreation = {
+  allowed: managedDocuments.allowed,
+  initialFolder: managedDocuments.initialFolder,
+  folders: managedDocuments.folders,
+  savesAs: MANAGED_CREATE_LABELS.chartSavesAs,
+  async create({ name, folder, text }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A chart cannot be saved under Catalog; choose another folder.",
+      );
+    const created = await managedClient().createDocument({
+      folderId: folder,
+      title: name,
+      kind: "chart",
+      yaml: text,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    return afterCreate(folder, created.id, "view");
+  },
+};
+
 /** Expand and refresh the folder, then open the new document for editing (DG-311: also a product's New…). */
 export function afterCreate(
   folderId: string,
@@ -436,4 +465,5 @@ export const managedCreateTarget: CreateTarget = {
   whiteboards: assetKind("whiteboard").creatable
     ? managedWhiteboards
     : undefined,
+  charts: assetKind("chart").creatable ? managedCharts : undefined,
 };

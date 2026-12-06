@@ -120,6 +120,11 @@ content create by its own arguments under `content.create`, and verb `write` tak
 MCP key, so a `write` repeated after a dropped answer with the same key makes one revision and
 answers the first call's ids and etag with `replayed: true`.
 
+A chart (DG-554, 4.36.0) follows them too: `chart` verb `create` keys the content create by its
+own arguments under `content.create`, and verb `write` takes the generic MCP key, so a `write`
+repeated after a dropped answer with the same key makes one revision and answers the first
+call's ids and etag with `replayed: true`.
+
 A key one of these tools kept before 4.21.0 (in `mcp.write`) still replays: the MCP layer looks a
 caller's key up there first and answers the kept pins with `replayed: true`. A replay through the
 services answers the full first answer, read as the person now, without `replayed`.

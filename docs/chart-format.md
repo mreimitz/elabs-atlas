@@ -4,11 +4,17 @@ A chart is one YAML source: its data, the form it is drawn in, the marks and emp
 its point, the text around it, and a walkthrough of saved states. This page is the contract of
 that source.
 
-**What exists today.** The format is implemented as four modules with no user interface and no
-server behind them: `src/spec/chart-schema.mjs` (constants, form catalogue, limits),
+**What exists today.** The format is implemented as four modules: `src/spec/chart-schema.mjs` (constants, form catalogue, limits),
 `src/spec/chart-source.mjs` (read, validate, normalize, write), `src/spec/chart-values.mjs`
 (values computed from the data) and `src/spec/chart-starters.mjs` (three starting charts). Their
-tests are `scripts/tests/chart-source.test.mjs` and `scripts/tests/chart-values.test.mjs`.
+tests are `scripts/tests/chart-source.test.mjs` and `scripts/tests/chart-values.test.mjs`. A
+chart is a hosted asset of kind `chart` (DG-554): the server checks every create and save with
+this format and refuses an invalid chart with its diagnostics, keeps its revisions, and finds it
+by its title, texts and column labels ([managed-platform-contract.md](managed-platform-contract.md)).
+Opening a chart shows it drawn, read only. The MCP tool `chart` reads, creates, checks, writes
+and lists charts ([managed-mcp.md](managed-mcp.md)). The format's JSON Schema is published as
+`schema/chart.v1.json`; it describes the shape, and the rules that cross fields (references,
+computed values, limits by count) are checked only by the format's validator.
 
 **Key-figure card forms.** Twelve more forms describe key-figure cards (a number with its
 target, its pace, its forecast and so on). A source naming one of them is valid, everything
@@ -17,10 +23,9 @@ fields, described in
 [Key-figure card forms](#key-figure-card-forms); everything before that section describes the
 drawn forms.
 
-**What does not exist yet.** Atlas has no hosted chart asset, no chart editor and no MCP tool for
-this format, and nothing draws a chart from it. The chart block inside a document is a
-different, older format and is unchanged. No JSON Schema is
-published for this format.
+**What does not exist yet.** Atlas has no chart editor: a chart is changed through the MCP tool
+or the API, not in the browser. The chart block inside a document is a different, older format
+and is unchanged.
 
 ## Example
 

@@ -271,12 +271,14 @@ export function activityFacade({
           ...paging(),
           // Recent never lists images or brand templates (owner decision
           // 2026-11-30), so the filter names neither. DG-533: no whiteboard
-          // until the item's MCP slice.
+          // until the item's MCP slice; DG-554: no chart either.
           kind: {
             type: "string",
             enum: ASSET_KIND_IDS.filter(
               (id) =>
-                !RECENT_EXCLUDED_KINDS.includes(id) && id !== "whiteboard",
+                !RECENT_EXCLUDED_KINDS.includes(id) &&
+                id !== "whiteboard" &&
+                id !== "chart",
             ),
             description: "Only documents of this asset kind.",
           },

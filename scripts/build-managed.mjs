@@ -284,6 +284,17 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
   // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/whiteboard-starters.mjs",
+  // DG-554: the chart source format server/managed/content-compatibility.mjs checks every chart
+  // save with, its constants, and the starters the hosted MCP chart facade's verb create offers
+  // (SHARED_SPEC_RUNTIME; the source imports the constants and the runtime dependency yaml only).
+  // DG-562: the key-figure card forms the source and the starters reach in turn: their reader,
+  // their constants and their starters (they import each other and yaml only).
+  "src/spec/chart-source.mjs",
+  "src/spec/chart-schema.mjs",
+  "src/spec/chart-starters.mjs",
+  "src/spec/chart-card-source.mjs",
+  "src/spec/chart-card-schema.mjs",
+  "src/spec/chart-card-starters.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1110,6 +1121,16 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-schema.mjs",
   // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
   "src/spec/whiteboard-starters.mjs",
+  // DG-554: the chart source format every chart save is checked with, its constants (the
+  // source imports them and the runtime dependency yaml only), and the starters the MCP chart
+  // facade's verb create offers. DG-562: the key-figure card reader, constants and starters
+  // they import in turn (each other and yaml only).
+  "src/spec/chart-source.mjs",
+  "src/spec/chart-schema.mjs",
+  "src/spec/chart-starters.mjs",
+  "src/spec/chart-card-source.mjs",
+  "src/spec/chart-card-schema.mjs",
+  "src/spec/chart-card-starters.mjs",
 ]);
 
 /**
@@ -1463,6 +1484,13 @@ export function opsImportAllowed(file) {
       // the design splice it imports; both import the runtime dependency yaml only.
       "src/spec/whiteboard-source.mjs",
       "src/spec/design-splice.mjs",
+      // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
+      // chart save with, and the constants it imports (and the runtime dependency yaml only),
+      // with the key-figure card reader and constants it reaches in turn (DG-562).
+      "src/spec/chart-source.mjs",
+      "src/spec/chart-schema.mjs",
+      "src/spec/chart-card-source.mjs",
+      "src/spec/chart-card-schema.mjs",
     ].includes(file)
   );
 }

@@ -17,6 +17,7 @@ import {
   PRODUCT_KIND,
   storyAsset,
   refuseWhiteboardKind,
+  refuseChartKind,
 } from "./documents.mjs";
 import {
   DocumentReadOnlyError,
@@ -89,6 +90,7 @@ export function flattenTools({
   const wrongKind = (kind) => {
     // DG-533: a whiteboard is refused as one, naming the whiteboard tool.
     refuseWhiteboardKind(kind);
+    refuseChartKind(kind);
     return kind === IMAGE_KIND
       ? new DocumentReadOnlyError(IMAGE_ASSET)
       : kind === PROJECT_KIND

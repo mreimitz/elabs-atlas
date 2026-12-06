@@ -331,6 +331,56 @@ test("DG-533: the whiteboard kind grows the default list by at most 300 bytes, 2
   assert.ok(group <= WHITEBOARDS_GROUP_BYTES, String(group));
 });
 
+/**
+ * DG-554: the chart kind costs the default list at most 150 bytes (the kind
+ * in find, the group in tools_enable; it has no guide kind, the chart tool's
+ * contract verb carries the format), the headroom above still holds, and the
+ * opt-in charts group stays within the same 32 KiB ceiling.
+ */
+const CHART_DEFAULT_GROWTH_BYTES = 150;
+const withoutChart = (value) => {
+  if (Array.isArray(value))
+    return value
+      .filter((item) => item !== "chart" && item !== "charts")
+      .map(withoutChart);
+  if (typeof value === "string")
+    return value.replace(/; chart: [^.;]*/g, "").replace(/, charts?\b/g, "");
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withoutChart(item)]),
+    );
+  return value;
+};
+
+test("DG-554: the chart kind grows the default list by at most 150 bytes, 2,000 stay free; the charts group is at most 32 KiB", (t) => {
+  const listed = (group) =>
+    tools.filter((tool) => groupFor(tool.name) === group).map(listedDefinition);
+  const core = listed("core");
+  const before = withoutChart(core);
+  // The derivation removes something from each of find and tools_enable.
+  for (const name of ["find", "tools_enable"]) {
+    const index = core.findIndex((tool) => tool.name === name);
+    assert.notDeepEqual(before[index], core[index], name);
+  }
+  assert.doesNotMatch(JSON.stringify(before), /\bcharts?\b/);
+  const size = bytes({ tools: core });
+  const growth = size - bytes({ tools: before });
+  const group = bytes({ tools: listed("charts") });
+  t.diagnostic(
+    `default list: ${size} bytes; chart growth: ${growth} bytes; charts group: ${group} bytes`,
+  );
+  assert.ok(
+    size <= MCP_BUDGETS.defaultToolsListBytes - DEFAULT_HEADROOM_BYTES,
+    `default list is ${size} bytes, under ${DEFAULT_HEADROOM_BYTES} left`,
+  );
+  assert.ok(growth > 0 && growth <= CHART_DEFAULT_GROWTH_BYTES, String(growth));
+  assert.deepEqual(
+    listed("charts").map((tool) => tool.name),
+    ["chart"],
+  );
+  assert.ok(group <= WHITEBOARDS_GROUP_BYTES, String(group));
+});
+
 test("DG-533: guide kind whiteboard answers start with the worked example and write with a valid board", async (t) => {
   assert.ok(kinds.includes("whiteboard"));
   const start = await run({ verb: "start", kind: "whiteboard" });

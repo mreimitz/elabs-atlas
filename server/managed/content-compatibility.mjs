@@ -15,6 +15,7 @@ import { contractFromManifest, parseTemplate } from "./story-template.mjs";
 import { parseTheme } from "./theme.mjs";
 import { parseDocumentDesign } from "./document-design.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
+import { loadChart } from "../../src/spec/chart-source.mjs";
 import { illustrationIconSet } from "./organization.mjs";
 import {
   YAML_WRITE_LIMITS,
@@ -434,6 +435,22 @@ function inspectWhiteboard(yamlText, retiredIds) {
   }));
 }
 
+/**
+ * DG-554: a chart's diagnostics (src/spec/chart-source.mjs `loadChart`: the parse and
+ * `validateChart`), every one an error at the dialect stage with its own code, the field it is
+ * at (`path`, `marks[2].value`) and its message.
+ */
+function inspectChart(yamlText) {
+  const { diagnostics } = loadChart(yamlText);
+  return diagnostics.map((d) => ({
+    stage: "dialect",
+    code: d.code,
+    severity: "error",
+    path: d.path ?? "",
+    message: d.message,
+  }));
+}
+
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
     format === "theme" ? parseTheme(yamlText) : parseDocumentDesign(yamlText);
@@ -722,6 +739,10 @@ export function createContentCompatibility({
     if (format === "whiteboard") {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectWhiteboard(yamlText, retiredIds));
+    }
+    if (format === "chart") {
+      noDependencies(yamlText, dependencies);
+      return inspected(kind, yamlText, inspectChart(yamlText));
     }
     if (format === "story") {
       noDependencies(yamlText, dependencies);

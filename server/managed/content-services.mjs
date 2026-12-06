@@ -429,7 +429,8 @@ export function createContentServices(config) {
     }
     // DG-533: a whiteboard's refusal names each problem in the dialect's own words (a capacity
     // diagnostic names its limit), the place it is at first.
-    if (assetKind(kind)?.format === "whiteboard") {
+    // DG-554: a chart's refusal too, each problem at its field (`marks[2].value: …`).
+    if (["whiteboard", "chart"].includes(assetKind(kind)?.format)) {
       const problems = (data.inspection?.issues ?? [])
         .filter((issue) => issue.severity === "error")
         .map((issue) => whiteboardProblem(issue));
@@ -482,9 +483,10 @@ export function createContentServices(config) {
     if (!story && storyKind) throw new StoreError("story-create-elsewhere");
     if (story !== storyKind) throw new StoreError("invalid-input");
     // DG-533: a whiteboard carries no pins yet is created here, from a blank or starter board.
+    // DG-554: a chart too, from a starter or a given source.
     if (
       (assetKind(request?.kind)?.references === "none" &&
-        assetKind(request?.kind)?.format !== "whiteboard") ||
+        !["whiteboard", "chart"].includes(assetKind(request?.kind)?.format)) ||
       assetKind(request?.kind)?.format === "profile-descriptor"
     )
       throw new StoreError("invalid-input");
@@ -1150,8 +1152,11 @@ export function createContentServices(config) {
     // DG-533: a whiteboard past a capacity limit, or reusing a retired ID, is refused whatever
     // its visibility (a private draft keeps other errors, never a board past the limits every
     // reader is sized for nor one breaking the never-reused ID rule, invariant 2).
+    // DG-554: a chart is refused whenever it is invalid, a private one included: no reader
+    // draws a source `validateChart` refuses, so an invalid chart is never stored.
     if (
       (initial.h.d.visibility === "shared" ||
+        assetKind(initial.h.d.kind)?.format === "chart" ||
         inspection.inspection?.issues?.some((issue) =>
           ["capacity-exceeded", "reused-id"].includes(issue.code),
         )) &&

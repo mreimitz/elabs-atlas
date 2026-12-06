@@ -25,7 +25,9 @@ export type DocumentKind =
   | "theme"
   | "document-design"
   // DG-533: the whiteboard (RS-40): created from the Create dialog, shown read only.
-  | "whiteboard";
+  | "whiteboard"
+  // DG-554: the chart (RS-42): created from the Create dialog, shown read only.
+  | "chart";
 export type Visibility = "shared" | "private";
 
 /**
@@ -385,6 +387,8 @@ export const DOCUMENT_KINDS = [
   "document-design",
   // DG-533: the contract lists it; without it no whiteboard could be read or created here.
   "whiteboard",
+  // DG-554: the contract lists it; without it no chart could be read or created here.
+  "chart",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;

@@ -9,6 +9,7 @@ import {
   PROJECT_FILE,
   PRODUCT_FILE,
   WHITEBOARD_FILE,
+  CHART_FILE,
   ToolArgumentError,
 } from "./errors.mjs";
 
@@ -115,6 +116,11 @@ export function refuseWhiteboardKind(kind) {
   if (kind === "whiteboard") throw new DocumentReadOnlyError(WHITEBOARD_FILE);
 }
 
+/** DG-554: raises the refusal for a chart (kind `chart`): the chart tool. */
+export function refuseChartKind(kind) {
+  if (kind === "chart") throw new DocumentReadOnlyError(CHART_FILE);
+}
+
 /**
  * Raises the refusal for a story (kind `story`), naming
  * story (verb write), and for a story template (kind
@@ -154,6 +160,7 @@ export function refuseDocumentKind(kind, instead) {
   refuseProjectKind(kind);
   refuseProductKind(kind);
   refuseWhiteboardKind(kind);
+  refuseChartKind(kind);
 }
 
 /**
@@ -198,7 +205,7 @@ export function documentGuard({ reads, proposals } = {}) {
   /**
    * Refuses a tool on the live document `documentId` when it is an Image
    * asset, a story, a story template, a project file, (DG-256) a
-   * product file or (DG-533) a whiteboard.
+   * product file, (DG-533) a whiteboard or (DG-554) a chart.
    */
   async function image(actor, documentId) {
     const kind = await documentKind(actor, documentId);
@@ -207,6 +214,7 @@ export function documentGuard({ reads, proposals } = {}) {
     refuseProjectKind(kind);
     refuseProductKind(kind);
     refuseWhiteboardKind(kind);
+    refuseChartKind(kind);
   }
 
   /**

@@ -242,6 +242,29 @@ export function imageSearchFields(root: Record<string, unknown>): string[] {
   return fields;
 }
 
+/** DG-554: the stored kind of a chart (server/managed/asset-kinds.mjs). */
+export const CHART_KIND = "chart";
+
+/**
+ * DG-554: the searchable fields of a chart (src/spec/chart-source.mjs) besides its title: the
+ * authored headline, subheader and source line, then every column label. Never a data value, a
+ * column key or a mark: a chart is found by what it says, not by its numbers.
+ */
+export function chartSearchFields(root: Record<string, unknown>): string[] {
+  const fields: string[] = [];
+  const text = asMap(root.text);
+  for (const key of ["headline", "subheader", "source"]) {
+    const words = asString(asMap(text?.[key])?.text);
+    if (words !== undefined) fields.push(words);
+  }
+  const columns = asMap(root.data)?.columns;
+  for (const column of Array.isArray(columns) ? columns : []) {
+    const label = asString(asMap(column)?.label);
+    if (label !== undefined) fields.push(label);
+  }
+  return fields;
+}
+
 /** DG-533: the stored kind of a whiteboard (server/managed/asset-kinds.mjs). */
 export const WHITEBOARD_KIND = "whiteboard";
 
@@ -340,6 +363,7 @@ const PROFILE_SEARCH_FIELDS: Record<
   project: projectSearchFields,
   product: productSearchFields,
   image: imageSearchFields,
+  chart: chartSearchFields,
 };
 
 /**

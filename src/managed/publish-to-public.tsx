@@ -70,6 +70,7 @@ export const PUBLISH_LABELS = {
     theme: "theme",
     "document-design": "document design",
     whiteboard: "whiteboard",
+    chart: "chart",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -105,6 +106,8 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   "document-design": [],
   // DG-533: a whiteboard goes where a document goes (the server's `proposalSlots`).
   whiteboard: ANY_KIND,
+  // DG-554: a chart too.
+  chart: ANY_KIND,
 };
 
 /**

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pack test kit covers the first edition's checks"
 description: "Every check of the first edition's pack runs in a source-free builder through @atlas/pack-test-kit alone, its assertions unchanged: zero imports outside the kit and no reads of core source paths."
 tags: ["roadmap", "DG-529"]
-timestamp: "2026-12-06T09:05:46Z"
+timestamp: "2026-12-06T09:50:00Z"
 status: "active"
 mcp: "n/a: build-time pack test kit, no hosted capability"
 ---

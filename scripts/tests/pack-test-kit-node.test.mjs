@@ -256,3 +256,46 @@ test("every name deliverable 5 publishes works in a builder-shaped tree, or refu
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("core (1.2.0) names the MCP guide modules and the tables-and-keys import, the very modules the server reads", async () => {
+  const wanted = {
+    "mcp-product-guide": [
+      "server/managed/mcp/product-guide.mjs",
+      ["PRODUCT_GUIDE"],
+    ],
+    "mcp-kind-guide": [
+      "server/managed/mcp/kind-guide.mjs",
+      ["KIND_GUIDES", "HOSTED_KINDS"],
+    ],
+    "mcp-document-guide": [
+      "server/managed/mcp/document-guide.mjs",
+      ["DOCUMENT_GUIDE"],
+    ],
+    "mcp-dialect-guide": [
+      "server/managed/mcp/dialect-guide.mjs",
+      ["ICON_PACKS", "EXAMPLE_ICONS"],
+    ],
+    "mcp-authoring-tools": [
+      "server/managed/mcp/authoring-tools.mjs",
+      ["VENDOR"],
+    ],
+    "tables-and-keys-erd": [
+      "server/tables-and-keys-erd.mjs",
+      ["erdFromTablesAndKeys", "MODEL_IMPORT"],
+    ],
+  };
+  for (const [name, [path, exports]] of Object.entries(wanted)) {
+    assert.equal(kit.CORE_MODULES[name], path, name);
+    const viaKit = await kit.core(name);
+    const direct = await import(pathToFileURL(join(root, path)).href);
+    assert.deepEqual(
+      Object.keys(viaKit).sort(),
+      Object.keys(direct).sort(),
+      name,
+    );
+    for (const n of exports) {
+      assert.ok(Object.hasOwn(viaKit, n), `${name} exports ${n}`);
+      assert.equal(viaKit[n], direct[n], `${name}.${n} is the core's own`);
+    }
+  }
+});

@@ -41,6 +41,14 @@ export const CORE_MODULES = withSurfaces(
     "content-compatibility": "server/managed/content-compatibility.mjs",
     "starter-seed": "server/managed/starter-seed.mjs",
     "mcp-prompts": "server/managed/mcp/prompts.mjs",
+    // Since 1.2.0: the MCP guide modules and the tables-and-keys import, each reading the active
+    // pack once per process (run them in a child with the pack set, as runCheckModule does).
+    "mcp-product-guide": "server/managed/mcp/product-guide.mjs",
+    "mcp-kind-guide": "server/managed/mcp/kind-guide.mjs",
+    "mcp-document-guide": "server/managed/mcp/document-guide.mjs",
+    "mcp-dialect-guide": "server/managed/mcp/dialect-guide.mjs",
+    "mcp-authoring-tools": "server/managed/mcp/authoring-tools.mjs",
+    "tables-and-keys-erd": "server/tables-and-keys-erd.mjs",
     // The production build's output: `atlas build` (or `pnpm build:managed`) writes it.
     "content-engine": ".managed/content-engine.mjs",
     // The presentation fixture comparison the core tests share (kit-owned since 1.1.0).

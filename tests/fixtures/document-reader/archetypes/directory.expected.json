@@ -5,7 +5,7 @@
     {
       "block": "table#0",
       "form": "directory",
-      "track": "wide",
+      "track": "body",
       "why": "two columns, every body row's first cell is exactly one asset link",
       "rows": [
         { "title": "Project charter", "target": "ws/00000000-0000-4000-8000-000000000001", "purpose": "Scope and objectives." },
@@ -15,7 +15,7 @@
     {
       "block": "list#0",
       "form": "directory",
-      "track": "wide",
+      "track": "body",
       "why": "at least two items, every item starts with one asset link; the separator after it is dropped",
       "rows": [
         { "title": "Sales reporting", "target": "ws/00000000-0000-4000-8000-000000000003", "purpose": "Scope, personas and KPIs." },
@@ -25,7 +25,7 @@
     {
       "block": "list#1",
       "form": "routes",
-      "track": "wide",
+      "track": "body",
       "why": "every item is a bold label, a colon, then two or more asset links joined by arrows",
       "cards": [
         { "label": "Business", "links": 2, "first": "ws/00000000-0000-4000-8000-000000000001" },

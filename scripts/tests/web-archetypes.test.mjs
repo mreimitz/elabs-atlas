@@ -4,8 +4,9 @@
  * archetype cases and the directory fixture are read from
  * `tests/fixtures/document-reader/archetypes/`. It fails if a rule of `archetypeOf` moves, if a
  * `reader` outside article, reference and hub is accepted or not reported, if a directory or
- * routes block is missed or a plain list or table becomes one, or if a directory leaves the wide
- * track or the shared column template.
+ * routes block is missed or a plain list or table becomes one, or if a directory leaves the text
+ * track (DG-568, owner 2026-12-06: every block sits on the text width; RS-33 contract 4 had it on
+ * the wide track) or the shared column template.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

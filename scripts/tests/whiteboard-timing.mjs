@@ -80,7 +80,9 @@ import {
   startStudyServer,
   studyUrl,
   throttle,
+  viewport,
   waitSelectReady,
+  wheelZoom,
 } from "./helpers/whiteboard-study-host.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -442,11 +444,8 @@ async function main() {
           }
 
         if (config.only.includes("feedback")) {
-          await setZoom(
-            page,
-            1,
-            (await nodeCentre(page, subject)) ?? undefined,
-          );
+          // The gestures leave the view wherever they ended: start from the subject in the middle.
+          await prepare(page, canvas, 1, subject);
           if (config.holdPreviews) {
             // S3: the previews are still held when the actions are measured.
             const loading = await page
@@ -639,22 +638,140 @@ const panePoint = (page) =>
     return null;
   });
 
-/** Brings `id` into view at `zoom` and returns its screen centre. */
+/** Waits until the viewport stops moving (fit view animates for 200 ms). */
+async function settle(page) {
+  let last = null;
+  for (let i = 0; i < 40; i++) {
+    await frames(page, 3);
+    const now = await viewport(page);
+    if (last && now && now.x === last.x && now.y === last.y && now.k === last.k)
+      return now;
+    last = now;
+  }
+  return last;
+}
+
+/** The canvas rectangle on screen. */
+const canvasRect = (page) =>
+  page.evaluate(() => {
+    const r = document.querySelector(".react-flow").getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+
+/**
+ * Pans with the scroll wheel (the study pans on scroll) until `measure()` reads `target`, within
+ * 3 px. The wheel-to-pixel ratio is learnt from the first step. Resolves to the last reading.
+ */
+async function panUntil(page, measure, target) {
+  const rect = await canvasRect(page);
+  const over = {
+    x: (rect.left + rect.right) / 2,
+    y: (rect.top + rect.bottom) / 2,
+  };
+  let gain = 1;
+  let now = await measure();
+  for (let i = 0; i < 12 && now; i++) {
+    const dx = now.x - target.x;
+    const dy = now.y - target.y;
+    if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return now;
+    await page.mouse.move(over.x, over.y);
+    await page.mouse.wheel(dx * gain, dy * gain);
+    await settle(page);
+    const next = await measure();
+    if (!next) return null;
+    const moved = Math.hypot(now.x - next.x, now.y - next.y);
+    const asked = Math.hypot(dx, dy) * gain;
+    if (i === 0 && moved > 0.5) gain = asked / moved;
+    now = next;
+  }
+  return now;
+}
+
+/**
+ * Brings `id` to the middle of the canvas at `zoom` and returns its screen centre, or null when it
+ * is not drawn. Fit view first (any earlier pan or zoom is undone), then a Ctrl+wheel to 100%
+ * anchored on the object, a wheel pan to the middle, and the zoom level anchored on it.
+ */
 async function prepare(page, canvas, zoom, id) {
   await canvas.focus();
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+1");
-  await frames(page, 3);
-  // Selecting from the outline keeps the object in view at 100% (it centres it when it is off).
-  await page
-    .getByRole("button", { name: new RegExp(`: ${id}$|${id}`) })
-    .first()
-    .click({ timeout: 2000 })
-    .catch(() => {});
-  await frames(page, 3);
-  const at = await nodeCentre(page, id);
-  await setZoom(page, zoom, at ?? undefined);
+  await page.keyboard.press("Control+0");
+  const fitted = await settle(page);
+  const here = await nodeCentre(page, id);
+  if (!here || !fitted) return null;
+  if (Math.abs(fitted.k - 1) > 0.005) {
+    // flow's Ctrl+wheel maths: deltaY d scales by 2^(-d/50) (see wheelZoom).
+    await wheelZoom(page, here, 50 * Math.log2(fitted.k));
+    await settle(page);
+  }
+  const rect = await canvasRect(page);
+  const middle = {
+    x: (rect.left + rect.right) / 2,
+    y: (rect.top + rect.bottom) / 2,
+  };
+  if (!(await panUntil(page, () => nodeCentre(page, id), middle))) return null;
+  await setZoom(page, zoom, (await nodeCentre(page, id)) ?? undefined);
   return nodeCentre(page, id);
+}
+
+/**
+ * A pane point to start a pan or marquee from. A dense board can cover the whole canvas at 100%:
+ * then the board's bottom-right corner is panned to 260 x 200 px inside the canvas corner, so the
+ * gesture starts just past the board and sweeps over its last objects.
+ */
+async function paneStart(page) {
+  const found = await panePoint(page);
+  if (found) return found;
+  const rect = await canvasRect(page);
+  const corner = () =>
+    page.evaluate(() => {
+      const nodes = [...document.querySelectorAll(".react-flow__node")];
+      if (nodes.length === 0) return null;
+      let x = -Infinity;
+      let y = -Infinity;
+      for (const n of nodes) {
+        const b = n.getBoundingClientRect();
+        x = Math.max(x, b.right);
+        y = Math.max(y, b.bottom);
+      }
+      return { x, y };
+    });
+  await panUntil(page, corner, { x: rect.right - 260, y: rect.bottom - 200 });
+  return panePoint(page);
+}
+
+/** What a gesture changed: the viewport, the subject's box and whether a marquee is drawn. */
+const probe = (page, id) =>
+  page.evaluate((id) => {
+    const style = document.querySelector(".react-flow__viewport")?.style
+      .transform;
+    const el = document.querySelector(
+      `.react-flow__node[data-id="${CSS.escape(id)}"]`,
+    );
+    const b = el?.getBoundingClientRect();
+    return {
+      viewport: style ?? null,
+      box: b ? [b.x, b.y, b.width, b.height].map(Math.round).join(",") : null,
+      size: b ? [b.width, b.height].map(Math.round).join(",") : null,
+      marquee: !!document.querySelector(".react-flow__selection"),
+    };
+  }, id);
+
+/** Null when the gesture did what it is named for, else why the run does not count. */
+function noEffect(gesture, before, during, after) {
+  if (gesture === "drag" && after.box === before.box)
+    return "the drag did not move the object";
+  if (gesture === "resize" && after.size === before.size)
+    return "the resize did not change the object's size";
+  if (
+    (gesture === "pan" || gesture === "zoom") &&
+    during.viewport === before.viewport &&
+    after.viewport === before.viewport
+  )
+    return `the ${gesture} did not move the view`;
+  if (gesture === "marquee" && !during.marquee)
+    return "no selection rectangle was drawn";
+  return null;
 }
 
 /** One scripted gesture; one pointer or wheel event per animation frame for `gestureMs`. */
@@ -665,7 +782,7 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
   let press = true;
   let after = async () => {};
   if (gesture === "marquee" || gesture === "pan") {
-    start = await panePoint(page);
+    start = await paneStart(page);
     if (!start) return { skipped: "no empty pane point to start from" };
     if (gesture === "pan") {
       await page.keyboard.press("h");
@@ -688,6 +805,13 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
   }
   const radius = 90;
   const ms = config.gestureMs;
+  const before = await probe(page, subject);
+  let during = null;
+  let end = null;
+  // One reading in the middle of the gesture: a marquee is only drawn while the button is down.
+  const look = async (t) => {
+    if (!during && t > ms / 2) during = await probe(page, subject);
+  };
   await page.evaluate(() => {
     const rec = window.__wb;
     rec.first = null;
@@ -724,17 +848,21 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
       }
       await page.mouse.wheel(0, sign * 12);
       await frames(page, 1);
+      await look(t);
     }
+    end = await probe(page, subject);
     await page.keyboard.up("Control");
   } else {
-    const p0 = place(0);
-    await page.mouse.move(p0.x, p0.y);
+    // Press on the start point itself (the handle, the object or the pane), then follow the path.
+    await page.mouse.move(start.x, start.y);
     if (press) await page.mouse.down({ button: "left" });
     while (Date.now() - t0 < ms) {
       const p = place(Date.now() - t0);
       await page.mouse.move(p.x, p.y);
       await frames(page, 1);
+      await look(Date.now() - t0);
     }
+    end = await probe(page, subject);
     await page.mouse.up({ button: "left" });
     await after();
   }
@@ -759,6 +887,8 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
   await frames(page, 2);
   if (data.first === null)
     return { skipped: "the gesture sent no pointer or wheel event" };
+  const missed = noEffect(gesture, before, during ?? end, end);
+  if (missed) return { skipped: missed };
   const gaps = data.frames.slice(1).map((t, i) => t - data.frames[i]);
   return {
     windowMs: round(data.last - data.first),
@@ -831,6 +961,10 @@ async function feedbackSamples(page, canvas, action) {
   const targets = clickable.filter((c) => !/^f|^fr/.test(c.id)).slice(0, 2);
   if (targets.length < 2)
     targets.push(...clickable.slice(0, 2 - targets.length));
+  if (targets.length === 0)
+    throw new Error(
+      `feedback ${action}: no object is drawn clear of the canvas edge to click`,
+    );
   const arm = (moveOnly = false) =>
     page.evaluate((moveOnly) => {
       const rec = window.__wb;
@@ -859,8 +993,9 @@ async function feedbackSamples(page, canvas, action) {
     try {
       if (action === "select") {
         // Start from an empty selection: click empty canvas, then press the object.
-        const empty = await panePoint(page);
-        if (empty) await page.mouse.click(empty.x, empty.y);
+        // Escape empties the selection (a pane click finds no pane on a dense board).
+        await canvas.focus();
+        await page.keyboard.press("Escape");
         await frames(page, 3);
         await page.mouse.move(a.x, a.y);
         await frames(page, 2);
@@ -876,8 +1011,9 @@ async function feedbackSamples(page, canvas, action) {
         samples.push(await collect());
         await page.keyboard.press("Control+z");
       } else if (action === "drag-begin") {
-        const empty = await panePoint(page);
-        if (empty) await page.mouse.click(empty.x, empty.y);
+        // Escape empties the selection (a pane click finds no pane on a dense board).
+        await canvas.focus();
+        await page.keyboard.press("Escape");
         await frames(page, 3);
         await page.mouse.move(b.x, b.y);
         await page.mouse.down();

@@ -2170,7 +2170,7 @@ function GuideOverlay({ guides }: { guides: BoardGuide[] }) {
                     x={mid}
                     y={c - 6}
                     textAnchor="middle"
-                    className="fill-primary text-[11px] tabular-nums"
+                    className="fill-primary text-xs tabular-nums"
                   >
                     {guide.gap}
                   </text>
@@ -2185,7 +2185,7 @@ function GuideOverlay({ guides }: { guides: BoardGuide[] }) {
                   <text
                     x={c + 6}
                     y={mid + 4}
-                    className="fill-primary text-[11px] tabular-nums"
+                    className="fill-primary text-xs tabular-nums"
                   >
                     {guide.gap}
                   </text>

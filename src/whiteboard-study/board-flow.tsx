@@ -424,7 +424,7 @@ function Resizer({ id }: { id: string }) {
         minWidth={MIN_SIZE}
         minHeight={MIN_SIZE}
         color="var(--color-primary)"
-        handleClassName="!size-2.5 !rounded-[2px] !border-primary !bg-background"
+        handleClassName="!size-2.5 !rounded-sm !border-primary !bg-background"
         lineClassName="!border-transparent"
         onResizeStart={() => api.resizeStart(id)}
         shouldResize={(_event, params) => api.resize(id, params)}

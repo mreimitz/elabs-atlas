@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story status stamp: Draft on exports of an unpublished version"
 description: "A story exported before it is published carries a Draft stamp on every page without the author adding anything, a published one carries none, and an author can set another word such as Confidential."
 tags: ["roadmap", "DG-386"]
-timestamp: "2026-11-23T17:03:12Z"
+timestamp: "2026-12-06T19:28:42Z"
 status: "done"
 depends_on: ["DG-382"]
 mcp: "in-item"
@@ -37,6 +37,6 @@ Rescoped by the owner's answers of 2026-11-23 (log): no automatic stamp and no s
 
 - Solution: [RS-34 solutions paper](../../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), section 3.8, option C.
 - Files: `schema/story-template.v1.json`, `server/managed/story-compile.mjs` (front matter), `server/managed/routes/story-exports.mjs`, `server/managed/export-records.mjs`, the story player's print page, `server/managed/mcp/story-guide.mjs`.
-- Depends on [DG-382](../../DG-382-render-service-in-deployment/item.md): the PDF needs the render service. The design and compiler milestones can be built before it.
+- Depends on [DG-382](../DG-382-render-service-in-deployment/item.md): the PDF needs the render service. The design and compiler milestones can be built before it.
 - Decision D5 (owner 2026-11-23): no stamp by default; no new switch in the export dialog.
 - Not in this item: PPTX export ([DG-40](../../DG-40-pptx-export/item.md)); a stamp on documents or diagrams.

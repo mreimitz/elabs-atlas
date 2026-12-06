@@ -1,5 +1,9 @@
 # Hosted events for the rest and read safety nets retired Update Log
 
+## 2026-12-06
+
+* **Pilot step moved (lead decision 2026-12-06 under the owner's delegation of 2026-12-06)**: switching the production event stream on (`ATLAS_EVENT_STREAM_ENABLED` at a release, after the event-time work that this item landed) is owner and live work; it moved to DG-456 (Production readings). The item stays open for its last milestone, the route budgets and DG-62's load test.
+
 ## 2026-11-24
 
 * **"Budgets as contract": the contract half verified, the load test runnable in one command (milestone stays open)**:

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard launch acceptance"
 description: "Prove the first Whiteboard release on the integrated hosted build: user and MCP journeys, the 100-object and 500-object fixtures against the thresholds the study fixed, failed-save and retry recovery, keyboard, stylus, phone reading, both themes, scoped thumbnails, live versus approved behavior, and the paired first-use task study."
 tags: ["roadmap", "DG-544"]
-timestamp: "2026-12-05T00:44:16Z"
+timestamp: "2026-12-06T19:28:42Z"
 status: "planned"
 depends_on: ["DG-535", "DG-536", "DG-540", "DG-541", "DG-542", "DG-545", "DG-382", "DG-291"]
 mcp: "n/a: acceptance proof on the integrated build, no hosted capability"
@@ -35,7 +35,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 - Integrated proof on the final hosted build of every first-release slice: fixtures, recovery, journeys in browser and MCP, accessibility and devices, themes, scoped thumbnails, live versus approved behavior, paired first-use study. Merge ([DG-543](/Roadmap/DG-543-whiteboard-merge/item.md)) is outside the first release.
 - This item writes no feature. A failure found here is fixed in a change that names the item it belongs to, with fail-without-fix proof, and the affected line is run again.
 - **Two outside dependencies; the release waits for both** (owner decision 2026-12-05):
-  - [DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md) (render service in the deployment; active, its hosted-proof milestone open). Everything render-backed is proven locally in the earlier items; the hosted milestone above needs it.
+  - [DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md) (render service in the deployment; active, its hosted-proof milestone open). Everything render-backed is proven locally in the earlier items; the hosted milestone above needs it.
   - [DG-291](/Roadmap/DG-291-present-mode/item.md) (Present mode; active). The presenter-and-audience milestone needs it.
   - Neither proof moves to pilot acceptance and nothing ships with a named gap: this item stays open until both are retired and both milestones pass.
 
@@ -44,7 +44,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 - [DG-535](/Roadmap/DG-535-whiteboard-ink/item.md), [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md), [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md): the editing slices.
 - [DG-540](/Roadmap/DG-540-whiteboard-document-embeds/item.md): added 2026-12-05. It was reached through DG-541 before the order changed; it brings placement, layouts and the walkthrough with it.
 - [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md), [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md).
-- [DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md): hosted render proof.
+- [DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md): hosted render proof.
 - [DG-291](/Roadmap/DG-291-present-mode/item.md): added 2026-12-05 by owner decision; the presenter-and-audience proof for a board scene.
 
 ## Affected interfaces
@@ -52,7 +52,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 - `scripts/tests/managed-e2e-browser.mjs`: the Whiteboard walk steps of the earlier items, run together on the integrated build, plus one new journey step `whiteboardJourneyWalk`.
 - `scripts/tests/whiteboard-timing.mjs` and the fixtures `tests/fixtures/whiteboards/representative-v2.yaml` and `stress-v2.yaml` from [DG-532](/Roadmap/DG-532-whiteboard-editor-study/item.md), unchanged since the study (a changed fixture gets a new version and a new baseline).
 - `scripts/load-managed.mjs` for the HTTP side (board read, save, search) under the DG-62 budgets; it measures no frames.
-- The hosted deployment's render service ([DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md)).
+- The hosted deployment's render service ([DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md)).
 - Results are recorded as a finding in `docs/findings/` and a release note, written when the item is built.
 
 ## Ownership

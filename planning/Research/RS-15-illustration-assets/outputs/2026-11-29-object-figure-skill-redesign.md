@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Object figures: what the illustration skill must add"
 description: "Proposed additions to the Atlas illustration skill for wordless one-object line figures: a family selection step, a concept step with three objects, the hero and its one move, assembly planning, restraint rules, frame verification, the existing sentences that must change, what can be taught now and what must wait for the model and the engine."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-29T17:20:00Z"
+timestamp: "2026-12-06T19:29:17Z"
 status: "review"
 ---
 
@@ -173,5 +173,5 @@ Stage 0 changes no capability and could be released on its own.
 - [Live figure engine concept](2026-11-29-live-figure-engine-concept.md)
 - [Skill redesign of 2026-11-01](2026-11-01-technical-illustration-skill-redesign.md)
 - [Canonical illustration skill](../../../../mcp/skills/atlas-illustrations/SKILL.md)
-- [Focused authoring skills item](../../../Roadmap/DG-304-atlas-focused-authoring-skills/item.md)
-- [Authoring evaluation item](../../../Roadmap/DG-307-atlas-authoring-evaluation/item.md)
+- [Focused authoring skills item](../../../Roadmap/completed/DG-304-atlas-focused-authoring-skills/item.md)
+- [Authoring evaluation item](../../../Roadmap/completed/DG-307-atlas-authoring-evaluation/item.md)

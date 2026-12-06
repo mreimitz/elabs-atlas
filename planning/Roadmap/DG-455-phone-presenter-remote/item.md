@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "A follower device and a phone remote for a story"
 description: "An audience on other devices can follow a presenter, and a phone can drive a running presentation (Continue, Back, Explore and Return) and shows the presenter notes, so the presenter is not tied to the laptop."
 tags: ["roadmap", "DG-455"]
-timestamp: "2026-11-24T13:52:43Z"
+timestamp: "2026-12-06T19:29:05Z"
 status: "blocked"
 depends_on: ["DG-371"]
 mcp: "in-item"
@@ -33,7 +33,7 @@ roadmap item has no `proposed` status; it comes back only when the owner lifts t
 
 ## Contract, fixtures and scope
 
-- Moved out of [DG-371](../DG-371-autoplay-remote-audience/item.md) with its second and third
+- Moved out of [DG-371](../completed/DG-371-autoplay-remote-audience/item.md) with its second and third
   milestones (owner decisions 2026-11-24). Before work starts the owner decides the transport
   (polling a short-lived live record, or push over the change stream, which is off in production
   until the DG-339 review), the follower's access and the remote's pairing and rights (raised

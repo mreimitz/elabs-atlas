@@ -1,5 +1,14 @@
 # DC-05 log
 
+## 2026-12-06
+
+* **Increment**: Recorded DG-41 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-340 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-320 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-325 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-329 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-371 delivery in [doc.md](doc.md).
+
 ## 2026-12-02
 
 * **Increment**: Recorded DG-289 delivery in [doc.md](doc.md).

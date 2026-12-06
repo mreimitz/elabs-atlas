@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-05T00:44:16Z"
+timestamp: "2026-12-06T19:29:03Z"
 status: "active"
 ---
 
@@ -23,7 +23,7 @@ The owner authorized implementation with subagents on 2026-10-02. DG-71 and DG-5
 
 **First Azure deployment is a small employee pilot (owner decision 2026-10-05).** Browser editing of managed diagrams ([DG-100](../completed/DG-100-browser-editing-of-managed/item.md)) is built first, because the hosted app could otherwise only show diagrams; hosted editing autosaves on change as local mode does (owner decision, same day, accepting many small revisions). The pilot then follows [Deploy Atlas to Azure](../../../docs/deploy-to-azure.md) once the G-AZURE, G-IDENTITY, G-DEPLOYMENT and G-OPS approvals exist. The other V1 items reach the pilot through automatic releases; DG-83 still gates the full V1 acceptance and handover.
 
-**One hosted runtime (owner decision 2026-10-10).** The file-based local mode is retired: everyone, the owner included, runs the hosted server, locally through `pnpm dev:managed` with test sign-in. Before anything local-only is removed, hosted Atlas gains what only local mode had: copies and starter content on every server ([DG-109](../completed/DG-109-hosted-copies-and-starter-content/item.md); no per-person copy limit, same starter content everywhere), the component lifecycle ([DG-110](../completed/DG-110-hosted-component-lifecycle/item.md)), the remaining browser features ([DG-111](../completed/DG-111-hosted-ui-feature-parity/item.md)) and MCP parity ([DG-112](../completed/DG-112-hosted-mcp-parity/item.md)). [DG-113](../DG-113-retire-local-file-mode/item.md) then removes local mode, and its CI parity guard starts immediately. PRODUCT.md policy N2 and release gate 8 change with DG-113.
+**One hosted runtime (owner decision 2026-10-10).** The file-based local mode is retired: everyone, the owner included, runs the hosted server, locally through `pnpm dev:managed` with test sign-in. Before anything local-only is removed, hosted Atlas gains what only local mode had: copies and starter content on every server ([DG-109](../completed/DG-109-hosted-copies-and-starter-content/item.md); no per-person copy limit, same starter content everywhere), the component lifecycle ([DG-110](../completed/DG-110-hosted-component-lifecycle/item.md)), the remaining browser features ([DG-111](../completed/DG-111-hosted-ui-feature-parity/item.md)) and MCP parity ([DG-112](../completed/DG-112-hosted-mcp-parity/item.md)). [DG-113](../completed/DG-113-retire-local-file-mode/item.md) then removes local mode, and its CI parity guard starts immediately. PRODUCT.md policy N2 and release gate 8 change with DG-113.
 
 **Three areas (owner decision 2026-10-10, evening).** Content is organised as Personal (permanent Diagrams and Components folders plus the person's own folders), Shared (folders the person was invited to) and Public (one administrator-owned area per server with the fixed folders Diagrams, Components, Templates, Examples and Catalog). Publishing means proposing a Personal document into a Public folder for administrator approval in Review; Review and Trash close the sidebar above the account footer and Recent is removed. [DG-126](../completed/DG-126-public-area-personal-folders/item.md) built the areas, [DG-127](../completed/DG-127-sidebar-personal-shared-public/item.md) reorganised the sidebar and [DG-128](../completed/DG-128-publish-into-public-folders/item.md) lets proposals create new Public documents; all three are in main and retired (2026-10-11). The in-place Docker Desktop upgrade was dropped because Atlas is live on Azure (owner decision 2026-10-11). [DG-129](../completed/DG-129-catalog-as-governed-documents/item.md) moved the catalog into the same model and was retired on 2026-10-26, accepted as built; the plan is [2026-10-10-personal-shared-public-areas-plan.md](2026-10-10-personal-shared-public-areas-plan.md).
 
@@ -183,11 +183,11 @@ authoring items, in dependency order:
 
 | Step | Items | Exit |
 | --- | --- | --- |
-| 1 | [DG-320](../DG-320-design-theme-seams/item.md) | Schemas, kinds, Design root, shipped base theme 1.0.0 |
+| 1 | [DG-320](../completed/DG-320-design-theme-seams/item.md) | Schemas, kinds, Design root, shipped base theme 1.0.0 |
 | 2 | [DG-321](../completed/DG-321-theme-resolution-versions/item.md), [DG-322](../completed/DG-322-design-area-prototype/item.md) | One resolution rule; prototype approved by the owner and the design critic |
 | 3 | [DG-323](../completed/DG-323-migrate-to-themes/item.md) | Corporate theme as tenant default, no visible change |
-| 4 | [DG-324](../DG-324-diagrams-illustrations-read-theme/item.md), [DG-325](../DG-325-design-area-screens/item.md) | Diagrams and illustrations read their theme; Design area readable |
-| 5 | [DG-326](../DG-326-design-review-impact/item.md), [DG-329](../DG-329-design-picker-defaults/item.md) | Reviewed versions with impact report; authors pick designs |
+| 4 | [DG-324](../DG-324-diagrams-illustrations-read-theme/item.md), [DG-325](../completed/DG-325-design-area-screens/item.md) | Diagrams and illustrations read their theme; Design area readable |
+| 5 | [DG-326](../DG-326-design-review-impact/item.md), [DG-329](../completed/DG-329-design-picker-defaults/item.md) | Reviewed versions with impact report; authors pick designs |
 | 6 | [DG-327](../completed/DG-327-theme-story-design-editor/item.md) | Theme and story design editor (after DG-225) |
 | 7 | [DG-328](../completed/DG-328-document-design-artwork-editor/item.md) | Document design and artwork editor; DG-178 retired |
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story player v2: one bar, the pad and two-direction navigation"
 description: "Reading and presenting look like the v2 target: one bar above the scene and one line below, a pad that shows the four directions (along the route, down into a detour, up out of it), and a presenter view without panels or splitters."
 tags: ["roadmap", "DG-412"]
-timestamp: "2026-12-02T04:57:56Z"
+timestamp: "2026-12-06T19:29:05Z"
 status: "done"
 depends_on: ["DG-411"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
@@ -40,4 +40,4 @@ Measured on 2026-11-22 at 1440x900: the reader stacks five bars and shows the dr
 - Owner decisions still open, built as the default until he says otherwise: right inside a detour returns to its scene; the flow in the reader opens on demand; "Create follow-up draft" moves into the More menu; the end-of-route card becomes one line.
 - Acceptance is visual and runs once, at the end, as in DG-411.
 - Takes over the chrome of [DG-364](../DG-364-one-player/item.md): its session, audience window and timing behaviour stay.
-- Not in this item: autoplay and remote audience ([DG-371](../../DG-371-autoplay-remote-audience/item.md)); the presenter on a phone (not designed).
+- Not in this item: autoplay and remote audience ([DG-371](../DG-371-autoplay-remote-audience/item.md)); the presenter on a phone (not designed).

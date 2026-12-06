@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-02T11:23:15Z"
+timestamp: "2026-12-06T19:29:22Z"
 status: "current"
 ---
 
@@ -323,6 +323,76 @@ Completed 2026-11-02. Roadmap item: [DG-299](/Roadmap/completed/DG-299-catalog-t
 - `server/managed/area-slots.mjs, server/managed/catalog-services.mjs, server/managed/catalog-publisher.mjs, server/managed/catalog-documents.mjs, server/managed/migrations/064-catalog-area.sql`
 - `src/catalog/catalog-access.ts, src/catalog/use-catalog-editable.ts, src/explorer/explorer-catalog.ts, src/explorer/catalog-new-items.tsx`
 
+### DG-302 — Atlas authoring package and canonical skill distribution
+
+Completed 2026-12-06. Roadmap item: [DG-302](/Roadmap/completed/DG-302-atlas-authoring-package/item.md).
+
+**Shipped:** A versioned authoring package with canonical skills, thin generated client adapters, immutable releases, install, upgrade and rollback.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-303 — Discover authoring capabilities and version compatibility
+
+Completed 2026-12-06. Roadmap item: [DG-303](/Roadmap/completed/DG-303-atlas-authoring-capabilities/item.md).
+
+**Shipped:** A versioned capability contract served by authoring capabilities, with a conservative fallback for older servers and drift snapshots.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-304 — Focused Atlas authoring skills with shared workflow rules
+
+Completed 2026-12-06. Roadmap item: [DG-304](/Roadmap/completed/DG-304-atlas-focused-authoring-skills/item.md).
+
+**Shipped:** Focused Atlas authoring skills with shared workflow rules, parsed examples and validated links.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The frozen routing evaluation with a real client is in DG-456 (G-AZURE and G-DEPLOYMENT)
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-306 — Build and preview illustrations through hosted MCP
+
+Completed 2026-12-06. Roadmap item: [DG-306](/Roadmap/completed/DG-306-atlas-hosted-illustration-builder/item.md).
+
+**Shipped:** A hosted illustration builder: bounded build, validate and inline preview with governed save and edit.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-307 — Cross-client authoring evaluation and release evidence
+
+Completed 2026-12-06. Roadmap item: [DG-307](/Roadmap/completed/DG-307-atlas-authoring-evaluation/item.md).
+
+**Shipped:** The cross-client evaluation harness: frozen benchmark, adapters, validators and review assembler.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The 192-cell comparison, the hosted 24-task guidance benchmark and the routing evaluation are in DG-456 (G-AZURE and G-DEPLOYMENT)
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-313 — MCP picture upload
 
 Completed 2026-11-24. Roadmap item: [DG-313](/Roadmap/completed/DG-313-mcp-picture-upload/item.md).
@@ -374,6 +444,20 @@ Completed 2026-11-12. Roadmap item: [DG-332](/Roadmap/completed/DG-332-mcp-call-
 **Planned vs delivered:** Timed-out DB proof and one-batch component summaries moved to DG-343 (Timeouts proven).
 
 **Known gaps:** 14-day live p50 and image_create error share moved to DG-123. Proof runs on merged main: supervisor.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-333 — MCP served guidance and skill
+
+Completed 2026-12-06. Roadmap item: [DG-333](/Roadmap/completed/DG-333-mcp-served-guidance/item.md).
+
+**Shipped:** The hosted server serves its own guidance: a guide facade per kind with worked examples, a generated tool table, and a downloadable skill package whose version equals the tool contract.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The hosted 24-task guidance benchmark is in DG-456 (G-AZURE and G-DEPLOYMENT)
 
 **Where the code lives:**
 
@@ -546,6 +630,20 @@ Completed 2026-12-02. Roadmap item: [DG-472](/Roadmap/completed/DG-472-figure-mo
 - `src/spec/dialect/`
 - `server/managed/illustration-build-services.mjs`
 - `server/managed/mcp/illustration-tools.mjs`
+
+### DG-481 — Search: MCP find with evidence
+
+Completed 2026-12-06. Roadmap item: [DG-481](/Roadmap/completed/DG-481-search-mcp-find-evidence/item.md).
+
+**Shipped:** The MCP find tool answers with ranked items, evidence parts, stage, corrected word and a hint, and takes mode, partTypes, tags, dates and area (tool contract 4.20.0).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-493 — Pins: a person's own shortcuts on Home
 

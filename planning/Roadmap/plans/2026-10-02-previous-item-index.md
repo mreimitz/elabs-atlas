@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "apps/diagram — roadmap"
 description: "Superseded roadmap index from before the 2026-10-02 replan."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-02T08:23:20Z"
+timestamp: "2026-12-06T19:28:36Z"
 status: "archived"
 ---
 
@@ -104,7 +104,7 @@ v1 (DG-01 … DG-19) is done. Track 2 turns the MVP into **Atlas**. Same rules: 
 | [DG-36](../completed/DG-36-visual-layer/item.md) | 3    | Visual layer in the dialect: `visual:` block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog `capability` field | DG-26, DG-24 | visual-lens §3, §6 | done (R1, 753a4dd5) |
 | [DG-37](../completed/DG-37-style-system/item.md) | 3    | Style system: profile schema + loader + cascade (theme → workspace → folder → diagram), four box anatomies, lens renderers, profile linter; `atlas-clean` / `atlas-visual` / `org-marketecture` | DG-36, DG-20, DG-21 | style-system §2, §4 | done (R1, ac5033de) |
 | [DG-38](../completed/DG-38-lens-switch/item.md) | 3    | Lens switch: Technical \| Visual, profile chip (view-only swap, Apply to…), lane layout, **the smooth animated lens transition (S10, choreography §7)**, box hover/⌥-click, export/present honour the lens | DG-37, DG-27, DG-31 | visual-lens §5, style-system §7 | done (R1, ac5033de) |
-| [DG-41](../DG-41-styles-page/item.md) | 3    | Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP `style.*`; completions | DG-37, DG-22 | style-system §3 | planned |
+| [DG-41](../completed/DG-41-styles-page/item.md) | 3    | Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP `style.*`; completions | DG-37, DG-22 | style-system §3 | planned |
 | [DG-42](../DG-42-theme-bindings/item.md) | 3    | Theme bindings: hero + default profiles per theme family (S1); AWS/Azure/GCP families app-side (S2); neutral owner colouring (S3) | DG-37 | style-system §6 | planned |
 | [DG-39](../DG-39-vendor-profiles/item.md) | 4    | Vendor profiles from public material (SAP repo first, AWS, Azure, GCP; Databricks pill set); the organization deck's 11 diagrams reproduced side by side (on-brand acceptance) | DG-38, DG-42 | style-system §1, §4, S6, S7 | planned |
 | [DG-40](../DG-40-pptx-export/item.md) | 4    | PPTX export with editable shapes (pptxgenjs), one slide per diagram or story step, both lenses | DG-38 | S9 | planned |
@@ -119,7 +119,7 @@ v1 (DG-01 … DG-19) is done. Track 2 turns the MVP into **Atlas**. Same rules: 
 | [DG-63](../DG-63-first-library-harvest/item.md) | 4 | First library harvest track (P4) proposed from the inventory; app re-pointed at library versions as they land | DG-27, DG-28, DG-19 | N10 | planned |
 | [DG-64](../completed/DG-64-security-hardening/item.md) | 4 | Security hardening: markdown without raw HTML, SVG sanitising, limits, CSP, MCP 'text is data' | DG-25, DG-35, DG-43 | N5 | planned |
 | [DG-65](../completed/DG-65-data-classification-retention/item.md) | 5 | Data classification & retention; DPA-ready data-handling doc | DG-57, DG-56 | N8 | planned |
-| [DG-34](../DG-34-closure/item.md) | 4    | Closure: examples rebuilt as Atlas showcases (one composite landscape, one story with 6 steps, one phased migration), harvest inventory v2, plan §9 assumptions confirmed, maintainer acceptance | all incl. DG-36…42 | — | planned |
+| [DG-34](../completed/DG-34-closure/item.md) | 4    | Closure: examples rebuilt as Atlas showcases (one composite landscape, one story with 6 steps, one phased migration), harvest inventory v2, plan §9 assumptions confirmed, maintainer acceptance | all incl. DG-36…42 | — | planned |
 
 ### Waves
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-05T12:30:00Z"
+timestamp: "2026-12-06T20:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -54,6 +54,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner reviews the design of the story studio (from DG-293)
 - [ ] The owner's own recording for the story pilot is made (from DG-225)
 - [ ] The owner reviews the named frames of the spike subject, the line compute store figure model (the assembly at a quarter, a half and three quarters and the hero in its click state, from `illustration_preview` with that model as `figure`); the unit tests prove them deterministic and correctly ordered, no person has looked at them (from DG-472)
+- [ ] The owner approves the look of the Design area's read screens and of the story and document design and theme pickers against the approved prototype, from the screenshot sets of `designAreaWalk` and `designPickerWalk`; no design-critic PASS was logged after the last correction of either item (from DG-325, DG-329)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 
@@ -115,6 +116,9 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The edition template's smoke step (`edition-template/smoke.sh`) on a working Docker engine: the built tag's throwaway `deploy/compose` stack answers `/health/ready` and is torn down (DG-393 acceptance 5; the local run stopped at a hung certificate container) (from DG-393)
 - [ ] The edition template's push and deploy steps live: `push.sh` pushes a C6 tag to a registry and prints its digest, and `deploy/compose/deploy.sh` deploys by that digest; the app container's image reference equals the `<image>@sha256:` reference the script compares, so far seen only with a stubbed docker (from DG-393)
 - [ ] The edition template's compose stack with its host port published and the render service's outbound route open (the local proof made both networks internal, so neither was exercised), and build step 1 with a builder pulled by its registry digest, which needs a published builder (from DG-393)
+- [ ] The frozen routing evaluation of at least 20 task prompts (24 in DG-304's benchmark) runs with a real client that is signed in, and every case resolves to the intended workflow or an ambiguity question with no unrelated write (from DG-304)
+- [ ] The 192-cell comparison of the coding-capable and MCP-only authoring clients (broad skill against the focused package) runs with eligible client and model identities, with the benchmark and harness from the source repository, where the frozen task set and its adapters live; this checkout holds none of them (from DG-307)
+- [ ] The hosted guidance benchmark of 24 tasks runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts, at least 20 of 24 completed within two rounds, and the finding is appended to `docs/findings` (from DG-307, DG-333)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 
@@ -145,6 +149,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The 14-day live p50 of workspace_tree, component_list and diagram_write is under 3 s and the image_create error share under 2 percent (from DG-332)
 - [ ] The owner's real folder of more than 50 documents publishes on production in batches (from DG-341)
 - [ ] A cold first call of the story verb render on the live server answers with renders, not timed-out, within the 45 s long-call budget, and the production proxy lets a 45 s answer through (from DG-465)
+- [ ] The production event stream is switched on: `ATLAS_EVENT_STREAM_ENABLED` is set at a release, and an idle page then issues no periodic API reads while the stream is up (from DG-339; DG-339 stays open)
 
 ### Other
 

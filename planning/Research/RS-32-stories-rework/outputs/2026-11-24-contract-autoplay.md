@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Contract: autoplay"
 description: "How long each scene shows when a story plays by itself, where that is written, how a session turns autoplay and loop on without changing the story, and the pause control. The owner answered both open questions on 2026-11-24."
 tags: ["research", "output", "RS-32", "contract"]
-timestamp: "2026-11-24T14:56:13Z"
+timestamp: "2026-12-06T19:29:05Z"
 status: "review"
 ---
 
@@ -95,5 +95,5 @@ browser; it gets no MCP tool (an MCP client reads the story with `read`).
 - [Contract: motion](2026-11-21-contract-motion.md), section 2 (which transition plays).
 - [Dialect v1](../../../../docs/dialect-v1.md), the diagram walkthrough's step `duration`.
 - [Story envelope](../../../../docs/story-envelope.md), scene keys.
-- [DG-371](../../../Roadmap/DG-371-autoplay-remote-audience/item.md) and
+- [DG-371](../../../Roadmap/completed/DG-371-autoplay-remote-audience/item.md) and
   [DG-455](../../../Roadmap/DG-455-phone-presenter-remote/item.md).

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Search: order and how one orchestrator runs it"
 description: "Delivery order of DG-478 to DG-486 (index the missing text, the part index, the ranked query, MCP find with evidence, the search modal in four items, ranked comments), their dependencies, the batches one orchestrator can run, the wireframe package the modal items build to, the points the owner has not yet confirmed, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-02T14:27:16Z"
+timestamp: "2026-12-06T19:29:22Z"
 status: "planned"
 ---
 
@@ -22,7 +22,7 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 | 3 | [DG-480](../completed/DG-480-search-ranked-query/item.md) Ranked query and the search answer | DG-479 | Contracts 2 and 3 (HTTP): tiers, ladder, evidence, counts, timeline, tag counts, scope in SQL. | follow-up DG-481 |
 | 3a | [DG-500](../completed/DG-500-search-exact-counts-from/item.md) Exact counts from stored closure targets | DG-480 | Counts, timeline and tag counts include documents with parts again, never one the caller cannot open (owner 2026-11-30, "Safe now, exact later"). | n/a |
 | 3b | [DG-503](../DG-503-search-faster-permission-check/item.md) Faster permission check for a results page | DG-480 | The page check costs at most about 5 ms, so a one-word search meets 20 ms with it (owner 2026-12-01, "Land now, speed up later"). | n/a |
-| 4 | [DG-481](../DG-481-search-mcp-find-evidence/item.md) MCP find with evidence | DG-480 | Contract 3 (MCP): `find` with parts, stage, hint, mode, dates, tags. | in-item |
+| 4 | [DG-481](../completed/DG-481-search-mcp-find-evidence/item.md) MCP find with evidence | DG-480 | Contract 3 (MCP): `find` with parts, stage, hint, mode, dates, tags. | in-item |
 | 5 | [DG-482](../completed/DG-482-search-modal-frame/item.md) Search modal: frame, results and preview | DG-480, DG-500 | Contract 4: the one search surface, built to the wireframes. | n/a |
 | 6 | [DG-483](../completed/DG-483-search-modal-filters/item.md) Search modal: tags, time range and scope filters | DG-482 | Tags chip with counts, the timeline with the Updated/Created switch, the In chip. | n/a |
 | 7 | [DG-484](../completed/DG-484-search-open-and-open-tab/item.md) Search modal: Open and Open tab | DG-482 | Open lands on the first finding and marks it; Open tab keeps the search open. | n/a |

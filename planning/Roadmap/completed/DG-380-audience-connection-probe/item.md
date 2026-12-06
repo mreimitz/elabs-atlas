@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Audience window: the connection state is proven by the audience"
 description: "The audience window shows \"Reconnecting…\" only when the presenter is really gone and clears it on the presenter's first answer: a covered or backgrounded control window never raises the label, and a closed one raises it within about three seconds."
 tags: ["roadmap", "DG-380"]
-timestamp: "2026-11-23T12:40:51Z"
+timestamp: "2026-12-06T19:29:05Z"
 status: "done"
 mcp: "n/a: the presenting channel between two browser windows, no hosted capability"
 ---
@@ -35,4 +35,4 @@ Reported in the review of 2026-11-20: with the audience in fullscreen the label 
 - Solution: [RS-34 solutions paper](../../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), section 3.5, option C (the visible window does the asking).
 - Files: `src/story-player/present/channel.ts` (`SILENCE_MS`, the follower's `state` and `ping` cases, the presenter's answer to `hello`), `src/story-player/present/audience-window.tsx`, `src/story-player/present/labels.ts`, and the channel's existing tests.
 - Order: first of the RS-34 items. No dependency and no open decision.
-- Not in this item: a Web Lock or a worker timer for the presenter (only if the browser run shows the hidden control page frozen outright); remote audiences ([DG-371](../../DG-371-autoplay-remote-audience/item.md)).
+- Not in this item: a Web Lock or a worker timer for the presenter (only if the browser run shows the hidden control page frozen outright); remote audiences ([DG-371](../DG-371-autoplay-remote-audience/item.md)).

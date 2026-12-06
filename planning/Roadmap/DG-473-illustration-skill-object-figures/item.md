@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Illustration skill: object figures"
 description: "An external client asked for an object figure chooses that family, sends one plan message with three concepts, and after confirmation produces the figure with the named evidence. Explanations and technical assemblies keep their existing workflow."
 tags: ["roadmap", "DG-473"]
-timestamp: "2026-12-02T11:23:15Z"
+timestamp: "2026-12-06T19:29:17Z"
 status: "active"
 depends_on: []
 mcp: "in-item"
@@ -53,7 +53,7 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 
 ## Relation to open items
 
-[DG-304](../DG-304-atlas-focused-authoring-skills/item.md) owns the focused skills and [DG-307](../DG-307-atlas-authoring-evaluation/item.md) the cross-client evaluation; record this item's evidence in the form DG-307 uses.
+[DG-304](../completed/DG-304-atlas-focused-authoring-skills/item.md) owns the focused skills and [DG-307](../completed/DG-307-atlas-authoring-evaluation/item.md) the cross-client evaluation; record this item's evidence in the form DG-307 uses.
 
 ## Delivery track
 

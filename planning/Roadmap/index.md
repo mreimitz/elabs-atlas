@@ -7,7 +7,6 @@
 ## Sections
 
 * [Completed Roadmap Items](completed/) - Browse completed roadmap items.
-* [Retire local file mode and guard hosted parity](DG-113-retire-local-file-mode/) - Browse retire local file mode and guard hosted parity.
 * [Permanent purge under approved retention](DG-125-permanent-purge/) - Browse permanent purge under approved retention.
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
@@ -20,47 +19,28 @@
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.
 * [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.
-* [Atlas authoring package and canonical skill distribution](DG-302-atlas-authoring-package/) - Browse atlas authoring package and canonical skill distribution.
-* [Discover authoring capabilities and version compatibility](DG-303-atlas-authoring-capabilities/) - Browse discover authoring capabilities and version compatibility.
-* [Focused Atlas authoring skills with shared workflow rules](DG-304-atlas-focused-authoring-skills/) - Browse focused atlas authoring skills with shared workflow rules.
 * [Versioned standalone illustration authoring toolkit](DG-305-atlas-illustration-toolkit/) - Browse versioned standalone illustration authoring toolkit.
-* [Build and preview illustrations through hosted MCP](DG-306-atlas-hosted-illustration-builder/) - Browse build and preview illustrations through hosted mcp.
-* [Cross-client authoring evaluation and release evidence](DG-307-atlas-authoring-evaluation/) - Browse cross-client authoring evaluation and release evidence.
-* [Announcement emails to all Atlas users](DG-312-announcement-emails/) - Browse announcement emails to all atlas users.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
-* [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
-* [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
 * [Drafts, review and impact report for themes and designs](DG-326-design-review-impact/) - Browse drafts, review and impact report for themes and designs.
-* [Design and theme picker, defaults, Properties › Design](DG-329-design-picker-defaults/) - Browse design and theme picker, defaults, properties › design.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
-* [MCP served guidance and skill](DG-333-mcp-served-guidance/) - Browse mcp served guidance and skill.
 * [Hosted reads decide access once per request and read in sets](DG-337-hosted-reads-access-once-per-request/) - Browse hosted reads decide access once per request and read in sets.
 * [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.
-* [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
-* [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
-* [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
-* [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
-* [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
-* [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [SCIM provisioning](DG-400-scim-provisioning/) - Browse scim provisioning.
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
-* [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [A follower device and a phone remote for a story](DG-455-phone-presenter-remote/) - Browse a follower device and a phone remote for a story.
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Illustration skill: object figures](DG-473-illustration-skill-object-figures/) - Browse illustration skill: object figures.
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
-* [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
-* [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Search highlights readable in the dark theme](DG-527-search-highlights-readable-in/) - Browse search highlights readable in the dark theme.
 * [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.
 * [Real-time collaboration across Atlas assets](DG-530-real-time-asset-collaboration/) - Browse real-time collaboration across atlas assets.
@@ -103,10 +83,9 @@
 * [Design pictures resolve through their own theme](DG-569-design-pictures-resolve-through/) - Browse design pictures resolve through their own theme.
 * [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
 * [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
+* [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.
-* [Protected backups and verified one-hour/four-hour recovery](DG-80-backup-restore/) - Browse protected backups and verified one-hour/four-hour recovery.
-* [Operational telemetry, audit, alerting, and service ownership](DG-81-managed-observability/) - Browse operational telemetry, audit, alerting, and service ownership.
 * [Present mode as cinema](DG-87-ui-present-mode-cinema/) - Browse present mode as cinema.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

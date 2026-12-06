@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-05T20:43:08Z"
+timestamp: "2026-12-06T19:28:53Z"
 status: "current"
 ---
 
@@ -1852,6 +1852,20 @@ Completed 2026-11-02. Roadmap item: [DG-311](/Roadmap/completed/DG-311-product-p
 - `src/managed/profile/`
 - `server/managed/image-asset-services.mjs`
 
+### DG-312 — Announcement emails to all Atlas users
+
+Completed 2026-12-06. Roadmap item: [DG-312](/Roadmap/completed/DG-312-announcement-emails/item.md).
+
+**Shipped:** An administrator writes, previews, test-sends and sends an Atlas announcement email to every user in batches with history and retry of failed batches.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A real send to a live mailbox is in DG-456 (G-AZURE and G-DEPLOYMENT)
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-314 — MCP product facts and catalog tools
 
 Completed 2026-11-05. Roadmap item: [DG-314](/Roadmap/completed/DG-314-mcp-product-facts-and/item.md).
@@ -1959,6 +1973,20 @@ Completed 2026-11-24. Roadmap item: [DG-338](/Roadmap/completed/DG-338-hosted-fr
 
 - `server/managed/`
 - `src/managed/`
+
+### DG-34 — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance
+
+Completed 2026-12-06. Roadmap item: [DG-34](/Roadmap/completed/DG-34-closure/item.md).
+
+**Shipped:** Nothing was built: the showcases, harvest inventory v2 and recorded tour were superseded by the hosted platform, the starter content and the story pilot.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by the hosted platform, starter content and the story pilot
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-341 — Publish big folders to Public in batches
 
@@ -2154,6 +2182,20 @@ Completed 2026-11-22. Roadmap item: [DG-379](/Roadmap/completed/DG-379-reader-ch
 - `server/managed/view-services.mjs`
 - `src/managed/document-web/since-visit.tsx`
 
+### DG-382 — Render service in the hosted deployment
+
+Completed 2026-12-06. Roadmap item: [DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md).
+
+**Shipped:** A deployment made from the repository runs the render service with internal ingress; without one every render feature answers render-unavailable (not retryable); administrators see the service state in Settings; the story guide says what a client does without a renderer.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The hosted proof of story_render on a live installation is in DG-456 (G-AZURE and G-DEPLOYMENT)
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-387 — Compare versions: scenes at full size
 
 Completed 2026-11-23. Roadmap item: [DG-387](/Roadmap/completed/DG-387-compare-scenes-full-size/item.md).
@@ -2259,6 +2301,34 @@ Completed 2026-12-02. Roadmap item: [DG-393](/Roadmap/completed/DG-393-edition-r
 **Planned vs delivered:** Delivered as planned.
 
 **Known gaps:** A smoke run of the compose stack reaching readiness on a working Docker engine, with the published host port and the render service's outbound route, moved to DG-456 (pilot acceptance); Release step 5 by digest after a registry push, and step 1 with a builder pulled by registry digest, moved to DG-456 (pilot acceptance)
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-395 — Identity port with the Entra adapter
+
+Completed 2026-12-06. Roadmap item: [DG-395](/Roadmap/completed/DG-395-identity-port-with-the/item.md).
+
+**Shipped:** Sign-in, directory lookups and readiness go through one identity port with the Entra adapter and the development sign-in as adapters, a 76-case conformance suite, and no change when no provider is configured.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-396 — Subject key for more than one identity provider
+
+Completed 2026-12-06. Roadmap item: [DG-396](/Roadmap/completed/DG-396-subject-key-for-more/item.md).
+
+**Shipped:** A person's subject records its identity provider and that provider's own subject, with an add-only migration 103, a unique index, a session recheck that reads the new columns on older schemas, and backup and restore carrying both columns.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
 
 **Where the code lives:**
 
@@ -3074,6 +3144,20 @@ Completed 2026-12-02. Roadmap item: [DG-515](/Roadmap/completed/DG-515-search-re
 - `server/managed/routes/proposals.mjs`
 - `server/managed/mcp/document-tools.mjs`
 
+### DG-518 — Read-models DB suite: XID bump too small when it runs alone or first
+
+Completed 2026-12-06. Roadmap item: [DG-518](/Roadmap/completed/DG-518-read-models-db-suite/item.md).
+
+**Shipped:** The read-models restore subtest sizes its transaction-id bump from the fresh server, so the suite passes alone and in a whole DB run.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-519 — Migration 108 fails on a legacy title over the index row limit
 
 Completed 2026-12-02. Roadmap item: [DG-519](/Roadmap/completed/DG-519-migration-108-fails-on/item.md).
@@ -3415,6 +3499,34 @@ Completed 2026-11-30. Roadmap item: [DG-78](/Roadmap/completed/DG-78-azure-infra
 
 - `infra/azure/`
 - `scripts/deploy/`
+
+### DG-80 — Protected backups and verified one-hour/four-hour recovery
+
+Completed 2026-12-06. Roadmap item: [DG-80](/Roadmap/completed/DG-80-backup-restore/item.md).
+
+**Shipped:** Nightly git backup of live documents with proposals, publications and document blocks, an operator restore tool, an Azure restore job with its own read-only key, and the recovery runbooks.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Full review-history export, restoring blocks, images, comments, tags, publications, proposals, folder requests and theme artwork, and the recovery-test alert are in DG-572; live restore drills are in DG-456 (G-OPS)
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-81 — Operational telemetry, audit, alerting, and service ownership
+
+Completed 2026-12-06. Roadmap item: [DG-81](/Roadmap/completed/DG-81-managed-observability/item.md).
+
+**Shipped:** Monitoring and ownership: an email-only alert module, PostgreSQL diagnostics, request IDs forwarded to the render and convert services, a daily database telemetry line, a read-only audit reader role, bounded retries and rate limits pinned by a test, failure injection for every log alert, an operations workbook and runbook section 10.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Alert recipients, the deployed monitoring run, the alert delivery exercise and named owners are in DG-456 (G-OPS); the recovery-test alert is in DG-572
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-82 — Optional authenticated hosted MCP using shared policy
 

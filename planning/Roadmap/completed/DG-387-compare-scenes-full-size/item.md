@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Compare versions: scenes at full size"
 description: "In Compare versions a person opens a changed scene's two versions at full size, side by side or one over the other, and steps through the changes there."
 tags: ["roadmap", "DG-387"]
-timestamp: "2026-11-23T18:05:21Z"
+timestamp: "2026-12-06T19:28:42Z"
 status: "done"
 depends_on: ["DG-382"]
 mcp: "n/a: a view of the browser's compare, no hosted capability"
@@ -34,5 +34,5 @@ Review of 2026-11-20: the compare did not show the two scenes. The pictures come
 
 - Solution: [RS-34 solutions paper](../../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), section 3.10.
 - Files: `src/history/story-scene-tiles.tsx`, `src/history/use-scene-thumbnail.ts`, `src/history/compare/visual-tab.tsx`.
-- Depends on [DG-382](../../DG-382-render-service-in-deployment/item.md) for pictures on hosted; the third milestone (saying that pictures are unavailable) does not.
+- Depends on [DG-382](../DG-382-render-service-in-deployment/item.md) for pictures on hosted; the third milestone (saying that pictures are unavailable) does not.
 - Not in this item: changed elements outlined inside the picture, which needs the element identity of [DG-366](../DG-366-element-identity/item.md) and is a later item.

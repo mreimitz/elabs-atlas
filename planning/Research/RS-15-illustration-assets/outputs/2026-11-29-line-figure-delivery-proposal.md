@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line figures and live figures: proposed item split and order"
 description: "Proposed work packages for the owner's line-figure direction of 2026-11-29, both halves: spikes first, then the kit camera and curves, the line look profile, the figure model with its hosted build, the live engine, the skill, story integration and the styles; dependencies, MCP disposition, acceptance evidence, links to open roadmap items and the decisions the owner must take before intake."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-12-02T11:23:15Z"
+timestamp: "2026-12-06T19:29:17Z"
 status: "review"
 ---
 
@@ -78,7 +78,7 @@ Details and pass conditions are in the [engine concept](2026-11-29-live-figure-e
 - **Contract.** A new model identifier; a new body in the illustration file.
 - **MCP.** In-item: `illustration_build`, `illustration_validate` and `illustration_preview` accept a figure; save through the existing diagram tools; documented row; kind guide; contract version.
 - **Depends on.** B.
-- **Touches open items.** [Hosted builder](../../../Roadmap/DG-306-atlas-hosted-illustration-builder/item.md): this is a second input kind for the same tools.
+- **Touches open items.** [Hosted builder](../../../Roadmap/completed/DG-306-atlas-hosted-illustration-builder/item.md): this is a second input kind for the same tools.
 
 ### D. Skill: object figures
 
@@ -87,7 +87,7 @@ Details and pass conditions are in the [engine concept](2026-11-29-live-figure-e
 - **Proof.** That document's acceptance, recorded per client kind.
 - **Staging.** Stage 0 (concept, object choice, hero, assembly table, restraint) needs no capability and can be released at once. Stages 1 to 3 follow B, C and E.
 - **MCP.** In-item: the skill is served through the hosted skill sources.
-- **Touches open items.** [Focused skills](../../../Roadmap/DG-304-atlas-focused-authoring-skills/item.md) and [authoring evaluation](../../../Roadmap/DG-307-atlas-authoring-evaluation/item.md).
+- **Touches open items.** [Focused skills](../../../Roadmap/completed/DG-304-atlas-focused-authoring-skills/item.md) and [authoring evaluation](../../../Roadmap/completed/DG-307-atlas-authoring-evaluation/item.md).
 
 ### E. Live figure runtime
 

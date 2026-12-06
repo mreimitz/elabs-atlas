@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Hosted events for the rest and read safety nets retired"
 description: "Comments, design state, catalog revision and inbox changes have their own event types and reader rules and reach open pages over the change stream; each withheld type (folder.policy.changed, publication.created, access.revoked, release.available) gets a rule the owner has accepted before it is delivered; the examine budget and the navigation re-read on route change become fallbacks; DG-62's load test runs on the new path and the statement budgets become contract."
 tags: ["roadmap", "DG-339"]
-timestamp: "2026-11-12T22:29:13Z"
+timestamp: "2026-12-06T20:00:00Z"
 status: "active"
 depends_on: ["DG-338"]
 effort: "M (3 days)"

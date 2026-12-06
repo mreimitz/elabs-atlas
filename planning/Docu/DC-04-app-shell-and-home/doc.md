@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-02T14:27:16Z"
+timestamp: "2026-12-06T19:28:56Z"
 status: "current"
 ---
 
@@ -61,6 +61,20 @@ Completed 2026-10-10. Roadmap item: [DG-107](/Roadmap/completed/DG-107-hosted-ui
 
 - `src/shell/document-workspace.tsx`
 - `src/state/managed-path.ts`
+
+### DG-113 — Retire local file mode and guard hosted parity
+
+Completed 2026-12-06. Roadmap item: [DG-113](/Roadmap/completed/DG-113-retire-local-file-mode/item.md).
+
+**Shipped:** Atlas has one runtime, the hosted server: the local file mode, its server, session, workspace APIs, file client and UI branches are removed, and CI builds and drives the hosted UI on every push.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The MCP client config and diagram skill check on the hosted endpoint is in DG-456 (Other)
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-140 — Document kinds, front matter and templates
 

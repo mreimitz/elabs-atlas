@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-02T13:02:11Z"
+timestamp: "2026-12-06T19:29:05Z"
 status: "current"
 ---
 
@@ -401,6 +401,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-31](..
 
 **Evidence:** DG-31.md (in the source repository)
 
+### DG-320 — Theme and design seams: schemas, kinds, slots, migrations, routes
+
+Completed 2026-12-06. Roadmap item: [DG-320](/Roadmap/completed/DG-320-design-theme-seams/item.md).
+
+**Shipped:** The design seams: theme and document-design schemas, kinds, the Design root and sections, defaults, the base theme token table and additive migrations 080 and 081.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-321 — Theme resolution, light and dark, versions across content
 
 Completed 2026-11-11. Roadmap item: [DG-321](/Roadmap/completed/DG-321-theme-resolution-versions/item.md).
@@ -444,6 +458,20 @@ Completed 2026-11-19. Roadmap item: [DG-323](/Roadmap/completed/DG-323-migrate-t
 
 - Not recorded.
 
+### DG-325 — Design area: navigation, overview and read screens
+
+Completed 2026-12-06. Roadmap item: [DG-325](/Roadmap/completed/DG-325-design-area-screens/item.md).
+
+**Shipped:** The Design area is in the main navigation with its overview and read screens for themes, artwork, story designs and document designs.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The owner's approval of the look is in DG-456 (Owner review and judgement); no design-critic PASS was logged after the last correction
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-327 — Visual editor I: theme editor and story design master and layouts
 
 Completed 2026-11-11. Roadmap item: [DG-327](/Roadmap/completed/DG-327-theme-story-design-editor/item.md).
@@ -469,6 +497,34 @@ Completed 2026-11-20. Roadmap item: [DG-328](/Roadmap/completed/DG-328-document-
 **Planned vs delivered:** DG-323 was retired into this item (owner 2026-11-19); DG-178's live-edit page design editing is delivered under review instead of live (owner decision H2).
 
 **Known gaps:** The owner approved the look of the result on 2026-11-21 (AskUserQuestion, "Yes, I approve the look"); on 2026-11-21 the owner also accepted the DG-323 machine parity result (0 differing pixels in 11 pairs) without new pictures (AskUserQuestion, "Trust the machine result"); on 2026-11-21 the owner confirmed the corporate theme 1.0.0 colour values from screenshots of every theme tab in light and dark (AskUserQuestion, "Yes, confirm colours"), so no owner step of DG-328 stays with DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-329 — Design and theme picker, defaults, Properties › Design
+
+Completed 2026-12-06. Roadmap item: [DG-329](/Roadmap/completed/DG-329-design-picker-defaults/item.md).
+
+**Shipped:** Authors pick a story or document design when creating and switch in Properties, standalone diagrams pick a theme, and content with no name uses the tenant default and says so.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The owner's approval of the look is in DG-456 (Owner review and judgement); no design-critic PASS was logged after the last correction
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-340 — Slides follow the corporate story design's contract
+
+Completed 2026-12-06. Roadmap item: [DG-340](/Roadmap/completed/DG-340-slides-follow-design-contract/item.md).
+
+**Shipped:** Nothing was built under this item: its slide-contract fixes were superseded by DG-429 and the neutral pack design.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by DG-429 and the neutral pack design
 
 **Where the code lives:**
 
@@ -632,6 +688,20 @@ Completed 2026-11-22. Roadmap item: [DG-370](/Roadmap/completed/DG-370-slide-lin
 
 - Not recorded.
 
+### DG-371 — Autoplay for unattended screens and a remote audience
+
+Completed 2026-12-06. Roadmap item: [DG-371](/Roadmap/completed/DG-371-autoplay-remote-audience/item.md).
+
+**Shipped:** A story plays by itself: per-scene durations, Play automatically, loop, a pause control and a time-left line, switched on per session.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The follower device and phone remote are DG-455
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-38 — Lens switch
 
 Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-38](../../Roadmap/completed/DG-38-lens-switch/item.md).
@@ -702,6 +772,20 @@ Completed 2026-11-23. Roadmap item: [DG-386](/Roadmap/completed/DG-386-story-sta
 - `server/managed/export-records.mjs`
 - `src/spec/story-ops/slide-ops.ts`
 - `scripts/tests/story-stamp.test.mjs`
+
+### DG-41 — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions
+
+Completed 2026-12-06. Roadmap item: [DG-41](/Roadmap/completed/DG-41-styles-page/item.md).
+
+**Shipped:** Nothing was built: a Styles page was superseded by the Design area (DG-320 to DG-329) and DG-420.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by the Design area
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-411 — Story page v2: routes as rows, a Scenes tab and the control rules
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard copy and scoped export"
 description: "Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks."
 tags: ["roadmap", "DG-542"]
-timestamp: "2026-12-05T00:35:24Z"
+timestamp: "2026-12-06T19:28:42Z"
 status: "planned"
 depends_on: ["DG-539"]
 mcp: "in-item"
@@ -109,7 +109,7 @@ Extra fixtures: `wb-walk`, `src-restricted` (DG-537, DG-539); `wb-target` (an em
 | C16 | `wb-stress` | Author | Export a 30-page PDF; ask for 31 | 30 pages within the deadline; 31 is refused before rendering with "Choose at most 30 pages." | DB suite, timing recorded |
 
 - Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.
-- Not proved here: the render service on the hosted deployment ([DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md)); the hosted run is a line of DG-544.
+- Not proved here: the render service on the hosted deployment ([DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md)); the hosted run is a line of DG-544.
 
 Proof needed: unit (remap), walk step `whiteboardCopyExportWalk`, render checks, DB (copy and export access, links), contract test with planted regression, MCP parity and negative tests.
 

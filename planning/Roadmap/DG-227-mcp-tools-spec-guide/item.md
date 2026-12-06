@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story MCP tools, story facade and authoring skill"
 description: "MCP contract §5 items 1–6 hold: the contract output validates against its JSON Schema, every edit operation has a byte-exact fixture, validate returns the expected code for every fixture, text and operation writes yield identical revisions, the guide's examples are parser-checked, and a Claude session with the tools and the skill drafts the pilot's slides 1–5 with zero errors in at most two rounds."
 tags: ["roadmap", "DG-227"]
-timestamp: "2026-11-24T09:00:00Z"
+timestamp: "2026-12-06T19:29:19Z"
 status: "active"
 depends_on: ["DG-221", "DG-223", "DG-226", "DG-334"]
 effort: "M (3 days)"
@@ -108,7 +108,7 @@ Reasons: (1) shipping `presentation_*` and renaming later would break every publ
 
 ## Amendment 2026-11-08 (owner decisions of 2026-11-08, RS-29)
 
-- **Shape.** The seven planned tools (`story_contract`, `story_read`, `story_create`, `story_write`, `story_validate`, `story_render`, `story_from_document`) become one facade tool `story` with a verb parameter (`contract`, `read`, `create`, `write`, `validate`, `render`, `from_document`), an output schema per verb and one description carrying an example per verb, on the surface shape of [DG-334](../completed/DG-334-mcp-surface-groups-facades/item.md); `spec_guide kind story` becomes the `story` topic of the `guide` facade of [DG-333](../DG-333-mcp-served-guidance/item.md), or stays `spec_guide` if DG-333 has not landed. Fixtures, byte-exact operations, validation codes and the journey 9 transcript are unchanged.
+- **Shape.** The seven planned tools (`story_contract`, `story_read`, `story_create`, `story_write`, `story_validate`, `story_render`, `story_from_document`) become one facade tool `story` with a verb parameter (`contract`, `read`, `create`, `write`, `validate`, `render`, `from_document`), an output schema per verb and one description carrying an example per verb, on the surface shape of [DG-334](../completed/DG-334-mcp-surface-groups-facades/item.md); `spec_guide kind story` becomes the `story` topic of the `guide` facade of [DG-333](../completed/DG-333-mcp-served-guidance/item.md), or stays `spec_guide` if DG-333 has not landed. Fixtures, byte-exact operations, validation codes and the journey 9 transcript are unchanged.
 - **Order.** This item moves ahead of the studio ([DG-293](../DG-293-story-studio/item.md)) in the authoring order of the current plan, so the studio builds on operations MCP already has; the DG-293 parity rule (the studio must not grow an operation MCP cannot perform) is enforced by the coverage test of [DG-330](../completed/DG-330-mcp-parity-workflow/item.md).
 - **Ghost names.** Until this item lands, no refusal or guide text names `presentation_read`, `presentation_write` or a `story_*` tool (DG-333 removes them; its test keeps them out).
 - **Brief.** The item is briefed after DG-334 is retired; its two open owner questions above still stand.

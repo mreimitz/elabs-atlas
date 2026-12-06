@@ -25,6 +25,7 @@
 * [Component lifecycle in hosted Atlas](DG-110-hosted-component-lifecycle/) - Browse component lifecycle in hosted atlas.
 * [Hosted UI features that only local mode had](DG-111-hosted-ui-feature-parity/) - Browse hosted ui features that only local mode had.
 * [Hosted MCP parity with local MCP](DG-112-hosted-mcp-parity/) - Browse hosted mcp parity with local mcp.
+* [Retire local file mode and guard hosted parity](DG-113-retire-local-file-mode/) - Browse retire local file mode and guard hosted parity.
 * [Reference parity for connections and hover cards](DG-114-reference-parity-connections-cards/) - Browse reference parity for connections and hover cards.
 * [References on every element and in published pages](DG-115-references-every-element-published/) - Browse references on every element and in published pages.
 * [Inline expansion of other kinds' diagrams](DG-116-inline-expansion-other-kinds/) - Browse inline expansion of other kinds' diagrams.
@@ -217,11 +218,17 @@
 * [Flow particles: canvas overlay, cadence/sprite/density from schedule/kind/volume, reduced motion, export-excluded](DG-30-flow-particles/) - Browse flow particles: canvas overlay, cadence/sprite/density from schedule/kind/volume, reduced motion, export-excluded.
 * [Shared with me as each person's own tree](DG-300-shared-with-me-own-tree/) - Browse shared with me as each person's own tree.
 * [Share a single asset](DG-301-share-single-asset/) - Browse share a single asset.
+* [Atlas authoring package and canonical skill distribution](DG-302-atlas-authoring-package/) - Browse atlas authoring package and canonical skill distribution.
+* [Discover authoring capabilities and version compatibility](DG-303-atlas-authoring-capabilities/) - Browse discover authoring capabilities and version compatibility.
+* [Focused Atlas authoring skills with shared workflow rules](DG-304-atlas-focused-authoring-skills/) - Browse focused atlas authoring skills with shared workflow rules.
+* [Build and preview illustrations through hosted MCP](DG-306-atlas-hosted-illustration-builder/) - Browse build and preview illustrations through hosted mcp.
+* [Cross-client authoring evaluation and release evidence](DG-307-atlas-authoring-evaluation/) - Browse cross-client authoring evaluation and release evidence.
 * [User feedback: marked-up screenshots filed as GitHub issues](DG-308-user-feedback-to-github/) - Browse user feedback: marked-up screenshots filed as github issues.
 * [Feedback fixes announced: release notes, inbox and email](DG-309-feedback-fixes-announced/) - Browse feedback fixes announced: release notes, inbox and email.
 * [Story engine v2: story: in YAML, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay](DG-31-story-engine-v2/) - Browse story engine v2: story: in yaml, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay.
 * [Instant tab switch for hosted documents](DG-310-instant-tab-switch/) - Browse instant tab switch for hosted documents.
 * [Product page fits the shared layout; icon and asset pickers fixed](DG-311-product-page-fits-the/) - Browse product page fits the shared layout; icon and asset pickers fixed.
+* [Announcement emails to all Atlas users](DG-312-announcement-emails/) - Browse announcement emails to all atlas users.
 * [MCP picture upload](DG-313-mcp-picture-upload/) - Browse mcp picture upload.
 * [MCP product facts and catalog tools](DG-314-mcp-product-facts-and/) - Browse mcp product facts and catalog tools.
 * [Public edit workflow: copy, suggest, approve, no publish step](DG-315-public-edit-workflow/) - Browse public edit workflow: copy, suggest, approve, no publish step.
@@ -229,18 +236,24 @@
 * [Every stored heading gets its comment id](DG-317-server-heading-ids-every-write/) - Browse every stored heading gets its comment id.
 * [Link previews for Atlas pages and a card for sites that refuse framing](DG-318-link-previews-atlas-pages-cards/) - Browse link previews for atlas pages and a card for sites that refuse framing.
 * [Tags on every asset](DG-319-tags-on-every-asset/) - Browse tags on every asset.
+* [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
 * [Theme resolution, light and dark, versions across content](DG-321-theme-resolution-versions/) - Browse theme resolution, light and dark, versions across content.
 * [Design area high-fidelity prototype](DG-322-design-area-prototype/) - Browse design area high-fidelity prototype.
 * [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
+* [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
 * [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
 * [Visual editor II: document design settings and artwork](DG-328-document-design-artwork-editor/) - Browse visual editor ii: document design settings and artwork.
+* [Design and theme picker, defaults, Properties › Design](DG-329-design-picker-defaults/) - Browse design and theme picker, defaults, properties › design.
 * [MCP parity workflow](DG-330-mcp-parity-workflow/) - Browse mcp parity workflow.
 * [MCP finding and reference resolution](DG-331-mcp-find-and-references/) - Browse mcp finding and reference resolution.
 * [MCP call cost and refusal codes](DG-332-mcp-call-cost-and-refusals/) - Browse mcp call cost and refusal codes.
+* [MCP served guidance and skill](DG-333-mcp-served-guidance/) - Browse mcp served guidance and skill.
 * [MCP surface shape: tool groups and facades](DG-334-mcp-surface-groups-facades/) - Browse mcp surface shape: tool groups and facades.
 * [MCP coverage for collaboration, history, media and the Design area](DG-335-mcp-collaboration-history-media/) - Browse mcp coverage for collaboration, history, media and the design area.
 * [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
 * [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
+* [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
+* [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.
 * [Hosted writes send fewer database statements](DG-342-hosted-write-statement-budget/) - Browse hosted writes send fewer database statements.
 * [Publish approval and grant add at their write targets](DG-344-hosted-approve-write-cost/) - Browse publish approval and grant add at their write targets.
@@ -273,6 +286,7 @@
 * [Auto-animate: morph paired elements between scenes](DG-369-auto-animate-morph/) - Browse auto-animate: morph paired elements between scenes.
 * [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
 * [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.
+* [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Document reader: reading frame and type](DG-372-reader-frame-and-type/) - Browse document reader: reading frame and type.
 * [Document reader: masthead and trust strip](DG-373-reader-masthead-trust-strip/) - Browse document reader: masthead and trust strip.
 * [Document reader: figure system](DG-374-reader-figure-system/) - Browse document reader: figure system.
@@ -284,6 +298,7 @@
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
 * [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
+* [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.
 * [Import recipe for AI clients](DG-384-import-recipe-for-ai-clients/) - Browse import recipe for ai clients.
 * [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
@@ -295,6 +310,8 @@
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
 * [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
 * [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
+* [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
+* [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
 * [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
 * [Team sign-in: invite anyone by email](DG-398-team-sign-in-invite/) - Browse team sign-in: invite anyone by email.
 * [Enterprise single sign-on over OIDC or SAML](DG-399-enterprise-single-sign-on/) - Browse enterprise single sign-on over oidc or saml.
@@ -305,6 +322,7 @@
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
+* [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
@@ -372,6 +390,7 @@
 * [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
 * [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
+* [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
 * [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.
 * [Search modal: tags, time range and scope filters](DG-483-search-modal-filters/) - Browse search modal: tags, time range and scope filters.
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
@@ -406,6 +425,7 @@
 * [Search: reference lookup knows its target, answers whole documents, and writes the part's line](DG-515-search-reference-target/) - Browse search: reference lookup knows its target, answers whole documents, and writes the part's line.
 * [Search modal: catalog and icon pickers search through the modal](DG-516-search-catalog-icon-pickers/) - Browse search modal: catalog and icon pickers search through the modal.
 * [Search: arrow keys keep the selected row in view](DG-517-search-arrow-keys-keep/) - Browse search: arrow keys keep the selected row in view.
+* [Read-models DB suite: XID bump too small when it runs alone or first](DG-518-read-models-db-suite/) - Browse read-models db suite: xid bump too small when it runs alone or first.
 * [Migration 108 fails on a legacy title over the index row limit](DG-519-migration-108-fails-on/) - Browse migration 108 fails on a legacy title over the index row limit.
 * [Search marks on a story, and one Escape closes the board's hover tip and clears them](DG-520-search-marks-on-story/) - Browse search marks on a story, and one escape closes the board's hover tip and clears them.
 * [Prune stored request answers and guard the mailer and sign-in engine addresses](DG-521-prune-stored-request-answers/) - Browse prune stored request answers and guard the mailer and sign-in engine addresses.
@@ -435,6 +455,8 @@
 * [Change proposals, owner self-approval, and atomic publication](DG-76-proposal-approval-publication/) - Browse change proposals, owner self-approval, and atomic publication.
 * [Full saved history, YAML comparison, and restore as a new revision](DG-77-version-history-compare-restore/) - Browse full saved history, yaml comparison, and restore as a new revision.
 * [Repeatable Azure infrastructure and isolated environments](DG-78-azure-infrastructure/) - Browse repeatable azure infrastructure and isolated environments.
+* [Protected backups and verified one-hour/four-hour recovery](DG-80-backup-restore/) - Browse protected backups and verified one-hour/four-hour recovery.
+* [Operational telemetry, audit, alerting, and service ownership](DG-81-managed-observability/) - Browse operational telemetry, audit, alerting, and service ownership.
 * [Optional authenticated hosted MCP using shared policy](DG-82-hosted-mcp-authorization/) - Browse optional authenticated hosted mcp using shared policy.
 * [Card family and catalog shelves](DG-84-ui-card-family-catalog-shelves/) - Browse card family and catalog shelves.
 * [Live home hero and fingerprint covers](DG-85-ui-live-hero-fingerprints/) - Browse live home hero and fingerprint covers.

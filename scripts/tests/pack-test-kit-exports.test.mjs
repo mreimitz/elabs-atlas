@@ -65,7 +65,7 @@ test("the kit publishes exactly the names its pins list, each once", () => {
         state === "available" || state === "planned",
         `${pin.file}: ${name} is "available" or "planned"`,
       );
-  assert.equal(kit.KIT_VERSION, "1.1.0");
+  assert.equal(kit.KIT_VERSION, "1.2.0");
 });
 
 test("each capability module exports exactly its pinned names, re-exported unchanged by the index", async () => {

@@ -138,6 +138,42 @@ test("a path literal naming a core folder is a probe; the kit, the pack's own fo
   }
 });
 
+test("a fixture name the kit reads is no probe; the scan's fixture roots are the kit's (kit 1.2.0)", async () => {
+  const { FIXTURE_ROOTS } = await import("../../test-kit/fixtures/layers.mjs");
+  assert.deepEqual([...checks.KIT_FIXTURE_ROOTS], FIXTURE_ROOTS);
+  const dir = tree({
+    "f.test.mjs": [
+      'const a = "tests/fixtures/stories/minimal-mixed.md";', // 1 a kit fixture name
+      'const b = "scripts/fixtures/layout-quality/";', // 2 a kit fixture folder
+      'const c = "scripts/tests/fixtures/banking-model.json";', // 3 a kit fixture name
+      'const d = "tests/other/x.md";', // 4 tests/, but no fixture root
+      'const e = "scripts/register-css-test-loader.mjs";', // 5 a core script
+      'const f = "../../../tests/fixtures/stories/x.md";', // 6 relative: a read, not a name
+    ].join("\n"),
+  });
+  for (const folder of ["tests"]) mkdirSync(join(dir, folder));
+  try {
+    assert.deepEqual(
+      checks.corePathProbes({ root: dir, id: "acme" }),
+      [
+        probe({ line: 4, literal: "tests/other/x.md", folder: "tests/" }),
+        probe({
+          line: 5,
+          literal: "scripts/register-css-test-loader.mjs",
+          folder: "scripts/",
+        }),
+        probe({
+          line: 6,
+          literal: "../../../tests/fixtures/stories/x.md",
+          folder: "tests/",
+        }),
+      ].map((p) => ({ ...p, file: "pack/acme/checks/f.test.mjs" })),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a bare literal naming a folder the pack has itself is the pack's own", () => {
   const dir = tree(
     { "b.test.mjs": 'const a = "src/x.yaml";\nconst b = "./src/x.yaml";\n' },

@@ -21,6 +21,8 @@ const FUNCTIONS = {
     "hopRank",
     "hoppedOrthogonalPath",
     "labelBudget",
+    "labelOverlaps",
+    "labelRankGrowth",
     "layoutDiagram",
     "layoutGeometry",
     "layoutReport",
@@ -87,6 +89,39 @@ test("layout: layoutReport reports an architecture diagram's zones, advisories a
   assert.equal(report.kind, "architecture");
   assert.ok(Array.isArray(report.zones) && Array.isArray(report.advisories));
   assert.equal(typeof ADVISORY_LIMITS.peerExtentRatio, "number");
+});
+
+test("layout (1.2.0): labelOverlaps and labelRankGrowth measure a laid-out canvas", async () => {
+  const { labelOverlaps, labelRankGrowth, layoutGeometry } =
+    await server.load("layout");
+  const nodes = [
+    { id: "a", position: { x: 0, y: 0 }, width: 100, height: 40 },
+    { id: "b", position: { x: 300, y: 0 }, width: 100, height: 40 },
+  ];
+  const geo = layoutGeometry(nodes);
+  const route = (points, label) => ({ data: { route: { points, label } } });
+  const overlaps = labelOverlaps(
+    [
+      {
+        id: "e1",
+        ...route(
+          [
+            { x: 100, y: 20 },
+            { x: 300, y: 20 },
+          ],
+          { x: 80, y: 10, width: 40, height: 20 },
+        ),
+      },
+    ],
+    geo,
+  );
+  assert.deepEqual(overlaps, { labels: 1, nodes: 1, routes: 0 });
+  const wider = layoutGeometry([
+    nodes[0],
+    { ...nodes[1], position: { x: 500, y: 0 } },
+  ]);
+  assert.equal(labelRankGrowth(wider, geo, "LR").px, 200);
+  assert.equal(labelRankGrowth(wider, geo, "TB").px, 0);
 });
 
 test("style-profiles: the base atlas-clean text loads into a profile", async () => {

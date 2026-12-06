@@ -91,6 +91,17 @@ export function packCheckLinks({ root = repository, id }) {
 const KIT_FOLDER = "test-kit";
 
 /**
+ * The kit's fixture roots (test-kit/fixtures/layers.mjs, FIXTURE_ROOTS; a test keeps the two
+ * equal, and this module imports nothing of the kit so the gate's plan loads on its own): the kit
+ * names a fixture by its repository path below one of them.
+ */
+export const KIT_FIXTURE_ROOTS = Object.freeze([
+  "tests/fixtures/",
+  "scripts/tests/fixtures/",
+  "scripts/fixtures/",
+]);
+
+/**
  * The core's top-level folders a pack check must not reach into: every top-level folder of
  * each of `roots` (the repository's own, made ones such as node_modules/ and dist/ included),
  * except the kit's. `pack` stays in: another pack's folder is the core's too.
@@ -126,7 +137,8 @@ export function coreFolders(...roots) {
  * `catalog/parts/`. A Vite query or hash (`x.yaml?raw`) is no part of the path. A relative
  * literal that climbs out of the pack's own folder into `pack/` but names no pack there
  * (`../../pack/<id>/workspace/x.yaml?raw`, written against another base such as the
- * repository root) names the repository root.
+ * repository root) names the repository root. A bare literal below one of the kit's fixture
+ * roots (KIT_FIXTURE_ROOTS) is a fixture name the kit reads, not a probe.
  */
 function probedFolder(literal, { file, root, id, folders, afterSubstitution }) {
   if (!literal || /\s/.test(literal)) return null;
@@ -160,6 +172,11 @@ function probedFolder(literal, { file, root, id, folders, afterSubstitution }) {
   if (!folders.includes(first)) return null;
   if (!relativeLiteral) {
     if (existsSync(join(root, "pack", id, first))) return null;
+    // The kit names a fixture by its repository path below one of its fixture roots
+    // (`readFixture("tests/fixtures/stories/x.md")`, layered with the pack's own fixtures), so
+    // such a literal is an argument to the kit, not a probe (since kit 1.2.0).
+    if (KIT_FIXTURE_ROOTS.some((prefix) => path.startsWith(prefix)))
+      return null;
     if (
       first === "catalog" &&
       !path.startsWith("catalog/parts/") &&

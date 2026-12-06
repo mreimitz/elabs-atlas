@@ -68,6 +68,32 @@ export const SERVER_MODULES = withSurfaces(
 /** The core files and folders `coreFile(name)` names, name to repository path. */
 export const CORE_FILES = Object.freeze({
   "base-starters": "workspace/starters",
+  // Since 1.2.0: the base workspace folder (its starters, examples and templates; the base has no
+  // components), the base design catalog, the release design file list module the pack plugin
+  // replaces, and the public folder the dev server serves. The pack plugin's module ids are
+  // `coreFile("base-design-catalog") + "?raw"` and `coreFile("release-design-files")`.
+  "base-workspace": "workspace",
+  "base-design-catalog": "catalog/design.yaml",
+  "release-design-files": "server/managed/release-design-files.mjs",
+  public: "public",
+  // Also since 1.2.0: the repository root itself (an absolute path without a trailing slash, for
+  // reading a pack's own files beside the core), the folders of the kinds' node and edge
+  // renderers, the whitepaper block stylesheet, the release catalog module (the importer the
+  // build boundary resolves a pack's catalog files against), the base style profiles, the CSS
+  // test loader a child process registers, the published schemas, and the base catalog's folder
+  // file and parts folder.
+  "repository-root": ".",
+  "node-renderers": "src/nodes",
+  "edge-renderers": "src/edges",
+  "whitepaper-blocks": "src/managed/blocks/whitepaper-blocks.css",
+  "release-catalog": "src/catalog/release-catalog.ts",
+  "base-style-profiles": "src/style/profiles",
+  "css-test-loader": "scripts/register-css-test-loader.mjs",
+  "dialect-schema.v1": "schema/arch-diagram.v1.schema.json",
+  "dialect-schema.v2": "schema/arch-diagram.v2.schema.json",
+  "story-template-schema": "schema/story-template.v1.json",
+  "base-catalog-folders": "catalog/.folders.yaml",
+  "base-catalog-parts": "catalog/parts",
   "design-artwork": "public/icons/design",
   // The core's two icon index files (since 1.1.0): the source index and the one the app serves
   // from public/; a pack's sets are not in them (packIcons().index is the layered index).

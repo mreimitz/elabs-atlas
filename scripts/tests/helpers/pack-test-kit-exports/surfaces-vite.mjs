@@ -319,6 +319,8 @@ export default {
       "hopRank",
       "hoppedOrthogonalPath",
       "labelBudget",
+      "labelOverlaps",
+      "labelRankGrowth",
       "layoutDiagram",
       "layoutGeometry",
       "layoutReport",

@@ -978,12 +978,21 @@ test("every name the pack test kit publishes resolves in the builder image (DG-5
       readdirSync(join(root, path), { recursive: true }).some((file) =>
         parity.dockerignoreAdmits(ignore, `${path}/${file}`),
       ));
+  // The image's own files, globbed copies included: a file copied by a pattern
+  // (catalog/*.yaml) or a folder copied in parts (workspace/, public/) is there too.
+  const tree = builderTreeFiles();
   const builderHas = (path) =>
-    (inImage(path, paths) || inImage(`${path}/`, paths)) && admitted(path);
+    ((inImage(path, paths) || inImage(`${path}/`, paths)) && admitted(path)) ||
+    tree.some((file) => file === path || file.startsWith(`${path}/`));
   // Where a published path is in the builder: copied, made by `atlas build`, installed, or the
   // staged copy of the kit's data that coreFile and authoringPackage read.
-  const resolves = (path) => {
-    if (!path.includes("/")) return packages.includes(path);
+  // A bare name is a package, except a core file: those are always repository paths (since
+  // 1.2.0 `workspace` and `public` are top-level folders).
+  const resolves = (path, kind) => {
+    // The repository root (core file `repository-root`, since 1.2.0) is /app itself.
+    if (path === "." && kind === "core file") return true;
+    if (!path.includes("/") && kind !== "core file")
+      return packages.includes(path);
     if (BUILD_OUTPUTS.some((dir) => path.startsWith(dir))) return true;
     if (path.startsWith("node_modules/"))
       return packages.some((name) => path.startsWith(`node_modules/${name}/`));
@@ -1001,7 +1010,11 @@ test("every name the pack test kit publishes resolves in the builder image (DG-5
       `server module ${n}`,
       p,
     ]),
-    ...Object.entries(kit.CORE_FILES).map(([n, p]) => [`core file ${n}`, p]),
+    ...Object.entries(kit.CORE_FILES).map(([n, p]) => [
+      `core file ${n}`,
+      p,
+      "core file",
+    ]),
     ...[...kitSource.matchAll(/["'](scripts\/[a-z/-]+\.mjs)["']/g)].map((m) => [
       `script ${m[1]}`,
       m[1],
@@ -1023,12 +1036,12 @@ test("every name the pack test kit publishes resolves in the builder image (DG-5
     );
   // A name the builder has only as staged kit data resolves only if the kit reads it there.
   const onlyStaged = published.filter(
-    ([, path]) =>
+    ([, path, kind]) =>
       path.includes("/") &&
       !BUILD_OUTPUTS.some((dir) => path.startsWith(dir)) &&
       !path.startsWith("node_modules/") &&
       !builderHas(path) &&
-      resolves(path),
+      resolves(path, kind),
   );
   for (const [name] of onlyStaged)
     assert.ok(
@@ -1044,7 +1057,7 @@ test("every name the pack test kit publishes resolves in the builder image (DG-5
     "authoringPackage builds from the kit's authoring data",
   );
   const missing = published
-    .filter(([, path]) => !resolves(path))
+    .filter(([, path, kind]) => !resolves(path, kind))
     .map(([name]) => name)
     .sort();
   assert.deepEqual(
@@ -1173,7 +1186,7 @@ for (const [name, path] of Object.entries(kit.SERVER_MODULES))
 const files = {};
 for (const name of Object.keys(kit.CORE_FILES)) {
   const file = kit.coreFile(name);
-  files[name] = file.startsWith(tree + "/") && existsSync(file);
+  files[name] = (file === tree || file.startsWith(tree + "/")) && existsSync(file);
 }
 const refusals = {};
 for (const [name, value] of Object.entries(kit))

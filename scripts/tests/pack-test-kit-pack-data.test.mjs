@@ -22,7 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as kit from "../../test-kit/index.mjs";
 import * as plugin from "../../server/organization-pack-plugin.mjs";
 import { builderTreeFiles } from "./helpers/builder-tree.mjs";
@@ -51,6 +51,86 @@ test("coreFile names the core's source and served icon index files", () => {
   );
   for (const name of ["icon-index", "public-icon-index"])
     assert.equal(typeof JSON.parse(readFileSync(kit.coreFile(name))), "object");
+});
+
+test("coreFile (1.2.0) names the base workspace, design catalog, release design files and public folder", async () => {
+  const expected = {
+    "base-workspace": "workspace",
+    "base-design-catalog": "catalog/design.yaml",
+    "release-design-files": "server/managed/release-design-files.mjs",
+    public: "public",
+  };
+  for (const [name, path] of Object.entries(expected)) {
+    assert.equal(kit.coreFile(name), join(root, path), name);
+    assert.ok(existsSync(kit.coreFile(name)), name);
+  }
+  assert.equal(
+    join(kit.coreFile("base-workspace"), "starters"),
+    kit.coreFile("base-starters"),
+  );
+  // The pack plugin answers its load hook for exactly these ids.
+  const pack = (await kit.core("pack-plugin")).atlasPack({
+    env: { ...process.env, ATLAS_PACK: "neutral" },
+  });
+  const load = (id) => pack.load.call({ addWatchFile() {} }, id);
+  assert.match(
+    load(`${kit.coreFile("base-design-catalog")}?raw`),
+    /^export default "/,
+  );
+  assert.equal(typeof load(kit.coreFile("release-design-files")), "string");
+  assert.equal(load(`${kit.coreFile("base-design-catalog")}?other`), undefined);
+});
+
+test("coreFile (1.2.0) names the repository root, the renderer folders, the schemas and the core files the first edition read by path", () => {
+  const expected = {
+    "node-renderers": "src/nodes",
+    "edge-renderers": "src/edges",
+    "whitepaper-blocks": "src/managed/blocks/whitepaper-blocks.css",
+    "release-catalog": "src/catalog/release-catalog.ts",
+    "base-style-profiles": "src/style/profiles",
+    "css-test-loader": "scripts/register-css-test-loader.mjs",
+    "dialect-schema.v1": "schema/arch-diagram.v1.schema.json",
+    "dialect-schema.v2": "schema/arch-diagram.v2.schema.json",
+    "story-template-schema": "schema/story-template.v1.json",
+    "base-catalog-folders": "catalog/.folders.yaml",
+    "base-catalog-parts": "catalog/parts",
+  };
+  for (const [name, path] of Object.entries(expected)) {
+    assert.equal(kit.coreFile(name), join(root, path), name);
+    assert.ok(existsSync(kit.coreFile(name)), name);
+  }
+  // The root is an absolute path without a trailing slash; a pack's own files sit below it.
+  const repositoryRoot = kit.coreFile("repository-root");
+  assert.equal(repositoryRoot, root.replace(/\/$/, ""));
+  assert.ok(existsSync(join(repositoryRoot, "pack/neutral/pack.json")));
+  // The renderer folders hold each kind's nodes and the shared calm ink.
+  for (const kind of ["sequence", "process", "tree", "erd", "marketecture"])
+    assert.ok(existsSync(join(kit.coreFile("node-renderers"), kind)), kind);
+  assert.ok(existsSync(join(kit.coreFile("edge-renderers"), "calm-ink.ts")));
+  for (const name of [
+    "dialect-schema.v1",
+    "dialect-schema.v2",
+    "story-template-schema",
+  ])
+    assert.equal(
+      typeof JSON.parse(readFileSync(kit.coreFile(name), "utf8")),
+      "object",
+      name,
+    );
+  // A child process registers the CSS test loader by its path and imports a stylesheet.
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(kit.coreFile("css-test-loader")).href,
+      "--input-type=module",
+      "-e",
+      `await import(${JSON.stringify(pathToFileURL(kit.coreFile("whitepaper-blocks")).href)}); console.log("ok");`,
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), "ok");
 });
 
 test("packIcons().file gives a pack's own design piece where the build serves it, the base piece elsewhere", async () => {

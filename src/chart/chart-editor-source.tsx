@@ -1,0 +1,108 @@
+/**
+ * DG-555: the Source view of the chart editor: the chart as text, in the repository's Monaco
+ * wrapper. A text the chart format refuses is marked on its lines and listed under the editor;
+ * the editor (`chart-editor.tsx`) then keeps the last valid chart on the Chart view.
+ */
+import { useEffect, useId, useRef, useState } from "react";
+import type {
+  CodeEditorProps,
+  MonacoCodeEditor,
+} from "@elabs-ai/components-editor";
+import { RecoverableCodeEditor } from "../editor/recoverable-code-editor";
+import type { ChartDiagnostic } from "../spec/chart-source.mjs";
+
+/** `onMount`'s second argument; the editor package does not export the name. */
+type MonacoApi = Parameters<NonNullable<CodeEditorProps["onMount"]>>[1];
+
+/** Marker owner for `setModelMarkers`: replacing it replaces only these markers. */
+const MARKER_OWNER = "atlas-chart";
+
+export interface ChartSourceViewProps {
+  text: string;
+  /** The problems of `text`; empty when it is a valid chart. */
+  diagnostics: readonly ChartDiagnostic[];
+  onText: (text: string) => void;
+}
+
+export function ChartSourceView({
+  text,
+  diagnostics,
+  onText,
+}: ChartSourceViewProps) {
+  const editorRef = useRef<MonacoCodeEditor | null>(null);
+  const monacoRef = useRef<MonacoApi | null>(null);
+  const [mounted, setMounted] = useState(0);
+  const problemsId = useId();
+
+  useEffect(() => {
+    const monacoApi = monacoRef.current;
+    const model = editorRef.current?.getModel();
+    if (!mounted || !monacoApi || !model) return;
+    monacoApi.editor.setModelMarkers(
+      model,
+      MARKER_OWNER,
+      diagnostics.map((item) => {
+        const line = Math.min(
+          Math.max(item.line ?? 1, 1),
+          model.getLineCount(),
+        );
+        return {
+          severity: monacoApi.MarkerSeverity.Error,
+          message: item.message,
+          startLineNumber: line,
+          startColumn: model.getLineFirstNonWhitespaceColumn(line) || 1,
+          endLineNumber: line,
+          endColumn: model.getLineMaxColumn(line),
+        };
+      }),
+    );
+    // A replaced editor disposes its model; its markers must not outlive it.
+    return () => monacoApi.editor.setModelMarkers(model, MARKER_OWNER, []);
+  }, [diagnostics, mounted, text]);
+
+  return (
+    <div
+      data-part="chart-source-view"
+      className="flex h-full min-h-0 flex-col gap-3"
+    >
+      <p className="m-0 text-xs text-muted-foreground">
+        The chart as text. This is what is saved and what an AI client reads and
+        writes.
+      </p>
+      <div className="min-h-64 flex-1 overflow-hidden rounded-md border bg-card">
+        <RecoverableCodeEditor
+          path="chart.yaml"
+          language="yaml"
+          height="100%"
+          value={text}
+          onChange={(value) => onText(value ?? "")}
+          onMount={(editor, monacoApi) => {
+            editorRef.current = editor;
+            monacoRef.current = monacoApi;
+            setMounted((generation) => generation + 1);
+          }}
+          ariaLabel="Chart source"
+          ariaInvalid={diagnostics.length > 0}
+          ariaDescribedBy={diagnostics.length > 0 ? problemsId : undefined}
+        />
+      </div>
+      {diagnostics.length > 0 ? (
+        <ul
+          id={problemsId}
+          role="alert"
+          data-part="chart-source-problems"
+          className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-sm"
+        >
+          {diagnostics.map((item, at) => (
+            <li key={at} data-line={item.line ?? ""} className="flex gap-2">
+              <span className="shrink-0 font-semibold text-destructive">
+                {item.line ? `Line ${item.line}` : "Source"}
+              </span>
+              <span>{item.message}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

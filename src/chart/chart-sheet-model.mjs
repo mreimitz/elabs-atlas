@@ -12,6 +12,15 @@
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
  *   chart library's general drawing) or `none` (not drawable yet).
  * - `niceScale(low, high)` the value axis that holds a span: `{ domain, ticks }`.
+ * - Hover, for the tooltip and the markers the panels share: `nearestPointIndex(positions, at)`
+ *   the point a pointer snaps to, `formatSheetX(x, type)` an x value as a reader reads it,
+ *   `referenceDifference(value, line, decimals)` a value against a reference line, and
+ *   `sheetHover(model, index, panelKey?)` every panel's values at one x and the sentence that
+ *   says the tooltip.
+ *
+ * The headline, the subheader, the text parts and the figures are filled from the chart as
+ * authored (every mark, the authored emphasis), at every step: a step changes what is drawn,
+ * never what the sheet claims.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
 import {
@@ -129,8 +138,11 @@ function figureSeries(name, values) {
   return null;
 }
 
-/** The parts as laid out at a width: which are drawn, and how many columns each takes. */
-function layoutParts(chart, values, width) {
+/**
+ * The parts as laid out at a width: which are drawn, and how many columns each takes. Figures
+ * and texts read `claim`, the values of the chart as authored; `drawn` is the step's state.
+ */
+function layoutParts(chart, claim, drawn, width) {
   const authored =
     chart.parts.length > 0
       ? chart.parts
@@ -145,8 +157,8 @@ function layoutParts(chart, values, width) {
         ? 12
         : PART_SPANS[part.width];
     if (part.kind === "figure") {
-      const figure = chartFigure(chart, part.value, { values });
-      const seriesKey = figureSeries(part.value, values);
+      const figure = chartFigure(chart, part.value, { values: claim });
+      const seriesKey = figureSeries(part.value, claim);
       parts.push({
         id: part.id,
         kind: "figure",
@@ -155,14 +167,15 @@ function layoutParts(chart, values, width) {
         value: figure.value,
         label: figure.label,
         seriesKey,
-        emphasised: seriesKey !== null && seriesKey === values.emphasis.key,
+        // The colour ties the figure to the series as it is drawn now.
+        emphasised: seriesKey !== null && seriesKey === drawn.emphasis.key,
       });
     } else if (part.kind === "text")
       parts.push({
         id: part.id,
         kind: "text",
         span,
-        ...fillChartText(part.text, values),
+        ...fillChartText(part.text, claim),
       });
     else parts.push({ id: part.id, kind: "chart", span });
   }
@@ -335,14 +348,17 @@ export function chartSheetModel(chart, options = {}) {
     : null;
   const state = resolveChartState(chart, step);
   const values = computeChartValues(chart, { step });
+  // What the sheet claims in words and figures is the chart as authored: every mark, the
+  // authored emphasis. A step changes what is drawn, never what the headline says.
+  const claim = step === null ? values : computeChartValues(chart);
   const form = chartForm(chart.form);
   const mode = sheetDrawMode(chart.form);
 
-  const headline = textSlot(chart.text.headline, values, true);
-  const subheader = textSlot(chart.text.subheader, values, true);
+  const headline = textSlot(chart.text.headline, claim, true);
+  const subheader = textSlot(chart.text.subheader, claim, true);
   // A source line holds no value placeholders (docs/chart-format.md, "text").
-  const source = textSlot(chart.text.source, values, false);
-  const parts = layoutParts(chart, values, width);
+  const source = textSlot(chart.text.source, claim, false);
+  const parts = layoutParts(chart, claim, values, width);
 
   const xColumn = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
@@ -462,5 +478,132 @@ export function chartSheetModel(chart, options = {}) {
       emphasis: { mode: values.emphasis.mode, key: values.emphasis.key },
       panels,
     },
+  };
+}
+
+// ---------------------------------------------------------------- hover
+
+/**
+ * The index of the position nearest to `at` (both in the same unit, pixels of a panel); the
+ * earlier one when two are equally near; -1 when there is none.
+ */
+export function nearestPointIndex(positions, at) {
+  let best = -1;
+  let distance = Infinity;
+  for (const [index, position] of positions.entries()) {
+    if (!Number.isFinite(position)) continue;
+    const away = Math.abs(position - at);
+    if (away < distance) {
+      best = index;
+      distance = away;
+    }
+  }
+  return best;
+}
+
+const MONTHS = Object.freeze([
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]);
+
+/** An x value as a reader reads it: `2026-06` is "Jun 2026", `2026-06-12` is "12 Jun 2026". */
+export function formatSheetX(x, type) {
+  if (x === null || x === undefined) return "";
+  const text = String(x);
+  if (type !== "date") return text;
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(text);
+  const month = match?.[2] ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || !month) return text;
+  return match[3]
+    ? `${Number(match[3])} ${month} ${match[1]}`
+    : `${month} ${match[1]}`;
+}
+
+/**
+ * A value against a reference line: how far, on which side, and the words for it
+ * ("2 below Target", "On Target"). The distance is compared as it is written, so a value that
+ * reads the same as the line is on it.
+ */
+export function referenceDifference(value, line, decimals = 0) {
+  const name = line.label || "the reference line";
+  const distance = formatChartNumber(Math.abs(value - line.value), {
+    decimals,
+  });
+  const relation =
+    Number(distance) === 0 ? "on" : value < line.value ? "below" : "above";
+  return {
+    id: line.id,
+    relation,
+    delta: value - line.value,
+    text: relation === "on" ? `On ${name}` : `${distance} ${relation} ${name}`,
+  };
+}
+
+/**
+ * What a hover at the x value number `index` shows: for every panel its series' values there
+ * (with the unit, and against each reference line the panel draws), and one sentence for the
+ * panel `panelKey` (the first panel without one), which is the tooltip as a screen reader
+ * hears it. Null when the index is outside the x values.
+ */
+export function sheetHover(model, index, panelKey = null) {
+  const { plot } = model;
+  if (!Number.isInteger(index) || index < 0 || index >= plot.x.values.length)
+    return null;
+  const x = plot.x.values[index];
+  const xText = formatSheetX(x, plot.x.type);
+  const number = (value) => withUnit(formatChartNumber(value, plot), plot.unit);
+  const panels = plot.panels.map((panel) => {
+    const row = panel.data[index] ?? {};
+    const rows = panel.series.map((series) => {
+      const value = row[series.dataKey];
+      const has = typeof value === "number";
+      return {
+        key: series.key,
+        name: series.name,
+        tone: series.tone,
+        value: has ? value : null,
+        text: has ? number(value) : null,
+        differences: has
+          ? panel.marks.referenceLines.map((line) =>
+              referenceDifference(value, line, plot.decimals),
+            )
+          : [],
+      };
+    });
+    const single = rows.length === 1 ? rows[0] : null;
+    return {
+      key: panel.key,
+      title: panel.title,
+      rows,
+      // What a small panel writes in place of its last value while the hover lasts.
+      valueText: single ? (single.text ?? "No value") : null,
+    };
+  });
+  const about =
+    panels.find((panel) => panel.key === panelKey) ?? panels[0] ?? null;
+  const said = (about?.rows ?? []).map((row) =>
+    row.text === null
+      ? `${row.name} no value`
+      : [`${row.name} ${row.text}`, ...row.differences.map((d) => d.text)].join(
+          ", ",
+        ),
+  );
+  return {
+    index,
+    x,
+    xText,
+    panelKey: about?.key ?? null,
+    panels,
+    sentence: `${[xText, said.join("; ")].filter(Boolean).join(": ")}.`,
   };
 }

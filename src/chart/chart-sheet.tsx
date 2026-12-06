@@ -8,6 +8,10 @@
  * lays it out. The chart itself (`chart-sheet-plot.tsx`) holds the chart library and is loaded
  * lazily, so the library stays out of the main bundle.
  *
+ * Editing (all optional, given by the chart editor): `onSelect` makes every thing a button;
+ * `onEditText` lets a double click (or Enter on the selected text) edit a text in place, as
+ * authored, with its placeholders; `onMarkValue` lets a reference line be dragged.
+ *
  * Accessibility: the sheet is a `figure` named by its filled headline; each panel is named by
  * its title and carries a text alternative; a selectable thing is a button; the emphasised
  * panel and figure are never told by colour alone.
@@ -16,6 +20,7 @@ import {
   lazy,
   Suspense,
   useMemo,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -56,7 +61,16 @@ export interface ChartSheetProps {
   selected?: ChartSheetSelection | null;
   /** Given, every selectable thing is a button that reports itself here. */
   onSelect?: (selection: ChartSheetSelection) => void;
-  /** Drawn for paper (print, PDF): nothing animates. */
+  /**
+   * Given, a text (headline, subheader, source line, text part) is edited in place after a
+   * double click; called with the text as authored when the edit is committed.
+   */
+  onEditText?: (selection: ChartSheetSelection, text: string) => void;
+  /** Given, a reference line is dragged up and down; called with whole units as it moves. */
+  onMarkValue?: (id: string, value: number) => void;
+  /** The drag of a reference line ended. */
+  onMarkDragEnd?: (id: string) => void;
+  /** Drawn for paper (print, PDF): nothing animates and nothing follows the pointer. */
   paper?: boolean;
   className?: string;
 }
@@ -64,12 +78,65 @@ export interface ChartSheetProps {
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
+/** A text being edited in place: what it is, and the text as authored. */
+interface TextEdit {
+  selection: ChartSheetSelection;
+  label: string;
+  text: string;
+}
+
+/**
+ * The field a text is edited in, in the text's own type: Enter or leaving it commits, Escape
+ * gives the edit up.
+ */
+function TextEditor({
+  edit,
+  onCommit,
+  onCancel,
+}: {
+  edit: TextEdit;
+  onCommit: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState(edit.text);
+  return (
+    <textarea
+      data-part="chart-text-editor"
+      aria-label={edit.label}
+      autoFocus
+      rows={Math.max(1, Math.ceil(text.length / 60))}
+      value={text}
+      className={`block w-full resize-none rounded-sm bg-transparent p-0 font-[inherit] text-inherit ${FOCUS}`}
+      style={{
+        lineHeight: "inherit",
+        letterSpacing: "inherit",
+        fieldSizing: "content",
+        boxShadow: SHEET_SELECTED_RING,
+      }}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => onCommit(text)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          onCommit(text);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    />
+  );
+}
+
 /** A thing of the sheet: a button when the sheet is selectable, plain content otherwise. */
 function Thing({
   kind,
   id,
   selected,
   onSelect,
+  onEdit,
   block = false,
   children,
 }: {
@@ -77,6 +144,8 @@ function Thing({
   id?: string;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
+  /** Given, a double click (or Enter on the selected thing) starts editing its text. */
+  onEdit?: () => void;
   /** Fills its row (a part); otherwise as wide as its text. */
   block?: boolean;
   children: ReactNode;
@@ -92,6 +161,18 @@ function Thing({
       className={`rounded-sm text-left font-[inherit] text-inherit ${block ? "block w-full" : ""} ${FOCUS}`}
       style={{ boxShadow: on ? SHEET_SELECTED_RING : undefined }}
       onClick={() => onSelect(id === undefined ? { kind } : { kind, id })}
+      onDoubleClick={onEdit}
+      onKeyDown={
+        onEdit
+          ? (event) => {
+              // The first Enter selects (the button's click); on the selected text it edits.
+              if (event.key === "Enter" && on) {
+                event.preventDefault();
+                onEdit();
+              }
+            }
+          : undefined
+      }
     >
       {children}
     </button>
@@ -108,6 +189,9 @@ export function ChartSheet({
   width,
   selected,
   onSelect,
+  onEditText,
+  onMarkValue,
+  onMarkDragEnd,
   paper = false,
   className,
 }: ChartSheetProps) {
@@ -118,6 +202,41 @@ export function ChartSheet({
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
   const select = { selected, onSelect };
+  const [edit, setEdit] = useState<TextEdit | null>(null);
+  const editing = (kind: ChartSheetThing, id?: string) =>
+    edit !== null && isSheetSelected(edit.selection, kind, id) ? edit : null;
+  /** Starts the edit of a text, as authored; undefined when the sheet is not edited. */
+  const startEdit = (
+    selection: ChartSheetSelection,
+    label: string,
+    text: string | undefined,
+  ) =>
+    onEditText && onSelect && text !== undefined
+      ? () => {
+          onSelect(selection);
+          setEdit({ selection, label, text });
+        }
+      : undefined;
+  const editor = (now: TextEdit) => (
+    <TextEditor
+      key={`${now.selection.kind}:${now.selection.id ?? ""}`}
+      edit={now}
+      onCancel={() => setEdit(null)}
+      onCommit={(text) => {
+        setEdit(null);
+        if (text !== now.text) onEditText?.(now.selection, text);
+      }}
+    />
+  );
+  const slot = (kind: "headline" | "subheader" | "source", label: string) =>
+    startEdit({ kind }, label, chart.text[kind].text);
+  const authoredText = (id: string) => {
+    const part = chart.parts.find((item) => item.id === id);
+    return part?.kind === "text" ? part.text : undefined;
+  };
+  const headlineEdit = editing("headline");
+  const subheaderEdit = editing("subheader");
+  const sourceEdit = editing("source");
   const chartOn = (id: string) => isSheetSelected(selected, "part", id);
   return (
     <figure
@@ -139,9 +258,17 @@ export function ChartSheet({
           data-part="chart-headline"
           className={`m-0 font-semibold text-balance ${phone ? "text-[19px] leading-6" : "text-2xl leading-[30px]"}`}
         >
-          <Thing kind="headline" {...select}>
-            {model.headline.text}
-          </Thing>
+          {headlineEdit ? (
+            editor(headlineEdit)
+          ) : (
+            <Thing
+              kind="headline"
+              onEdit={slot("headline", "Headline")}
+              {...select}
+            >
+              {model.headline.text}
+            </Thing>
+          )}
         </h2>
       ) : null}
       {model.subheader ? (
@@ -150,9 +277,17 @@ export function ChartSheet({
           className="m-0 mt-1.5 text-[15px] leading-[22px]"
           style={{ color: SHEET_INK.muted }}
         >
-          <Thing kind="subheader" {...select}>
-            {model.subheader.text}
-          </Thing>
+          {subheaderEdit ? (
+            editor(subheaderEdit)
+          ) : (
+            <Thing
+              kind="subheader"
+              onEdit={slot("subheader", "Subheader")}
+              {...select}
+            >
+              {model.subheader.text}
+            </Thing>
+          )}
         </p>
       ) : null}
       <div
@@ -197,9 +332,23 @@ export function ChartSheet({
               className="min-w-0 text-sm leading-[21px]"
               style={spanOf(part)}
             >
-              <Thing kind="part" id={part.id} block {...select}>
-                {part.text}
-              </Thing>
+              {editing("part", part.id) ? (
+                editor(editing("part", part.id) as TextEdit)
+              ) : (
+                <Thing
+                  kind="part"
+                  id={part.id}
+                  block
+                  onEdit={startEdit(
+                    { kind: "part", id: part.id },
+                    "Text",
+                    authoredText(part.id),
+                  )}
+                  {...select}
+                >
+                  {part.text}
+                </Thing>
+              )}
             </div>
           ) : (
             <div
@@ -238,6 +387,9 @@ export function ChartSheet({
                   still={still}
                   selected={selected}
                   onSelect={onSelect}
+                  interactive={!paper}
+                  onMarkValue={onMarkValue}
+                  onMarkDragEnd={onMarkDragEnd}
                 />
               </Suspense>
             </div>
@@ -250,9 +402,17 @@ export function ChartSheet({
           className="border-t text-xs leading-4"
           style={{ marginTop: 16, paddingTop: 10, color: SHEET_INK.muted }}
         >
-          <Thing kind="source" {...select}>
-            {model.source.text}
-          </Thing>
+          {sourceEdit ? (
+            editor(sourceEdit)
+          ) : (
+            <Thing
+              kind="source"
+              onEdit={slot("source", "Source line")}
+              {...select}
+            >
+              {model.source.text}
+            </Thing>
+          )}
         </figcaption>
       ) : null}
     </figure>

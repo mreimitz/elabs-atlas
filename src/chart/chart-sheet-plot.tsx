@@ -10,12 +10,33 @@
  *   line cannot put its label under the line.
  * - a form the library's general drawing takes: `AutoChart`.
  * - any other form: a quiet "not drawn yet" state.
+ *
+ * Hover (form `line`): the pointer snaps to the nearest point on x; a hairline and a dot mark
+ * that x in every panel at once, each panel writes its own value there in place of its last
+ * value, and the panel under the pointer shows a tooltip (the x value, each series' value, and
+ * how far it is from a reference line). A focused panel moves the point with the arrow keys
+ * (Home, End, Escape); a touch sets it by tap or drag. The tooltip is said once, in a polite
+ * live region. The hovered x index is held here and the marker is drawn here: the library's
+ * own tooltip follows one chart's pointer and cannot be moved by keys, write a panel's value
+ * in its header or stand still while a reference line is dragged. Nothing hovers on paper.
+ *
+ * Editing: with `onMarkValue`, a reference line is dragged up and down and reports whole
+ * units; the drag is followed on the window, because a changed axis draws a new chart.
  */
 import {
   Component,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -33,10 +54,13 @@ import {
   type ChartSpecAnnotation,
   type ChartType,
 } from "@elabs-ai/components-charts";
-import type {
-  ChartSheetModel,
-  SheetPanel,
-  SheetSeries,
+import {
+  nearestPointIndex,
+  sheetHover,
+  type ChartSheetModel,
+  type SheetHover,
+  type SheetPanel,
+  type SheetSeries,
 } from "./chart-sheet-model.mjs";
 import {
   isSheetSelected as isSelected,
@@ -55,7 +79,48 @@ export interface ChartSheetPlotProps {
   still: boolean;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
+  /** False on paper: nothing follows a pointer or a key. */
+  interactive?: boolean;
+  /** Given, a reference line is dragged up and down; called with whole units while it moves. */
+  onMarkValue?: (id: string, value: number) => void;
+  /** The drag of a reference line ended. */
+  onMarkDragEnd?: (id: string) => void;
 }
+
+/** The hovered point: the x value's number, the panel it is told about, and what set it. */
+interface HoverState {
+  index: number;
+  panelKey: string;
+  by: "pointer" | "touch" | "key";
+}
+/** Where the tooltip stands, in pixels from its panel's corner. */
+interface TooltipAnchor {
+  panelKey: string;
+  left: number;
+  top: number;
+  side: "left" | "right";
+}
+interface PlotState {
+  /** Hover is on: not on paper, and no reference line is being dragged. */
+  hovers: boolean;
+  hover: HoverState | null;
+  setHover: (next: HoverState | null) => void;
+  setAnchor: (next: TooltipAnchor) => void;
+  /** Starts the drag of a reference line; absent when the sheet is not edited. */
+  beginDrag?: (drag: {
+    id: string;
+    value: number;
+    clientY: number;
+    unitsPerPixel: number;
+    domain: readonly [number, number];
+  }) => void;
+}
+const PlotContext = createContext<PlotState>({
+  hovers: false,
+  hover: null,
+  setHover: () => {},
+  setAnchor: () => {},
+});
 
 /** A date cell (`2026`, `2026-01`, `2026-01-31`) as a local date. */
 function dateOf(text: string): Date {
@@ -211,6 +276,34 @@ function MarksUnder({ panel, xType, selected, onSelect }: MarksProps) {
 function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
   const { yScale, innerWidth } = useChart();
   const { at, band } = useX(xType);
+  const { beginDrag } = useContext(PlotContext);
+  /** Pressing a reference line selects it and starts its drag. */
+  const press = (id: string, value: number) =>
+    beginDrag
+      ? (event: ReactPointerEvent<SVGGElement>) => {
+          if (event.button !== 0) return;
+          const [low, high] = panel.y.domain;
+          const from = yScale(low) ?? 0;
+          const to = yScale(high) ?? 0;
+          const box = event.currentTarget.ownerSVGElement;
+          // The drawing may be scaled to its box: a pixel of the screen in units of the axis.
+          const drawn = box?.viewBox.baseVal.height || 0;
+          const shown = box?.getBoundingClientRect().height || 0;
+          const scale = drawn > 0 && shown > 0 ? drawn / shown : 1;
+          if (from === to) return;
+          event.preventDefault();
+          // The press is the line's: it does not also set the hovered point.
+          event.stopPropagation();
+          onSelect?.({ kind: "mark", id });
+          beginDrag({
+            id,
+            value,
+            clientY: event.clientY,
+            unitsPerPixel: (Math.abs(high - low) / Math.abs(from - to)) * scale,
+            domain: [low, high],
+          });
+        }
+      : undefined;
   return (
     <g data-part="chart-marks-over" style={{ fontFamily: "inherit" }}>
       {panel.marks.referenceLines.map((line) => {
@@ -222,7 +315,14 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
             data-part="chart-reference-line"
             data-mark={line.id}
             data-label-side={line.labelSide}
+            data-value={line.value}
             {...markHandlers(line.id, onSelect)}
+            onPointerDown={press(line.id, line.value)}
+            style={
+              onSelect
+                ? { cursor: beginDrag ? "ns-resize" : "pointer" }
+                : undefined
+            }
           >
             {/* A wide, unseen line: the pointer's target. */}
             {onSelect ? (
@@ -327,6 +427,123 @@ function EndDots({ panel, xType }: Pick<MarksProps, "panel" | "xType">) {
           />
         );
       })}
+    </g>
+  );
+}
+
+/** The colour of the hairline: the library's crosshair token. */
+const HAIRLINE = "var(--chart-crosshair, var(--chart-foreground-muted))";
+
+/**
+ * Over the plot: what the pointer reads (its nearest point on x), the hover marker (a hairline
+ * and a dot on each series' value there) and, inside it, the marks, so that a pointer on a
+ * reference line still moves the point.
+ */
+function HoverSurface({
+  model,
+  panel,
+  children,
+}: {
+  model: ChartSheetModel;
+  panel: SheetPanel;
+  children: ReactNode;
+}) {
+  const { plot } = model;
+  const { hovers, hover, setHover, setAnchor } = useContext(PlotContext);
+  const { yScale, innerWidth, innerHeight } = useChart();
+  const { at, band } = useX(plot.x.type);
+  const surface = useRef<SVGRectElement | null>(null);
+  const positions = plot.x.values.map((value) => {
+    const position = at(value);
+    return position === null ? Number.NaN : position + band / 2;
+  });
+  const read = (event: ReactPointerEvent<SVGGElement>) => {
+    const box = surface.current?.getBoundingClientRect();
+    if (!hovers || !box || box.width <= 0) return;
+    const index = nearestPointIndex(
+      positions,
+      ((event.clientX - box.left) * innerWidth) / box.width,
+    );
+    if (index < 0) return;
+    setHover({
+      index,
+      panelKey: panel.key,
+      by: event.pointerType === "touch" ? "touch" : "pointer",
+    });
+  };
+  const index = hovers && hover ? hover.index : -1;
+  const x = index >= 0 ? positions[index] : undefined;
+  const shown = typeof x === "number" && Number.isFinite(x);
+  const told = shown && hover?.panelKey === panel.key;
+  // The tooltip is HTML over the panel (the plot clips what is drawn in it): where the
+  // hovered point stands, measured from the panel's corner.
+  useLayoutEffect(() => {
+    const rect = surface.current;
+    const section = rect?.closest('[data-part="chart-panel"]');
+    if (!told || !rect || !section || typeof x !== "number") return;
+    const box = rect.getBoundingClientRect();
+    const around = section.getBoundingClientRect();
+    const scale = innerWidth > 0 ? box.width / innerWidth : 1;
+    setAnchor({
+      panelKey: panel.key,
+      left: Math.round(box.left - around.left + x * scale),
+      top: Math.round(box.top - around.top),
+      side: x > innerWidth / 2 ? "left" : "right",
+    });
+  }, [told, x, innerWidth, panel.key, setAnchor]);
+  const row = index >= 0 ? panel.data[index] : undefined;
+  return (
+    <g
+      data-part="chart-hover-surface"
+      onPointerMove={read}
+      onPointerDown={read}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "touch") setHover(null);
+      }}
+    >
+      <rect
+        ref={surface}
+        x={0}
+        y={0}
+        width={innerWidth}
+        height={innerHeight}
+        fill="transparent"
+        // A finger moving sideways reads the points; moving up or down still scrolls the page.
+        style={{ touchAction: "pan-y" }}
+      />
+      {shown && row ? (
+        <g
+          data-part="chart-hover-marker"
+          data-x={String(plot.x.values[index])}
+          pointerEvents="none"
+        >
+          <line
+            x1={x}
+            x2={x}
+            y1={0}
+            y2={innerHeight}
+            stroke={HAIRLINE}
+            strokeWidth={1}
+          />
+          {panel.series.map((item) => {
+            const value = row[item.dataKey];
+            if (typeof value !== "number") return null;
+            return (
+              <circle
+                key={item.key}
+                data-part="chart-hover-dot"
+                cx={x}
+                cy={yScale(value) ?? 0}
+                r={item.emphasised ? 4.5 : 3.5}
+                fill={strokeOf(item)}
+                stroke="var(--card, var(--background))"
+                strokeWidth={1.5}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+      {children}
     </g>
   );
 }
@@ -438,7 +655,9 @@ function PanelChart({
         />
         <XAxis tickCount={plot.split ? 2 : 6} />
         <EndDots panel={panel} xType={plot.x.type} />
-        <MarksOver {...marks} />
+        <HoverSurface model={model} panel={panel}>
+          <MarksOver {...marks} />
+        </HoverSurface>
       </LineChart>
     </ChartConfigProvider>
   );
@@ -537,10 +756,43 @@ function AutoDrawing({
 }
 
 /** A panel: its title, its last value, its chart and the marks a keyboard can select. */
-function Panel(props: ChartSheetPlotProps & { panel: SheetPanel }) {
-  const { model, panel, selected, onSelect } = props;
+function Panel(
+  props: ChartSheetPlotProps & {
+    panel: SheetPanel;
+    /** What the hover shows, when one is on. */
+    told: SheetHover | null;
+    anchor: TooltipAnchor | null;
+  },
+) {
+  const { model, panel, selected, onSelect, told, anchor } = props;
   const titleId = useId();
   const { split } = model.plot;
+  const { hovers, hover, setHover } = useContext(PlotContext);
+  const here = told?.panels.find((item) => item.key === panel.key) ?? null;
+  const count = model.plot.x.values.length;
+  /** A focused panel moves the point with the arrow keys. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const at = hover ? hover.index : null;
+    let next: number | null = null;
+    if (event.key === "ArrowRight")
+      next = at === null ? 0 : Math.min(count - 1, at + 1);
+    else if (event.key === "ArrowLeft")
+      next = at === null ? count - 1 : Math.max(0, at - 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = count - 1;
+    else if (event.key === "Escape" && hover) {
+      // The key cleared the point; it is not also the editor's "clear the selection".
+      event.preventDefault();
+      event.stopPropagation();
+      setHover(null);
+      return;
+    }
+    if (next === null || next < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setHover({ index: next, panelKey: panel.key, by: "key" });
+  };
   const on = split && isSelected(selected, "panel", panel.key);
   const selectPanel =
     split && onSelect
@@ -566,7 +818,7 @@ function Panel(props: ChartSheetPlotProps & { panel: SheetPanel }) {
       data-selected={on ? "" : undefined}
       aria-labelledby={split ? titleId : undefined}
       aria-label={split ? undefined : panel.title}
-      className="min-w-0 rounded-sm"
+      className="relative min-w-0 rounded-sm"
       style={{
         boxShadow: on ? SHEET_SELECTED_RING : undefined,
         cursor: selectPanel ? "pointer" : undefined,
@@ -604,18 +856,83 @@ function Panel(props: ChartSheetPlotProps & { panel: SheetPanel }) {
           {panel.lastText ? (
             <span
               data-part="chart-panel-last"
+              // While a point is hovered, the panel's value there stands in for its last value.
+              data-hover={here?.valueText ? "" : undefined}
               className="shrink-0 tabular-nums"
               style={{
                 color: panel.emphasised ? SHEET_INK.emphasis : SHEET_INK.muted,
                 fontWeight: panel.emphasised ? 600 : 400,
               }}
             >
-              {panel.lastText}
+              {here?.valueText ?? panel.lastText}
             </span>
           ) : null}
         </div>
       ) : null}
-      <PanelChart {...props} />
+      {hovers ? (
+        <div
+          data-part="chart-panel-values"
+          role="group"
+          tabIndex={0}
+          aria-label={`${panel.title}: values. Left and right arrow keys move along the points.`}
+          className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            if (hover?.by === "key" && hover.panelKey === panel.key)
+              setHover(null);
+          }}
+        >
+          <PanelChart {...props} />
+        </div>
+      ) : (
+        <PanelChart {...props} />
+      )}
+      {told && here && anchor?.panelKey === panel.key ? (
+        <div
+          data-part="chart-tooltip"
+          // Said once by the sheet's live region.
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 rounded-lg px-2.5 py-1.5 text-xs leading-4 whitespace-nowrap"
+          style={{
+            left: anchor.left,
+            top: anchor.top,
+            transform:
+              anchor.side === "left"
+                ? "translateX(calc(-100% - 10px))"
+                : "translateX(10px)",
+            background: "var(--chart-tooltip-background, var(--popover))",
+            color: "var(--chart-tooltip-foreground, var(--popover-foreground))",
+            boxShadow: "var(--shadow-ring-lg)",
+          }}
+        >
+          <div
+            data-part="chart-tooltip-x"
+            style={{
+              color: "var(--chart-tooltip-muted, var(--muted-foreground))",
+            }}
+          >
+            {told.xText}
+          </div>
+          {here.rows.map((row) => (
+            <div key={row.key} data-part="chart-tooltip-row">
+              <span className="font-semibold">{row.name}</span>{" "}
+              <span className="tabular-nums">{row.text ?? "no value"}</span>
+              {row.differences.map((difference) => (
+                <span
+                  key={difference.id}
+                  data-part="chart-tooltip-difference"
+                  style={{
+                    color:
+                      "var(--chart-tooltip-muted, var(--muted-foreground))",
+                  }}
+                >
+                  {` · ${difference.text}`}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {onSelect && marks.length > 0 ? (
         <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
           {marks.map((mark) => (
@@ -641,9 +958,121 @@ function Panel(props: ChartSheetPlotProps & { panel: SheetPanel }) {
 
 /** The chart part of a sheet. The default export is what `chart-sheet.tsx` loads lazily. */
 export default function ChartSheetPlot(props: ChartSheetPlotProps) {
-  const { model, still } = props;
+  const {
+    model,
+    still,
+    interactive = true,
+    onMarkValue,
+    onMarkDragEnd,
+  } = props;
   const { plot, form } = model;
   const [only] = plot.panels;
+
+  const [hoverState, setHoverState] = useState<HoverState | null>(null);
+  const [anchor, setAnchorState] = useState<TooltipAnchor | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const setHover = useCallback((next: HoverState | null) => {
+    setHoverState((now) =>
+      now?.index === next?.index &&
+      now?.panelKey === next?.panelKey &&
+      now?.by === next?.by
+        ? now
+        : next,
+    );
+  }, []);
+  const setAnchor = useCallback((next: TooltipAnchor) => {
+    setAnchorState((now) =>
+      now &&
+      now.panelKey === next.panelKey &&
+      now.left === next.left &&
+      now.top === next.top &&
+      now.side === next.side
+        ? now
+        : next,
+    );
+  }, []);
+  const hovers = interactive && form.mode === "line" && !dragging;
+  // A point the data no longer has is no hover.
+  const hover =
+    hovers && hoverState && hoverState.index < plot.x.values.length
+      ? hoverState
+      : null;
+  const told = useMemo(
+    () => (hover ? sheetHover(model, hover.index, hover.panelKey) : null),
+    [model, hover],
+  );
+
+  // A touch has no "leave": a tap outside the plot ends the hover.
+  const byTouch = hover?.by === "touch";
+  useEffect(() => {
+    if (!byTouch) return;
+    const end = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('[data-part="chart-hover-surface"]')
+      )
+        return;
+      setHoverState(null);
+    };
+    document.addEventListener("pointerdown", end);
+    return () => document.removeEventListener("pointerdown", end);
+  }, [byTouch]);
+
+  // The drag of a reference line, followed on the window: a changed axis draws a new chart,
+  // and the line that was pressed is gone with the old one.
+  const report = useRef({ onMarkValue, onMarkDragEnd });
+  useEffect(() => {
+    report.current = { onMarkValue, onMarkDragEnd };
+  });
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+  const canDrag = interactive && onMarkValue !== undefined;
+  const beginDrag = useCallback<NonNullable<PlotState["beginDrag"]>>((drag) => {
+    stopDrag.current?.();
+    let last = drag.value;
+    const [low, high] = drag.domain;
+    const move = (event: PointerEvent) => {
+      const raw =
+        drag.value - (event.clientY - drag.clientY) * drag.unitsPerPixel;
+      // Whole units, inside the axis the drag started on.
+      const value = Math.round(
+        Math.max(Math.min(low, high), Math.min(Math.max(low, high), raw)),
+      );
+      if (value === last) return;
+      last = value;
+      report.current.onMarkValue?.(drag.id, value);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      stopDrag.current = null;
+      setDragging(false);
+    };
+    const end = () => {
+      stop();
+      report.current.onMarkDragEnd?.(drag.id);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    stopDrag.current = stop;
+    setHoverState(null);
+    setDragging(true);
+  }, []);
+  const state = useMemo<PlotState>(
+    () => ({
+      hovers,
+      hover,
+      setHover,
+      setAnchor,
+      beginDrag: canDrag ? beginDrag : undefined,
+    }),
+    [hovers, hover, setHover, setAnchor, canDrag, beginDrag],
+  );
+  const panelProps = { ...props, told, anchor };
+
   const notDrawn = (
     <NotDrawn>{`The form “${form.label}” is not drawn yet.`}</NotDrawn>
   );
@@ -663,15 +1092,29 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
         }}
       >
         {plot.panels.map((panel) => (
-          <Panel key={panel.key} {...props} panel={panel} />
+          <Panel key={panel.key} {...panelProps} panel={panel} />
         ))}
       </div>
     ) : (
-      <Panel {...props} panel={only} />
+      <Panel {...panelProps} panel={only} />
     );
-  return still ? (
-    <StaticChartPreviewProvider>{drawing}</StaticChartPreviewProvider>
-  ) : (
-    drawing
+  return (
+    <PlotContext.Provider value={state}>
+      {still ? (
+        <StaticChartPreviewProvider>{drawing}</StaticChartPreviewProvider>
+      ) : (
+        drawing
+      )}
+      {hovers ? (
+        <div
+          data-part="chart-hover-status"
+          role="status"
+          aria-live="polite"
+          className="sr-only"
+        >
+          {told?.sentence ?? ""}
+        </div>
+      ) : null}
+    </PlotContext.Provider>
   );
 }

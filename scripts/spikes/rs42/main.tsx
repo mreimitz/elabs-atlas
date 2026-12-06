@@ -1,5 +1,10 @@
 /**
- * RS-42 spike (DG-555): the real chart sheet (`src/chart/chart-sheet.tsx`) on the three
+ * RS-42 spike (DG-555). The page opens on the chart Create step (`src/chart/chart-create.tsx`);
+ * creating a chart leads into the real chart editor (`src/chart/chart-editor.tsx`), which holds
+ * the chart's text in memory: nothing is saved. `?view=editor` opens the editor at once on the
+ * `starter`; `?view=gallery` is the sheet gallery described next.
+ *
+ * The gallery: the real chart sheet (`src/chart/chart-sheet.tsx`) on the three
  * starters of the chart format, with a switch for the step of the walkthrough, the three
  * preview widths and light and dark. A spike page, labelled as one: not a product route, and
  * nothing in the hosted app links to it. Served by `vite.config.mjs` beside this file.
@@ -10,6 +15,8 @@
 import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../src/index.css";
+import { ChartCreate } from "../../../src/chart/chart-create";
+import { ChartEditor } from "../../../src/chart/chart-editor";
 import {
   ChartSheet,
   type ChartSheetSelection,
@@ -169,7 +176,7 @@ function Switch<T extends string>({
   );
 }
 
-function Spike() {
+function Gallery() {
   const starters = Object.keys(CHART_STARTERS);
   const [starter, setStarter] = useState(() =>
     pick("starter", starters, "figures-and-note"),
@@ -301,8 +308,81 @@ function Spike() {
   );
 }
 
+const SPIKE_LABEL = (
+  <p
+    data-spike-label
+    style={{
+      margin: 0,
+      padding: "6px 20px",
+      fontSize: 12,
+      borderBottom: "1px solid var(--border)",
+    }}
+  >
+    <strong>Spike, not a product page.</strong> RS-42 Chart Studio, DG-555: the
+    real create step and chart editor. The chart lives in memory; nothing is
+    saved. <a href="?view=gallery">Sheet gallery</a>
+  </p>
+);
+
+/** The create step, then the editor on the chart it made. */
+function Studio() {
+  const [source, setSource] = useState<string | null>(() =>
+    query.get("view") === "editor"
+      ? CHART_STARTERS[
+          pick(
+            "starter",
+            Object.keys(CHART_STARTERS) as (keyof typeof CHART_STARTERS)[],
+            "figures-and-note",
+          )
+        ]
+      : null,
+  );
+  useEffect(() => {
+    for (const [name, value] of Object.entries(
+      schemeAttributes(pick("scheme", SCHEMES, "light")),
+    ))
+      document.documentElement.setAttribute(name, value);
+  }, []);
+  return (
+    <div
+      style={{
+        height: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        background: "var(--background)",
+        color: "var(--foreground)",
+        font: "14px/20px var(--font-sans, system-ui, sans-serif)",
+      }}
+    >
+      {SPIKE_LABEL}
+      {source === null ? (
+        <main style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 24 }}>
+          <div style={{ maxWidth: 1040, margin: "0 auto" }}>
+            <h1
+              style={{ margin: "0 0 16px", fontSize: 20, lineHeight: "28px" }}
+            >
+              New chart
+            </h1>
+            <ChartCreate onCreate={setSource} />
+          </div>
+        </main>
+      ) : (
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <ChartEditor
+            source={source}
+            onChange={setSource}
+            onDone={() => setSource(null)}
+            place={[{ label: "Spike" }, { label: "New chart" }]}
+            saveState="unsaved"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Spike />
+    {query.get("view") === "gallery" ? <Gallery /> : <Studio />}
   </StrictMode>,
 );

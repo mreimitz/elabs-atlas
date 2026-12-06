@@ -128,12 +128,16 @@ export interface ChartSheetModel {
     draws: string | null;
     stacked: boolean;
   };
-  /** The accessible name: the filled headline, else the chart's title. */
+  /**
+   * The accessible name: the filled headline, else the chart's title. The headline, the
+   * subheader, the text parts and the figures are filled from the chart as authored at every
+   * step; a step changes only what is drawn.
+   */
   name: string;
   headline: SheetText | null;
   subheader: SheetText | null;
   source: SheetText | null;
-  /** Every placeholder shown that has no value in this state. */
+  /** Every placeholder shown that has no value in the chart as authored. */
   unresolved: string[];
   parts: SheetPart[];
   plot: {
@@ -164,3 +168,60 @@ export declare function chartSheetModel(
   chart: Chart,
   options?: ChartSheetOptions,
 ): ChartSheetModel;
+
+/** The index of the position nearest to `at`; -1 when there is none. */
+export declare function nearestPointIndex(
+  positions: readonly number[],
+  at: number,
+): number;
+/** An x value as a reader reads it: `2026-06` is "Jun 2026". */
+export declare function formatSheetX(
+  x: ChartCell | undefined,
+  type: ColumnType,
+): string;
+export interface SheetDifference {
+  /** The reference line's ID. */
+  id: string;
+  relation: "below" | "above" | "on";
+  /** The value minus the line's value. */
+  delta: number;
+  /** "2 below Target", "On Target". */
+  text: string;
+}
+export declare function referenceDifference(
+  value: number,
+  line: { id: string; value: number; label: string },
+  decimals?: number,
+): SheetDifference;
+export interface SheetHoverRow {
+  key: string;
+  name: string;
+  tone: SheetTone;
+  /** Null where the series has no value at this x. */
+  value: number | null;
+  /** The value with its unit. */
+  text: string | null;
+  differences: SheetDifference[];
+}
+export interface SheetHoverPanel {
+  key: string;
+  title: string;
+  rows: SheetHoverRow[];
+  /** A one-series panel's value at this x, with its unit; null with several series. */
+  valueText: string | null;
+}
+export interface SheetHover {
+  index: number;
+  x: string | number;
+  xText: string;
+  /** The panel the sentence is about. */
+  panelKey: string | null;
+  panels: SheetHoverPanel[];
+  /** The tooltip in one sentence, for a live region. */
+  sentence: string;
+}
+export declare function sheetHover(
+  model: ChartSheetModel,
+  index: number,
+  panelKey?: string | null,
+): SheetHover | null;

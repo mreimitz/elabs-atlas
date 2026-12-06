@@ -1,0 +1,169 @@
+/** Types of chart-edit.mjs: the edits the chart editor makes (DG-555). */
+import type {
+  ColumnType,
+  FigureValue,
+  MarkShade,
+  PhoneMode,
+  RangeAxis,
+} from "../spec/chart-schema.mjs";
+import type {
+  Chart,
+  ChartCell,
+  ChartColumn,
+  ChartDiagnostic,
+  ChartEmphasis,
+  ChartPanels,
+} from "../spec/chart-source.mjs";
+
+/** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
+export type ChartEditResult =
+  | { chart: Chart; diagnostics: [] }
+  | { chart: null; diagnostics: ChartDiagnostic[] };
+export declare function editFailed(
+  result: ChartEditResult,
+): result is { chart: null; diagnostics: ChartDiagnostic[] };
+
+export type TextSlot = "headline" | "subheader" | "source";
+export type MarkKind = "reference-line" | "range" | "note";
+export type PartKind = "figure" | "chart" | "text";
+export type PartWidth = "quarter" | "third" | "half" | "two-thirds" | "full";
+
+export interface MarkPatch {
+  value?: number;
+  label?: string;
+  shade?: MarkShade;
+  from?: string | number;
+  to?: string | number;
+  axis?: RangeAxis;
+  text?: string;
+  at?: { x?: string | number; series?: string | null };
+}
+export interface PartPatch {
+  width?: PartWidth;
+  phone?: PhoneMode;
+  value?: FigureValue;
+  text?: string;
+}
+/** What a step shows, as `shownState` reads it and `setStepState` takes it. */
+export interface StepShown {
+  marks: string[];
+  emphasis: ChartEmphasis;
+  panels: ChartPanels | "off";
+}
+export interface PastedTable {
+  columns: ChartColumn[] | null;
+  rows: ChartCell[][] | null;
+  diagnostics: ChartDiagnostic[];
+}
+
+export declare function repairChart(chart: Chart): ChartEditResult;
+export declare function setTitle(chart: Chart, title: string): ChartEditResult;
+export declare function setForm(chart: Chart, form: string): ChartEditResult;
+export declare function setTextSlot(
+  chart: Chart,
+  slot: TextSlot,
+  text: string,
+): ChartEditResult;
+export declare function setTextShown(
+  chart: Chart,
+  slot: TextSlot,
+  show: boolean,
+): ChartEditResult;
+export declare function setMark(
+  chart: Chart,
+  id: string,
+  patch: MarkPatch,
+): ChartEditResult;
+export declare function addMark(
+  chart: Chart,
+  kind: MarkKind,
+  fields?: Record<string, unknown>,
+): ChartEditResult;
+export declare function removeMark(chart: Chart, id: string): ChartEditResult;
+export declare function setEmphasis(
+  chart: Chart,
+  emphasis: Partial<ChartEmphasis>,
+): ChartEditResult;
+export declare function setPanels(
+  chart: Chart,
+  panels: Partial<ChartPanels> | null,
+): ChartEditResult;
+export declare function addPart(chart: Chart, kind: PartKind): ChartEditResult;
+export declare function removePart(chart: Chart, id: string): ChartEditResult;
+export declare function movePart(
+  chart: Chart,
+  id: string,
+  by: number,
+): ChartEditResult;
+export declare function setPart(
+  chart: Chart,
+  id: string,
+  patch: PartPatch,
+): ChartEditResult;
+export declare function partWidths(kind: PartKind): readonly PartWidth[];
+export declare function shownState(
+  chart: Chart,
+  stepId?: string | null,
+): StepShown;
+export declare function addStep(
+  chart: Chart,
+  state: Partial<StepShown>,
+  options?: { after?: string | null; title?: string; narration?: string },
+): ChartEditResult;
+export declare function renameStep(
+  chart: Chart,
+  id: string,
+  title: string,
+): ChartEditResult;
+export declare function setStepNarration(
+  chart: Chart,
+  id: string,
+  narration: string,
+): ChartEditResult;
+export declare function setStepState(
+  chart: Chart,
+  id: string,
+  state: Partial<StepShown>,
+): ChartEditResult;
+export declare function moveStep(
+  chart: Chart,
+  id: string,
+  by: number,
+): ChartEditResult;
+export declare function removeStep(chart: Chart, id: string): ChartEditResult;
+export declare function setCell(
+  chart: Chart,
+  row: number,
+  column: number,
+  raw: string | number | null,
+): ChartEditResult;
+export declare function addRow(chart: Chart, after?: number): ChartEditResult;
+export declare function removeRow(chart: Chart, row: number): ChartEditResult;
+export declare function addColumn(
+  chart: Chart,
+  label?: string,
+): ChartEditResult;
+export declare function removeColumn(
+  chart: Chart,
+  column: number,
+): ChartEditResult;
+export declare function renameColumn(
+  chart: Chart,
+  column: number,
+  label: string,
+): ChartEditResult;
+export declare function setColumnType(
+  chart: Chart,
+  column: number,
+  type: ColumnType,
+): ChartEditResult;
+export declare function parsePastedTable(text: string): PastedTable;
+export declare function replaceData(
+  chart: Chart,
+  table: PastedTable | Pick<PastedTable, "columns" | "rows">,
+): ChartEditResult;
+export declare function replaceDataFromText(
+  chart: Chart,
+  text: string,
+): ChartEditResult;
+export declare function swapRowsAndColumns(chart: Chart): ChartEditResult;

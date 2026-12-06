@@ -1,0 +1,735 @@
+/**
+ * DG-555: the chart editor. One chart, as text in and text out: `source` is the chart format's
+ * text, every edit serializes the edited chart and reports the new text through `onChange`.
+ *
+ * The bar is the shared `AssetBar`: the place and the save state, the views (Chart, Data,
+ * Source), undo and redo, Done (the screen's one accent control) and More. The Chart view shows
+ * the sheet on the workspace, with the walkthrough under it and the inspector beside it; things
+ * are selected, edited in place and dragged on the sheet itself. The Data view is the typed
+ * grid beside a small live sheet. The Source view is the text; while the text is not a valid
+ * chart the other views keep the last valid chart, say where the problem is and change nothing.
+ *
+ * The edits and the history are React-free (`chart-edit.mjs`, `chart-history.mjs`); this file
+ * holds the state and the keyboard.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  EllipsisVertical,
+  Monitor,
+  Moon,
+  Redo2,
+  Smartphone,
+  Sun,
+  Undo2,
+  Columns2,
+} from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
+  TooltipProvider,
+} from "@elabs-ai/components-ui";
+import { InspectorPanel } from "../compat/flow";
+import { PanelTitle } from "../panes/panel-title";
+import { AssetBar } from "../shell/asset-bar";
+import { WithTooltip } from "../shell/with-tooltip";
+import {
+  loadChart,
+  serializeChart,
+  type Chart,
+  type ChartDiagnostic,
+} from "../spec/chart-source.mjs";
+import { schemeAttributes, type ColourScheme } from "../themes/app-theme";
+import * as edits from "./chart-edit.mjs";
+import { ChartDataView } from "./chart-editor-data";
+import {
+  ChartInspector,
+  inspectorTitle,
+  type ApplyEdit,
+} from "./chart-editor-inspector";
+import { ChartSourceView } from "./chart-editor-source";
+import { ChartStepLine } from "./chart-editor-steps";
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  recordChart,
+  redoChart,
+  sealHistory,
+  undoChart,
+  type ChartHistory,
+} from "./chart-history.mjs";
+import {
+  ChartSheet,
+  type ChartSheetSelection,
+  type SheetWidth,
+} from "./chart-sheet";
+import { SHEET_WIDTHS } from "./chart-sheet-model.mjs";
+
+export type ChartEditorView = "chart" | "data" | "source";
+export type ChartSaveState = "saved" | "saving" | "unsaved" | "failed";
+
+/** One step of the breadcrumb; the last is the chart itself. */
+export interface ChartEditorPlace {
+  label: string;
+  /** Absent: the item is text, not a way back. */
+  onOpen?: () => void;
+}
+
+export interface ChartEditorProps {
+  /** The chart's text. A text given from outside that the editor did not write resets it. */
+  source: string;
+  /** The chart's new text, after every edit that leaves a valid chart. */
+  onChange: (text: string) => void;
+  onDone: () => void;
+  place: readonly ChartEditorPlace[];
+  saveState: ChartSaveState;
+}
+
+const SAVE_LABELS: Record<ChartSaveState, string> = {
+  saved: "Saved",
+  saving: "Saving…",
+  unsaved: "Not saved yet",
+  failed: "Not saved",
+};
+const VIEWS: readonly (readonly [ChartEditorView, string])[] = [
+  ["chart", "Chart"],
+  ["data", "Data"],
+  ["source", "Source"],
+];
+const WIDTHS: readonly (readonly [SheetWidth, string, ReactNode])[] = [
+  ["full", "Preview: full width", <Monitor key="full" aria-hidden="true" />],
+  [
+    "column",
+    "Preview: text column",
+    <Columns2 key="column" aria-hidden="true" />,
+  ],
+  ["phone", "Preview: phone", <Smartphone key="phone" aria-hidden="true" />],
+];
+
+/** The narrowest room each preview is still drawn in; below it the next narrower one is. */
+const FITS: Record<SheetWidth, number> = {
+  full: 760,
+  column: SHEET_WIDTHS.column - 60,
+  phone: 0,
+};
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iP(hone|ad|od)/.test(navigator.platform);
+const MOD = IS_MAC ? "⌘" : "Ctrl+";
+
+interface EditorState {
+  /** The charts; null while the source never was a valid chart. */
+  history: ChartHistory | null;
+  /** The text shown in the Source view. */
+  text: string;
+  /** The problems of `text`; empty when `text` is the present chart. */
+  diagnostics: ChartDiagnostic[];
+}
+
+/**
+ * The text a chart was read from. A chart typed in the Source view keeps its text as typed
+ * (its comments and its layout) through undo and redo; an edited chart has none and is written
+ * out by `serializeChart`.
+ */
+const typedText = new WeakMap<Chart, string>();
+const textOf = (chart: Chart) => typedText.get(chart) ?? serializeChart(chart);
+
+function stateFrom(source: string): EditorState {
+  const loaded = loadChart(source);
+  if (loaded.chart) typedText.set(loaded.chart, source);
+  return {
+    history: loaded.chart ? createHistory(loaded.chart) : null,
+    text: source,
+    diagnostics: loaded.chart ? [] : loaded.diagnostics,
+  };
+}
+
+const SOURCE_FIRST: ChartDiagnostic = {
+  code: "not-a-chart",
+  severity: "error",
+  path: "",
+  message: "Fix the source first; the chart shown is the last valid one.",
+};
+
+/** A key event's target is a field that takes the key itself. */
+const inField = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+const inside = (target: EventTarget | null, selector: string) =>
+  target instanceof Element && target.closest(selector) !== null;
+
+export function ChartEditor({
+  source,
+  onChange,
+  onDone,
+  place,
+  saveState,
+}: ChartEditorProps) {
+  const [state, setState] = useState(() => stateFrom(source));
+  // Edits read the newest state at once (a drag makes several between two renders).
+  const stateRef = useRef(state);
+  const emitted = useRef(source);
+  const [view, setView] = useState<ChartEditorView>("chart");
+  const [selection, setSelection] = useState<ChartSheetSelection | null>(null);
+  const [stepId, setStepId] = useState<string | null>(null);
+  const [width, setWidth] = useState<SheetWidth>("full");
+  const [otherScheme, setOtherScheme] = useState(false);
+  // The room the sheet has: a preview wider than it falls back to the widest that fits.
+  const [room, setRoom] = useState<number | null>(null);
+  const roomRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = roomRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setRoom(Math.round(entry.contentRect.width));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  });
+  const fits = (wanted: SheetWidth): SheetWidth =>
+    room === null || wanted === "phone" || room >= FITS[wanted]
+      ? wanted
+      : fits(wanted === "full" ? "column" : "phone");
+
+  const commit = (next: EditorState, emit: boolean) => {
+    stateRef.current = next;
+    setState(next);
+    if (emit && next.text !== emitted.current) {
+      emitted.current = next.text;
+      onChange(next.text);
+    }
+  };
+
+  // A text from outside that this editor did not write: start again from it.
+  useEffect(() => {
+    if (source === emitted.current) return;
+    emitted.current = source;
+    const next = stateFrom(source);
+    stateRef.current = next;
+    setState(next);
+    setSelection(null);
+    setStepId(null);
+  }, [source]);
+
+  const chart = state.history?.present ?? null;
+  const broken = state.diagnostics.length > 0;
+
+  const apply: ApplyEdit = (edit, key) => {
+    const now = stateRef.current;
+    if (!now.history) return [SOURCE_FIRST];
+    if (now.diagnostics.length > 0) return [SOURCE_FIRST];
+    const result = edit(now.history.present);
+    if (!result.chart) return result.diagnostics;
+    commit(
+      {
+        history: recordChart(now.history, result.chart, { key: key ?? null }),
+        text: serializeChart(result.chart),
+        diagnostics: [],
+      },
+      true,
+    );
+    return null;
+  };
+  const travel = (move: (history: ChartHistory) => ChartHistory) => {
+    const now = stateRef.current;
+    if (!now.history) return;
+    const history = move(now.history);
+    commit({ history, text: textOf(history.present), diagnostics: [] }, true);
+  };
+  // Undo of a source that is not a chart gives the last valid chart's text back.
+  const undo = () =>
+    travel(stateRef.current.diagnostics.length > 0 ? sealHistory : undoChart);
+  const redo = () => {
+    if (stateRef.current.diagnostics.length === 0) travel(redoChart);
+  };
+  const setSourceText = (text: string) => {
+    const now = stateRef.current;
+    if (text === now.text) return;
+    const loaded = loadChart(text);
+    if (!loaded.chart) {
+      commit({ ...now, text, diagnostics: loaded.diagnostics }, false);
+      return;
+    }
+    typedText.set(loaded.chart, text);
+    commit(
+      {
+        history: now.history
+          ? recordChart(now.history, loaded.chart, { key: "source" })
+          : createHistory(loaded.chart),
+        text,
+        diagnostics: [],
+      },
+      true,
+    );
+  };
+  const seal = () => {
+    const now = stateRef.current;
+    if (now.history)
+      commit({ ...now, history: sealHistory(now.history) }, false);
+  };
+
+  // A selection or a step the chart no longer has (undo, an edit of the source) is dropped.
+  const liveSelection =
+    chart && selection && selectionExists(chart, selection) ? selection : null;
+  const liveStep =
+    chart && stepId && chart.steps.some((step) => step.id === stepId)
+      ? stepId
+      : null;
+  const select = (next: ChartSheetSelection | null) => {
+    seal();
+    setSelection(next);
+  };
+
+  // The keyboard of the editor. On the window: a drag or a click on the drawing leaves the
+  // focus on the page. The newest handlers are read through a ref.
+  const keys = useRef({
+    undo,
+    redo,
+    apply,
+    select,
+    liveSelection,
+    chart,
+    view,
+  });
+  keys.current = { undo, redo, apply, select, liveSelection, chart, view };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const now = keys.current;
+      const target = event.target;
+      // Monaco and the text edited in place keep their own undo and their own keys.
+      if (
+        inside(target, ".monaco-editor") ||
+        inside(target, '[data-part="chart-text-editor"]') ||
+        inside(target, '[role="menu"], [role="listbox"], [role="dialog"]')
+      )
+        return;
+      const mod = IS_MAC ? event.metaKey : event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) now.redo();
+        else now.undo();
+        return;
+      }
+      if (mod && key === "y" && !IS_MAC) {
+        event.preventDefault();
+        now.redo();
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const selected = now.liveSelection;
+      if (!selected || !now.chart || now.view !== "chart") return;
+      if (event.key === "Escape") {
+        now.select(null);
+        return;
+      }
+      if (inField(target)) return;
+      if (event.key === "Delete" || event.key === "Backspace") {
+        const id = selected.id;
+        if (!id) return;
+        const part = now.chart.parts.find((item) => item.id === id);
+        if (selected.kind === "part" && part?.kind === "chart") return;
+        const refused =
+          selected.kind === "mark"
+            ? now.apply((from) => edits.removeMark(from, id))
+            : selected.kind === "part"
+              ? now.apply((from) => edits.removePart(from, id))
+              : [SOURCE_FIRST];
+        if (!refused) {
+          event.preventDefault();
+          now.select(null);
+        }
+        return;
+      }
+      if (
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        selected.kind === "mark" &&
+        (target === document.body || inside(target, "[data-chart-stage]"))
+      ) {
+        const id = selected.id;
+        const mark = now.chart.marks.find((item) => item.id === id);
+        if (!id || mark?.kind !== "reference-line") return;
+        event.preventDefault();
+        const value =
+          Math.round(mark.value) + (event.key === "ArrowUp" ? 1 : -1);
+        now.apply(
+          (from) => edits.setMark(from, id, { value }),
+          `mark.${id}.value`,
+        );
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const appScheme: ColourScheme =
+    typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-color-scheme") === "dark"
+      ? "dark"
+      : "light";
+  const previewScheme: ColourScheme = otherScheme
+    ? appScheme === "dark"
+      ? "light"
+      : "dark"
+    : appScheme;
+
+  const sheet = (preview: SheetWidth, editable: boolean) =>
+    chart ? (
+      <div
+        {...(otherScheme ? schemeAttributes(previewScheme) : {})}
+        data-chart-sheet-frame=""
+        data-preview-scheme={previewScheme}
+        className="grid justify-items-center"
+      >
+        <ChartSheet
+          chart={chart}
+          stepId={editable ? liveStep : null}
+          width={preview}
+          className="w-full"
+          selected={editable ? liveSelection : null}
+          onSelect={editable && !broken ? select : undefined}
+          onEditText={
+            editable && !broken
+              ? (thing, text) =>
+                  apply((now) =>
+                    thing.kind === "part"
+                      ? edits.setPart(now, thing.id ?? "", { text })
+                      : thing.kind === "headline" ||
+                          thing.kind === "subheader" ||
+                          thing.kind === "source"
+                        ? edits.setTextSlot(now, thing.kind, text)
+                        : { chart: now, diagnostics: [] },
+                  )
+              : undefined
+          }
+          onMarkValue={
+            editable && !broken
+              ? (id, value) =>
+                  apply(
+                    (now) => edits.setMark(now, id, { value }),
+                    `mark.${id}.value`,
+                  )
+              : undefined
+          }
+          onMarkDragEnd={editable && !broken ? seal : undefined}
+        />
+      </div>
+    ) : null;
+
+  const firstProblem = state.diagnostics[0];
+  const notice = broken ? (
+    <Alert variant="destructive" data-part="chart-source-notice">
+      <AlertTitle>
+        {chart
+          ? "The source has a problem; this is the last valid chart"
+          : "The source is not a chart yet"}
+      </AlertTitle>
+      <AlertDescription>
+        {firstProblem?.line ? `Line ${firstProblem.line}: ` : ""}
+        {firstProblem?.message} Nothing can be changed here until the Source
+        view is fixed.
+      </AlertDescription>
+    </Alert>
+  ) : null;
+
+  return (
+    <TooltipProvider>
+      <div
+        data-part="chart-editor"
+        data-view={view}
+        className="flex h-full min-h-0 flex-col bg-background text-foreground"
+      >
+        <AssetBar
+          loading={false}
+          // A phone's bar is two rows: the place and the actions, then the views.
+          className="flex h-auto min-h-header flex-wrap justify-between gap-y-1 px-2 py-1 sm:grid sm:h-header sm:grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)] sm:px-4 sm:py-0"
+          locationClassName="flex-1 sm:flex-none"
+          viewsClassName="order-last w-full sm:order-none sm:w-auto"
+          location={
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="flex-nowrap">
+                {place.map((item, at) => (
+                  // The trail is short and fixed; a label can repeat, its place cannot.
+                  <span key={at} className="contents">
+                    {at > 0 ? <BreadcrumbSeparator /> : null}
+                    <BreadcrumbItem className="min-w-0">
+                      {at === place.length - 1 || !item.onOpen ? (
+                        <BreadcrumbPage className="truncate">
+                          {item.label}
+                        </BreadcrumbPage>
+                      ) : (
+                        <BreadcrumbLink asChild>
+                          <button type="button" onClick={item.onOpen}>
+                            {item.label}
+                          </button>
+                        </BreadcrumbLink>
+                      )}
+                    </BreadcrumbItem>
+                  </span>
+                ))}
+              </BreadcrumbList>
+            </Breadcrumb>
+          }
+          state={
+            <span
+              role="status"
+              data-part="chart-save-state"
+              data-state={saveState}
+              className="shrink-0 text-xs text-muted-foreground"
+            >
+              {SAVE_LABELS[saveState]}
+            </span>
+          }
+          views={
+            <ToggleGroup
+              type="single"
+              variant="segmented"
+              size="sm"
+              value={view}
+              aria-label="View"
+            >
+              {VIEWS.map(([id, label]) => (
+                <ToggleGroupItem
+                  key={id}
+                  value={id}
+                  data-view-switch={id}
+                  onClick={() => {
+                    seal();
+                    setView(id);
+                  }}
+                >
+                  {label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          }
+          actions={
+            <>
+              <WithTooltip label="Undo" shortcut={`${MOD}Z`}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  data-action="undo"
+                  disabled={
+                    !state.history || !(broken || canUndo(state.history))
+                  }
+                  onClick={undo}
+                >
+                  <Undo2 aria-hidden="true" />
+                </Button>
+              </WithTooltip>
+              <WithTooltip
+                label="Redo"
+                shortcut={IS_MAC ? "⇧⌘Z" : "Ctrl+Shift+Z"}
+              >
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  data-action="redo"
+                  disabled={!state.history || broken || !canRedo(state.history)}
+                  onClick={redo}
+                >
+                  <Redo2 aria-hidden="true" />
+                </Button>
+              </WithTooltip>
+              <Button size="sm" data-action="done" onClick={onDone}>
+                Done
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="More"
+                    data-action="more"
+                  >
+                    <EllipsisVertical aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    data-action="copy-source"
+                    onSelect={() =>
+                      void navigator.clipboard?.writeText(state.text)
+                    }
+                  >
+                    Copy the chart as text
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+        />
+
+        {view === "chart" ? (
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            <main
+              data-chart-stage=""
+              className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto bg-muted p-3 sm:p-6"
+              onClick={(event) => {
+                // A click on the workspace itself, beside the sheet, selects nothing.
+                if (event.target === event.currentTarget) select(null);
+              }}
+            >
+              {notice}
+              {chart ? (
+                <div
+                  className="mx-auto flex w-full flex-col gap-2"
+                  style={{ maxWidth: 1120 }}
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <ToggleGroup
+                      type="single"
+                      variant="segmented"
+                      size="sm"
+                      value={width}
+                      aria-label="Preview width"
+                    >
+                      {WIDTHS.map(([id, label, icon]) => (
+                        <WithTooltip key={id} label={label} side="top">
+                          <ToggleGroupItem
+                            value={id}
+                            data-preview-width={id}
+                            onClick={() => setWidth(id)}
+                          >
+                            {icon}
+                          </ToggleGroupItem>
+                        </WithTooltip>
+                      ))}
+                    </ToggleGroup>
+                    <WithTooltip
+                      label={
+                        previewScheme === "dark"
+                          ? "Preview: dark"
+                          : "Preview: light"
+                      }
+                      side="top"
+                    >
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-pressed={otherScheme}
+                        data-preview-scheme-switch=""
+                        onClick={() => setOtherScheme((on) => !on)}
+                      >
+                        {previewScheme === "dark" ? (
+                          <Moon aria-hidden="true" />
+                        ) : (
+                          <Sun aria-hidden="true" />
+                        )}
+                      </Button>
+                    </WithTooltip>
+                  </div>
+                  <div className="flex justify-center">
+                    <div
+                      ref={roomRef}
+                      className="w-full min-w-0"
+                      data-sheet-width={fits(width)}
+                    >
+                      {sheet(fits(width), true)}
+                    </div>
+                  </div>
+                  {!broken ? (
+                    <ChartStepLine
+                      chart={chart}
+                      stepId={liveStep}
+                      onStep={(id) => {
+                        seal();
+                        setSelection(null);
+                        setStepId(id);
+                      }}
+                      apply={apply}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+            </main>
+            {chart && !broken ? (
+              <div
+                data-part="chart-inspector-place"
+                className="h-[45%] min-h-0 w-full shrink-0 border-t md:h-auto md:w-[320px] md:border-t-0"
+              >
+                <InspectorPanel
+                  open
+                  hasSelection
+                  selectionKey={`${liveSelection?.kind ?? "chart"}:${liveSelection?.id ?? liveStep ?? ""}`}
+                  title={
+                    <PanelTitle
+                      title={inspectorTitle(chart, liveSelection, liveStep)}
+                    />
+                  }
+                  width="100%"
+                  className="h-full"
+                >
+                  <ChartInspector
+                    chart={chart}
+                    selection={liveSelection}
+                    stepId={liveStep}
+                    apply={apply}
+                    onSelect={select}
+                  />
+                </InspectorPanel>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {view === "data" ? (
+          <div className="flex min-h-0 flex-1 flex-col-reverse gap-4 overflow-auto bg-muted p-3 sm:p-6 lg:flex-row">
+            <div className="min-w-0 flex-1">
+              {notice}
+              {chart && !broken ? (
+                <ChartDataView chart={chart} apply={apply} />
+              ) : null}
+            </div>
+            {chart ? (
+              <aside
+                aria-label="Live preview"
+                data-part="chart-data-preview"
+                className="w-full shrink-0 lg:sticky lg:top-0 lg:w-[380px] lg:self-start"
+              >
+                {sheet("phone", false)}
+              </aside>
+            ) : null}
+          </div>
+        ) : null}
+
+        {view === "source" ? (
+          <div className="flex min-h-0 flex-1 flex-col bg-muted p-3 sm:p-6">
+            <ChartSourceView
+              text={state.text}
+              diagnostics={state.diagnostics}
+              onText={setSourceText}
+            />
+          </div>
+        ) : null}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function selectionExists(chart: Chart, selection: ChartSheetSelection) {
+  if (selection.kind === "mark")
+    return chart.marks.some((mark) => mark.id === selection.id);
+  if (selection.kind === "part")
+    return chart.parts.some((part) => part.id === selection.id);
+  if (selection.kind === "panel") return chart.panels !== null;
+  return chart.text[selection.kind].show;
+}

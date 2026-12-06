@@ -1,0 +1,813 @@
+/**
+ * DG-555: every edit the chart editor makes, as a pure function of a chart of the chart format,
+ * version 1 (docs/chart-format.md). React free, no DOM: the editor (chart-editor.tsx) calls
+ * these and draws the result; a server or an MCP tool can call the same functions.
+ *
+ * Each edit takes a normalized chart (as `loadChart` returns it) and returns
+ * `{ chart, diagnostics }`: the edited chart, normalized and valid, with no diagnostics; or
+ * `chart: null` and the diagnostics of the format when the edit would leave an invalid chart.
+ * The chart given is never changed. An edit that names a thing the chart does not have (an
+ * unknown mark, part, step, row or column) returns one `unknown-reference` diagnostic.
+ *
+ * Edits that remove something also remove what pointed at it, so a plain removal stays valid:
+ * - a removed mark leaves the steps that showed it;
+ * - without a reference line, the rule that reads one is switched off (chart and steps);
+ * - replaced data keeps the encoding where its columns still exist, and otherwise reads a new
+ *   one from the columns; panels, a picked series, notes and periods that no longer match the
+ *   data are dropped (`repairChart`).
+ *
+ * Exports: the edits below; `parsePastedTable(text)` (pasted cells to typed columns and rows);
+ * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
+ * state); `editFailed(result)`.
+ */
+import {
+  CHART_LIMITS,
+  COLUMN_KEY_PATTERN,
+  FIGURE_VALUES,
+  PART_DEFAULT_WIDTH,
+  PART_WIDTHS,
+} from "../spec/chart-schema.mjs";
+import { normalizeChart, validateChart } from "../spec/chart-source.mjs";
+import { chartSeries, resolveChartState } from "../spec/chart-values.mjs";
+
+const clone = (value) => structuredClone(value);
+
+/**
+ * The chart as the validator reads it: a filled-in chart holds "" where the author wrote no
+ * label, title or narration, and the format refuses an empty text that is written out.
+ */
+function authoredShape(chart) {
+  const filled = (entry, keys) => {
+    const out = { ...entry };
+    for (const key of keys) if (out[key] === "") delete out[key];
+    return out;
+  };
+  return {
+    ...chart,
+    marks: Array.isArray(chart.marks)
+      ? chart.marks.map((mark) => filled(mark, ["label"]))
+      : chart.marks,
+    steps: Array.isArray(chart.steps)
+      ? chart.steps.map((step) => filled(step, ["title", "narration"]))
+      : chart.steps,
+  };
+}
+
+/** The result of an edit: the valid chart, or the diagnostics that refuse it. */
+function finish(next) {
+  const diagnostics = validateChart(authoredShape(next));
+  return diagnostics.length > 0
+    ? { chart: null, diagnostics }
+    : { chart: normalizeChart(next), diagnostics: [] };
+}
+
+/** A refusal that the format's validator would not word: the thing named does not exist. */
+function refuse(path, message, code = "unknown-reference") {
+  return {
+    chart: null,
+    diagnostics: [{ code, severity: "error", path, message }],
+  };
+}
+
+/** Whether an edit was refused. */
+export const editFailed = (result) => result.chart === null;
+
+/** An ID of the chart's one ID space that is not in use: `base`, then `base-2`, `base-3`. */
+function freeId(chart, base) {
+  const used = new Set(
+    [...chart.marks, ...chart.parts, ...chart.steps].map((item) => item.id),
+  );
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n += 1)
+    if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+const NO_EMPHASIS = Object.freeze({ mode: "off", rule: null, pick: null });
+const needsLine = (emphasis) =>
+  emphasis?.mode === "rule" && emphasis.rule === "furthest-below-reference";
+
+/**
+ * Drops what points at something the chart no longer has, in a copy that is already cloned:
+ * step marks that are gone, the reference rule without a line, panels on a column that is no
+ * text column, a picked series, notes and periods that the data no longer holds.
+ */
+function repair(next) {
+  const ids = new Set(next.marks.map((mark) => mark.id));
+  const columns = new Map(next.data.columns.map((item) => [item.key, item]));
+  const panelsOk = (panels) =>
+    panels === null ||
+    panels === "off" ||
+    columns.get(panels.by)?.type === "text";
+  if (!panelsOk(next.panels)) next.panels = null;
+
+  let series = [];
+  let xValues = new Set();
+  const points = new Set();
+  try {
+    const drawn = chartSeries(next);
+    series = drawn.map((item) => item.key);
+    for (const item of drawn)
+      for (const point of item.points)
+        if (point.y !== null && point.y !== undefined)
+          points.add(`${item.key}\u0000${point.x}`);
+    const xIndex = next.data.columns.findIndex(
+      (column) => column.key === next.encoding.x,
+    );
+    xValues = new Set(next.data.rows.map((row) => row[xIndex]));
+  } catch {
+    // An encoding the data cannot draw: the validator reports it.
+  }
+  const known = new Set(series);
+  next.marks = next.marks.filter((mark) => {
+    if (mark.kind === "note")
+      return mark.at.series === null
+        ? xValues.has(mark.at.x)
+        : points.has(`${mark.at.series}\u0000${mark.at.x}`);
+    if (mark.kind === "range" && mark.axis === "x")
+      return xValues.has(mark.from) && xValues.has(mark.to);
+    return true;
+  });
+  const kept = new Set(next.marks.map((mark) => mark.id));
+  const hasLine = next.marks.some((mark) => mark.kind === "reference-line");
+  const emphasisOk = (emphasis) =>
+    !(needsLine(emphasis) && !hasLine) &&
+    !(emphasis?.mode === "pick" && !known.has(emphasis.pick));
+  if (!emphasisOk(next.emphasis)) next.emphasis = { ...NO_EMPHASIS };
+  for (const step of next.steps) {
+    if (step.state.marks !== null)
+      step.state.marks = step.state.marks.filter(
+        (id) => ids.has(id) && kept.has(id),
+      );
+    if (step.state.emphasis !== null && !emphasisOk(step.state.emphasis))
+      step.state.emphasis = { ...NO_EMPHASIS };
+    if (!panelsOk(step.state.panels)) step.state.panels = null;
+  }
+  return next;
+}
+
+/** The chart with every dangling pointer dropped (see the file comment). */
+export function repairChart(chart) {
+  return finish(repair(clone(chart)));
+}
+
+// ---------------------------------------------------------------- title and texts
+
+/** The chart's name. */
+export function setTitle(chart, title) {
+  return finish({ ...clone(chart), title: String(title) });
+}
+
+/** The form the chart is drawn in; one the format cannot build yet is refused. */
+export function setForm(chart, form) {
+  return finish({ ...clone(chart), form: String(form) });
+}
+
+/** The text of the headline, the subheader or the source line. */
+export function setTextSlot(chart, slot, text) {
+  if (!Object.hasOwn(chart.text, slot))
+    return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
+  const next = clone(chart);
+  next.text[slot].text = String(text);
+  return finish(next);
+}
+
+/** Whether the headline, the subheader or the source line is shown. */
+export function setTextShown(chart, slot, show) {
+  if (!Object.hasOwn(chart.text, slot))
+    return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
+  const next = clone(chart);
+  next.text[slot].show = Boolean(show);
+  return finish(next);
+}
+
+// ---------------------------------------------------------------- marks
+
+const MARK_FIELDS = Object.freeze({
+  "reference-line": ["value", "label", "shade"],
+  range: ["from", "to", "axis", "label"],
+  note: ["text", "at"],
+});
+
+/** Fields of one mark: `value`, `label`, `shade` of a reference line; a range's or a note's own. */
+export function setMark(chart, id, patch) {
+  const index = chart.marks.findIndex((mark) => mark.id === id);
+  if (index < 0) return refuse("marks", `The chart has no mark \`${id}\`.`);
+  const next = clone(chart);
+  const mark = next.marks[index];
+  for (const [key, value] of Object.entries(patch)) {
+    if (!MARK_FIELDS[mark.kind].includes(key))
+      return refuse(
+        `marks[${index}].${key}`,
+        `A mark of kind ${mark.kind} has no field ${key}.`,
+        "unknown-prop",
+      );
+    mark[key] = key === "at" ? { ...mark.at, ...value } : value;
+  }
+  return finish(next);
+}
+
+/** The mean of the series' last values, as a whole number: where a new line starts. */
+function middleValue(chart) {
+  const lasts = chartSeries(chart)
+    .map((item) => item.points.at(-1)?.y)
+    .filter((value) => typeof value === "number");
+  if (lasts.length === 0) return 0;
+  return Math.round(
+    lasts.reduce((sum, value) => sum + value, 0) / lasts.length,
+  );
+}
+
+/**
+ * A new mark, last in the list: a reference line at the middle of the last values, a band
+ * around it, or a note at the first series' last point. `fields` overrides the start values.
+ */
+export function addMark(chart, kind, fields = {}) {
+  const next = clone(chart);
+  const middle = middleValue(chart);
+  let mark;
+  if (kind === "reference-line")
+    mark = {
+      id: freeId(chart, "line"),
+      kind,
+      value: middle,
+      label: "",
+      shade: "off",
+    };
+  else if (kind === "range")
+    mark = {
+      id: freeId(chart, "range"),
+      kind,
+      axis: "y",
+      from: middle - 1,
+      to: middle + 1,
+      label: "",
+    };
+  else if (kind === "note") {
+    const first = chartSeries(chart).find((item) => item.points.length > 0);
+    if (!first)
+      return refuse(
+        "marks",
+        "A note needs a point, and the chart has no data.",
+      );
+    mark = {
+      id: freeId(chart, "note"),
+      kind,
+      at: {
+        x: first.points.at(-1).x,
+        series: chart.encoding.series === null ? null : first.key,
+      },
+      text: "Note",
+    };
+  } else
+    return refuse(
+      "marks",
+      `A chart has no mark of kind ${kind}.`,
+      "not-in-enum",
+    );
+  next.marks.push({ ...mark, ...fields });
+  return finish(next);
+}
+
+/** Without the mark; the steps stop showing it, and a rule that read the last line goes off. */
+export function removeMark(chart, id) {
+  if (!chart.marks.some((mark) => mark.id === id))
+    return refuse("marks", `The chart has no mark \`${id}\`.`);
+  const next = clone(chart);
+  next.marks = next.marks.filter((mark) => mark.id !== id);
+  return finish(repair(next));
+}
+
+// ---------------------------------------------------------------- emphasis and panels
+
+/** An emphasis as the format stores it: only the field its mode reads is kept. */
+function emphasisOf(emphasis) {
+  const mode = emphasis.mode;
+  return {
+    mode,
+    rule: mode === "rule" ? (emphasis.rule ?? null) : null,
+    pick: mode === "pick" ? (emphasis.pick ?? null) : null,
+  };
+}
+
+/** The emphasis: `{ mode: "off" }`, `{ mode: "rule", rule }` or `{ mode: "pick", pick }`. */
+export function setEmphasis(chart, emphasis) {
+  const next = clone(chart);
+  next.emphasis = emphasisOf({ ...chart.emphasis, ...emphasis });
+  return finish(next);
+}
+
+/**
+ * The panels: `null` for one chart, or any of `by`, `order`, `sharedScale` (the others keep
+ * their value, or take the format's default on a chart that had no panels).
+ */
+export function setPanels(chart, panels) {
+  const next = clone(chart);
+  next.panels =
+    panels === null
+      ? null
+      : {
+          ...(chart.panels ?? { order: "data", sharedScale: true }),
+          ...panels,
+        };
+  return finish(next);
+}
+
+// ---------------------------------------------------------------- parts
+
+/**
+ * A new part. A figure takes the first value no figure shows yet and goes before the chart; a
+ * text goes after the chart, which makes room beside it (two thirds and a third).
+ */
+export function addPart(chart, kind) {
+  const next = clone(chart);
+  const at = next.parts.findIndex((part) => part.kind === "chart");
+  if (kind === "figure") {
+    const used = new Set(
+      chart.parts.filter((part) => part.kind === "figure").map((p) => p.value),
+    );
+    const value =
+      FIGURE_VALUES.find((name) => !used.has(name)) ?? "average-last";
+    next.parts.splice(Math.max(at, 0), 0, {
+      id: freeId(chart, "figure"),
+      kind,
+      value,
+      width: PART_DEFAULT_WIDTH.figure,
+      phone: "show",
+    });
+  } else if (kind === "text") {
+    if (at >= 0 && next.parts[at].width === "full")
+      next.parts[at].width = "two-thirds";
+    next.parts.splice(at + 1, 0, {
+      id: freeId(chart, "text"),
+      kind,
+      text: "A short text beside the chart.",
+      width: "third",
+      phone: "show",
+    });
+  } else
+    return refuse(
+      "parts",
+      kind === "chart"
+        ? "A chart has exactly one chart part."
+        : `A chart has no part of kind ${kind}.`,
+      kind === "chart" ? "bad-parts" : "not-in-enum",
+    );
+  return finish(next);
+}
+
+/** Without the part. With no text left, the chart takes the full width again. */
+export function removePart(chart, id) {
+  if (!chart.parts.some((part) => part.id === id))
+    return refuse("parts", `The chart has no part \`${id}\`.`);
+  const next = clone(chart);
+  next.parts = next.parts.filter((part) => part.id !== id);
+  if (!next.parts.some((part) => part.kind === "text"))
+    for (const part of next.parts)
+      if (part.kind === "chart") part.width = "full";
+  return finish(next);
+}
+
+/** The part moved `by` places in reading order (-1 earlier, 1 later), kept inside the list. */
+export function movePart(chart, id, by) {
+  const from = chart.parts.findIndex((part) => part.id === id);
+  if (from < 0) return refuse("parts", `The chart has no part \`${id}\`.`);
+  const next = clone(chart);
+  const to = Math.max(0, Math.min(next.parts.length - 1, from + by));
+  next.parts.splice(to, 0, ...next.parts.splice(from, 1));
+  return finish(next);
+}
+
+const PART_FIELDS = Object.freeze({
+  figure: ["value", "width", "phone"],
+  chart: ["width"],
+  text: ["text", "width", "phone"],
+});
+
+/** Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them. */
+export function setPart(chart, id, patch) {
+  const index = chart.parts.findIndex((part) => part.id === id);
+  if (index < 0) return refuse("parts", `The chart has no part \`${id}\`.`);
+  const next = clone(chart);
+  const part = next.parts[index];
+  for (const [key, value] of Object.entries(patch)) {
+    if (!PART_FIELDS[part.kind].includes(key))
+      return refuse(
+        `parts[${index}].${key}`,
+        `A ${part.kind} part has no field ${key}.`,
+        "unknown-prop",
+      );
+    part[key] = value;
+  }
+  return finish(next);
+}
+
+/** The widths a part of this kind can take, narrowest first. */
+export const partWidths = (kind) => PART_WIDTHS[kind] ?? [];
+
+// ---------------------------------------------------------------- steps
+
+/**
+ * What shows now, as a step's state: the marks, the emphasis and the panels of a step, or of
+ * the chart as authored when `stepId` names none.
+ */
+export function shownState(chart, stepId = null) {
+  const state = resolveChartState(chart, stepId);
+  return {
+    marks: state.marks.map((mark) => mark.id),
+    emphasis: clone(state.emphasis),
+    panels: state.panels === null ? "off" : clone(state.panels),
+  };
+}
+
+/** A step's state as stored: what equals the chart's own setting is left to the chart. */
+function storedState(chart, state) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const all = chart.marks.map((mark) => mark.id);
+  const marks = state.marks ?? null;
+  const emphasis = state.emphasis ? emphasisOf(state.emphasis) : null;
+  const panels = state.panels ?? null;
+  return {
+    marks:
+      marks === null || same([...marks].sort(), [...all].sort())
+        ? null
+        : all
+            .filter((id) => marks.includes(id))
+            .concat(marks.filter((id) => !all.includes(id))),
+    emphasis:
+      emphasis === null || same(emphasis, chart.emphasis) ? null : emphasis,
+    panels:
+      panels === null ||
+      (panels === "off" ? chart.panels === null : same(panels, chart.panels))
+        ? null
+        : panels,
+  };
+}
+
+/**
+ * A new step that shows `state` (from `shownState`: what shows now), after the step `after`, or
+ * last. `title` names it; without one it is "Step n".
+ */
+export function addStep(chart, state, options = {}) {
+  const next = clone(chart);
+  const at = chart.steps.findIndex((step) => step.id === options.after);
+  const step = {
+    id: freeId(chart, "step"),
+    title: options.title ?? `Step ${chart.steps.length + 1}`,
+    narration: options.narration ?? "",
+    state: storedState(chart, state),
+  };
+  next.steps.splice(at < 0 ? next.steps.length : at + 1, 0, step);
+  return finish(next);
+}
+
+function withStep(chart, id, change) {
+  const index = chart.steps.findIndex((step) => step.id === id);
+  if (index < 0) return refuse("steps", `The chart has no step \`${id}\`.`);
+  const next = clone(chart);
+  change(next.steps[index], next, index);
+  return finish(next);
+}
+
+/** The step's title. */
+export const renameStep = (chart, id, title) =>
+  withStep(chart, id, (step) => {
+    step.title = String(title);
+  });
+
+/** What is said at the step. */
+export const setStepNarration = (chart, id, narration) =>
+  withStep(chart, id, (step) => {
+    step.narration = String(narration);
+  });
+
+/** The step shows `state` (from `shownState`, or any of `marks`, `emphasis`, `panels`). */
+export const setStepState = (chart, id, state) =>
+  withStep(chart, id, (step) => {
+    const shown = shownState(chart, id);
+    step.state = storedState(chart, { ...shown, ...state });
+  });
+
+/** The step moved `by` places (-1 earlier, 1 later), kept inside the list. */
+export const moveStep = (chart, id, by) =>
+  withStep(chart, id, (_step, next, from) => {
+    const to = Math.max(0, Math.min(next.steps.length - 1, from + by));
+    next.steps.splice(to, 0, ...next.steps.splice(from, 1));
+  });
+
+/** Without the step. */
+export const removeStep = (chart, id) =>
+  withStep(chart, id, (_step, next, index) => {
+    next.steps.splice(index, 1);
+  });
+
+// ---------------------------------------------------------------- data
+
+const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+
+/** A typed cell from what was typed: a number, a date or text; empty is a gap in a number column. */
+function cellOf(type, raw) {
+  if (raw === null || raw === undefined) return type === "text" ? "" : null;
+  if (typeof raw === "number") return type === "text" ? String(raw) : raw;
+  const text = String(raw).trim();
+  if (type === "number") {
+    if (text === "") return null;
+    const number = Number(text.replace(/\s*%$/, "").replace(",", "."));
+    // Not a number: the text is kept, so the validator names the cell.
+    return Number.isFinite(number) ? number : text;
+  }
+  return type === "text" ? String(raw) : text === "" ? null : text;
+}
+
+function at(chart, row, column) {
+  if (!Number.isInteger(row) || row < 0 || row >= chart.data.rows.length)
+    return refuse(`data.rows[${row}]`, `The data has no row ${row + 1}.`);
+  if (
+    !Number.isInteger(column) ||
+    column < 0 ||
+    column >= chart.data.columns.length
+  )
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  return null;
+}
+
+/** One cell, from what was typed. Text that does not fit the column's type is refused. */
+export function setCell(chart, row, column, raw) {
+  const missing = at(chart, row, column);
+  if (missing) return missing;
+  const next = clone(chart);
+  next.data.rows[row][column] = cellOf(chart.data.columns[column].type, raw);
+  return finish(next);
+}
+
+/**
+ * A new row after row `after` (last when absent): the texts and dates of the row before it,
+ * so it belongs to the same series, and gaps for its numbers.
+ */
+export function addRow(chart, after = chart.data.rows.length - 1) {
+  const next = clone(chart);
+  const model = chart.data.rows[after] ?? chart.data.rows.at(-1);
+  const row = chart.data.columns.map((column, index) =>
+    column.type === "number"
+      ? null
+      : (model?.[index] ?? (column.type === "date" ? "2000" : "")),
+  );
+  next.data.rows.splice(Math.min(after, next.data.rows.length - 1) + 1, 0, row);
+  return finish(next);
+}
+
+/** Without the row; notes and periods that stood on its values are dropped with them. */
+export function removeRow(chart, row) {
+  const missing = at(chart, row, 0);
+  if (missing) return missing;
+  const next = clone(chart);
+  next.data.rows.splice(row, 1);
+  return finish(repair(next));
+}
+
+/** A key for a column made from its label: letters, digits and `_`, not yet in use. */
+function freeKey(used, label) {
+  let base = String(label)
+    .normalize("NFKD")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase()
+    .slice(0, 48);
+  if (!/^[a-z]/.test(base)) base = base ? `c_${base}` : "column";
+  if (!COLUMN_KEY_PATTERN.test(base)) base = "column";
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n += 1)
+    if (!used.has(`${base}_${n}`)) return `${base}_${n}`;
+}
+
+/** A new number column, last, with a gap in every row. `label` names it. */
+export function addColumn(chart, label) {
+  const next = clone(chart);
+  const used = new Set(chart.data.columns.map((column) => column.key));
+  const name = label ?? `Column ${chart.data.columns.length + 1}`;
+  next.data.columns.push({
+    key: freeKey(used, name),
+    label: name,
+    type: "number",
+    unit: null,
+  });
+  for (const row of next.data.rows) row.push(null);
+  return finish(next);
+}
+
+/** Without the column. A column the chart draws is refused by the format (`unknown-column`). */
+export function removeColumn(chart, column) {
+  const missing = at(chart, 0, column);
+  if (missing && chart.data.rows.length > 0) return missing;
+  if (column < 0 || column >= chart.data.columns.length)
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const next = clone(chart);
+  next.data.columns.splice(column, 1);
+  for (const row of next.data.rows) row.splice(column, 1);
+  return finish(next);
+}
+
+/** The name a column is shown with. Its key, which the chart points at, stays. */
+export function renameColumn(chart, column, label) {
+  if (!chart.data.columns[column])
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const next = clone(chart);
+  next.data.columns[column].label = String(label);
+  return finish(next);
+}
+
+/** The column's type, with every cell read again as that type. */
+export function setColumnType(chart, column, type) {
+  if (!chart.data.columns[column])
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const next = clone(chart);
+  next.data.columns[column].type = type;
+  if (type !== "number") next.data.columns[column].unit = null;
+  for (const row of next.data.rows)
+    row[column] = cellOf(type, row[column] === null ? "" : row[column]);
+  return finish(next);
+}
+
+/** One line of comma separated text as cells; a quoted cell may hold commas and `""`. */
+function csvCells(line) {
+  const cells = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quoted) {
+      if (char === '"' && line[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"' && cell === "") quoted = true;
+    else if (char === ",") {
+      cells.push(cell);
+      cell = "";
+    } else cell += char;
+  }
+  cells.push(cell);
+  return cells;
+}
+
+const NUMBER = /^[+-]?(\d+([.,]\d+)?|[.,]\d+)\s*%?$/;
+
+/**
+ * Pasted cells as a typed table. Tab separated when the first line holds a tab (a spreadsheet),
+ * comma separated otherwise; the first row names the columns. A column is a number column when
+ * every filled cell is a number (a `%` after each makes it the unit), a date column when every
+ * cell is `YYYY-MM` or `YYYY-MM-DD`, and text otherwise. Returns `{ columns, rows }`, or
+ * `{ diagnostics }` when there is no header row or no cell.
+ */
+export function parsePastedTable(text) {
+  const lines = String(text ?? "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim() !== "");
+  const fail = (message) => ({
+    columns: null,
+    rows: null,
+    diagnostics: [
+      { code: "bad-row", severity: "error", path: "data", message },
+    ],
+  });
+  if (lines.length === 0) return fail("Nothing was pasted.");
+  const split = lines[0].includes("\t") ? (line) => line.split("\t") : csvCells;
+  const grid = lines.map((line) => split(line).map((cell) => cell.trim()));
+  const [header, ...body] = grid;
+  const width = header.length;
+  if (header.every((cell) => cell === ""))
+    return fail("The first row names the columns, and it is empty.");
+  const used = new Set();
+  const columns = header.map((label, index) => {
+    const cells = body.map((row) => row[index] ?? "");
+    const filled = cells.filter((cell) => cell !== "");
+    let type = "text";
+    if (filled.length > 0 && filled.every((cell) => NUMBER.test(cell)))
+      type = "number";
+    else if (
+      cells.length > 0 &&
+      cells.every((cell) => DATE.test(cell) && cell.length > 4)
+    )
+      type = "date";
+    const name = label || `Column ${index + 1}`;
+    const key = freeKey(used, name);
+    used.add(key);
+    return {
+      key,
+      label: name,
+      type,
+      unit:
+        type === "number" && filled.every((cell) => cell.endsWith("%"))
+          ? "%"
+          : null,
+    };
+  });
+  const rows = body.map((row) =>
+    columns.map((column, index) =>
+      cellOf(column.type, index < width ? (row[index] ?? "") : ""),
+    ),
+  );
+  return { columns, rows, diagnostics: [] };
+}
+
+/** The encoding the columns suggest: a date or text column across, the numbers as values. */
+function inferEncoding(columns) {
+  const numbers = columns.filter((column) => column.type === "number");
+  const x =
+    columns.find((column) => column.type === "date") ??
+    columns.find((column) => column.type === "text") ??
+    columns[0];
+  const values = numbers.filter((column) => column !== x);
+  const texts = columns.filter(
+    (column) => column.type === "text" && column !== x,
+  );
+  const series = values.length === 1 && texts.length > 0 ? texts[0] : null;
+  return {
+    x: x?.key ?? "",
+    y: (series ? values.slice(0, 1) : values).map((column) => column.key),
+    series: series?.key ?? null,
+  };
+}
+
+/** Whether the chart's encoding still fits these columns. */
+function encodingFits(encoding, columns) {
+  const byKey = new Map(columns.map((column) => [column.key, column]));
+  return (
+    byKey.has(encoding.x) &&
+    encoding.y.length > 0 &&
+    encoding.y.every((key) => byKey.get(key)?.type === "number") &&
+    (encoding.series === null || byKey.get(encoding.series)?.type === "text")
+  );
+}
+
+/**
+ * The chart on a new table (`{ columns, rows }`, as `parsePastedTable` returns it). The
+ * encoding is kept where its columns still exist with the same roles, and read from the new
+ * columns otherwise; what no longer matches the data is dropped (`repairChart`).
+ */
+export function replaceData(chart, table) {
+  if (!table?.columns || !table.rows)
+    return {
+      chart: null,
+      diagnostics: table?.diagnostics ?? [
+        {
+          code: "bad-row",
+          severity: "error",
+          path: "data",
+          message: "There is no table to read.",
+        },
+      ],
+    };
+  const next = clone(chart);
+  next.data = clone({ columns: table.columns, rows: table.rows });
+  if (!encodingFits(next.encoding, table.columns))
+    next.encoding = inferEncoding(table.columns);
+  return finish(repair(next));
+}
+
+/** The chart on pasted cells: `parsePastedTable`, then `replaceData`. */
+export function replaceDataFromText(chart, text) {
+  return replaceData(chart, parsePastedTable(text));
+}
+
+/**
+ * Rows and columns swapped: the column names become the first column, each row a column named
+ * by its first cell. The types are read again from the cells, as for pasted data.
+ */
+export function swapRowsAndColumns(chart) {
+  const grid = [
+    chart.data.columns.map((column) => column.label),
+    ...chart.data.rows.map((row) =>
+      row.map((cell) => (cell === null ? "" : String(cell))),
+    ),
+  ];
+  const width = chart.data.columns.length;
+  if (grid.length - 1 > CHART_LIMITS.columns - 1)
+    return refuse(
+      "data.columns",
+      `Swapped, the table would have ${grid.length} columns; a chart holds at most ${CHART_LIMITS.columns}.`,
+      "capacity-exceeded",
+    );
+  const turned = Array.from({ length: width }, (_, column) =>
+    grid.map((row) => row[column] ?? ""),
+  );
+  return replaceDataFromText(
+    chart,
+    turned
+      .map((row) => row.map((cell) => cell.replace(/[\t\n]/g, " ")).join("\t"))
+      .join("\n"),
+  );
+}

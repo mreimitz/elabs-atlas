@@ -11,11 +11,15 @@ import { loadChart } from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import {
   chartSheetModel,
+  formatSheetX,
+  nearestPointIndex,
   niceScale,
   PANEL_MIN_WIDTH,
   PART_SPANS,
+  referenceDifference,
   SHEET_WIDTHS,
   sheetDrawMode,
+  sheetHover,
 } from "../../src/chart/chart-sheet-model.mjs";
 
 /** The starter, optionally with its text changed before it is read. */
@@ -80,8 +84,37 @@ test("a slot that is switched off or empty is not drawn, and the title names the
   assert.equal(model.name, "On-time delivery 2026");
 });
 
-test("a placeholder without a value in the step is reported", () => {
-  const model = chartSheetModel(sample(), { step: "step-overview" });
+test("a step changes what is drawn, never what the headline and the figures say", () => {
+  const chart = sample();
+  const authored = chartSheetModel(chart);
+  for (const step of chart.steps) {
+    const model = chartSheetModel(chart, { step: step.id });
+    assert.equal(model.headline.text, HEADLINE, step.id);
+    assert.equal(model.name, HEADLINE, step.id);
+    assert.deepEqual(model.unresolved, [], step.id);
+    assert.deepEqual(model.subheader, authored.subheader, step.id);
+    assert.deepEqual(
+      model.parts.map((part) => [part.id, part.value ?? part.text ?? null]),
+      authored.parts.map((part) => [part.id, part.value ?? part.text ?? null]),
+      step.id,
+    );
+  }
+  // The overview draws no line and no emphasis, and still says how many ended below it.
+  const overview = chartSheetModel(chart, { step: "step-overview" });
+  assert.equal(overview.parts[0].value, "2");
+  assert.deepEqual(overview.plot.panels[0].marks.referenceLines, []);
+});
+
+test("a placeholder without a value in the chart as authored is reported", () => {
+  const model = chartSheetModel(
+    sample((text) =>
+      text
+        .replace(TARGET_LINE, "")
+        .replace("marks:\n", "")
+        .replace(/emphasis: \{ mode: rule[^}]*\}/g, "emphasis: { mode: off }")
+        .replace(/marks: \[target\]/g, "marks: []"),
+    ),
+  );
   assert.deepEqual(model.unresolved, ["below.count", "reference.value"]);
   assert.match(model.headline.text, /of 6 regions/);
 });
@@ -406,8 +439,8 @@ test("the steps of the walkthrough change the marks and the emphasis", () => {
     assert.deepEqual(panel.marks.referenceLines, []);
     assert.equal(panel.series[0].tone, "plain");
   }
-  // The figure that counts against the line has no value without the line.
-  assert.equal(overview.parts[0].value, null);
+  // The figure that counts against the line keeps the value of the chart as authored.
+  assert.equal(overview.parts[0].value, "2");
 
   const target = chartSheetModel(chart, { step: "step-target" });
   assert.equal(target.headline.text, HEADLINE);
@@ -511,4 +544,130 @@ test("niceScale: both ends on a nice step, at most a handful of steps", () => {
     assert.equal(ticks[0], domain[0]);
     assert.equal(ticks.at(-1), domain[1]);
   }
+});
+
+// ---------------------------------------------------------------- hover
+
+test("hover: the pointer snaps to the nearest point on x", () => {
+  const positions = [0, 20, 40, 60];
+  assert.equal(nearestPointIndex(positions, -50), 0);
+  assert.equal(nearestPointIndex(positions, 9), 0);
+  assert.equal(nearestPointIndex(positions, 11), 1);
+  // Half way, the earlier point.
+  assert.equal(nearestPointIndex(positions, 30), 1);
+  assert.equal(nearestPointIndex(positions, 500), 3);
+  assert.equal(nearestPointIndex([Number.NaN, 5], 0), 1);
+  assert.equal(nearestPointIndex([], 10), -1);
+});
+
+test("hover: an x value is written as a reader reads it", () => {
+  assert.equal(formatSheetX("2026-06", "date"), "Jun 2026");
+  assert.equal(formatSheetX("2026-06-02", "date"), "2 Jun 2026");
+  assert.equal(formatSheetX("2026", "date"), "2026");
+  assert.equal(formatSheetX("2026-13", "date"), "2026-13");
+  assert.equal(formatSheetX("2026-06", "text"), "2026-06");
+  assert.equal(formatSheetX("Q2", "text"), "Q2");
+  assert.equal(formatSheetX(7, "number"), "7");
+  assert.equal(formatSheetX(null, "date"), "");
+});
+
+test("hover: a value against a reference line", () => {
+  const line = { id: "target", value: 90, label: "Target" };
+  assert.deepEqual(referenceDifference(88, line), {
+    id: "target",
+    relation: "below",
+    delta: -2,
+    text: "2 below Target",
+  });
+  assert.equal(referenceDifference(94, line).text, "4 above Target");
+  assert.equal(referenceDifference(90, line).text, "On Target");
+  assert.equal(referenceDifference(89.5, line, 1).text, "0.5 below Target");
+  // Written without decimals the value reads as the line's: it is on it.
+  assert.equal(referenceDifference(90.2, line, 0).relation, "on");
+  assert.equal(
+    referenceDifference(80, { id: "a", value: 90, label: "" }).text,
+    "10 below the reference line",
+  );
+});
+
+test("hover: every panel has its own value at the same x", () => {
+  const model = chartSheetModel(sample());
+  const june = model.plot.x.values.indexOf("2026-06");
+  assert.equal(june, 5);
+  const hover = sheetHover(model, june, "South");
+  assert.equal(hover.x, "2026-06");
+  assert.equal(hover.xText, "Jun 2026");
+  assert.deepEqual(
+    hover.panels.map((panel) => panel.key),
+    REGIONS,
+  );
+  for (const panel of hover.panels) {
+    const drawn = panelOf(model, panel.key);
+    assert.equal(panel.rows.length, 1);
+    assert.equal(
+      panel.rows[0].value,
+      drawn.data[june][drawn.series[0].dataKey],
+    );
+    assert.equal(panel.valueText, `${panel.rows[0].value} %`);
+  }
+  const south = hover.panels.find((panel) => panel.key === "South");
+  assert.equal(south.rows[0].name, "South");
+  assert.equal(south.rows[0].text, "88 %");
+  assert.deepEqual(south.rows[0].differences, [
+    { id: "target", relation: "below", delta: -2, text: "2 below Target" },
+  ]);
+  assert.equal(hover.panelKey, "South");
+  assert.equal(hover.sentence, "Jun 2026: South 88 %, 2 below Target.");
+});
+
+test("hover: the sentence is about one panel; the first when none is named", () => {
+  const model = chartSheetModel(sample());
+  assert.equal(sheetHover(model, 5).panelKey, "North");
+  assert.equal(
+    sheetHover(model, 5, "Nowhere").sentence,
+    sheetHover(model, 5, "North").sentence,
+  );
+  assert.equal(
+    sheetHover(model, 0, "South").sentence,
+    "Jan 2026: South 90 %, On Target.",
+  );
+});
+
+test("hover: no difference where the step draws no reference line", () => {
+  const model = chartSheetModel(sample(), { step: "step-overview" });
+  const hover = sheetHover(model, 5, "South");
+  assert.deepEqual(hover.panels[2].rows[0].differences, []);
+  assert.equal(hover.sentence, "Jun 2026: South 88 %.");
+});
+
+test("hover: one chart lists every series; a gap has no value", () => {
+  const model = chartSheetModel(
+    sample((text) =>
+      text
+        .replace("panels: { by: region, order: data, sharedScale: true }", "")
+        .replace("[2026-06, South, 88]", "[2026-06, South, null]"),
+    ),
+  );
+  assert.equal(model.plot.split, false);
+  const hover = sheetHover(model, 5);
+  assert.equal(hover.panels.length, 1);
+  assert.equal(hover.panels[0].valueText, null);
+  assert.deepEqual(
+    hover.panels[0].rows.map((row) => row.name),
+    REGIONS,
+  );
+  const south = hover.panels[0].rows[2];
+  assert.equal(south.value, null);
+  assert.equal(south.text, null);
+  assert.deepEqual(south.differences, []);
+  assert.match(hover.sentence, /^Jun 2026: North 94 %, 4 above Target; /);
+  assert.match(hover.sentence, /; South no value; /);
+});
+
+test("hover: an index outside the x values is no hover", () => {
+  const model = chartSheetModel(sample());
+  assert.equal(sheetHover(model, -1), null);
+  assert.equal(sheetHover(model, 12), null);
+  assert.equal(sheetHover(model, 1.5), null);
+  assert.notEqual(sheetHover(model, 11), null);
 });

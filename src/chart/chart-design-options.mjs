@@ -1,0 +1,451 @@
+/**
+ * DG-555: the drawing options a chart's `design` may set, and which forms read them.
+ *
+ * `design` holds plain option values handed to the chart library's general drawing
+ * (docs/chart-format.md, "design"). This catalogue is the allow list: each entry names a field
+ * of the library's chart spec (`ChartSpec` of @elabs-ai/components-charts), the library types
+ * (`draws`) that read it, how the editor offers it, and whether it sits behind "More". The
+ * sheet hands the drawing only the values an entry allows for the chart's form
+ * (`designSpec`), so an option the form cannot honour, or a key this list does not hold,
+ * stays in the text and draws nothing. The options the library has and this list leaves out
+ * are listed, with the reason, in the DG-555 log (2026-12-06).
+ *
+ * React free, no DOM. Exports: `DESIGN_OPTIONS`, `designOptionsFor(chart)`, `designSpec(chart)`,
+ * `designValue(chart, option)`, `designChoice(option, value)`, `checkDesignValue(option, value)`.
+ * The edit that writes a value is `setDesign` in chart-edit.mjs.
+ */
+import { chartForm } from "../spec/chart-schema.mjs";
+
+/** Library types with a value axis and a category or time axis. */
+const AXES = Object.freeze([
+  "area",
+  "bar",
+  "scatter",
+  "candlestick",
+  "waterfall",
+  "dumbbell",
+  "histogram",
+  "box",
+  "strip",
+  "bump",
+]);
+/** Every type the general drawing takes (chart-sheet-model.mjs, AUTO_TYPES). */
+const ALL = Object.freeze([
+  ...AXES,
+  "pie",
+  "radar",
+  "funnel",
+  "heatmap",
+  "calendar",
+  "unit",
+  "treemap",
+  "stream",
+  "choropleth",
+]);
+/** Types that draw their own key in the drawing and never read `legend`. */
+const OWN_KEY = new Set(["heatmap", "calendar", "choropleth", "unit"]);
+
+/** "Automatic": the option is left out of `design`, and the library decides. */
+const AUTO = Object.freeze({
+  id: "auto",
+  label: "Automatic",
+  value: undefined,
+});
+const choice = (id, label, value = id) => ({ id, label, value });
+
+/**
+ * One option: `path` in `design` (and in the library's spec), `label` (the inspector's name, and
+ * what the search finds), `kind` (`choice`, `switch`, `number`, `text`), `choices` for a
+ * choice, `draws` (the library types that read it), `more` (behind the "More" disclosure),
+ * `time` (read only when the x column holds dates), `help` (a line under the field).
+ */
+export const DESIGN_OPTIONS = Object.freeze(
+  [
+    {
+      id: "value-format",
+      path: ["valueFormat"],
+      label: "Number format",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("compact", "Short (1.2k)"),
+        choice("number", "Every digit"),
+        choice("percent", "Percent"),
+        choice("currency", "Currency"),
+      ],
+      draws: ALL,
+    },
+    {
+      id: "currency",
+      path: ["currency"],
+      label: "Currency code",
+      kind: "text",
+      help: "Three letters, like EUR or USD. Read with the Currency number format.",
+      draws: ALL,
+      more: true,
+    },
+    {
+      id: "legend",
+      path: ["legend"],
+      label: "Legend",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("show", "Show", true),
+        choice("hide", "Hide", false),
+      ],
+      draws: ALL.filter((type) => !OWN_KEY.has(type)),
+    },
+    {
+      id: "curve",
+      path: ["curve"],
+      label: "Line shape",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("linear", "Straight"),
+        choice("monotone", "Smooth"),
+        choice("step", "Steps"),
+      ],
+      draws: ["line", "area", "stream"],
+    },
+    {
+      id: "nulls",
+      path: ["nulls"],
+      label: "Missing values",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("gap", "Leave a gap"),
+        choice("zero", "Draw as zero"),
+        choice("connect", "Join across"),
+      ],
+      draws: ["area", "stream"],
+      more: true,
+    },
+    {
+      id: "series-labels",
+      path: ["labels", "series"],
+      label: "Series names",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("end", "At the line ends"),
+        choice("key", "In a key"),
+        choice("none", "None"),
+      ],
+      draws: ["area", "stream", "bump"],
+      more: true,
+    },
+    {
+      id: "value-labels",
+      path: ["labels", "values"],
+      label: "Values on the chart",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("last", "Last", { placement: "last" }),
+        choice("peaks", "Peaks", { placement: "peaks" }),
+        choice("first", "First", { placement: "first" }),
+        choice("all", "Every value", { placement: "all" }),
+      ],
+      draws: ["bar", "area"],
+    },
+    {
+      id: "value-axis-title",
+      path: ["axes", "y", "title"],
+      label: "Value axis title",
+      kind: "text",
+      draws: AXES,
+    },
+    {
+      id: "category-axis-title",
+      path: ["axes", "x", "title"],
+      label: "Category axis title",
+      kind: "text",
+      draws: AXES,
+      more: true,
+    },
+    {
+      id: "value-scale",
+      path: ["axes", "y", "scale"],
+      label: "Value scale",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("linear", "Linear"),
+        choice("log", "Logarithmic"),
+        choice("sqrt", "Square root"),
+      ],
+      help: "A bar axis always starts at zero, so bars stay linear.",
+      draws: ["area", "scatter", "candlestick", "box", "strip"],
+      more: true,
+    },
+    {
+      id: "grid",
+      path: ["axes", "y", "gridMode"],
+      label: "Grid lines",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("lines", "Lines"),
+        choice("ticks", "Ticks only"),
+        choice("off", "None"),
+      ],
+      draws: AXES,
+      more: true,
+    },
+    {
+      id: "date-format",
+      path: ["dateFormat"],
+      label: "Date labels",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("year", "Year"),
+        choice("month", "Month"),
+        choice("day", "Day"),
+        choice("weekday", "Weekday"),
+        choice("hour", "Hour"),
+      ],
+      draws: ["area", "stream", "bar", "candlestick", "bump", "scatter"],
+      time: true,
+      more: true,
+    },
+    {
+      id: "bar-order",
+      path: ["sort"],
+      label: "Bar order",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("none", "As in the data"),
+        choice("desc", "Largest first"),
+        choice("asc", "Smallest first"),
+      ],
+      draws: ["bar"],
+    },
+    {
+      id: "slice-order",
+      path: ["sort"],
+      label: "Slice order",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("none", "As in the data"),
+        choice("desc", "Largest first"),
+      ],
+      draws: ["pie"],
+    },
+    {
+      id: "half",
+      path: ["half"],
+      label: "Half circle",
+      kind: "switch",
+      draws: ["pie"],
+      more: true,
+    },
+    {
+      id: "slices-kept",
+      path: ["groupSmall", "max"],
+      label: "Slices before Other",
+      kind: "number",
+      help: "The largest slices kept; the rest are drawn as one slice, Other.",
+      min: 1,
+      max: 12,
+      draws: ["pie"],
+      more: true,
+    },
+    {
+      id: "trend",
+      path: ["trend"],
+      label: "Trend line",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("linear", "Straight"),
+        choice("log", "Logarithmic"),
+      ],
+      draws: ["scatter"],
+    },
+    {
+      id: "row-style",
+      path: ["variant"],
+      label: "Row style",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("dumbbell", "Dumbbell"),
+        choice("slope", "Slope"),
+        choice("arrow", "Arrow"),
+        choice("dots", "Dots"),
+      ],
+      draws: ["dumbbell"],
+    },
+    {
+      id: "change-label",
+      path: ["delta"],
+      label: "Change label",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("absolute", "Difference", { show: true, mode: "absolute" }),
+        choice("percent", "Percent change", { show: true, mode: "percent" }),
+      ],
+      draws: ["dumbbell"],
+    },
+    {
+      id: "row-order",
+      path: ["sort"],
+      label: "Row order",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("data", "As in the data"),
+        choice("delta", "Largest change first"),
+        choice("end", "By the second value"),
+        choice("start", "By the first value"),
+        choice("label", "By name"),
+      ],
+      draws: ["dumbbell"],
+      more: true,
+    },
+    {
+      id: "waterfall-numbers",
+      path: ["dataFormat"],
+      label: "The numbers are",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("differences", "Changes"),
+        choice("runningTotals", "Running totals"),
+      ],
+      draws: ["waterfall"],
+    },
+    {
+      id: "waterfall-zoom",
+      path: ["zoomToDifferences"],
+      label: "Zoom to the changes",
+      kind: "switch",
+      draws: ["waterfall"],
+      more: true,
+    },
+    {
+      id: "funnel-direction",
+      path: ["orientation"],
+      label: "Direction",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("vertical", "Top to bottom"),
+        choice("horizontal", "Left to right"),
+      ],
+      draws: ["funnel"],
+    },
+    {
+      id: "treemap-colours",
+      path: ["palette"],
+      label: "Colours",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("mono", "One colour"),
+        choice("sequential", "By size"),
+        choice("categorical", "One per group"),
+      ],
+      draws: ["treemap"],
+    },
+    {
+      id: "emphasis",
+      path: ["emphasis"],
+      label: "Drawing style",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("analytical", "Analytical"),
+        choice("editorial", "Editorial"),
+      ],
+      draws: ALL,
+      more: true,
+    },
+  ].map((option) => Object.freeze({ more: false, time: false, ...option })),
+);
+
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Whether the chart's x column holds dates. */
+function timeX(chart) {
+  const key = chart.encoding?.x;
+  return (
+    chart.data?.columns?.find((column) => column.key === key)?.type === "date"
+  );
+}
+
+/** The options the chart's form reads, in catalogue order; none for a card chart. */
+export function designOptionsFor(chart) {
+  const draws = chartForm(chart.form)?.draws;
+  if (!draws) return [];
+  const time = timeX(chart);
+  return DESIGN_OPTIONS.filter(
+    (option) => option.draws.includes(draws) && (!option.time || time),
+  );
+}
+
+/** The value `design` holds at an option's path; undefined when it holds none. */
+export function designValue(chart, option) {
+  let at = chart.design;
+  for (const key of option.path) {
+    if (!isRecord(at) || !Object.hasOwn(at, key)) return undefined;
+    at = at[key];
+  }
+  return at;
+}
+
+/** The choice a value is; null for a value no choice holds (written by hand). */
+export function designChoice(option, value) {
+  return option.choices?.find((item) => same(item.value, value)) ?? null;
+}
+
+/** Null when `value` is one the option takes, else why not, in words. */
+export function checkDesignValue(option, value) {
+  if (value === undefined) return null;
+  if (option.kind === "choice")
+    return designChoice(option, value) ? null : "Pick one of the choices.";
+  if (option.kind === "switch")
+    return typeof value === "boolean" ? null : "Switch it on or off.";
+  if (option.kind === "number") {
+    if (typeof value !== "number" || !Number.isInteger(value))
+      return "Type a whole number.";
+    if (value < option.min || value > option.max)
+      return `Type a number from ${option.min} to ${option.max}.`;
+    return null;
+  }
+  if (typeof value !== "string" || value.trim() === "") return "Type a text.";
+  if (option.id === "currency" && !/^[A-Z]{3}$/.test(value))
+    return "Type a three-letter currency code, like EUR.";
+  return value.length > 200 ? "Keep it to 200 characters." : null;
+}
+
+/**
+ * The spec fields the chart's `design` sets for its form: only the options the form reads,
+ * only values the option takes. A value written by hand that the editor would not write
+ * (an unknown choice, a number out of range) draws nothing.
+ */
+export function designSpec(chart) {
+  const out = {};
+  if (!isRecord(chart.design)) return out;
+  for (const option of designOptionsFor(chart)) {
+    const value = designValue(chart, option);
+    if (value === undefined || checkDesignValue(option, value) !== null)
+      continue;
+    let at = out;
+    for (const key of option.path.slice(0, -1)) {
+      if (!isRecord(at[key])) at[key] = {};
+      at = at[key];
+    }
+    at[option.path.at(-1)] = structuredClone(value);
+  }
+  return out;
+}

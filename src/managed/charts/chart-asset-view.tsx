@@ -1,18 +1,24 @@
 /**
  * DG-554: the chart page's body, and the one mount point of everything a chart shows below the
- * shared asset bar. Today it is a read view: the stored chart drawn by the chart sheet. The
- * chart editor replaces the read view inside this component; the page (`document-view.tsx`)
- * keeps mounting `ChartAssetView` and nothing else for the kind.
+ * shared asset bar: the stored chart drawn by the chart sheet. DG-555: in Edit (`edit`, a person
+ * who may save the chart) the chart editor replaces the read view here; the page
+ * (`document-view.tsx`) keeps mounting `ChartAssetView` and nothing else for the kind.
+ *
+ * The text drawn is the one the page holds for the chart (`markdownTextStore`, where its editing
+ * session keeps it) once it holds one, so leaving Edit shows the chart as edited at once, before
+ * its save comes back; until then, the text given.
  *
  * States: loading (a grey sheet, no spinner), failed ("could not be loaded" with Try again),
  * and the drawing. A reader without access never reaches this view: the page shows the ordinary
  * not-found panel instead.
  */
 import { Button, StatePanel } from "@elabs-ai/components-ui";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
+import { markdownTextStore } from "../editing/use-managed-editing";
 import { CHART_LABELS } from "./labels";
 
 const ChartAssetSheet = lazy(() => import("./chart-asset-sheet"));
+const ChartAssetEditor = lazy(() => import("./chart-asset-editor"));
 
 export type ChartAssetViewState =
   | { readonly status: "loading" }
@@ -23,9 +29,28 @@ export interface ChartAssetViewProps {
   readonly state: ChartAssetViewState;
   /** Reads the chart again after a failure. */
   readonly onRetry?: () => void;
+  /** The chart's managed path: the page's held text of it is drawn once there is one. */
+  readonly path?: string;
+  /** DG-555: the page is in Edit for a person who may save the chart: the editor shows. */
+  readonly edit?: boolean;
 }
 
-export function ChartAssetView({ state, onRetry }: ChartAssetViewProps) {
+/** The text the page holds for `path`, or null while it holds another document's. */
+function useHeldChartText(path: string | undefined): string | null {
+  const read = () => {
+    const held = markdownTextStore.get();
+    return path !== undefined && held.path === path ? held.text : null;
+  };
+  return useSyncExternalStore(markdownTextStore.subscribe, read, read);
+}
+
+export function ChartAssetView({
+  state,
+  onRetry,
+  path,
+  edit = false,
+}: ChartAssetViewProps) {
+  const held = useHeldChartText(path);
   if (state.status === "failed")
     return (
       <div
@@ -47,6 +72,19 @@ export function ChartAssetView({ state, onRetry }: ChartAssetViewProps) {
       </div>
     );
   if (state.status === "loading") return <ChartSkeleton />;
+  const text = held ?? state.text;
+  if (edit && path !== undefined && held !== null)
+    return (
+      <div
+        data-slot="chart-asset-view"
+        data-state="edit"
+        className="flex size-full min-h-0 min-w-0"
+      >
+        <Suspense fallback={<SkeletonBody />}>
+          <ChartAssetEditor path={path} text={text} />
+        </Suspense>
+      </div>
+    );
   return (
     <div
       data-slot="chart-asset-view"
@@ -55,7 +93,7 @@ export function ChartAssetView({ state, onRetry }: ChartAssetViewProps) {
     >
       {/* The fallback is the skeleton's body only: one chart view, in one state, at a time. */}
       <Suspense fallback={<SkeletonBody />}>
-        <ChartAssetSheet text={state.text} />
+        <ChartAssetSheet text={text} />
       </Suspense>
     </div>
   );

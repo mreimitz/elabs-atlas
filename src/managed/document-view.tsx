@@ -221,7 +221,6 @@ import { useLoadPhase } from "./load-phase"; // DG-285
 import { WhiteboardView } from "../whiteboard/whiteboard-view"; // DG-533
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
-import { CHART_LABELS } from "./charts/labels";
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
  * picture; DG-208: and a Markdown document, in its visual editor. */
 const commentable = (kind: DocumentKind) =>
@@ -1066,12 +1065,6 @@ export function ManagedDocumentPage({
         mode: "view",
         reason: WHITEBOARD_LABELS.viewOnly,
       });
-    // DG-554: a chart is read only until its editor arrives.
-    else if (document?.kind === "chart")
-      modeActions.lockMode(path, {
-        mode: "view",
-        reason: CHART_LABELS.viewOnly,
-      });
     else if (saveStatus === "conflict")
       modeActions.lockMode(path, {
         mode: "edit",
@@ -1468,8 +1461,13 @@ export function ManagedDocumentPage({
             className="relative flex min-h-0 min-w-0 flex-1"
           >
             {shownHere && head ? (
+              // DG-555: a person who may save it edits it here; Done goes back to the sheet.
               <ChartAssetView
                 state={{ status: "ready", text: head.yaml }}
+                path={path}
+                edit={
+                  mode === "edit" && !published && Boolean(permissions?.edit)
+                }
                 onRetry={() => setAttempt((n) => n + 1)}
               />
             ) : state.kind === "error" && state.failure === "failed" ? (

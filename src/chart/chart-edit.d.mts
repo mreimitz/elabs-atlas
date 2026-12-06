@@ -95,6 +95,12 @@ export declare function setPanels(
   chart: Chart,
   panels: Partial<ChartPanels> | null,
 ): ChartEditResult;
+/** One drawing option in `design`; `value` undefined leaves it out. */
+export declare function setDesign(
+  chart: Chart,
+  path: readonly string[],
+  value: unknown,
+): ChartEditResult;
 export declare function addPart(
   chart: Chart,
   kind: PartKind,

@@ -173,6 +173,16 @@ export const IMAGE_EDITING_LABELS = {
   forbidden: "You can no longer edit this image.",
 } as const;
 
+/** DG-555: the same messages for a chart. */
+export const CHART_EDITING_LABELS = {
+  ...EDITING_LABELS,
+  tooLarge: "This chart is larger than 1,000,000 bytes, so it cannot be saved.",
+  refused:
+    "A chart is saved only while it has no problems. Fix them and it saves again.",
+  gone: "This chart was moved to Trash, or you no longer have access to it.",
+  forbidden: "You can no longer edit this chart.",
+} as const;
+
 /** DG-260: the same messages for a Project's profile descriptor. */
 export const PROJECT_EDITING_LABELS = {
   ...EDITING_LABELS,
@@ -217,6 +227,7 @@ export function editingLabels(kind: DocumentKind): EditingLabels {
   if (kind === "theme" || kind === "document-design")
     return DESIGN_EDITING_LABELS;
   if (kind === "story") return STORY_EDITING_LABELS;
+  if (kind === "chart") return CHART_EDITING_LABELS;
   const format = sourceFormat(kind);
   if (format === "descriptor") return IMAGE_EDITING_LABELS;
   return format === "markdown" ? DOCUMENT_EDITING_LABELS : EDITING_LABELS;

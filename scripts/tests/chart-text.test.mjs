@@ -1,0 +1,108 @@
+/**
+ * DG-555: an edited chart written back into the text it came from (src/chart/chart-text.mjs).
+ * A value edit changes its one line; an edit that adds or removes a thing keeps every comment
+ * and the lines it did not touch; every result reads back as the edited chart; a text the
+ * merge cannot keep (a text that does not read) gets the chart written afresh.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import * as edits from "../../src/chart/chart-edit.mjs";
+import { editChartText } from "../../src/chart/chart-text.mjs";
+
+const TYPED = `# Delivery dashboard chart, kept by the operations team.
+${CHART_STARTERS["figures-and-note"].replace(
+  "encoding:",
+  "# Months along the bottom, one line per region.\nencoding:",
+)}`;
+
+const read = (text) => {
+  const { chart, diagnostics } = loadChart(text);
+  assert.deepEqual(diagnostics, []);
+  return chart;
+};
+
+/** The edit, written into TYPED: the text, and the lines that differ from TYPED. */
+function written(edit, typed = TYPED) {
+  const before = read(typed);
+  const result = edit(before);
+  assert.deepEqual(result.diagnostics, []);
+  const out = editChartText(typed, before, result.chart);
+  assert.equal(
+    serializeChart(read(out)),
+    serializeChart(result.chart),
+    "the text reads back as the edited chart",
+  );
+  const was = typed.split("\n");
+  const now = out.split("\n");
+  return {
+    out,
+    changed: now.filter((line) => !was.includes(line)),
+    gone: was.filter((line) => !now.includes(line)),
+  };
+}
+
+test("a cell edit changes the one row it is in", () => {
+  const { out, changed, gone } = written((chart) =>
+    edits.setCell(chart, 0, 2, "77"),
+  );
+  assert.equal(changed.length, 1);
+  assert.equal(gone.length, 1);
+  assert.match(changed[0], /^ {4}- \[2026-01, North, 77\]$/);
+  assert.ok(out.startsWith("# Delivery dashboard chart"));
+  assert.ok(out.includes("# Months along the bottom"));
+});
+
+test("a changed headline changes its line and keeps its quoting", () => {
+  const { changed } = written((chart) =>
+    edits.setTextSlot(chart, "headline", "{below.count} regions missed it"),
+  );
+  assert.deepEqual(changed, ['    text: "{below.count} regions missed it"']);
+});
+
+test("a plain value with a comma stays plain, a comma in a row is quoted", () => {
+  const plain = written((chart) =>
+    edits.setTextSlot(chart, "subheader", "On time, by region."),
+  );
+  assert.deepEqual(plain.changed, ["    text: On time, by region."]);
+  const row = written((chart) => edits.setCell(chart, 0, 1, "North, coast"));
+  assert.deepEqual(row.changed, ['    - [2026-01, "North, coast", 91]']);
+});
+
+test("adding and removing things keeps every comment and the other lines", () => {
+  // Each edit, and how many lines it may change: removing the reference line also switches
+  // off the rule that reads it, in the chart and in two steps.
+  for (const [edit, lines] of [
+    [(chart) => edits.addRow(chart), 1],
+    [(chart) => edits.removeRow(chart, 3), 1],
+    [(chart) => edits.addMark(chart, "reference-line", { value: 95 }), 1],
+    [(chart) => edits.removeMark(chart, "target"), 5],
+    [(chart) => edits.setTextShown(chart, "subheader", false), 1],
+  ]) {
+    const { out, changed, gone } = written(edit);
+    assert.ok(out.includes("# Delivery dashboard chart"));
+    assert.ok(out.includes("# Months along the bottom"));
+    assert.ok(
+      Math.max(changed.length, gone.length) <= lines,
+      `${edit}: +${changed.join(" | ")} -${gone.join(" | ")}`,
+    );
+  }
+});
+
+test("a text the merge cannot keep is written afresh, and still reads back", () => {
+  const before = read(TYPED);
+  const after = edits.setTitle(before, "Renamed").chart;
+  // Text that does not read at all: the edited chart, written by the format.
+  assert.equal(
+    editChartText(": : not yaml [", before, after),
+    serializeChart(after),
+  );
+  // Text that is not the chart `before` came from: the result still reads as `after`.
+  const other = CHART_STARTERS["figures-and-note"].replace(
+    "title: On-time delivery 2026",
+    "title: Something else",
+  );
+  const out = editChartText(other, before, after);
+  assert.equal(serializeChart(read(out)), serializeChart(after));
+});

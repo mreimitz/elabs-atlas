@@ -444,6 +444,7 @@ import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
+import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
@@ -98258,6 +98259,25 @@ async function chartPlaceWalk(origin, people) {
 }
 
 /**
+ * DG-555: an author edits a chart on its page (a text in the inspector, a cell in the Data view,
+ * Undo and Redo in the page's bar) and Done saves one revision that keeps the author's comment;
+ * a reload draws it, and a reader of the same chart gets no editor and no write
+ * (scripts/tests/helpers/chart-edit-walk.mjs).
+ */
+async function chartEditWalk(origin, people) {
+  await runChartEditWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
+}
+
+/**
  * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player (the
  * print page shows its caption only: it draws no slide embed yet); a newer chart revision shows the stale-pin notice on the story, and Update pins
  * pins the new one (scripts/tests/helpers/chart-story-walk.mjs).
@@ -102415,6 +102435,7 @@ function walkSteps(origin) {
     admin(chartCreateWalk),
     admin(chartInsertWalk),
     admin(chartPlaceWalk),
+    adminAndReader(chartEditWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(chartStoryWalk, starter),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).

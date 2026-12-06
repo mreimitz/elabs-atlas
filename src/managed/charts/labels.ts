@@ -23,6 +23,4 @@ export const CHART_LABELS = Object.freeze({
   /** A stored chart the format refuses (only one written before a rule existed). */
   invalid: "This chart cannot be drawn.",
   retry: "Try again",
-  /** Why the page is view only until the editor arrives. */
-  viewOnly: "Charts are read only for now.",
 });

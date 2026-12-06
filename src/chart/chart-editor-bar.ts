@@ -1,0 +1,88 @@
+/**
+ * DG-555: the hosted chart editor's share of the page's one bar. On a chart page the shared top
+ * bar (`shell/top-bar.tsx`) draws the editor's views (Chart, Data, Source) in its centre and its
+ * Undo and Redo left of Done; the editor itself (`chart-editor.tsx`, `host`) draws no bar of its
+ * own. This store is the meeting point: the bar sets the view, the editor reports whether it can
+ * undo or redo and registers the two steps. Small and React free apart from the one hook, so the
+ * bar never loads the editor.
+ */
+import { useSyncExternalStore } from "react";
+import { createStore } from "../state/create-store";
+
+export type ChartEditorView = "chart" | "data" | "source";
+
+export interface ChartEditorBarState {
+  /** The managed path of the chart whose editor is open, or null. */
+  readonly path: string | null;
+  readonly view: ChartEditorView;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+export const CHART_VIEWS: readonly (readonly [ChartEditorView, string])[] = [
+  ["chart", "Chart"],
+  ["data", "Data"],
+  ["source", "Source"],
+];
+
+const CLOSED: ChartEditorBarState = {
+  path: null,
+  view: "chart",
+  canUndo: false,
+  canRedo: false,
+};
+
+export const chartEditorBarStore = createStore<ChartEditorBarState>(CLOSED);
+
+interface Steps {
+  undo: () => void;
+  redo: () => void;
+  /** Called before the view changes (the editor seals its history there). */
+  leaveView: () => void;
+}
+let steps: Steps | null = null;
+
+export const chartEditorBarActions = {
+  /** The editor of `path` opens: it starts on the Chart view. */
+  attach(path: string, next: Steps): void {
+    steps = next;
+    if (chartEditorBarStore.get().path !== path)
+      chartEditorBarStore.set({ ...CLOSED, path });
+  },
+  /** The newest handlers of the open editor (they close over its newest state). */
+  update(path: string, next: Steps): void {
+    if (chartEditorBarStore.get().path === path) steps = next;
+  },
+  report(path: string, history: { canUndo: boolean; canRedo: boolean }): void {
+    const now = chartEditorBarStore.get();
+    if (now.path !== path) return;
+    if (now.canUndo === history.canUndo && now.canRedo === history.canRedo)
+      return;
+    chartEditorBarStore.set(history);
+  },
+  /** The editor of `path` closes: the bar shows none of its controls. */
+  detach(path: string): void {
+    if (chartEditorBarStore.get().path !== path) return;
+    steps = null;
+    chartEditorBarStore.set(CLOSED);
+  },
+  setView(view: ChartEditorView): void {
+    if (chartEditorBarStore.get().view === view) return;
+    steps?.leaveView();
+    chartEditorBarStore.set({ view });
+  },
+  undo(): void {
+    if (chartEditorBarStore.get().canUndo) steps?.undo();
+  },
+  redo(): void {
+    if (chartEditorBarStore.get().canRedo) steps?.redo();
+  },
+};
+
+/** One field of the bar state, re-read when it changes. */
+export function useChartEditorBar<T>(
+  select: (state: ChartEditorBarState) => T,
+): T {
+  const read = () => select(chartEditorBarStore.get());
+  return useSyncExternalStore(chartEditorBarStore.subscribe, read, read);
+}

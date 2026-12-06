@@ -161,6 +161,12 @@ import {
   markdownTextStore,
 } from "../managed/editing/use-managed-editing";
 import { useStoryHistory } from "../story-editor/story-history";
+import {
+  ChartEditorMenuItems,
+  ChartHistoryButtons,
+  ChartViewControls,
+  useChartEditorOpen,
+} from "../chart/chart-bar-controls"; // DG-555
 import { shortcutLabel } from "../document-editor/toolbar/tools";
 import { usePageDrawsTitle } from "./page-title-store"; // DG-375: the Web masthead's h1
 import {
@@ -607,6 +613,11 @@ export function TopBar() {
   // one accent) and More. No Present (Play, then the player's Presenter view), no Map switch,
   // no Export in Edit. Every other kind keeps its bar as it was.
   const storyBar = presentStoryId !== null;
+  // DG-555 (RS-42, Atlas-fit round): a chart's bar, as a story's: the save state beside the
+  // badges; in Edit, Chart / Data / Source, then Undo, Redo, Done and More. The editor's
+  // controls show while its editor is open (it registers in `chart-editor-bar.ts`).
+  const chartBar = documentKind === "chart" && managedPath !== null;
+  const chartEditorOpen = useChartEditorOpen(managedPath) && chartBar;
   // DG-412 (RS-32 v2 README "Reading" 1, target-20): while the story's reader shows a scene, this
   // bar is the reader's one bar: back to the story, the title, the route and the position, the
   // badge; then Presenter view, Edit this scene and More (no Edit story, no Export).
@@ -759,7 +770,7 @@ export function TopBar() {
               <ManagedDocumentBadges path={managedPath} />
             ) : null}
             {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through. */}
-            {storyBar && managedPath !== null && !drilling ? (
+            {(storyBar || chartBar) && managedPath !== null && !drilling ? (
               <ManagedSaveState path={managedPath} always={edit} />
             ) : null}
             {/* DG-411 (fix round 1): a story page opened at a named version (`&view=`) says which
@@ -822,6 +833,10 @@ export function TopBar() {
             documentKind === "story" &&
             managedPath !== null ? (
               <StoryViewControls phone={isMobile} />
+            ) : null}
+            {/* DG-555: a chart in Edit shows its sheet, its data or its source. */}
+            {onDoc && !compact && edit && chartEditorOpen ? (
+              <ChartViewControls />
             ) : null}
             {/* DG-311 (owner review 2026-11-02): a Product's Form/Source switch sits where a
               document's editor switch does. A Project's too: its page lost its own tab row,
@@ -935,7 +950,7 @@ export function TopBar() {
             {managedPath !== null ? (
               <HostedComponentPublication path={managedPath} />
             ) : null}
-            {storyBar || managedPath === null ? null : (
+            {storyBar || chartBar || managedPath === null ? null : (
               <ManagedSaveState path={managedPath} />
             )}
             {readerBar ? (
@@ -967,6 +982,10 @@ export function TopBar() {
                 !compact &&
                 storyView === "page" ? (
                   <StoryHistoryButtons path={managedPath} />
+                ) : null}
+                {/* DG-555: the chart editor's Undo and Redo, in every view of it. */}
+                {edit && chartEditorOpen && !compact ? (
+                  <ChartHistoryButtons />
                 ) : null}
                 <EditToggle
                   edit={edit}
@@ -1070,6 +1089,7 @@ export function TopBar() {
                     comments={
                       documentKind === "image" || documentKind === "doc"
                     }
+                    chartEditor={edit && chartEditorOpen}
                   />
                 ) : null}
               </>
@@ -2177,6 +2197,7 @@ function DocumentOptionsMenu({
   profileEditor,
   phone,
   comments,
+  chartEditor = false,
 }: {
   path: string;
   edit: boolean;
@@ -2188,6 +2209,8 @@ function DocumentOptionsMenu({
   phone: boolean;
   /** DG-218: an Image asset, whose comments show or hide here. */
   comments: boolean;
+  /** DG-555: a chart in Edit: its views, Undo and Redo lead the menu. */
+  chartEditor?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -2209,6 +2232,7 @@ function DocumentOptionsMenu({
         collisionPadding={8}
         className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
       >
+        {chartEditor ? <ChartEditorMenuItems /> : null}
         {/* DG-158: the view choices the centre controls hold when there is room. */}
         {viewChoices ? (
           <>

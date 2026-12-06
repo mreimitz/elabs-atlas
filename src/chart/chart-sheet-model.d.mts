@@ -127,6 +127,11 @@ export interface ChartSheetModel {
     /** The library chart type that draws the form, when one does. */
     draws: string | null;
     stacked: boolean;
+    /**
+     * The drawing options of the chart's `design` that its form reads, as fields of the chart
+     * library's spec (chart-design-options.mjs); empty when it sets none.
+     */
+    design: Record<string, unknown>;
   };
   /**
    * The accessible name: the filled headline, else the chart's title. The headline, the

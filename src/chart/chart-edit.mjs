@@ -22,8 +22,9 @@
  * period and options have edits of their own in chart-card-edit.mjs, exported from here too.
  *
  * Exports: the edits below and those of chart-card-edit.mjs; `parsePastedTable(text)` (pasted
- * cells to typed columns and rows); `shownState(chart, stepId)` (what a step, or the chart as
- * authored, shows, as a step's state); `editFailed(result)`.
+ * cells to typed columns and rows); `setDesign(chart, path, value)` (one drawing option);
+ * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
+ * state); `editFailed(result)`.
  */
 import {
   CHART_LIMITS,
@@ -339,6 +340,40 @@ export function setPanels(chart, panels) {
           ...(chart.panels ?? { order: "data", sharedScale: true }),
           ...panels,
         };
+  return finish(next);
+}
+
+// ---------------------------------------------------------------- design
+
+/**
+ * One drawing option in `design` (chart-design-options.mjs lists the ones the editor offers):
+ * `path` names the field, `value` undefined leaves it out. Mappings the removal empties go
+ * too, and an empty `design` is no `design`. The other options keep their value and place.
+ */
+export function setDesign(chart, path, value) {
+  if (!Array.isArray(path) || path.length === 0)
+    return refuse("design", "Name the option to set.");
+  const next = clone(chart);
+  const design =
+    next.design !== null && typeof next.design === "object" ? next.design : {};
+  const trail = [design];
+  let at = design;
+  for (const key of path.slice(0, -1)) {
+    const inner = at[key];
+    if (inner === null || typeof inner !== "object" || Array.isArray(inner)) {
+      if (value === undefined) return finish(next);
+      at[key] = {};
+    }
+    at = at[key];
+    trail.push(at);
+  }
+  const last = path.at(-1);
+  if (value === undefined) delete at[last];
+  else at[last] = clone(value);
+  for (let index = path.length - 2; index >= 0; index -= 1)
+    if (Object.keys(trail[index + 1]).length === 0)
+      delete trail[index][path[index]];
+  next.design = Object.keys(design).length > 0 ? design : null;
   return finish(next);
 }
 

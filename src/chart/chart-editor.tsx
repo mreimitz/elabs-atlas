@@ -10,11 +10,17 @@
  * chart the other views keep the last valid chart, say where the problem is and change nothing.
  *
  * The edits and the history are React-free (`chart-edit.mjs`, `chart-history.mjs`); this file
- * holds the state and the keyboard.
+ * holds the state and the keyboard. An edit keeps the text it changes: only what it changed is
+ * written into the text, comments and all (`chart-text.mjs`).
+ *
+ * Hosted (`host`, the chart page in Edit): the editor draws no bar. The page's one bar draws its
+ * views, Undo and Redo (`chart-bar-controls.tsx`, through `chart-editor-bar.ts`), its save state
+ * and Done; the page saves every text the editor reports as a new revision.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   EllipsisVertical,
+  Eye,
   Monitor,
   Moon,
   Redo2,
@@ -37,6 +43,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
   ToggleGroup,
   ToggleGroupItem,
@@ -63,6 +72,21 @@ import {
 import { ChartSourceView } from "./chart-editor-source";
 import { ChartStepLine } from "./chart-editor-steps";
 import {
+  CHART_VIEWS,
+  chartEditorBarActions,
+  useChartEditorBar,
+  type ChartEditorView,
+} from "./chart-editor-bar";
+import { editChartText } from "./chart-text.mjs";
+import {
+  VISION_CHECKS,
+  VISION_LABELS,
+  visionFilter,
+  visionFilterId,
+  visionMatrix,
+  type VisionCheck,
+} from "./chart-vision";
+import {
   canRedo,
   canUndo,
   createHistory,
@@ -79,7 +103,7 @@ import {
 } from "./chart-sheet";
 import { SHEET_WIDTHS } from "./chart-sheet-model.mjs";
 
-export type ChartEditorView = "chart" | "data" | "source";
+export type { ChartEditorView };
 export type ChartSaveState = "saved" | "saving" | "unsaved" | "failed";
 
 /** One step of the breadcrumb; the last is the chart itself. */
@@ -89,15 +113,28 @@ export interface ChartEditorPlace {
   onOpen?: () => void;
 }
 
-export interface ChartEditorProps {
+interface ChartEditorText {
   /** The chart's text. A text given from outside that the editor did not write resets it. */
   source: string;
   /** The chart's new text, after every edit that leaves a valid chart. */
   onChange: (text: string) => void;
+}
+
+/** The editor on its own, with its own bar. */
+interface StandaloneChartEditor extends ChartEditorText {
+  host?: undefined;
   onDone: () => void;
   place: readonly ChartEditorPlace[];
   saveState: ChartSaveState;
 }
+
+/** The editor on the hosted chart page: the page's bar holds its controls. */
+interface HostedChartEditor extends ChartEditorText {
+  /** The chart's managed path, the bar's key. */
+  host: string;
+}
+
+export type ChartEditorProps = StandaloneChartEditor | HostedChartEditor;
 
 const SAVE_LABELS: Record<ChartSaveState, string> = {
   saved: "Saved",
@@ -105,11 +142,6 @@ const SAVE_LABELS: Record<ChartSaveState, string> = {
   unsaved: "Not saved yet",
   failed: "Not saved",
 };
-const VIEWS: readonly (readonly [ChartEditorView, string])[] = [
-  ["chart", "Chart"],
-  ["data", "Data"],
-  ["source", "Source"],
-];
 const WIDTHS: readonly (readonly [SheetWidth, string, ReactNode])[] = [
   ["full", "Preview: full width", <Monitor key="full" aria-hidden="true" />],
   [
@@ -174,22 +206,22 @@ const inField = (target: EventTarget | null) =>
 const inside = (target: EventTarget | null, selector: string) =>
   target instanceof Element && target.closest(selector) !== null;
 
-export function ChartEditor({
-  source,
-  onChange,
-  onDone,
-  place,
-  saveState,
-}: ChartEditorProps) {
+export function ChartEditor(props: ChartEditorProps) {
+  const { source, onChange, host } = props;
   const [state, setState] = useState(() => stateFrom(source));
   // Edits read the newest state at once (a drag makes several between two renders).
   const stateRef = useRef(state);
   const emitted = useRef(source);
-  const [view, setView] = useState<ChartEditorView>("chart");
+  const [ownView, setOwnView] = useState<ChartEditorView>("chart");
+  const hostView = useChartEditorBar((s) =>
+    host !== undefined && s.path === host ? s.view : null,
+  );
+  const view = host === undefined ? ownView : (hostView ?? "chart");
   const [selection, setSelection] = useState<ChartSheetSelection | null>(null);
   const [stepId, setStepId] = useState<string | null>(null);
   const [width, setWidth] = useState<SheetWidth>("full");
   const [otherScheme, setOtherScheme] = useState(false);
+  const [vision, setVision] = useState<VisionCheck>("off");
   // The room the sheet has: a preview wider than it falls back to the widest that fits.
   const [room, setRoom] = useState<number | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -236,10 +268,13 @@ export function ChartEditor({
     if (now.diagnostics.length > 0) return [SOURCE_FIRST];
     const result = edit(now.history.present);
     if (!result.chart) return result.diagnostics;
+    // Only what the edit changed is written into the text; undo and redo give it back as is.
+    const text = editChartText(now.text, now.history.present, result.chart);
+    typedText.set(result.chart, text);
     commit(
       {
         history: recordChart(now.history, result.chart, { key: key ?? null }),
-        text: serializeChart(result.chart),
+        text,
         diagnostics: [],
       },
       true,
@@ -283,6 +318,34 @@ export function ChartEditor({
     if (now.history)
       commit({ ...now, history: sealHistory(now.history) }, false);
   };
+  const setView = (next: ChartEditorView) => {
+    seal();
+    if (host === undefined) setOwnView(next);
+    else chartEditorBarActions.setView(next);
+  };
+  const undoable = Boolean(state.history && (broken || canUndo(state.history)));
+  const redoable = Boolean(state.history && !broken && canRedo(state.history));
+
+  // Hosted: the page's bar draws the views and Undo and Redo; they reach this editor here.
+  const barSteps = { undo, redo, leaveView: seal };
+  const barStepsRef = useRef(barSteps);
+  barStepsRef.current = barSteps;
+  useEffect(() => {
+    if (host === undefined) return;
+    chartEditorBarActions.attach(host, {
+      undo: () => barStepsRef.current.undo(),
+      redo: () => barStepsRef.current.redo(),
+      leaveView: () => barStepsRef.current.leaveView(),
+    });
+    return () => chartEditorBarActions.detach(host);
+  }, [host]);
+  useEffect(() => {
+    if (host !== undefined)
+      chartEditorBarActions.report(host, {
+        canUndo: undoable,
+        canRedo: redoable,
+      });
+  }, [host, undoable, redoable]);
 
   // A selection or a step the chart no longer has (undo, an edit of the source) is dropped.
   const liveSelection =
@@ -396,7 +459,9 @@ export function ChartEditor({
         {...(otherScheme ? schemeAttributes(previewScheme) : {})}
         data-chart-sheet-frame=""
         data-preview-scheme={previewScheme}
+        data-preview-vision={vision}
         className="grid justify-items-center"
+        style={{ filter: visionFilter(vision) }}
       >
         <ChartSheet
           chart={chart}
@@ -454,129 +519,128 @@ export function ChartEditor({
       <div
         data-part="chart-editor"
         data-view={view}
-        className="flex h-full min-h-0 flex-col bg-background text-foreground"
+        data-hosted={host === undefined ? undefined : ""}
+        className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background text-foreground"
       >
-        <AssetBar
-          loading={false}
-          // A phone's bar is two rows: the place and the actions, then the views.
-          className="flex h-auto min-h-header flex-wrap justify-between gap-y-1 px-2 py-1 sm:grid sm:h-header sm:grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)] sm:px-4 sm:py-0"
-          locationClassName="flex-1 sm:flex-none"
-          viewsClassName="order-last w-full sm:order-none sm:w-auto"
-          location={
-            <Breadcrumb className="min-w-0">
-              <BreadcrumbList className="flex-nowrap">
-                {place.map((item, at) => (
-                  // The trail is short and fixed; a label can repeat, its place cannot.
-                  <span key={at} className="contents">
-                    {at > 0 ? <BreadcrumbSeparator /> : null}
-                    <BreadcrumbItem className="min-w-0">
-                      {at === place.length - 1 || !item.onOpen ? (
-                        <BreadcrumbPage className="truncate">
-                          {item.label}
-                        </BreadcrumbPage>
-                      ) : (
-                        <BreadcrumbLink asChild>
-                          <button type="button" onClick={item.onOpen}>
+        {/* Hosted, the page's one bar holds all of this (DG-454: never a second bar). */}
+        {props.host === undefined ? (
+          <AssetBar
+            loading={false}
+            // A phone's bar is two rows: the place and the actions, then the views.
+            className="flex h-auto min-h-header flex-wrap justify-between gap-y-1 px-2 py-1 sm:grid sm:h-header sm:grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)] sm:px-4 sm:py-0"
+            locationClassName="flex-1 sm:flex-none"
+            viewsClassName="order-last w-full sm:order-none sm:w-auto"
+            location={
+              <Breadcrumb className="min-w-0">
+                <BreadcrumbList className="flex-nowrap">
+                  {props.place.map((item, at) => (
+                    // The trail is short and fixed; a label can repeat, its place cannot.
+                    <span key={at} className="contents">
+                      {at > 0 ? <BreadcrumbSeparator /> : null}
+                      <BreadcrumbItem className="min-w-0">
+                        {at === props.place.length - 1 || !item.onOpen ? (
+                          <BreadcrumbPage className="truncate">
                             {item.label}
-                          </button>
-                        </BreadcrumbLink>
-                      )}
-                    </BreadcrumbItem>
-                  </span>
-                ))}
-              </BreadcrumbList>
-            </Breadcrumb>
-          }
-          state={
-            <span
-              role="status"
-              data-part="chart-save-state"
-              data-state={saveState}
-              className="shrink-0 text-xs text-muted-foreground"
-            >
-              {SAVE_LABELS[saveState]}
-            </span>
-          }
-          views={
-            <ToggleGroup
-              type="single"
-              variant="segmented"
-              size="sm"
-              value={view}
-              aria-label="View"
-            >
-              {VIEWS.map(([id, label]) => (
-                <ToggleGroupItem
-                  key={id}
-                  value={id}
-                  data-view-switch={id}
-                  onClick={() => {
-                    seal();
-                    setView(id);
-                  }}
-                >
-                  {label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          }
-          actions={
-            <>
-              <WithTooltip label="Undo" shortcut={`${MOD}Z`}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  data-action="undo"
-                  disabled={
-                    !state.history || !(broken || canUndo(state.history))
-                  }
-                  onClick={undo}
-                >
-                  <Undo2 aria-hidden="true" />
-                </Button>
-              </WithTooltip>
-              <WithTooltip
-                label="Redo"
-                shortcut={IS_MAC ? "⇧⌘Z" : "Ctrl+Shift+Z"}
+                          </BreadcrumbPage>
+                        ) : (
+                          <BreadcrumbLink asChild>
+                            <button type="button" onClick={item.onOpen}>
+                              {item.label}
+                            </button>
+                          </BreadcrumbLink>
+                        )}
+                      </BreadcrumbItem>
+                    </span>
+                  ))}
+                </BreadcrumbList>
+              </Breadcrumb>
+            }
+            state={
+              <span
+                role="status"
+                data-part="chart-save-state"
+                data-state={props.saveState}
+                className="shrink-0 text-xs text-muted-foreground"
               >
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  data-action="redo"
-                  disabled={!state.history || broken || !canRedo(state.history)}
-                  onClick={redo}
-                >
-                  <Redo2 aria-hidden="true" />
-                </Button>
-              </WithTooltip>
-              <Button size="sm" data-action="done" onClick={onDone}>
-                Done
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                {SAVE_LABELS[props.saveState]}
+              </span>
+            }
+            views={
+              <ToggleGroup
+                type="single"
+                variant="segmented"
+                size="sm"
+                value={view}
+                aria-label="View"
+              >
+                {CHART_VIEWS.map(([id, label]) => (
+                  <ToggleGroupItem
+                    key={id}
+                    value={id}
+                    data-view-switch={id}
+                    onClick={() => setView(id)}
+                  >
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            }
+            actions={
+              <>
+                <WithTooltip label="Undo" shortcut={`${MOD}Z`}>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="More"
-                    data-action="more"
+                    data-action="undo"
+                    disabled={!undoable}
+                    onClick={undo}
                   >
-                    <EllipsisVertical aria-hidden="true" />
+                    <Undo2 aria-hidden="true" />
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    data-action="copy-source"
-                    onSelect={() =>
-                      void navigator.clipboard?.writeText(state.text)
-                    }
+                </WithTooltip>
+                <WithTooltip
+                  label="Redo"
+                  shortcut={IS_MAC ? "⇧⌘Z" : "Ctrl+Shift+Z"}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    data-action="redo"
+                    disabled={!redoable}
+                    onClick={redo}
                   >
-                    Copy the chart as text
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          }
-        />
+                    <Redo2 aria-hidden="true" />
+                  </Button>
+                </WithTooltip>
+                <Button size="sm" data-action="done" onClick={props.onDone}>
+                  Done
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="More"
+                      data-action="more"
+                    >
+                      <EllipsisVertical aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      data-action="copy-source"
+                      onSelect={() =>
+                        void navigator.clipboard?.writeText(state.text)
+                      }
+                    >
+                      Copy the chart as text
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            }
+          />
+        ) : null}
 
         {view === "chart" ? (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -636,6 +700,7 @@ export function ChartEditor({
                         )}
                       </Button>
                     </WithTooltip>
+                    <VisionMenu check={vision} onCheck={setVision} />
                   </div>
                   <div className="flex justify-center">
                     <div
@@ -732,4 +797,67 @@ function selectionExists(chart: Chart, selection: ChartSheetSelection) {
     return chart.parts.some((part) => part.id === selection.id);
   if (selection.kind === "panel") return chart.panels !== null;
   return chart.text[selection.kind].show;
+}
+
+/**
+ * The colour-vision check: the preview as a person with a colour-vision deficiency sees it
+ * (`chart-vision.ts`). A bare icon beside the light and dark preview; pressed while a check is on.
+ */
+function VisionMenu({
+  check,
+  onCheck,
+}: {
+  check: VisionCheck;
+  onCheck: (check: VisionCheck) => void;
+}) {
+  const label =
+    check === "off"
+      ? VISION_LABELS.menu
+      : `${VISION_LABELS.menu}: ${VISION_LABELS[check]}`;
+  return (
+    <>
+      <svg aria-hidden="true" width="0" height="0" className="absolute">
+        <defs>
+          {(["deuteranopia", "protanopia", "tritanopia"] as const).map((id) => (
+            <filter key={id} id={visionFilterId(id)}>
+              <feColorMatrix type="matrix" values={visionMatrix(id)} />
+            </filter>
+          ))}
+        </defs>
+      </svg>
+      <DropdownMenu>
+        <WithTooltip label={label} side="top">
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={label}
+              data-preview-vision-menu={check}
+              // On while a check is on, as the light and dark switch is when pressed.
+              className={check === "off" ? undefined : "bg-accent"}
+            >
+              <Eye aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+        </WithTooltip>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{VISION_LABELS.menu}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={check}
+            onValueChange={(value) => onCheck(value as VisionCheck)}
+          >
+            {VISION_CHECKS.map((id) => (
+              <DropdownMenuRadioItem
+                key={id}
+                value={id}
+                data-preview-vision-check={id}
+              >
+                {VISION_LABELS[id]}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
 }

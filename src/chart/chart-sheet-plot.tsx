@@ -73,6 +73,16 @@ import {
 const PANEL_HEIGHT = 144;
 const SINGLE_HEIGHT = { full: 360, column: 320, phone: 260 } as const;
 
+/**
+ * The line form's curve: straight unless the chart's `design` picks another
+ * (chart-design-options.mjs, "Line shape"). The sheet draws the line form itself, and a
+ * straight line between the samples claims nothing the data does not hold.
+ */
+const lineCurve = (model: ChartSheetModel) => {
+  const curve = model.form.design.curve;
+  return curve === "monotone" || curve === "step" ? curve : "linear";
+};
+
 export interface ChartSheetPlotProps {
   model: ChartSheetModel;
   /** Drawn for paper, or for a reader who asked for less motion: nothing animates. */
@@ -639,7 +649,7 @@ function PanelChart({
             stroke={strokeOf(item)}
             // Never by colour alone: the emphasised line is also the heavier one.
             strokeWidth={item.emphasised ? 2.5 : 1.75}
-            curve="linear"
+            curve={lineCurve(model)}
             animate={!still}
             fadeEdges={false}
             showHighlight={false}
@@ -723,6 +733,8 @@ function AutoDrawing({
       ),
     ];
     return {
+      // The drawing options first: what the chart format itself says always wins.
+      ...model.form.design,
       type: (model.form.draws ?? undefined) as ChartType | undefined,
       data: panel.data,
       x: "x",

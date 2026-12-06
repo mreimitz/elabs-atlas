@@ -508,6 +508,7 @@ test("a form the library draws is one chart, never panels", () => {
     mode: "auto",
     draws: "area",
     stacked: true,
+    design: {},
   });
   assert.equal(model.plot.split, false);
   assert.equal(model.plot.panels.length, 1);

@@ -1,7 +1,7 @@
 /**
  * DG-555: the inspector of the chart editor (`chart-editor.tsx`). It follows the selection:
  * nothing selected shows the chart's settings (form, parts, panels, what is on the chart, the
- * texts); a selected text shows its field; a reference line its value, label and shade; a panel
+ * drawing options of the form, the texts); a selected text shows its field; a reference line its value, label and shade; a panel
  * the emphasis; a part its value or text, its width and its place; a step of the walkthrough
  * what the step shows.
  *
@@ -77,6 +77,7 @@ import {
   type TextValue,
 } from "./chart-editor-fields";
 import type { ChartSheetSelection } from "./chart-sheet-shared";
+import { DesignSection } from "./chart-editor-design";
 
 export type { ApplyEdit };
 
@@ -950,6 +951,8 @@ function ChartSettings({
           </Section>
         </>
       )}
+
+      <DesignSection chart={chart} apply={apply} />
 
       <Section title="Texts" names={["Texts", ...Object.values(SLOT_LABELS)]}>
         {(Object.keys(SLOT_LABELS) as TextSlot[]).map((slot) => (

@@ -23,6 +23,7 @@
  * never what the sheet claims.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
+import { designSpec } from "./chart-design-options.mjs";
 import {
   chartFigure,
   chartPanels,
@@ -459,6 +460,8 @@ export function chartSheetModel(chart, options = {}) {
       mode,
       draws: form?.draws ?? null,
       stacked: chart.form.startsWith("stacked-"),
+      // The drawing options of `design` the form reads (chart-design-options.mjs).
+      design: designSpec(chart),
     },
     // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
     name: headline?.text ?? chart.title,

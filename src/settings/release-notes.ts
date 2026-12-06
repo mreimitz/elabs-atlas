@@ -66,6 +66,10 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
       },
       {
         type: "new",
+        text: "Place a saved chart in a document. It appears when reading, in the editor preview and in print. Readers without access to the chart see a placeholder, and Update pins brings a placed chart up to its newest version.",
+      },
+      {
+        type: "new",
         text: "AI assistants connected to Atlas can read and write whiteboards and charts. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
       },
     ],

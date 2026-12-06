@@ -5,6 +5,10 @@
  * treats the source as data: nothing in it is run. Constants, the form catalogue and the limits
  * are in chart-schema.mjs; the values computed from the data are in chart-values.mjs.
  *
+ * A chart whose form is a key-figure card form (DG-562) has `measures`, `period` and `options`
+ * instead of an encoding; its checks, defaults and writer are in chart-card-source.mjs, reached
+ * through the same four functions here. Its shape is in docs/chart-format.md.
+ *
  * The shape (every key not listed is refused):
  *
  *   chart: 1                      # format version (required)
@@ -100,6 +104,13 @@ import {
   chartForm,
   placeholdersIn,
 } from "./chart-schema.mjs";
+import {
+  cardChartSource,
+  checkCardChart,
+  normalizeCardChart,
+} from "./chart-card-source.mjs";
+
+export { isCardChart } from "./chart-card-source.mjs";
 
 const MAX_DIAGNOSTICS = 200;
 const UTF8 = new TextEncoder();
@@ -1013,6 +1024,25 @@ function checkDesign(report, design) {
 
 // ── Validate ───────────────────────────────────────────────────────────────
 
+/** The checks a card chart shares with every chart (chart-card-source.mjs). */
+const CARD_TOOLS = {
+  checkKeys,
+  requireKeys,
+  checkRecord,
+  checkList,
+  checkText,
+  checkEnum,
+  checkBoolean,
+  checkFinite,
+  checkColumn,
+  checkData,
+  checkDesign,
+  claimId,
+  dateText,
+  describe,
+  list,
+};
+
 /** The diagnostics of a plain value (what `parseChart` returns as `value`). */
 export function validateChart(value) {
   const report = new Report();
@@ -1030,6 +1060,11 @@ export function validateChart(value) {
       ["chart"],
       `This is chart format ${describe(value.chart)}; only version ${CHART_VERSION} is read.`,
     );
+    return report.items;
+  }
+  // A key-figure card form (DG-562) has measures and cards instead of an encoding.
+  if (typeof value.form === "string" && chartForm(value.form)?.card) {
+    checkCardChart(report, value, CARD_TOOLS);
     return report.items;
   }
   checkKeys(report, value, [], ROOT_KEYS);
@@ -1109,6 +1144,16 @@ function normalEmphasis(emphasis) {
   };
 }
 
+function normalText(value) {
+  const text = {};
+  for (const slot of TEXT_SLOTS)
+    text[slot] = {
+      text: value.text?.[slot]?.text ?? "",
+      show: value.text?.[slot]?.show ?? true,
+    };
+  return text;
+}
+
 /** The chart with defaults filled in. Expects a value `validateChart` accepts. */
 export function normalizeChart(value) {
   const columns = value.data.columns.map((column) => ({
@@ -1122,6 +1167,12 @@ export function normalizeChart(value) {
       columns[index].type === "date" ? dateText(cell) : cell,
     ),
   );
+  if (chartForm(value.form)?.card)
+    return normalizeCardChart(value, {
+      data: { columns, rows },
+      text: normalText(value),
+      design: isMissing(value.design) ? null : clone(value.design),
+    });
   const xType = columns.find((column) => column.key === value.encoding.x).type;
   const x = (cell) => (xType === "date" ? dateText(cell) : cell);
   const marks = (value.marks ?? []).map((mark) => {
@@ -1151,12 +1202,7 @@ export function normalizeChart(value) {
       text: mark.text,
     };
   });
-  const text = {};
-  for (const slot of TEXT_SLOTS)
-    text[slot] = {
-      text: value.text?.[slot]?.text ?? "",
-      show: value.text?.[slot]?.show ?? true,
-    };
+  const text = normalText(value);
   const parts = value.parts.map((part) => {
     const out = { id: part.id, kind: part.kind };
     if (part.kind === "figure") out.value = part.value;
@@ -1261,19 +1307,22 @@ function plainEmphasis(emphasis) {
  * out; loading the text gives the same chart. Rows and columns are written one per line.
  */
 export function serializeChart(chart) {
+  const data = {
+    columns: chart.data.columns.map((column) => ({
+      key: column.key,
+      label: column.label,
+      type: column.type,
+      ...(column.unit === null ? {} : { unit: column.unit }),
+    })),
+    rows: chart.data.rows,
+  };
+  if (chartForm(chart.form)?.card)
+    return writeChart(cardChartSource(chart, data));
   const out = {
     chart: CHART_VERSION,
     title: chart.title,
     form: chart.form,
-    data: {
-      columns: chart.data.columns.map((column) => ({
-        key: column.key,
-        label: column.label,
-        type: column.type,
-        ...(column.unit === null ? {} : { unit: column.unit }),
-      })),
-      rows: chart.data.rows,
-    },
+    data,
     encoding: {
       x: chart.encoding.x,
       y: chart.encoding.y.length === 1 ? chart.encoding.y[0] : chart.encoding.y,
@@ -1331,6 +1380,10 @@ export function serializeChart(chart) {
       };
     });
   if (chart.design !== null) out.design = chart.design;
+  return writeChart(out);
+}
+
+function writeChart(out) {
   const document = new Document(out, { aliasDuplicateObjects: false });
   for (const key of ["columns", "rows"]) {
     const node = document.getIn(["data", key]);

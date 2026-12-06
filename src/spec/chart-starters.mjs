@@ -99,3 +99,9 @@ export const CHART_STARTER_LABELS = Object.freeze({
   "figures-above": "Key figures above",
   "figures-and-note": "Key figures and a note",
 });
+
+// The starters of the key-figure card forms (DG-562), two per form.
+export {
+  CHART_CARD_STARTERS,
+  CHART_CARD_STARTER_LABELS,
+} from "./chart-card-starters.mjs";

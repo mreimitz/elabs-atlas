@@ -27,6 +27,7 @@ import {
   PART_DEFAULT_WIDTH,
   PART_WIDTHS,
 } from "../spec/chart-schema.mjs";
+import { CARD_WIDTHS } from "../spec/chart-card-schema.mjs";
 import { normalizeChart, validateChart } from "../spec/chart-source.mjs";
 import { chartSeries, resolveChartState } from "../spec/chart-values.mjs";
 
@@ -402,7 +403,8 @@ export function setPart(chart, id, patch) {
 }
 
 /** The widths a part of this kind can take, narrowest first. */
-export const partWidths = (kind) => PART_WIDTHS[kind] ?? [];
+export const partWidths = (kind) =>
+  kind === "card" ? CARD_WIDTHS : (PART_WIDTHS[kind] ?? []);
 
 // ---------------------------------------------------------------- steps
 

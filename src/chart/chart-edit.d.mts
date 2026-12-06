@@ -100,7 +100,10 @@ export declare function setPart(
   id: string,
   patch: PartPatch,
 ): ChartEditResult;
-export declare function partWidths(kind: PartKind): readonly PartWidth[];
+/** The widths a part of this kind may take; a card part takes any of them. */
+export declare function partWidths(
+  kind: PartKind | "card",
+): readonly PartWidth[];
 export declare function shownState(
   chart: Chart,
   stepId?: string | null,

@@ -15,15 +15,24 @@ import type {
   RangeAxis,
   TextPartWidth,
 } from "./chart-schema.mjs";
+import type {
+  ChartCardDiagnosticCode,
+  ChartCardLimit,
+} from "./chart-card-schema.mjs";
+import type { CardPart } from "./chart-card-source.mjs";
+
+export type { CardChart, CardPart } from "./chart-card-source.mjs";
+export { isCardChart } from "./chart-card-source.mjs";
 
 export interface ChartDiagnostic {
-  code: ChartDiagnosticCode;
+  /** A card chart can also carry the codes of `CHART_CARD_DIAGNOSTIC_CODES`. */
+  code: ChartDiagnosticCode | ChartCardDiagnosticCode;
   severity: "error";
   /** `marks[2].value`; "" for the whole source. */
   path: string;
   message: string;
   /** The limit a `capacity-exceeded` names. */
-  limit?: ChartLimit;
+  limit?: ChartLimit | ChartCardLimit;
   /** 1-based line of the place, when found. */
   line?: number;
 }
@@ -88,7 +97,9 @@ export type ChartPart =
       text: string;
       width: TextPartWidth;
       phone: PhoneMode;
-    };
+    }
+  /** Only in a chart whose form is a key-figure card form (DG-562). */
+  | CardPart;
 export interface ChartStep {
   id: string;
   title: string;
@@ -100,7 +111,10 @@ export interface ChartStep {
     panels: ChartPanels | "off" | null;
   };
 }
-/** A normalized chart: every default filled in. */
+/**
+ * A normalized chart: every default filled in. A chart whose form is a key-figure card form
+ * is a `CardChart` (`isCardChart`): it has `measures`, `period` and `options` as well.
+ */
 export interface Chart {
   chart: 1;
   title: string;

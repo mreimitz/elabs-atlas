@@ -20,5 +20,10 @@ Third-party material distributed with this product keeps its own licence:
   Linejig, Copyright (c) 2026 Linejig, included unchanged under the MIT
   License (full text in the LICENSE file in that folder). It needs
   three 0.160.0 (MIT), an npm dependency pinned in package.json.
+- src/spec/chart-card-values.mjs: five calculation rules (quantile, pace,
+  run-rate projection, nearest unit fraction, shared scale) follow the
+  key-figure card blocks of elabs-components, Copyright (c) 2026 Manuel
+  Reimitz, MIT License. They are rewritten for the chart format; no file is
+  included unchanged.
 - npm dependencies listed in package.json and pinned in pnpm-lock.yaml are not
   part of this repository; each is distributed under its own licence.

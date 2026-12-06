@@ -6,3 +6,8 @@ export declare const CHART_STARTERS: Readonly<Record<ChartStarterId, string>>;
 export declare const CHART_STARTER_LABELS: Readonly<
   Record<ChartStarterId, string>
 >;
+export {
+  CHART_CARD_STARTERS,
+  CHART_CARD_STARTER_LABELS,
+} from "./chart-card-starters.mjs";
+export type { ChartCardStarterId } from "./chart-card-starters.mjs";

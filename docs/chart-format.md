@@ -10,6 +10,13 @@ server behind them: `src/spec/chart-schema.mjs` (constants, form catalogue, limi
 (values computed from the data) and `src/spec/chart-starters.mjs` (three starting charts). Their
 tests are `scripts/tests/chart-source.test.mjs` and `scripts/tests/chart-values.test.mjs`.
 
+**Key-figure card forms.** Twelve more forms describe key-figure cards (a number with its
+target, its pace, its forecast and so on). A source naming one of them is valid, and everything
+such a card states is computed, but **no card is drawn yet**: there is no drawing for these
+forms anywhere in Atlas. They have their own fields, described in
+[Key-figure card forms](#key-figure-card-forms); everything before that section describes the
+drawn forms.
+
 **What does not exist yet.** Atlas has no hosted chart asset, no chart editor and no MCP tool for
 this format, and nothing draws a chart from it. The chart block inside a document is a
 different, older format and is unchanged. No JSON Schema is
@@ -197,6 +204,12 @@ says a drawing exists for the form; it does not say this format is connected to 
 | Where does it happen?        | `filled-map`                                                                                     | `symbol-map`                                            |
 | What is the number?          | `key-figure`                                                                                     | `figure-with-trend`, `gauge`, `table-with-small-charts` |
 
+The twelve key-figure card forms are in the catalogue as well, with `card: true`,
+`valid: true`, `buildable: false` and `draws: null`: a source naming one is accepted, and no
+drawing exists for it yet. `valid` says a source naming the form is accepted (it is drawn, or it
+is a card form); `CHART_CARD_FORMS` lists the card forms. They are not in the table above; see
+[Key-figure card forms](#key-figure-card-forms).
+
 The fields above (`encoding`, panels, marks, emphasis, computed values) describe charts with an
 x column, value columns and series. A form with another data shape (a map, a tree) is accepted by
 name when buildable, but version 1 defines no fields of its own for it.
@@ -310,3 +323,480 @@ line when it can be found. At most 200 are reported. The functions never throw o
 `CHART_STARTERS` holds three valid sources for the form `line` on one sample (on-time delivery
 by region, monthly, one year): `chart-only`, `figures-above` (four key figures above the chart)
 and `figures-and-note` (four key figures, the chart at two thirds, a short text beside it).
+
+## Key-figure card forms
+
+A key-figure card states one measure: its value, what it is compared with, and one sentence
+that says what that means. Twelve forms describe such cards, each answering one question of the
+reader.
+
+**Status: valid sources, not drawn.** `loadChart` accepts these forms, `serializeChart` writes
+them back, and `computeCardValues` computes everything a card states, including its sentence
+and a one-sentence text alternative. Nothing in Atlas draws a card from them yet. In the
+catalogue they are `valid: true` and `buildable: false`.
+
+The modules are `src/spec/chart-card-schema.mjs` (constants, options and values of each form,
+the default sentences), `src/spec/chart-card-source.mjs` (validate, normalize, write; reached
+through `loadChart` and `serializeChart`), `src/spec/chart-card-values.mjs` (the computed
+values) and `src/spec/chart-card-starters.mjs`. Their tests are
+`scripts/tests/chart-card-source.test.mjs` and `scripts/tests/chart-card-values.test.mjs`.
+
+| Question the catalogue files it under | Form               | The card answers              |
+| ------------------------------------- | ------------------ | ----------------------------- |
+| How far from the goal?                | `target-bullet`    | Am I on target?               |
+| How far from the goal?                | `multi-baseline`   | Compared to what?             |
+| How far from the goal?                | `pace`             | Will I make it by period end? |
+| How far from the goal?                | `status-threshold` | Should I act?                 |
+| How far from the goal?                | `streak`           | How reliable is it?           |
+| How did it change?                    | `forecast`         | Where will I land?            |
+| How did it change?                    | `trend-reference`  | Better or worse than normal?  |
+| What makes up the whole?              | `composition`      | What is it made of?           |
+| What drove the change?                | `movers`           | What changed most?            |
+| How is it spread?                     | `distribution`     | Is it consistent?             |
+| What is the number?                   | `ratio-unit`       | How big is it in human terms? |
+| What is the number?                   | `hero-satellites`  | What is the headline?         |
+
+A card chart tells an authored story like every chart: it has no live data and no loading
+state, and a narrow card is the same source at a narrow width. Nothing a card shows is assumed:
+the period, the as-of date, the source, every label and every threshold is authored, and every
+other text is computed from the data.
+
+### Example
+
+```yaml
+chart: 1
+title: Will we make it by the end of the quarter?
+form: pace
+period: { label: Q3 (Jul–Sep), asOf: 2026-08-31T09:40Z, day: 62, days: 92 }
+data:
+  columns:
+    - { key: week, label: Week, type: text }
+    - { key: orders, label: Orders shipped, type: number }
+  rows:
+    - [W1, 655]
+    - [W2, 668]
+measures:
+  - id: orders
+    label: Orders shipped
+    unit: count
+    accumulates: true
+    value: 6300
+    series: orders
+    labels: week
+    baselines:
+      - { id: target, label: Quarter target, value: 9200 }
+options: { atRiskDays: 5 }
+text:
+  source: { text: "Source: order system" }
+parts:
+  - { id: orders-card, kind: card, measure: orders }
+```
+
+The card states: "Orders shipped is 6,300 on day 62 of 92, 68% of Quarter target of 9,200;
+6,200 was expected by now: 1 day ahead of pace."
+
+### Fields of a card chart
+
+`chart`, `title`, `form`, `data`, `text`, `steps` and `design` are as in every chart. A card
+chart has no `encoding`, `panels`, `marks` or `emphasis` (`unknown-prop`), and a step has a
+`title` and a `narration` but no `state`. It adds:
+
+| Key        | Required | Meaning                                                         |
+| ---------- | -------- | --------------------------------------------------------------- |
+| `period`   | no       | the period the cards speak about, and the position in it        |
+| `measures` | yes      | what is measured; 1 to 12                                       |
+| `options`  | no       | the options of the form (listed per form below)                 |
+| `parts`    | yes      | cards and texts in reading order; at least one card, 16 at most |
+
+**`period`**: `label` ("Q3 (Jul–Sep)"), `asOf` (a day `2026-08-31`, or a day and time
+`2026-08-31T09:40`, with `Z` when the time is UTC), `day` and `days` (the position in the
+period: day 62 of 92). The as-of is written as it is authored, "31 Aug 2026, 09:40 UTC": the
+reader's time zone and locale never change it.
+
+**A measure**:
+
+| Key           | Meaning                                                                                                                                                                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `label` | required; the ID is unique among measures                                                                                                                                                                                                            |
+| `unit`        | `percent`, `percentage-points`, `currency`, `count`, `duration`, or any other text written after the number                                                                                                                                          |
+| `currency`    | required with `unit: currency`: a three-letter code (`EUR`). There is no default currency                                                                                                                                                            |
+| `duration`    | required with `unit: duration`: `seconds`, `minutes`, `hours` or `days`                                                                                                                                                                              |
+| `decimals`    | 0 to 3; left out, the unit decides                                                                                                                                                                                                                   |
+| `direction`   | `higher-better` (default) or `lower-better`                                                                                                                                                                                                          |
+| `accumulates` | `true` for a total that builds up over the period (its series is summed); default `false`                                                                                                                                                            |
+| `value`       | the value the card states; left out, it is read from `series` (the last point, or the sum when it accumulates) or is the median of `records`                                                                                                         |
+| `series`      | a number column: one point per row                                                                                                                                                                                                                   |
+| `labels`      | the column that names each row of `series` (a week, a part, a depot)                                                                                                                                                                                 |
+| `records`     | a number column of single records (one delivery per row), for `distribution`                                                                                                                                                                         |
+| `noun`        | what is counted, in the plural: "weeks", "depots", "deliveries"                                                                                                                                                                                      |
+| `baselines`   | what the value is compared with, 6 at most: `{ id, label, value }` or `{ id, label, series }` (a number column, read row by row)                                                                                                                     |
+| `thresholds`  | `{ onTrack, atRisk? }`: at `onTrack` or better the status is on track, at `atRisk` or better at risk, otherwise off track. For `lower-better`, better means lower, so `atRisk` is above `onTrack`; the other way round is refused (`bad-thresholds`) |
+| `bands`       | named ranges from low to high, 6 at most: `{ label, to }`; only the last may leave out `to`                                                                                                                                                          |
+| `limit`       | `{ value, label? }`: a promise or limit single records are held against                                                                                                                                                                              |
+| `normal`      | `{ low, high, label? }`: the range that is normal for the measure                                                                                                                                                                                    |
+
+Several measures can share one source. Each `card` part shows one measure, so the same card
+repeats per measure; `hero-satellites` has one card (the hero) and names its satellites in
+`options.satellites`.
+
+**Parts**: `{ id, kind: card, measure, title?, sentence?, width?, phone? }` and
+`{ id, kind: text, text, width?, phone? }`. `title` defaults to the measure's label, `sentence`
+to the form's default sentence, `width` (`quarter`, `third`, `half`, `two-thirds`, `full`) to
+`third`.
+
+**`options.statusLabels`** rewords the three statuses in every form:
+`{ on-track, at-risk, off-track }`. The defaults are "on track", "at risk", "off track".
+
+**IDs.** `period`, `limit`, `normal`, `top`, `other`, `riser`, `faller` and `scale` name
+computed values and cannot be the ID of a measure or a baseline (`bad-id`).
+
+### Numbers as text
+
+- A percent is `91.4%`; the difference of two percents is in percentage points, `−3.6 pp`.
+- A currency is written with the sign of its code (`€8.40`, `$8.40`; `CHF 8.40` for a code with
+  no sign of its own) and two decimals.
+- A currency or a count of 10,000 or more is shortened to three significant digits: `€2.89M`,
+  `€147K`, `12.5K`.
+- A duration ends with `s`, `min`, `h` or `d`; any other unit is written after the number
+  (`42 points`).
+- A minus is `−`, a gain in a difference has `+`, and a value that rounds to zero has no sign.
+
+### Sentences and placeholders
+
+Every card has one sentence. Each form has a default sentence in plain English
+(`CARD_SENTENCES`, one table); a card's `sentence` replaces it. A sentence names computed
+values as placeholders:
+
+- `{label}`, `{value}`, `{status}`, `{noun}` and the values of the form (listed per form
+  below).
+- A baseline's values by its ID, or by its role in the form (`target`, `compare`,
+  `reference`): `{target.label}`, `{target.value}`, `{target.delta}` (value minus baseline),
+  `{target.change}` (the same in percent of the baseline; empty for a zero baseline),
+  `{target.verdict}` ("better", "worse" or "level", honouring the direction).
+- `{period.label}`, `{period.as-of}`, `{period.day}`, `{period.days}`.
+
+The chart's headline, subheader, source and text parts name a value of any measure as
+`{<measure id>.<value>}`, for example `{orders.target.delta}`, and the period values as above.
+A name the card or the chart cannot fill is refused (`unknown-card-placeholder`). When a
+default sentence has several variants, the first one whose values all exist is used, so a card
+without a target does not speak of one.
+
+`computeCardValues(chart)` returns `{ form, period, cards, measures, values, text, parts }`.
+A card is `{ id, measure, form, kind, title, value, valueText, status, baselines, numbers,
+values, detail, sentence, unresolved, alt }`: `numbers` are the computed numbers, `values` the
+same as text by placeholder name, `detail` the rows a drawing needs (points, segments, items,
+steps), and `alt` the text alternative: the sentence, the period label and the as-of.
+
+### The forms
+
+Each form below lists what its measures must give (otherwise `missing-role`), its options with
+their defaults, and the values it computes beside `label`, `value`, `status` and `noun`.
+
+#### `target-bullet`: am I on target?
+
+- Needs: a value and a target baseline.
+- Options: `target` (the baseline's ID; default `target`).
+- Computes: `gap` (distance to the target), `attainment` (value in percent of the target),
+  `band` (the label of the band the value is in), the status.
+
+```yaml
+measures:
+  - id: on-time
+    label: On-time delivery
+    unit: percent
+    value: 91.4
+    baselines: [{ id: target, label: Target, value: 95 }]
+    thresholds: { onTrack: 95, atRisk: 90 }
+    bands:
+      [
+        { label: Behind, to: 80.75 },
+        { label: On track, to: 95 },
+        { label: Ahead },
+      ]
+```
+
+#### `multi-baseline`: compared to what?
+
+- Needs: a value and at least two baselines.
+- Options: `target` (default `target`; decides the status when the measure has that baseline).
+- Computes: one difference per baseline (`{<baseline>.delta}` and so on), `comparisons` (all of
+  them as words), `count`, `scale.low` and `scale.high` (one scale that holds the value and
+  every baseline).
+
+```yaml
+measures:
+  - id: revenue
+    label: Revenue
+    unit: currency
+    currency: EUR
+    value: 2885870
+    baselines:
+      - { id: target, label: Target, value: 3032609 }
+      - { id: last-year, label: Last year, value: 2650000 }
+      - { id: budget, label: Budget, value: 2965217 }
+```
+
+#### `pace`: will I make it by period end?
+
+One form with two kinds of card, chosen by the measure and not by the author: a measure that
+`accumulates` gets a **progress** card (how far along, against an even pace), any other measure
+a **gauge** card (the level against its target). Both can stand in one chart.
+
+- Needs: a value and a target baseline; for a measure that accumulates also `period.day` and
+  `period.days`.
+- Options: `target` (default `target`), `atRiskDays` (days behind the pace that still count as
+  at risk; default 0).
+- Computes: `kind` (`progress` or `gauge`), `gap`; for a progress card `share` (value in
+  percent of the target), `expected` (the target times day / days), `expected-share`, `days`
+  and `pace` ("3 days behind pace", "1 day ahead of pace", "exactly on pace"). The value is
+  worth `value / target × days` days of an even pace; the days behind are the day minus that.
+  A progress card is on track when not behind, at risk up to `atRiskDays` behind, otherwise off
+  track. For a `lower-better` total (a budget being spent), ahead of the even pace is behind.
+
+The example at the top of this section is a progress card.
+
+#### `status-threshold`: should I act?
+
+- Needs: a value and `thresholds`.
+- Options: `target` (default `target`; optional baseline).
+- Computes: the status, `threshold`, `gap` (distance to the target, or to `onTrack`), `run`
+  (for how many of the latest points of `series` the status has held).
+
+```yaml
+measures:
+  - id: on-time
+    label: On-time delivery
+    unit: percent
+    series: on_time
+    labels: week
+    noun: weeks
+    thresholds: { onTrack: 95, atRisk: 90 }
+```
+
+#### `streak`: how reliable is it?
+
+- Needs: a `series` (one point per day or period) and `thresholds.onTrack`: a point that meets
+  it is a hit.
+- Options: `headline` (`ratio`, the default: hits of all; or `run`: the current run),
+  `compare` (a baseline with a `series`: the window before).
+- Computes: `hits`, `misses`, `count`, `ratio`, `current` (the run at the end), `longest`,
+  `threshold`, `missed-on` (the labels of the missed points), and against the window before
+  `prior-hits`, `prior-count`, `prior-delta`.
+
+```yaml
+measures:
+  - id: on-time-days
+    label: On-time days
+    unit: percent
+    series: on_time
+    labels: day
+    noun: days
+    baselines: [{ id: before, label: 30 days before, series: on_time_before }]
+    thresholds: { onTrack: 95 }
+```
+
+#### `forecast`: where will I land?
+
+- Needs: `accumulates: true`, a `series` with at least as many points as the window (4), and
+  `options.periods`.
+- Options: `periods` (points in the whole period; required), `window` (the latest points the
+  run rate is taken from; default 4), `minBand` (the smallest range in percent; default 0),
+  `target` (default `target`; optional).
+- Computes: `to-date`, `elapsed`, `periods`, `remaining`, `window`, `run-rate` (the average of
+  the window), `landing` (to date plus the run rate for every remaining point), `low` and
+  `high`, `band`, `target-share`, and `method`, the method in words. The range is the larger of
+  the spread of the window (its standard deviation relative to its average) and `minBand`; it
+  widens with the square root of the distance and has its full width at the end. The status is
+  that of the landing.
+
+```yaml
+measures:
+  - id: revenue
+    label: Revenue
+    unit: currency
+    currency: EUR
+    accumulates: true
+    series: revenue
+    labels: week
+    noun: weeks
+    baselines: [{ id: target, label: Quarter target, value: 4500000 }]
+options: { periods: 13, window: 4, minBand: 8 }
+```
+
+#### `trend-reference`: better or worse than normal?
+
+- Needs: a `series` of at least two points, and something to compare it with: a baseline with a
+  `series` (last year, a target pace) or a `normal` range.
+- Options: `reference` (the baseline's ID; default: the first baseline with a `series`).
+- Computes: `last`, `first`, `count`, `trend` ("rising", "falling", "flat"), `normal` (the last
+  point is "inside", "above" or "below" the range), `normal.low`, `normal.high`,
+  `normal.label`, `inside` (how many points are inside), and the reference's values at the last
+  point (`{reference.delta}`).
+
+```yaml
+measures:
+  - id: orders
+    label: Orders shipped per week
+    unit: count
+    series: orders
+    labels: week
+    noun: weeks
+    baselines:
+      [
+        {
+          id: last-year,
+          label: the same week last year,
+          series: orders_last_year,
+        },
+      ]
+    normal: { low: 665, high: 705 }
+```
+
+#### `composition`: what is it made of?
+
+- Needs: a `series` of parts (0 or more, adding up to more than 0; 50 rows at most) and
+  `labels`.
+- Options: `mergeBelow` (parts below this share in percent become one part; default 0),
+  `otherLabel` (its name; default "Other"), `compare` (a baseline with a `series`: the parts
+  before).
+- Computes: `total`, `count`, `merged`, `top.label`, `top.value`, `top.share`, `other.share`,
+  `list` (every part with its share); per part its share, its rank (ties share a rank), and
+  the change of its share in percentage points. Shares are whole percents that add up to
+  exactly 100, also after the merge. A single small part is not renamed; a part already named
+  like the merged part joins it.
+
+```yaml
+measures:
+  - id: revenue
+    label: Revenue by channel
+    unit: currency
+    currency: EUR
+    series: revenue
+    labels: part
+    noun: channels
+options: { mergeBelow: 3 }
+```
+
+#### `movers`: what changed most?
+
+- Needs: a `series` and `labels`, and a baseline with a `series` (then), with at least two rows
+  that have both numbers (50 at most).
+- Options: `compare` (default: the first baseline with a `series`), `top` (risers and fallers
+  listed; default 3), `change` (`difference` or `relative`; default: `difference` for a
+  percent, otherwise `relative`), `scaleStep` (rounds the shared scale up to a step).
+- Computes: `count`, `scale`, `riser.label`, `riser.change`, `riser.places`, `faller.label`,
+  `faller.change`, `faller.places`, `risers`, `fallers`; per item its change, its rank then and
+  now (best first for the direction, ties sharing a rank) and the places it moved.
+
+```yaml
+measures:
+  - id: on-time
+    label: On-time delivery by depot
+    unit: percent
+    series: on_time
+    labels: depot
+    noun: depots
+    baselines:
+      [{ id: last-quarter, label: last quarter, series: on_time_before }]
+options: { top: 3, scaleStep: 5 }
+```
+
+#### `distribution`: is it consistent?
+
+- Needs: `records`, a number column with one record per row.
+- Options: `percentile` (default 90), `compare` (optional baseline for the median).
+- Computes: `count`, `min`, `q1`, `median` (also the card's value), `q3`, `max`, `percentile`
+  ("P90"), `percentile-value`, and with a `limit` `over-count`, `over-share`, `limit.value`,
+  `limit.label`: the records past the limit (above it for `lower-better`, below it otherwise).
+  Quantiles are interpolated between neighbouring records. With `thresholds`, the status is
+  that of the percentile's value.
+
+```yaml
+measures:
+  - id: delivery-time
+    label: Delivery time
+    unit: duration
+    duration: hours
+    direction: lower-better
+    records: delivery_hours
+    noun: deliveries
+    limit: { value: 48, label: the 48 h promise }
+options: { percentile: 90 }
+```
+
+#### `ratio-unit`: how big is it in human terms?
+
+Two kinds of card, again chosen by the measure: a percent `value` gets a **rate** card ("1 in
+12"), a measure with `labels` and a `series` of shares a **shares** card (people out of ten).
+
+- Needs: a `value` with `unit: percent`; or `labels` and a `series` of shares.
+- Options: `outOf` (how many units the shares card counts; default 10), `compare` (optional
+  baseline).
+- Computes: `kind` (`rate` or `shares`); for a rate `fraction` (the nearest "1 in N", N being
+  100 / rate rounded), `denominator`, `compare-fraction`; for shares `out-of`, `total`, `list`
+  (whole units per share that add up to `outOf`).
+
+```yaml
+measures:
+  - id: late
+    label: Late deliveries
+    unit: percent
+    direction: lower-better
+    value: 8.6
+    noun: deliveries
+    baselines: [{ id: last-year, label: last year, value: 6.9 }]
+```
+
+#### `hero-satellites`: what is the headline?
+
+- Needs: exactly one card, the hero's, with a value; the satellites are other measures of the
+  chart (6 at most).
+- Options: `satellites` (measure IDs in order; required), `target`
+  (default `target`; optional).
+- Computes: the hero's status and target values, `count`, `satellites` (each satellite with its
+  value, as words); per satellite its value, status and target.
+
+```yaml
+options: { satellites: [orders, on-time, score] }
+parts:
+  - { id: revenue-card, kind: card, measure: revenue, width: full }
+```
+
+### Limits of a card chart
+
+`CHART_CARD_LIMITS`, beside the limits of every chart (`parts` and `series` do not apply):
+
+| Limit        | Value | Counts                                          |
+| ------------ | ----- | ----------------------------------------------- |
+| `measures`   | 12    | measures                                        |
+| `baselines`  | 6     | baselines of one measure                        |
+| `bands`      | 6     | bands of one measure                            |
+| `cards`      | 16    | parts (cards and texts)                         |
+| `satellites` | 6     | satellites of a `hero-satellites` chart         |
+| `segments`   | 50    | rows a composition, movers or shares card reads |
+
+### Errors of a card chart
+
+A card chart reports the codes of every chart (among them `unknown-column` and
+`bad-column-type` for a `series` or `records` column that is missing or holds no numbers) and
+these (`CHART_CARD_DIAGNOSTIC_CODES`):
+
+| Code                       | Reported when                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `unknown-measure`          | a card or a satellite names a measure the chart does not have                     |
+| `missing-role`             | the form needs something a measure does not give (a target, a series, thresholds) |
+| `bad-unit`                 | a currency without a code, a duration without a unit, a code on another unit      |
+| `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's direction               |
+| `bad-bands`                | bands not from low to high, or one open before the last                           |
+| `bad-period`               | a `day` after `days`, an `asOf` that is no date                                   |
+| `bad-shares`               | parts of a whole that are negative or add up to nothing                           |
+| `too-few-points`           | too few numbers for a projection, a trend or a ranking                            |
+| `bad-cards`                | no card; more than one card or a hero among its satellites in `hero-satellites`   |
+| `unknown-card-placeholder` | a placeholder the card or the chart cannot fill                                   |
+
+### Starters of the card forms
+
+`CHART_CARD_STARTERS` holds two valid sources per form: `<form>` (the pattern as first met) and
+`<form>-stressed` (the same pattern under stress: off target, concentrated, a tight race).
+`CHART_CARD_STARTER_LABELS` names them. They are exported from `src/spec/chart-starters.mjs`
+beside the three chart starters, which are unchanged.

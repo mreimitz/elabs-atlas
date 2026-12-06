@@ -135,8 +135,16 @@ export interface ChartForm {
   readonly buildable: boolean;
   /** That chart type; null when the form is not buildable. */
   readonly draws: string | null;
+  /** A key-figure card form (DG-562): measures and cards instead of an encoding. */
+  readonly card: boolean;
+  /** A source naming this form is accepted: it is drawn, or it is a card form. */
+  readonly valid: boolean;
+  /** The reader's question a card form states; null for the other forms. */
+  readonly asks: string | null;
 }
 export declare const CHART_FORMS: readonly ChartForm[];
+/** The key-figure card forms, in catalogue order. */
+export declare const CHART_CARD_FORMS: readonly ChartForm[];
 export declare function chartForm(id: unknown): ChartForm | null;
 export declare function formsForQuestion(
   questionId: ChartQuestionId,

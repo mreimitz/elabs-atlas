@@ -132,6 +132,7 @@ const WIDTH_LABELS: Record<PartWidth, string> = {
 };
 const PART_LABELS = {
   figure: "Key figure",
+  card: "Key-figure card",
   chart: "Chart",
   text: "Short text",
 } as const;

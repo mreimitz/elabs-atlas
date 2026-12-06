@@ -8,6 +8,11 @@
  * block of a document already has a chart type that draws it (`draws` names that type); a form
  * that is not buildable is in the catalogue so it can be shown as coming, and a chart source
  * naming it is refused (`form-not-buildable`).
+ *
+ * The twelve key-figure card forms (DG-562) are the exception, marked `card: true`: a source
+ * naming one is `valid` (it loads and its values are computed), while nothing draws it yet, so
+ * `buildable` stays false and `draws` null. `asks` is the reader's question the card pattern
+ * states. Their own constants are in chart-card-schema.mjs.
  */
 
 export const CHART_VERSION = 1;
@@ -154,8 +159,9 @@ export const CHART_QUESTIONS = Object.freeze(
   ].map(([id, label]) => Object.freeze({ id, label })),
 );
 
-// [id, label, questions, draws]: `draws` is the document chart block's type that draws the
-// form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none does.
+// [id, label, questions, draws, asks?]: `draws` is the document chart block's type that draws
+// the form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none
+// does. A fifth entry marks a key-figure card form: the question its pattern states.
 const FORMS = [
   ["line", "Line", ["change"], "line"],
   ["area", "Area", ["change"], "area"],
@@ -204,17 +210,53 @@ const FORMS = [
   ["figure-with-trend", "Figure with trend", ["number"], null],
   ["gauge", "Gauge", ["number"], null],
   ["table-with-small-charts", "Table with small charts", ["number"], null],
+  ["target-bullet", "Target card", ["goal"], null, "Am I on target?"],
+  ["multi-baseline", "Baselines card", ["goal"], null, "Compared to what?"],
+  ["pace", "Pace card", ["goal"], null, "Will I make it by period end?"],
+  ["status-threshold", "Status card", ["goal"], null, "Should I act?"],
+  ["streak", "Streak card", ["goal"], null, "How reliable is it?"],
+  ["forecast", "Forecast card", ["change"], null, "Where will I land?"],
+  [
+    "trend-reference",
+    "Trend card",
+    ["change"],
+    null,
+    "Better or worse than normal?",
+  ],
+  ["composition", "Composition card", ["whole"], null, "What is it made of?"],
+  ["movers", "Movers card", ["drivers"], null, "What changed most?"],
+  ["distribution", "Distribution card", ["spread"], null, "Is it consistent?"],
+  [
+    "ratio-unit",
+    "Ratio card",
+    ["number"],
+    null,
+    "How big is it in human terms?",
+  ],
+  [
+    "hero-satellites",
+    "Headline card",
+    ["number"],
+    null,
+    "What is the headline?",
+  ],
 ];
 
 /** The form catalogue, in the order of the questions. */
 export const CHART_FORMS = Object.freeze(
-  FORMS.map(([id, label, questions, draws]) =>
+  FORMS.map(([id, label, questions, draws, asks = null]) =>
     Object.freeze({
       id,
       label,
       questions: Object.freeze(questions),
       buildable: draws !== null,
       draws,
+      /** A key-figure card form (DG-562): measures and cards instead of an encoding. */
+      card: asks !== null,
+      /** A source naming this form is accepted: it is drawn, or it is a card form. */
+      valid: draws !== null || asks !== null,
+      /** The reader's question a card form states; null for the other forms. */
+      asks,
     }),
   ),
 );
@@ -230,3 +272,8 @@ export function chartForm(id) {
 export function formsForQuestion(questionId) {
   return CHART_FORMS.filter((form) => form.questions.includes(questionId));
 }
+
+/** The key-figure card forms, in catalogue order. */
+export const CHART_CARD_FORMS = Object.freeze(
+  CHART_FORMS.filter((form) => form.card),
+);

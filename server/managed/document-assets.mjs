@@ -10,7 +10,7 @@ import {
  * string indices (UTF-16 code units).
  *
  * `documentImageReferences(text)` returns every `asset:<id>` that is the
- * destination of a Markdown image, `![alt](asset:<id>)` or
+ * destination of a Markdown image (and, below, every directive picture), `![alt](asset:<id>)` or
  * `![alt](<asset:<id>> "title")`, in document order, as `{ id, range }` with
  * `range` the `asset:<id>` text. The id is a lower-case canonical UUID, as
  * the server writes asset ids; any other spelling is not an image reference.
@@ -42,14 +42,32 @@ import {
  * of times; nothing searches backwards.
  *
  * Image assets (DG-145). `documentImageDestinations(text, parsed)` makes the
- * same single pass and returns `{ assets, images }`: `assets` exactly what
- * `documentImageReferences` returns, and `images` every Markdown image whose
+ * same single pass and returns `{ assets, images }`: `assets` the Markdown
+ * images among what `documentImageReferences` returns (it adds the directive
+ * pictures below), and `images` every Markdown image whose
  * destination is `ws/<id>` (a reference to an Image asset), as `{ id, range }`
  * with `range` the `ws/<id>` text, under the same rules: a lower-case
  * canonical UUID, the `<…>` angle form, the same closing characters, nothing
  * in front matter, part heads, fences or code spans, and a link
  * `[text](ws/<id>)` (no `!`) is not an image. `documentWorkspaceImages` is
  * its `images` alone.
+ *
+ * Directive pictures. A directive attribute that names an attached picture,
+ * `::image{src="asset:<id>"}`, `:::hero{image="asset:<id>"}`,
+ * `:::band{image="asset:<id>"}` and `:::quote{tone="dark"
+ * image="asset:<id>"}` (DIRECTIVE_PICTURES, the `src` and `image` keys of
+ * document-references.mjs SPECS, DG-161 and DG-249), is an image reference
+ * too: `documentImageReferences` returns it beside the Markdown images, in
+ * document order (by range start), as `{ id, range }` with `range` the
+ * attribute's `asset:<id>` value. Only the directives the shared parser
+ * reads count (`parseDocumentBody(...).directives`), so nothing in front
+ * matter, part heads, fences or a hero's data body does; a value is the
+ * whole attribute, `asset:` and a lower-case canonical UUID, exactly as
+ * IMAGE_SRC admits it; a quote's `image` counts only with `tone="dark"`, the
+ * one quote that takes it. A `ws/<id>` value is an Image asset, never an
+ * attached picture, and is not returned. `documentImageDestinations` stays
+ * the Markdown images alone (the editor's image inspector reads it). A text
+ * without `asset:` is never parsed for this.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -186,8 +204,54 @@ function partHeads(text, bodyStart, parsed) {
   return parts.map((part) => [part.start, part.bodyStart]);
 }
 
+/** The directive attribute that names a directive's attached picture. */
+const DIRECTIVE_PICTURES = Object.freeze({
+  image: "src",
+  hero: "image",
+  band: "image",
+  quote: "image",
+});
+const ASSET_VALUE =
+  /^asset:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The `asset:<id>` pictures the parsed directives name, in document order. */
+function directivePictures(text, parsed) {
+  if (typeof text !== "string" || !text.includes(PREFIX)) return [];
+  const { directives = [] } =
+    parsed ?? parseDocumentBody(text, documentBodyStart(text));
+  const found = [];
+  for (const directive of directives) {
+    if (!Object.hasOwn(DIRECTIVE_PICTURES, directive.name)) continue;
+    const key = DIRECTIVE_PICTURES[directive.name];
+    const { attributes = {}, attributeRanges = {} } = directive;
+    if (!Object.hasOwn(attributes, key)) continue;
+    if (directive.name === "quote" && attributes.tone !== "dark") continue;
+    const value = attributes[key];
+    const range = attributeRanges[key]?.value;
+    if (!ASSET_VALUE.test(value) || !range) continue;
+    found.push({
+      id: value.slice(PREFIX.length),
+      range: [range[0], range[1]],
+    });
+  }
+  return found.sort((a, b) => a.range[0] - b.range[0]);
+}
+
 export function documentImageReferences(text, parsed) {
-  return documentImageDestinations(text, parsed).assets;
+  const images = documentImageDestinations(text, parsed).assets;
+  const directives = directivePictures(text, parsed);
+  if (directives.length === 0) return images;
+  const merged = [];
+  let i = 0,
+    j = 0;
+  while (i < images.length || j < directives.length)
+    merged.push(
+      j >= directives.length ||
+        (i < images.length && images[i].range[0] < directives[j].range[0])
+        ? images[i++]
+        : directives[j++],
+    );
+  return merged;
 }
 
 export function documentWorkspaceImages(text, parsed) {

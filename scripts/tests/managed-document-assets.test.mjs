@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Readable } from "node:stream";
-import { documentImageReferences } from "../../server/managed/document-assets.mjs";
 import {
+  documentImageDestinations,
+  documentImageReferences,
+  documentWorkspaceImages,
+} from "../../server/managed/document-assets.mjs";
+import {
+  directiveSpecOf,
   documentBodyStart,
   parseDocumentBody,
 } from "../../server/managed/document-references.mjs";
@@ -112,6 +117,134 @@ test("a fence inside a container closes with the container", () => {
 
 test("unclosed code spans are text, so an image after them counts", () => {
   assert.deepEqual(ids(`a \`\` b ![i](asset:${A}) \` c`), [A]);
+});
+
+// Readers saw no band picture: the directive attributes that name an attached
+// picture are image references too (document-references.mjs: `src` of
+// ::image, `image` of hero, band and a dark quote).
+const C = "2d0a8e3a-5c74-4f90-9e63-7b4c9f1a3d52";
+const D = "3e1b9f4b-6d85-4a01-8f74-8c5d0a2b4e63";
+const E = "4f2c0a5c-7e96-4b12-9a85-9d6e1b3c5f74";
+
+test("directive pictures: ::image src (also in a hero's body) and hero, band and dark quote image count, in document order with Markdown images", () => {
+  for (const [name, key] of [
+    ["image", "src"],
+    ["hero", "image"],
+    ["band", "image"],
+    ["quote", "image"],
+  ])
+    assert.ok(directiveSpecOf(name).keys.includes(key), `${name} ${key}`);
+  const text = [
+    `:::hero{title="Open" image="asset:${A}"}`,
+    "Lead text.",
+    `::image{src="asset:${B}" background="true"}`,
+    ":::",
+    "",
+    `![md](asset:${B})`,
+    "",
+    `:::band{tone="dark" image="asset:${C}"}`,
+    `::image{src="asset:${D}" alt="Inside" background="true"}`,
+    ":::",
+    "",
+    `:::quote{tone="dark" image=asset:${E}}`,
+    "Said.",
+    ":::",
+    "",
+    `![again](asset:${A}) ::image{src="asset:${B}"} is text here.`,
+    "",
+    `::image{src="asset:${B}"}`,
+  ].join("\n");
+  const found = documentImageReferences(text);
+  // Every occurrence, in document order (the save links each id once).
+  assert.deepEqual(
+    found.map((r) => r.id),
+    [A, B, B, C, D, E, A, B],
+  );
+  for (const reference of found)
+    assert.equal(
+      text.slice(reference.range[0], reference.range[1]),
+      `asset:${reference.id}`,
+      "the range is the attribute's asset:<id> value",
+    );
+  assert.equal(found[3].range[0], text.indexOf(`asset:${C}`));
+  assert.equal(found[7].range[0], text.lastIndexOf(`asset:${B}`));
+  // The caller's parse gives the same.
+  assert.deepEqual(
+    documentImageReferences(
+      text,
+      parseDocumentBody(text, documentBodyStart(text)),
+    ),
+    found,
+  );
+});
+
+test("directive pictures: nothing in front matter, fences or a hero's data body, no ws/ value, no light quote, no other directive", () => {
+  const text = [
+    "---",
+    `cover: '::image{src="asset:${A}"}'`,
+    "---",
+    "```md",
+    `::image{src="asset:${A}"}`,
+    `:::band{image="asset:${A}"}`,
+    "```",
+    `:::band{image="ws/${A}"}`,
+    ":::",
+    `::image{src="ws/${B}"}`,
+    `:::quote{tone="light" image="asset:${A}"}`,
+    ":::",
+    `:::quote{image="asset:${A}"}`,
+    ":::",
+    `::diagram{ref="ws/${C}" src="asset:${A}"}`,
+    `:::aside{image="asset:${A}"}`,
+    ":::",
+    `::image{src="asset:${A.toUpperCase()}"}`,
+    `::image{src="asset:${A} "}`,
+    // A hero's body is data but for its `::image` leaves (DG-249).
+    `:::hero{title="Data"}`,
+    `:::band{image="asset:${A}"}`,
+    ":::",
+    ":::note",
+    "~~~",
+    `::image{src="asset:${A}"}`,
+    ":::",
+    `::image{src="asset:${E}"}`,
+  ].join("\n");
+  assert.deepEqual(ids(text), [E]);
+  assert.deepEqual(documentWorkspaceImages(text), []);
+  // documentImageDestinations stays the Markdown images alone.
+  assert.deepEqual(
+    documentImageDestinations(`::image{src="asset:${A}"}\n`).assets,
+    [],
+  );
+});
+
+test("directive pictures: the save links a band picture once beside a Markdown image and reports a missing one at its asset:<id>", async () => {
+  const { images, tx, actor, state } = derivation({}, [A, C]);
+  const missing = D;
+  const text = [
+    `:::band{tone="dark" image="asset:${C}"}`,
+    `![x](asset:${A})`,
+    ":::",
+    `![again](asset:${C})`,
+    `::image{src="asset:${missing}"}`,
+  ].join("\n");
+  const result = await images.derive(tx, actor, state, {
+    documentId: B,
+    text,
+    sourceBytes: 0,
+    current: { assetIds: [] },
+    inherited: { assetIds: [] },
+    linkedEarlier: async () => [],
+  });
+  assert.deepEqual(result.assetIds, [C, A]);
+  assert.deepEqual(
+    result.diagnostics.map((d) => [d.code, text.slice(d.range[0], d.range[1])]),
+    [["ref-missing", `asset:${missing}`]],
+  );
+  assert.equal(
+    result.diagnostics[0].range[0],
+    text.indexOf(`asset:${missing}`),
+  );
 });
 
 test("pathological image text is linear (well under a second)", () => {

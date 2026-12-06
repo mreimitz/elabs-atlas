@@ -1103,4 +1103,41 @@ test("document Media on PostgreSQL: saves, reads, the older upload, Promote and 
       });
     },
   );
+
+  await t.test(
+    "a band's picture named by its image attribute is linked and readers of the publication read it",
+    async () => {
+      const doc = await create("Opening band");
+      const picture = await uploaded(author, doc.id, { file: png(35) });
+      const head = await saved(
+        author,
+        doc.id,
+        [
+          `:::band{tone="dark" image="asset:${picture.assetId}"}`,
+          "# Opening band",
+          ":::",
+          "",
+          "Body text.",
+          "",
+        ].join("\n"),
+      );
+      assert.deepEqual(await links(head), [picture.assetId]);
+      const publication = await publish(doc.id, doc.id, null);
+      assert.equal(publication.revisionId, head);
+      const viaPublication = (who, assetId = picture.assetId) =>
+        call(
+          port,
+          `/api/v1/publications/${publication.id}/assets/${assetId}/content`,
+          { headers: cookie(who) },
+        );
+      const read = await viaPublication(reader);
+      assert.equal(read.status, 200, read.body);
+      assert.deepEqual(read.bytes, png(35));
+      assert.equal(read.headers["content-type"], "image/png");
+      // Someone without access to the document: the uniform not-found.
+      const unknown = await viaPublication(reader, randomUUID());
+      assertError(unknown, 404, "not-found");
+      assertSameRefusal(await viaPublication(stranger), unknown);
+    },
+  );
 });

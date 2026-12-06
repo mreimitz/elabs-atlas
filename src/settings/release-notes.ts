@@ -72,6 +72,14 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
         type: "new",
         text: "AI assistants connected to Atlas can read and write whiteboards and charts. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
       },
+      {
+        type: "improved",
+        text: "In a document's Web view, every figure, table, diagram and column section now lines up with the text, and body text is a little smaller. Diagrams appear without a grey card; open one to see it large.",
+      },
+      {
+        type: "fixed",
+        text: "Pictures attached to a document now appear in bands, cover pictures, quotes and image blocks for every reader.",
+      },
     ],
   },
   {

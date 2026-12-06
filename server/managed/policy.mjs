@@ -1286,9 +1286,16 @@ function pin(ctx, value) {
 function followedPin(value) {
   requireFact(
     value &&
-      ["diagram", "doc", "image", "project", "story", "product"].includes(
-        value.kind,
-      ) &&
+      [
+        "diagram",
+        "doc",
+        "image",
+        "project",
+        "story",
+        "product",
+        // DG-554: a document's ::chart-asset (migration 134).
+        "chart",
+      ].includes(value.kind) &&
       string(value.reference) &&
       string(value.documentId) &&
       string(value.revisionId) &&

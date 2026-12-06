@@ -25,7 +25,13 @@ const CATALOG_REF = /^catalog(?:\/[a-z0-9][a-z0-9-]*){2,9}$/;
 
 /** DG-256: `product` is the reference picker's Products filter (product files only). */
 export type Want =
-  ReferenceWant | "any" | "product" | "presentation" | "project";
+  | ReferenceWant
+  | "any"
+  | "product"
+  | "presentation"
+  | "project"
+  /** DG-554: the reference picker's Charts view (saved charts, `::chart-asset`). */
+  | "chart";
 
 export type Candidate =
   | { source: "ws"; documentId: string; title: string; kind: DocumentKind }
@@ -66,6 +72,8 @@ export function documentKindsFor(want: Want): readonly DocumentKind[] {
       return ["story"];
     case "project":
       return ["project"];
+    case "chart":
+      return ["chart"];
     case "any":
       // DG-261: a project file is embedded as its card (`::project`); DG-258 a product file too
       // (`::product`).
@@ -272,6 +280,7 @@ export function directiveLineOf(candidate: Candidate): string {
   if (candidate.source === "catalog") return `::catalog{ref="${ref}"}`;
   if (candidate.kind === "project") return `::project{ref="${ref}"}`;
   if (candidate.kind === "product") return `::product{ref="${ref}"}`;
+  if (candidate.kind === "chart") return `::chart-asset{ref="${ref}"}`;
   return candidate.kind === "doc"
     ? `::include{ref="${ref}"}`
     : `::diagram{ref="${ref}"}`;

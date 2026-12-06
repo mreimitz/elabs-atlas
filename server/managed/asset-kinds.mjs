@@ -55,8 +55,8 @@
  *   MCP `story` (verb create)), a brand template by DG-222's create.
  * - `dependencySource`: the source-selection kind under which a revision of
  *   this kind may itself be pinned as a dependency (`diagram`, `catalog`,
- *   `doc`, `image`, `project`, `product` or `story`), or null when
- *   it can never be pinned.
+ *   `doc`, `image`, `project`, `product`, `story` or, DG-554, `chart`: a
+ *   document's `::chart-asset`), or null when it can never be pinned.
  * - `schemaVersion`: the fixed schema version a revision of the kind carries,
  *   or null when the version is the dialect version written in the content.
  * - `compare`: how two revisions are compared (`yaml`: exact text diff plus
@@ -454,7 +454,8 @@ const ENTRIES = [
     // form, marks, text, parts and steps (src/spec/chart-source.mjs,
     // docs/chart-format.md). It carries no pins; `maxBytes` is the format's
     // own byte limit (`CHART_LIMITS.bytes`; a test keeps the two equal). It
-    // goes where a whiteboard goes: anywhere but the Catalog area.
+    // goes where a whiteboard goes: anywhere but the Catalog area. A
+    // document's `::chart-asset` pins it as `chart` (migration 134).
     id: "chart",
     mediaType: "application/yaml",
     maxBytes: 1000000,
@@ -462,7 +463,7 @@ const ENTRIES = [
     catalog: false,
     dependencies: false,
     references: "none",
-    dependencySource: null,
+    dependencySource: "chart",
     schemaVersion: "1",
     compare: "chart",
     exportRoot: "charts",

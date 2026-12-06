@@ -19,6 +19,7 @@ import {
   IMAGE_KIND,
   PROJECT_KIND,
   PRODUCT_KIND,
+  CHART_KIND,
   STORY_KIND,
   refuseWhiteboardKind,
   refuseChartKind,
@@ -85,7 +86,7 @@ export const WANTS = Object.freeze([
   "product",
   // DG-533: whiteboards, found with a link; a board has no directive.
   "whiteboard",
-  // DG-554: charts, found with a link like a board.
+  // DG-554: charts, found with their link and their ::chart-asset line.
   "chart",
 ]);
 
@@ -136,9 +137,8 @@ export function documentKindsFor(want) {
 
 /** DG-515, DG-533: the kinds a reference search (`partTypes`) covers besides stories. */
 export function referenceKindsFor(want) {
-  return documentKindsFor(want).filter(
-    (kind) => kind !== "whiteboard" && kind !== "chart",
-  );
+  // DG-554: a chart is placed by ::chart-asset, so a reference search finds it.
+  return documentKindsFor(want).filter((kind) => kind !== "whiteboard");
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -201,6 +201,8 @@ export function documentDirective(kind, documentId, title) {
   if (kind === IMAGE_KIND) return imageMarkdown(documentId, plainLabel(title));
   if (kind === PROJECT_KIND) return wsDirective("project", documentId);
   if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
+  // DG-554: a chart drawn in place, pinned to its revision.
+  if (kind === CHART_KIND) return wsDirective("chart-asset", documentId);
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
   if (kind === STORY_KIND) return wsDirective("section", documentId);
   if (kind === "diagram" || kind === "component")
@@ -220,8 +222,10 @@ export function documentDirective(kind, documentId, title) {
  * id, or one the grammar refuses).
  */
 export function partOwnDirective(type, documentId, id, kind) {
-  // DG-533, DG-554: no directive shows a whiteboard, a chart or any of their parts.
-  if (kind === "whiteboard" || kind === "chart") return undefined;
+  // DG-533: no directive shows a whiteboard or any of its parts.
+  if (kind === "whiteboard") return undefined;
+  // DG-554: a chart is placed whole (::chart-asset); no part has a line of its own.
+  if (kind === CHART_KIND) return null;
   const part = typeof id === "string" ? id : "";
   switch (type) {
     case "element":
@@ -268,8 +272,10 @@ function itemDirective(kind, documentId, want, title) {
   // DG-258: a product file is shown by its card (`show` defaults to card).
   if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
-  // DG-533, DG-554: no directive shows a whiteboard or a chart; find gives its link instead.
-  if (kind === "whiteboard" || kind === "chart") return undefined;
+  // DG-554: a chart is placed whole by ::chart-asset.
+  if (kind === CHART_KIND) return wsDirective("chart-asset", documentId);
+  // DG-533: no directive shows a whiteboard; find gives its link instead.
+  if (kind === "whiteboard") return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -1439,7 +1445,7 @@ function readTools({
       ]);
     // DG-515: a reference search also finds stories, whose scenes and
     // sections a reference may insert (the picker's PICKABLE); DG-533: never
-    // a whiteboard, which no directive inserts.
+    // a whiteboard, which no directive inserts (DG-554: a chart is found).
     const kinds =
       args.partTypes !== undefined && want === "any"
         ? [...referenceKindsFor(want), STORY_KIND]
@@ -1707,7 +1713,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (the same).",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (::chart-asset).",
 };
 const FIND_LIMIT = {
   type: "integer",

@@ -302,6 +302,13 @@ const PRODUCT_PICK = {
   title: "Data Gateway",
   kind: "product",
 };
+// DG-554: a saved chart.
+const CHART_PICK = {
+  source: "ws",
+  documentId: uuid(76),
+  title: "On-time delivery",
+  kind: "chart",
+};
 // DG-224 (S23): a story file.
 const STORY_PICK = {
   source: "ws",
@@ -335,6 +342,8 @@ const FORMS = [
   [PRODUCT_PICK, { form: "product", show: "card" }],
   [PRODUCT_PICK, { form: "product", show: "icon" }],
   [PRODUCT_PICK, { form: "product", show: "name" }],
+  // DG-554: a saved chart, placed whole.
+  [CHART_PICK, { form: "chart-asset" }],
   // DG-224 (S23): a story as its default route's scenes, one section's, or one scene.
   [STORY_PICK, { form: "section" }],
   [STORY_PICK, { form: "section", section: "sec-platform" }],
@@ -369,12 +378,19 @@ test("every embed directive the grammar knows has a picker form", () => {
     form: "product",
     show: "card",
   });
+  assert.deepEqual(model.formsFor(CHART_PICK), ["chart-asset"]);
+  assert.deepEqual(model.formsFor(CHART_PICK, { slide: true }), []);
+  assert.deepEqual(model.directiveFor(CHART_PICK, { form: "chart-asset" }), {
+    name: "chart-asset",
+    attributes: { ref: `ws/${CHART_PICK.documentId}` },
+  });
   for (const pick of [
     DIAGRAM_PICK,
     DOC_PICK,
     CATALOG_PICK,
     PROJECT_PICK,
     PRODUCT_PICK,
+    CHART_PICK,
   ])
     assert.equal(model.defaultForm(pick).form, model.formsFor(pick)[0]);
 });

@@ -21,6 +21,7 @@ import {
 import { safeYaml } from "../../server/managed/safe-yaml.mjs";
 import { createSourceSelection } from "../../server/managed/source-selection.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { contentRepositories } from "../../server/managed/repositories/content.mjs";
 import { STORY_WRONG_KIND } from "../../server/managed/story-references.mjs";
 import { PROFILE_MESSAGES } from "../../server/managed/profile-checks.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
@@ -396,6 +397,42 @@ test("DG-137: an unknown, unreadable or unpinnable target is ref-missing, or kee
   assert.notEqual(kept.dependencies[0], pin);
 });
 
+test("DG-554: ::chart-asset takes a chart only; no other directive takes a chart", () => {
+  for (const line of [
+    `::chart-asset{ref=ws/${ID}}`,
+    `::chart-asset{ref=ws/${ID} caption="Q3" width=50% align=right}`,
+  ]) {
+    const d = directive(line);
+    assert.equal(directiveAccepts(d, "chart"), true, line);
+    for (const kind of [
+      "diagram",
+      "component",
+      "doc",
+      "image",
+      "catalog-entry",
+      "story",
+      "project",
+      "product",
+      "whiteboard",
+    ])
+      assert.equal(directiveAccepts(d, kind), false, `${line} ${kind}`);
+    assert.equal(
+      wrongKindMessage(d),
+      "::chart-asset takes a chart, not this kind of item.",
+    );
+  }
+  for (const line of [
+    `::diagram{ref=ws/${ID}}`,
+    `::story{ref=ws/${ID}}`,
+    `::element{ref=ws/${ID} node=a}`,
+    `::include{ref=ws/${ID}}`,
+    `::include{ref=ws/${ID} part=documentation}`,
+    `::project{ref=ws/${ID}}`,
+    `::product{ref=ws/${ID}}`,
+  ])
+    assert.equal(directiveAccepts(directive(line), "chart"), false, line);
+});
+
 // DG-331: reference refusals name the use, the reference and the finder ----
 
 test("DG-331: the find kind of each use", () => {
@@ -408,6 +445,7 @@ test("DG-331: the find kind of each use", () => {
     [`::include{ref=ws/${ID} part=documentation}`, "any"],
     [`::project{ref=ws/${ID}}`, "project"],
     [`::product{ref=ws/${ID}}`, "product"],
+    [`::chart-asset{ref=ws/${ID}}`, "chart"],
     ["::catalog{ref=catalog/aws/s3}", "catalog"],
     [`::scene{ref=ws/${ID} scene=intro}`, "any"],
   ];
@@ -908,4 +946,38 @@ test("DG-165: a diagram view block past the pin limit is out-of-range at the ::b
       ],
     ],
   );
+});
+
+test("DG-554: the store writes a chart pin; an unknown pin kind is still refused", async () => {
+  const hash = `sha256:${"a".repeat(64)}`;
+  const inserted = [];
+  const tx = {
+    write() {},
+    async query(text, values) {
+      if (text.startsWith("SELECT content_hash FROM revisions"))
+        return { rows: [{ content_hash: hash }] };
+      if (text.startsWith("INSERT INTO revision_dependencies"))
+        inserted.push(values);
+      return { rows: [] };
+    },
+  };
+  const { dependencies } = contentRepositories(tx);
+  const pin = (kind) => ({
+    reference: `ws/${ID}`,
+    kind,
+    documentId: ID,
+    revisionId: ID,
+    contentHash: hash,
+  });
+  // Before the fix the store refused `chart` (invalid-input), so a document placing a chart
+  // could not be saved (400 invalid-request).
+  await dependencies.add(ID, pin("chart"));
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0][2], "chart");
+  assert.equal(inserted[0][6], "yaml-bytes");
+  await assert.rejects(
+    dependencies.add(ID, pin("whiteboard")),
+    (error) => error instanceof StoreError && error.code === "invalid-input",
+  );
+  assert.equal(inserted.length, 1);
 });

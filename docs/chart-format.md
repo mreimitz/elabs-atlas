@@ -27,6 +27,16 @@ drawn forms.
 or the API, not in the browser. The chart block inside a document is a different, older format
 and is unchanged.
 
+**Placing a chart in a document.** A Markdown document places a saved chart with the leaf
+directive `::chart-asset{ref=ws/<chart id>}` (optional `title`, `description`, `caption`,
+`width`, `align`). The document's save pins the chart's revision, drawn as the chart page draws
+it. As with every embed, the pinned view keeps that revision until the document is saved again,
+while the live view follows the chart. A newer chart revision shows to
+the document's author as an outdated-pins notice with one action that moves the pins. A reader
+who may not read the chart sees a neutral placeholder, never its data. The directive is named
+`chart-asset`, not `chart`, because `:::chart{type}` is the older block of inline CSV
+([managed-platform-contract.md](managed-platform-contract.md), "Chart placements").
+
 ## Example
 
 ```yaml

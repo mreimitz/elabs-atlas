@@ -45,6 +45,7 @@ export const DOCUMENT_EMBED_LABELS = {
     project: "Project",
     product: "Product",
     story: "Story",
+    chart: "Chart",
   },
   names: {
     diagram: "Diagram",
@@ -57,6 +58,7 @@ export const DOCUMENT_EMBED_LABELS = {
     scene: "Story scene",
     section: "Story scenes",
     slide: "Story slide",
+    "chart-asset": "Chart",
   },
   currentParts: "Current parts",
   asApproved: "As approved",

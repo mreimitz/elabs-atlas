@@ -51,6 +51,8 @@ export function referenceChoice(
     title: item.title,
     kind: item.kind,
   };
+  // DG-554: a slide places no chart (`formsFor`).
+  if (item.kind === "chart" && context.slide) return null;
   const part = item.part;
   const whole = { pick, form: defaultForm(pick, context) };
   if (!part) return whole;

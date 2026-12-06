@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.69.0",
+    "version": "1.70.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -44685,8 +44685,16 @@
           },
           "kind": {
             "type": "string",
-            "description": "The pin kind.",
-            "enum": ["diagram", "doc", "image", "project", "story", "product"],
+            "description": "The pin kind. DG-554 (1.70.0): chart, a ::chart-asset's chart.",
+            "enum": [
+              "diagram",
+              "doc",
+              "image",
+              "project",
+              "story",
+              "product",
+              "chart"
+            ],
             "maxLength": 16
           },
           "pinned": {
@@ -44779,8 +44787,10 @@
               "product",
               "scene",
               "section",
-              "slide"
+              "slide",
+              "chart-asset"
             ],
+            "description": "The directive's name. DG-554 (1.70.0): chart-asset, a ::chart-asset placing a saved chart (target kind chart), pinned to a revision like every ws/ embed.",
             "maxLength": 16
           },
           "n": {
@@ -49471,8 +49481,10 @@
               "include",
               "image",
               "project",
-              "product"
-            ]
+              "product",
+              "chart-asset"
+            ],
+            "description": "The part's directive name (image for a ws/ image). DG-554 (1.70.0): chart-asset."
           },
           "status": {
             "type": "string",
@@ -51903,7 +51915,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.36.0"
+      "version": "4.38.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52750,7 +52762,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-554 facade (contract 4.36.0), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. Writes nothing. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter, with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
+        "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. Writes nothing. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
       },
       {
         "name": "asset_stats",

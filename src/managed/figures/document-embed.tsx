@@ -18,6 +18,8 @@
  * `::product` the product's card, icon or name (`product-embed.tsx`); an include of a product's
  * documentation arrives as its document, whole (`documentBodyModel`).
  *
+ * DG-554: `::chart-asset` draws the saved chart at its pinned revision (`chart-figure.tsx`).
+ *
  * DG-224: `::scene` and `::section` of a story draw the scenes the resolver lists for this reader
  * (`story-part.tsx`); without a list (an older answer) they keep the placeholder.
  *
@@ -36,7 +38,7 @@
  * imports would join the largest import cycle (`core-ui-imports.test.mjs`, the DG-219 bound), so
  * the body extension and the block page hand it to `DocumentBlock` as a draw function.
  */
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   diagramViewFigure,
   type DiagramViewModel,
@@ -49,6 +51,7 @@ import type {
 import { useWebBlock } from "../document-web/web-block-context";
 import { useFigureDisplay } from "./figure-display";
 import { CatalogCard } from "./catalog-card";
+import { ChartFigure } from "./chart-figure";
 import { DiagramFigure } from "./diagram-figure";
 import { DocumentInclude, isDocumentInclude } from "./document-include";
 import { DocumentationPart } from "./documentation-part";
@@ -56,6 +59,7 @@ import { ElementCard } from "./element-card";
 import { EmbedPlaceholder } from "./embed-placeholder";
 import { InternalEmbed } from "./internal-mark";
 import { OverrideNote } from "./override";
+import { usePartContent } from "./part-content";
 import { ProductEmbed } from "./product-embed";
 import { ProjectEmbed } from "./project-embed";
 import { StoryFigure } from "./story-figure";
@@ -150,6 +154,8 @@ function EmbedContent({
           return <ProjectEmbed entry={entry} />;
         case "product":
           return <ProductEmbed entry={entry} />;
+        case "chart-asset":
+          return <ChartEmbed entry={entry} />;
         case "scene":
         case "section":
           return entry.scenes ? (
@@ -175,6 +181,13 @@ function EmbedContent({
 }
 
 /** `::include{ref part=documentation}` of a diagram or component (no `section`). */
+/** DG-554: a placed chart, read here so `chart-figure.tsx` stays out of the import cycle. */
+function ChartEmbed({ entry }: { entry: EmbedEntry }) {
+  const target = useRef<HTMLDivElement>(null);
+  const state = usePartContent(entry.part ?? null, target);
+  return <ChartFigure entry={entry} state={state} target={target} />;
+}
+
 function documentationPart(entry: EmbedEntry): boolean {
   return (
     entry.attributes?.part === "documentation" &&

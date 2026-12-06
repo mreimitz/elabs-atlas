@@ -135,6 +135,9 @@ export const FLATTEN_LIMITS = Object.freeze({
   text: 4000,
   /** A catalog entry's documentation, in code points. */
   documentation: 20000,
+  /** DG-554: how many rows and columns of a placed chart's data are listed. */
+  chartRows: 50,
+  chartColumns: 12,
 });
 
 const ENCODER = new TextEncoder();
@@ -309,6 +312,64 @@ export function digestProduct(text) {
       ? bounded(value.summary, FLATTEN_LIMITS.text)
       : undefined,
     ...(typeof icon === "string" && PROJECT_IMAGE.test(icon) ? { icon } : {}),
+  };
+}
+
+/**
+ * DG-554: the digest of a chart file (kind `chart`, docs/chart-format.md):
+ * its title, form, source note and data table, bounded (`FLATTEN_LIMITS`:
+ * at most `chartRows` rows and `chartColumns` columns are kept, the rest
+ * counted). Read as plain YAML, not through the chart format's validator:
+ * the server checked the chart when it was saved, and a text that does not
+ * read as a mapping is `{ ok: false, chart: true }`. `chart: true` marks
+ * every chart digest. Computed headline values (`{below.count}`) are not
+ * evaluated here, so the headline is left out; the table carries the data.
+ */
+export function digestChart(text) {
+  let parsed;
+  try {
+    parsed = boundedYaml(text);
+  } catch (error) {
+    if (error?.name !== "StoreError") throw error;
+    return { ok: false, chart: true };
+  }
+  if (!parsed.ok || !isRecord(parsed.value)) return { ok: false, chart: true };
+  const value = parsed.value;
+  const data = isRecord(value.data) ? value.data : {};
+  const columns = (Array.isArray(data.columns) ? data.columns : [])
+    .filter(isRecord)
+    .map((c) => (isText(c.label) ? c.label : isText(c.key) ? c.key : ""));
+  const rows = (Array.isArray(data.rows) ? data.rows : []).filter((row) =>
+    Array.isArray(row),
+  );
+  const source = isRecord(value.text) ? value.text.source : undefined;
+  return {
+    ok: true,
+    chart: true,
+    title: isText(value.title)
+      ? bounded(value.title, FLATTEN_LIMITS.label * 4)
+      : undefined,
+    form: isText(value.form) ? value.form : undefined,
+    source:
+      isRecord(source) && isText(source.text)
+        ? bounded(source.text, FLATTEN_LIMITS.text)
+        : undefined,
+    columns: columns.slice(0, FLATTEN_LIMITS.chartColumns),
+    columnCount: columns.length,
+    rows: rows
+      .slice(0, FLATTEN_LIMITS.chartRows)
+      .map((row) =>
+        row
+          .slice(0, FLATTEN_LIMITS.chartColumns)
+          .map((cell) =>
+            cell === null || cell === undefined
+              ? ""
+              : typeof cell === "object"
+                ? ""
+                : String(cell),
+          ),
+      ),
+    rowCount: rows.length,
   };
 }
 
@@ -1076,6 +1137,55 @@ export function productLine(slot, digest) {
   );
 }
 
+/**
+ * DG-554: a placed chart (`::chart-asset`) as the Markdown export writes it:
+ * a heading with its title, `<Form> chart.` and the status line, its data
+ * as a table (every cell escaped as one line, `inlineText`; rows and columns
+ * past `FLATTEN_LIMITS` counted), its source note, and the placement's
+ * caption. A text that does not read as a chart is its title and a note.
+ */
+export function chartBlock(slot, digest) {
+  const fallback = inlineText(slot.target?.title) || "Chart";
+  if (!digest?.ok || digest.chart !== true)
+    return paragraphs(
+      heading(slot.under, fallback),
+      "> [Its contents could not be read as a chart.]",
+    );
+  const title = inlineText(digest.title) || fallback;
+  const form = digest.form
+    ? `${inlineText(digest.form[0].toUpperCase() + digest.form.slice(1))} chart.`
+    : "Chart.";
+  const cell = (text) => inlineText(text, FLATTEN_LIMITS.label) || " ";
+  const table = digest.columns.length
+    ? [
+        `| ${digest.columns.map(cell).join(" | ")} |`,
+        `| ${digest.columns.map(() => "---").join(" | ")} |`,
+        ...digest.rows.map(
+          (row) =>
+            `| ${digest.columns.map((_, i) => cell(row[i] ?? "")).join(" | ")} |`,
+        ),
+      ].join("\n")
+    : "";
+  const counted = [
+    digest.rowCount > digest.rows.length
+      ? `${digest.rowCount - digest.rows.length} more row(s) not listed.`
+      : "",
+    digest.columnCount > digest.columns.length
+      ? `${digest.columnCount - digest.columns.length} more column(s) not listed.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return paragraphs(
+    heading(slot.under, title),
+    [form, statusLine(slot)].filter(Boolean).join(" "),
+    table,
+    counted,
+    digest.source ? `Source: ${inlineText(digest.source, 400)}` : "",
+    quotedText(slot.directive.attributes.caption),
+  );
+}
+
 /** DG-296: what a scene of a story part is called (story-part.tsx's labels). */
 const SCENE_TYPES = Object.freeze({
   slide: "Slide",
@@ -1197,6 +1307,11 @@ function renderSlot(slot, parts, catalog, over) {
       slot,
       typeof content === "string" ? digestProduct(content) : content,
     );
+  if (slot.directive.name === "chart-asset")
+    return chartBlock(
+      slot,
+      typeof content === "string" ? digestChart(content) : content,
+    );
   const digest = typeof content === "string" ? digestDiagram(content) : content;
   switch (slot.directive.name) {
     case "diagram":
@@ -1224,9 +1339,14 @@ function writtenOut(slot, parts, catalog, over) {
     );
   return (
     slot.state === "part" &&
-    ["diagram", "story", "element", "project", "product"].includes(
-      slot.directive.name,
-    ) &&
+    [
+      "diagram",
+      "story",
+      "element",
+      "project",
+      "product",
+      "chart-asset",
+    ].includes(slot.directive.name) &&
     !over.has(slot.key) &&
     parts.has(slot.key)
   );
@@ -1329,9 +1449,11 @@ export async function readPlan(
             ? digestProject(content)
             : slot.directive.name === "product"
               ? digestProduct(content)
-              : STORY_PARTS.includes(slot.directive.name)
-                ? digestStory(content)
-                : digest(content),
+              : slot.directive.name === "chart-asset"
+                ? digestChart(content)
+                : STORY_PARTS.includes(slot.directive.name)
+                  ? digestStory(content)
+                  : digest(content),
         );
     } else if (slot.state === "catalog") {
       const key = catalogKey(slot.name);

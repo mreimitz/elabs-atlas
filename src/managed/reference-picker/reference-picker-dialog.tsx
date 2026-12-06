@@ -164,6 +164,7 @@ export const PICKER_LABELS = {
   product: "Products",
   story: "Stories",
   project: "Projects",
+  chart: "Charts",
   catalog: "Catalog",
   icons: "Icons",
   loading: "Loading what you have…",
@@ -256,6 +257,8 @@ const PICKER_VIEWS: readonly PickerView[] = [
   "story",
   "project",
   "product",
+  // DG-554: saved charts; a slide places none, so its picker leaves the view out.
+  "chart",
   "catalog",
   "icons",
 ];
@@ -577,7 +580,11 @@ export function ReferencePickerPanel({
   const [query, setQuery] = useState("");
   // Kept as values, so a caller's new object each render does not load again.
   const identityOn = identity !== undefined;
-  const views = identityOn ? IDENTITY_VIEWS : PICKER_VIEWS;
+  const views = identityOn
+    ? IDENTITY_VIEWS
+    : slide
+      ? PICKER_VIEWS.filter((id) => id !== "chart")
+      : PICKER_VIEWS;
   const [view, setView] = useState<PickerView>("any");
   const filter: KindFilter = view === "icons" ? "any" : view;
   const icons = view === "icons";

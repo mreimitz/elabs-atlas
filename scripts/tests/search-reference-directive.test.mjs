@@ -162,12 +162,19 @@ test("a whiteboard and its parts write no directive", () => {
   );
 });
 
-// DG-554: no directive shows a chart asset, so a chart carries none.
-test("a chart writes no directive", () => {
+// DG-554: a chart asset is placed whole by ::chart-asset, whatever part was found.
+test("a chart writes its ::chart-asset line", () => {
   for (const part of [undefined, { type: "card", id: "chart" }])
     assert.equal(
       referenceItemDirective({ id: ID, kind: "chart", title: TITLE, part }),
-      undefined,
+      `::chart-asset{ref="ws/${ID}"}`,
       JSON.stringify(part),
     );
+  // The picker's Charts view writes the same bytes; a slide places no chart.
+  assert.deepEqual(model.formsFor(pick("chart")), ["chart-asset"]);
+  assert.deepEqual(model.formsFor(pick("chart"), { slide: true }), []);
+  assert.equal(
+    server("chart", undefined),
+    browser("chart", model.defaultForm(pick("chart"))),
+  );
 });

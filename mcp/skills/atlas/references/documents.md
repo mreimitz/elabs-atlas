@@ -157,6 +157,17 @@ linking to its Product page. `show=icon` puts only the icon at text height (the 
 tooltip); `show=name` only the name, as a link. Find products with `find`
 (verb `search`, `kind: "product"`), and copy the directive it returns.
 
+## Charts in a document
+
+`::chart-asset{ref=ws/<chart id>}` draws a saved chart (kind `chart`) in place, exactly as its
+chart page draws it. Optional: `caption="…"`, `title="…"`, `width=<n>px|<n>%` and
+`align=left|center|right|full`. Find charts with `find` (verb `search`, `kind: "chart"`) and copy
+the directive it returns. A save pins the chart's revision (its publication when it has one). Once
+the chart changes, `document_read` lists the pin in `stalePins` until `document_write` with
+`repin: true` (the editor's "Update pins") moves it. A reader who cannot open the chart sees a
+neutral placeholder. This is not
+`:::chart{type=…}`, which is a small chart of inline CSV written in the document itself.
+
 Limits: includes nest at most 3 levels, a document never includes itself (directly or through
 another), and one document shows at most 60 parts and 2,000,000 bytes; past that the reader sees a
 note instead of the text. To check the result, read the host with `document_read_flattened`

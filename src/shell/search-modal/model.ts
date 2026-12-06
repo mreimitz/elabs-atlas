@@ -539,6 +539,12 @@ export function referenceLine(
         name: "project",
         attributes: { ref: `ws/${hit.id}` },
       });
+    // DG-554: a saved chart is placed whole by `::chart-asset`.
+    case "chart":
+      return directiveLine({
+        name: "chart-asset",
+        attributes: { ref: `ws/${hit.id}` },
+      });
     default:
       return directiveLine({
         name: "diagram",

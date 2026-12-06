@@ -65,6 +65,8 @@ export const STORY_KIND = "story";
 export const STORY_TEMPLATE_KIND = "story-template";
 export const PROJECT_KIND = "project";
 export const PRODUCT_KIND = "product";
+/** DG-554: a chart (docs/chart-format.md), placed in a document by ::chart-asset. */
+export const CHART_KIND = "chart";
 
 /**
  * The exact-diff header of a Markdown comparison: its file labels carry the

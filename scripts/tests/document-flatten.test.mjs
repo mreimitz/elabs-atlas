@@ -17,12 +17,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   FLATTEN_BUDGET_BYTES,
+  FLATTEN_LIMITS,
   FLATTEN_NOTES,
   FLATTEN_READ_BUDGET_BYTES,
   FLATTEN_SCENE_PLACEHOLDER,
   flattenSceneNote,
   catalogLookup,
   digestDiagram,
+  digestChart,
   digestProduct,
   digestProject,
   digestStory,
@@ -2362,6 +2364,145 @@ test("DG-258: a renderer is offered a readable product slot with its line as the
     markdown,
     "**Data Gateway** — Moves data from private networks\\.\n",
   );
+});
+
+// DG-554: a placed chart (::chart-asset) in the flattened read and the Markdown export:
+// its title, form and status, its data as a bounded table, its source note and caption.
+const CHART = ID(12);
+const CHART_YAML = `chart: 1
+title: On-time delivery 2026
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: text }
+    - { key: region, label: Region, type: text }
+    - { key: on_time, label: On-time delivery, type: number, unit: "%" }
+  rows:
+    - ["2026-11", North, 95]
+    - ["2026-12", "North | East", 96]
+encoding: { x: month, y: on_time, series: region }
+text:
+  source:
+    text: Sample data.
+`;
+const chartTarget = (extra = {}) => ({
+  ...target(CHART),
+  kind: "chart",
+  title: "Delivery chart",
+  ...extra,
+});
+const chartEntry = (directive, status = "published", extra = {}) =>
+  entry(directive, "chart-asset", CHART, status, {
+    ...(["published", "draft", "withdrawn"].includes(status)
+      ? { target: chartTarget() }
+      : {}),
+    ...extra,
+  });
+
+test("DG-554: digestChart reads title, form, source and a bounded table; anything else is not a chart", () => {
+  assert.deepEqual(digestChart(CHART_YAML), {
+    ok: true,
+    chart: true,
+    title: "On-time delivery 2026",
+    form: "line",
+    source: "Sample data.",
+    columns: ["Month", "Region", "On-time delivery"],
+    columnCount: 3,
+    rows: [
+      ["2026-11", "North", "95"],
+      ["2026-12", "North | East", "96"],
+    ],
+    rowCount: 2,
+  });
+  // Rows and columns past the limits are counted, not listed.
+  const wide = FLATTEN_LIMITS.chartColumns + 2;
+  const many = FLATTEN_LIMITS.chartRows + 3;
+  const columns = Array.from(
+    { length: wide },
+    (_, i) => `    - { key: c${i}, type: number }`,
+  ).join("\n");
+  const rows = Array.from(
+    { length: many },
+    () => `    - [${Array.from({ length: wide }, (_, i) => i).join(", ")}]`,
+  ).join("\n");
+  const big = digestChart(
+    `chart: 1\nform: bar\ndata:\n  columns:\n${columns}\n  rows:\n${rows}\n`,
+  );
+  assert.equal(big.columns.length, FLATTEN_LIMITS.chartColumns);
+  assert.equal(big.columnCount, wide);
+  assert.equal(big.rows.length, FLATTEN_LIMITS.chartRows);
+  assert.equal(big.rowCount, many);
+  assert.ok(
+    big.rows.every((row) => row.length === FLATTEN_LIMITS.chartColumns),
+  );
+  for (const text of ["- a\n- b\n", "plain", ": : :\n  - [", 42, undefined])
+    assert.deepEqual(digestChart(text), { ok: false, chart: true });
+});
+
+test("DG-554: a ::chart-asset is its title, form, table, source and caption, escaped", async () => {
+  const text = `# Doc\n\n::chart-asset{ref="ws/${CHART}" caption="Two regions"}\n\nAfter.\n`;
+  const { markdown, truncated } = await flattenDocument({
+    text,
+    references: tableOf([chartEntry(0)]),
+    parts: new Map([[partKey(chartTarget()), digestChart(CHART_YAML)]]),
+  });
+  assert.equal(truncated, false);
+  assert.equal(
+    markdown,
+    [
+      "# Doc",
+      "## On\\-time delivery 2026",
+      "Line chart.",
+      [
+        "| Month | Region | On\\-time delivery |",
+        "| --- | --- | --- |",
+        "| 2026\\-11 | North | 95 |",
+        // A cell's | is escaped, so it never opens a column.
+        "| 2026\\-12 | North \\| East | 96 |",
+      ].join("\n"),
+      "Source: Sample data\\.",
+      "> Two regions",
+      "After.\n",
+    ].join("\n\n"),
+  );
+  assert.doesNotMatch(markdown, /^::/m);
+  // Not a chart: its title and a note. Restricted: the one neutral note.
+  const broken = await flattenDocument({
+    text: `::chart-asset{ref="ws/${CHART}"}\n`,
+    references: tableOf([chartEntry(0)]),
+    parts: new Map([
+      [partKey(chartTarget()), digestChart("- just\n- a list\n")],
+    ]),
+  });
+  assert.match(
+    broken.markdown,
+    /Delivery chart\n\n> \[Its contents could not be read as a chart\.\]\n$/,
+  );
+  // A product digest under a chart slot is never taken for a chart.
+  const mixed = await flattenDocument({
+    text: `::chart-asset{ref="ws/${CHART}"}\n`,
+    references: tableOf([chartEntry(0)]),
+    parts: new Map([[partKey(chartTarget()), digestProduct(PRODUCT_YAML)]]),
+  });
+  assert.equal(mixed.markdown, broken.markdown);
+  const restricted = await flattenDocument({
+    text: `::chart-asset{ref="ws/${CHART}"}\n`,
+    references: tableOf([chartEntry(0, "restricted")]),
+    parts: new Map(),
+  });
+  assert.equal(restricted.markdown, `${FLATTEN_NOTES.unavailable}\n`);
+});
+
+test("DG-554: readPlan digests a chart file as a chart whatever digest the caller gives", async () => {
+  const plan = await planFlatten(
+    `::chart-asset{ref="ws/${CHART}"}\n`,
+    tableOf([chartEntry(0)]),
+  );
+  const { parts } = await readPlan(plan, {
+    read: async () => CHART_YAML,
+    digest: () => assert.fail("a chart is not a diagram"),
+  });
+  assert.deepEqual(parts.get(partKey(chartTarget())), digestChart(CHART_YAML));
 });
 
 // DG-296: a `::scene` or `::section` part written out as the scenes the resolver listed for the

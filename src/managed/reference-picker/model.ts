@@ -368,7 +368,15 @@ export function catalogPicks(
 }
 
 export type KindFilter =
-  "any" | "diagram" | "doc" | "story" | "project" | "product" | "catalog";
+  | "any"
+  | "diagram"
+  | "doc"
+  | "story"
+  | "project"
+  | "product"
+  /** DG-554: saved charts (kind `chart`), placed by `::chart-asset`; not on a slide. */
+  | "chart"
+  | "catalog";
 
 /**
  * The completion's `want` for a filter: diagrams (and components), documents, product files
@@ -386,6 +394,8 @@ export function wantOf(filter: KindFilter): Want {
       return "presentation";
     case "project":
       return "project";
+    case "chart":
+      return "chart";
     case "catalog":
       return "catalog";
     default:
@@ -410,7 +420,7 @@ export async function listPicks(
   const found = await loadCandidates(reads, wantOf(filter), "", signal, selfId);
   return found
     .filter((candidate) =>
-      filter === "story" || filter === "project"
+      filter === "story" || filter === "project" || filter === "chart"
         ? candidate.source === "ws" && candidate.kind === filter
         : true,
     )
@@ -446,6 +456,8 @@ export type EmbedForm =
   | { form: "project"; show: "card" | "name" }
   /** DG-258: a product file as its card (the default), its icon or its name. */
   | { form: "product"; show: "card" | "icon" | "name" }
+  /** DG-554: a saved chart, drawn whole at the revision the document's save pins. */
+  | { form: "chart-asset" }
   /** DG-224: a diagram on a slide, as one of the four appearances. */
   | { form: "slide"; mode: SlideAppearance; lens: "technical" | "visual" }
   /** DG-224 (S23): one scene of a story (`scene` empty until one is chosen). */
@@ -499,6 +511,8 @@ export function directiveFor(pick: PartPick, form: EmbedForm): DirectiveSpec {
           ...(form.show !== "card" ? { show: form.show } : {}),
         },
       };
+    case "chart-asset":
+      return { name: "chart-asset", attributes: { ref } };
     case "scene":
       return { name: "scene", attributes: { ref, scene: form.scene } };
     case "section":
@@ -550,6 +564,8 @@ export function formsFor(
   if (pick.source === "catalog") return ["catalog"];
   if (pick.kind === "project") return ["project"];
   if (pick.kind === "product") return ["product"];
+  // DG-554: a chart is placed whole; a slide places none (the picker offers no charts there).
+  if (pick.kind === "chart") return context.slide ? [] : ["chart-asset"];
   if (pick.kind === "doc") return ["include"];
   // DG-224 (S23): a story is embedded as a section of it (by default its default route, which
   // needs no choice, so the `@` menu inserts it whole) or as one scene. A slide places one scene:
@@ -589,6 +605,8 @@ export function defaultForm(
       return { form: "project", show: "card" };
     case "product":
       return { form: "product", show: "card" };
+    case "chart-asset":
+      return { form: "chart-asset" };
     default:
       return { form: "catalog" };
   }

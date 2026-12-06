@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "atlas-authoring",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "adapter": "skill-directory-v1",
   "dependencies": {
     "installer": "Node.js >=20; built-in modules only",
@@ -32,6 +32,7 @@
     "mcp/skills/atlas-illustrations/references/technical-assemblies.md",
     "mcp/skills/atlas-stories/SKILL.md",
     "mcp/skills/atlas/SKILL.md",
+    "mcp/skills/atlas/references/charts.md",
     "mcp/skills/atlas/references/diagram-workflow.md",
     "mcp/skills/atlas/references/documents.md",
     "mcp/skills/atlas/references/kinds.md",

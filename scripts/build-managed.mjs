@@ -295,6 +295,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
   "src/spec/chart-card-starters.mjs",
+  // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers (part
+  // schema; SHARED_SPEC_RUNTIME; imports the two constant modules above only).
+  "src/spec/chart-json-schema.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1131,6 +1134,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
   "src/spec/chart-card-starters.mjs",
+  // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers
+  // (imports the chart and card constants only).
+  "src/spec/chart-json-schema.mjs",
 ]);
 
 /**

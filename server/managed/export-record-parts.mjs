@@ -35,6 +35,8 @@ export const EXPORT_PART_NAMES = Object.freeze([
   "project",
   // DG-258: a ::product part (migration 057 widened export_parts for it).
   "product",
+  // DG-554: a ::chart-asset part (migration 134 widened export_parts for it).
+  "chart-asset",
 ]);
 export const EXPORT_PART_STATUSES = Object.freeze([
   "published",
@@ -61,6 +63,7 @@ const EMBED_NAMES = new Set([
   "include",
   "project",
   "product",
+  "chart-asset",
 ]);
 /** A `ws/` image is never a cycle or too deep (DG-145 `ResolvedImage`). */
 const IMAGE_STATUSES = new Set([

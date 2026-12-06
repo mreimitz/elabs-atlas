@@ -32,6 +32,8 @@ export const DOCUMENT_GUIDE_EXAMPLES = Object.freeze([
   "::project{ref=ws/5b2e1d0c-3a4f-4b50-8c61-7d2e3f4a5b60 show=card}",
   // DG-258: a product file's card (RS-22 contract §10).
   "::product{ref=ws/6c3f2e1d-4b5a-4c60-9d72-8e3f4a5b6c70 show=card}",
+  // DG-554: a saved chart drawn in place.
+  '::chart-asset{ref=ws/8d4a3f2e-5c6b-4d70-8e83-9f4a5b6c7d80 caption="Delivery by region"}',
 ]);
 
 const MARKDOWN_EXAMPLE = [
@@ -305,6 +307,9 @@ export const DOCUMENT_GUIDE = Object.freeze({
       // DG-258: find kind "product" returns it.
       product:
         "::product{ref=ws/<product file id> show=card|icon|name}: a product's card (its icon, name and summary; the default), its icon at text height with the name as its tooltip, or only its name, each linking to its Product page. find (verb search) with kind \"product\" lists the product files you may read. ::include{ref=ws/<product file id> part=documentation} places the document that is the product's documentation.",
+      // DG-554: find kind "chart" returns it.
+      "chart-asset":
+        '::chart-asset{ref=ws/<chart id> title="..." caption="..." width=<n>px|<n>% align=left|center|right|full}: a saved chart (kind chart), drawn as its chart page draws it and pinned to the revision saved with the document; a newer chart revision shows only after the document is saved again. find (verb search) with kind "chart" lists the charts you may read, each with this line. Not :::chart{type=...}, which is a small chart of inline CSV written in the document itself.',
       include:
         "::include{ref=ws/<document id> section=<section id>}: a section of another document (or part=documentation of a diagram). Without section or part it includes the whole document as a chapter on a new page (newpage=false keeps it in the flow; newpage=true puts a section on a new page), under a title heading: the document's title, title=\"...\" to rename it, heading=false to leave it out; its closing full-page band is left out, and its cover and contents page never come along (only the host's design draws those). In the Web view a whole include directly under a heading draws no title of its own (web.includeHeadings).",
     }),

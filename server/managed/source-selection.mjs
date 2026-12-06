@@ -485,9 +485,16 @@ export function createSourceSelection(config) {
     // file as `project` (another project's `related`).
     if (
       assetKind(d.kind)?.dependencySource !==
-      (["catalog", "doc", "image", "project", "story", "product"].includes(
-        expectedKind,
-      )
+      ([
+        "catalog",
+        "doc",
+        "image",
+        "project",
+        "story",
+        "product",
+        // DG-554: a chart, pinned by a document's ::chart-asset.
+        "chart",
+      ].includes(expectedKind)
         ? expectedKind
         : "diagram")
     )
@@ -2027,6 +2034,7 @@ export function createSourceSelection(config) {
           "project",
           "story",
           "product",
+          "chart",
         ].includes(pin.kind)
           ? pin.kind
           : "catalog";
@@ -2081,9 +2089,15 @@ export function createSourceSelection(config) {
         // never sends one.
         if (
           follows &&
-          !["diagram", "doc", "image", "project", "story", "product"].includes(
-            s?.kind,
-          )
+          ![
+            "diagram",
+            "doc",
+            "image",
+            "project",
+            "story",
+            "product",
+            "chart",
+          ].includes(s?.kind)
         )
           throw new StoreError("invalid-input");
         validateRequest(

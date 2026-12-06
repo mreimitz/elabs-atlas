@@ -529,24 +529,30 @@ test("DG-145: the export_parts name check of migration 030 is EXPORT_PART_NAMES"
   assert.deepEqual(
     list(added[0][1]),
     EXPORT_PART_NAMES.filter(
-      (name) => name !== "project" && name !== "product",
+      (name) => !["project", "product", "chart-asset"].includes(name),
     ).sort(),
   );
   // No other export_parts check changes.
   assert.equal(sql030.match(/ALTER TABLE public\.export_parts/g)?.length, 2);
-  // 048 drops it again and adds it back with project, and 057 with
-  // product: EXPORT_PART_NAMES.
+  // 048 drops it again and adds it back with project, 057 with product,
+  // and DG-554's 134 with chart-asset: EXPORT_PART_NAMES.
   for (const [file, names] of [
     [
       "048-project-kind.sql",
-      EXPORT_PART_NAMES.filter((name) => name !== "product"),
+      EXPORT_PART_NAMES.filter(
+        (name) => name !== "product" && name !== "chart-asset",
+      ),
     ],
-    ["057-product-kind.sql", EXPORT_PART_NAMES],
+    [
+      "057-product-kind.sql",
+      EXPORT_PART_NAMES.filter((name) => name !== "chart-asset"),
+    ],
+    ["134-chart-pins.sql", EXPORT_PART_NAMES],
   ]) {
     const sql = read(file);
     assert.match(
       sql,
-      /ALTER TABLE public\.export_parts DROP CONSTRAINT export_parts_name_check;/,
+      /ALTER TABLE public\.export_parts\s+DROP CONSTRAINT export_parts_name_check[;,]/,
     );
     const again = [
       ...sql.matchAll(

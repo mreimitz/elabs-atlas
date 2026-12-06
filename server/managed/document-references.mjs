@@ -390,6 +390,10 @@ export const EMBED_DIRECTIVES = Object.freeze([
   // sections or, without `section`, of its default route.
   "scene",
   "section",
+  // DG-554: a saved chart (kind `chart`) drawn as the chart page draws it, pinned to a
+  // revision. Not `::chart`: that name is the `:::chart{type}` block of inline CSV (DG-162),
+  // which has no one-line form; one name for two things would read two ways.
+  "chart-asset",
 ]);
 /** DG-224: the embed directives whose target is a story (a story part). */
 export const STORY_PART_DIRECTIVES = Object.freeze(["scene", "section"]);
@@ -587,6 +591,15 @@ const SPECS = {
   section: {
     ref: "ws",
     keys: ["ref", "section", "internal", ...REFERENCE_TEXT, "caption"],
+    required: ["ref"],
+    leafOnly: true,
+  },
+  // DG-554: a saved chart, drawn as its own page draws it (`src/chart/chart-sheet.tsx`), with
+  // the reference's own title, description and caption and a figure's width and alignment.
+  // A chart has no text a block could override, so no block form.
+  "chart-asset": {
+    ref: "ws",
+    keys: ["ref", "internal", ...REFERENCE_TEXT, "caption", "width", "align"],
     required: ["ref"],
     leafOnly: true,
   },

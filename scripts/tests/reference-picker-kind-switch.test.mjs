@@ -1,6 +1,6 @@
 /**
  * DG-359: the reference picker's kind switch stays inside its column. With eight kinds (All to
- * Icons) the segmented switch is wider than the list's two-fifths column of the 64rem dialog,
+ * Icons; nine since DG-554 added Charts) the segmented switch is wider than the list's two-fifths column of the 64rem dialog,
  * and wider than a phone's sheet. Unwrapped, its last segments (Catalog, Icons) lay under the
  * preview pane beside it, which took their clicks: a mouse could not reach the Icons view
  * (`iconBrowserWalk` in the hosted walk). The switch is rendered from the real panel; jsdom has no
@@ -106,13 +106,13 @@ const assertWraps = (group) => {
   );
 };
 
-test("the insert picker's eight-kind switch wraps inside the list column", async () => {
+test("the insert picker's nine-kind switch wraps inside the list column", async () => {
   await render({});
   const group = kindSwitch("icons");
   assert.equal(
     group.querySelectorAll("[data-filter]").length,
-    8,
-    "All, Diagrams, Documents, Stories, Projects, Products, Catalog and Icons",
+    9,
+    "All, Diagrams, Documents, Stories, Projects, Products, Charts, Catalog and Icons",
   );
   assertWraps(group);
   const column = group.closest('[data-slot="reference-step-choose"]');

@@ -2089,6 +2089,78 @@ test("DG-258: ::product takes ref, show=card|icon|name and internal, one line on
   );
 });
 
+// DG-554: ::chart-asset{ref …}, a saved chart (kind chart) drawn in place, one
+// line only, with a figure's width and alignment; `:::chart{type}` is unchanged.
+test("DG-554: ::chart-asset takes ref, internal, title, description, caption, width and align, one line only", () => {
+  assert.ok(EMBED_DIRECTIVES.includes("chart-asset"));
+  assert.deepEqual(directiveSpecOf("chart-asset"), {
+    keys: [
+      "ref",
+      "internal",
+      "title",
+      "description",
+      "caption",
+      "width",
+      "align",
+    ],
+    required: ["ref"],
+    enums: {},
+    container: false,
+  });
+  const ok = [
+    `::chart-asset{ref=${D}}`,
+    `::chart-asset{ref="${D}" caption="Q3" title="T" description="d" width=80% align=center internal=true}`,
+    `::chart-asset{ref=${D} width=320px align=full}`,
+    ":::chart{type=bar}\nK,V\na,1\n:::",
+  ].join("\n\n");
+  const parsed = parse(`${ok}\n`);
+  assert.deepEqual(parsed.diagnostics, []);
+  assert.deepEqual(
+    parsed.directives.map((d) => [d.name, d.container, d.ref, d.internal]),
+    [
+      ["chart-asset", false, { form: "ws", documentId: U }, false],
+      ["chart-asset", false, { form: "ws", documentId: U }, true],
+      ["chart-asset", false, { form: "ws", documentId: U }, false],
+      ["chart", true, undefined, false],
+    ],
+  );
+  assert.deepEqual(referencedTargets(parsed), {
+    documents: [{ documentId: U, directives: [0, 1, 2] }],
+    catalog: [],
+  });
+  const bad = [
+    `::chart-asset{ref=${D} width=wide}`,
+    `::chart-asset{ref=${D} align=middle}`,
+    "::chart-asset{caption=x}",
+    "::chart-asset{ref=catalog/aws/rds}",
+    `::chart-asset{ref=${D} lens=technical}`,
+    `:::chart-asset{ref=${D}}\nx\n:::`,
+  ].join("\n\n");
+  assert.deepEqual(
+    parse(`${bad}\n`).diagnostics.map((d) => [d.code, d.message]),
+    [
+      [
+        "wrong-type",
+        "width is a percentage of the text width from 5% to 100%, or 16px to 4000px.",
+      ],
+      ["not-in-enum", "align is left, center, right or full."],
+      ["missing-prop", "chart-asset needs the attribute ref."],
+      [
+        "bad-ref",
+        "chart-asset takes a reference ws/<document id>, not a catalog/ reference.",
+      ],
+      [
+        "unknown-prop",
+        "chart-asset does not take the attribute lens; it takes ref, internal, title, description, caption, width, align.",
+      ],
+      [
+        "wrong-type",
+        "chart-asset has no block form; write ::chart-asset{…} on one line.",
+      ],
+    ],
+  );
+});
+
 test("DG-268: a chart's id is a heading-style name, used once per document", () => {
   const chart = (attributes) =>
     `:::chart{type=bar ${attributes}}\nK,V\na,1\n:::\n\n`;

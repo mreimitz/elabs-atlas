@@ -20,7 +20,8 @@ export const DOCUMENT_BUDGETS: DocumentBudgets;
  * the browser's ::project rendering (src/managed/figures/embed-placeholder.tsx
  * labels every name of this type), which the DG-261 client half adds.
  * DG-258: it also holds `product` (a product's card, icon or name, RS-22
- * contract §10), likewise outside the type.
+ * contract §10), likewise outside the type, and (DG-554) `chart-asset` (a
+ * saved chart drawn in place).
  */
 export type EmbedDirectiveName =
   "diagram" | "story" | "element" | "catalog" | "include";

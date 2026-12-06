@@ -12,9 +12,20 @@ import {
   classifyMessage,
   createMcpProtocol,
 } from "../../server/managed/mcp/protocol.mjs";
-import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
+import { readFileSync } from "node:fs";
+import { MCP_BUDGETS } from "../../server/managed/mcp/budgets.mjs";
+import CHART_JSON_SCHEMA from "../../src/spec/chart-json-schema.mjs";
+import { CHART_CARD_DIAGNOSTIC_CODES } from "../../src/spec/chart-card-schema.mjs";
+import {
+  CHART_DIAGNOSTIC_CODES,
+  CHART_FORMS,
+  CHART_LIMITS,
+} from "../../src/spec/chart-schema.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
-import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import {
+  CHART_CARD_STARTERS,
+  CHART_STARTERS,
+} from "../../src/spec/chart-starters.mjs";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -203,10 +214,151 @@ test("DG-554: contract answers the format, its limits and one valid chart", asyn
   assert.equal(answer.ok, true, JSON.stringify(answer.value));
   assert.equal(answer.value.version, 1);
   assert.equal(answer.value.limits.bytes, CHART_LIMITS.bytes);
-  assert.deepEqual(answer.value.starters, Object.keys(CHART_STARTERS));
+  assert.equal(answer.value.part, "format");
+  assert.deepEqual(answer.value.starters, [
+    ...Object.keys(CHART_STARTERS),
+    ...Object.keys(CHART_CARD_STARTERS),
+  ]);
   assert.ok(answer.value.forms.some((form) => form.buildable === true));
   assert.ok(answer.value.diagnosticCodes.includes("missing-prop"));
   assert.deepEqual(loadChart(answer.value.example).diagnostics, []);
+});
+
+/** Bytes of a tool answer as the client receives its structured result. */
+const answerBytes = (value) => Buffer.byteLength(JSON.stringify(value));
+
+test("DG-554: contract guides every starter (drawn and card) with a one-line description and the reader's question it answers", async () => {
+  const { call } = await chartWorld();
+  const answer = await call({ verb: "contract" });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const guide = answer.value.starterGuide;
+  assert.deepEqual(
+    guide.map((entry) => entry.id),
+    answer.value.starters,
+  );
+  for (const entry of guide) {
+    assert.equal(typeof entry.description, "string", entry.id);
+    assert.ok(entry.description.length > 0, entry.id);
+    assert.doesNotMatch(entry.description, /\n/, entry.id);
+    assert.equal(typeof entry.question, "string", entry.id);
+    assert.ok(entry.question.endsWith("?"), entry.id);
+    const form = CHART_FORMS.find((candidate) => candidate.id === entry.form);
+    assert.ok(form?.buildable, `${entry.id}: ${entry.form}`);
+    assert.equal(entry.card, form.card === true, entry.id);
+    if (entry.card) assert.equal(entry.question, form.asks, entry.id);
+  }
+  // Every card form has its two starters.
+  for (const form of CHART_FORMS.filter((candidate) => candidate.card)) {
+    assert.ok(answer.value.starters.includes(form.id), form.id);
+    assert.ok(answer.value.starters.includes(`${form.id}-stressed`), form.id);
+  }
+  assert.ok(
+    answerBytes(answer.value) <= MCP_BUDGETS.guideSectionBytes,
+    `format answer: ${answerBytes(answer.value)} bytes`,
+  );
+});
+
+test("DG-554: contract part schema answers the chart format's JSON Schema; part starter one starter's valid text", async () => {
+  const { call } = await chartWorld();
+  const schema = await call({ verb: "contract", part: "schema" });
+  assert.equal(schema.ok, true, JSON.stringify(schema.value));
+  assert.equal(schema.value.part, "schema");
+  assert.equal(schema.value.version, 1);
+  assert.deepEqual(schema.value.schema, CHART_JSON_SCHEMA);
+  assert.ok(
+    answerBytes(schema.value) <= MCP_BUDGETS.guideSectionBytes,
+    `schema answer: ${answerBytes(schema.value)} bytes`,
+  );
+  for (const [id, text] of Object.entries({
+    ...CHART_STARTERS,
+    ...CHART_CARD_STARTERS,
+  })) {
+    const one = await call({ verb: "contract", part: "starter", starter: id });
+    assert.equal(one.ok, true, JSON.stringify(one.value));
+    assert.equal(one.value.part, "starter");
+    assert.equal(one.value.starter, id);
+    assert.equal(one.value.text, text);
+    assert.equal(typeof one.value.question, "string", id);
+    assert.deepEqual(loadChart(one.value.text).diagnostics, [], id);
+    assert.ok(
+      answerBytes(one.value) <= MCP_BUDGETS.guideSectionBytes,
+      `${id}: ${answerBytes(one.value)} bytes`,
+    );
+  }
+  const withoutStarter = await call({ verb: "contract", part: "starter" });
+  assert.equal(withoutStarter.ok, false);
+  assert.equal(withoutStarter.value.code, "invalid-request");
+  const strayStarter = await call({ verb: "contract", starter: "pace" });
+  assert.equal(strayStarter.ok, false);
+  assert.equal(strayStarter.value.code, "invalid-request");
+  const unknownPart = await call({ verb: "contract", part: "dashboard" });
+  assert.equal(unknownPart.ok, false);
+  assert.equal(unknownPart.value.code, "invalid-request");
+});
+
+test("DG-554: create makes a valid chart from every key-figure card starter under the given title", async () => {
+  const { call, creates } = await chartWorld();
+  const ids = Object.keys(CHART_CARD_STARTERS);
+  assert.equal(ids.length, 24);
+  for (const id of ids) {
+    const made = await call({
+      verb: "create",
+      folderId: ID(1),
+      title: `Card ${id}`,
+      starter: id,
+    });
+    assert.equal(made.ok, true, `${id}: ${JSON.stringify(made.value)}`);
+    assert.equal(made.value.valid, true, id);
+    const stored = loadChart(creates.at(-1).yaml);
+    assert.deepEqual(stored.diagnostics, [], id);
+    assert.equal(stored.chart.title, `Card ${id}`, id);
+    assert.equal(
+      stored.chart.form,
+      loadChart(CHART_CARD_STARTERS[id]).chart.form,
+      id,
+    );
+  }
+  assert.equal(creates.length, ids.length);
+});
+
+test("DG-554: the tool summary names card charts and no longer promises one drawn chart only", async () => {
+  const { tools } = await chartWorld();
+  const entry = tools.find((tool) => tool.name === "chart");
+  assert.doesNotMatch(entry.description, /one drawn chart/);
+  assert.match(entry.description, /key-figure cards/);
+  assert.match(entry.description, /part schema/);
+});
+
+const CHARTS_REFERENCE = readFileSync(
+  new URL("../../mcp/skills/atlas/references/charts.md", import.meta.url),
+  "utf8",
+);
+
+test("DG-554: every YAML example in the charts skill reference is a valid chart; every diagnostic code it names exists", () => {
+  const examples = [
+    ...CHARTS_REFERENCE.matchAll(/```yaml\n([\s\S]*?)```/g),
+  ].map((match) => match[1]);
+  assert.ok(examples.length >= 4, `${examples.length} examples`);
+  const forms = new Set();
+  for (const example of examples) {
+    const loaded = loadChart(example);
+    assert.deepEqual(loaded.diagnostics, [], example);
+    forms.add(loaded.chart.form);
+  }
+  // A drawn and a card example at least.
+  assert.ok(forms.has("line"));
+  assert.ok(forms.has("target-bullet"));
+  const codes = new Set([
+    ...CHART_DIAGNOSTIC_CODES,
+    ...CHART_CARD_DIAGNOSTIC_CODES,
+  ]);
+  const named = [
+    ...CHARTS_REFERENCE.matchAll(/^\| `([a-z-]+)`(?:, `([a-z-]+)`)?/gm),
+  ]
+    .flatMap((match) => [match[1], match[2]])
+    .filter(Boolean);
+  assert.ok(named.length >= 10, `${named.length} codes`);
+  for (const code of named) assert.ok(codes.has(code), code);
 });
 
 test("DG-554: read answers the chart's exact text with its etag and head; another person's chart is not-found", async () => {

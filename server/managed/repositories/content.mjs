@@ -281,9 +281,16 @@ export function contentRepositories(tx) {
       input.manifest &&
       (input.dependencies ?? []).some(
         (p) =>
-          !["diagram", "doc", "image", "project", "story", "product"].includes(
-            p.kind,
-          ),
+          ![
+            "diagram",
+            "doc",
+            "image",
+            "project",
+            "story",
+            "product",
+            // DG-554: a document's ::chart-asset (migration 134).
+            "chart",
+          ].includes(p.kind),
       )
     )
       throw new StoreError("invalid-input");
@@ -709,6 +716,8 @@ export function contentRepositories(tx) {
             "project",
             "story",
             "product",
+            // DG-554: a document's ::chart-asset pin (migration 134).
+            "chart",
           ].includes(pin?.kind)
         )
           throw new StoreError("invalid-input");

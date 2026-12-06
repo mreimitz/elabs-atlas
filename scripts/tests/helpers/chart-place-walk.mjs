@@ -1,0 +1,177 @@
+/**
+ * DG-554: a saved chart placed in a document with `::chart-asset`.
+ *
+ * An author saves a chart (the default starter, `chart-only`) and a document that places it with
+ * a caption. The document's reading view draws the chart's sheet, headline included, inside the
+ * placed figure with the caption below. The author then saves a new chart revision (a new
+ * subheader). The author's live view follows the chart's head, as it does for every embed, and
+ * the bar shows the stale-pin notice with Update pins (DG-469). The document's pinned view still
+ * names the first chart revision. Update pins saves the document again: the notice is gone and
+ * the new document revision pins the chart's new revision.
+ */
+import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
+
+/** The headline the default starter (`chart-only`) draws. */
+const HEADLINE = "2 of 6 regions ended the year below the 90 % target";
+const SUBHEADER = "Share of orders delivered on time, by region and month.";
+// No colon: the subheader is a plain YAML scalar in the starter.
+const NEW_SUBHEADER = "Revised share of orders on time, by region and month.";
+
+export async function runChartPlaceWalk(
+  origin,
+  {
+    admin: author,
+    adminName: authorName,
+    api,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  },
+) {
+  const who = authorName.split(" ")[0];
+  const stamp = randomUUID().slice(0, 8);
+  const rootId = await personalRootId(author);
+  check(`Setup: ${who} reads the Personal root`, typeof rootId === "string");
+  const folder = await api(author, "POST", "/api/v1/folders", {
+    parentId: rootId,
+    name: `Chart place ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const chartText = CHART_STARTERS["chart-only"];
+  const chart = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Placed chart ${stamp}`,
+    kind: "chart",
+    yaml: chartText,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const caption = `Delivery by region ${stamp}`;
+  const doc = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart report ${stamp}`,
+    kind: "doc",
+    yaml: `# Chart report ${stamp}\n\nThe chart below is placed from its own file.\n\n::chart-asset{ref=ws/${chart.body?.id} caption="${caption}"}\n\nAfter the chart.\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart and a document that places it`,
+    folder.status === 201 && chart.status === 201 && doc.status === 201,
+    `${folder.status} ${chart.status} ${doc.status} ${doc.body?.code ?? ""} ${doc.body?.message ?? ""}`,
+  );
+  const docId = doc.body?.id;
+  const figure = author.locator(
+    'figure[data-slot="document-embed"][data-figure="chart"]',
+  );
+  const sheet = figure.locator('[data-part="chart-sheet"]');
+  const drawn = (when, subheader) =>
+    verify(
+      `${who}: ${when} the document draws the placed chart's sheet, headline and caption`,
+      async () => {
+        await expect(figure).toHaveCount(1, { timeout: 60000 });
+        await expect(sheet).toBeVisible({ timeout: 60000 });
+        await expect(sheet.locator('[data-part="chart-headline"]')).toHaveText(
+          HEADLINE,
+        );
+        await expect(sheet.locator('[data-part="chart-subheader"]')).toHaveText(
+          subheader,
+        );
+        await expect(figure).toContainText(caption);
+      },
+    );
+  await author.goto(`${origin}/#m/doc/${docId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await drawn("in the reading view", SUBHEADER);
+  await shot(author, "chart-place-document");
+
+  // A new chart revision: the document keeps its pin and says a newer one exists.
+  const chartNow = await api(
+    author,
+    "GET",
+    `/api/v1/documents/${chart.body?.id}`,
+  );
+  const edited = await api(
+    author,
+    "POST",
+    `/api/v1/documents/${chart.body?.id}/revisions`,
+    {
+      expectedRevisionId: chartNow.body?.headRevisionId,
+      yaml: chartText.replace(SUBHEADER, NEW_SUBHEADER),
+      schemaVersion: "1",
+      summary: "New subheader",
+    },
+    { "If-Match": chartNow.etag },
+  );
+  check(
+    `Setup: ${who} saves a new revision of the chart`,
+    edited.status === 201 || edited.status === 200,
+    `${edited.status} ${edited.body?.code ?? ""}`,
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await drawn("after the chart changed, the live view:", NEW_SUBHEADER);
+  const pinnedChart = async (revisionId) =>
+    (
+      await api(
+        author,
+        "GET",
+        `/api/v1/documents/${docId}/revisions/${revisionId}/references?view=pinned`,
+      )
+    ).body?.embeds?.[0]?.target?.revisionId;
+  const firstPin = await pinnedChart(doc.body?.headRevisionId);
+  check(
+    `${who}: the document's pinned view still names the first chart revision`,
+    typeof firstPin === "string" &&
+      firstPin === chartNow.body?.headRevisionId &&
+      firstPin !== edited.body?.headRevisionId,
+    `${firstPin} ${chartNow.body?.headRevisionId}`,
+  );
+  const notice = author.locator('[data-slot="stale-pins"]');
+  const update = author.locator('[data-slot="update-pins"]');
+  await verify(
+    `${who}: the document bar says once that the placed chart changed, with Update pins`,
+    async () => {
+      await expect(notice).toHaveCount(1, { timeout: 60000 });
+      await expect(notice).toHaveText(
+        "1 embed changed since this revision pinned it",
+      );
+      await expect(update).toHaveCount(1);
+      await expect(update).toHaveText("Update pins");
+    },
+  );
+  await shot(author, "chart-place-stale");
+  await update.click();
+  await verify(
+    `${who}: after Update pins the notice is gone and the figure draws the new revision`,
+    async () => {
+      await expect(notice).toHaveCount(0, { timeout: 60000 });
+      await expect(update).toHaveCount(0);
+      await expect(sheet.locator('[data-part="chart-subheader"]')).toHaveText(
+        NEW_SUBHEADER,
+        { timeout: 60000 },
+      );
+    },
+  );
+  const after = await api(author, "GET", `/api/v1/documents/${docId}`);
+  check(
+    `${who}: Update pins saved one new revision of the document`,
+    after.status === 200 &&
+      typeof after.body?.headRevisionId === "string" &&
+      after.body.headRevisionId !== doc.body?.headRevisionId,
+    `${after.status} ${after.body?.headRevisionId}`,
+  );
+  const newPin = await pinnedChart(after.body?.headRevisionId);
+  check(
+    `${who}: the new document revision pins the chart's new revision`,
+    typeof newPin === "string" && newPin !== firstPin,
+    `${newPin} ${firstPin}`,
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await drawn("after a reload:", NEW_SUBHEADER);
+}

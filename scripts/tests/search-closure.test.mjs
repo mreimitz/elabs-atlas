@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { ASSET_KINDS } from "../../server/managed/asset-kinds.mjs";
 import {
   backfillSearchText,
@@ -29,8 +29,21 @@ const listed = (text) =>
   [...text.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).sort();
 // The SQL without its comments.
 const statements = migration.replace(/--[^\n]*/g, "");
+// The closure function as the newest migration that defines it (DG-554:
+// migration 134 replaced 120's in place to admit `chart` pins).
+const migrations = new URL("server/managed/migrations/", root);
+const closureStatements = readdirSync(migrations)
+  .filter((name) => /^\d{3}-[a-z0-9-]+\.sql$/.test(name))
+  .sort()
+  .map((name) =>
+    readFileSync(new URL(name, migrations), "utf8").replace(/--[^\n]*/g, ""),
+  )
+  .filter((sql) => /FUNCTION public\.search_text_closure\(\)/.test(sql))
+  .at(-1);
 
 test("the closure walk's kind lists are the registry's and the policy's", () => {
+  // DG-554: the newest definition of the function, not 120's.
+  const statements = closureStatements;
   // Followed kinds take no closure pins (policy.mjs `traverse`).
   const follow = kindsOf((k) => k.references === "follow");
   const followed = [

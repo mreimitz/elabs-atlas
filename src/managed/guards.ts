@@ -3272,7 +3272,8 @@ export interface StalePinRevision {
 export interface StalePin {
   reference: string;
   documentId: string;
-  kind: "diagram" | "doc" | "image" | "project" | "story" | "product";
+  /** DG-554 (1.70.0): `chart`, a ::chart-asset's chart. */
+  kind: "diagram" | "doc" | "image" | "project" | "story" | "product" | "chart";
   pinned: StalePinRevision;
   head: StalePinRevision & { status: "published" | "draft" };
 }
@@ -3283,6 +3284,7 @@ const STALE_PIN_KINDS = [
   "project",
   "story",
   "product",
+  "chart",
 ] as const;
 
 function parseStalePinRevision(
@@ -4170,7 +4172,8 @@ export interface ExportRecordPart {
     | "include"
     | "image"
     | "project"
-    | "product";
+    | "product"
+    | "chart-asset";
   status:
     | "published"
     | "draft"
@@ -4209,6 +4212,8 @@ const EXPORT_PART_NAMES = [
   "image",
   "project",
   "product",
+  // DG-554 (1.70.0): a ::chart-asset part.
+  "chart-asset",
 ] as const;
 const EXPORT_PART_STATUSES = [
   "published",

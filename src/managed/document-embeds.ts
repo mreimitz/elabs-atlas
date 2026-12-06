@@ -51,7 +51,14 @@ import {
  * DG-224 (API 1.19.0): `slide`, a story's `::slide{ref= n=}`, only in a story's references.
  */
 export type EmbedDirectiveName =
-  ServerEmbedName | "project" | "product" | "scene" | "section" | "slide";
+  | ServerEmbedName
+  | "project"
+  | "product"
+  | "scene"
+  | "section"
+  | "slide"
+  // DG-554: a saved chart drawn in place (`::chart-asset`).
+  | "chart-asset";
 
 export type EmbedStatus =
   | "published"
@@ -75,7 +82,9 @@ export interface ResolvedEmbedTarget {
     | "doc"
     | "project"
     | "product"
-    | "story";
+    | "story"
+    // DG-554: a ::chart-asset's chart.
+    | "chart";
   title: string;
   revisionId: string;
   publicationId: string | null;
@@ -743,6 +752,7 @@ const KINDS: readonly string[] = [
   "project",
   "product",
   "story",
+  "chart",
 ];
 const IMAGE_STATUSES: readonly string[] = [
   "published",

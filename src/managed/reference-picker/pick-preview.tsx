@@ -28,7 +28,14 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import { Maximize2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { DocumentationMarkdown } from "../../documentation/documentation-markdown";
 import {
   createFragmentSource,
@@ -37,8 +44,10 @@ import {
 import type { EmbedEntry } from "../document-embeds";
 import type { DocumentKind } from "../guards";
 import { CatalogCard } from "../figures/catalog-card";
+import { ChartFigure } from "../figures/chart-figure";
 import { DiagramFigure, figureRequest } from "../figures/diagram-figure";
 import { FigureLightbox } from "../figures/figure-lightbox-dialog";
+import { usePartContent } from "../figures/part-content";
 import { ProductEmbed } from "../figures/product-embed";
 import { ProjectEmbed } from "../figures/project-embed";
 import { StoryPart } from "../figures/story-part";
@@ -59,6 +68,8 @@ export const PREVIEW_LABELS = {
   catalog: "Catalog card",
   project: "Project",
   product: "Product",
+  /** DG-554: a saved chart, placed whole. */
+  "chart-asset": "Chart",
   show: "Show",
   card: "Card",
   icon: "Icon",
@@ -246,6 +257,25 @@ function productEntryFor(
     part: loaded.part,
     attributes: show === "card" ? {} : { show },
   };
+}
+
+/** DG-554: the entry a placed chart draws from, as the document will (its head revision). */
+function chartEntryFor(loaded: Loaded, pick: PartPick): EmbedEntry {
+  return {
+    offset: 0,
+    directive: "chart-asset",
+    state: loaded.state,
+    target: { title: pick.title, kind: "chart", changedSinceApproval: false },
+    part: loaded.part,
+    attributes: {},
+  };
+}
+
+/** DG-554: the chart a pick places, drawn as the document will. */
+function ChartPreview({ entry }: { entry: EmbedEntry }) {
+  const target = useRef<HTMLDivElement>(null);
+  const state = usePartContent(entry.part ?? null, target);
+  return <ChartFigure entry={entry} state={state} target={target} />;
 }
 
 /** DG-224 (S23): the entry a story part draws from, as the document will. */
@@ -458,6 +488,8 @@ export function PickPreview({
           form.form === "scene" || form.form === "section" ? (
             <StoryPart entry={storyEntryFor(loaded.loaded, form)} />
           ) : null
+        ) : loaded.loaded.kind === "chart" ? (
+          <ChartPreview entry={chartEntryFor(loaded.loaded, pick)} />
         ) : loaded.loaded.kind === "product" ? (
           <ProductEmbed
             entry={productEntryFor(

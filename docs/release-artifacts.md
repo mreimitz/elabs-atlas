@@ -1,6 +1,6 @@
 # Release artifacts
 
-The current published candidate is **[0.1.0-rc.3](releases/0.1.0-rc.3/release-note.md)**, from commit `a3be1ed8317753d276496284f4ef7d5a5426492e`, build `1.261204.85322`. Its [release manifest](releases/0.1.0-rc.3/release-manifest.json) and [immutable image references](releases/0.1.0-rc.3/image-refs.json) record all five images. Each is published for `linux/amd64` and `linux/arm64`; version and source labels were read back on both platforms. Five native image smokes and all five upgrade compatibility checks against rc.2 passed. The release notes retain the database timing failure and outstanding complete browser proof; package publication does not establish complete production readiness.
+The current published candidate is **[0.1.0-rc.4](releases/0.1.0-rc.4/release-note.md)**, from commit `2c50ae7d9214114e74d2dcdc9e3d609093ae511c`, build `1.261206.75929`. Its [release manifest](releases/0.1.0-rc.4/release-manifest.json) and [immutable image references](releases/0.1.0-rc.4/image-refs.json) record all five images. Each is published for `linux/amd64` and `linux/arm64`; version and source labels were read back on both platforms. Five native image smokes and the upgrade check against rc.3, including rc.3's own migrate and grants jobs, passed. The release notes retain the database restart timing failure and the browser walk assembled from several runs; package publication does not establish complete production readiness.
 
 This page describes the core artifact release workflow. Publishing packages does not deploy an application.
 
@@ -20,13 +20,13 @@ Every image of one release carries the same version and commit. The core artifac
 
 | Image           | Immutable reference                                                                                      |
 | --------------- | -------------------------------------------------------------------------------------------------------- |
-| `atlas`         | `ghcr.io/mreimitz/atlas@sha256:9c6f82207310a4b5670f3d32f865f7cc6505c033b02425ba4b08d20c7b7022bb`         |
-| `atlas-ops`     | `ghcr.io/mreimitz/atlas-ops@sha256:e19be095d732b9301f2084c1e3d22975c7812f661723227d99b3c75d970ed4a7`     |
-| `atlas-render`  | `ghcr.io/mreimitz/atlas-render@sha256:eda66dca1d7fb0d3370ea3c9893e9986abd033b8c1a9f7a9bca0b18b9576219d`  |
-| `atlas-builder` | `ghcr.io/mreimitz/atlas-builder@sha256:423bd30adf5427827c4d4b9b6587a40385781d3415de48703c69e6aa678a1837` |
-| `atlas-local`   | `ghcr.io/mreimitz/atlas-local@sha256:53165264a960b8ed8849bec97d50d3f72cc904a4297b66b26fa5e3a792e5210e`   |
+| `atlas`         | `ghcr.io/mreimitz/atlas@sha256:e3c6aabe71ab8175f364fbb1f5358bacf9200a1fa028d244d23e116a2b99edde`         |
+| `atlas-ops`     | `ghcr.io/mreimitz/atlas-ops@sha256:c2cef0c8d77483cc48dfd8e425453c08463145a648ecad3900d4efad1105a611`     |
+| `atlas-render`  | `ghcr.io/mreimitz/atlas-render@sha256:4fc014bc8489566282d26ad177773d406a15a31322ed1a9ac26a5258977031d9`  |
+| `atlas-builder` | `ghcr.io/mreimitz/atlas-builder@sha256:30bd2852863e6581d04d4d83f31dc9b376e944688b07029af256985b39f2c306` |
+| `atlas-local`   | `ghcr.io/mreimitz/atlas-local@sha256:9742074cbb1c100b4d45ec23b5d5c09857d758874afb0d5ac087b7d5038457cb`   |
 
-Each image also has the fixed tag `0.1.0-rc.3`. The moving `rc` tag currently resolves to this candidate; pin the version or digest for a repeatable installation. The release manifest's `runtimeBase` is the Node base an edition builds on, not the `atlas` application image.
+Each image also has the fixed tag `0.1.0-rc.4`. The moving `rc` tag currently resolves to this candidate; pin the version or digest for a repeatable installation. The release manifest's `runtimeBase` is the Node base an edition builds on, not the `atlas` application image.
 
 ## Versions
 
@@ -175,7 +175,7 @@ ATLAS_PROOF_REGISTRY_IMAGE='registry:2@sha256:<pinned digest>' bash scripts/rele
 
 Run it from a clean checkout of the commit to prove. Exit 0 means every step behaved as expected; 2 means the digest was not given; 3 means the engine cannot reach the registry (nothing built); 4 means a local `<image>:sha-<12 hex>` tag of the commit, or a local tag under the run's registry prefix, already exists, which the run would delete on cleanup, so it refuses before starting anything.
 
-The published rc.3 artifacts above provide real registry, multi-platform build, native-smoke and previous-release upgrade evidence. The throwaway-registry script is a separate diagnostic and was not run as part of that publication. The disabled GitHub release workflow has not been exercised by this release.
+The published rc.4 artifacts above provide real registry, multi-platform build, native-smoke and previous-release upgrade evidence. The throwaway-registry script is a separate diagnostic and was not run as part of that publication. The disabled GitHub release workflow has not been exercised by this release.
 
 ## Deploying a published release
 
@@ -196,5 +196,5 @@ Two reference kits automate the sequence for an edition: `edition-template/deplo
 ## Remaining acceptance
 
 - The pack test kit in the builder and checking a pack's declared Atlas range: DG-392.
-- The upgrade guarantee from 1.0.0 (contract A5) remains a separate acceptance boundary. The rc.3 check proves compatibility with the tested rc.2 images, not every earlier release or future migration.
+- The upgrade guarantee from 1.0.0 (contract A5) remains a separate acceptance boundary. The rc.4 check proves compatibility with the tested rc.3 images, not every earlier release or future migration.
 - The GitHub release workflow remains disabled; enabling and proving it needs the existing owner decision on runner proof evidence.

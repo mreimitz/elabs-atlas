@@ -53,7 +53,8 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    date: "2026-12-05",
+    date: "2026-12-06",
+    version: "1.261206.75929",
     title: "A calmer document reader and finer print control",
     changes: [
       {

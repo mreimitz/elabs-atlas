@@ -1,0 +1,7 @@
+{
+  "atlas": "ghcr.io/mreimitz/atlas@sha256:e3c6aabe71ab8175f364fbb1f5358bacf9200a1fa028d244d23e116a2b99edde",
+  "atlas-ops": "ghcr.io/mreimitz/atlas-ops@sha256:c2cef0c8d77483cc48dfd8e425453c08463145a648ecad3900d4efad1105a611",
+  "atlas-render": "ghcr.io/mreimitz/atlas-render@sha256:4fc014bc8489566282d26ad177773d406a15a31322ed1a9ac26a5258977031d9",
+  "atlas-builder": "ghcr.io/mreimitz/atlas-builder@sha256:30bd2852863e6581d04d4d83f31dc9b376e944688b07029af256985b39f2c306",
+  "atlas-local": "ghcr.io/mreimitz/atlas-local@sha256:9742074cbb1c100b4d45ec23b5d5c09857d758874afb0d5ac087b7d5038457cb"
+}

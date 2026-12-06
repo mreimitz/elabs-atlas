@@ -2,7 +2,7 @@
 # (roadmap item DG-528; docs/run-and-deploy.md, "Try Atlas on Docker Desktop (published images)").
 # This one file is all you need: save it anywhere, no Atlas checkout and no build.
 #
-#   ATLAS_VERSION=0.1.0-rc.3 docker compose up -d     start (or update to that release),
+#   ATLAS_VERSION=0.1.0-rc.4 docker compose up -d     start (or update to that release),
 #                                                     then open http://localhost:6190 in Chrome or Edge
 #   docker compose down                               stop; the data stays
 #   docker compose down -v                            stop and delete all diagrams, the database and its secrets
@@ -25,7 +25,7 @@ x-hardened: &hardened
 
 x-job: &job
   <<: *hardened
-  image: ghcr.io/mreimitz/atlas-ops:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.3 docker compose up -d}
+  image: ghcr.io/mreimitz/atlas-ops:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.4 docker compose up -d}
   restart: "no"
 
 services:
@@ -33,7 +33,7 @@ services:
   # release: the app image has no OpenSSL, the PostgreSQL image below has.
   setup:
     <<: *hardened
-    image: ghcr.io/mreimitz/atlas-local:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.3 docker compose up -d}
+    image: ghcr.io/mreimitz/atlas-local:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.4 docker compose up -d}
     restart: "no"
     network_mode: none
     entrypoint:
@@ -157,7 +157,7 @@ services:
   # The app: the release's runtime image plus the automatic single-person sign-in.
   atlas:
     <<: *hardened
-    image: ghcr.io/mreimitz/atlas-local:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.3 docker compose up -d}
+    image: ghcr.io/mreimitz/atlas-local:${ATLAS_VERSION:?set ATLAS_VERSION to an Atlas release, for example ATLAS_VERSION=0.1.0-rc.4 docker compose up -d}
     restart: unless-stopped
     depends_on:
       db-grants: { condition: service_completed_successfully }

@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0-rc.4",
+  "build": "1.261206.75929",
+  "commit": "2c50ae7d9214114e74d2dcdc9e3d609093ae511c",
+  "channel": "rc",
+  "schema": 129,
+  "packContract": {
+    "oldest": 2,
+    "current": 2
+  },
+  "runtimeBase": "node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c",
+  "migration": {
+    "added": [],
+    "previousReleaseRuns": true
+  },
+  "contractChanges": {
+    "pack": "added: pack test kit 1.1.0 adds capability modules (core, server, render, fixtures, build results, validation, harness, node and Vite surfaces) and a bounded atlas pack check; 1.0 names unchanged.",
+    "api": "added: 1.67.0 adds optional Basic print metrics, aside light/dark tones and a native contents block to document designs; existing requests stay compatible.",
+    "mcp": "added: 4.34.0 accepts the same Basic print fields; no new tool or default.",
+    "environment": "none"
+  },
+  "images": {
+    "atlas": "sha256:e3c6aabe71ab8175f364fbb1f5358bacf9200a1fa028d244d23e116a2b99edde",
+    "atlas-ops": "sha256:c2cef0c8d77483cc48dfd8e425453c08463145a648ecad3900d4efad1105a611",
+    "atlas-render": "sha256:4fc014bc8489566282d26ad177773d406a15a31322ed1a9ac26a5258977031d9",
+    "atlas-builder": "sha256:30bd2852863e6581d04d4d83f31dc9b376e944688b07029af256985b39f2c306",
+    "atlas-local": "sha256:9742074cbb1c100b4d45ec23b5d5c09857d758874afb0d5ac087b7d5038457cb"
+  }
+}

@@ -4,13 +4,13 @@ An edition is an organization's own build of Atlas: a pack plus a declaration th
 
 ## Current published core
 
-The current published candidate is **[0.1.0-rc.3](releases/0.1.0-rc.3/release-note.md)**. Use its [release manifest](releases/0.1.0-rc.3/release-manifest.json) and [immutable image references](releases/0.1.0-rc.3/image-refs.json). When updating an edition, change `atlas.version`, `atlas.builder` and the copied release manifest together:
+The current published candidate is **[0.1.0-rc.4](releases/0.1.0-rc.4/release-note.md)**. Use its [release manifest](releases/0.1.0-rc.4/release-manifest.json) and [immutable image references](releases/0.1.0-rc.4/image-refs.json). When updating an edition, change `atlas.version`, `atlas.builder` and the copied release manifest together:
 
-- `atlas.version`: `0.1.0-rc.3`.
-- `atlas.builder`: `ghcr.io/mreimitz/atlas-builder:0.1.0-rc.3@sha256:423bd30adf5427827c4d4b9b6587a40385781d3415de48703c69e6aa678a1837`.
+- `atlas.version`: `0.1.0-rc.4`.
+- `atlas.builder`: `ghcr.io/mreimitz/atlas-builder:0.1.0-rc.4@sha256:30bd2852863e6581d04d4d83f31dc9b376e944688b07029af256985b39f2c306`.
 - `atlas.runtime`: the manifest's `runtimeBase`, `node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c`. This is the Node base, separate from the core's `atlas` application image.
 
-Take the operations and render image digests from that same manifest. It accepts pack contract 2 and supports database schema 129, with no migration delta over rc.2. Run the edition's own checks before deployment; the release notes retain the candidate's verification limitations. The template's invented example values still need replacing for each edition.
+Take the operations and render image digests from that same manifest. It accepts pack contract 2 and supports database schema 129, with no migration delta over rc.3. Run the edition's own checks before deployment; the release notes retain the candidate's verification limitations. The template's invented example values still need replacing for each edition.
 
 ## Where the template lives
 

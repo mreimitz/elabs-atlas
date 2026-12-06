@@ -317,7 +317,14 @@ export interface ChartCardSheetModel {
   name: string;
   headline: CardSheetText | null;
   subheader: CardSheetText | null;
+  /** DG-562: the note under the parts. */
+  note: CardSheetText | null;
   source: CardSheetText | null;
+  /** DG-562: the byline after the source line. */
+  byline: CardSheetText | null;
+  /** DG-562: the data download and the logo are switched on. */
+  download: boolean;
+  logo: boolean;
   /** The period and the as-of, as one line. */
   period: string;
   unresolved: string[];
@@ -325,5 +332,6 @@ export interface ChartCardSheetModel {
 }
 export declare function chartCardSheetModel(
   chart: CardChart,
-  options?: { width?: SheetWidth },
+  /** `heading: false` leaves the headline and the subheader out (a placement hides them). */
+  options?: { width?: SheetWidth; heading?: boolean },
 ): ChartCardSheetModel;

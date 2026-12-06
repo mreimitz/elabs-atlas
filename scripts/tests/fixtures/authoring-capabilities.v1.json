@@ -1194,7 +1194,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "64f919e0d7120288a1283bd630eb7c3f2a0395e87c87e6156cb45c20ff7b8350"
+      "inputSchemaHash": "e44e1e93ca98e3af6a8da58d2be32e70d8293a0fcf979ecac1d4ac9446da0d4d"
     },
     {
       "name": "comment",
@@ -2248,7 +2248,7 @@
   "guides": {
     "kind-guide": "307995e8e58b8018a63e7649e1467ddb28ca27b4e827335960f83f8369b2d0fc",
     "dialect-guide": "33ca39f353c9764fb4c9e30b64d1c6a8ed84e3356f7ca999cfd53425d17a323b",
-    "document-guide": "8b5b684ed3818f7648c9f6a0c5602515d63b0a644398183f5af90329f8f8f4ef",
+    "document-guide": "fe652e49230b7d48ec6d12c47d52f279757d21e820cb22402c9167c545b57254",
     "project-guide": "04f37ea28d1c1fc7a43125b1f0fce4225e0f0b3fd53e97a38afe7d01f51007b5",
     "product-guide": "8824f6101244f60cda70b44d37d7645e1efb76b37ccaa925d3fc0d57358d2026"
   }

@@ -36,7 +36,7 @@
  *       limit: { value: 48, label: the 48 h promise }
  *       normal: { low: 92, high: 97, label: the normal range }
  *   options: { target: target }     # per form (`CARD_OPTIONS`), and `statusLabels`
- *   text: { headline, subheader, source }
+ *   text: { headline, subheader, note, source, byline, download, logo }   # the frame texts
  *   parts:                          # required; at least one card
  *     - { id: on-time-card, kind: card, measure: on-time, title?, sentence?, width?, phone? }
  *     - { id: note, kind: text, text: "…", width?, phone? }
@@ -81,7 +81,9 @@ import {
   PART_DEFAULT_WIDTH,
   PART_WIDTHS,
   PHONE_MODES,
+  FRAME_TEXTS,
   TEXT_SLOTS,
+  frameTextSource,
   chartForm,
 } from "./chart-schema.mjs";
 
@@ -621,14 +623,17 @@ const baselineIds = (measure) =>
 
 function checkTextSlots(report, t, form, text, known) {
   if (!t.checkRecord(report, text, ["text"], "`text`")) return;
-  t.checkKeys(report, text, ["text"], TEXT_SLOTS);
-  for (const slot of TEXT_SLOTS) {
+  t.checkKeys(report, text, ["text"], FRAME_TEXTS);
+  for (const slot of FRAME_TEXTS) {
     const value = text[slot];
     if (isMissing(value)) continue;
     const at = ["text", slot];
     if (!t.checkRecord(report, value, at, `\`${slot}\``)) continue;
-    t.checkKeys(report, value, at, ["text", "show"]);
+    // DG-562: the data download and the logo are switches only.
+    const written = TEXT_SLOTS.includes(slot);
+    t.checkKeys(report, value, at, written ? ["text", "show"] : ["show"]);
     if (
+      written &&
       !isMissing(value.text) &&
       t.checkText(report, value.text, [...at, "text"], { empty: true })
     )
@@ -1223,7 +1228,7 @@ export function cardChartSource(chart, data) {
   if (Object.keys(chart.options.statusLabels).length > 0)
     options.statusLabels = chart.options.statusLabels;
   if (Object.keys(options).length > 0) out.options = options;
-  out.text = chart.text;
+  out.text = frameTextSource(chart.text);
   out.parts = chart.parts.map((part) =>
     part.kind === "card" ? without(part, (value) => value === "") : part,
   );

@@ -7,7 +7,9 @@
  * subheader). The author's live view follows the chart's head, as it does for every embed, and
  * the bar shows the stale-pin notice with Update pins (DG-469). The document's pinned view still
  * names the first chart revision. Update pins saves the document again: the notice is gone and
- * the new document revision pins the chart's new revision.
+ * the new document revision pins the chart's new revision. DG-562: a second document places the
+ * chart with `heading=false`; there the headline and subheader are left out, while the chart's
+ * own page still draws them.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -176,4 +178,57 @@ export async function runChartPlaceWalk(
   );
   await author.reload({ waitUntil: "domcontentloaded" });
   await drawn("after a reload:", NEW_SUBHEADER);
+
+  // DG-562: a placement with heading=false leaves the headline and subheader out in that place
+  // only; the chart's own page still draws them.
+  const bare = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart without heading ${stamp}`,
+    kind: "doc",
+    yaml: `# Chart without heading ${stamp}\n\n::chart-asset{ref=ws/${chart.body?.id} heading=false}\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a document placing the chart with heading=false`,
+    bare.status === 201,
+    `${bare.status} ${bare.body?.code ?? ""} ${bare.body?.message ?? ""}`,
+  );
+  await author.goto(`${origin}/#m/doc/${bare.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(
+    `${who}: placed with heading=false, the chart is drawn without its headline and subheader`,
+    async () => {
+      await expect(figure).toHaveCount(1, { timeout: 60000 });
+      await expect(sheet).toBeVisible({ timeout: 60000 });
+      await expect(sheet.locator('[data-part="chart-source"]')).toBeVisible();
+      await expect(sheet.locator('[data-part="chart-headline"]')).toHaveCount(
+        0,
+      );
+      await expect(sheet.locator('[data-part="chart-subheader"]')).toHaveCount(
+        0,
+      );
+    },
+  );
+  await shot(author, "chart-place-no-heading");
+  await author.goto(`${origin}/#m/doc/${chart.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const page = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"] [data-part="chart-sheet"]',
+  );
+  await verify(
+    `${who}: the chart's own page still draws its headline and subheader`,
+    async () => {
+      await expect(page).toBeVisible({ timeout: 60000 });
+      await expect(page.locator('[data-part="chart-headline"]')).toHaveText(
+        HEADLINE,
+      );
+      await expect(page.locator('[data-part="chart-subheader"]')).toHaveText(
+        NEW_SUBHEADER,
+      );
+    },
+  );
 }

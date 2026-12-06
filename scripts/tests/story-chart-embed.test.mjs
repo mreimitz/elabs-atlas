@@ -104,3 +104,33 @@ test("the story tool's replaceEmbed puts a chart in an embed's place", async () 
   assert.equal(edited.ok, true, JSON.stringify(edited));
   assert.match(edited.text, /^::chart-asset\{#e-chart ref="ws\/0{8}-/m);
 });
+
+// DG-562: a slide places a chart without its headline and subheader with `heading=false`.
+test("::chart-asset takes heading=true|false; other values and other embeds are refused", () => {
+  const withHeading = (attribute) =>
+    compilePresentation(
+      text.replace(
+        line,
+        `::chart-asset{#e-chart ref=ws/${CHART} ${attribute}}`,
+      ),
+      contract,
+    );
+  const errors = (result) =>
+    result.diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => `${d.code} ${d.message}`);
+  const bare = withHeading("heading=false");
+  assert.deepEqual(errors(bare), []);
+  assert.match(JSON.stringify(bare.tree), /"heading":"false"/);
+  assert.deepEqual(errors(withHeading("heading=true")), []);
+  assert.deepEqual(errors(withHeading("heading=maybe")), [
+    'L-006 ::chart-asset heading: "maybe" is not one of true, false.',
+  ]);
+  const diagram = compilePresentation(
+    text.replace(line, `::diagram{#e-chart ref=ws/${CHART} heading=false}`),
+    contract,
+  );
+  assert.ok(
+    errors(diagram).includes("L-006 ::diagram has no attribute heading."),
+  );
+});

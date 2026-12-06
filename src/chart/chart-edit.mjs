@@ -13,8 +13,11 @@
  * - a removed mark leaves the steps that showed it;
  * - without a reference line, the rule that reads one is switched off (chart and steps);
  * - replaced data keeps the encoding where its columns still exist, and otherwise reads a new
- *   one from the columns; panels, a picked series, notes and periods that no longer match the
- *   data are dropped (`repairChart`).
+ *   one from the columns; panels, a picked series, notes, periods and a chart part's series that
+ *   no longer match the data are dropped (`repairChart`).
+ *
+ * A drawn chart holds one chart part or more (DG-562): `addPart(chart, "chart", { width, series })`
+ * adds a second chart, or a small chart of one series, beside the first.
  *
  * A key-figure card chart (DG-562) takes the same edits where it has the thing: its name and
  * texts, its parts (`addPart` with `card` or `text`, `removePart`, `movePart`, `setPart`), its
@@ -30,6 +33,7 @@
 import {
   CHART_LIMITS,
   COLUMN_KEY_PATTERN,
+  FRAME_SWITCHES,
   FIGURE_VALUES,
   PART_DEFAULT_WIDTH,
   PART_WIDTHS,
@@ -110,7 +114,8 @@ const needsLine = (emphasis) =>
 /**
  * Drops what points at something the chart no longer has, in a copy that is already cloned:
  * step marks that are gone, the reference rule without a line, panels on a column that is no
- * text column, a picked series, notes and periods that the data no longer holds.
+ * text column, a picked series, notes and periods that the data no longer holds, and the one
+ * series a chart part draws (DG-562: the part draws all series again).
  */
 function repair(next) {
   const ids = new Set(next.marks.map((mark) => mark.id));
@@ -122,11 +127,13 @@ function repair(next) {
   if (!panelsOk(next.panels)) next.panels = null;
 
   let series = [];
+  let seriesRead = false;
   let xValues = new Set();
   const points = new Set();
   try {
     const drawn = chartSeries(next);
     series = drawn.map((item) => item.key);
+    seriesRead = true;
     for (const item of drawn)
       for (const point of item.points)
         if (point.y !== null && point.y !== undefined)
@@ -139,6 +146,10 @@ function repair(next) {
     // An encoding the data cannot draw: the validator reports it.
   }
   const known = new Set(series);
+  if (seriesRead)
+    for (const part of next.parts)
+      if (part.kind === "chart" && part.series && !known.has(part.series))
+        delete part.series;
   next.marks = next.marks.filter((mark) => {
     if (mark.kind === "note")
       return mark.at.series === null
@@ -194,16 +205,22 @@ export function setForm(chart, form) {
   return finish({ ...clone(chart), form: String(form) });
 }
 
-/** The text of the headline, the subheader or the source line. */
+/** The text of a written frame text: headline, subheader, note, source line or byline. */
 export function setTextSlot(chart, slot, text) {
   if (!Object.hasOwn(chart.text, slot))
     return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
+  if (FRAME_SWITCHES.includes(slot))
+    return refuse(
+      `text.${slot}`,
+      `The ${slot === "logo" ? "logo" : "data download"} has no text; it is only switched on or off.`,
+      "unknown-prop",
+    );
   const next = clone(chart);
   next.text[slot].text = String(text);
   return finish(next);
 }
 
-/** Whether the headline, the subheader or the source line is shown. */
+/** Whether a frame text is shown: one of the written texts, the data download or the logo. */
 export function setTextShown(chart, slot, show) {
   if (!Object.hasOwn(chart.text, slot))
     return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
@@ -429,8 +446,10 @@ export function setDesign(chart, path, value) {
 
 /**
  * A new part. A figure takes the first value no figure shows yet and goes before the chart; a
- * text goes after the chart, which makes room beside it (two thirds and a third). In a card
- * chart the part is a `card` or a `text` and goes last (`addCardPart`).
+ * text goes after the chart, which makes room beside it (two thirds and a third). A chart part
+ * (DG-562) goes after the last chart part, `options.width` wide (half by default; a full-wide
+ * chart then makes room beside it), drawing `options.series` alone when given. In a card chart
+ * the part is a `card` or a `text` and goes last (`addCardPart`).
  */
 export function addPart(chart, kind, options) {
   if (isCardChart(chart)) return addCardPart(chart, kind, options);
@@ -459,26 +478,35 @@ export function addPart(chart, kind, options) {
       width: "third",
       phone: "show",
     });
+  } else if (kind === "chart") {
+    const width = options?.width ?? "half";
+    const last = next.parts.findLastIndex((part) => part.kind === "chart");
+    if (width === "half" && last >= 0 && next.parts[last].width === "full")
+      next.parts[last].width = "half";
+    const part = { id: freeId(chart, "chart"), kind, width };
+    if (options?.series) part.series = String(options.series);
+    next.parts.splice(last + 1, 0, part);
   } else
     return refuse(
       "parts",
-      kind === "chart"
-        ? "A chart has exactly one chart part."
-        : `A chart has no part of kind ${kind}.`,
-      kind === "chart" ? "bad-parts" : "not-in-enum",
+      `A chart has no part of kind ${kind}.`,
+      "not-in-enum",
     );
   return finish(next);
 }
 
-/** Without the part. With no text left, the chart takes the full width again. */
+/**
+ * Without the part. With no text left and one chart part, the chart takes the full width again;
+ * the last chart part is not removed (a chart draws at least one).
+ */
 export function removePart(chart, id) {
   if (!chart.parts.some((part) => part.id === id))
     return refuse("parts", `The chart has no part \`${id}\`.`);
   const next = clone(chart);
   next.parts = next.parts.filter((part) => part.id !== id);
-  if (!next.parts.some((part) => part.kind === "text"))
-    for (const part of next.parts)
-      if (part.kind === "chart") part.width = "full";
+  const charts = next.parts.filter((part) => part.kind === "chart");
+  if (!next.parts.some((part) => part.kind === "text") && charts.length === 1)
+    charts[0].width = "full";
   return finish(next);
 }
 
@@ -494,13 +522,14 @@ export function movePart(chart, id, by) {
 
 const PART_FIELDS = Object.freeze({
   figure: ["value", "width", "phone"],
-  chart: ["width"],
+  chart: ["width", "form", "series"],
   text: ["text", "width", "phone"],
   card: ["measure", "title", "sentence", "width", "phone"],
 });
 
 /**
  * Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them; of a
+ * chart part `form` and `series` (null leaves it to the chart: its form, all its series); of a
  * card `measure`, `title` and `sentence` (an empty title or sentence gives the default again).
  */
 export function setPart(chart, id, patch) {
@@ -515,7 +544,9 @@ export function setPart(chart, id, patch) {
         `A ${part.kind} part has no field ${key}.`,
         "unknown-prop",
       );
-    part[key] = value;
+    if (part.kind === "chart" && key !== "width" && (value ?? "") === "")
+      delete part[key];
+    else part[key] = value;
   }
   return finish(next);
 }

@@ -54,6 +54,7 @@ import {
 import { InspectorPanel } from "../compat/flow";
 import { PanelTitle } from "../panes/panel-title";
 import { AssetBar } from "../shell/asset-bar";
+import { useLayer } from "../shell/layer-stack";
 import { WithTooltip } from "../shell/with-tooltip";
 import {
   loadChart,
@@ -362,6 +363,12 @@ export function ChartEditor(props: ChartEditorProps) {
     setSelection(next);
   };
 
+  // The shell hears Escape first and would end editing: a selection is a layer above it, so the
+  // first Escape only clears the selection (DG-562). In a field the handler below does it.
+  useLayer(liveSelection !== null && view === "chart", "chart-selection", () =>
+    select(null),
+  );
+
   // The keyboard of the editor. On the window: a drag or a click on the drawing leaves the
   // focus on the page. The newest handlers are read through a ref.
   const keys = useRef({
@@ -481,7 +488,9 @@ export function ChartEditor(props: ChartEditorProps) {
                       ? edits.setPart(now, thing.id ?? "", { text })
                       : thing.kind === "headline" ||
                           thing.kind === "subheader" ||
-                          thing.kind === "source"
+                          thing.kind === "source" ||
+                          thing.kind === "note" ||
+                          thing.kind === "byline"
                         ? edits.setTextSlot(now, thing.kind, text)
                         : { chart: now, diagnostics: [] },
                   )
@@ -809,7 +818,8 @@ function selectionExists(chart: Chart, selection: ChartSheetSelection) {
   }
   if (selection.kind === "axis")
     return designAxes(chart).some((axis) => axis === selection.id);
-  return chart.text[selection.kind].show;
+  // A frame text stays selected when switched off: its settings entry holds its switch (DG-562).
+  return true;
 }
 
 /**

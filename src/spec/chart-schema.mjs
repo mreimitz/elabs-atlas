@@ -30,6 +30,8 @@ export const CHART_LIMITS = Object.freeze({
   series: 50,
   marks: 30,
   parts: 6,
+  /** Rows the parts fill (`partRows`); beyond that the work is a document (DG-562). */
+  partRows: 3,
   steps: 30,
   /** Characters of a title, a label, a unit or a series name picked for emphasis. */
   label: 200,
@@ -96,9 +98,33 @@ export const EMPHASIS_RULES = Object.freeze([
 export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({
   figure: Object.freeze(["quarter", "third", "half"]),
-  chart: Object.freeze(["two-thirds", "full"]),
+  // DG-562: a chart part a quarter or a third wide is a small chart, drawn low.
+  chart: Object.freeze(["quarter", "third", "half", "two-thirds", "full"]),
   text: Object.freeze(["third", "half", "full"]),
 });
+/**
+ * The columns, of twelve, a named part width takes. Parts fill a row in reading order; a part
+ * that does not fit what is left of the row starts the next one (`partRows`).
+ */
+export const PART_COLUMNS = Object.freeze({
+  quarter: 3,
+  third: 4,
+  half: 6,
+  "two-thirds": 8,
+  full: 12,
+});
+/**
+ * At most this many parts sit in one row (DG-562). It follows from the widths: the narrowest,
+ * a quarter, fits four times in a row of twelve columns.
+ */
+export const PARTS_PER_ROW = 4;
+/** The chart part widths drawn as a small chart: low, one chart, no panels (DG-562). */
+export const SMALL_CHART_WIDTHS = Object.freeze(["quarter", "third"]);
+/**
+ * The forms a chart part may draw instead of the chart's own (DG-562): a line, or bars
+ * standing (`columns`) or lying (`bars`). Absent, a chart part draws the chart's form.
+ */
+export const PART_CHART_FORMS = Object.freeze(["line", "columns", "bars"]);
 /** The width a part has when its source names none. */
 export const PART_DEFAULT_WIDTH = Object.freeze({
   figure: "quarter",
@@ -106,7 +132,81 @@ export const PART_DEFAULT_WIDTH = Object.freeze({
   text: "full",
 });
 export const PHONE_MODES = Object.freeze(["show", "hide"]);
-export const TEXT_SLOTS = Object.freeze(["headline", "subheader", "source"]);
+/**
+ * The written frame texts, in the order they are drawn (DG-562 adds the note under the parts
+ * and the byline after the source line). Each is `{ text, show }`, shown by default.
+ */
+export const TEXT_SLOTS = Object.freeze([
+  "headline",
+  "subheader",
+  "note",
+  "source",
+  "byline",
+]);
+/** The frame texts with nothing to write: a link to the data, and the logo. Off by default. */
+export const FRAME_SWITCHES = Object.freeze(["download", "logo"]);
+/** Every frame text, in the order the settings list them. */
+export const FRAME_TEXTS = Object.freeze([...TEXT_SLOTS, ...FRAME_SWITCHES]);
+/** The written frame texts every chart writes back, set or not (the three of DG-554). */
+const ALWAYS_WRITTEN = new Set(["headline", "subheader", "source"]);
+
+/**
+ * The parts in rows, as they fill a row of twelve columns in reading order: a part that does
+ * not fit what is left of the row starts the next one. A part without a width (or with one the
+ * format does not know) counts at the default width of its kind.
+ */
+export function partRows(parts) {
+  const rows = [];
+  let used = 12;
+  for (const part of Array.isArray(parts) ? parts : []) {
+    const kind = part && typeof part === "object" ? part.kind : undefined;
+    const width =
+      part && Object.hasOwn(PART_COLUMNS, part.width)
+        ? part.width
+        : (PART_DEFAULT_WIDTH[kind] ?? "full");
+    const span = PART_COLUMNS[width];
+    if (used + span > 12) {
+      rows.push([]);
+      used = 0;
+    }
+    rows.at(-1).push(part);
+    used += span;
+  }
+  return rows;
+}
+
+/**
+ * The frame texts with defaults filled in, from `text` as authored (a missing slot is shown,
+ * empty; a missing switch is off).
+ */
+export function normalFrameText(text) {
+  const out = {};
+  for (const slot of TEXT_SLOTS)
+    out[slot] = {
+      text: text?.[slot]?.text ?? "",
+      show: text?.[slot]?.show ?? true,
+    };
+  for (const name of FRAME_SWITCHES)
+    out[name] = { show: text?.[name]?.show ?? false };
+  return out;
+}
+
+/**
+ * The frame texts as written back: the headline, the subheader and the source line always (as
+ * before DG-562); the note and the byline when they hold a text or are switched off; the data
+ * download and the logo when switched on. Loading the result gives the same frame texts.
+ */
+export function frameTextSource(text) {
+  const out = {};
+  for (const slot of TEXT_SLOTS) {
+    const value = text[slot];
+    if (ALWAYS_WRITTEN.has(slot) || value.text !== "" || value.show === false)
+      out[slot] = { text: value.text, show: value.show };
+  }
+  for (const name of FRAME_SWITCHES)
+    if (text[name].show) out[name] = { show: true };
+  return out;
+}
 
 /** The values a figure part can show; each is computed from the data (chart-values.mjs). */
 export const FIGURE_VALUES = Object.freeze([

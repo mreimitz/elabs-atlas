@@ -268,14 +268,14 @@ test("add a text: after the chart, which makes room beside it", () => {
   );
 });
 
-test("parts: a seventh part, a second chart and an unknown kind are refused", () => {
+test("parts: a seventh part and an unknown kind are refused (a second chart is allowed since DG-562)", () => {
   const chart = sample();
   assert.equal(chart.parts.length, 6);
   assert.deepEqual(refused(edit.addPart(chart, "figure")), [
     "capacity-exceeded",
   ]);
-  assert.deepEqual(refused(edit.addPart(sample("chart-only"), "chart")), [
-    "bad-parts",
+  assert.deepEqual(refused(edit.addPart(chart, "chart")), [
+    "capacity-exceeded",
   ]);
   assert.deepEqual(refused(edit.addPart(sample("chart-only"), "table")), [
     "not-in-enum",

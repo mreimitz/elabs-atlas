@@ -55,7 +55,7 @@ const DIAGNOSTICS_MAX = 50;
 export const CHART_DEFAULT_STARTER = "chart-only";
 
 /**
- * Every starter a create takes, by ID: the three drawn starters (form line), then the two
+ * Every starter a create takes, by ID: the five drawn starters (form line), then the two
  * starters of each key-figure card form (`<form>` and `<form>-stressed`).
  */
 export const CHART_ALL_STARTERS = Object.freeze({
@@ -71,6 +71,10 @@ const DRAWN_STARTER_NOTES = {
     "The same line chart with four computed key figures above it.",
   "figures-and-note":
     "The same line chart at two thirds, four key figures above it and a short authored note beside it.",
+  "two-charts":
+    "Four key figures above two charts side by side: all regions as lines, and one region as columns (DG-562).",
+  "small-charts":
+    "The line chart over the full width with three small charts of single regions under it (DG-562).",
 };
 const DRAWN_STARTER_QUESTION = "Which regions ended the year below the target?";
 

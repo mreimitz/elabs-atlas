@@ -1,7 +1,9 @@
 /**
- * DG-554: the chart starters a new chart of form `line` is created from. Three arrangements of
- * the same sample (on-time delivery by region over one year): the chart alone, key figures above
- * it, and key figures with a short text beside it. Each is a valid chart source
+ * DG-554: the chart starters a new chart of form `line` is created from. Arrangements of the
+ * same sample (on-time delivery by region over one year): the chart alone, key figures above
+ * it, and key figures with a short text beside it; DG-562 added two combined arrangements: two
+ * charts side by side (the second draws one region as columns), and the chart with small charts
+ * of three regions under it. Each is a valid chart source
  * (chart-source.mjs) in neutral words; the figures and the headline are computed from the data
  * (chart-values.mjs), so they stay right when an author changes the numbers or the target.
  */
@@ -76,6 +78,9 @@ const FIGURES = `  - { id: figure-below, kind: figure, value: below-count, width
   - { id: figure-gain, kind: figure, value: largest-gain, width: quarter, phone: hide }
 `;
 
+/** The sample without panels: the combined arrangements draw more than one chart instead. */
+const HEAD_ONE = HEAD.replace(/^panels: .*\n/m, "");
+
 /** The starters by ID, in the order they are offered. */
 export const CHART_STARTERS = Object.freeze({
   "chart-only": `${HEAD}parts:
@@ -91,6 +96,16 @@ ${FIGURES}  - { id: chart, kind: chart, width: two-thirds }
     width: third
     text: South is the only region that ended the year lower than it began. The other five gained between zero and seven points.
 ${STEPS}`,
+  "two-charts": `${HEAD_ONE}parts:
+${FIGURES}  - { id: chart, kind: chart, width: half }
+  - { id: chart-south, kind: chart, width: half, form: columns, series: South }
+${STEPS}`,
+  "small-charts": `${HEAD_ONE}parts:
+  - { id: chart, kind: chart, width: full }
+  - { id: chart-south, kind: chart, width: third, series: South }
+  - { id: chart-north, kind: chart, width: third, series: North }
+  - { id: chart-east, kind: chart, width: third, series: East }
+${STEPS}`,
 });
 
 /** What each starter is called where it is offered. */
@@ -98,6 +113,8 @@ export const CHART_STARTER_LABELS = Object.freeze({
   "chart-only": "Chart only",
   "figures-above": "Key figures above",
   "figures-and-note": "Key figures and a note",
+  "two-charts": "Two charts side by side",
+  "small-charts": "Chart and small charts",
 });
 
 // The starters of the key-figure card forms (DG-562), two per form.

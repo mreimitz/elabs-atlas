@@ -9,8 +9,10 @@ import type {
   EmphasisRule,
   FigureValue,
   FigureWidth,
+  FrameTexts,
   MarkShade,
   PanelOrder,
+  PartChartForm,
   PhoneMode,
   RangeAxis,
   TextPartWidth,
@@ -90,7 +92,15 @@ export type ChartPart =
       width: FigureWidth;
       phone: PhoneMode;
     }
-  | { id: string; kind: "chart"; width: ChartPartWidth }
+  | {
+      id: string;
+      kind: "chart";
+      width: ChartPartWidth;
+      /** DG-562: the form this part draws instead of the chart's own; absent: the chart's. */
+      form?: PartChartForm;
+      /** DG-562: the one series this part draws; absent: every series. */
+      series?: string;
+    }
   | {
       id: string;
       kind: "text";
@@ -124,11 +134,8 @@ export interface Chart {
   panels: ChartPanels | null;
   marks: ChartMark[];
   emphasis: ChartEmphasis;
-  text: {
-    headline: ChartTextSlot;
-    subheader: ChartTextSlot;
-    source: ChartTextSlot;
-  };
+  /** The frame texts (DG-562 adds the note, the byline, the data download and the logo). */
+  text: FrameTexts;
   parts: ChartPart[];
   steps: ChartStep[];
   /** Options for the drawing library, passed through as written. */
@@ -150,6 +157,14 @@ export declare function parseChart(
 export declare function validateChart(value: unknown): ChartDiagnostic[];
 export declare function normalizeChart(value: unknown): Chart;
 export declare function loadChart(
+  text: unknown,
+  options?: ParseOptions,
+): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
+/**
+ * `loadChart` for a reader's drawing: a stored chart whose only problems are drawable limits
+ * (DG-562: more than three rows of parts) is returned with those problems as diagnostics.
+ */
+export declare function readChart(
   text: unknown,
   options?: ParseOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };

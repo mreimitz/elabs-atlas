@@ -51,7 +51,19 @@ export type SheetPart =
       emphasised: boolean;
     }
   | ({ id: string; kind: "text"; span: number } & SheetText)
-  | { id: string; kind: "chart"; span: number };
+  | {
+      id: string;
+      kind: "chart";
+      span: number;
+      /** DG-562: a quarter or a third wide, drawn low as a small chart. */
+      small: boolean;
+      /** The form this part draws: its own, else the chart's. */
+      form: string;
+      /** The one series it draws; null for every series. */
+      series: string | null;
+      /** What this part draws (`partChart`); the sheet's own drawing when it draws the chart. */
+      view: SheetDrawing;
+    };
 
 export interface SheetPoint {
   x: ChartCell;
@@ -122,6 +134,11 @@ export interface SheetPanel {
   description: string;
   y: SheetScale;
 }
+/** What one chart is drawn as: its form and its plot. */
+export interface SheetDrawing {
+  form: ChartSheetModel["form"];
+  plot: ChartSheetModel["plot"];
+}
 export interface ChartSheetModel {
   width: SheetWidth;
   pixelWidth: number;
@@ -150,7 +167,15 @@ export interface ChartSheetModel {
   name: string;
   headline: SheetText | null;
   subheader: SheetText | null;
+  /** DG-562: the note under the parts, filled. */
+  note: SheetText | null;
   source: SheetText | null;
+  /** DG-562: the byline after the source line, as written. */
+  byline: SheetText | null;
+  /** DG-562: the data download is switched on. */
+  download: boolean;
+  /** DG-562: the logo is switched on. */
+  logo: boolean;
   /** Every placeholder shown that has no value in the chart as authored. */
   unresolved: string[];
   parts: SheetPart[];
@@ -160,6 +185,8 @@ export interface ChartSheetModel {
     /** Panels in a row. */
     columns: number;
     sharedScale: boolean;
+    /** DG-562: drawn low, as a small chart part. */
+    small: boolean;
     x: {
       key: string;
       label: string;
@@ -177,7 +204,16 @@ export interface ChartSheetOptions {
   step?: string | null;
   /** The preview width; `full` when absent. */
   width?: SheetWidth;
+  /** False: the headline and the subheader are not drawn (a placement hides them, DG-562). */
+  heading?: boolean;
+  /** Internal: the model is one chart part's own chart (`partChart`). */
+  part?: boolean;
 }
+/** The chart one chart part draws (DG-562); the chart itself when the part draws it as it is. */
+export declare function partChart(
+  chart: Chart,
+  part: { id: string; width: string; form?: string; series?: string },
+): Chart;
 export declare function chartSheetModel(
   chart: Chart,
   options?: ChartSheetOptions,

@@ -9,6 +9,7 @@ export interface ChartLimits {
   readonly series: number;
   readonly marks: number;
   readonly parts: number;
+  readonly partRows: number;
   readonly steps: number;
   readonly label: number;
   readonly text: number;
@@ -61,10 +62,22 @@ export type EmphasisRule =
   "furthest-below-reference" | "highest-last" | "largest-change";
 export type PartKind = "figure" | "chart" | "text";
 export type FigureWidth = "quarter" | "third" | "half";
-export type ChartPartWidth = "two-thirds" | "full";
+export type ChartPartWidth =
+  "quarter" | "third" | "half" | "two-thirds" | "full";
+export type PartWidth = ChartPartWidth;
+/** The forms a chart part may draw instead of the chart's own (DG-562). */
+export type PartChartForm = "line" | "columns" | "bars";
 export type TextPartWidth = "third" | "half" | "full";
 export type PhoneMode = "show" | "hide";
-export type TextSlot = "headline" | "subheader" | "source";
+export type TextSlot = "headline" | "subheader" | "note" | "source" | "byline";
+export type FrameSwitch = "download" | "logo";
+export type FrameText = TextSlot | FrameSwitch;
+export interface FrameTextSlot {
+  text: string;
+  show: boolean;
+}
+export type FrameTexts = Record<TextSlot, FrameTextSlot> &
+  Record<FrameSwitch, { show: boolean }>;
 export type FigureValue =
   | "below-count"
   | "lowest-last"
@@ -105,6 +118,18 @@ export declare const PART_DEFAULT_WIDTH: {
 };
 export declare const PHONE_MODES: readonly PhoneMode[];
 export declare const TEXT_SLOTS: readonly TextSlot[];
+export declare const FRAME_SWITCHES: readonly FrameSwitch[];
+export declare const FRAME_TEXTS: readonly FrameText[];
+export declare const PART_COLUMNS: { readonly [width in PartWidth]: number };
+export declare const PARTS_PER_ROW: number;
+export declare const SMALL_CHART_WIDTHS: readonly ChartPartWidth[];
+export declare const PART_CHART_FORMS: readonly PartChartForm[];
+/** The parts in rows of twelve columns, in reading order (DG-562). */
+export declare function partRows<T>(parts: readonly T[]): T[][];
+export declare function normalFrameText(text: unknown): FrameTexts;
+export declare function frameTextSource(
+  text: FrameTexts,
+): Partial<Record<FrameText, Partial<FrameTextSlot>>>;
 export declare const FIGURE_VALUES: readonly FigureValue[];
 export declare const CHART_PLACEHOLDERS: readonly ChartPlaceholder[];
 export declare const PLACEHOLDER_PATTERN: RegExp;

@@ -23,7 +23,10 @@ export declare function editFailed(
   result: ChartEditResult,
 ): result is { chart: null; diagnostics: ChartDiagnostic[] };
 
-export type TextSlot = "headline" | "subheader" | "source";
+/** A written frame text (DG-562 added the note and the byline). */
+export type TextSlot = "headline" | "subheader" | "note" | "source" | "byline";
+/** A frame text that is only switched on or off (DG-562). */
+export type FrameSwitch = "download" | "logo";
 export type MarkKind = "reference-line" | "range" | "note";
 /** `card` only in a key-figure card chart, which has no `figure` and no `chart` part. */
 export type PartKind = "figure" | "chart" | "text" | "card";
@@ -44,6 +47,9 @@ export interface PartPatch {
   phone?: PhoneMode;
   value?: FigureValue;
   text?: string;
+  /** Of a chart part (DG-562): its own form, and the one series it draws; null for the chart's. */
+  form?: "line" | "columns" | "bars" | null;
+  series?: string | null;
   /** Of a card part: the measure it states; "" for the default title or sentence. */
   measure?: string;
   title?: string;
@@ -73,7 +79,7 @@ export declare function setTextSlot(
 ): ChartEditResult;
 export declare function setTextShown(
   chart: Chart,
-  slot: TextSlot,
+  slot: TextSlot | FrameSwitch,
   show: boolean,
 ): ChartEditResult;
 export declare function setMark(
@@ -109,8 +115,11 @@ export declare function setDesign(
 export declare function addPart(
   chart: Chart,
   kind: PartKind,
-  /** In a card chart: the measure a new card states. */
-  options?: { measure?: string },
+  /**
+   * In a card chart: the measure a new card states. Of a chart part: its width (half by
+   * default) and the one series it draws.
+   */
+  options?: { measure?: string; width?: PartWidth; series?: string },
 ): ChartEditResult;
 export declare function removePart(chart: Chart, id: string): ChartEditResult;
 export declare function movePart(

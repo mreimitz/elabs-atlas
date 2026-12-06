@@ -5,11 +5,13 @@
 import { StatePanel } from "@elabs-ai/components-ui";
 import { useMemo } from "react";
 import { ChartSheet } from "../../chart/chart-sheet";
-import { loadChart } from "../../spec/chart-source.mjs";
+import { readChart } from "../../spec/chart-source.mjs";
 import { CHART_LABELS } from "./labels";
 
+// A stored chart past a limit a drawing still shows (more than three rows of parts, DG-562) is
+// drawn; its editor names the problem.
 export default function ChartAssetSheet({ text }: { readonly text: string }) {
-  const loaded = useMemo(() => loadChart(text), [text]);
+  const loaded = useMemo(() => readChart(text), [text]);
   if (!loaded.chart)
     return (
       <div

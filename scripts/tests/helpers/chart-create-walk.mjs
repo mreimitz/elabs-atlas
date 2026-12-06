@@ -4,11 +4,13 @@
  * An author picks Chart in the Create dialog's kind toggle. The chart step opens in the same
  * dialog: the reader's questions beside the chosen question's form cards (a form not built yet
  * badged "Coming next"), a search that finds a form by another name (bridge finds Waterfall),
- * the three arrangements under Start from, and a field for pasted data. Pasting a small table
+ * the five arrangements under Start from (DG-562 adds two combined ones), and a field for pasted
+ * data. Pasting a small table
  * opens "Fits your data": the fitting cards carry the mark and the status line says why the
- * chosen form fits. The author names the chart, chooses an empty Personal folder and creates
- * it. The chart opens on its page with the sheet drawn from the pasted data: its headline is
- * the chart's name. The server holds a chart of that name in that folder carrying the pasted
+ * chosen form fits. The author picks the combined arrangement "Two charts side by side" (DG-562),
+ * names the chart, chooses an empty Personal folder and creates it. The chart opens on its page
+ * with the sheet drawn from the pasted data: its headline is the chart's name, and it draws two
+ * charts. The server holds a chart of that name in that folder carrying the pasted
  * columns, and the drawn sheet is the same after a reload. Editing the chart is not part of
  * this step; its own item owns it.
  */
@@ -86,10 +88,20 @@ export async function runChartCreateWalk(
       );
     },
   );
-  await verify(`${who}: Start from offers the three arrangements`, async () => {
-    for (const start of ["chart-only", "figures-above", "figures-and-note"])
-      await expect(create.locator(`[data-starter="${start}"]`)).toBeVisible();
-  });
+  const STARTS = [
+    "chart-only",
+    "figures-above",
+    "figures-and-note",
+    "two-charts",
+    "small-charts",
+  ];
+  await verify(
+    `${who}: Start from offers the five arrangements, combined ones included`,
+    async () => {
+      for (const start of STARTS)
+        await expect(create.locator(`[data-starter="${start}"]`)).toBeVisible();
+    },
+  );
   const search = step.locator("[data-form-search]");
   await search.fill("bridge");
   await verify(`${who}: searching "bridge" finds the waterfall`, () =>
@@ -113,6 +125,12 @@ export async function runChartCreateWalk(
         step.locator('[data-part="chart-create-status"]'),
       ).toContainText("line fits");
     },
+  );
+  // DG-562: a combined arrangement, two charts in one frame.
+  const twoCharts = create.locator('[data-starter="two-charts"]');
+  await twoCharts.click();
+  await verify(`${who}: "Two charts side by side" is chosen`, () =>
+    expect(twoCharts).toHaveAttribute("aria-checked", "true"),
   );
   await shot(author, "chart-create-step");
   await create.getByRole("textbox", { name: /^Name/ }).fill(title);
@@ -156,6 +174,11 @@ export async function runChartCreateWalk(
     ),
     text.slice(0, 400),
   );
+  check(
+    `${who}: the stored chart holds the two chart parts of the arrangement`,
+    (text.match(/kind: chart\b/g) ?? []).length === 2,
+    text.slice(0, 1200),
+  );
   const drawn = (when) =>
     verify(
       `${who}: ${when} the chart's sheet is drawn with the chart's name as headline`,
@@ -169,6 +192,7 @@ export async function runChartCreateWalk(
         await expect(sheet.locator('[data-part="chart-headline"]')).toHaveText(
           title,
         );
+        await expect(sheet.locator('[data-part="chart-plot"]')).toHaveCount(2);
       },
     );
   // DG-562 owner feedback: the source line is set apart from the chart's own text, smaller
@@ -178,8 +202,11 @@ export async function runChartCreateWalk(
       `${who}: the source line is set apart from the chart's own text`,
       async () => {
         const view = author.locator('[data-slot="chart-asset-view"]');
-        const footer = view.locator('[data-part="chart-source"]');
-        await expect(footer).toBeVisible({ timeout: 30000 });
+        // DG-562: the footer holds the source line, the byline, the download and the logo.
+        const footer = view.locator('[data-part="chart-footer"]');
+        await expect(footer.locator('[data-part="chart-source"]')).toBeVisible({
+          timeout: 30000,
+        });
         const look = await footer.evaluate((node) => {
           const own = getComputedStyle(node);
           const headline = node

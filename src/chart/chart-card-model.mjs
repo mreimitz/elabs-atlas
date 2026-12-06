@@ -1088,8 +1088,12 @@ export function chartCardSheetModel(chart, options = {}) {
         unresolved: part.unresolved,
       });
   }
-  const headline = slot("headline");
-  const subheader = slot("subheader");
+  const filledHeadline = slot("headline");
+  // A placement may hide the headline and the subheader there (DG-562, `heading=false`).
+  const heading = options.heading !== false;
+  const headline = heading ? filledHeadline : null;
+  const subheader = heading ? slot("subheader") : null;
+  const note = slot("note");
   const period = [
     view.period.label,
     view.period.asOfText
@@ -1107,14 +1111,19 @@ export function chartCardSheetModel(chart, options = {}) {
       label: form?.label ?? chart.form,
       asks: form?.asks ?? "",
     },
-    name: headline?.text ?? chart.title,
+    name: filledHeadline?.text ?? chart.title,
     headline,
     subheader,
+    note,
     source: slot("source"),
+    byline: slot("byline"),
+    // DG-562: the data download and the logo, when switched on.
+    download: chart.text.download?.show === true,
+    logo: chart.text.logo?.show === true,
     period,
     unresolved: [
       ...new Set(
-        [headline, subheader, ...parts]
+        [headline, subheader, note, ...parts]
           .filter(Boolean)
           .flatMap((item) => item.unresolved ?? item.card?.unresolved ?? []),
       ),

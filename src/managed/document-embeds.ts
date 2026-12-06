@@ -289,7 +289,10 @@ export interface EmbedAttributes {
   section?: string;
   /** DG-224: `::scene{scene=…}`, a scene id of the story. */
   scene?: string;
-  /** DG-185: `::include{heading=false}`, a whole document placed without its title heading. */
+  /**
+   * DG-185: `::include{heading=false}`, a whole document placed without its title heading;
+   * DG-562: `::chart-asset{heading=false}`, a chart placed without its headline and subheader.
+   */
   heading?: false;
   /** Owner request 2026-10-21: `::include{newpage=…}`, whether it starts on a new page. */
   newpage?: boolean;

@@ -2,7 +2,8 @@
  * The published JSON Schema of a chart source, version 1 (DG-554). `pnpm schema:build` writes it
  * to schema/chart.v1.json, for editor help and the MCP contract. It states the shape only;
  * chart-source.mjs is the gate and adds what a schema cannot state (unique IDs, columns that
- * exist and have the right type, cells that fit their column, exactly one chart part, safe
+ * exist and have the right type, cells that fit their column, at least one chart part, parts
+ * that fill at most three rows, a chart part's series that the chart has, safe
  * `design` values and the byte limit). Its enums and limits come from chart-schema.mjs and
  * chart-card-schema.mjs, so the two cannot name different values; a test holds the schema to
  * the starters.
@@ -22,7 +23,9 @@ import {
   FIGURE_VALUES,
   ID_PATTERN,
   MARK_SHADES,
+  FRAME_SWITCHES,
   PANEL_ORDERS,
+  PART_CHART_FORMS,
   PART_WIDTHS,
   PHONE_MODES,
   RANGE_AXES,
@@ -118,13 +121,17 @@ const common = {
   ),
   text: record(
     [],
-    Object.fromEntries(
-      TEXT_SLOTS.map((slot) => [
+    Object.fromEntries([
+      ...TEXT_SLOTS.map((slot) => [
         slot,
         record([], { text: words, show: { type: "boolean" } }),
       ]),
-    ),
-    "The headline, subheader and source line.",
+      ...FRAME_SWITCHES.map((name) => [
+        name,
+        record([], { show: { type: "boolean" } }),
+      ]),
+    ]),
+    "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
   ),
   design: {
     type: "object",
@@ -224,7 +231,10 @@ const drawnChart = {
             value: { enum: [...FIGURE_VALUES] },
             phone: { enum: [...PHONE_MODES] },
           }),
-          part("chart", [], {}),
+          part("chart", [], {
+            form: { enum: [...PART_CHART_FORMS] },
+            series: label,
+          }),
           part("text", ["text"], {
             text: words,
             phone: { enum: [...PHONE_MODES] },

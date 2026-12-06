@@ -1366,7 +1366,9 @@ export function computeCardValues(chart) {
   );
   const text = {};
   for (const [slot, value] of Object.entries(chart.text))
-    text[slot] = { ...fillCardText(value.text, values), show: value.show };
+    // The data download and the logo (DG-562) have no text to fill.
+    if (typeof value.text === "string")
+      text[slot] = { ...fillCardText(value.text, values), show: value.show };
   return {
     form: chart.form,
     period,

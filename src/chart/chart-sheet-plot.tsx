@@ -72,6 +72,9 @@ import {
 /** The height of the chart's box, in pixels: a panel, and one chart at each width. */
 const PANEL_HEIGHT = 144;
 const SINGLE_HEIGHT = { full: 360, column: 320, phone: 260 } as const;
+/** A small chart (DG-562: a quarter- or third-wide chart part) is as low as a panel. */
+const singleHeight = (model: ChartSheetModel) =>
+  model.plot.small ? PANEL_HEIGHT : SINGLE_HEIGHT[model.width];
 
 /**
  * The line form's curve: straight unless the chart's `design` picks another
@@ -632,7 +635,7 @@ function PanelChart({
           bottom: 32,
           left: plot.split ? 30 : 48,
         }}
-        plotHeight={plot.split ? PANEL_HEIGHT : SINGLE_HEIGHT[model.width]}
+        plotHeight={plot.split ? PANEL_HEIGHT : singleHeight(model)}
         accessibleLabel={panel.title}
         accessibleDescription={panel.description}
         tooltip={false}
@@ -773,7 +776,7 @@ function AutoDrawing({
         // A new encoding draws a new chart: the library keeps an axis across data changes.
         key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
         spec={spec}
-        plotHeight={SINGLE_HEIGHT[model.width]}
+        plotHeight={singleHeight(model)}
       />
     </div>
   );

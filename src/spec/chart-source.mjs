@@ -34,11 +34,14 @@
  *     - { id, kind: note, at: { x: <x value>, series?: <series> }, text }
  *   emphasis: { mode: rule|pick|off, rule?: furthest-below-reference|highest-last|
  *               largest-change, pick?: <series> }
- *   text:
- *     headline: { text, show?: true|false }     # also subheader and source
- *   parts:                        # required; in reading order; exactly one `chart`; at most 6
+ *   text:                         # the frame texts (DG-562 adds note, byline, download, logo)
+ *     headline: { text, show?: true|false }     # also subheader, note, source and byline
+ *     download: { show?: true|false }           # a link to the data; also logo; off by default
+ *   parts:                        # required; in reading order; at least one `chart`; at most 6,
+ *                                 # filling at most 3 rows of 12 columns (`partRows`)
  *     - { id, kind: figure, value: <FIGURE_VALUES>, width?: quarter|third|half, phone?: show|hide }
- *     - { id, kind: chart, width?: two-thirds|full }
+ *     - { id, kind: chart, width?: quarter|third|half|two-thirds|full, form?: line|columns|bars,
+ *         series?: <series> }       # a quarter or a third wide: a small chart
  *     - { id, kind: text, text, width?: third|half|full, phone?: show|hide }
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
@@ -62,6 +65,8 @@
  *   is the plain value (null when the text is unreadable or over the byte limit).
  * - `validateChart(value)` the diagnostics of a plain value.
  * - `normalizeChart(value)` the chart with every default filled in (for a valid value).
+ * - `readChart(text, options)`: `loadChart` for a reader's drawing, which also draws a stored
+ *   chart past a drawable limit (DG-562: more than three rows of parts) and names it.
  * - `loadChart(text, options)` `{ chart, diagnostics }`: all three, `chart` null when any
  *   diagnostic is reported; each diagnostic carries the 1-based `line` of its place when found.
  * - `serializeChart(chart)` a normalized chart as YAML text; loading it gives the same chart.
@@ -91,10 +96,12 @@ import {
   EMPHASIS_MODES,
   EMPHASIS_RULES,
   FIGURE_VALUES,
+  FRAME_TEXTS,
   ID_PATTERN,
   MARK_KINDS,
   MARK_SHADES,
   PANEL_ORDERS,
+  PART_CHART_FORMS,
   PART_DEFAULT_WIDTH,
   PART_KINDS,
   PART_WIDTHS,
@@ -102,6 +109,9 @@ import {
   RANGE_AXES,
   TEXT_SLOTS,
   chartForm,
+  frameTextSource,
+  normalFrameText,
+  partRows,
   placeholdersIn,
 } from "./chart-schema.mjs";
 import {
@@ -145,7 +155,10 @@ const PART_FIELDS = {
     ["id", "kind", "value"],
     ["width", "phone"],
   ],
-  chart: [["id", "kind"], ["width"]],
+  chart: [
+    ["id", "kind"],
+    ["width", "form", "series"],
+  ],
   text: [
     ["id", "kind", "text"],
     ["width", "phone"],
@@ -433,12 +446,12 @@ function claimId(report, ids, value, segments, what) {
   return true;
 }
 
-function overLimit(report, length, segments, limit, what) {
+function overLimit(report, length, segments, limit, what, more = "") {
   if (length <= CHART_LIMITS[limit]) return false;
   report.add(
     "capacity-exceeded",
     segments,
-    `The chart has ${count(length)} ${what}; the limit is ${count(CHART_LIMITS[limit])}.`,
+    `The chart has ${count(length)} ${what}; the limit is ${count(CHART_LIMITS[limit])}.${more}`,
     { limit },
   );
   return true;
@@ -837,20 +850,24 @@ function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
     );
 }
 
+/** The written frame texts that hold value placeholders; a source line and a byline do not. */
+const FILLED_SLOTS = new Set(["headline", "subheader", "note"]);
+
 function checkTextSlots(report, text) {
   if (!checkRecord(report, text, ["text"], "`text`")) return;
-  checkKeys(report, text, ["text"], TEXT_SLOTS);
-  for (const slot of TEXT_SLOTS) {
+  checkKeys(report, text, ["text"], FRAME_TEXTS);
+  for (const slot of FRAME_TEXTS) {
     const value = text[slot];
     if (isMissing(value)) continue;
     const at = ["text", slot];
     if (!checkRecord(report, value, at, `\`${slot}\``)) continue;
-    checkKeys(report, value, at, ["text", "show"]);
-    if (!isMissing(value.text)) {
+    const written = TEXT_SLOTS.includes(slot);
+    checkKeys(report, value, at, written ? ["text", "show"] : ["show"]);
+    if (written && !isMissing(value.text)) {
       const ok = checkText(report, value.text, [...at, "text"], {
         empty: true,
       });
-      if (ok && slot !== "source")
+      if (ok && FILLED_SLOTS.has(slot))
         checkPlaceholders(report, value.text, [...at, "text"]);
     }
     if (!isMissing(value.show))
@@ -858,9 +875,13 @@ function checkTextSlots(report, text) {
   }
 }
 
-function checkParts(report, parts, ids) {
+/** Why a chart stops at six parts in three rows (RS-42, "Combined charts"). */
+const BEYOND =
+  " Beyond that the work is a document: place the charts in a document instead.";
+
+function checkParts(report, parts, ids, drawn) {
   if (!checkList(report, parts, ["parts"], "`parts`")) return;
-  overLimit(report, parts.length, ["parts"], "parts", "parts");
+  overLimit(report, parts.length, ["parts"], "parts", "parts", BEYOND);
   let charts = 0;
   for (const [index, part] of parts.slice(0, CHART_LIMITS.parts).entries()) {
     const at = ["parts", index];
@@ -885,12 +906,25 @@ function checkParts(report, parts, ids) {
     if (part.kind === "text" && !isMissing(part.text))
       if (checkText(report, part.text, [...at, "text"]))
         checkPlaceholders(report, part.text, [...at, "text"]);
+    if (part.kind === "chart" && !isMissing(part.form))
+      checkEnum(report, part.form, [...at, "form"], PART_CHART_FORMS);
+    if (part.kind === "chart" && !isMissing(part.series))
+      checkSeriesName(report, part.series, [...at, "series"], drawn);
   }
-  if (charts !== 1)
+  if (charts === 0)
     report.add(
       "bad-parts",
       ["parts"],
-      `A chart has exactly one part of kind \`chart\`; found ${charts}.`,
+      "A chart has at least one part of kind `chart`; found none.",
+    );
+  else if (parts.length <= CHART_LIMITS.parts)
+    overLimit(
+      report,
+      partRows(parts).length,
+      ["parts"],
+      "partRows",
+      "rows of parts",
+      BEYOND,
     );
 }
 
@@ -1116,7 +1150,7 @@ export function validateChart(value) {
       [...markKinds.values()].includes("reference-line"),
     );
   if (!isMissing(value.text)) checkTextSlots(report, value.text);
-  if (!isMissing(value.parts)) checkParts(report, value.parts, ids);
+  if (!isMissing(value.parts)) checkParts(report, value.parts, ids, drawn);
   if (!isMissing(value.steps))
     checkSteps(report, value.steps, ids, table, drawn, markKinds);
   if (!isMissing(value.design)) checkDesign(report, value.design);
@@ -1144,15 +1178,7 @@ function normalEmphasis(emphasis) {
   };
 }
 
-function normalText(value) {
-  const text = {};
-  for (const slot of TEXT_SLOTS)
-    text[slot] = {
-      text: value.text?.[slot]?.text ?? "",
-      show: value.text?.[slot]?.show ?? true,
-    };
-  return text;
-}
+const normalText = (value) => normalFrameText(value.text);
 
 /** The chart with defaults filled in. Expects a value `validateChart` accepts. */
 export function normalizeChart(value) {
@@ -1209,6 +1235,10 @@ export function normalizeChart(value) {
     if (part.kind === "text") out.text = part.text;
     out.width = part.width ?? PART_DEFAULT_WIDTH[part.kind];
     if (part.kind !== "chart") out.phone = part.phone ?? "show";
+    // DG-562: a chart part's own form and series, only when it has them.
+    if (part.kind === "chart" && !isMissing(part.form)) out.form = part.form;
+    if (part.kind === "chart" && !isMissing(part.series))
+      out.series = part.series;
     return out;
   });
   const steps = (value.steps ?? []).map((step) => {
@@ -1282,6 +1312,30 @@ function lineOf(document, path) {
 
 /** Parse, validate and normalize one source. */
 export function loadChart(text, options = {}) {
+  return load(text, options, () => false);
+}
+
+/**
+ * The limits a reader's drawing still shows when a stored chart is past them (DG-562): more
+ * rows of parts than three. The format tightened after charts could be saved; a chart saved
+ * before stays readable, while its editor names the problem and a save refuses it.
+ */
+const DRAWABLE_LIMITS = new Set(["partRows"]);
+
+/**
+ * A stored chart as a reader draws it: `loadChart`, except that a chart whose only problems are
+ * drawable limits (`DRAWABLE_LIMITS`) is returned too, with those problems as its diagnostics.
+ */
+export function readChart(text, options = {}) {
+  return load(
+    text,
+    options,
+    (item) =>
+      item.code === "capacity-exceeded" && DRAWABLE_LIMITS.has(item.limit),
+  );
+}
+
+function load(text, options, drawable) {
   const parsed = parseChart(text, options);
   if (parsed.diagnostics.length > 0)
     return { chart: null, diagnostics: parsed.diagnostics };
@@ -1289,8 +1343,9 @@ export function loadChart(text, options = {}) {
     const line = lineOf(parsed.document, item.path);
     return line === undefined ? item : { ...item, line };
   });
-  if (diagnostics.length > 0) return { chart: null, diagnostics };
-  return { chart: normalizeChart(parsed.value), diagnostics: [] };
+  if (diagnostics.length > 0 && !diagnostics.every(drawable))
+    return { chart: null, diagnostics };
+  return { chart: normalizeChart(parsed.value), diagnostics };
 }
 
 // ── Serialize ──────────────────────────────────────────────────────────────
@@ -1363,7 +1418,7 @@ export function serializeChart(chart) {
       };
     });
   out.emphasis = plainEmphasis(chart.emphasis);
-  out.text = chart.text;
+  out.text = frameTextSource(chart.text);
   out.parts = chart.parts;
   if (chart.steps.length > 0)
     out.steps = chart.steps.map((step) => {

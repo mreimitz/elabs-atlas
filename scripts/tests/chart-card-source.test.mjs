@@ -151,6 +151,8 @@ test("there are two starters per card form and the three chart starters are unto
     "chart-only",
     "figures-above",
     "figures-and-note",
+    "two-charts",
+    "small-charts",
   ]);
 });
 

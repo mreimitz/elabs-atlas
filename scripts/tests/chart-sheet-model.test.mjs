@@ -180,10 +180,21 @@ test("a phone stacks the parts and leaves out the ones marked phone: hide", () =
 
 test("a chart without parts is the chart alone", () => {
   for (const width of ["full", "column", "phone"]) {
-    const { parts } = chartSheetModel(sample(undefined, "chart-only"), {
+    const model = chartSheetModel(sample(undefined, "chart-only"), {
       width,
     });
-    assert.deepEqual(parts, [{ id: "chart", kind: "chart", span: 12 }]);
+    const [{ view, ...part }, ...rest] = model.parts;
+    assert.deepEqual(part, {
+      id: "chart",
+      kind: "chart",
+      span: 12,
+      small: false,
+      form: "line",
+      series: null,
+    });
+    assert.deepEqual(rest, []);
+    // The one chart part draws the sheet's own drawing.
+    assert.equal(view.plot, model.plot);
   }
 });
 

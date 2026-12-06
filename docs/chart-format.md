@@ -30,7 +30,10 @@ and keeps its own dialog until it is converted.
 
 **Placing a chart in a document.** A Markdown document places a saved chart with the leaf
 directive `::chart-asset{ref=ws/<chart id>}` (optional `title`, `description`, `caption`,
-`width`, `align`). The document's save pins the chart's revision, drawn as the chart page draws
+`width`, `align`, `heading`). `heading=false` draws the chart without its headline and subheader
+in that place only, for a document or a slide that already says what the chart shows; the chart
+itself and its other placements keep them. A story slide takes the same attribute. The
+document's save pins the chart's revision, drawn as the chart page draws
 it. As with every embed, the pinned view keeps that revision until the document is saved again,
 while the live view follows the chart. A newer chart revision shows to
 the document's author as an outdated-pins notice with one action that moves the pins. A reader
@@ -88,7 +91,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `panels`   | no       | Split into one small chart per value of a column.                          |
 | `marks`    | no       | Reference lines, ranges and notes on the chart.                            |
 | `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
-| `text`     | no       | `headline`, `subheader`, `source`.                                         |
+| `text`     | no       | The frame texts: written ones and two switches (see below).                |
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
 | `steps`    | no       | The walkthrough: each step is a state of this chart.                       |
 | `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)). |
@@ -156,18 +159,42 @@ Each mark has an `id` and a `kind`.
 
 ### text
 
-`headline`, `subheader` and `source`, each `{ text?, show? }`; `show` defaults to `true`. A
-headline and a subheader may hold [value placeholders](#computed-values).
+The frame around the parts. Five are written, each `{ text?, show? }` with `show` defaulting to
+`true`: `headline`, `subheader`, `note` (under the parts), `source` and `byline` (after the
+source line). Two have nothing to write, each `{ show? }` with `show` defaulting to `false`:
+`download` (a link that downloads the chart's data as CSV, left out on paper) and `logo` (the
+organization's logo in the footer). A headline, a subheader and a note may hold
+[value placeholders](#computed-values); a source line and a byline are written as they read. A
+`text` on `download` or `logo` is `unknown-prop`.
+
+The chart's own page switches each of the seven on and off in one settings list. While the chart
+is edited, selecting a text on the chart opens its settings entry with its switch, and a
+"Hidden:" line under the chart names the texts that are off; selecting a name there opens that
+entry too. `serializeChart` always writes the headline, subheader and source; it writes the note and
+the byline only when they hold a text or are switched off, and the two switches only when on, so
+a chart written before these existed is written back unchanged.
 
 ### parts
 
-An ordered list of at most six parts with exactly one `chart` part. Each part has an `id`.
+An ordered list of at most six parts, in at most three rows, with at least one `chart` part. Each
+part has an `id`. Parts fill a row of twelve columns in reading order (a quarter is 3, a third 4,
+a half 6, two thirds 8, full 12); a part that does not fit what is left of the row starts the
+next one (`partRows` in `src/spec/chart-schema.mjs`). The quarter width makes four parts the most
+one row holds. A seventh part or a fourth row is `capacity-exceeded` (limits `parts` and
+`partRows`), with a message that says the work is then a document. A chart stored before the
+rows limit with more than three rows is still drawn for readers (`readChart`); its editor shows
+the problem and a save refuses the chart until it is fixed.
 
-| Kind     | Fields                                                        | Defaults          |
-| -------- | ------------------------------------------------------------- | ----------------- |
-| `figure` | `value`, `width?: quarter\|third\|half`, `phone?: show\|hide` | `quarter`, `show` |
-| `chart`  | `width?: two-thirds\|full`                                    | `full`            |
-| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`     | `full`, `show`    |
+| Kind     | Fields                                                                                                   | Defaults          |
+| -------- | -------------------------------------------------------------------------------------------------------- | ----------------- |
+| `figure` | `value`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                            | `quarter`, `show` |
+| `chart`  | `width?: quarter\|third\|half\|two-thirds\|full`, `form?: line\|columns\|bars`, `series?: <series name>` | `full`            |
+| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`                                                | `full`, `show`    |
+
+A `chart` part a quarter or a third wide is a small chart: drawn low, as one chart without
+panels. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
+(`bars`) instead of the chart's own form, and its `series` draws that one series only (an
+unknown series is `unknown-reference`). Without either, a chart part draws the whole chart.
 
 A figure's `value` is one of `below-count`, `lowest-last`, `highest-last`, `average-last`,
 `largest-gain`. A text part may hold value placeholders. `phone: hide` leaves the part out on a
@@ -279,6 +306,7 @@ and panels of one step.
 | `series`               | 50        | series drawn                                              |
 | `marks`                | 30        | marks                                                     |
 | `parts`                | 6         | parts                                                     |
+| `partRows`             | 3         | rows the parts fill (`partRows`)                          |
 | `steps`                | 30        | steps                                                     |
 | `label`                | 200       | characters of a title, label, unit or picked series name  |
 | `text`                 | 600       | characters of a headline, subheader, source, note or text |
@@ -318,7 +346,7 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                 |
 | `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number  |
 | `bad-encoding`         | a column used twice, or several `y` columns together with a `series` column     |
-| `bad-parts`            | not exactly one `chart` part                                                    |
+| `bad-parts`            | no `chart` part                                                                 |
 | `unknown-reference`    | a series, an x value or a mark ID that the chart does not have                  |
 | `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line           |
 | `unknown-placeholder`  | a placeholder name the chart cannot fill                                        |
@@ -345,9 +373,12 @@ chart. Every check, its threshold and its route: [Chart checks](chart-checks.md)
 
 ## Starters
 
-`CHART_STARTERS` holds three valid sources for the form `line` on one sample (on-time delivery
-by region, monthly, one year): `chart-only`, `figures-above` (four key figures above the chart)
-and `figures-and-note` (four key figures, the chart at two thirds, a short text beside it).
+`CHART_STARTERS` holds five valid sources for the form `line` on one sample (on-time delivery
+by region, monthly, one year): `chart-only`, `figures-above` (four key figures above the chart),
+`figures-and-note` (four key figures, the chart at two thirds, a short text beside it),
+`two-charts` (four key figures above two half-width charts, the second drawn as columns for one
+region) and `small-charts` (the chart above three small charts, one region each). The Create
+dialog offers them as illustrated arrangements, next to the single key-figure cards below.
 
 ## Key-figure card forms
 
@@ -358,7 +389,7 @@ reader.
 **Status: valid sources, drawn on the chart sheet.** `loadChart` accepts these forms,
 `serializeChart` writes them back, and `computeCardValues` computes everything a card states,
 including its sentence and a one-sentence text alternative. The chart sheet draws all twelve
-as cards inside its usual frame (headline, subheader, parts, source line):
+as cards inside its usual frame (the parts inside the [frame texts](#text) of every chart):
 `src/chart/chart-card-model.mjs` turns the computed values into what each card shows (every
 number and word of it), and `src/chart/chart-card-sheet.tsx` draws that. A card narrower than
 304 px takes a compact arrangement, whatever the width of the page. In the catalogue the forms

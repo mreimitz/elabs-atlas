@@ -21,6 +21,13 @@
  * and what was skipped, the grid and the sheet show the new rows, and the columns named as
  * before keep their roles. A second file dropped on the table replaces the data again; one
  * Undo takes the drop back. Done saves one revision that holds the uploaded rows.
+ *
+ * Frame texts (DG-562 milestone 2): on a chart of the author's own, selecting the source line on
+ * the chart opens its settings entry, whose switch turns it off; Escape clears the selection and
+ * stays in the editor, and the source line's name in the "Hidden:" line opens the entry again.
+ * The settings list switches the data download on, and the sheet draws the download link. Done
+ * saves one revision with the source line off and the download on; after a reload the page
+ * draws neither the source line nor the editor's line.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -303,6 +310,15 @@ export async function runChartEditWalk(
 
   await runSettings(origin, { author, who, api, check, verify, shot, folder });
   await runUpload(origin, { author, who, api, check, verify, shot, folder });
+  await runFrameTexts(origin, {
+    author,
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+  });
 }
 
 /** Milestone 3: the encoding, a column option and a series' own settings, without text. */
@@ -635,4 +651,173 @@ async function runUpload(
     },
   );
   await shot(author, "chart-upload-saved");
+}
+
+/**
+ * DG-562 milestone 2: a frame text selected on the chart and switched off in its entry, opened
+ * again from the "Hidden:" line and switched on; another switched on in the settings list.
+ */
+async function runFrameTexts(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart frame ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: CHART_STARTERS["chart-only"],
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart for its frame texts`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  await verify(`${who}: the chart draws its source line`, () =>
+    expect(view.locator('[data-part="chart-source"]')).toBeVisible({
+      timeout: 60000,
+    }),
+  );
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+  const texts = inspector.locator('[data-section="Texts"]');
+  await verify(
+    `${who}: the settings list switches all seven frame texts`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "chart", {
+        timeout: 60000,
+      });
+      await expect(texts.getByRole("switch")).toHaveCount(7);
+      await expect(
+        texts.getByRole("switch", { name: "Source line", exact: true }),
+      ).toBeChecked();
+    },
+  );
+
+  // Selecting the source on the chart opens its settings entry, whose switch turns it off
+  // (one entry per action: there is no switch on the chart itself).
+  // A click on the workspace beside the sheet selects nothing again.
+  const stage = editor.locator("[data-chart-stage]");
+  const showSource = inspector.getByRole("switch", {
+    name: "Show the source line",
+    exact: true,
+  });
+  await editor.locator('[data-thing="source"]').click();
+  await verify(
+    `${who}: selecting the source line opens its entry with its switch`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "source");
+      await expect(showSource).toBeChecked();
+      await expect(editor.locator("[data-hide-text]")).toHaveCount(0);
+    },
+  );
+  await showSource.click();
+  await verify(
+    `${who}: switched off, the source line leaves the chart and the Hidden line names it`,
+    async () => {
+      await expect(editor.locator('[data-part="chart-source"]')).toHaveCount(0);
+      await expect(editor.locator('[data-hidden-text="source"]')).toBeVisible();
+      await expect(showSource).not.toBeChecked();
+    },
+  );
+
+  // Its name in the Hidden line selects it again: the entry opens and switches it back on.
+  await author.keyboard.press("Escape");
+  await verify(
+    `${who}: Escape clears the selection and stays in the editor`,
+    () => expect(inspector).toHaveAttribute("data-selection", "chart"),
+  );
+  await editor.locator('[data-hidden-text="source"]').click();
+  await verify(
+    `${who}: "Hidden: Source line" opens the source line's entry, switched off`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "source");
+      await expect(showSource).not.toBeChecked();
+      await expect(
+        editor.locator('[data-hidden-text="source"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+    },
+  );
+  await showSource.click();
+  await verify(
+    `${who}: switched on in its entry, the source line is drawn again`,
+    async () => {
+      await expect(editor.locator('[data-part="chart-source"]')).toBeVisible();
+      // The Hidden line still names the data download and the logo, which start off.
+      await expect(editor.locator('[data-hidden-text="source"]')).toHaveCount(
+        0,
+      );
+      await expect(showSource).toBeChecked();
+    },
+  );
+  // Off once more, to see a hidden text saved.
+  await showSource.click();
+  await expect(editor.locator('[data-part="chart-source"]')).toHaveCount(0);
+  await stage.click({ position: { x: 4, y: 4 } });
+  await expect(inspector).toHaveAttribute("data-selection", "chart");
+
+  // On, in the settings list.
+  await texts
+    .getByRole("switch", { name: "Data download", exact: true })
+    .click();
+  await verify(`${who}: switching the data download on draws its link`, () =>
+    expect(editor.locator('[data-part="chart-download"]')).toBeVisible(),
+  );
+  await shot(author, "chart-frame-texts");
+
+  await toggle.click();
+  await verify(
+    `${who}: the head revision has the source line off and the download on`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            const { chart } = loadChart(String(revision.body?.yaml ?? ""));
+            return (
+              chart?.text?.source?.show === false &&
+              chart?.text?.download?.show === true
+            );
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+    },
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(
+    `${who}: after a reload the chart draws the download, no source line and no Hidden line`,
+    async () => {
+      const link = view.locator('[data-part="chart-download"]');
+      await expect(link).toBeVisible({ timeout: 60000 });
+      await expect(link).toHaveAttribute("href", /^data:text\/csv/);
+      await expect(view.locator('[data-part="chart-source"]')).toHaveCount(0);
+      await expect(
+        view.locator('[data-part="chart-hidden-texts"]'),
+      ).toHaveCount(0);
+    },
+  );
 }

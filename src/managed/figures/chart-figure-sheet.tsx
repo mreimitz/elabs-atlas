@@ -10,13 +10,16 @@ import {
   loadChartCardSheet,
   loadChartSheetPlot,
 } from "../../chart/chart-sheet";
-import { isCardChart, loadChart } from "../../spec/chart-source.mjs";
+import { isCardChart, loadChart, readChart } from "../../spec/chart-source.mjs";
 
 export type LoadedChart = ReturnType<typeof loadChart>;
 
-/** The chart in `text`, or null when it does not read as a valid chart. */
+/**
+ * The chart in `text`, or null when it does not read as a chart. A stored chart past a limit a
+ * drawing still shows (more than three rows of parts, DG-562) is drawn.
+ */
 export function chartOf(text: string): LoadedChart["chart"] | null {
-  return loadChart(text).chart ?? null;
+  return readChart(text).chart ?? null;
 }
 
 /**
@@ -33,13 +36,16 @@ export default function ChartFigureSheet({
   text,
   paper,
   invalid,
+  hideHeading = false,
 }: {
   readonly text: string;
   readonly paper: boolean;
+  /** The placement leaves the chart's headline and subheader out (DG-562, `heading=false`). */
+  readonly hideHeading?: boolean;
   /** Drawn in place of a chart the text does not hold. */
   readonly invalid: ReactNode;
 }) {
   const chart = useMemo(() => chartOf(text), [text]);
   if (!chart) return <>{invalid}</>;
-  return <ChartSheet chart={chart} paper={paper} />;
+  return <ChartSheet chart={chart} paper={paper} hideHeading={hideHeading} />;
 }

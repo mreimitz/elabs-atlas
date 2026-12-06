@@ -348,7 +348,7 @@ export function chartEmbedMarkup(
       ? `<div data-part="chart-heading">${title ? `<p data-part="chart-title">${escape(title)}</p>` : ""}${description ? `<p data-part="chart-description">${escape(description)}</p>` : ""}</div>`
       : "";
   const label = caption || title || drawn.title;
-  return `<figure ${head} role="group" aria-label="${escape(label)}">${heading}<div data-part="frames"><${SLIDE_CHART_ELEMENT} data-chart="${escape(drawn.key)}"></${SLIDE_CHART_ELEMENT}></div>${figcaption}</figure>`;
+  return `<figure ${head} role="group" aria-label="${escape(label)}">${heading}<div data-part="frames"><${SLIDE_CHART_ELEMENT} data-chart="${escape(drawn.key)}"${a.heading === "false" ? ' data-heading="false"' : ""}></${SLIDE_CHART_ELEMENT}></div>${figcaption}</figure>`;
 }
 
 /**

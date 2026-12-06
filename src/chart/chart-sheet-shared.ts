@@ -9,6 +9,10 @@ export type ChartSheetThing =
   | "headline"
   | "subheader"
   | "source"
+  | "note"
+  | "byline"
+  | "download"
+  | "logo"
   | "mark"
   | "panel"
   | "part"
@@ -18,7 +22,9 @@ export type ChartSheetThing =
 /**
  * One selected thing. `id` is the mark's or the part's id, the panel's value of the panel
  * column, the series' key (a value column's key, or a value of the series column), or the
- * axis (`value` or `category`); the three text slots have none.
+ * axis (`value` or `category`); the frame texts (headline, subheader, source, note, byline, and
+ * the data download and logo switches, DG-562) have none. A frame text that is switched off can
+ * be selected too (from the sheet's "Hidden:" line), so its settings entry can switch it on.
  */
 export interface ChartSheetSelection {
   kind: ChartSheetThing;

@@ -1,5 +1,5 @@
 /**
- * DG-554: `::chart-asset{ref=ws/<id> title description caption width align}`, a saved chart
+ * DG-554: `::chart-asset{ref=ws/<id> title description caption width align heading}`, a saved chart
  * (kind `chart`) placed in a document. It draws the revision the document's save pinned (a
  * reader's publication pin, the writer's head while editing), read through the authorized
  * snapshot read every card uses (`part-content.ts`; the caller reads it and passes its state,
@@ -9,6 +9,7 @@
  *
  * The reference's own title and description stand above the chart and its caption below it
  * (`reference-text.tsx`); `width` and `align` frame it as they frame a figure (`framing.ts`).
+ * DG-562: `heading=false` draws it without the chart's headline and subheader, here only.
  * Until the chart is read, the status placeholder stands in place; a revision that cannot be read
  * or does not hold a valid chart keeps it with a short note. A restricted, unresolved or
  * wrong-kind reference never reaches this component: the embed keeps the neutral placeholder.
@@ -99,7 +100,12 @@ export function ChartFigure({
           />
         }
       >
-        <ChartFigureSheet text={text} paper={paper} invalid={invalid} />
+        <ChartFigureSheet
+          text={text}
+          paper={paper}
+          invalid={invalid}
+          hideHeading={attributes?.heading === false}
+        />
       </Suspense>
       <ReferenceFooter>{attributes?.caption || null}</ReferenceFooter>
     </figure>

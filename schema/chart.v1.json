@@ -257,7 +257,7 @@
           }
         },
         "text": {
-          "description": "The headline, subheader and source line.",
+          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
           "type": "object",
           "required": [],
           "additionalProperties": false,
@@ -290,6 +290,20 @@
                 }
               }
             },
+            "note": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
             "source": {
               "type": "object",
               "required": [],
@@ -299,6 +313,40 @@
                   "type": "string",
                   "maxLength": 600
                 },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "byline": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "download": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "logo": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
                 "show": {
                   "type": "boolean"
                 }
@@ -352,7 +400,14 @@
                     "const": "chart"
                   },
                   "width": {
-                    "enum": ["two-thirds", "full"]
+                    "enum": ["quarter", "third", "half", "two-thirds", "full"]
+                  },
+                  "form": {
+                    "enum": ["line", "columns", "bars"]
+                  },
+                  "series": {
+                    "type": "string",
+                    "maxLength": 200
                   }
                 }
               },
@@ -725,7 +780,7 @@
           "description": "The options of the form; which ones exist depends on the form (docs/chart-format.md)."
         },
         "text": {
-          "description": "The headline, subheader and source line.",
+          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
           "type": "object",
           "required": [],
           "additionalProperties": false,
@@ -758,6 +813,20 @@
                 }
               }
             },
+            "note": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
             "source": {
               "type": "object",
               "required": [],
@@ -767,6 +836,40 @@
                   "type": "string",
                   "maxLength": 600
                 },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "byline": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "download": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "show": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "logo": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
                 "show": {
                   "type": "boolean"
                 }

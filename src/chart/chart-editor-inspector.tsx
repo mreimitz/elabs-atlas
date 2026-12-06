@@ -39,9 +39,13 @@ import {
   CHART_PLACEHOLDERS,
   EMPHASIS_RULES,
   FIGURE_VALUES,
+  FRAME_TEXTS,
+  PART_CHART_FORMS,
   type EmphasisRule,
   type FigureValue,
+  type PartChartForm,
 } from "../spec/chart-schema.mjs";
+import { FRAME_TEXT_LABELS } from "./chart-frame.mjs";
 import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
 import type {
   Chart,
@@ -55,7 +59,12 @@ import {
   fillChartText,
 } from "../spec/chart-values.mjs";
 import * as edits from "./chart-edit.mjs";
-import type { ChartEditResult, PartWidth, TextSlot } from "./chart-edit.mjs";
+import type {
+  ChartEditResult,
+  FrameSwitch,
+  PartWidth,
+  TextSlot,
+} from "./chart-edit.mjs";
 import {
   CardChartSections,
   CardFields,
@@ -151,10 +160,14 @@ const MARK_LABELS = {
   note: "Note at a point",
 } as const;
 const SLOT_LABELS: Record<TextSlot, string> = {
-  headline: "Headline",
-  subheader: "Subheader",
-  source: "Source line",
+  headline: FRAME_TEXT_LABELS.headline,
+  subheader: FRAME_TEXT_LABELS.subheader,
+  note: FRAME_TEXT_LABELS.note,
+  source: FRAME_TEXT_LABELS.source,
+  byline: FRAME_TEXT_LABELS.byline,
 };
+/** The written texts taken as written: no placeholders. */
+const LITERAL_SLOTS: readonly TextSlot[] = ["source", "byline"];
 
 /** What a mark is, in a list: its label, value or text. */
 function markSummary(mark: ChartMark, unit: string | null): string {
@@ -181,6 +194,10 @@ export function inspectorTitle(
   if (selection.kind === "headline" || selection.kind === "subheader")
     return "Headline and subheader";
   if (selection.kind === "source") return "Source line";
+  if (selection.kind === "note") return "Note";
+  if (selection.kind === "byline") return "Byline";
+  if (selection.kind === "download" || selection.kind === "logo")
+    return FRAME_TEXT_LABELS[selection.kind];
   if (selection.kind === "panel") return `${selection.id ?? ""} · Panel`;
   if (selection.kind === "series") {
     const series = isCardChart(chart)
@@ -214,6 +231,41 @@ function textValues(chart: Chart, partId?: string): TextValue[] {
 
 // ---------------------------------------------------------------- texts
 
+/**
+ * A frame text's switch in its settings entry (DG-562): selecting the text on the chart, or its
+ * name in the sheet's "Hidden:" line, opens the entry, so a hidden text is switched on here.
+ */
+function TextSwitch({
+  chart,
+  slot,
+  apply,
+}: Pick<ChartInspectorProps, "chart" | "apply"> & {
+  slot: TextSlot | FrameSwitch;
+}) {
+  return (
+    <div className="mb-2">
+      <SwitchRow
+        label={`Show the ${FRAME_TEXT_LABELS[slot].toLowerCase()}`}
+        checked={chart.text[slot].show}
+        onChange={(show) => apply((now) => edits.setTextShown(now, slot, show))}
+      />
+    </div>
+  );
+}
+
+/** The settings entry of the data download or the logo: a switch only. */
+function SwitchInspector({
+  chart,
+  slot,
+  apply,
+}: Pick<ChartInspectorProps, "chart" | "apply"> & { slot: FrameSwitch }) {
+  return (
+    <Setting name={FRAME_TEXT_LABELS[slot]}>
+      <TextSwitch chart={chart} slot={slot} apply={apply} />
+    </Setting>
+  );
+}
+
 function TextsInspector({
   chart,
   slots,
@@ -226,7 +278,8 @@ function TextsInspector({
           apply((now) => edits.setTextSlot(now, slot, text), `text.${slot}`);
         return (
           <Setting key={slot} name={SLOT_LABELS[slot]}>
-            {slot === "source" ? (
+            <TextSwitch chart={chart} slot={slot} apply={apply} />
+            {LITERAL_SLOTS.includes(slot) ? (
               <TextField
                 label={SLOT_LABELS[slot]}
                 value={chart.text[slot].text}
@@ -555,6 +608,9 @@ function PartInspector({
           </FieldRow>
         </Setting>
       ) : null}
+      {part.kind === "chart" && !isCardChart(chart) ? (
+        <ChartPartFields chart={chart} part={part} set={set} />
+      ) : null}
       {part.kind === "text" ? (
         <Setting name="Text">
           <ValueTextField
@@ -590,7 +646,8 @@ function PartInspector({
       ) : null}
       <ActionRow
         onRemove={
-          part.kind === "chart"
+          part.kind === "chart" &&
+          chart.parts.filter((item) => item.kind === "chart").length === 1
             ? undefined
             : () => {
                 if (!apply((now) => edits.removePart(now, part.id)))
@@ -617,6 +674,84 @@ function PartInspector({
           onClick={() => apply((now) => edits.movePart(now, part.id, 1))}
         />
       </ActionRow>
+    </>
+  );
+}
+
+const CHART_PART_FORM_LABELS: Record<PartChartForm, string> = {
+  line: "Line",
+  columns: "Columns",
+  bars: "Bars",
+};
+const SAME = "__chart__";
+
+/**
+ * Of a chart part (DG-562): the form it draws (the chart's own, or a line, columns or bars) and
+ * the series (all, or one: a small chart).
+ */
+function ChartPartFields({
+  chart,
+  part,
+  set,
+}: {
+  chart: Chart;
+  part: Extract<ChartPart, { kind: "chart" }>;
+  set: (patch: edits.PartPatch, field: string) => unknown;
+}) {
+  const series = chartSeries(chart);
+  return (
+    <>
+      <Setting name="Draws as">
+        <FieldRow label="Draws as">
+          <Select
+            value={part.form ?? SAME}
+            onValueChange={(value) =>
+              set(
+                { form: value === SAME ? null : (value as PartChartForm) },
+                "form",
+              )
+            }
+          >
+            <SelectTrigger data-part-form="">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={SAME}>
+                {`The chart's form (${formLabel(chart.form)})`}
+              </SelectItem>
+              {PART_CHART_FORMS.map((form) => (
+                <SelectItem key={form} value={form}>
+                  {CHART_PART_FORM_LABELS[form]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FieldRow>
+      </Setting>
+      {series.length > 1 ? (
+        <Setting name="Series">
+          <FieldRow label="Series">
+            <Select
+              value={part.series ?? SAME}
+              onValueChange={(value) =>
+                set({ series: value === SAME ? null : value }, "series")
+              }
+            >
+              <SelectTrigger data-part-series="">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={SAME}>All series</SelectItem>
+                {series.map((item) => (
+                  <SelectItem key={item.key} value={item.key}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FieldRow>
+        </Setting>
+      ) : null}
     </>
   );
 }
@@ -710,13 +845,37 @@ function StepInspector({
 
 const NO_PANELS = "__none__";
 const ADD_PARTS = [
-  ["figure", "One number from the data, with its label"],
-  ["text", "A few sentences beside or under the chart"],
+  ["figure", "Key figure", "One number from the data, with its label"],
+  ["text", "Short text", "A few sentences beside or under the chart"],
+  ["chart", "Second chart", "The same data again, beside the first"],
+  ["small-chart", "Small chart", "One series, drawn small, beside the others"],
 ] as const;
 const ADD_CARD_PARTS = [
-  ["card", "A measure that has no card yet"],
-  ["text", "A few sentences beside the cards"],
+  ["card", "Key-figure card", "A measure that has no card yet"],
+  ["text", "Short text", "A few sentences beside the cards"],
 ] as const;
+type AddPartKind =
+  (typeof ADD_PARTS)[number][0] | (typeof ADD_CARD_PARTS)[number][0];
+
+/**
+ * The edit that adds a part from the Add menu. A small chart (DG-562) is a third-wide chart part
+ * that draws the first series no chart part draws alone yet.
+ */
+function addPartEdit(kind: AddPartKind) {
+  if (kind !== "small-chart") return (now: Chart) => edits.addPart(now, kind);
+  return (now: Chart) => {
+    const taken = new Set(
+      now.parts.flatMap((part) =>
+        part.kind === "chart" && part.series ? [part.series] : [],
+      ),
+    );
+    const series = chartSeries(now).find((item) => !taken.has(item.key));
+    return edits.addPart(now, "chart", {
+      width: "third",
+      series: series?.key,
+    });
+  };
+}
 const ADD_MARKS = [
   ["reference-line", "A target, limit or average to read against"],
   ["range", "A period or a band of values"],
@@ -746,7 +905,9 @@ function ChartSettings({
           ? part.title ||
             (cards?.measures.find((item) => item.id === part.measure)?.label ??
               part.measure)
-          : WIDTH_LABELS[part.width];
+          : [WIDTH_LABELS[part.width], part.series ?? ""]
+              .filter(Boolean)
+              .join(" · ");
   /** Makes an edit that adds a thing, and selects the thing it added. */
   const addAndSelect = (
     edit: (chart: Chart) => ChartEditResult,
@@ -856,23 +1017,23 @@ function ChartSettings({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {(cards ? ADD_CARD_PARTS : ADD_PARTS).map(([kind, detail]) => (
-                <DropdownMenuItem
-                  key={kind}
-                  data-add-part={kind}
-                  className="flex-col items-start gap-0.5"
-                  onSelect={() =>
-                    setPartRefusal(
-                      addAndSelect((now) => edits.addPart(now, kind), "part"),
-                    )
-                  }
-                >
-                  <span>{PART_LABELS[kind]}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {detail}
-                  </span>
-                </DropdownMenuItem>
-              ))}
+              {(cards ? ADD_CARD_PARTS : ADD_PARTS).map(
+                ([kind, label, detail]) => (
+                  <DropdownMenuItem
+                    key={kind}
+                    data-add-part={kind}
+                    className="flex-col items-start gap-0.5"
+                    onSelect={() =>
+                      setPartRefusal(addAndSelect(addPartEdit(kind), "part"))
+                    }
+                  >
+                    <span>{label}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {detail}
+                    </span>
+                  </DropdownMenuItem>
+                ),
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         }
@@ -1065,15 +1226,18 @@ function ChartSettings({
 
       <DesignSection chart={chart} apply={apply} />
 
-      <Section title="Texts" names={["Texts", ...Object.values(SLOT_LABELS)]}>
-        {(Object.keys(SLOT_LABELS) as TextSlot[]).map((slot) => (
-          <Setting key={slot} name={SLOT_LABELS[slot]}>
+      <Section
+        title="Texts"
+        names={["Texts", ...Object.values(FRAME_TEXT_LABELS)]}
+      >
+        {FRAME_TEXTS.map((slot) => (
+          <Setting key={slot} name={FRAME_TEXT_LABELS[slot]}>
             <SwitchRow
               // A card chart has the headline's field on the same screen: the switch says "show".
               label={
                 cards
-                  ? `Show the ${SLOT_LABELS[slot].toLowerCase()}`
-                  : SLOT_LABELS[slot]
+                  ? `Show the ${FRAME_TEXT_LABELS[slot].toLowerCase()}`
+                  : FRAME_TEXT_LABELS[slot]
               }
               checked={chart.text[slot].show}
               onChange={(show) =>
@@ -1131,6 +1295,24 @@ export function ChartInspector(props: ChartInspectorProps) {
     );
   else if (selection.kind === "source")
     body = <TextsInspector chart={chart} apply={apply} slots={["source"]} />;
+  else if (selection.kind === "note" || selection.kind === "byline")
+    body = (
+      <TextsInspector
+        key={selection.kind}
+        chart={chart}
+        apply={apply}
+        slots={[selection.kind]}
+      />
+    );
+  else if (selection.kind === "download" || selection.kind === "logo")
+    body = (
+      <SwitchInspector
+        key={selection.kind}
+        chart={chart}
+        apply={apply}
+        slot={selection.kind}
+      />
+    );
   else if (mark)
     body = (
       <MarkInspector

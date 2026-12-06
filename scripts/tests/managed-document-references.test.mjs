@@ -2091,7 +2091,7 @@ test("DG-258: ::product takes ref, show=card|icon|name and internal, one line on
 
 // DG-554: ::chart-asset{ref …}, a saved chart (kind chart) drawn in place, one
 // line only, with a figure's width and alignment; `:::chart{type}` is unchanged.
-test("DG-554: ::chart-asset takes ref, internal, title, description, caption, width and align, one line only", () => {
+test("DG-554: ::chart-asset takes ref, internal, title, description, caption, width, align and (DG-562) heading, one line only", () => {
   assert.ok(EMBED_DIRECTIVES.includes("chart-asset"));
   assert.deepEqual(directiveSpecOf("chart-asset"), {
     keys: [
@@ -2102,9 +2102,10 @@ test("DG-554: ::chart-asset takes ref, internal, title, description, caption, wi
       "caption",
       "width",
       "align",
+      "heading",
     ],
     required: ["ref"],
-    enums: {},
+    enums: { heading: ["true", "false"] },
     container: false,
   });
   const ok = [
@@ -2151,7 +2152,7 @@ test("DG-554: ::chart-asset takes ref, internal, title, description, caption, wi
       ],
       [
         "unknown-prop",
-        "chart-asset does not take the attribute lens; it takes ref, internal, title, description, caption, width, align.",
+        "chart-asset does not take the attribute lens; it takes ref, internal, title, description, caption, width, align, heading.",
       ],
       [
         "wrong-type",
@@ -2161,6 +2162,20 @@ test("DG-554: ::chart-asset takes ref, internal, title, description, caption, wi
   );
 });
 
+// DG-562: `heading=false` places a chart without its headline and subheader, here only.
+test("DG-562: ::chart-asset takes heading=true|false and refuses any other value", () => {
+  const good = parse(
+    `::chart-asset{ref=${D} heading=false}\n\n::chart-asset{ref=${D} heading=true}\n`,
+  );
+  assert.deepEqual(good.diagnostics, []);
+  assert.deepEqual(
+    good.directives.map((d) => d.attributes.heading),
+    ["false", "true"],
+  );
+  const bad = parse(`::chart-asset{ref=${D} heading=maybe}\n`);
+  assert.equal(bad.diagnostics.length, 1);
+  assert.match(bad.diagnostics[0].message, /heading/);
+});
 test("DG-268: a chart's id is a heading-style name, used once per document", () => {
   const chart = (attributes) =>
     `:::chart{type=bar ${attributes}}\nK,V\na,1\n:::\n\n`;

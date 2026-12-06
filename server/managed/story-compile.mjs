@@ -214,8 +214,9 @@ export const EMBED_ATTRIBUTES = {
   slide: {},
   catalog: {},
   scene: {},
-  // DG-554: a saved chart; `description` is its own (documents' grammar).
-  "chart-asset": {},
+  // DG-554: a saved chart; `description` is its own (documents' grammar). DG-562:
+  // `heading=false` draws it without its headline and subheader, on this slide only.
+  "chart-asset": { heading: ["true", "false"] },
   chart: {},
   datatable: {},
 };
@@ -1776,7 +1777,10 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         if (elementKey(node, attribute.key)) continue;
         if (
           !EMBED_FREE.has(attribute.key) &&
-          !(node.name === "chart-asset" && attribute.key === "description")
+          !(
+            node.name === "chart-asset" &&
+            (attribute.key === "description" || attribute.key === "heading")
+          )
         ) {
           report(
             "L-006",

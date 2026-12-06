@@ -270,6 +270,7 @@ function SlideChartElement() {
               <ChartFigureSheet
                 text={text}
                 paper
+                hideHeading={this.dataset.heading === "false"}
                 invalid={
                   <p
                     data-slot="slide-chart-invalid"

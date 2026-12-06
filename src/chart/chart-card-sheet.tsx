@@ -43,10 +43,9 @@ import {
   HIDE_COMPACT,
 } from "./chart-card-parts";
 import type { SheetWidth } from "./chart-sheet-model.mjs";
+import { HiddenTexts, SheetFooter } from "./chart-sheet-frame";
 import {
   isSheetSelected,
-  SHEET_FOOTER_CLASS,
-  SHEET_FOOTER_STYLE,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
@@ -58,6 +57,8 @@ export interface ChartCardSheetProps {
   width?: SheetWidth;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
+  /** The placement hides the headline and the subheader for this place only. */
+  hideHeading?: boolean;
   /** Drawn for paper (print, PDF): nothing animates. */
   paper?: boolean;
   className?: string;
@@ -316,12 +317,13 @@ export function ChartCardSheet({
   width,
   selected,
   onSelect,
+  hideHeading = false,
   paper = false,
   className,
 }: ChartCardSheetProps) {
   const model = useMemo(
-    () => chartCardSheetModel(chart, { width }),
-    [chart, width],
+    () => chartCardSheetModel(chart, { width, heading: !hideHeading }),
+    [chart, width, hideHeading],
   );
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
@@ -412,25 +414,36 @@ export function ChartCardSheet({
           ),
         )}
       </div>
-      {model.source || model.period ? (
-        <figcaption
-          data-part="chart-source"
-          className={cn(
-            "flex flex-wrap justify-between gap-x-4 gap-y-0.5",
-            SHEET_FOOTER_CLASS,
-          )}
-          style={SHEET_FOOTER_STYLE}
-        >
-          {model.source ? (
+      {model.note ? (
+        <p data-part="chart-note" className="m-0 mt-4 text-sm leading-[21px]">
+          <SheetThing kind="note" {...select}>
+            {model.note.text}
+          </SheetThing>
+        </p>
+      ) : null}
+      <SheetFooter
+        chart={chart}
+        source={
+          model.source ? (
             <SheetThing kind="source" {...select}>
               {model.source.text}
             </SheetThing>
-          ) : null}
-          {model.period ? (
-            <span data-part="chart-period">{model.period}</span>
-          ) : null}
-        </figcaption>
-      ) : null}
+          ) : null
+        }
+        byline={
+          model.byline ? (
+            <SheetThing kind="byline" {...select}>
+              {model.byline.text}
+            </SheetThing>
+          ) : null
+        }
+        period={model.period}
+        download={model.download}
+        logo={model.logo}
+        paper={paper}
+        {...select}
+      />
+      <HiddenTexts chart={chart} {...select} />
     </figure>
   );
   return still ? (

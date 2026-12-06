@@ -166,7 +166,7 @@ export const CHART_CREATE_LABELS = {
   chooseForm: "Choose a form for the chart.",
   starts: "Start from",
   startsNote:
-    "Headline, subheader and source line belong to every chart. Parts can be added or removed later.",
+    "Headline, subheader and source line belong to every chart; a note, a byline, a data download and a logo can be switched on. A chart holds up to six parts in up to three rows, and parts can be added or removed later.",
   template: "From Public › Templates.",
   cardForm: (label: string, asks: string) =>
     `${label} answers "${asks}" It starts with example figures, a headline, a subheader and a source line; replace them with your own.`,
@@ -216,6 +216,32 @@ function LayoutPicture({ starter }: { starter: ChartStarterId }) {
         </span>
       </>
     );
+  if (starter === "two-charts")
+    body = (
+      <>
+        {figures}
+        <span className="flex min-h-0 flex-1 gap-1">
+          <span className={`${block} flex-1`} />
+          <span className="flex flex-1 items-end gap-0.5">
+            <span className={`${block} h-3/5 flex-1`} />
+            <span className={`${block} h-4/5 flex-1`} />
+            <span className={`${block} h-2/5 flex-1`} />
+            <span className={`${block} h-full flex-1`} />
+          </span>
+        </span>
+      </>
+    );
+  if (starter === "small-charts")
+    body = (
+      <>
+        <span className={`${block} min-h-0 flex-[2]`} />
+        <span className="flex min-h-0 flex-1 gap-1">
+          <span className={`${block} flex-1`} />
+          <span className={`${block} flex-1`} />
+          <span className={`${block} flex-1`} />
+        </span>
+      </>
+    );
   return <span className="flex h-full flex-col gap-1 p-1">{body}</span>;
 }
 
@@ -223,6 +249,8 @@ const ARRANGEMENTS: readonly ChartStarterId[] = [
   "chart-only",
   "figures-above",
   "figures-and-note",
+  "two-charts",
+  "small-charts",
 ];
 
 /** A house template a chart may start from: a chart of Public › Templates. */
@@ -538,7 +566,7 @@ export function ChartFormFields({
 }
 
 /**
- * What the chart starts from (the three arrangements, then the house templates) and the
+ * What the chart starts from (the arrangements, then the house templates) and the
  * author's own data. A key-figure card form starts from its own example figures: its line
  * replaces the starts.
  */

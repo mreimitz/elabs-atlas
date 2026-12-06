@@ -2,7 +2,11 @@
  * DG-555: the chart sheet, the drawing of a chart of the chart format, version 1
  * (docs/chart-format.md): its headline, subheader and source with the placeholders filled, its
  * parts on a grid of twelve columns, and the chart with its panels, marks and emphasis, at one
- * step of the walkthrough and one width.
+ * step of the walkthrough and one width. DG-562: up to six parts in up to three rows, among them
+ * more than one chart (a small chart draws one series, low); the frame texts (note, byline,
+ * data download, logo), selectable on the chart while it is edited, and a "Hidden:" line that
+ * selects a text switched off; a placement may hide the headline and the subheader
+ * (`hideHeading`).
  *
  * Thin by design: `chart-sheet-model.mjs` works out everything that is drawn, and this file
  * lays it out. The chart itself (`chart-sheet-plot.tsx`) holds the chart library and is loaded
@@ -16,18 +20,25 @@
  * its title and carries a text alternative; a selectable thing is a button; the emphasised
  * panel and figure are never told by colour alone.
  */
-import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { prefersReducedMotion } from "../motion";
 import { isCardChart, type Chart } from "../spec/chart-source.mjs";
 import {
   chartSheetModel,
+  type ChartSheetModel,
   type SheetPart,
   type SheetWidth,
 } from "./chart-sheet-model.mjs";
+import { HiddenTexts, SheetFooter } from "./chart-sheet-frame";
 import {
   isSheetSelected,
-  SHEET_FOOTER_CLASS,
-  SHEET_FOOTER_STYLE,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
@@ -74,6 +85,8 @@ export interface ChartSheetProps {
   onMarkValue?: (id: string, value: number) => void;
   /** The drag of a reference line ended. */
   onMarkDragEnd?: (id: string) => void;
+  /** The placement hides the headline and the subheader for this place only (DG-562). */
+  hideHeading?: boolean;
   /** Drawn for paper (print, PDF): nothing animates and nothing follows the pointer. */
   paper?: boolean;
   className?: string;
@@ -159,6 +172,7 @@ export function ChartSheet(props: ChartSheetProps) {
         width={props.width}
         selected={props.selected}
         onSelect={props.onSelect}
+        hideHeading={props.hideHeading}
         paper={props.paper}
         className={props.className}
       />
@@ -175,13 +189,28 @@ function DrawnChartSheet({
   onEditText,
   onMarkValue,
   onMarkDragEnd,
+  hideHeading = false,
   paper = false,
   className,
 }: ChartSheetProps) {
   const model = useMemo(
-    () => chartSheetModel(chart, { step: stepId, width }),
-    [chart, stepId, width],
+    () =>
+      chartSheetModel(chart, { step: stepId, width, heading: !hideHeading }),
+    [chart, stepId, width, hideHeading],
   );
+  // Each chart part draws its own view: the chart, or a small chart of its own (DG-562).
+  const partModels = useMemo(() => {
+    const out = new Map<string, ChartSheetModel>();
+    for (const part of model.parts)
+      if (part.kind === "chart")
+        out.set(
+          part.id,
+          part.view.plot === model.plot
+            ? model
+            : { ...model, form: part.view.form, plot: part.view.plot },
+        );
+    return out;
+  }, [model]);
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
   const select = { selected, onSelect };
@@ -211,8 +240,10 @@ function DrawnChartSheet({
       }}
     />
   );
-  const slot = (kind: "headline" | "subheader" | "source", label: string) =>
-    startEdit({ kind }, label, chart.text[kind].text);
+  const slot = (
+    kind: "headline" | "subheader" | "source" | "note" | "byline",
+    label: string,
+  ) => startEdit({ kind }, label, chart.text[kind].text);
   const authoredText = (id: string) => {
     const part = chart.parts.find((item) => item.id === id);
     return part?.kind === "text" ? part.text : undefined;
@@ -220,6 +251,22 @@ function DrawnChartSheet({
   const headlineEdit = editing("headline");
   const subheaderEdit = editing("subheader");
   const sourceEdit = editing("source");
+  const noteEdit = editing("note");
+  const bylineEdit = editing("byline");
+  const sourceNode: ReactNode = !model.source ? null : sourceEdit ? (
+    editor(sourceEdit)
+  ) : (
+    <Thing kind="source" onEdit={slot("source", "Source line")} {...select}>
+      {model.source.text}
+    </Thing>
+  );
+  const bylineNode: ReactNode = !model.byline ? null : bylineEdit ? (
+    editor(bylineEdit)
+  ) : (
+    <Thing kind="byline" onEdit={slot("byline", "Byline")} {...select}>
+      {model.byline.text}
+    </Thing>
+  );
   const chartOn = (id: string) => isSheetSelected(selected, "part", id);
   return (
     <figure
@@ -276,7 +323,10 @@ function DrawnChartSheet({
       <div
         data-part="chart-parts"
         className="grid grid-cols-12"
-        style={{ gap: "22px 24px", marginTop: 22 }}
+        style={{
+          gap: "22px 24px",
+          marginTop: model.headline || model.subheader ? 22 : 0,
+        }}
       >
         {model.parts.map((part) =>
           part.kind === "figure" ? (
@@ -338,6 +388,8 @@ function DrawnChartSheet({
               key={part.id}
               data-part="chart-plot"
               data-part-id={part.id}
+              data-small={part.small ? "" : undefined}
+              data-series={part.series ?? undefined}
               data-selected={chartOn(part.id) ? "" : undefined}
               className="min-w-0 rounded-sm"
               style={{
@@ -366,7 +418,7 @@ function DrawnChartSheet({
                 }
               >
                 <ChartSheetPlot
-                  model={model}
+                  model={partModels.get(part.id) ?? model}
                   still={still}
                   selected={selected}
                   onSelect={onSelect}
@@ -379,25 +431,27 @@ function DrawnChartSheet({
           ),
         )}
       </div>
-      {model.source ? (
-        <figcaption
-          data-part="chart-source"
-          className={SHEET_FOOTER_CLASS}
-          style={SHEET_FOOTER_STYLE}
-        >
-          {sourceEdit ? (
-            editor(sourceEdit)
+      {model.note ? (
+        <p data-part="chart-note" className="m-0 mt-4 text-sm leading-[21px]">
+          {noteEdit ? (
+            editor(noteEdit)
           ) : (
-            <Thing
-              kind="source"
-              onEdit={slot("source", "Source line")}
-              {...select}
-            >
-              {model.source.text}
+            <Thing kind="note" onEdit={slot("note", "Note")} {...select}>
+              {model.note.text}
             </Thing>
           )}
-        </figcaption>
+        </p>
       ) : null}
+      <SheetFooter
+        chart={chart}
+        source={sourceNode}
+        byline={bylineNode}
+        download={model.download}
+        logo={model.logo}
+        paper={paper}
+        {...select}
+      />
+      <HiddenTexts chart={chart} {...select} />
     </figure>
   );
 }

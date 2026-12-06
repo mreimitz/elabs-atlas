@@ -6,7 +6,11 @@
  * component (chart-sheet.tsx, chart-sheet-plot.tsx) draws this model and decides nothing.
  *
  * Exports
- * - `chartSheetModel(chart, { step?, width? })` the model (see `ChartSheetModel` in the types).
+ * - `chartSheetModel(chart, { step?, width?, heading? })` the model (see `ChartSheetModel` in the
+ *   types). `heading: false` leaves the headline and the subheader out, for a placement that
+ *   hides them (DG-562); the sheet keeps the headline as its accessible name.
+ * - `partChart(chart, part)` the chart one chart part draws: its own form, its one series, and
+ *   no panels when it is small or narrowed (DG-562).
  * - `SHEET_WIDTHS` the pixel width of each preview width; `PART_SPANS` the columns, of twelve,
  *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn.
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
@@ -22,7 +26,11 @@
  * authored (every mark, the authored emphasis), at every step: a step changes what is drawn,
  * never what the sheet claims.
  */
-import { chartForm } from "../spec/chart-schema.mjs";
+import {
+  PART_COLUMNS,
+  SMALL_CHART_WIDTHS,
+  chartForm,
+} from "../spec/chart-schema.mjs";
 import { designAxes, designSpec } from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
 import {
@@ -43,14 +51,8 @@ export const SHEET_WIDTHS = Object.freeze({
 });
 /** The sheet's side padding, in pixels, at each preview width. */
 const SHEET_PADDING = Object.freeze({ full: 36, column: 36, phone: 16 });
-/** The columns, of twelve, a named part width takes. */
-export const PART_SPANS = Object.freeze({
-  quarter: 3,
-  third: 4,
-  half: 6,
-  "two-thirds": 8,
-  full: 12,
-});
+/** The columns, of twelve, a named part width takes (the format's own, chart-schema.mjs). */
+export const PART_SPANS = PART_COLUMNS;
 /** The narrowest a panel is drawn, in pixels; at most three panels sit in a row. */
 export const PANEL_MIN_WIDTH = 170;
 const PANEL_MAX_COLUMNS = 3;
@@ -126,9 +128,9 @@ export function niceScale(low, high) {
   return { domain: [from, to], ticks };
 }
 
-/** A shown text slot, filled; null when it is switched off or empty. */
+/** A shown text slot, filled; null when it is switched off, empty or not there. */
 function textSlot(slot, values, fill) {
-  if (!slot.show || slot.text.trim() === "") return null;
+  if (!slot?.show || slot.text.trim() === "") return null;
   return fill
     ? fillChartText(slot.text, values)
     : { text: slot.text, unresolved: [] };
@@ -156,10 +158,13 @@ function layoutParts(chart, claim, drawn, width) {
   const parts = [];
   for (const part of authored) {
     if (width === "phone" && part.phone === "hide") continue;
-    // A phone stacks every part; a text column keeps figures side by side and gives the chart
-    // and a text the whole row.
+    const small =
+      part.kind === "chart" && SMALL_CHART_WIDTHS.includes(part.width);
+    // A phone stacks every part; a text column keeps figures and small charts side by side
+    // and gives a chart and a text the whole row.
     const span =
-      width === "phone" || (width === "column" && part.kind !== "figure")
+      width === "phone" ||
+      (width === "column" && part.kind !== "figure" && !small)
         ? 12
         : PART_SPANS[part.width];
     if (part.kind === "figure") {
@@ -183,9 +188,74 @@ function layoutParts(chart, claim, drawn, width) {
         span,
         ...fillChartText(part.text, claim),
       });
-    else parts.push({ id: part.id, kind: "chart", span });
+    else
+      parts.push({
+        id: part.id,
+        kind: "chart",
+        span,
+        small,
+        form: part.form ?? chart.form,
+        series: part.series ?? null,
+      });
   }
   return parts;
+}
+
+/**
+ * The chart one chart part draws (DG-562). A part with its own form draws the chart's data in
+ * that form, without the chart's `design` (it was written for the other form); a part with one
+ * series draws that series alone, without emphasis and without the notes on other series; a
+ * small part (a quarter or a third wide) and a narrowed one draw one chart, no panels, at every
+ * step. A part without any of these draws the chart as it is.
+ */
+export function partChart(chart, part) {
+  const small = SMALL_CHART_WIDTHS.includes(part.width);
+  const form = part.form ?? chart.form;
+  const own = form !== chart.form;
+  const series = part.series ?? null;
+  if (!small && !own && series === null) return chart;
+  let { rows } = chart.data;
+  let { encoding, marks, emphasis } = chart;
+  if (series !== null) {
+    if (chart.encoding.series !== null) {
+      const at = chart.data.columns.findIndex(
+        (column) => column.key === chart.encoding.series,
+      );
+      rows = rows.filter((row) => String(row[at]) === series);
+    } else encoding = { ...encoding, y: [series] };
+    marks = marks.filter(
+      (mark) =>
+        mark.kind !== "note" ||
+        mark.at.series === null ||
+        mark.at.series === series,
+    );
+    emphasis = { mode: "off", rule: null, pick: null };
+  }
+  return {
+    ...chart,
+    form,
+    data: { columns: chart.data.columns, rows },
+    encoding,
+    panels: null,
+    marks,
+    emphasis,
+    parts: [{ id: part.id, kind: "chart", width: part.width }],
+    steps: chart.steps.map((step) => ({
+      ...step,
+      state: {
+        ...step.state,
+        marks:
+          step.state.marks === null
+            ? null
+            : step.state.marks.filter((id) =>
+                marks.some((mark) => mark.id === id),
+              ),
+        emphasis: series === null ? step.state.emphasis : null,
+        panels: "off",
+      },
+    })),
+    design: own ? null : chart.design,
+  };
 }
 
 /** How a last value stands to a reference line. */
@@ -364,11 +434,18 @@ export function chartSheetModel(chart, options = {}) {
   const form = chartForm(chart.form);
   const mode = sheetDrawMode(chart.form);
 
-  const headline = textSlot(chart.text.headline, claim, true);
-  const subheader = textSlot(chart.text.subheader, claim, true);
-  // A source line holds no value placeholders (docs/chart-format.md, "text").
+  const filledHeadline = textSlot(chart.text.headline, claim, true);
+  // A placement may hide the headline and the subheader there (DG-562, `heading=false`).
+  const heading = options.heading !== false;
+  const headline = heading ? filledHeadline : null;
+  const subheader = heading
+    ? textSlot(chart.text.subheader, claim, true)
+    : null;
+  const note = textSlot(chart.text.note, claim, true);
+  // A source line and a byline hold no value placeholders (docs/chart-format.md, "text").
   const source = textSlot(chart.text.source, claim, false);
-  const parts = layoutParts(chart, claim, values, width);
+  const byline = textSlot(chart.text.byline, claim, false);
+  const laid = layoutParts(chart, claim, values, width);
 
   const xColumn = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
@@ -435,7 +512,7 @@ export function chartSheetModel(chart, options = {}) {
     };
   });
 
-  const chartPart = parts.find((part) => part.kind === "chart");
+  const chartPart = laid.find((part) => part.kind === "chart");
   const inner =
     ((SHEET_WIDTHS[width] - 2 * SHEET_PADDING[width]) *
       (chartPart?.span ?? 12)) /
@@ -453,16 +530,18 @@ export function chartSheetModel(chart, options = {}) {
 
   const unresolved = [
     ...new Set(
-      [headline, subheader, ...parts.filter((part) => part.kind === "text")]
+      [
+        headline,
+        subheader,
+        note,
+        ...laid.filter((part) => part.kind === "text"),
+      ]
         .filter(Boolean)
         .flatMap((item) => item.unresolved),
     ),
   ];
 
-  return {
-    width,
-    pixelWidth: SHEET_WIDTHS[width],
-    step,
+  const drawing = {
     form: {
       id: chart.form,
       label: form?.label ?? chart.form,
@@ -474,17 +553,12 @@ export function chartSheetModel(chart, options = {}) {
       // The axes with options of their own, which a selection can name (library drawings only).
       axes: mode === "auto" ? designAxes(chart) : [],
     },
-    // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
-    name: headline?.text ?? chart.title,
-    headline,
-    subheader,
-    source,
-    unresolved,
-    parts,
     plot: {
       split,
       columns,
       sharedScale: shared,
+      // DG-562: a small chart part is drawn low (`partChart`).
+      small: false,
       x: {
         key: xColumn.key,
         label: xColumn.label,
@@ -496,6 +570,43 @@ export function chartSheetModel(chart, options = {}) {
       emphasis: { mode: values.emphasis.mode, key: values.emphasis.key },
       panels,
     },
+  };
+  // DG-562: what each chart part draws. A part that draws the chart as it is shares the
+  // sheet's drawing; one with its own form, series or a small width draws its own chart.
+  const authored = new Map(chart.parts.map((part) => [part.id, part]));
+  const parts = laid.map((part) => {
+    if (part.kind !== "chart") return part;
+    const own = partChart(
+      chart,
+      authored.get(part.id) ?? { id: part.id, width: "full" },
+    );
+    // `options.part`: this model is already one part's own chart; it draws as it is.
+    if (own === chart || options.part) return { ...part, view: drawing };
+    const sub = chartSheetModel(own, { step, width, part: true });
+    return {
+      ...part,
+      view: { form: sub.form, plot: { ...sub.plot, small: part.small } },
+    };
+  });
+
+  return {
+    width,
+    pixelWidth: SHEET_WIDTHS[width],
+    step,
+    form: drawing.form,
+    // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
+    name: filledHeadline?.text ?? chart.title,
+    headline,
+    subheader,
+    note,
+    source,
+    byline,
+    // DG-562: the data download and the logo, when switched on.
+    download: chart.text.download?.show === true,
+    logo: chart.text.logo?.show === true,
+    unresolved,
+    parts,
+    plot: drawing.plot,
   };
 }
 

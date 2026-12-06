@@ -714,3 +714,178 @@ title: Hosted charts
     replacePartReader(previous);
   }
 });
+
+// DG-562: `heading=false` on a slide's ::chart-asset draws the chart without its headline and
+// subheader on that slide only; the same chart placed without it keeps them.
+test("a placed chart with heading=false is drawn without its headline and subheader", async () => {
+  const { replacePartReader } = await load(
+    "src/managed/figures/part-content.ts",
+  );
+  const { CHART_STARTERS } = await import("../../src/spec/chart-starters.mjs");
+  const previous = replacePartReader({
+    async read() {
+      return {
+        text: CHART_STARTERS["chart-only"],
+        diagram: null,
+        documentation: null,
+        element: () => null,
+      };
+    },
+    peek: () => undefined,
+  });
+  const drawnSheet = async (key, heading) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const element = document.createElement("slide-chart-sheet");
+    element.dataset.chart = key;
+    if (heading !== undefined) element.dataset.heading = heading;
+    host.append(element);
+    for (let i = 0; i < 40 && element.hasAttribute("data-render-pending"); i++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+    const sheet = host.querySelector('[data-part="chart-sheet"]');
+    assert.ok(sheet, "the chart page's sheet is drawn");
+    const parts = {
+      headline: Boolean(sheet.querySelector('[data-part="chart-headline"]')),
+      subheader: Boolean(sheet.querySelector('[data-part="chart-subheader"]')),
+      source: Boolean(sheet.querySelector('[data-part="chart-source"]')),
+    };
+    host.remove();
+    return parts;
+  };
+  try {
+    const slides = compilePresentation(
+      `---
+kind: customer-pitch
+template: corporate
+title: Hosted charts
+---
+
+--- {#s-bare layout=title-content}
+# Bare
+::chart-asset{ref=ws/chart heading=false}
+
+--- {#s-full layout=title-content}
+# Full
+::chart-asset{ref=ws/chart}
+`,
+      contract,
+    ).tree.slides;
+    const references = {
+      ...refs,
+      embeds: [
+        {
+          reference: "ws/chart",
+          name: "chart-asset",
+          status: "published",
+          target: {
+            kind: "chart",
+            documentId: "chart",
+            revisionId: "pinned-chart",
+            publicationId: "chart-publication",
+            title: "Delivery",
+          },
+        },
+      ],
+    };
+    const drawn = await drawResolvedSlideEmbeds(slides, references);
+    const markup = slides
+      .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+      .filter((node) => node.type === "embed")
+      .map((node) => drawn.embed(node) ?? "");
+    assert.match(
+      markup[0],
+      /<slide-chart-sheet data-chart="chart-\d+" data-heading="false">/,
+    );
+    assert.match(markup[1], /<slide-chart-sheet data-chart="chart-\d+">/);
+    const key = /data-chart="(chart-\d+)"/.exec(markup[0])[1];
+    assert.deepEqual(await drawnSheet(key, "false"), {
+      headline: false,
+      subheader: false,
+      source: true,
+    });
+    assert.deepEqual(await drawnSheet(key), {
+      headline: true,
+      subheader: true,
+      source: true,
+    });
+    drawn.release();
+  } finally {
+    replacePartReader(previous);
+  }
+});
+
+test("a placed chart stored past three rows of parts is still drawn for readers (DG-562)", async () => {
+  const { replacePartReader } = await load(
+    "src/managed/figures/part-content.ts",
+  );
+  const { CHART_STARTERS } = await import("../../src/spec/chart-starters.mjs");
+  const { loadChart } = await import("../../src/spec/chart-source.mjs");
+  // Four full-width parts: four rows, one more than a save accepts.
+  const text = CHART_STARTERS["chart-only"].replace(
+    "parts:\n  - { id: chart, kind: chart, width: full }\n",
+    `parts:
+  - { id: chart, kind: chart, width: full }
+  - { id: one, kind: text, width: full, text: Row two }
+  - { id: two, kind: text, width: full, text: Row three }
+  - { id: three, kind: text, width: full, text: Row four }
+`,
+  );
+  assert.equal(loadChart(text).diagnostics[0]?.limit, "partRows");
+  const previous = replacePartReader({
+    async read() {
+      return { text, diagram: null, documentation: null, element: () => null };
+    },
+    peek: () => undefined,
+  });
+  try {
+    const slides = compilePresentation(
+      `---
+kind: customer-pitch
+template: corporate
+title: Hosted charts
+---
+
+--- {#s-rows layout=title-content}
+# Rows
+::chart-asset{ref=ws/chart}
+`,
+      contract,
+    ).tree.slides;
+    const drawn = await drawResolvedSlideEmbeds(slides, {
+      ...refs,
+      embeds: [
+        {
+          reference: "ws/chart",
+          name: "chart-asset",
+          status: "published",
+          target: {
+            kind: "chart",
+            documentId: "chart",
+            revisionId: "pinned-chart",
+            publicationId: "chart-publication",
+            title: "Delivery",
+          },
+        },
+      ],
+    });
+    const markup = slides
+      .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+      .filter((node) => node.type === "embed")
+      .map((node) => drawn.embed(node) ?? "");
+    const key = /data-chart="(chart-\d+)"/.exec(markup[0])[1];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const element = document.createElement("slide-chart-sheet");
+    element.dataset.chart = key;
+    host.append(element);
+    for (let i = 0; i < 40 && element.hasAttribute("data-render-pending"); i++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+    const sheet = host.querySelector('[data-part="chart-sheet"]');
+    assert.ok(sheet, "the chart is drawn, not refused as invalid");
+    assert.match(sheet.textContent, /Row four/);
+    host.remove();
+    drawn.release();
+  } finally {
+    replacePartReader(previous);
+  }
+});

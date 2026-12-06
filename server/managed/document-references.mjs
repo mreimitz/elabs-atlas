@@ -596,12 +596,22 @@ const SPECS = {
   },
   // DG-554: a saved chart, drawn as its own page draws it (`src/chart/chart-sheet.tsx`), with
   // the reference's own title, description and caption and a figure's width and alignment.
-  // A chart has no text a block could override, so no block form.
+  // A chart has no text a block could override, so no block form. DG-562: `heading=false`
+  // places it without the chart's headline and subheader, for this place only.
   "chart-asset": {
     ref: "ws",
-    keys: ["ref", "internal", ...REFERENCE_TEXT, "caption", "width", "align"],
+    keys: [
+      "ref",
+      "internal",
+      ...REFERENCE_TEXT,
+      "caption",
+      "width",
+      "align",
+      "heading",
+    ],
     required: ["ref"],
     leafOnly: true,
+    enums: { heading: DETAILS_ENUM },
   },
   internal: { keys: [], required: [], containerOnly: true },
   guidance: { keys: [], required: [], containerOnly: true },

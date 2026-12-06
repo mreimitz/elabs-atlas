@@ -129,7 +129,9 @@ const VALUE_FIXTURES = [
   [
     "bad-parts",
     "parts",
-    change((v) => v.parts.push({ id: "second", kind: "chart" })),
+    change(
+      (v) => (v.parts = [{ id: "words", kind: "text", text: "Only words" }]),
+    ),
   ],
   [
     "unknown-reference",
@@ -200,7 +202,17 @@ test("more rules: each refused with its code and path", () => {
     ["missing-prop", "parts", (v) => delete v.parts],
     ["bad-parts", "parts", (v) => (v.parts = [])],
     ["unknown-prop", "parts[0].phone", (v) => (v.parts[0].phone = "hide")],
-    ["not-in-enum", "parts[0].width", (v) => (v.parts[0].width = "half")],
+    [
+      "not-in-enum",
+      "parts[0].width",
+      (v) =>
+        v.parts.unshift({
+          id: "wide",
+          kind: "figure",
+          value: "below-count",
+          width: "full",
+        }),
+    ],
     ["bad-cell", "data.rows[0][0]", (v) => (v.data.rows[0][0] = "2026-13")],
     ["bad-cell", "data.rows[0][0]", (v) => (v.data.rows[0][0] = "2026-02-30")],
     ["bad-cell", "data.rows[0][1]", (v) => (v.data.rows[0][1] = 7)],
@@ -403,6 +415,13 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
           v.parts.push({ id: `text-${n}`, kind: "text", text: "More" });
       },
     ],
+    partRows: [
+      "parts",
+      (v) => {
+        for (let n = 0; n < CHART_LIMITS.partRows; n += 1)
+          v.parts.push({ id: `text-${n}`, kind: "text", text: "More" });
+      },
+    ],
     steps: [
       "steps",
       (v) => {
@@ -537,7 +556,11 @@ test("normalize fills every default", () => {
     text: {
       headline: { text: "", show: true },
       subheader: { text: "", show: true },
+      note: { text: "", show: true },
       source: { text: "", show: true },
+      byline: { text: "", show: true },
+      download: { show: false },
+      logo: { show: false },
     },
     parts: [{ id: "chart", kind: "chart", width: "full" }],
     steps: [],
@@ -685,11 +708,13 @@ test("only a dotted lower-case name in braces is a placeholder", () => {
   assert.deepEqual(placeholdersIn(7), []);
 });
 
-test("the three starters are valid line charts on the same sample", () => {
+test("the starters are valid line charts on the same sample", () => {
   assert.deepEqual(Object.keys(CHART_STARTERS), [
     "chart-only",
     "figures-above",
     "figures-and-note",
+    "two-charts",
+    "small-charts",
   ]);
   assert.deepEqual(
     Object.keys(CHART_STARTER_LABELS),
@@ -715,5 +740,7 @@ test("the three starters are valid line charts on the same sample", () => {
       "chart",
       "text",
     ],
+    "two-charts": ["figure", "figure", "figure", "figure", "chart", "chart"],
+    "small-charts": ["chart", "chart", "chart", "chart"],
   });
 });

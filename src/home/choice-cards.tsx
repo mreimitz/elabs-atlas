@@ -38,6 +38,11 @@ export interface ChoiceCard<Id extends string> {
    * arrow keys skip it, and a click reports it through `onRefuse`.
    */
   unavailable?: { badge: string };
+  /**
+   * DG-555: a badge on a card that can be chosen (for example "Fits your data"); a card that is
+   * unavailable shows its own badge instead.
+   */
+  mark?: string;
 }
 
 export function ChoiceCards<Id extends string>({
@@ -162,6 +167,14 @@ export function ChoiceCards<Id extends string>({
               {card.unavailable ? (
                 <Badge variant="secondary" className={CHOICE_CARD.badge}>
                   {card.unavailable.badge}
+                </Badge>
+              ) : card.mark ? (
+                <Badge
+                  variant="success"
+                  data-slot="choice-card-mark"
+                  className="absolute end-3.5 top-3.5 z-10 px-1.5 py-0 text-eyebrow"
+                >
+                  {card.mark}
                 </Badge>
               ) : null}
             </button>

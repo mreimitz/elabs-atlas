@@ -1013,6 +1013,7 @@ function SourcePane({
           insertPicture: inserts?.insertPicture ?? none,
           insertReference: inserts?.insertReference ?? none,
           ...(inserts?.insertBlock ? { insertBlock: inserts.insertBlock } : {}),
+          ...(inserts?.insertChart ? { insertChart: inserts.insertChart } : {}),
         }),
       );
     refresh();

@@ -8,7 +8,10 @@ export {
   documentStartOptions,
 } from "../../../src/home/document-create-start";
 export { CREATE_LABELS } from "../../../src/home/create-dialog";
-export { loadDocumentTemplates } from "../../../src/managed/document-create-templates";
+export {
+  loadChartTemplates,
+  loadDocumentTemplates,
+} from "../../../src/managed/document-create-templates";
 export {
   documentCreateBody,
   managedCreateTarget,

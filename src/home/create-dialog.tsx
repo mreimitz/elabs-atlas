@@ -130,7 +130,12 @@ import { DialogShell } from "../shell/dialog-shell";
 import { assetKind } from "../managed/asset-kinds";
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { CHART_LABELS } from "../managed/charts/labels";
-import { chartStartText } from "../managed/charts/chart-start";
+import {
+  ChartFormFields,
+  ChartStartFields,
+  useChartCreate,
+  type ChartTemplate,
+} from "../chart/chart-create";
 import {
   WhiteboardStarterPicker,
   whiteboardStartText,
@@ -436,7 +441,12 @@ export interface ChartCreation {
   folders(selected: string): readonly FolderNode[];
   /** The line under Folder. */
   savesAs: string;
-  /** Create it with `text` as the first revision. Throws on failure. */
+  /**
+   * DG-555: the charts of Public › Templates, offered after the three arrangements (read once
+   * per opening of the step). A failure leaves only the arrangements.
+   */
+  templates?(): Promise<ChartTemplate[]>;
+  /** Create it with `text` as the first revision (the preview's exact text). Throws on failure. */
   create(input: {
     name: string;
     folder: string;
@@ -644,8 +654,14 @@ function CreateDialogContent({
   // DG-533: the Whiteboard step: the start (blank first) and the templates, read lazily the
   // first time the step is shown (null until then).
   const isWhiteboard = making === "whiteboard" && whiteboards !== undefined;
-  // DG-554: the Chart step: a name and a folder; the chart is made from the default starter.
+  // DG-554: the Chart step. DG-555: the reader's question, the form, how it starts (an
+  // arrangement or a house template, read lazily the first time the step is shown) and the
+  // author's own data.
   const isChart = making === "chart" && charts !== undefined;
+  const [chartTemplates, setChartTemplates] = useState<ChartTemplate[] | null>(
+    null,
+  );
+  const chartStep = useChartCreate(chartTemplates ?? []);
   const [boardStart, setBoardStart] = useState("blank");
   const [boardTemplates, setBoardTemplates] = useState<
     DocumentTemplate[] | null
@@ -738,6 +754,17 @@ function CreateDialogContent({
       cancelled = true;
     };
   }, [isWhiteboard, boardTemplates, whiteboards]);
+  useEffect(() => {
+    if (!isChart || chartTemplates !== null) return;
+    let cancelled = false;
+    // No listing, or a failed one: only the arrangements are offered.
+    void (charts?.templates?.() ?? Promise.resolve([] as ChartTemplate[]))
+      .catch(() => [] as ChartTemplate[])
+      .then((list) => !cancelled && setChartTemplates(list));
+    return () => {
+      cancelled = true;
+    };
+  }, [isChart, chartTemplates, charts]);
   useEffect(() => {
     if (focusCreate === 0) return;
     document
@@ -910,12 +937,14 @@ function CreateDialogContent({
           designData?.documentDesigns.find((design) => design.isDefault)
             ?.name ?? null,
         );
+  const chartMade = isChart ? chartStep.textFor(trimmed || "Untitled") : null;
+  const chartText = chartMade?.text ?? "";
+  const chartError = chartMade?.error ?? "";
   const preview = useMemo(() => {
     if (isChart)
-      return {
-        text: chartStartText(trimmed || "Untitled"),
-        error: null as string | null,
-      };
+      return chartError
+        ? { text: null, error: chartError as string | null }
+        : { text: chartText, error: null as string | null };
     if (isWhiteboard)
       return {
         text: whiteboardStartText(
@@ -986,6 +1015,8 @@ function CreateDialogContent({
     boardTemplates,
     boardStart,
     isChart,
+    chartText,
+    chartError,
   ]);
   // While the designs load nothing is written yet; several without a default wait for a pick. A
   // story with no design to name cannot be saved at all (a document can: it prints plain).
@@ -1425,7 +1456,9 @@ function CreateDialogContent({
             </>
           ) : null}
         </div>
-        {isChart ? null : isWhiteboard ? (
+        {isChart ? (
+          <ChartFormFields step={chartStep} titleEnd={keysHint} />
+        ) : isWhiteboard ? (
           <WhiteboardStarterPicker
             titleEnd={keysHint}
             templates={boardTemplates ?? []}
@@ -1622,7 +1655,9 @@ function CreateDialogContent({
           ) : null}
         </div>
 
-        {isWhiteboard || isChart ? null : isStory ? (
+        {isChart ? (
+          <ChartStartFields step={chartStep} />
+        ) : isWhiteboard ? null : isStory ? (
           storyDesignWaits && storyChoice === "linear-deck" ? (
             <StoryLinearDeckLoading set={storySet} slideKind={slideKind} />
           ) : (

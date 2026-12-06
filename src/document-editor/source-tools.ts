@@ -56,6 +56,8 @@ export interface SourceToolContext {
   insertReference: () => void;
   /** DG-165: inserts one of the document's blocks; absent: no Block… choice. */
   insertBlock?: () => void;
+  /** DG-555: Insert › Chart makes a new saved chart and places it; absent: the chart block. */
+  insertChart?: () => void;
 }
 
 /**
@@ -64,7 +66,7 @@ export interface SourceToolContext {
  */
 export type SourceInserts = Pick<
   SourceToolContext,
-  "insertPicture" | "insertReference" | "insertBlock"
+  "insertPicture" | "insertReference" | "insertBlock" | "insertChart"
 >;
 
 /** The context for the editor as it is now (the page rebuilds it on every cursor change). */
@@ -489,7 +491,9 @@ export function sourceToolGroups(): ToolGroup<SourceToolContext>[] {
               label,
               icon,
               run: (c: SourceToolContext) =>
-                insertBlockAfterLine(c.editor, brandBlockSource(name)),
+                name === "chart" && c.insertChart
+                  ? c.insertChart()
+                  : insertBlockAfterLine(c.editor, brandBlockSource(name)),
             })),
           ],
         },

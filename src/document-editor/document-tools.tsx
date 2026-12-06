@@ -232,6 +232,11 @@ export interface DocumentToolContext {
   insertReference(): void;
   /** DG-165: starts a block insert (the page's Blocks); absent: no Block… choice. */
   insertBlock?(): void;
+  /**
+   * DG-555: Insert › Chart makes a new saved chart and places it (`::chart-asset`). Absent: the
+   * chart block with its starter content, as before (a page that saves no charts).
+   */
+  insertChart?(): void;
   /** DG-161: opens the media editor for the selected picture or figure (DG-177: any reference). */
   openMedia(): void;
   /**
@@ -1421,7 +1426,9 @@ export function documentToolGroups(): ToolGroup<DocumentToolContext>[] {
               group: t.insertData,
               aliases: [name],
               run: (c: DocumentToolContext) =>
-                dispatch(c, insertBrandBlock(c.state, name)),
+                name === "chart" && c.insertChart
+                  ? c.insertChart()
+                  : dispatch(c, insertBrandBlock(c.state, name)),
             })),
           ],
         },

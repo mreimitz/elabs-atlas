@@ -35,6 +35,7 @@ import type { DiagramDependencySelection } from "./client";
 import {
   loadDiagramTemplates,
   loadDocumentTemplates,
+  loadChartTemplates,
   loadWhiteboardTemplates,
   type DiagramTemplate,
 } from "./document-create-templates";
@@ -312,13 +313,16 @@ const managedWhiteboards: WhiteboardCreation = {
 /**
  * DG-554: the Chart step. A chart is saved where a document is (never under Catalog), made from
  * the default starter with the author's name as its title, and created with the generic create.
- * It opens in view: the chart page is read only until its editor arrives.
+ * It opens in view: the chart page is read only until its editor arrives. DG-555: made from the
+ * Create step's question, form, start (an arrangement or a chart of Public › Templates) and data.
  */
 const managedCharts: ChartCreation = {
   allowed: managedDocuments.allowed,
   initialFolder: managedDocuments.initialFolder,
   folders: managedDocuments.folders,
   savesAs: MANAGED_CREATE_LABELS.chartSavesAs,
+  templates: () =>
+    loadChartTemplates(managedClient(), knownFolders(managedNavStore.get())),
   async create({ name, folder, text }): Promise<CreateResult> {
     if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
       throw new Error(

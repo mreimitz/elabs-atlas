@@ -1,18 +1,28 @@
 /**
- * DG-554: creating a chart from the Create dialog.
+ * DG-554, DG-555: creating a chart from the Create dialog.
  *
- * An author picks Chart in the Create dialog's kind toggle, names it, chooses an empty Personal
- * folder and creates it. The chart opens on its read-only page with the sheet drawn from the
- * default starter (`chart-only`): its headline is the starter's. The server holds a chart of
- * that name in that folder, and the drawn sheet is the same after a reload. The chart editor is
- * not part of this step; its own item owns it.
+ * An author picks Chart in the Create dialog's kind toggle. The chart step opens in the same
+ * dialog: the reader's questions beside the chosen question's form cards (a form not built yet
+ * badged "Coming next"), a search that finds a form by another name (bridge finds Waterfall),
+ * the three arrangements under Start from, and a field for pasted data. Pasting a small table
+ * opens "Fits your data": the fitting cards carry the mark and the status line says why the
+ * chosen form fits. The author names the chart, chooses an empty Personal folder and creates
+ * it. The chart opens on its page with the sheet drawn from the pasted data: its headline is
+ * the chart's name. The server holds a chart of that name in that folder carrying the pasted
+ * columns, and the drawn sheet is the same after a reload. Editing the chart is not part of
+ * this step; its own item owns it.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 
 const SUBMIT = "Create chart and open";
-/** The headline the default starter (`chart-only`) draws. */
-const HEADLINE = "2 of 6 regions ended the year below the 90 % target";
+/** A small table as a person pastes it from a spreadsheet: a date column and two series. */
+const PASTED = [
+  "Month,Orders,Returns",
+  "2025-01,120,14",
+  "2025-02,135,11",
+  "2025-03,160,9",
+].join("\n");
 
 export async function runChartCreateWalk(
   origin,
@@ -58,6 +68,53 @@ export async function runChartCreateWalk(
   await verify(`${who}: Chart is chosen`, () =>
     expect(chartKind).toHaveAttribute("aria-checked", "true"),
   );
+  const step = create.locator('[data-part="chart-create"]');
+  await verify(
+    `${who}: the chart step shows the reader's questions and their form cards`,
+    async () => {
+      await expect(step).toBeVisible({ timeout: 30000 });
+      await expect(step.locator('[data-question="change"]')).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      await expect(step.locator('[data-form="line"]')).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(step.locator('[data-form="slope"]')).toContainText(
+        "Coming next",
+      );
+    },
+  );
+  await verify(`${who}: Start from offers the three arrangements`, async () => {
+    for (const start of ["chart-only", "figures-above", "figures-and-note"])
+      await expect(create.locator(`[data-starter="${start}"]`)).toBeVisible();
+  });
+  const search = step.locator("[data-form-search]");
+  await search.fill("bridge");
+  await verify(`${who}: searching "bridge" finds the waterfall`, () =>
+    expect(step.locator('[data-form="waterfall"]')).toBeVisible(),
+  );
+  await search.fill("");
+  await create
+    .getByRole("textbox", { name: "Your data", exact: true })
+    .fill(PASTED);
+  await verify(
+    `${who}: pasted data opens "Fits your data", marks the line and says why`,
+    async () => {
+      await expect(step.locator('[data-question="fits"]')).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      await expect(
+        step.locator('[data-form="line"] [data-slot="choice-card-mark"]'),
+      ).toHaveText("Fits your data");
+      await expect(
+        step.locator('[data-part="chart-create-status"]'),
+      ).toContainText("line fits");
+    },
+  );
+  await shot(author, "chart-create-step");
   await create.getByRole("textbox", { name: /^Name/ }).fill(title);
   const picker = create.locator('[data-slot="folder-picker"]');
   await picker.click();
@@ -86,9 +143,22 @@ export async function runChartCreateWalk(
       title: stored.body?.title,
     })}`,
   );
+  const head = await api(
+    author,
+    "GET",
+    `/api/v1/documents/${id}/revisions/${stored.body?.headRevisionId}`,
+  );
+  const text = String(head.body?.yaml ?? "");
+  check(
+    `${who}: the stored chart carries the pasted columns and figures`,
+    ["Orders", "Returns", "2025-03", "160"].every((part) =>
+      text.includes(part),
+    ),
+    text.slice(0, 400),
+  );
   const drawn = (when) =>
     verify(
-      `${who}: ${when} the chart's sheet is drawn with the starter's headline`,
+      `${who}: ${when} the chart's sheet is drawn with the chart's name as headline`,
       async () => {
         const view = author.locator('[data-slot="chart-asset-view"]');
         await expect(view).toHaveAttribute("data-state", "ready", {
@@ -97,7 +167,7 @@ export async function runChartCreateWalk(
         const sheet = view.locator('[data-part="chart-sheet"]');
         await expect(sheet).toBeVisible({ timeout: 60000 });
         await expect(sheet.locator('[data-part="chart-headline"]')).toHaveText(
-          HEADLINE,
+          title,
         );
       },
     );

@@ -70,6 +70,10 @@ import { createPickerSession, type PickerSession } from "./picker-session";
 import { createReferenceProvider } from "./provider";
 import { insertPickedSource } from "./source-mention";
 import { BlockInsertDialog } from "../block-insert-dialog"; // DG-165
+import {
+  ChartInsertDialog,
+  chartAssetDirective,
+} from "../charts/chart-insert-dialog"; // DG-555
 import { blockRefOf } from "../document-blocks";
 import { SourceMentionMenu } from "./source-mention-menu";
 import { createInsertionRecord } from "./title-decorations";
@@ -344,6 +348,12 @@ export default function AuthoringAids({
     line: number;
   } | null>(null);
   const blocksOf = shown?.document.kind === "doc" ? selfId : undefined;
+  // DG-555: Insert › Chart saves a new chart in the document's folder, opened for the caret's line.
+  const chartFolder = shown?.document.folderId;
+  const [chartInsert, setChartInsert] = useState<{
+    editor: MonacoCodeEditor;
+    line: number;
+  } | null>(null);
   const onInsertsRef = useRef(onInserts);
   onInsertsRef.current = onInserts;
   useEffect(() => {
@@ -360,9 +370,19 @@ export default function AuthoringAids({
             },
           }
         : {}),
+      ...(chartFolder
+        ? {
+            insertChart: () => {
+              const line = editor.getPosition()?.lineNumber ?? 1;
+              host.later(() =>
+                afterMenusClose(() => setChartInsert({ editor, line })),
+              );
+            },
+          }
+        : {}),
     });
     return () => onInsertsRef.current?.(null);
-  }, [host, editor, blocksOf]);
+  }, [host, editor, blocksOf, chartFolder]);
   useEffect(() => {
     const pending = timers.current;
     return () => {
@@ -612,6 +632,22 @@ export default function AuthoringAids({
         onClose={() => setPicker(null)}
         onInsert={insertPicked}
       />
+      {chartFolder ? (
+        <ChartInsertDialog
+          open={chartInsert !== null}
+          folderId={chartFolder}
+          onClose={() => setChartInsert(null)}
+          onCreated={(id) => {
+            if (!chartInsert) return;
+            insertPickedSource(
+              chartInsert.editor,
+              chartInsert.line,
+              chartAssetDirective(id),
+              SOURCE,
+            );
+          }}
+        />
+      ) : null}
       {blocksOf ? (
         <BlockInsertDialog
           documentId={blocksOf}

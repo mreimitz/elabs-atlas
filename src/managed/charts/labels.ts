@@ -6,11 +6,13 @@ export const CHART_LABELS = Object.freeze({
   /** The Create dialog's kind segment. */
   kind: "Chart",
   /** What the Create dialog says it makes. */
-  description: "A chart with a headline, made from a starter.",
+  description:
+    "Start from the reader's question: choose a form and how it starts, and paste your own data if you have it.",
   /** The Create dialog's primary button. */
   submit: "Create chart and open",
   /** What a screen reader hears when the kind is picked. */
-  announce: "Chart selected. A chart with a headline, made from a starter.",
+  announce:
+    "Chart selected. Start from the reader's question: choose a form and how it starts, and paste your own data if you have it.",
   /** The line under Folder, after "Saved as a chart in this folder." */
   folderRefused:
     "Charts are saved with diagrams, never under Components or Catalog.",

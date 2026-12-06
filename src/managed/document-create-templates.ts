@@ -165,6 +165,17 @@ export function loadWhiteboardTemplates(
 }
 
 /**
+ * DG-555: the readable `chart` documents of the Templates folder, as `loadDocumentTemplates`
+ * reads `doc` ones; the chart Create step offers them after its three arrangements.
+ */
+export function loadChartTemplates(
+  client: TemplateReader,
+  known: readonly ManagedFolder[] = [],
+): Promise<DocumentTemplate[]> {
+  return loadTemplates(client, known, "chart", (template) => template);
+}
+
+/**
  * DG-228 D2: the readable `story` documents of the Templates folder (the narrative starters)
  * and its `story-template` documents (the brand templates `from: outline` reads), as
  * `loadDocumentTemplates` reads `doc` ones.

@@ -442,6 +442,7 @@ import { runSourceEditorRecoveryWalk } from "./managed-source-editor-recovery-wa
 import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
+import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
@@ -39344,9 +39345,11 @@ function lineInPlot(chart) {
 }
 
 /**
- * Step 21t (DG-162): `admin` inserts a hero, a chart and a data table from the visual editor's
- * Insert menu, in Light and again in Dark, each theme on its own document: each block
- * arrives with its starter content and autosaves. Their in-place forms then change the hero's
+ * Step 21t (DG-162): `admin` inserts a hero and a data table from the visual editor's Insert
+ * menu around a chart block the document already holds, in Light and again in Dark, each theme
+ * on its own document: each block arrives with its starter content and autosaves. Insert /
+ * Chart opens the step that makes a chart asset (DG-555) and Cancel closes it with nothing
+ * inserted. Their in-place forms then change the hero's
  * title, the chart's type and data, and the table's caption and rows; the saved text, the
  * editor and the preview follow (the chart as an SVG with its marks, the table with every row).
  * The dark document reopened draws the three blocks again and its hero's subtitle is edited
@@ -39359,6 +39362,17 @@ async function brandBlocksWalk(origin, { admin, adminName }) {
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E blocks ${suffix}`;
   const intro = `The blocks start here ${suffix}.`;
+  const tail = `The blocks end here ${suffix}.`;
+  // DG-555: Insert / Chart now makes a chart asset, so the inline chart block (whose editor
+  // this walk drives) is written into the document, between the paragraphs.
+  const inlineChart = [
+    `:::chart{id="chart-${suffix.slice(0, 6)}" type="bar" title="Revenue by region"}`,
+    "Region,2024,2025",
+    "North,120,140",
+    "South,90,110",
+    "West,60,85",
+    ":::",
+  ].join("\n");
   const heroTitle = `Hero ${suffix}`;
   const heroSubtitle = `Dark subtitle ${suffix}`;
   const caption = `Owners ${suffix}`;
@@ -39374,7 +39388,7 @@ async function brandBlocksWalk(origin, { admin, adminName }) {
       folderId: diagramsFolder?.id,
       title: named,
       kind: "doc",
-      yaml: `# ${named}\n\n${intro}\n`,
+      yaml: `# ${named}\n\n${intro}\n\n${inlineChart}\n\n${tail}\n`,
       schemaVersion: "1",
       dependencySelections: [],
     });
@@ -39499,21 +39513,26 @@ async function brandBlocksWalk(origin, { admin, adminName }) {
       await expect(admin.locator('[role="menu"]')).toHaveCount(0, {
         timeout: 10000,
       });
+      // The data table goes after the written chart, at the closing paragraph.
+      if (name === "datatable")
+        await visual.locator(".ProseMirror").getByText(tail).click();
       await admin.locator('[data-tool="insert"]:visible').first().click();
       await admin.locator(`[data-tool-choice="insert-${name}"]`).click();
-      // DG-196: Insert / Chart opens the chart editor; Insert chart keeps the starter chart.
+      // DG-555: Insert / Chart opens the step that makes a chart asset (chartInsertWalk walks
+      // it); Cancel closes it with nothing inserted.
       if (name === "chart")
         await verify(
-          `${who} (${theme}): Insert / Chart opens the chart editor, and Insert chart closes it`,
+          `${who} (${theme}): Insert / Chart opens Insert a new chart, and Cancel closes it`,
           async () => {
-            const inserting = admin.locator(
-              '[role="dialog"][data-slot="atlas-chart-editor"]',
-            );
+            const inserting = admin.getByRole("dialog", {
+              name: "Insert a new chart",
+            });
             await expect(inserting).toBeVisible({ timeout: 30000 });
-            await admin
-              .locator('[data-slot="atlas-chart-editor-apply"]')
-              .click();
+            await inserting.getByRole("button", { name: "Cancel" }).click();
             await expect(inserting).toBeHidden({ timeout: 10000 });
+            await expect(
+              visual.locator('[data-slot="atlas-brand-block"]'),
+            ).toHaveCount(2);
           },
         );
       await verify(
@@ -61113,13 +61132,14 @@ async function blockEditorShellWalk(origin, { admin, adminName }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 21y3: the chart editor's tabs, on a chart inserted into a document (DG-196).
+// Step 21y3: the chart editor's tabs, on a chart block in a document (DG-196).
 // ---------------------------------------------------------------------------
 
 /**
  * Step 21y3 (DG-196): the chart editor on the block editor's dialog, in Light and
- * Dark at 1440×900, each round on its own document:
- * a. Insert / Chart opens the editor on Type with Bar chosen and Insert chart in the footer;
+ * Dark at 1440×900, each round on its own document holding the starter chart block:
+ * a. the chart's Edit opens the editor on Type with Bar chosen and Save chart in the footer
+ *    (DG-555: Insert / Chart makes a chart asset, chartInsertWalk);
  *    Data, Refine, Annotate and Layout open without choosing a type, each beside the preview.
  * b. On Data the grid reaches the bottom of the left column; three pasted rows reach the
  *    preview within 500 ms of the paste, the first row read as the column names.
@@ -61184,7 +61204,9 @@ async function chartEditorTabsWalk(origin, { admin, adminName }) {
         folderId: diagramsFolder?.id,
         title: docTitle,
         kind: "doc",
-        yaml: `# ${docTitle}\n\n${intro}\n`,
+        // DG-555: Insert / Chart makes a chart asset now; the document holds the starter
+        // chart block this editor edits.
+        yaml: `# ${docTitle}\n\n${intro}\n\n:::chart{id="chart-${suffix.slice(0, 6)}" type="bar" title="Revenue by region"}\nRegion,2024,2025\nNorth,120,140\nSouth,90,110\nWest,60,85\n:::\n`,
         schemaVersion: "1",
         dependencySelections: [],
       });
@@ -61222,12 +61244,20 @@ async function chartEditorTabsWalk(origin, { admin, adminName }) {
         await appliedTheme(admin),
       );
 
-      // a. Insert / Chart opens the editor on Type; every tab opens beside the preview.
-      await visual.locator(".ProseMirror").getByText(intro).click();
-      await admin.locator('[data-tool="insert"]:visible').first().click();
-      await admin.locator('[data-tool-choice="insert-chart"]').click();
+      // a. The chart's Edit opens the editor on Type; every tab opens beside the preview.
+      await (
+        await openBlockMenu(
+          admin,
+          visual.locator(
+            '[data-slot="atlas-brand-block"][data-directive="chart"]',
+          ),
+          "Chart",
+        )
+      )
+        .getByRole("menuitem", { name: "Edit" })
+        .click();
       await verify(
-        `${round}: Insert / Chart opens the chart editor on Type with Bar chosen and Insert chart in the footer`,
+        `${round}: the chart's Edit opens the chart editor on Type with Bar chosen and Save chart in the footer`,
         async () => {
           await expect(editor).toBeVisible({ timeout: 30000 });
           await expect(slot("tab-type")).toHaveAttribute(
@@ -61237,7 +61267,7 @@ async function chartEditorTabsWalk(origin, { admin, adminName }) {
           await expect(
             editor.locator('[data-chart][aria-checked="true"]'),
           ).toHaveAttribute("data-chart", "bar");
-          await expect(slot("apply")).toHaveText("Insert chart");
+          await expect(slot("apply")).toHaveText("Save chart");
           await expect(slot("apply-keep")).toHaveText("Apply");
         },
       );
@@ -98176,9 +98206,10 @@ async function whiteboardCreateWalk(origin, people) {
 }
 
 /**
- * DG-554: an author creates a chart from the Create dialog into an empty folder; it opens on its
- * read-only page with the sheet drawn from the default starter, headline included, and is the
- * same after a reload (scripts/tests/helpers/chart-create-walk.mjs).
+ * DG-554, DG-555: an author creates a chart from the Create dialog's chart step (questions, form
+ * cards, search, arrangements, pasted data with Fits your data) into an empty folder; it opens
+ * on its page with the sheet drawn from the pasted data, its name as headline, and is the same
+ * after a reload (scripts/tests/helpers/chart-create-walk.mjs).
  */
 async function chartCreateWalk(origin, people) {
   await runChartCreateWalk(origin, {
@@ -98189,6 +98220,24 @@ async function chartCreateWalk(origin, people) {
     shot,
     homeActions,
     personalRootId,
+  });
+}
+
+/**
+ * DG-555: a document's Insert / Chart opens the chart step, creates a chart asset in the
+ * document's folder and places `::chart-asset` after the caret's paragraph; the saved document
+ * pins the chart and its reading view draws it (scripts/tests/helpers/chart-insert-walk.mjs).
+ */
+async function chartInsertWalk(origin, people) {
+  await runChartInsertWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    openDocumentEditor,
+    headOf,
   });
 }
 
@@ -102364,6 +102413,7 @@ function walkSteps(origin) {
     // DG-533: create a whiteboard (K14) and read one on a touch phone (K15).
     adminAndReader(whiteboardCreateWalk),
     admin(chartCreateWalk),
+    admin(chartInsertWalk),
     admin(chartPlaceWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     admin(chartStoryWalk, starter),

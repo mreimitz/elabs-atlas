@@ -152,6 +152,11 @@ export interface VisualEditorHooks {
   /** DG-165: inserts one of the document's blocks (or a new one); without it no Block… shows. */
   insertBlock?: (handle: AtlasEditorHandle) => void;
   /**
+   * DG-555: Insert › Chart: makes a new saved chart and places it at the caret. Without it the
+   * chart block with its starter content is inserted, as before.
+   */
+  insertChart?: (handle: AtlasEditorHandle) => void;
+  /**
    * DG-195: the reference list and preview the settings window's Replace step draws inside its
    * own dialog (DG-177's "Change…" opened the picker as a second dialog). A component: give one
    * for the editor's life.
@@ -691,6 +696,9 @@ function Surface({
             insertReference: () => hooks?.insertReference?.(handle, openMedia),
             ...(hooks?.insertBlock
               ? { insertBlock: () => hooks.insertBlock?.(handle) }
+              : {}),
+            ...(hooks?.insertChart
+              ? { insertChart: () => hooks.insertChart?.(handle) }
               : {}),
             openMedia,
             ...(hooks?.ReferenceList ? { replaceReference } : {}),

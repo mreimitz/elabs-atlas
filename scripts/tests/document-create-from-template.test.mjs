@@ -297,6 +297,23 @@ test("the loader reads the Templates folder's doc documents with their text", as
   assert.equal(known.calls.area, 0);
 });
 
+// DG-555: the chart Create step offers the Templates folder's charts after its arrangements.
+test("the chart loader reads the Templates folder's charts with their text", async () => {
+  const items = [
+    { id: "a", title: "Alpha", kind: "doc" },
+    { id: "k", title: "Delivery chart", kind: "chart" },
+    { id: "w", title: "A board", kind: "whiteboard" },
+  ];
+  const client = reader({
+    items,
+    texts: { a: "# A\n", k: "chart: 1\n", w: "whiteboard: 1\n" },
+  });
+  const list = await ui.loadChartTemplates(client);
+  assert.deepEqual(list, [
+    { id: "k", title: "Delivery chart", text: "chart: 1\n" },
+  ]);
+});
+
 test("a failed listing throws so the dialog can offer only outlines", async () => {
   await assert.rejects(
     ui.loadDocumentTemplates(reader({ items: [], texts: {}, failList: true })),

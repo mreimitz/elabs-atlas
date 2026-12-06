@@ -87,7 +87,11 @@ export function VisualPane({
   const { head, body } = useMemo(() => splitBody(text), [text]);
   const headRef = useRef(head);
   headRef.current = head;
-  const inserts = useVisualInserts(shown?.document.id ?? null, readOnly);
+  const inserts = useVisualInserts(
+    shown?.document.id ?? null,
+    readOnly,
+    shown?.document.folderId ?? null,
+  );
   const onChange = useCallback((next: string) => {
     markdownTextActions.setText(joinBody(headRef.current, next));
   }, []);

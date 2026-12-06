@@ -58,6 +58,10 @@ import {
 import { afterMenusClose } from "./reference-picker/after-menus";
 import { insertDirective } from "./reference-picker/insert-directive";
 import { BlockInsertDialog } from "./block-insert-dialog"; // DG-165
+import {
+  ChartInsertDialog,
+  chartAssetDirective,
+} from "./charts/chart-insert-dialog"; // DG-555
 import { blockRefOf } from "./document-blocks";
 import { useMentionResults } from "./reference-picker/use-mentions";
 import { managedEditing } from "./editing/use-managed-editing";
@@ -235,6 +239,8 @@ function attachPicture(
 export function useVisualInserts(
   documentId: string | null,
   readOnly: boolean,
+  /** DG-555: the document's folder, where Insert › Chart saves a new chart. */
+  folderId: string | null = null,
 ): {
   hooks: VisualEditorHooks;
   plugins: MilkdownPlugin[];
@@ -257,6 +263,10 @@ export function useVisualInserts(
   const [blockPicker, setBlockPicker] = useState<AtlasEditorHandle | null>(
     null,
   );
+  // DG-555: Insert › Chart, opened for one editor.
+  const [chartInsert, setChartInsert] = useState<AtlasEditorHandle | null>(
+    null,
+  );
   const live = useRef({ documentId, readOnly });
   live.current = { documentId, readOnly };
 
@@ -273,6 +283,7 @@ export function useVisualInserts(
       insertReference: (handle, inserted) =>
         afterMenusClose(() => setPicker({ handle, inserted })),
       insertBlock: (handle) => afterMenusClose(() => setBlockPicker(handle)),
+      insertChart: (handle) => afterMenusClose(() => setChartInsert(handle)),
       // DG-195: the settings window's Replace step: the picker's list and preview, in place.
       ReferenceList: function ReferenceList({ onChoice }: ReferenceListProps) {
         return (
@@ -381,6 +392,17 @@ export function useVisualInserts(
               name: "block",
               attributes: { ref: blockRefOf(blockId) },
             });
+          }}
+        />
+      ) : null}
+      {folderId ? (
+        <ChartInsertDialog
+          open={chartInsert !== null}
+          folderId={folderId}
+          onClose={() => setChartInsert(null)}
+          onCreated={(id) => {
+            if (chartInsert)
+              insertDirective(chartInsert, chartAssetDirective(id));
           }}
         />
       ) : null}

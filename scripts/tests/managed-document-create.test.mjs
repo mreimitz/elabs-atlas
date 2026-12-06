@@ -21,6 +21,7 @@ import {
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { newChartText } from "../../src/chart/chart-create-model.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const storage = new Map();
@@ -434,10 +435,9 @@ test("a whiteboard is refused client-side in Catalog without a request", async (
 
 // DG-554: the Chart step creates through the generic create, kind `chart`, the default
 // starter under the author's title, and opens the chart in view (its editor arrives later).
+// DG-555: the text is the Create step's (`newChartText`), here with nothing else chosen.
 test("creating a chart sends the chart body made from the default starter and opens it in view", async () => {
-  const { chartStartText } =
-    await import("../../src/managed/charts/chart-start.ts");
-  const text = chartStartText("Delivery by region");
+  const { text } = newChartText({ name: "Delivery by region" });
   const loaded = loadChart(text);
   assert.deepEqual(loaded.diagnostics, []);
   assert.equal(loaded.chart.title, "Delivery by region");

@@ -12,6 +12,7 @@ import {
   CREATE_LABELS,
   type CreateResult,
   type StoryCreation,
+  type WhiteboardCreation,
   type DocumentCreation,
   type CreateSources,
   type CreateTarget,
@@ -33,6 +34,7 @@ import type { DiagramDependencySelection } from "./client";
 import {
   loadDiagramTemplates,
   loadDocumentTemplates,
+  loadWhiteboardTemplates,
   type DiagramTemplate,
 } from "./document-create-templates";
 import type { DocumentTemplate } from "./document-kinds";
@@ -57,6 +59,7 @@ export const MANAGED_CREATE_LABELS = {
    */
   componentSavesAs: "Saved as a component in this folder.",
   documentSavesAs: "Saved as a document in this folder.",
+  whiteboardSavesAs: "Saved as a whiteboard in this folder.",
 } as const;
 
 /**
@@ -271,10 +274,44 @@ const managedStories: StoryCreation = {
   },
 };
 
+/**
+ * DG-533: the Whiteboard step. A whiteboard is saved where a document is (never under Catalog),
+ * made from a starter (blank first) or a whiteboard of Public › Templates with the author's name
+ * as its title, and created with the generic create. It opens in view: the board view is read
+ * only until its editor (DG-534).
+ */
+const managedWhiteboards: WhiteboardCreation = {
+  allowed: managedDocuments.allowed,
+  initialFolder: managedDocuments.initialFolder,
+  folders: managedDocuments.folders,
+  savesAs: MANAGED_CREATE_LABELS.whiteboardSavesAs,
+  templates: () =>
+    loadWhiteboardTemplates(
+      managedClient(),
+      knownFolders(managedNavStore.get()),
+    ),
+  async create({ name, folder, text }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A whiteboard cannot be saved under Catalog; choose another folder.",
+      );
+    const created = await managedClient().createDocument({
+      folderId: folder,
+      title: name,
+      kind: "whiteboard",
+      yaml: text,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    return afterCreate(folder, created.id, "view");
+  },
+};
+
 /** Expand and refresh the folder, then open the new document for editing (DG-311: also a product's New…). */
 export function afterCreate(
   folderId: string,
   documentId: string,
+  mode: "edit" | "view" = "edit",
 ): { open: () => void } {
   const { rootId } = snapshot();
   if (folderId !== rootId) managedNavActions.toggle(folderId, true);
@@ -282,7 +319,7 @@ export function afterCreate(
   const path = managedPath(documentId);
   return {
     open: () => {
-      openDoc(path, { mode: "edit" });
+      openDoc(path, { mode });
       focusDocTab(path);
     },
   };
@@ -396,4 +433,7 @@ export const managedCreateTarget: CreateTarget = {
   documents: managedDocuments,
   designs: () => loadDesigns(managedClient()),
   stories: assetKind("story").creatable ? managedStories : undefined,
+  whiteboards: assetKind("whiteboard").creatable
+    ? managedWhiteboards
+    : undefined,
 };

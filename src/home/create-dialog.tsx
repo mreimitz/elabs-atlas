@@ -127,6 +127,12 @@ import {
 } from "../managed/design-default";
 import { setDesignName } from "../story-player/compare/template-pin";
 import { DialogShell } from "../shell/dialog-shell";
+import { assetKind } from "../managed/asset-kinds";
+import { WHITEBOARD_LABELS } from "../whiteboard/labels";
+import {
+  WhiteboardStarterPicker,
+  whiteboardStartText,
+} from "../whiteboard/create-start";
 import {
   DEFAULT_DIAGRAM_KIND,
   DIAGRAM_KINDS,
@@ -200,10 +206,16 @@ export const CREATE_LABELS = {
   documentStep: DOCUMENT_CREATE_LABELS,
   documentSubmit: "Create document and open",
   documentFailed: "Could not create the document",
+  whiteboardSubmit: "Create whiteboard and open",
+  whiteboardFolderRefused:
+    "Whiteboards are saved with diagrams, never under Components or Catalog.",
   /** The Story step (hosted only; DG-228): its words are `STORY_CREATE_LABELS`. */
   makeStory: "Story",
   announceStory:
     "Story selected. A story with a default route, made from a starter.",
+  makeWhiteboard: "Whiteboard",
+  announceWhiteboard:
+    "Whiteboard selected. A board of notes, shapes and frames, made from a starter.",
   documentFolderRefused:
     "Documents are saved with diagrams, never under Components or Catalog.",
   announceDocument:
@@ -360,6 +372,8 @@ export interface CreateTarget {
   documents?: DocumentCreation;
   /** The Story step (DG-228). Absent where the target creates no stories. */
   stories?: StoryCreation;
+  /** The Whiteboard step (DG-533). Absent where the target creates no whiteboards. */
+  whiteboards?: WhiteboardCreation;
   /**
    * DG-329: the designs the Story and Document steps offer, read once per opening. Absent where
    * the target has none: the story or document then names what its starter names.
@@ -377,6 +391,29 @@ export interface StoryCreation {
   folders(selected: string): readonly FolderNode[];
   /** The starters (Public › Templates) and the brand's outlines, read once per opening. */
   load(): Promise<StoryStartSet>;
+  /** Create it with `text` as the first revision (the preview's exact text). Throws on failure. */
+  create(input: {
+    name: string;
+    folder: string;
+    text: string;
+  }): Promise<CreateResult>;
+}
+
+/** What a target that creates whiteboards adds to the dialog (DG-533). */
+export interface WhiteboardCreation {
+  /** Whether a whiteboard may be saved in this folder. */
+  allowed(folder: string): boolean;
+  /** The folder a new whiteboard starts in: the entry point's when allowed, else the default. */
+  initialFolder(initial: CreateDialogProps["initial"]): string;
+  /** The folders a whiteboard may be saved in, keeping `selected` when it is one of them. */
+  folders(selected: string): readonly FolderNode[];
+  /** The line under Folder. */
+  savesAs: string;
+  /**
+   * The whiteboards of Public › Templates, offered after the built-in starters (read once per
+   * opening of the step). A failure leaves only the built-in starters.
+   */
+  templates?(): Promise<DocumentTemplate[]>;
   /** Create it with `text` as the first revision (the preview's exact text). Throws on failure. */
   create(input: {
     name: string;
@@ -446,7 +483,7 @@ export interface CreateDialogProps {
     role?: CreateRole;
     folder?: string;
     /** Preserve the asset kind named by the entry command. */
-    kind?: "diagram" | "doc" | "story";
+    kind?: "diagram" | "doc" | "story" | "whiteboard";
     /** Prefilled Name and Description (Catalog's "Create component": the entry's own). */
     name?: string;
     description?: string;
@@ -463,6 +500,12 @@ export interface CreateDialogProps {
  * Dark only: the selected segment's fill sits within a few values of its track, so a ring is its
  * shape, as on Properties' `segmented-field-segment` (src/index.css). A keyboard focus keeps its own.
  */
+/** What the dialog makes: a diagram, or where the target stores them a document, story or board. */
+type Making = "diagram" | "doc" | "story" | "whiteboard";
+
+/** DG-533: the whiteboard kind's icon, as the folder lists and search show it. */
+const WhiteboardIcon = assetKind("whiteboard").icon;
+
 const MAKING_SEGMENT =
   "dark:data-[state=on]:not-focus-visible:[box-shadow:inset_0_0_0_1px_var(--input)]";
 
@@ -558,15 +601,27 @@ function CreateDialogContent({
   // kind cards, starters and description do not apply to it.
   const documents = target.documents;
   const stories = target.stories;
-  const [making, setMaking] = useState<"diagram" | "doc" | "story">(() =>
+  const whiteboards = target.whiteboards;
+  const [making, setMaking] = useState<Making>(() =>
     initial?.kind === "doc" && documents
       ? "doc"
       : initial?.kind === "story" && stories
         ? "story"
-        : "diagram",
+        : initial?.kind === "whiteboard" && whiteboards
+          ? "whiteboard"
+          : "diagram",
   );
   const isDocument = making === "doc" && documents !== undefined;
   const isStory = making === "story" && stories !== undefined;
+  // DG-533: the Whiteboard step: the start (blank first) and the templates, read lazily the
+  // first time the step is shown (null until then).
+  const isWhiteboard = making === "whiteboard" && whiteboards !== undefined;
+  const [boardStart, setBoardStart] = useState("blank");
+  const [boardTemplates, setBoardTemplates] = useState<
+    DocumentTemplate[] | null
+  >(null);
+  // Bumped by a failed whiteboard create: focus goes back to Create once it is enabled again.
+  const [focusCreate, setFocusCreate] = useState(0);
   // The Story step: the starter, the slide kind a linear deck follows, and the starters read
   // lazily the first time the step is shown (null until then).
   const [storyPick, setStoryChoice] = useState<StoryStarterId>("linear-deck");
@@ -640,6 +695,27 @@ function CreateDialogContent({
       cancelled = true;
     };
   }, [isDocument, docTemplates, documents]);
+  useEffect(() => {
+    if (!isWhiteboard || boardTemplates !== null) return;
+    let cancelled = false;
+    // No listing, or a failed one: only the built-in starters are offered.
+    void (
+      whiteboards?.templates?.() ?? Promise.resolve([] as DocumentTemplate[])
+    )
+      .catch(() => [] as DocumentTemplate[])
+      .then((list) => !cancelled && setBoardTemplates(list));
+    return () => {
+      cancelled = true;
+    };
+  }, [isWhiteboard, boardTemplates, whiteboards]);
+  useEffect(() => {
+    if (focusCreate === 0) return;
+    document
+      .getElementById(`${ids}-name`)
+      ?.closest('[role="dialog"]')
+      ?.querySelector<HTMLButtonElement>('[data-slot="dialog-shell-primary"]')
+      ?.focus();
+  }, [focusCreate, ids]);
   useEffect(() => {
     const files = documents?.files;
     if (!isDocument || !files || fileImport !== null) return;
@@ -732,15 +808,26 @@ function CreateDialogContent({
     () =>
       isStory
         ? (stories?.folders(folder) ?? [])
-        : isDocument
-          ? (documents?.folders(folder) ?? [])
-          : (loaded?.folders(folder) ?? []),
-    [loaded, folder, isDocument, documents, isStory, stories],
+        : isWhiteboard
+          ? (whiteboards?.folders(folder) ?? [])
+          : isDocument
+            ? (documents?.folders(folder) ?? [])
+            : (loaded?.folders(folder) ?? []),
+    [
+      loaded,
+      folder,
+      isDocument,
+      documents,
+      isStory,
+      stories,
+      isWhiteboard,
+      whiteboards,
+    ],
   );
 
   const trimmed = name.trim();
   // Hosted Create makes documents and stories too: the "What are you making" choice beside Name.
-  const hasMaking = Boolean(documents || stories);
+  const hasMaking = Boolean(documents || stories || whiteboards);
   const empty = trimmed === "" && !fromFile;
   const showError = empty && touched;
   const path = target.location(role, trimmed || "Untitled", folder);
@@ -790,6 +877,15 @@ function CreateDialogContent({
             ?.name ?? null,
         );
   const preview = useMemo(() => {
+    if (isWhiteboard)
+      return {
+        text: whiteboardStartText(
+          boardTemplates ?? [],
+          boardStart,
+          trimmed || "Untitled",
+        ),
+        error: null as string | null,
+      };
     if (isStory && stories)
       return storySet === null
         ? { text: null, error: STORY_CREATE_LABELS.readingTemplates }
@@ -847,6 +943,9 @@ function CreateDialogContent({
     storyChoice,
     slideKind,
     storyDesign,
+    isWhiteboard,
+    boardTemplates,
+    boardStart,
   ]);
   // While the designs load nothing is written yet; several without a default wait for a pick. A
   // story with no design to name cannot be saved at all (a document can: it prints plain).
@@ -892,29 +991,36 @@ function CreateDialogContent({
           file: docFile,
           convert: fileImport === "available",
         })
-      : isStory && stories
-        ? stories.create({
+      : isWhiteboard && whiteboards
+        ? whiteboards.create({
             name: trimmed,
             folder,
             // Exactly what the preview shows.
             text: preview.text ?? "",
           })
-        : isDocument && documents
-          ? documents.create({
+        : isStory && stories
+          ? stories.create({
               name: trimmed,
               folder,
               // Exactly what the preview shows.
-              text: preview.text ?? undefined,
+              text: preview.text ?? "",
             })
-          : target.create({
-              kind,
-              role,
-              name: trimmed,
-              description: description.trim(),
-              folder,
-              starter,
-              link,
-            })
+          : isDocument && documents
+            ? documents.create({
+                name: trimmed,
+                folder,
+                // Exactly what the preview shows.
+                text: preview.text ?? undefined,
+              })
+            : target.create({
+                kind,
+                role,
+                name: trimmed,
+                description: description.trim(),
+                folder,
+                starter,
+                link,
+              })
     ).then(
       (result) => {
         created.current = true;
@@ -934,11 +1040,13 @@ function CreateDialogContent({
         pendingRef.current = false;
         setPending(false);
         setError(failure instanceof Error ? failure.message : String(failure));
+        // DG-533: focus goes back to Create, so trying again is one key away.
+        if (isWhiteboard) setFocusCreate((n) => n + 1);
       },
     );
   };
 
-  const selectMaking = (next: "diagram" | "doc" | "story") => {
+  const selectMaking = (next: Making) => {
     if (next === making) return;
     setMaking(next);
     // Until the person picks a folder, each choice starts in its own default folder. A document
@@ -951,20 +1059,30 @@ function CreateDialogContent({
       if (!folderPicked) setFolder(documents.initialFolder(initial));
       else if (!documents.allowed(folder))
         setFolder(documents.initialFolder(undefined));
-    } else if (next === "diagram" && (documents || stories) && !folderPicked)
+    } else if (next === "whiteboard" && whiteboards) {
+      if (!folderPicked) setFolder(whiteboards.initialFolder(initial));
+      else if (!whiteboards.allowed(folder))
+        setFolder(whiteboards.initialFolder(undefined));
+    } else if (
+      next === "diagram" &&
+      (documents || stories || whiteboards) &&
+      !folderPicked
+    )
       setFolder(target.initialFolder(initial));
     setError(null);
     setAnnouncement((previous) => {
       const text =
         next === "story"
           ? CREATE_LABELS.announceStory
-          : next === "doc"
-            ? CREATE_LABELS.announceDocument
-            : CREATE_LABELS.announceKind(
-                KIND_COPY[kind].label,
-                KIND_COPY[kind].lead,
-                KIND_COPY[kind].note,
-              );
+          : next === "whiteboard"
+            ? CREATE_LABELS.announceWhiteboard
+            : next === "doc"
+              ? CREATE_LABELS.announceDocument
+              : CREATE_LABELS.announceKind(
+                  KIND_COPY[kind].label,
+                  KIND_COPY[kind].lead,
+                  KIND_COPY[kind].note,
+                );
       return previous === text ? `${text}\u00a0` : text;
     });
   };
@@ -1057,21 +1175,27 @@ function CreateDialogContent({
       onSubmit={() => submit()}
       title={CREATE_LABELS.title}
       description={
-        isStory
-          ? STORY_CREATE_LABELS.description
-          : isDocument
-            ? CREATE_LABELS.documentDescription
-            : CREATE_LABELS.description
+        isWhiteboard
+          ? WHITEBOARD_LABELS.description
+          : isStory
+            ? STORY_CREATE_LABELS.description
+            : isDocument
+              ? CREATE_LABELS.documentDescription
+              : CREATE_LABELS.description
       }
       secondary={{ label: CREATE_LABELS.cancel, disabled: pending }}
       primary={{
-        label: isStory
-          ? STORY_CREATE_LABELS.submit
-          : isDocument
-            ? CREATE_LABELS.documentSubmit
-            : CREATE_LABELS.submit[role],
+        label: isWhiteboard
+          ? CREATE_LABELS.whiteboardSubmit
+          : isStory
+            ? STORY_CREATE_LABELS.submit
+            : isDocument
+              ? CREATE_LABELS.documentSubmit
+              : CREATE_LABELS.submit[role],
         // Disabled while the name is empty, the starters load, or the file cannot be built.
         disabled: empty || pending || !ready,
+        // DG-533: a whiteboard's create says it is running.
+        busy: isWhiteboard && pending,
       }}
       onKeyDown={onKeyDown}
       onEscapeKeyDown={(event) => pendingRef.current && event.preventDefault()}
@@ -1096,12 +1220,15 @@ function CreateDialogContent({
               className="rounded-md border border-destructive-text/40 px-3 py-2 text-caption text-destructive-text"
             >
               <strong className="font-semibold">
-                {isStory
-                  ? STORY_CREATE_LABELS.failed
-                  : isDocument
-                    ? CREATE_LABELS.documentFailed
-                    : CREATE_LABELS.createFailed[role]}
-                .
+                {isWhiteboard
+                  ? WHITEBOARD_LABELS.createFailed
+                  : `${
+                      isStory
+                        ? STORY_CREATE_LABELS.failed
+                        : isDocument
+                          ? CREATE_LABELS.documentFailed
+                          : CREATE_LABELS.createFailed[role]
+                    }.`}
               </strong>{" "}
               {error}
             </p>
@@ -1209,7 +1336,7 @@ function CreateDialogContent({
                 aria-labelledby={`${ids}-making`}
                 className="justify-start @min-[32rem]:col-start-2 @min-[32rem]:row-start-2"
                 onValueChange={(value) => {
-                  if (value) selectMaking(value as "diagram" | "doc" | "story");
+                  if (value) selectMaking(value as Making);
                 }}
               >
                 <ToggleGroupItem value="diagram" className={MAKING_SEGMENT}>
@@ -1225,11 +1352,28 @@ function CreateDialogContent({
                     {CREATE_LABELS.makeStory}
                   </ToggleGroupItem>
                 ) : null}
+                {whiteboards ? (
+                  <ToggleGroupItem
+                    value="whiteboard"
+                    className={MAKING_SEGMENT}
+                  >
+                    <WhiteboardIcon aria-hidden="true" />
+                    {CREATE_LABELS.makeWhiteboard}
+                  </ToggleGroupItem>
+                ) : null}
               </ToggleGroup>
             </>
           ) : null}
         </div>
-        {isStory ? (
+        {isWhiteboard ? (
+          <WhiteboardStarterPicker
+            titleEnd={keysHint}
+            templates={boardTemplates ?? []}
+            value={boardStart}
+            onChange={setBoardStart}
+            labelId={`${ids}-board-starters`}
+          />
+        ) : isStory ? (
           <StoryStarterPicker
             titleEnd={keysHint}
             set={storySet}
@@ -1267,8 +1411,8 @@ function CreateDialogContent({
             labelId={`${ids}-kinds`}
           />
         )}
-        {/* A story's card already says all this, word for word. */}
-        {isStory ? null : (
+        {/* A story's and a whiteboard's card already say all this, word for word. */}
+        {isStory || isWhiteboard ? null : (
           <p
             data-slot="document-kind-note"
             className={cn(
@@ -1313,7 +1457,7 @@ function CreateDialogContent({
             onRetry={readDesigns}
           />
         ) : null}
-        {!isDocument && !isStory ? (
+        {!isDocument && !isStory && !isWhiteboard ? (
           <Collapsible>
             <CollapsibleTrigger className="flex items-center gap-1 text-meta text-muted-foreground focus-ring">
               <ChevronRight aria-hidden="true" className="size-4" />
@@ -1360,7 +1504,7 @@ function CreateDialogContent({
           MORE_BELOW_FADE,
         )}
       >
-        <div hidden={isDocument || isStory}>
+        <div hidden={isDocument || isStory || isWhiteboard}>
           <FieldRoot>
             <FieldLabel>{CREATE_LABELS.descriptionField}</FieldLabel>
             <FieldControl>
@@ -1391,13 +1535,15 @@ function CreateDialogContent({
             data-slot="saves-as"
             className="text-body text-muted-foreground"
           >
-            {isStory
-              ? STORY_CREATE_LABELS.savesAs
-              : isDocument && documents
-                ? `${documents.savesAs} ${CREATE_LABELS.documentFolderRefused}`
-                : target.savesAs(role)}
+            {isWhiteboard && whiteboards
+              ? `${whiteboards.savesAs} ${CREATE_LABELS.whiteboardFolderRefused}`
+              : isStory
+                ? STORY_CREATE_LABELS.savesAs
+                : isDocument && documents
+                  ? `${documents.savesAs} ${CREATE_LABELS.documentFolderRefused}`
+                  : target.savesAs(role)}
           </p>
-          {link && !isDocument && !isStory ? (
+          {link && !isDocument && !isStory && !isWhiteboard ? (
             <p
               data-slot="catalog-link"
               className={cn(
@@ -1414,7 +1560,7 @@ function CreateDialogContent({
           ) : null}
         </div>
 
-        {isStory ? (
+        {isWhiteboard ? null : isStory ? (
           storyDesignWaits && storyChoice === "linear-deck" ? (
             <StoryLinearDeckLoading set={storySet} slideKind={slideKind} />
           ) : (
@@ -1534,12 +1680,14 @@ function CreateDialogContent({
                 {path}
               </span>
               <span className="font-medium text-primary-text">
-                {isStory
-                  ? CREATE_LABELS.makeStory
-                  : isDocument
-                    ? CREATE_LABELS.makeDocument
-                    : copy.label}
-                {!isDocument && !isStory && role !== "diagram"
+                {isWhiteboard
+                  ? CREATE_LABELS.makeWhiteboard
+                  : isStory
+                    ? CREATE_LABELS.makeStory
+                    : isDocument
+                      ? CREATE_LABELS.makeDocument
+                      : copy.label}
+                {!isDocument && !isStory && !isWhiteboard && role !== "diagram"
                   ? ` · ${role}`
                   : ""}
               </span>

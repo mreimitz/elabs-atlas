@@ -1,0 +1,5 @@
+# expect: bad-id at objects[0].id
+whiteboard: 1
+title: Case
+objects:
+  - { id: 1st note, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }

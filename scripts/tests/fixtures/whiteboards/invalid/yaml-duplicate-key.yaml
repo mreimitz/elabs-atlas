@@ -1,0 +1,5 @@
+# expect: yaml-duplicate-key at (root)
+whiteboard: 1
+title: Case
+title: Again
+objects: []

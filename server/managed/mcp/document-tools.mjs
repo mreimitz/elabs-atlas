@@ -20,6 +20,7 @@ import {
   PROJECT_KIND,
   PRODUCT_KIND,
   STORY_KIND,
+  refuseWhiteboardKind,
   storyAsset,
 } from "./documents.mjs";
 import { documentWriteTools } from "./document-write-tools.mjs";
@@ -81,6 +82,8 @@ export const WANTS = Object.freeze([
   // DG-256 (RS-22 contract §7): product files; DG-258: with their
   // ::product card (RS-22 contract §10).
   "product",
+  // DG-533: whiteboards, found with a link; a board has no directive.
+  "whiteboard",
 ]);
 
 /**
@@ -108,7 +111,10 @@ export function documentKindsFor(want) {
       return [PROJECT_KIND];
     case "product":
       return [PRODUCT_KIND];
+    case "whiteboard":
+      return ["whiteboard"];
     default:
+      // DG-533: a search without a kind finds boards too (with their link).
       return [
         "diagram",
         "component",
@@ -116,8 +122,14 @@ export function documentKindsFor(want) {
         IMAGE_KIND,
         PROJECT_KIND,
         PRODUCT_KIND,
+        "whiteboard",
       ];
   }
+}
+
+/** DG-515, DG-533: the kinds a reference search (`partTypes`) covers besides stories. */
+export function referenceKindsFor(want) {
+  return documentKindsFor(want).filter((kind) => kind !== "whiteboard");
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -199,6 +211,8 @@ export function documentDirective(kind, documentId, title) {
  * id, or one the grammar refuses).
  */
 export function partOwnDirective(type, documentId, id, kind) {
+  // DG-533: no directive shows a whiteboard or any of its parts.
+  if (kind === "whiteboard") return undefined;
   const part = typeof id === "string" ? id : "";
   switch (type) {
     case "element":
@@ -245,6 +259,8 @@ function itemDirective(kind, documentId, want, title) {
   // DG-258: a product file is shown by its card (`show` defaults to card).
   if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
+  // DG-533: no directive shows a whiteboard; find gives its link instead.
+  if (kind === "whiteboard") return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -859,6 +875,7 @@ function readTools({
     const { document, publication, snapshot } = published;
     // An Image asset read only as its publication stays refused (DG-145):
     // its etag goes only to a person who may read its head (imageHead).
+    refuseWhiteboardKind(document.kind);
     if (document.kind !== DOCUMENT_KIND) throw wrongKind(document.kind);
     // The publication route names the revision's own pins "approved".
     const resolved = await references.publicationReferences({
@@ -1366,6 +1383,10 @@ function readTools({
       ...(folderPath ? { folderPath } : {}),
       reference: `ws/${id}`,
       ...(directive ? { directive } : {}),
+      // DG-533: a board has no directive; its link is where it opens.
+      ...(kind === "whiteboard" && addresses?.(id, kind)?.viewUrl
+        ? { viewUrl: addresses(id, kind).viewUrl }
+        : {}),
     };
   }
 
@@ -1406,10 +1427,11 @@ function readTools({
         "target: give partTypes too; target is the document the found part goes into.",
       ]);
     // DG-515: a reference search also finds stories, whose scenes and
-    // sections a reference may insert (the picker's PICKABLE).
+    // sections a reference may insert (the picker's PICKABLE); DG-533: never
+    // a whiteboard, which no directive inserts.
     const kinds =
       args.partTypes !== undefined && want === "any"
-        ? [...documentKindsFor(want), STORY_KIND]
+        ? [...referenceKindsFor(want), STORY_KIND]
         : documentKindsFor(want);
     const withCatalog =
       (want === "any" || want === "catalog") &&
@@ -1551,7 +1573,7 @@ function readTools({
         "`getDocument`, `getRevision`, `revisionReferences`; a person who may read only the current publication: `getPublishedDocument`, `publicationReferences`",
       example: { documentId: "00000000-0000-4000-8000-000000000016" },
       title: "Read document",
-      description: `Read a Markdown document (kind "doc"). Returns markdown (the exact stored text, front matter included), the document (title, folder, kind, visibility, headRevisionId, publicationId), publicationId (its current publication, or null), revision (the metadata of the revision read: id), source and references: every ws/ embed directive of that revision resolved for you, each with its directive index, name, the reference as written and a status (published, draft, withdrawn, restricted, cycle, too-deep, over-budget); only published, draft and withdrawn parts carry a target (documentId, kind, title, revisionId, publicationId), and a restricted part says nothing about the item. view "live" (default) shows each part's current publication (or, for a part you may author, its head); "pinned" shows exactly the revision's own pins. source "head": you may read the document itself; the result also carries its etag, and revisionId reads that historical revision instead of the head. source "publication": you may read only its current publication (as published_read does), which the result reads instead (with publication; no etag; its references view is "live" or "approved", the pins sealed at approval, for pinned).${
+      description: `Read a Markdown document (kind "doc"). Returns markdown (the exact stored text, front matter included), the document (title, folder, kind, visibility, headRevisionId, publicationId), publicationId (its current publication, or null), revision ({id} of the revision read), source and references: every ws/ embed directive of that revision, resolved, each with its directive index, name, the reference as written and a status (published, draft, withdrawn, restricted, cycle, too-deep, over-budget); only published, draft and withdrawn parts carry a target (documentId, kind, title, revisionId, publicationId), and a restricted part says nothing about the item. view "live" (default) shows each part's current publication (or, for a part you may author, its head); "pinned" shows exactly the revision's own pins. source "head": you may read the document itself; the result also carries its etag, and revisionId reads that historical revision instead. source "publication": you may read only its current publication (as published_read does), which the result reads (with publication; no etag; its references view is "live" or "approved", the pins sealed at approval, for pinned).${
         addresses("", DOCUMENT_KIND).viewUrl !== undefined
           ? " It also returns viewUrl, the document in the Atlas web app."
           : ""
@@ -1591,6 +1613,8 @@ function readTools({
           value.kind === PRODUCT_KIND
         )
           return imageHead(args, value, etag);
+        // DG-533: a board has no tool yet, so the refusal names none.
+        refuseWhiteboardKind(value.kind);
         if (value.kind !== DOCUMENT_KIND) throw wrongKind(value.kind);
         const revisionId = args.revisionId ?? value.headRevisionId;
         const { yaml: markdown, ...revision } = await reads.getRevision({
@@ -1671,7 +1695,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only.",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive).",
 };
 const FIND_LIMIT = {
   type: "integer",
@@ -1841,7 +1865,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
       catalog: {
         hint: "read",
         summary:
-          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from your catalog view (Public, shared with you, your Personal files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry. usableIn keeps the entries placeable in that kind plus those naming no kinds. vendor keeps one vendor. Design pieces (vendor design: streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
+          "Catalog entries for diagram YAML: icons and parts by product name, alias or tag (case-insensitive substring), from your catalog view (Public, shared with you, your Personal files on top). Use a result's name as a node's ref: catalog/<name> (title, icon, type, subtitle and badges come with it); a lucide/* result is a glyph: use it as icon: on a custom node. Without query, every entry. usableIn keeps the entries placeable in that kind or naming no kinds. vendor keeps one vendor. Design pieces (vendor design: streaks, data lines, swooshes) are never nodes: place one in a document with its place directive; usableIn leaves them out. Results are {name, label, description?, kind?, tags?, icon, part?} or a design piece {name, label, description, family, anchor, size, bleed, tone, src, place}.",
         properties: {
           query: FIND_QUERY,
           vendor: VENDOR,

@@ -23,6 +23,7 @@ import { DOCUMENT_GUIDE } from "./document-guide.mjs";
 import { PROJECT_GUIDE } from "./project-guide.mjs";
 import { PRODUCT_GUIDE } from "./product-guide.mjs";
 import { STORY_GUIDE, STORY_GUIDE_OPERATIONS_EXAMPLE } from "./story-guide.mjs";
+import { WHITEBOARD_GUIDE } from "./whiteboard-guide.mjs";
 
 /**
  * The `guide` facade (DG-333, owner decision 2026-11-08: guidance is served
@@ -67,6 +68,8 @@ export const DOCUMENT_GUIDE_KIND = "doc";
 export const PROJECT_GUIDE_KIND = "project";
 export const PRODUCT_GUIDE_KIND = "product";
 export const STORY_GUIDE_KIND = "story";
+/** DG-533: offered with the whiteboard facade. */
+export const WHITEBOARD_GUIDE_KIND = "whiteboard";
 
 /**
  * Placeholders of the worked examples: what a client puts there, and a
@@ -97,6 +100,15 @@ export const GUIDE_PLACEHOLDERS = Object.freeze({
   "<storyText>": {
     from: "the text of the validate call above, unchanged",
     sample: "--- {#s-open layout=cover}\n# Sample\n",
+  },
+  // DG-533: the whiteboard create's text is the validate call's, written once.
+  "<whiteboardText>": {
+    from: "the text of the validate call above, unchanged",
+    sample: "title: Sample\nwhiteboard: 1\nobjects: []\n",
+  },
+  "<cursor>": {
+    from: "nextCursor of the read before, exactly as returned",
+    sample: "c2FtcGxlLWN1cnNvcg",
   },
   "<publicFolderId>": {
     from: "workspace_tree: a Public folder whose proposalKinds include the kind",
@@ -254,6 +266,40 @@ export function workedCalls(kind) {
       }),
       propose,
     ];
+  if (kind === WHITEBOARD_GUIDE_KIND)
+    return [
+      call(
+        "whiteboard",
+        "Read the board format: limits, object types, colour roles, scopes, operations and starters.",
+        { verb: "contract" },
+      ),
+      call("whiteboard", "Check the whole board before creating it.", {
+        verb: "validate",
+        text: WHITEBOARD_GUIDE.example,
+      }),
+      call("whiteboard", "Create the board from the checked text.", {
+        verb: "create",
+        folderId: "<folderId>",
+        title: "Release review",
+        text: "<whiteboardText>",
+      }),
+      call(
+        "whiteboard",
+        "Read the overview: counts, frames, steps, etag and headRevisionId, and the first nextCursor.",
+        { verb: "read", ...ids },
+      ),
+      call("whiteboard", "Read the objects, one page per nextCursor.", {
+        verb: "read",
+        ...ids,
+        cursor: "<cursor>",
+      }),
+      call("whiteboard", "Change it with operations by ID, applied in order.", {
+        verb: "write",
+        ...versioned,
+        operations: WHITEBOARD_GUIDE.operationsExample,
+      }),
+      propose,
+    ];
   const yaml = EXAMPLE_YAML(kind);
   const schemaVersion = SCHEMA_VERSION(kind);
   return [
@@ -319,6 +365,7 @@ const family = (kind) =>
     PROJECT_GUIDE_KIND,
     PRODUCT_GUIDE_KIND,
     STORY_GUIDE_KIND,
+    WHITEBOARD_GUIDE_KIND,
   ].includes(kind)
     ? kind
     : "diagram";
@@ -346,6 +393,11 @@ const OTHER_KINDS = {
     bestFor:
       "Slides and scenes on a brand template, with routes for presenting",
   },
+  [WHITEBOARD_GUIDE_KIND]: {
+    label: "Whiteboard",
+    bestFor:
+      "Sticky notes, shapes, frames and placed diagrams on one board, with a walkthrough of steps",
+  },
 };
 
 const SUMMARY = {
@@ -355,6 +407,7 @@ const SUMMARY = {
   [PROJECT_GUIDE_KIND]: PROJECT_GUIDE.summary,
   [PRODUCT_GUIDE_KIND]: PRODUCT_GUIDE.summary,
   [STORY_GUIDE_KIND]: STORY_GUIDE.summary,
+  [WHITEBOARD_GUIDE_KIND]: WHITEBOARD_GUIDE.summary,
 };
 
 const START_STEPS = [
@@ -611,6 +664,7 @@ async function writeTopic(kind, layout, design) {
   if (kind === PROJECT_GUIDE_KIND) return { kind, ...PROJECT_GUIDE };
   if (kind === PRODUCT_GUIDE_KIND) return { kind, ...PRODUCT_GUIDE };
   if (kind === STORY_GUIDE_KIND) return { kind, ...STORY_GUIDE };
+  if (kind === WHITEBOARD_GUIDE_KIND) return { kind, ...WHITEBOARD_GUIDE };
   // The Layout section (DG-117) is generated from the dialect definitions
   // by the content engine; a guide without it is still a guide.
   const layoutText = LAYOUT_KINDS.has(kind)
@@ -712,7 +766,7 @@ const TOPIC_SPECS = {
   },
   history: {
     summary:
-      "How to read a document's history: the timeline, comparing two revisions, summary edits, reading and restoring an old revision.",
+      "A document's history: the timeline, comparing two revisions, summary edits, reading and restoring an old revision.",
     example: { kind: "architecture" },
   },
   "media-and-people": {
@@ -750,6 +804,7 @@ export function guideTool({
   projects = false,
   products = false,
   stories = false,
+  whiteboards = false,
   skills,
   sessions,
   mapError,
@@ -761,6 +816,7 @@ export function guideTool({
     ...(projects ? [PROJECT_GUIDE_KIND] : []),
     ...(products ? [PRODUCT_GUIDE_KIND] : []),
     ...(stories ? [STORY_GUIDE_KIND] : []),
+    ...(whiteboards ? [WHITEBOARD_GUIDE_KIND] : []),
   ];
   const kind = {
     enum: kinds,

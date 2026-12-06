@@ -8,6 +8,7 @@ import {
   STORY_TEMPLATE_ASSET,
   PROJECT_FILE,
   PRODUCT_FILE,
+  WHITEBOARD_FILE,
   ToolArgumentError,
 } from "./errors.mjs";
 
@@ -109,6 +110,11 @@ export function refuseProductKind(kind) {
   if (kind === PRODUCT_KIND) throw new DocumentReadOnlyError(PRODUCT_FILE);
 }
 
+/** DG-533: raises the refusal for a whiteboard until its tools arrive (the item's MCP slice). */
+export function refuseWhiteboardKind(kind) {
+  if (kind === "whiteboard") throw new DocumentReadOnlyError(WHITEBOARD_FILE);
+}
+
 /**
  * Raises the refusal for a story (kind `story`), naming
  * story (verb write), and for a story template (kind
@@ -147,6 +153,7 @@ export function refuseDocumentKind(kind, instead) {
   refuseStoryKind(kind);
   refuseProjectKind(kind);
   refuseProductKind(kind);
+  refuseWhiteboardKind(kind);
 }
 
 /**
@@ -190,8 +197,8 @@ export function documentGuard({ reads, proposals } = {}) {
 
   /**
    * Refuses a tool on the live document `documentId` when it is an Image
-   * asset, a story, a story template, a project file or (DG-256) a
-   * product file.
+   * asset, a story, a story template, a project file, (DG-256) a
+   * product file or (DG-533) a whiteboard.
    */
   async function image(actor, documentId) {
     const kind = await documentKind(actor, documentId);
@@ -199,6 +206,7 @@ export function documentGuard({ reads, proposals } = {}) {
     refuseStoryKind(kind);
     refuseProjectKind(kind);
     refuseProductKind(kind);
+    refuseWhiteboardKind(kind);
   }
 
   /**

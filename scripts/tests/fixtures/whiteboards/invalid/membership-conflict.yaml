@@ -1,0 +1,7 @@
+# expect: membership-conflict at objects[1].members[0]
+whiteboard: 1
+title: Case
+objects:
+  - { id: f1, type: frame, box: { x: 0, y: 0, w: 400, h: 400 }, members: [n1] }
+  - { id: f2, type: frame, box: { x: 0, y: 0, w: 400, h: 400 }, members: [n1] }
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }

@@ -43,6 +43,7 @@ import {
   Package,
   Palette,
   Presentation,
+  Shapes,
   type LucideIcon,
 } from "lucide-react";
 import type { DocumentKind } from "./guards";
@@ -177,6 +178,19 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     listIcon: Package,
     catalog: false,
     creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  // DG-533: a whiteboard, one YAML board of objects, frames, layouts and steps (RS-40). The
+  // server stores and checks it; the Create dialog makes one from a starter and the page shows it
+  // read only (`src/whiteboard/`) until its editor (DG-534).
+  whiteboard: Object.freeze({
+    id: "whiteboard",
+    label: "Whiteboard",
+    plural: "Whiteboards",
+    icon: Shapes,
+    listIcon: Shapes,
+    catalog: false,
+    creatable: true,
     opensInDiagramEditor: false,
   }),
 };

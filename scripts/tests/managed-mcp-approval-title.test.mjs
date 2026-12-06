@@ -400,7 +400,8 @@ test("DG-383: every tool on one document lists title; the exceptions keep theirs
   const tools = everyTool();
   // DG-466 adds story_template_schema (no documentId, so no title).
   // DG-499 adds admin_audit_list (the audit record; no documentId, no title).
-  assert.equal(tools.length, 154);
+  // DG-533 adds whiteboard (the whiteboards group's facade).
+  assert.equal(tools.length, 155);
   const approval = /shown to the person approving this call/;
   for (const entry of tools) {
     const properties = entry.inputSchema.properties;

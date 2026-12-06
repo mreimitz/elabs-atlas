@@ -129,6 +129,11 @@ const CREATE_TOOLS = Object.freeze({
  * schema and verb summaries; its other verbs run unguarded.
  */
 const FACADE_VERBS = Object.freeze({
+  // DG-533: a board save or create in Public, as a story's.
+  whiteboard: Object.freeze({
+    write: { kind: "save" },
+    create: { kind: "create", field: "folderId" },
+  }),
   story: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },
@@ -234,7 +239,7 @@ const BLOCK_REFUSED_HINT =
   "Only an owner, co-owner or administrator of the folder may change this block in Public. A block has no Personal copy: without editLive the change is refused; to suggest a change, work in your own copy of the document (document_copy) and propose it with proposal_submit.";
 
 export const EDIT_LIVE = Object.freeze({
-  save: "true: change the Public document itself, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. Default false: a change to a Public document is saved in your own Personal copy and Public stays unchanged; etag and expectedRevisionId are still those you read (diagram_read/document_read, or the publication: its publicationId in quotes as etag, \"<publicationId>\", and its revisionId); the result's etag and revision are the copy's (savedTo), and next is the proposal_submit that suggests it back.",
+  save: "true: change the Public document itself, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. Default false: the change is saved in your own Personal copy and Public stays unchanged; etag and expectedRevisionId stay those you read (diagram_read/document_read, or the publication's: etag \"<publicationId>\" and its revisionId); the result's etag and revision are the copy's (savedTo), and next is the proposal_submit that suggests it back.",
   create:
     "true: create directly in a Public folder, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of that folder, and only after the person confirmed. Default false: a create in a Public folder goes to the top of your Personal area instead, and next is the proposal_submit into that folder.",
   check:
@@ -246,7 +251,7 @@ export const EDIT_LIVE = Object.freeze({
 export const PUBLIC_DESCRIBED = Object.freeze({
   block:
     " A change in Public needs editLive: true, only after the person confirmed (see editLive); the block itself changes, and readers see it when the document's text is next saved and published.",
-  save: " In Public (what every signed-in person sees) this saves into your own Personal copy unless editLive: true (see editLive).",
+  save: " In Public this saves into your own Personal copy unless editLive: true (see editLive).",
   create:
     " In a Public folder this creates in your Personal area unless editLive: true (see editLive).",
   check:

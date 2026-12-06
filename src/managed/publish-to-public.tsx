@@ -69,6 +69,7 @@ export const PUBLISH_LABELS = {
     product: "product",
     theme: "theme",
     "document-design": "document design",
+    whiteboard: "whiteboard",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -102,6 +103,8 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   // published into Public; a document design's review into the Design area is a later item.
   theme: ["design-themes"],
   "document-design": [],
+  // DG-533: a whiteboard goes where a document goes (the server's `proposalSlots`).
+  whiteboard: ANY_KIND,
 };
 
 /**

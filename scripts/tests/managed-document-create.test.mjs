@@ -13,10 +13,12 @@ import {
   CSRF,
   documentBody,
   folder,
+  managedValidator,
   respond,
   revision,
   SUBJECT,
 } from "./helpers/managed-ui-fixtures.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const storage = new Map();
@@ -372,6 +374,58 @@ test("a story is refused client-side in Catalog without a request", async () => 
       text: "story: pilot\n",
     }),
     /^Error: A story cannot be saved under Catalog; choose another folder\.$/,
+  );
+  assert.deepEqual(sent, []);
+});
+
+// DG-533 K14: the Whiteboard step creates through the generic create, kind `whiteboard`, the
+// preview's exact text, and opens the board in view (its editor is DG-534).
+test("creating a whiteboard sends the whiteboard body and opens it in view", async () => {
+  const text = 'title: "Ingest review"\nwhiteboard: 1\nobjects: []\n';
+  assert.deepEqual(loadWhiteboard(text).diagnostics, []);
+  const created = documentBody({
+    folderId: diagrams.id,
+    title: "Ingest review",
+    kind: "whiteboard",
+  });
+  const sent = scriptedCreate(created);
+  ui.setManagedRoutes(true);
+  assert.equal(
+    ui.managedCreateTarget.whiteboards.savesAs,
+    "Saved as a whiteboard in this folder.",
+  );
+  const result = await ui.managedCreateTarget.whiteboards.create({
+    name: "Ingest review",
+    folder: diagrams.id,
+    text,
+  });
+  const body = {
+    folderId: diagrams.id,
+    title: "Ingest review",
+    kind: "whiteboard",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  };
+  assert.deepEqual(sent, [body]);
+  const validate = managedValidator("CreateDocument");
+  assert.equal(validate(body), true, JSON.stringify(validate.errors));
+  assert.ok("open" in result);
+  result.open();
+  assert.equal(window.location.hash, `#m/doc/${created.id}`);
+  assert.equal(ui.modeStore.get().modes[`atlas:managed:${created.id}`], "view");
+  ui.setManagedRoutes(false);
+});
+
+test("a whiteboard is refused client-side in Catalog without a request", async () => {
+  const sent = scriptedCreate(documentBody({ kind: "whiteboard" }));
+  await assert.rejects(
+    ui.managedCreateTarget.whiteboards.create({
+      name: "Board",
+      folder: publicCatalog.id,
+      text: "title: Board\nwhiteboard: 1\nobjects: []\n",
+    }),
+    /^Error: A whiteboard cannot be saved under Catalog; choose another folder\.$/,
   );
   assert.deepEqual(sent, []);
 });

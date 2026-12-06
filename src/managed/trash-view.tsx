@@ -97,6 +97,7 @@ const KIND_LABEL: Record<DeletedDocument["kind"], string> = {
   product: kindLabel("product"),
   theme: kindLabel("theme"),
   "document-design": kindLabel("document-design"),
+  whiteboard: kindLabel("whiteboard"),
 };
 
 const AVATAR = "size-4 text-[0.5rem]";

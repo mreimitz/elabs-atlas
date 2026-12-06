@@ -1,0 +1,5 @@
+# expect: unknown-prop at objects[0].shadow
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, shadow: true, box: { x: 0, y: 0, w: 100, h: 100 } }

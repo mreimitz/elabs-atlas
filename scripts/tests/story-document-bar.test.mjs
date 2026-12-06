@@ -511,6 +511,21 @@ test("a diagram's bar draws the story bar's buttons: Edit, Present, Export and M
   );
 });
 
+test("a whiteboard's bar offers no Web or Pages view switch, as an image's does not (DG-533)", () => {
+  const VIEW_SWITCH = 'data-slot="document-view-controls"';
+  // The control row: a Markdown document draws the switch in this same harness.
+  assert.ok(
+    bar("doc", "view").includes(VIEW_SWITCH),
+    "a document draws its view switch",
+  );
+  for (const kind of ["image", "whiteboard"])
+    for (const mode of ["view", "edit"])
+      assert.ok(
+        !bar(kind, mode).includes(VIEW_SWITCH),
+        `a ${kind} in ${mode} draws no view switch`,
+      );
+});
+
 test("a story page opened at a named version says which one in the bar, and only there", () => {
   // The version is named only when it is not the one the page opens by default: the saved head
   // of a published story, or the publication (live or approved) of any story.

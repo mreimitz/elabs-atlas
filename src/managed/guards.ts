@@ -23,7 +23,9 @@ export type DocumentKind =
   | "product"
   // DG-320: the theme and the document design (Design area, RS-27).
   | "theme"
-  | "document-design";
+  | "document-design"
+  // DG-533: the whiteboard (RS-40): created from the Create dialog, shown read only.
+  | "whiteboard";
 export type Visibility = "shared" | "private";
 
 /**
@@ -330,6 +332,8 @@ export interface RefusedProblem {
   line: number | null;
   /** DG-165: the dotted key of a block definition the problem is about ("" for the whole). */
   path?: string;
+  /** DG-533: a refused whiteboard's dialect diagnostic code (`reused-id`, …). */
+  code?: string;
 }
 
 export interface ErrorBody {
@@ -379,6 +383,8 @@ export const DOCUMENT_KINDS = [
   "product",
   "theme",
   "document-design",
+  // DG-533: the contract lists it; without it no whiteboard could be read or created here.
+  "whiteboard",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;
@@ -1879,8 +1885,22 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
                   path: string(b.path, `${where}.path`, { max: 256 }),
                 };
               }
-              const p = shape(item, where, ["message", "sceneId", "line"]);
+              const p = shape(
+                item,
+                where,
+                ["message", "sceneId", "line"],
+                ["code"],
+              );
               return {
+                ...("code" in p
+                  ? {
+                      code: string(p.code, `${where}.code`, {
+                        min: 1,
+                        max: 64,
+                        pattern: /^[a-z][a-z0-9-]{0,63}$/,
+                      }),
+                    }
+                  : {}),
                 message: string(p.message, `${where}.message`, { min: 1 }),
                 sceneId:
                   p.sceneId === null

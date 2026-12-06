@@ -42,9 +42,15 @@ export type RectTarget =
 
 export declare const THEME_ROLE_GROUPS: readonly ThemeRoleGroup[];
 
+/**
+ * DG-533: keys from the top-level mapping; a non-negative integer after a key steps into that
+ * list's item (read and written through, never created or removed).
+ */
+export type SplicePath = readonly (string | number)[];
+
 export declare function readAt(
   text: string,
-  path: readonly string[],
+  path: SplicePath,
 ):
   | { ok: true; value: unknown }
   | { ok: false; reason: "invalid"; detail?: string };
@@ -52,7 +58,7 @@ export declare function readAt(
 export declare function setScalar(
   text: string,
   op: {
-    path: readonly string[];
+    path: SplicePath;
     value: string | number | boolean;
     read: SpliceRead;
   },

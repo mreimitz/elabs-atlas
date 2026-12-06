@@ -5,6 +5,7 @@ import { mapScopedDiagnostic, validateManagedModel } from "./projections.mjs";
 import { factFailure } from "./facts.mjs";
 import {
   safeYaml,
+  WHITEBOARD_READ_BUDGET,
   YAML_CATALOG_WRITE_LIMITS,
   YAML_WRITE_LIMITS,
   yamlWriteProblem,
@@ -343,7 +344,8 @@ export function compareExactTexts({ before, after, kind }) {
   if (kind !== undefined && !entry) factFailure();
   const mode = entry?.compare ?? "yaml",
     limit = entry?.maxBytes ?? MAX_ASSET_SOURCE_BYTES;
-  if (mode !== "yaml" && mode !== "text") factFailure();
+  if (mode !== "yaml" && mode !== "text" && mode !== "whiteboard")
+    factFailure();
   const absentBase = before === null;
   before ??= "";
   for (const yaml of [before, after]) {
@@ -375,7 +377,10 @@ export function compareExactTexts({ before, after, kind }) {
       : YAML_WRITE_LIMITS;
   const read = (yaml) => {
     const bound = yamlWriteProblem(yaml, limits);
-    if (bound === null) return safeYaml(yaml);
+    if (bound === null)
+      return mode === "whiteboard"
+        ? safeYaml(yaml, WHITEBOARD_READ_BUDGET)
+        : safeYaml(yaml);
     if (READ_BUDGET_BOUNDS.has(bound.bound))
       factFailure("read-budget-exceeded");
     return { ok: false };

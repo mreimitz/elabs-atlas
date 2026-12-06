@@ -14,6 +14,7 @@
  *   a write of another key goes through and keeps the other edit.
  * - Refusals: an anchor, an alias, a flow mapping over several lines and a block scalar are
  *   `source-only`, never mangled; bad arguments and broken text are `invalid`.
+ * - DG-533: a path steps into list items by index (one scalar of a whiteboard object).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,6 +32,7 @@ import {
   resetThemeLogo,
   resetThemeRole,
   setRect,
+  setScalar,
   setStoryFont,
   setStoryToken,
   setThemeFont,
@@ -855,4 +857,77 @@ test("a text without a final newline takes an added line and a copied block", ()
     duplicateLayout(story, { layout: "a", read: { main: "x" } }),
   );
   assert.equal(copy.text, `${story}\n  a-copy:\n    main: x`);
+});
+
+// DG-533: a path steps into a list by item index (a whiteboard object's field), through the
+// same splice and checks; a list item is never created, replaced whole or removed here.
+test("a path steps into list items; every other byte stays", () => {
+  const text = [
+    "# board",
+    "objects:",
+    "  - id: n1 # first",
+    "    box: { x: -120, y: 40 }",
+    "  - box:",
+    "      y: 3",
+    "      x: 4.5",
+    "    id: n2",
+    "",
+  ].join("\n");
+  assert.deepEqual(readAt(text, ["objects", 1, "box", "x"]), {
+    ok: true,
+    value: 4.5,
+  });
+  const flow = done(
+    setScalar(text, {
+      path: ["objects", 0, "box", "x"],
+      value: -100.25,
+      read: -120,
+    }),
+  );
+  assert.equal(
+    flow.text,
+    text.replace("{ x: -120, y: 40 }", "{ x: -100.25, y: 40 }"),
+  );
+  const block = done(
+    setScalar(text, { path: ["objects", 1, "box", "x"], value: 7, read: 4.5 }),
+  );
+  assert.equal(block.text, text.replace("x: 4.5", "x: 7"));
+  const added = done(
+    setScalar(text, {
+      path: ["objects", 0, "box", "w"],
+      value: 5,
+      read: undefined,
+    }),
+  );
+  assert.equal(
+    added.text,
+    text.replace("{ x: -120, y: 40 }", "{ x: -120, y: 40, w: 5 }"),
+  );
+  assert.equal(
+    setScalar(text, { path: ["objects", 1, "box", "x"], value: 7, read: 1 })
+      .reason,
+    "changed",
+  );
+  assert.equal(
+    setScalar(text, { path: ["objects", 9, "box", "x"], value: 7, read: null })
+      .reason,
+    "invalid",
+  );
+  assert.equal(
+    setScalar(text, {
+      path: ["objects", 0],
+      value: 7,
+      read: { id: "n1", box: { x: -120, y: 40 } },
+    }).reason,
+    "source-only",
+  );
+  assert.equal(
+    setScalar(text, { path: [0, "x"], value: 7, read: null }).reason,
+    "invalid",
+  );
+  assert.equal(
+    removeEntry(text, { path: ["objects", 0, "box"], read: { x: -120, y: 40 } })
+      .reason,
+    "invalid",
+  );
 });

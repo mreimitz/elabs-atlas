@@ -8,6 +8,7 @@ import type { parseAllDocuments } from "yaml";
 /** The bounded, alias-free YAML read; throws `read-budget-exceeded` past its budget. */
 export function safeYaml(
   yaml: string,
+  budget?: { readonly lexemes: number; readonly nodes: number },
 ): { ok: true; value: unknown } | { ok: false };
 
 /** The bounds a YAML write is held to (`YAML_WRITE_LIMITS`, `YAML_CATALOG_WRITE_LIMITS`). */
@@ -84,3 +85,9 @@ export function yamlLimitError(diagnostics: YamlBoundDiagnostic[]): Error & {
 
 /** Throws `yamlLimitError` when kind `kind`'s text `yaml` is past its kind's bounds. */
 export function requireYamlBounds(kind: string, yaml: unknown): void;
+
+/** DG-533: a whiteboard's read budget for `safeYaml`. */
+export const WHITEBOARD_READ_BUDGET: {
+  readonly lexemes: number;
+  readonly nodes: number;
+};

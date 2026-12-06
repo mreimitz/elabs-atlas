@@ -2367,7 +2367,10 @@ export function createSourceSelection(config) {
           : false,
     };
   }
-  async function inspect(captured, { kind, yamlText, schemaVersion }) {
+  async function inspect(
+    captured,
+    { kind, yamlText, schemaVersion, retiredIds = [] },
+  ) {
     exactSource(yamlText);
     const p = structuredClone(captured);
     const repin =
@@ -2575,6 +2578,7 @@ export function createSourceSelection(config) {
             : null,
           ...(p.designSlugs ? { designSlugs: p.designSlugs } : {}),
           ...(p.designNames ? { designNames: p.designNames } : {}),
+          ...(retiredIds.length ? { retiredIds } : {}),
         });
         // The recheck compares the publication, never the manifest again.
         if (p.presentationTemplate) {

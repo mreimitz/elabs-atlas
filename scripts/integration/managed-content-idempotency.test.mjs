@@ -486,6 +486,57 @@ test("DG-343: a keyed content create or save replays its first answer", async (t
         );
       },
     );
+    await t.test(
+      "DG-533 K6: a keyed whiteboard save replays its answer, writes one revision, and the key with another body is refused",
+      async () => {
+        const boardYaml = (note) =>
+          `title: Retried board\nwhiteboard: 1\nobjects:\n  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 160, h: 160 }, text: ${note} }\n`;
+        const made = await content.create({
+          actor: alice,
+          input: {
+            folderId: root.id,
+            title: "Retried board",
+            kind: "whiteboard",
+            yaml: boardYaml("first"),
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        });
+        const d = made.value,
+          boardKey = randomUUID();
+        const keyedSave = (note) =>
+          content.save({
+            actor: alice,
+            documentId: d.id,
+            input: {
+              expectedRevisionId: d.headRevisionId,
+              yaml: boardYaml(note),
+              schemaVersion: "1",
+              summary: "",
+            },
+            ifMatch: aggregateEtag({
+              tenantId,
+              kind: "document",
+              id: d.id,
+              version: String(d.version),
+            }),
+            requestId: randomUUID(),
+            idempotencyKey: boardKey,
+          });
+        const before = await snapshot();
+        const once = await keyedSave("second");
+        const twice = await keyedSave("second");
+        assert.deepEqual(twice, once);
+        const after = await snapshot();
+        assert.equal(after.revs, before.revs + 1);
+        assert.equal(after.keys, before.keys + 1);
+        await assert.rejects(keyedSave("different"), code("conflict"));
+        const refused = await snapshot();
+        assert.equal(refused.revs, after.revs);
+        assert.deepEqual(refused, after);
+      },
+    );
   } finally {
     await store?.close?.();
     await store2?.close?.();

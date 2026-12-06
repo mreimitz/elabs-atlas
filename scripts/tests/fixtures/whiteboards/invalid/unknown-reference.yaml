@@ -1,0 +1,6 @@
+# expect: unknown-reference at objects[0].members[1]
+whiteboard: 1
+title: Case
+objects:
+  - { id: f1, type: frame, box: { x: 0, y: 0, w: 400, h: 400 }, members: [n1, n9] }
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }

@@ -21,6 +21,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-folder-workflows.test.mjs",
   "scripts/integration/managed-content-workflows.test.mjs",
   "scripts/integration/managed-content-idempotency.test.mjs",
+  "scripts/integration/managed-whiteboard.test.mjs",
   "scripts/integration/managed-document-kind.test.mjs",
   "scripts/integration/managed-image-asset.test.mjs",
   "scripts/integration/managed-image-promote.test.mjs",

@@ -126,6 +126,18 @@ export const PRODUCT_REFUSAL =
 /** The refusal's `hint` for a product file. */
 export const PRODUCT_HINT =
   'A product file (kind "product") is the YAML profile of a product folder in Public › Products: its name, slug, summary, catalog entry, default assets, sub-products and people. product_get reads it resolved, product_list lists the product tree and product_create makes a new one.';
+/**
+ * DG-533: `instead` for a whiteboard (kind `whiteboard`). No diagram or
+ * Markdown tool reads or writes it; the `whiteboard` tool (group
+ * `whiteboards`) does.
+ */
+export const WHITEBOARD_FILE = "whiteboard-file";
+/** The refusal of a diagram or Markdown tool on a whiteboard. */
+export const WHITEBOARD_REFUSAL =
+  "This is a whiteboard, not a diagram or a Markdown document: the diagram and Markdown tools do not read or change it. Use the whiteboard tool (verbs read, validate and write).";
+/** The refusal's `hint` for a whiteboard. */
+export const WHITEBOARD_HINT =
+  'A whiteboard (kind "whiteboard") is a board of sticky notes, shapes, frames and placed diagrams. The whiteboard tool reads it (an overview, then its objects in pages) and changes it; it is in the whiteboards group: add it with tools_enable if your tool list does not show it.';
 /** A tool name: lower-case words joined by underscores. */
 const TOOL_NAME = /^[a-z]+(?:_[a-z]+)+$/;
 
@@ -146,6 +158,7 @@ export function documentRefusal(instead) {
   if (instead === STORY_TEMPLATE_ASSET) return STORY_TEMPLATE_REFUSAL;
   if (instead === PROJECT_FILE) return PROJECT_REFUSAL;
   if (instead === PRODUCT_FILE) return PRODUCT_REFUSAL;
+  if (instead === WHITEBOARD_FILE) return WHITEBOARD_REFUSAL;
   return typeof instead === "string" && TOOL_NAME.test(instead)
     ? `Use ${instead} for a document (kind "doc").`
     : 'Use the document tools (document_read, document_write) for a document (kind "doc").';
@@ -176,7 +189,9 @@ export class DocumentReadOnlyError extends ToolArgumentError {
                 ? PROJECT_HINT
                 : instead === PRODUCT_FILE
                   ? PRODUCT_HINT
-                  : DOCUMENT_HINT;
+                  : instead === WHITEBOARD_FILE
+                    ? WHITEBOARD_HINT
+                    : DOCUMENT_HINT;
   }
 }
 

@@ -28,7 +28,10 @@ export const PROJECT_PICK_KINDS: Readonly<
       kind !== "catalog-entry" &&
       kind !== "story-template" &&
       kind !== "theme" &&
-      kind !== "document-design",
+      kind !== "document-design" &&
+      // DG-533: the guard list gained the whiteboard; whether a project names one is not
+      // decided yet, so the picker offers what it offered before.
+      kind !== "whiteboard",
   ),
 };
 

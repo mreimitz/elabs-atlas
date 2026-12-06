@@ -1,0 +1,5 @@
+# expect: not-in-enum at objects[0].shape
+whiteboard: 1
+title: Case
+objects:
+  - { id: s1, type: shape, shape: hexagon, box: { x: 0, y: 0, w: 100, h: 100 } }

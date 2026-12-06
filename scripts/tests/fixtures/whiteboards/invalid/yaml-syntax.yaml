@@ -1,0 +1,4 @@
+# expect: yaml-syntax at (root)
+whiteboard: 1
+title: [unclosed
+objects: []

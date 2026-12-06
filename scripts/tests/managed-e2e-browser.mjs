@@ -440,6 +440,7 @@ import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
 import { runSourceEditorRecoveryWalk } from "./managed-source-editor-recovery-walk.mjs";
 import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
+import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
@@ -97132,6 +97133,37 @@ async function trashSearchWalk(origin, people) {
 }
 
 /**
+ * DG-533 K14 and K15: an author creates a whiteboard from the Create dialog into an empty folder
+ * (pointer in Light, keyboard alone in Dark), it opens empty in its editor shell, survives a
+ * reload and is listed in search with the whiteboard icon; a reader on a touch phone reads the
+ * wb-small board with no edit control, and a drag and a pinch move its camera
+ * (scripts/tests/helpers/whiteboard-create-walk.mjs). No reference picker: DG-540 owns that.
+ */
+async function whiteboardCreateWalk(origin, people) {
+  await runWhiteboardCreateWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    homeActions,
+    expandSidebar,
+    folderPrincipal,
+    ownPrincipal,
+    headOf,
+    personalRootId,
+    light: LIGHT,
+    dark: DARK,
+    phone: PHONE,
+    routedFailureHeader: ROUTED_FAILURE_HEADER,
+  });
+}
+
+/**
  * DG-440: the hosted server's CSP, XSS and CSRF protections, proven in a real browser.
  *
  * Under `pnpm dev:managed` the app page itself comes from Vite (hot reload), so the app
@@ -101265,6 +101297,8 @@ function walkSteps(origin) {
     admin(privateFollowUpWalk, starter),
     admin(sourceEditorRecoveryWalk),
     admin(trashSearchWalk),
+    // DG-533: create a whiteboard (K14) and read one on a touch phone (K15).
+    adminAndReader(whiteboardCreateWalk),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
     admin(securityHeadersWalk),
     // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.

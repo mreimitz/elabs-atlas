@@ -1,0 +1,7 @@
+# expect: order-key at objects[1].z
+# invariant 3: the list position is the z-order
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+  - { id: n2, type: sticky, z: 0, box: { x: 50, y: 50, w: 100, h: 100 } }

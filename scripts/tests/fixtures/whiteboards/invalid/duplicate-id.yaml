@@ -1,0 +1,7 @@
+# expect: duplicate-id at objects[1].id
+# invariant 2: an ID is unique in the board
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+  - { id: n1, type: sticky, box: { x: 200, y: 0, w: 100, h: 100 } }

@@ -1,0 +1,4 @@
+# expect: unsupported-version at whiteboard
+whiteboard: 2
+title: Case
+objects: []

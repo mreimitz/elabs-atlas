@@ -57,4 +57,9 @@ export const PICKABLE_TOOL_GROUPS: readonly PickableToolGroup[] = [
     purpose:
       "Read, write, check and render stories, and import a PowerPoint template.",
   },
+  {
+    name: "whiteboards",
+    label: "Whiteboards",
+    purpose: "Read, create, check and write whiteboards.",
+  },
 ];

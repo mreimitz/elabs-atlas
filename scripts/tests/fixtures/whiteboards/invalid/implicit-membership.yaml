@@ -1,0 +1,7 @@
+# expect: implicit-membership at objects[0].members
+# invariant 5: a frame owns nothing by containment alone
+whiteboard: 1
+title: Case
+objects:
+  - { id: f1, type: frame, title: Everything inside, box: { x: -50, y: -50, w: 400, h: 400 } }
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }

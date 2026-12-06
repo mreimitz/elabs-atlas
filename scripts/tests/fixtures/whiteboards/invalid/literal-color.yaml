@@ -1,0 +1,6 @@
+# expect: literal-color at objects[0].color
+# invariant 7: colour by role, so Light and Dark render from one source
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, color: "#ffcc00", box: { x: 0, y: 0, w: 100, h: 100 } }

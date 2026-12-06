@@ -15,6 +15,11 @@ import {
 } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
+import {
+  everSeenWhiteboardIds,
+  retiredWhiteboardIds,
+  reusedWhiteboardIdProblems,
+} from "../whiteboard-ids.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
 import { requireUuid } from "../facts.mjs";
@@ -88,6 +93,8 @@ export function contentRepositories(tx) {
     const value = requireRow(
       (await tx.query("SELECT * FROM revisions WHERE id=$1", [id])).rows[0],
     );
+    // DG-533: a whiteboard's ever-seen IDs stay inside the store (`revisions.whiteboardIds`).
+    delete value.whiteboardIds;
     value.catalogSource = await tx.catalogs.descriptor(value.documentId);
     value.manifest = await tx.catalogs.manifest(id);
     value.manifestVersion = value.manifest.version;
@@ -101,6 +108,41 @@ export function contentRepositories(tx) {
       )
     ).rows.map((v) => v.asset_id);
     return value;
+  }
+  /**
+   * DG-533 invariant 2: refuses `text` when it gives a new thing an ID the whiteboard chain
+   * ending at `revisionId` retired (that revision's stored ever-seen set less the IDs its own
+   * text declares), as a save refuses it: `invalid-content` with the dialect's `reused-id`
+   * words. One revision row is read (`chain`, when given, is that row already read); a
+   * revision without a stored set retires nothing.
+   */
+  async function refuseRetiredWhiteboardIds(revisionId, text, chain = null) {
+    const end = chain ?? (await whiteboardChain(revisionId));
+    const problems = reusedWhiteboardIdProblems(
+      text,
+      retiredWhiteboardIds(end.ids, end.text),
+    );
+    if (problems.length) {
+      const error = new StoreError("invalid-content");
+      error.storyProblems = problems;
+      throw error;
+    }
+  }
+  /** DG-533: one whiteboard revision's ever-seen set (`ids`, or null) and text, one row read. */
+  async function whiteboardChain(revisionId) {
+    requireUuid(revisionId);
+    const row = requireRow(
+      (
+        await tx.query(
+          "SELECT source_bytes,whiteboard_ids FROM revisions WHERE id=$1",
+          [revisionId],
+        )
+      ).rows[0],
+    );
+    return {
+      ids: row.whiteboardIds ?? null,
+      text: Buffer.from(row.sourceBytes).toString("utf8"),
+    };
   }
   async function insertRevision(
     doc,
@@ -181,9 +223,37 @@ export function contentRepositories(tx) {
     // A schema before migration 042 has no `revision_kind`: the kind is
     // validated above and not stored.
     const { revisionKind: kindColumn } = await historySchema(tx);
+    // DG-533: a whiteboard's revision stores every ID the board has ever declared, its
+    // parent's set and its own (migration 130), whichever service writes it (a create, a
+    // save, a restore, a proposal's approval), so the set never shrinks along the chain. The
+    // kind exists only from migration 130, which adds the column.
+    const board = assetKind(doc.kind)?.format === "whiteboard";
+    // A copy's first revision (DG-533 invariant 2) starts from its source revision's set, so
+    // the copy's own saves refuse an ID the source's chain retired before the copy was made.
+    const chainRevisionId =
+      parentRevisionId ?? doc.lineage?.sourceRevisionId ?? null;
+    const chain =
+      board && chainRevisionId ? await whiteboardChain(chainRevisionId) : null;
+    // DG-533 invariant 2: no revision but a restore gives a new thing an ID the chain retired,
+    // whichever service writes it (a save's inspection refuses first; an approval's
+    // `publishDocumentProposal` before it publishes), with a save's code and words.
+    if (
+      board &&
+      parentRevisionId &&
+      revisionKind !== "restore" &&
+      input.restoredFromRevisionId == null
+    )
+      await refuseRetiredWhiteboardIds(
+        parentRevisionId,
+        bytes.toString("utf8"),
+        chain,
+      );
+    const whiteboardIds = board
+      ? everSeenWhiteboardIds(chain?.ids ?? null, bytes.toString("utf8"))
+      : null;
     await tx.query(
       kindColumn
-        ? "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15)"
+        ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[]" : ""})`
         : "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)",
       [
         id,
@@ -201,6 +271,7 @@ export function contentRepositories(tx) {
         targetId,
         base,
         ...(kindColumn ? [revisionKind] : []),
+        ...(kindColumn && whiteboardIds ? [whiteboardIds] : []),
       ],
     );
     // A manifest's catalog pins live in its snapshots; its ordinary pins are exact sources
@@ -608,7 +679,23 @@ export function contentRepositories(tx) {
         return Promise.all(result.rows.map((v) => revision(v.id)));
       },
     },
-    revisions: { get: revision },
+    revisions: {
+      get: revision,
+      /**
+       * DG-533: a whiteboard revision's ever-seen IDs (`revisions.whiteboard_ids`, migration
+       * 130; whiteboard-ids.mjs), one row read; null for another kind's revision.
+       */
+      async whiteboardIds(revisionId) {
+        requireUuid(revisionId);
+        const result = await tx.query(
+          "SELECT whiteboard_ids FROM revisions WHERE id=$1",
+          [revisionId],
+        );
+        return requireRow(result.rows[0]).whiteboardIds ?? null;
+      },
+      refuseRetiredWhiteboardIds: (revisionId, text) =>
+        refuseRetiredWhiteboardIds(revisionId, text),
+    },
     dependencies: {
       async add(revisionId, pin) {
         tx.write();

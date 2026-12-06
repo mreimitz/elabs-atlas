@@ -612,6 +612,7 @@ export function mcpAdapter({
   toolGroups,
   retries,
   homeFeatured,
+  whiteboards,
 } = {}) {
   const adapters = {
     reads,
@@ -690,6 +691,7 @@ export function mcpAdapter({
       !hasMethods(templateImports, TEMPLATE_IMPORT_METHODS)) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
+    (whiteboards !== undefined && !hasMethods(whiteboards, ["resolve"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
     (skills !== undefined &&
@@ -783,6 +785,8 @@ export function mcpAdapter({
       stories: mcpStories,
       tags,
       blocks,
+      // DG-533: the whiteboard tool's scope reads.
+      whiteboards,
       fileImports,
       // DG-333 "Served skill": guide's skill package verbs.
       skills,

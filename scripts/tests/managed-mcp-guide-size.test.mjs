@@ -268,3 +268,120 @@ test("tools/list size per group is measured (printed; the default group is budge
     String(rows.core.bytes),
   );
 });
+
+/**
+ * DG-533 K13: the whiteboard kind costs the default list at most 300 bytes
+ * (the kind in find and guide, the group in tools_enable), and the opt-in
+ * whiteboards group stays within its 32 KiB ceiling. The default list without
+ * the whiteboard kind is derived from the same definitions: every "whiteboard"
+ * or "whiteboards" enum value and description mention removed.
+ */
+const WHITEBOARD_DEFAULT_GROWTH_BYTES = 300;
+/** K13: what the default list keeps free, by this file's measure (58,573 on 2026-12-05). */
+const DEFAULT_HEADROOM_BYTES = 2000;
+const WHITEBOARDS_GROUP_BYTES = 32 * 1024;
+const withoutWhiteboard = (value) => {
+  if (Array.isArray(value))
+    return value
+      .filter((item) => item !== "whiteboard" && item !== "whiteboards")
+      .map(withoutWhiteboard);
+  if (typeof value === "string")
+    return value
+      .replace(/; whiteboard: [^.;]*/g, "")
+      .replace(/, whiteboards?\b/g, "");
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withoutWhiteboard(item),
+      ]),
+    );
+  return value;
+};
+
+test("DG-533: the whiteboard kind grows the default list by at most 300 bytes, 2,000 stay free; the whiteboards group is at most 32 KiB", (t) => {
+  const listed = (group) =>
+    tools.filter((tool) => groupFor(tool.name) === group).map(listedDefinition);
+  const core = listed("core");
+  const before = withoutWhiteboard(core);
+  // The derivation removes something from each of find, guide and tools_enable.
+  for (const name of ["find", "guide", "tools_enable"]) {
+    const index = core.findIndex((tool) => tool.name === name);
+    assert.notDeepEqual(before[index], core[index], name);
+  }
+  assert.doesNotMatch(JSON.stringify(before), /whiteboard/);
+  const size = bytes({ tools: core });
+  const growth = size - bytes({ tools: before });
+  const group = bytes({ tools: listed("whiteboards") });
+  t.diagnostic(
+    `default list: ${size} bytes; whiteboard growth: ${growth} bytes; whiteboards group: ${group} bytes`,
+  );
+  assert.ok(
+    size <= MCP_BUDGETS.defaultToolsListBytes - DEFAULT_HEADROOM_BYTES,
+    `default list is ${size} bytes, under ${DEFAULT_HEADROOM_BYTES} left`,
+  );
+  assert.ok(
+    growth > 0 && growth <= WHITEBOARD_DEFAULT_GROWTH_BYTES,
+    String(growth),
+  );
+  assert.deepEqual(
+    listed("whiteboards").map((tool) => tool.name),
+    ["whiteboard"],
+  );
+  assert.ok(group <= WHITEBOARDS_GROUP_BYTES, String(group));
+});
+
+test("DG-533: guide kind whiteboard answers start with the worked example and write with a valid board", async (t) => {
+  assert.ok(kinds.includes("whiteboard"));
+  const start = await run({ verb: "start", kind: "whiteboard" });
+  const calls = start.workedExample.calls;
+  assert.deepEqual(
+    calls.map((call) => [call.tool, call.arguments.verb ?? null]),
+    [
+      ["whiteboard", "contract"],
+      ["whiteboard", "validate"],
+      ["whiteboard", "create"],
+      ["whiteboard", "read"],
+      ["whiteboard", "read"],
+      ["whiteboard", "write"],
+      ["proposal_submit", null],
+    ],
+  );
+  assert.ok(
+    calls.every(
+      (call) => call.tool !== "whiteboard" || call.group === "whiteboards",
+    ),
+  );
+  assert.match(start.summary, /\(whiteboards group\)/);
+  assert.equal(
+    start.workedExample.placeholders["<cursor>"] !== undefined,
+    true,
+  );
+  assert.ok(start.otherKinds.some((entry) => entry.kind === "whiteboard"));
+  const write = await run({ verb: "write", kind: "whiteboard" });
+  assert.equal(write.kind, "whiteboard");
+  assert.match(write.groups, /whiteboards group: whiteboard\b/);
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { applyWhiteboardOperations } =
+    await import("../../server/managed/whiteboard-operations.mjs");
+  assert.deepEqual(loadWhiteboard(write.example).diagnostics, []);
+  // The worked write applies to the example and leaves a valid board.
+  const changed = applyWhiteboardOperations(
+    write.example,
+    write.operationsExample,
+  );
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  assert.deepEqual(loadWhiteboard(changed.text).diagnostics, []);
+  t.diagnostic(
+    `guide kind whiteboard: start ${bytes(start)} bytes, write ${bytes(write)} bytes`,
+  );
+  assert.ok(
+    bytes(start) <= MCP_BUDGETS.guideSectionBytes,
+    String(bytes(start)),
+  );
+  assert.ok(
+    bytes(write) <= MCP_BUDGETS.guideSectionBytes,
+    String(bytes(write)),
+  );
+});

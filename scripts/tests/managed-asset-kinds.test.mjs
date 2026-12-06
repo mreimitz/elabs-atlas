@@ -62,7 +62,15 @@ const BEFORE_PRODUCT = [...BEFORE_PROJECT, "project"];
 /** The kinds migrations 057 and 078 list, before migration 080 (DG-320). */
 const BEFORE_DESIGN = [...BEFORE_PRODUCT, "product"];
 const DESIGN_KINDS = ["theme", "document-design"];
-const KNOWN = [...BEFORE_PROJECT, ...DESIGN_KINDS, "project", "product"];
+/** The kinds migration 080 lists, before migration 130 (DG-533). */
+const BEFORE_WHITEBOARD = [
+  ...BEFORE_PROJECT,
+  ...DESIGN_KINDS,
+  "project",
+  "product",
+];
+// DG-533: the whiteboard kind (migration 130), last in registry order.
+const KNOWN = [...BEFORE_WHITEBOARD, "whiteboard"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -86,6 +94,10 @@ const UNKNOWN = [
   // DG-320: only the exact design kind ids resolve.
   "Theme",
   "themes",
+  // DG-533: only the exact whiteboard kind id resolves.
+  "Whiteboard",
+  "whiteboards",
+  "board",
   "document-designs",
   "document_design",
   "design",
@@ -594,21 +606,21 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     "document-design": "document-designs",
     project: "projects",
     product: "products",
+    whiteboard: "whiteboards",
   });
 });
 
 // DG-144: proposal_submit takes documents, so MCP offers every kind,
 // the doc kind included; DG-145 step 6: the image kind too.
+// DG-533: a whiteboard too, since the item's MCP slice (whiteboard tools).
 test("the proposal slots agree with the Public folders MCP offers each kind", () => {
+  const offered = (id) =>
+    Object.entries(PROPOSAL_KINDS)
+      .filter(([, kinds]) => kinds.includes(id))
+      .map(([slot]) => slot)
+      .sort();
   for (const id of ASSET_KIND_IDS)
-    assert.deepEqual(
-      [...assetKind(id).proposalSlots].sort(),
-      Object.entries(PROPOSAL_KINDS)
-        .filter(([, kinds]) => kinds.includes(id))
-        .map(([slot]) => slot)
-        .sort(),
-      id,
-    );
+    assert.deepEqual([...assetKind(id).proposalSlots].sort(), offered(id), id);
 });
 
 test("export roots and history paths are the former literals, and nothing sorts the Personal top", () => {
@@ -624,6 +636,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     "document-design": "document-designs",
     project: "projects",
     product: "products",
+    whiteboard: "whiteboards",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -668,6 +681,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
       ["story", "p/stories/Team/Same title.md"],
       ["story-template", "p/story-templates/Team/Same title.yaml"],
       ["theme", "p/themes/Team/Same title.yaml"],
+      ["whiteboard", "p/whiteboards/Team/Same title.yaml"],
     ],
   );
   const deep = randomUUID(),
@@ -1171,8 +1185,9 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   const create = contract.components.schemas.CreateDocument.oneOf.flatMap(
     (branch) => branch.properties.kind.enum ?? [branch.properties.kind.const],
   );
-  // DG-145: the generic create never creates an Image asset.
-  assert.deepEqual(create.sort(), [...BEFORE_IMAGE].sort());
+  // DG-145: the generic create never creates an Image asset; DG-533: it
+  // creates a whiteboard, blank or from a starter.
+  assert.deepEqual(create.sort(), [...BEFORE_IMAGE, "whiteboard"].sort());
   const sql = readFileSync(
     new URL(
       "../../server/managed/migrations/024-document-kind.sql",
@@ -1448,11 +1463,53 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ]),
   );
   assert.deepEqual(lists080, {
+    documents_kind_check: [...BEFORE_WHITEBOARD].sort(),
+    proposal_display_metadata_submitted_kind_check: [
+      ...BEFORE_WHITEBOARD,
+    ].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_WHITEBOARD].sort(),
+  });
+  assert.doesNotMatch(sql080, /_dependencies_kind_check|reference_edges_kind/);
+  // DG-533: migration 130, the newest kind CHECK, widens the three stored-kind
+  // lists and the reference index's target kinds by `whiteboard` alone, leaves
+  // both pin lists alone (a whiteboard carries no pins and is never pinned),
+  // and adds the nullable part-level target to the reference index.
+  const sql130 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/130-whiteboard-kind.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql130, /^-- rollback: add-only\n/);
+  const lists130 = Object.fromEntries(
+    [
+      ...sql130.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  assert.deepEqual(lists130, {
     documents_kind_check: [...KNOWN].sort(),
     proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
     publication_display_metadata_kind_check: [...KNOWN].sort(),
+    reference_edges_kind_check: [
+      ...storyPins.filter((k) => k !== "catalog"),
+      "whiteboard",
+    ].sort(),
   });
-  assert.doesNotMatch(sql080, /_dependencies_kind_check|reference_edges_kind/);
+  assert.doesNotMatch(sql130, /_dependencies_kind_check/);
+  assert.match(sql130, /ADD COLUMN target_scope text,/);
+  assert.match(sql130, /ADD COLUMN target_scope_ref text,/);
+  assert.match(
+    sql130,
+    /target_scope IN \('board','frame','object','layout','step','area','rect'\)/,
+  );
+  assert.doesNotMatch(sql130, /PRIMARY KEY|DROP COLUMN|UPDATE public/);
 });
 
 test("compareExactTexts reads the compare mode and limit from the registry", () => {

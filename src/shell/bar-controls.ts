@@ -65,10 +65,12 @@ export function barControls(
 ): BarControls {
   if (designDraft) return DOCUMENT;
   if (kind === "story") return STORY;
+  // DG-533: a whiteboard draws its own board: no diagram control applies to it.
   return kind === "doc" ||
     kind === "image" ||
     kind === "project" ||
-    kind === "product"
+    kind === "product" ||
+    kind === "whiteboard"
     ? DOCUMENT
     : DIAGRAM;
 }

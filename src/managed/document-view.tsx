@@ -214,6 +214,8 @@ import {
   documentLabels,
 } from "./document-labels";
 import { useLoadPhase } from "./load-phase"; // DG-285
+import { WhiteboardView } from "../whiteboard/whiteboard-view"; // DG-533
+import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
  * picture; DG-208: and a Markdown document, in its visual editor. */
 const commentable = (kind: DocumentKind) =>
@@ -1052,13 +1054,27 @@ export function ManagedDocumentPage({
             }
           : { mode: "view", reason: readOnlyReason },
       );
+    // DG-533: a whiteboard is read only until its editor arrives (DG-534).
+    else if (document?.kind === "whiteboard")
+      modeActions.lockMode(path, {
+        mode: "view",
+        reason: WHITEBOARD_LABELS.viewOnly,
+      });
     else if (saveStatus === "conflict")
       modeActions.lockMode(path, {
         mode: "edit",
         reason: labels.conflict,
       });
     else modeActions.lockMode(path, null);
-  }, [ready, readOnlyReason, readerCopies, saveStatus, path, labels]);
+  }, [
+    ready,
+    readOnlyReason,
+    readerCopies,
+    saveStatus,
+    path,
+    labels,
+    document?.kind,
+  ]);
   useEffect(() => () => modeActions.lockMode(path, null), [path]);
 
   // Done (the button, `E`, dragging the editor shut) saves now.
@@ -1391,6 +1407,28 @@ export function ManagedDocumentPage({
               ...(head?.createdAt ? { updated: head.createdAt } : {}),
             }}
           />
+        ) : (document?.kind ?? listedKind) === "whiteboard" ? (
+          // DG-533: the read-only board view; a reader without access gets the ordinary page.
+          <div
+            data-slot="whiteboard-page"
+            className="relative flex min-h-0 min-w-0 flex-1"
+          >
+            {shownHere && head ? (
+              <WhiteboardView
+                state={{ status: "ready", text: head.yaml }}
+                onRetry={() => setAttempt((n) => n + 1)}
+              />
+            ) : state.kind === "error" && state.failure === "failed" ? (
+              <WhiteboardView
+                state={{ status: "failed" }}
+                onRetry={() => setAttempt((n) => n + 1)}
+              />
+            ) : state.kind === "error" || state.kind === "blocked" ? (
+              overlay
+            ) : (
+              <WhiteboardView state={{ status: "loading" }} />
+            )}
+          </div>
         ) : document && head && workspaceFor(document.kind) === "markdown" ? (
           // DG-218: an Image asset's picture draws and takes its comments.
           <MaybePictureComments on={document.kind === "image"}>

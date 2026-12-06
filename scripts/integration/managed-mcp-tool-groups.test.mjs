@@ -9,7 +9,8 @@
 // eligibility binding, and it grants nothing. A revoked key cannot save
 // (the service gate), nor can an expired key or a key in the read-only
 // directory-outage grace, and the 086 check constraint refuses an unknown,
-// repeated or core-less selection in SQL.
+// repeated or core-less selection in SQL. Migration 131 (DG-533) admits
+// whiteboards and gives it to every live key that listed every group.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
@@ -62,6 +63,10 @@ const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
 const MIGRATION_086 = new URL(
   "../../server/managed/migrations/086-api-key-tool-groups.sql",
+  import.meta.url,
+);
+const MIGRATION_131 = new URL(
+  "../../server/managed/migrations/131-api-key-whiteboards-group.sql",
   import.meta.url,
 );
 // What a save must leave alone: the key's identity, validity, revocation
@@ -335,6 +340,7 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
   // 085 shape (no tool_groups column, no constraint) and migration 086 runs
   // again over it, exactly as written, as on the deployment.
   const keyA = await issue(ada, "Before release");
+  const keyR = await issue(ada, "Revoked before 131");
   await db.query(
     "ALTER TABLE public.api_keys DROP CONSTRAINT api_keys_tool_groups_shape",
   );
@@ -342,9 +348,47 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
   await db.query("BEGIN");
   await db.query(await readFile(MIGRATION_086, "utf8"));
   await db.query("COMMIT");
+  // DG-533: migration 131 then admits whiteboards, as written, as on the
+  // deployment. Before it runs, keyA and keyR list the nine groups 086 knew;
+  // keyR is revoked (a revocation is final, so 131 leaves it alone), and
+  // keyN holds a narrower selection, which 131 leaves alone too.
+  const NINE = TOOL_GROUPS.filter((group) => group !== "whiteboards");
+  assert.equal(NINE.length, 9);
+  assert.deepEqual(await storedGroups(keyA), NINE);
+  assert.deepEqual(await storedGroups(keyR), NINE);
+  const keyN = await issue(ada, "Narrow before 131");
+  await db.query("UPDATE api_keys SET tool_groups=$2::text[] WHERE id=$1", [
+    keyN.id,
+    ["core", "comments"],
+  ]);
+  const revokedR = await browser(
+    ada,
+    `/api/v1/me/api-keys/${keyR.id}`,
+    "DELETE",
+  );
+  assert.equal(revokedR.status, 204, revokedR.body);
+  const before131 = {
+    A: await row(keyA),
+    R: await row(keyR),
+    N: await row(keyN),
+  };
+  await db.query("BEGIN");
+  await db.query(await readFile(MIGRATION_131, "utf8"));
+  await db.query("COMMIT");
+  for (const [name, key] of [
+    ["A", keyA],
+    ["R", keyR],
+    ["N", keyN],
+  ]) {
+    const after131 = await row(key);
+    for (const column of KEY_COLUMNS.split(","))
+      assert.deepEqual(after131[column], before131[name][column], column);
+  }
+  assert.deepEqual(await storedGroups(keyR), NINE);
+  assert.deepEqual(await storedGroups(keyN), ["core", "comments"]);
   const keyB = await issue(ada, "After release");
 
-  // The migration's backfill and its new default.
+  // The migrations' backfill and the new default.
   assert.deepEqual(await storedGroups(keyA), [...TOOL_GROUPS]);
   assert.deepEqual(await storedGroups(keyB), ["core"]);
 
@@ -437,7 +481,18 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
   // "all" stores every group; a narrower save drops the others again.
   const all = await tool(keyC, "tools_enable", { groups: ["all"] });
   assert.deepEqual(all.value.groups, [...TOOL_GROUPS]);
+  assert.deepEqual(await storedGroups(keyC), [...TOOL_GROUPS]);
+  assert.ok((await storedGroups(keyC)).includes("whiteboards"));
   assert.deepEqual(await listed(keyC), every);
+  // DG-533: whiteboards alone is stored on the key (migration 131 admits
+  // it) and lists the whiteboard tools.
+  const whiteboards = every.filter((n) => groupOf(n) === "whiteboards");
+  assert.ok(whiteboards.includes("whiteboard"));
+  const boards = await tool(keyD, "tools_enable", { groups: ["whiteboards"] });
+  assert.equal(boards.isError, false, JSON.stringify(boards.value));
+  assert.deepEqual(boards.value.groups, ["core", "whiteboards"]);
+  assert.deepEqual(await storedGroups(keyD), ["core", "whiteboards"]);
+  assert.deepEqual(await listed(keyD), [...core, ...whiteboards].sort());
   const narrowed = await tool(keyC, "tools_enable", { groups: ["comments"] });
   assert.deepEqual(narrowed.value.groups, ["core", "comments"]);
   assert.deepEqual(await listed(keyC), [...core, ...comments].sort());
@@ -543,7 +598,8 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
   );
   assert.deepEqual(await storedGroups(keyF), ["core"]);
 
-  // The 086 check constraint refuses what the service never writes.
+  // The 086 check constraint (as migration 131 widened it) refuses what the
+  // service never writes.
   for (const groups of [
     ["core", "unknown"],
     ["core", "core"],
@@ -563,6 +619,8 @@ test("MCP tool groups are stored per API key on PostgreSQL", async (t) => {
       "admin",
       "stories",
     ],
+    ["core", "whiteboards", "whiteboards"],
+    [...TOOL_GROUPS, "whiteboards"],
   ])
     await assert.rejects(
       db.query("UPDATE api_keys SET tool_groups=$2::text[] WHERE id=$1", [

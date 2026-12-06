@@ -14,6 +14,7 @@ import { storyReferenceTargets } from "./story-references.mjs";
 import { contractFromManifest, parseTemplate } from "./story-template.mjs";
 import { parseTheme } from "./theme.mjs";
 import { parseDocumentDesign } from "./document-design.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { illustrationIconSet } from "./organization.mjs";
 import {
   YAML_WRITE_LIMITS,
@@ -416,6 +417,23 @@ function inspectPresentationTemplate(kind, yamlText) {
 }
 
 /** DG-320: the diagnostics of a theme or a document design, as issues of its own stage. */
+/**
+ * DG-533: a whiteboard's diagnostics (src/spec/whiteboard-source.mjs `loadWhiteboard`), every
+ * one an error at the dialect stage with its own code, path and message; `retiredIds` are the
+ * IDs earlier revisions of the board used and its head no longer does (a save's, never a
+ * restore's), so a board that uses one again is refused with `reused-id`.
+ */
+function inspectWhiteboard(yamlText, retiredIds) {
+  const { diagnostics } = loadWhiteboard(yamlText, { retiredIds });
+  return diagnostics.map((d) => ({
+    stage: "dialect",
+    code: d.code,
+    severity: "error",
+    path: d.path ?? "",
+    message: d.message,
+  }));
+}
+
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
     format === "theme" ? parseTheme(yamlText) : parseDocumentDesign(yamlText);
@@ -670,6 +688,7 @@ export function createContentCompatibility({
     presentationTemplate = null,
     designSlugs,
     designNames,
+    retiredIds = [],
   }) {
     // The registry's inspection formats this function knows; anything else
     // is refused before any work, as an unknown kind always was.
@@ -699,6 +718,10 @@ export function createContentCompatibility({
     if (format === "theme" || format === "document-design") {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectDesign(format, yamlText));
+    }
+    if (format === "whiteboard") {
+      noDependencies(yamlText, dependencies);
+      return inspected(kind, yamlText, inspectWhiteboard(yamlText, retiredIds));
     }
     if (format === "story") {
       noDependencies(yamlText, dependencies);

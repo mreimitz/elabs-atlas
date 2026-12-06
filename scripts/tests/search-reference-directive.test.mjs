@@ -132,3 +132,32 @@ test("the MCP find's evidence parts write the same part lines", () => {
   // Evidence of a part with no form of its own carries no directive.
   assert.equal(parts("diagram", "flow", "f1"), undefined);
 });
+
+// DG-533: no directive shows a whiteboard, so neither the board nor any of
+// its parts (frames, steps, objects) carries one.
+test("a whiteboard and its parts write no directive", () => {
+  for (const part of [
+    undefined,
+    { type: "element", id: "frame-1" },
+    { type: "step", id: "st-abc1" },
+    { type: "section", id: "intro" },
+  ])
+    assert.equal(
+      referenceItemDirective({
+        id: ID,
+        kind: "whiteboard",
+        title: TITLE,
+        part,
+      }),
+      undefined,
+      JSON.stringify(part),
+    );
+  assert.deepEqual(
+    evidenceParts(
+      ID,
+      [{ type: "element", id: "frame-1", label: "Now" }],
+      "whiteboard",
+    ),
+    [{ type: "element", id: "frame-1", title: "Now" }],
+  );
+});

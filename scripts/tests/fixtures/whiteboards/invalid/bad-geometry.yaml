@@ -1,0 +1,6 @@
+# expect: bad-geometry at objects[0].box.x
+# invariant 1: board units, at most two decimals, never pixels
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 10.125, y: 0, w: 100, h: 100 } }

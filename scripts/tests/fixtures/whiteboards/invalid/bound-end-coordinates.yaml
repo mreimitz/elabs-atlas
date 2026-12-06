@@ -1,0 +1,11 @@
+# expect: bound-end-coordinates at objects[2].to.x
+# invariant 4: a bound end names an object and an anchor, never its coordinates
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+  - { id: n2, type: sticky, box: { x: 300, y: 0, w: 100, h: 100 } }
+  - id: c1
+    type: connector
+    from: { object: n1, anchor: right }
+    to: { object: n2, anchor: left, x: 300, y: 50 }

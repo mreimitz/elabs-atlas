@@ -1,0 +1,301 @@
+/**
+ * The published JSON Schema of a whiteboard source, version 1 (DG-533). `pnpm schema:build`
+ * writes it to schema/whiteboard.v1.json, for editor help and the MCP contract. It states the
+ * shape only; whiteboard-source.mjs is the gate and adds what a schema cannot state (unique and
+ * retired IDs, references, membership, cell bounds and the count limits across lists). Its enums
+ * come from that module, so the two cannot name different values; a test holds the schema to the
+ * module on the shared fixtures.
+ */
+import {
+  ANCHORS,
+  ARROWS,
+  BRUSHES,
+  COLOR_ROLES,
+  ID_PATTERN,
+  LAYOUTS,
+  LINE_STYLES,
+  PATTERNS,
+  RESOLUTIONS,
+  SHAPES,
+  WHITEBOARD_LIMITS,
+  WHITEBOARD_VERSION,
+} from "./whiteboard-source.mjs";
+
+const ref = (name) => ({ $ref: `#/$defs/${name}` });
+const text = { type: "string" };
+const name = { type: "string", pattern: "\\S" };
+
+/** One object type: `id`, `type` and its own keys, nothing else. */
+function objectType(type, required, properties, description) {
+  return {
+    description,
+    type: "object",
+    required: ["id", "type", ...required],
+    additionalProperties: false,
+    properties: { id: ref("id"), type: { const: type }, ...properties },
+  };
+}
+
+const drawn = {
+  color: ref("color"),
+  line: { enum: LINE_STYLES },
+  pattern: { enum: PATTERNS },
+};
+
+const schema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  title: "Atlas whiteboard",
+  description:
+    "A whiteboard source. Geometry is in board units (at most two decimals); the object list is the z-order, the step list the walkthrough order; colours are roles.",
+  type: "object",
+  required: ["whiteboard", "title", "objects"],
+  additionalProperties: false,
+  properties: {
+    whiteboard: { const: WHITEBOARD_VERSION, description: "Dialect version." },
+    title: name,
+    style: {
+      description: "Board defaults by role.",
+      type: "object",
+      additionalProperties: false,
+      properties: { line: { enum: LINE_STYLES }, pattern: { enum: PATTERNS } },
+    },
+    overview: {
+      ...ref("rect"),
+      description: "The saved overview, in board units.",
+    },
+    objects: {
+      description: "Every object; list order is the z-order (first is bottom).",
+      type: "array",
+      maxItems: WHITEBOARD_LIMITS.objects,
+      items: ref("object"),
+    },
+    areas: {
+      description: "Named areas; a link names an area by its name.",
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "name", "rect"],
+        additionalProperties: false,
+        properties: { id: ref("id"), name, rect: ref("rect") },
+      },
+    },
+    steps: {
+      description: "The walkthrough, in order.",
+      type: "array",
+      maxItems: WHITEBOARD_LIMITS.steps,
+      items: {
+        type: "object",
+        required: ["id", "view"],
+        additionalProperties: false,
+        properties: {
+          id: ref("id"),
+          title: text,
+          caption: text,
+          view: ref("view"),
+        },
+      },
+    },
+  },
+  $defs: {
+    id: {
+      description: "Unique in the board; never reused after deletion.",
+      type: "string",
+      pattern: ID_PATTERN.source,
+    },
+    number: {
+      description: "Board units: a finite number with at most two decimals.",
+      type: "number",
+      multipleOf: 0.01,
+    },
+    size: { type: "number", multipleOf: 0.01, exclusiveMinimum: 0 },
+    rect: {
+      type: "object",
+      required: ["x", "y", "w", "h"],
+      additionalProperties: false,
+      properties: {
+        x: ref("number"),
+        y: ref("number"),
+        w: ref("size"),
+        h: ref("size"),
+      },
+    },
+    point: {
+      type: "object",
+      required: ["x", "y"],
+      additionalProperties: false,
+      properties: { x: ref("number"), y: ref("number") },
+    },
+    color: {
+      description: "A colour role, never a literal colour.",
+      enum: COLOR_ROLES,
+    },
+    members: {
+      description: "Explicit membership: the IDs of the member objects.",
+      type: "array",
+      items: ref("id"),
+    },
+    end: {
+      description:
+        "A connector end: bound to an object and an anchor, or a free point.",
+      oneOf: [
+        {
+          type: "object",
+          required: ["object", "anchor"],
+          additionalProperties: false,
+          properties: { object: ref("id"), anchor: { enum: ANCHORS } },
+        },
+        {
+          type: "object",
+          required: ["point"],
+          additionalProperties: false,
+          properties: { point: ref("point") },
+        },
+      ],
+    },
+    view: {
+      description:
+        "What a step shows: exactly one of frame, layout, area, objects or rect.",
+      oneOf: [
+        ...["frame", "layout", "area"].map((key) => ({
+          type: "object",
+          required: [key],
+          additionalProperties: false,
+          properties: { [key]: ref("id") },
+        })),
+        {
+          type: "object",
+          required: ["objects"],
+          additionalProperties: false,
+          properties: { objects: { type: "array", items: ref("id") } },
+        },
+        {
+          type: "object",
+          required: ["rect"],
+          additionalProperties: false,
+          properties: { rect: ref("rect") },
+        },
+      ],
+    },
+    object: {
+      oneOf: [
+        objectType(
+          "sticky",
+          ["box"],
+          { box: ref("rect"), text, color: ref("color") },
+          "A sticky note.",
+        ),
+        objectType(
+          "text",
+          ["box", "text"],
+          { box: ref("rect"), text, color: ref("color") },
+          "Free text.",
+        ),
+        objectType(
+          "shape",
+          ["shape", "box"],
+          { shape: { enum: SHAPES }, box: ref("rect"), label: text, ...drawn },
+          "A shape with an optional label.",
+        ),
+        objectType(
+          "connector",
+          ["from", "to"],
+          {
+            from: ref("end"),
+            to: ref("end"),
+            label: text,
+            arrow: { enum: ARROWS },
+            ...drawn,
+          },
+          "A connector between two ends.",
+        ),
+        objectType(
+          "ink",
+          ["at", "points"],
+          {
+            at: ref("point"),
+            points: {
+              description: "[x, y] or [x, y, pressure], relative to `at`.",
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "array",
+                minItems: 2,
+                maxItems: 3,
+                prefixItems: [
+                  ref("number"),
+                  ref("number"),
+                  { type: "number", minimum: 0, maximum: 1 },
+                ],
+              },
+            },
+            brush: { enum: BRUSHES },
+            width: ref("size"),
+            color: ref("color"),
+          },
+          "A freehand stroke.",
+        ),
+        objectType(
+          "image",
+          ["media", "box"],
+          { media: name, box: ref("rect"), alt: text },
+          "An image the board owns.",
+        ),
+        objectType(
+          "placement",
+          ["asset", "resolution", "box"],
+          {
+            asset: name,
+            part: name,
+            resolution: { enum: RESOLUTIONS },
+            box: ref("rect"),
+          },
+          "A governed asset placed on the board; it stores no copy of the asset's content.",
+        ),
+        objectType(
+          "frame",
+          ["box", "members"],
+          {
+            box: ref("rect"),
+            members: ref("members"),
+            title: text,
+            color: ref("color"),
+          },
+          "A frame; its members are listed, never inferred.",
+        ),
+        objectType(
+          "group",
+          ["members"],
+          { members: ref("members") },
+          "A group of objects.",
+        ),
+        objectType(
+          "layout",
+          ["layout", "box", "cells"],
+          {
+            layout: { enum: LAYOUTS },
+            box: ref("rect"),
+            title: text,
+            cells: {
+              type: "array",
+              maxItems: WHITEBOARD_LIMITS.cells,
+              items: {
+                description: "A cell; its box is relative to the layout's box.",
+                type: "object",
+                required: ["id", "box", "members"],
+                additionalProperties: false,
+                properties: {
+                  id: ref("id"),
+                  box: ref("rect"),
+                  members: ref("members"),
+                },
+              },
+            },
+          },
+          "A layout of cells.",
+        ),
+      ],
+    },
+  },
+};
+
+export default schema;

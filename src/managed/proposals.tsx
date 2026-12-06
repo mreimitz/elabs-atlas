@@ -8,6 +8,7 @@
  * Restoring an old version only makes a new draft; publishing that draft goes through this same
  * proposal.
  */
+import { whiteboardReusedIdRefusal } from "../whiteboard/approval-refusal";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Alert,
@@ -398,7 +399,8 @@ function useProposalSubmit({
         );
       else if (outcome) {
         const why = outcome.error
-          ? (explainedConflict(outcome.error) ??
+          ? (whiteboardReusedIdRefusal(outcome.error) ??
+            explainedConflict(outcome.error) ??
             managedErrorMessage(outcome.error))
           : PROPOSAL_LABELS.notPublishedDetail;
         toast.error(PUBLISH_STEP_LABELS.notPublished, {

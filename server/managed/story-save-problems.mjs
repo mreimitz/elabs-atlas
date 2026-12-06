@@ -324,14 +324,19 @@ export function storyRefusalMessage(problems) {
   }`;
 }
 
+/** The shape of a problem's `code` (the contract's `Error.problems` item). */
+const PROBLEM_CODE = /^[a-z][a-z0-9-]{0,63}$/;
+
 /** What the 422 says beside its text, for a client to open the slide (`storySaveProblems`). */
 export function storyRefusalProblems(problems) {
   return (problems ?? [])
     .slice(0, SHOWN_PROBLEMS)
-    .map(({ message, sceneId, line }) => ({
+    .map(({ message, sceneId, line, code }) => ({
       message: message.slice(0, 2000),
-      sceneId,
-      line,
+      sceneId: sceneId ?? null,
+      line: line ?? null,
+      // DG-533: a whiteboard problem keeps the dialect's diagnostic code.
+      ...(typeof code === "string" && PROBLEM_CODE.test(code) ? { code } : {}),
     }));
 }
 

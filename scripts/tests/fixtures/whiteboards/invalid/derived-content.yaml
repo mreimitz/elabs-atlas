@@ -1,0 +1,11 @@
+# expect: derived-content at objects[0].title
+# invariant 6: a placement stores no copy of its source's content
+whiteboard: 1
+title: Case
+objects:
+  - id: p1
+    type: placement
+    asset: doc-1
+    resolution: live
+    title: Payments overview
+    box: { x: 0, y: 0, w: 320, h: 240 }

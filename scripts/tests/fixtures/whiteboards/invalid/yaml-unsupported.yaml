@@ -1,0 +1,11 @@
+# expect: yaml-unsupported at (root)
+# invariant 9: an anchor and alias would make a one-field write change two places
+whiteboard: 1
+title: Case
+objects:
+  - id: n1
+    type: sticky
+    box: &square { x: 0, y: 0, w: 100, h: 100 }
+  - id: n2
+    type: sticky
+    box: *square

@@ -27,6 +27,7 @@ export const TOOL_GROUPS = Object.freeze([
   "comments",
   "admin",
   "stories",
+  "whiteboards",
 ]);
 
 /** The groups `tools/list` offers without the header. */
@@ -57,6 +58,8 @@ export const GROUP_PURPOSES = Object.freeze({
     "Administration (administrators only): users, administrators, orphaned folders, the publications featured on Home, and reading and changing themes and story templates; the story template schema, which any key may read.",
   stories:
     "Stories: the story contract, read, create, building one from a document, write, validate, render, a story's readiness and importing a PowerPoint template (story).",
+  whiteboards:
+    "Whiteboards: the board format, read (an overview, then objects in pages), create, validate and write (whiteboard).",
 });
 
 /**
@@ -241,6 +244,8 @@ const MEMBERS = {
   ],
   // DG-227: one facade since contract 4.0.0 (the six story_* tools are gone).
   stories: ["story"],
+  // DG-533: the opt-in whiteboard facade.
+  whiteboards: ["whiteboard"],
 };
 
 const GROUP_OF = new Map(

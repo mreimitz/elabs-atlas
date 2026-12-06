@@ -39,6 +39,7 @@ import { storyManifestAdapter } from "./routes/story-manifest.mjs";
 import { storyReadinessAdapter } from "./routes/story-readiness.mjs";
 import { usedInAdapter } from "./routes/used-in.mjs";
 import { createUsedIn } from "./used-in-services.mjs";
+import { createWhiteboardScopes } from "./whiteboard-scope.mjs";
 import { projectAdapter } from "./routes/projects.mjs";
 import { productAdapter } from "./routes/products.mjs";
 import {
@@ -2247,6 +2248,10 @@ function composeWith({
           copies: dependencies.copies,
           // DG-165: the document_block_* tools over the block routes' adapter.
           blocks: dependencies.blocks,
+          // DG-533: the whiteboard tool's scope reads (whiteboard-scope.mjs).
+          whiteboards: (seams.createWhiteboardScopes ?? createWhiteboardScopes)(
+            serviceConfig,
+          ),
           // DG-388 milestone 5: file_import and file_import_status over the file import
           // services' jobs (present only when the services were built with describeFailure).
           fileImports:

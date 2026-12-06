@@ -210,22 +210,32 @@ export function readChecks(c) {
     );
   }
 
-  /** The caller may read the document's current publication. */
-  async function publicationReadable(tx, actor, state, documentId, id) {
+  /** The caller's facts and the publication when they may read the document's current one. */
+  async function readablePublication(tx, actor, state, documentId, id) {
     const resource = { kind: "publication", id },
       facts = await factsOrNull(tx, actor, state, "publication.read", resource);
     if (!facts || !decide(facts, actor, state, "publication.read", resource))
       return null;
     const p = facts.publications[id];
-    return p?.documentId === documentId ? p : null;
+    return p?.documentId === documentId ? { p, facts } : null;
+  }
+
+  /** The caller may read the document's current publication. */
+  async function publicationReadable(tx, actor, state, documentId, id) {
+    return (
+      (await readablePublication(tx, actor, state, documentId, id))?.p ?? null
+    );
   }
 
   /**
-   * The target, read as GET /documents/{id} (head and authoring rule) or
-   * through its current publication; anything else is `not-found`.
-   * Returns the document's facts.
+   * The one document read rule (DG-533 shares it with the whiteboard scopes):
+   * the document read as GET /documents/{id} (head and authoring rule), else
+   * through its current publication; anything else is `not-found`. Answers the
+   * document's facts `d`, which revision the caller reads (`source` "head" or
+   * "publication") and that revision's facts (`revision`, null when the facts
+   * do not hold it).
    */
-  async function authorizeTarget(tx, actor, state, documentId) {
+  async function readAccess(tx, actor, state, documentId) {
     const facts = await factsOrNull(tx, actor, state, "document.read", {
         kind: "document",
         id: documentId,
@@ -240,13 +250,36 @@ export function readChecks(c) {
       }) &&
       authors(facts, actor, state, d)
     )
-      return d;
-    if (
-      d.publicationId &&
-      (await publicationReadable(tx, actor, state, documentId, d.publicationId))
-    )
-      return d;
+      return {
+        d,
+        source: "head",
+        revision: facts.revisions?.[d.headRevisionId] ?? null,
+      };
+    if (d.publicationId) {
+      const readable = await readablePublication(
+        tx,
+        actor,
+        state,
+        documentId,
+        d.publicationId,
+      );
+      if (readable)
+        return {
+          d,
+          source: "publication",
+          revision: readable.facts.revisions?.[readable.p.revisionId] ?? null,
+        };
+    }
     throw new StoreError("not-found");
+  }
+
+  /**
+   * The target, read as GET /documents/{id} (head and authoring rule) or
+   * through its current publication; anything else is `not-found`.
+   * Returns the document's facts.
+   */
+  async function authorizeTarget(tx, actor, state, documentId) {
+    return (await readAccess(tx, actor, state, documentId)).d;
   }
 
   return Object.freeze({
@@ -256,6 +289,7 @@ export function readChecks(c) {
     authors,
     reach,
     publicationReadable,
+    readAccess,
     authorizeTarget,
   });
 }

@@ -16,6 +16,7 @@ import {
   PROJECT_KIND,
   PRODUCT_KIND,
   storyAsset,
+  refuseWhiteboardKind,
 } from "./documents.mjs";
 import {
   DocumentReadOnlyError,
@@ -85,8 +86,10 @@ export function flattenTools({
     error.code === "not-found";
   // DG-145: an Image asset is refused as one (change it in Atlas); DG-221:
   // so are a story and a story template.
-  const wrongKind = (kind) =>
-    kind === IMAGE_KIND
+  const wrongKind = (kind) => {
+    // DG-533: a whiteboard is refused as one, naming the whiteboard tool.
+    refuseWhiteboardKind(kind);
+    return kind === IMAGE_KIND
       ? new DocumentReadOnlyError(IMAGE_ASSET)
       : kind === PROJECT_KIND
         ? new DocumentReadOnlyError(PROJECT_FILE)
@@ -97,6 +100,7 @@ export function flattenTools({
             : new ToolArgumentError([
                 `documentId: this is a ${kind === "component" ? "component" : "diagram"}, not a Markdown document; read it with diagram_read (or published_read).`,
               ]);
+  };
 
   /** The root as document_read reads it: `{ source, document, revisionId, publicationId, markdown, references }`. */
   async function rootOf(actor, args, view) {

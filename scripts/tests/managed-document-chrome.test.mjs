@@ -124,6 +124,20 @@ test("a document offers no diagram control group; every other kind keeps them al
     assert.equal(ui.barControls(unknown).diagram, true);
 });
 
+// DG-533: a whiteboard draws its own read-only board: no diagram control applies to it.
+test("a whiteboard offers no diagram control group", () => {
+  assert.deepEqual(
+    { ...ui.barControls("whiteboard") },
+    {
+      diagram: false,
+      export: false,
+      history: false,
+      canvasView: false,
+      sidePanels: false,
+    },
+  );
+});
+
 test("the File menu leaves out Export YAML for a document and keeps it for every other kind", () => {
   const ids = (kind, yaml = "# Notes for {{customer}}\n") =>
     ui

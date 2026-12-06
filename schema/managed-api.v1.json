@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.67.0",
+    "version": "1.68.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -22746,7 +22746,8 @@
                 "project",
                 "product",
                 "theme",
-                "document-design"
+                "document-design",
+                "whiteboard"
               ],
               "maxLength": 32
             }
@@ -30267,7 +30268,7 @@
             "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. Absent for every other refusal."
           },
           "problems": {
-            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
+            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
             "type": "array",
             "maxItems": 16,
             "items": {
@@ -30288,6 +30289,12 @@
                     "line": {
                       "type": ["integer", "null"],
                       "minimum": 1
+                    },
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                      "maxLength": 64,
+                      "description": "DG-533 (1.68.0): a refused whiteboard's problem carries the dialect's diagnostic code (src/spec/whiteboard-source.mjs WHITEBOARD_DIAGNOSTIC_CODES), reused-id among them, so a client matches the code rather than the sentence. Absent on a story's problems."
                     }
                   },
                   "required": ["message", "sceneId", "line"],
@@ -32325,7 +32332,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -32569,6 +32577,53 @@
               },
               "kind": {
                 "const": "doc"
+              },
+              "yaml": {
+                "type": "string",
+                "maxLength": 2000000
+              },
+              "schemaVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "dependencySelections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DependencySelection"
+                },
+                "maxItems": 0,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "folderId",
+              "title",
+              "kind",
+              "yaml",
+              "schemaVersion",
+              "dependencySelections"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "A whiteboard (DG-533): `yaml` carries the exact UTF-8 whiteboard YAML (`whiteboard: 1`), checked by the whiteboard source format on every create and save; a board past a capacity limit is refused (422 validation-failed, its message naming the limit) and nothing is stored. A whiteboard carries no pins, so dependencySelections must be empty, and its IDs are never reused across its revisions (a save naming an ID an earlier revision used is refused, a restore excepted).",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": {
+                "const": "whiteboard"
               },
               "yaml": {
                 "type": "string",
@@ -36384,7 +36439,8 @@
                     "project",
                     "product",
                     "theme",
-                    "document-design"
+                    "document-design",
+                    "whiteboard"
                   ],
                   "maxLength": 4096
                 },
@@ -36964,7 +37020,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -37056,7 +37113,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37143,7 +37201,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37396,7 +37455,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -37481,7 +37541,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37561,7 +37622,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37672,7 +37734,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -37763,7 +37826,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37849,7 +37913,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -37931,7 +37996,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -38111,7 +38177,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -38281,7 +38348,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ],
                 "maxLength": 4096
               },
@@ -39508,7 +39576,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -39673,7 +39742,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -40078,7 +40148,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ]
           },
           "folderId": {
@@ -42962,7 +43033,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ]
               },
               "summary": {
@@ -42996,7 +43068,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ]
               },
               "summary": {
@@ -43033,7 +43106,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ]
               },
               "createdAt": {
@@ -44921,7 +44995,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 4096
           },
@@ -44995,7 +45070,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ]
               },
               {
@@ -45080,7 +45156,8 @@
                   "project",
                   "product",
                   "theme",
-                  "document-design"
+                  "document-design",
+                  "whiteboard"
                 ]
               },
               {
@@ -48463,7 +48540,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 32
           },
@@ -48547,7 +48625,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ],
             "maxLength": 32
           },
@@ -49026,7 +49105,8 @@
               "project",
               "product",
               "theme",
-              "document-design"
+              "document-design",
+              "whiteboard"
             ]
           },
           "title": {
@@ -51749,7 +51829,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.34.0"
+      "version": "4.35.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52558,6 +52638,26 @@
         "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing. readiness (DG-335 E3): getStoryReadiness exactly as GET /api/v1/stories/{documentId}/readiness, through the same readiness service and adapter, as the key's person, with the route's views (default publication-live) and readinessError mapping (invalid content is validation-failed); a story the person may not read, another kind and an unpublished story in a publication view are the same not-found. The MCP instance of the service has no link-info: Atlas makes no outside fetch on an assistant's behalf (owner decision 2026-11-23), so a story's demo framing is always reported in notChecked. Writes nothing. import-template (DG-335 E3): importStoryTemplate through the same template import services as POST /api/v1/folders/{folderId}/template-imports, as the key's person: authorize (document.create on the folder) runs before the file is decoded, then importTemplate with the route's package bounds; the file is base64 data of at most 3 MiB decoded (the route takes 16 MiB; a larger template is imported in Atlas); the new draft template's first revision is stored with kind mcp; failures map through the route's importError (a package bound is request-too-large, an unreadable file validation-failed). A Public folder without editLive creates at the top of the Personal area, as verb create does. Without the readiness service or the template import services the verb answers service-unavailable, as the route answers 503. Retry: optional idempotencyKey on the write verbs create, from-document, write and import-template (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace; not with dryRun."
       },
       {
+        "name": "whiteboard",
+        "group": "whiteboards",
+        "operations": [
+          "getDocument",
+          "getRevision",
+          "getPublishedDocument",
+          "createDocument",
+          "saveRevision"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "history.read",
+          "publication.read",
+          "document.create",
+          "document.write"
+        ],
+        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); a placement whose document the person may not read answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids."
+      },
+      {
         "name": "asset_stats",
         "group": "documents",
         "operations": ["getDocumentViews"],
@@ -53136,7 +53236,8 @@
         "products",
         "comments",
         "admin",
-        "stories"
+        "stories",
+        "whiteboards"
       ],
       "default": ["core"],
       "all": "all",
@@ -53173,7 +53274,8 @@
         "activity",
         "trash",
         "project",
-        "product"
+        "product",
+        "whiteboard"
       ]
     },
     "deprecation": {

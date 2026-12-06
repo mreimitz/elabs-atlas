@@ -7,6 +7,7 @@ import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import presentationTemplate from "../server/managed/story-template-schema.mjs";
 import theme from "../server/managed/theme-schema.mjs";
 import documentDesign from "../server/managed/document-design-schema.mjs";
+import whiteboard from "../src/spec/whiteboard-schema.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const runner = { root, configFile: false, logLevel: "error" };
@@ -32,6 +33,8 @@ for (const [file, schema] of [
   // DG-320: the theme and the document design; their sources are managed modules too.
   ["theme.v1.json", theme],
   ["document-design.v1.json", documentDesign],
+  // DG-533: the whiteboard source; its source is the shared spec module.
+  ["whiteboard.v1.json", whiteboard],
 ]) {
   writeFileSync(
     new URL(`../schema/${file}`, import.meta.url),

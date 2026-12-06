@@ -607,8 +607,10 @@ test("the customer text compiles without new diagnostics and names nothing it le
  * fixtures (read only). */
 function corpus() {
   const files = [];
-  // Product and project descriptors, not diagrams.
+  // Product and project descriptors, not diagrams. DG-533: whiteboards are no diagrams either
+  // (their fixtures include deliberately broken YAML); their own format tests read them.
   const descriptors = join(root, "scripts/tests/fixtures/profile-descriptor");
+  const whiteboards = join(root, "scripts/tests/fixtures/whiteboards");
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
@@ -616,7 +618,8 @@ function corpus() {
         if (
           name !== "_trash" &&
           name !== "node_modules" &&
-          path !== descriptors
+          path !== descriptors &&
+          path !== whiteboards
         )
           walk(path);
       } else if (/\.ya?ml$/.test(name)) files.push(path);

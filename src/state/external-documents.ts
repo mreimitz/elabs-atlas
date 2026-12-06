@@ -24,7 +24,8 @@ export interface ExternalDocument {
     | "project"
     | "product"
     | "theme"
-    | "document-design";
+    | "document-design"
+    | "whiteboard";
   /**
    * DG-284 (RS-24 §3): the folder it sits in, as the server last said, so the phone tab
    * switcher can tell two open documents with the same title apart by location.

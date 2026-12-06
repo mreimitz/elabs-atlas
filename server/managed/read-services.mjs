@@ -3036,11 +3036,15 @@ export function createManagedReadServices(config) {
         const found = evidence.get(fields.id) ?? [];
         const parts = found.map((p) => ({
           ...partOf(fields.id, p),
-          link: partLink(fields.id, {
-            type: p.part_type,
-            id: p.part_id,
-            stepIndex: p.step_index,
-          }),
+          link: partLink(
+            fields.id,
+            {
+              type: p.part_type,
+              id: p.part_id,
+              stepIndex: p.step_index,
+            },
+            fields.kind,
+          ),
         }));
         const titleRanges = ranges(fields.title).slice(0, 32);
         const titleMatch =

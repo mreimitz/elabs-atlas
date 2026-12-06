@@ -1,0 +1,559 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas whiteboard",
+  "description": "A whiteboard source. Geometry is in board units (at most two decimals); the object list is the z-order, the step list the walkthrough order; colours are roles.",
+  "type": "object",
+  "required": ["whiteboard", "title", "objects"],
+  "additionalProperties": false,
+  "properties": {
+    "whiteboard": {
+      "const": 1,
+      "description": "Dialect version."
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "style": {
+      "description": "Board defaults by role.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "enum": ["clean", "sketch"]
+        },
+        "pattern": {
+          "enum": ["solid", "dashed", "dotted"]
+        }
+      }
+    },
+    "overview": {
+      "$ref": "#/$defs/rect",
+      "description": "The saved overview, in board units."
+    },
+    "objects": {
+      "description": "Every object; list order is the z-order (first is bottom).",
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    },
+    "areas": {
+      "description": "Named areas; a link names an area by its name.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "rect"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "rect": {
+            "$ref": "#/$defs/rect"
+          }
+        }
+      }
+    },
+    "steps": {
+      "description": "The walkthrough, in order.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["id", "view"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/$defs/view"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "Unique in the board; never reused after deletion.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    },
+    "number": {
+      "description": "Board units: a finite number with at most two decimals.",
+      "type": "number",
+      "multipleOf": 0.01
+    },
+    "size": {
+      "type": "number",
+      "multipleOf": 0.01,
+      "exclusiveMinimum": 0
+    },
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/number"
+        },
+        "y": {
+          "$ref": "#/$defs/number"
+        },
+        "w": {
+          "$ref": "#/$defs/size"
+        },
+        "h": {
+          "$ref": "#/$defs/size"
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/number"
+        },
+        "y": {
+          "$ref": "#/$defs/number"
+        }
+      }
+    },
+    "color": {
+      "description": "A colour role, never a literal colour.",
+      "enum": [
+        "neutral",
+        "ink-1",
+        "ink-2",
+        "ink-3",
+        "accent-1",
+        "accent-2",
+        "accent-3",
+        "accent-4",
+        "accent-5",
+        "accent-6",
+        "note-1",
+        "note-2",
+        "note-3",
+        "note-4",
+        "note-5",
+        "note-6",
+        "positive",
+        "caution",
+        "negative"
+      ]
+    },
+    "members": {
+      "description": "Explicit membership: the IDs of the member objects.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "end": {
+      "description": "A connector end: bound to an object and an anchor, or a free point.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["object", "anchor"],
+          "additionalProperties": false,
+          "properties": {
+            "object": {
+              "$ref": "#/$defs/id"
+            },
+            "anchor": {
+              "enum": ["top", "right", "bottom", "left", "center"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["point"],
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "$ref": "#/$defs/point"
+            }
+          }
+        }
+      ]
+    },
+    "view": {
+      "description": "What a step shows: exactly one of frame, layout, area, objects or rect.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["frame"],
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["layout"],
+          "additionalProperties": false,
+          "properties": {
+            "layout": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["area"],
+          "additionalProperties": false,
+          "properties": {
+            "area": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["objects"],
+          "additionalProperties": false,
+          "properties": {
+            "objects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["rect"],
+          "additionalProperties": false,
+          "properties": {
+            "rect": {
+              "$ref": "#/$defs/rect"
+            }
+          }
+        }
+      ]
+    },
+    "object": {
+      "oneOf": [
+        {
+          "description": "A sticky note.",
+          "type": "object",
+          "required": ["id", "type", "box"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "sticky"
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "text": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        {
+          "description": "Free text.",
+          "type": "object",
+          "required": ["id", "type", "box", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "text"
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "text": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        {
+          "description": "A shape with an optional label.",
+          "type": "object",
+          "required": ["id", "type", "shape", "box"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "shape"
+            },
+            "shape": {
+              "enum": ["rect", "ellipse", "diamond"]
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "label": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "line": {
+              "enum": ["clean", "sketch"]
+            },
+            "pattern": {
+              "enum": ["solid", "dashed", "dotted"]
+            }
+          }
+        },
+        {
+          "description": "A connector between two ends.",
+          "type": "object",
+          "required": ["id", "type", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "connector"
+            },
+            "from": {
+              "$ref": "#/$defs/end"
+            },
+            "to": {
+              "$ref": "#/$defs/end"
+            },
+            "label": {
+              "type": "string"
+            },
+            "arrow": {
+              "enum": ["none", "start", "end", "both"]
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "line": {
+              "enum": ["clean", "sketch"]
+            },
+            "pattern": {
+              "enum": ["solid", "dashed", "dotted"]
+            }
+          }
+        },
+        {
+          "description": "A freehand stroke.",
+          "type": "object",
+          "required": ["id", "type", "at", "points"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "ink"
+            },
+            "at": {
+              "$ref": "#/$defs/point"
+            },
+            "points": {
+              "description": "[x, y] or [x, y, pressure], relative to `at`.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 3,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/number"
+                  },
+                  {
+                    "$ref": "#/$defs/number"
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                ]
+              }
+            },
+            "brush": {
+              "enum": ["pen", "marker", "highlighter"]
+            },
+            "width": {
+              "$ref": "#/$defs/size"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        {
+          "description": "An image the board owns.",
+          "type": "object",
+          "required": ["id", "type", "media", "box"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "image"
+            },
+            "media": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "alt": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A governed asset placed on the board; it stores no copy of the asset's content.",
+          "type": "object",
+          "required": ["id", "type", "asset", "resolution", "box"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "placement"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "part": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "resolution": {
+              "enum": ["live", "approved"]
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            }
+          }
+        },
+        {
+          "description": "A frame; its members are listed, never inferred.",
+          "type": "object",
+          "required": ["id", "type", "box", "members"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "frame"
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "members": {
+              "$ref": "#/$defs/members"
+            },
+            "title": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        {
+          "description": "A group of objects.",
+          "type": "object",
+          "required": ["id", "type", "members"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "group"
+            },
+            "members": {
+              "$ref": "#/$defs/members"
+            }
+          }
+        },
+        {
+          "description": "A layout of cells.",
+          "type": "object",
+          "required": ["id", "type", "layout", "box", "cells"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "type": {
+              "const": "layout"
+            },
+            "layout": {
+              "enum": ["grid", "bento", "card", "card-grid"]
+            },
+            "box": {
+              "$ref": "#/$defs/rect"
+            },
+            "title": {
+              "type": "string"
+            },
+            "cells": {
+              "type": "array",
+              "maxItems": 48,
+              "items": {
+                "description": "A cell; its box is relative to the layout's box.",
+                "type": "object",
+                "required": ["id", "box", "members"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "box": {
+                    "$ref": "#/$defs/rect"
+                  },
+                  "members": {
+                    "$ref": "#/$defs/members"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

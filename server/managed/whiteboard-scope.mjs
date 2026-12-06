@@ -1,0 +1,316 @@
+import { StoreError } from "./store-errors.mjs";
+import { createServiceContext } from "./service-context.mjs";
+import { readChecks } from "./used-in-services.mjs";
+import { requireUuid } from "./facts.mjs";
+import {
+  ID_PATTERN,
+  loadWhiteboard,
+} from "../../src/spec/whiteboard-source.mjs";
+
+/**
+ * DG-533: resolve one scope of a whiteboard to its stored geometry. The scopes
+ * are the link grammar's (`src/routes/use-hash.ts` `readWhiteboardScope`):
+ * `frame`, `object`, `layout`, `step` (by ID), `area` (by name), `rect` (as
+ * given), plus `board` for the whole board.
+ *
+ * No HTTP route calls this yet; the MCP whiteboard tool's read verb does
+ * (`server/managed/mcp/whiteboard-tools.mjs`, scope).
+ *
+ * - Read first: the caller reads the board as GET /documents/{id} does (the
+ *   head under the authoring rule) or through its current publication
+ *   (`readChecks(c).readAccess`, the rule `authorizeTarget` applies). Anything else, a deleted board and a
+ *   document of another kind are `StoreError("not-found")`, the same answer as
+ *   an unreadable document: no title, no geometry, no ID beyond the request.
+ * - Malformed input (not a UUID, an unknown scope type, an ID outside the
+ *   board ID rule, a blank area name, a rect that is not four finite numbers
+ *   with `w` and `h` above zero) is `StoreError("invalid-input")` before any
+ *   read.
+ * - A well-formed scope naming nothing on the readable revision is the typed
+ *   answer `{ ok: false, code: "target-missing", scope, ref }`.
+ * - `source` says which revision answered: "head" for an author, else
+ *   "publication".
+ */
+
+/** The scope types `resolve` takes. */
+export const WHITEBOARD_SCOPE_TYPES = Object.freeze([
+  "board",
+  "frame",
+  "object",
+  "layout",
+  "step",
+  "area",
+  "rect",
+]);
+/** The longest area name a scope names (the link grammar's bound). */
+export const WHITEBOARD_AREA_NAME_MAX = 256;
+
+const BY_ID = new Set(["frame", "object", "layout", "step"]);
+const RECT_KEYS = ["x", "y", "w", "h"];
+
+const isPlainObject = (value) =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  Object.getPrototypeOf(value) === Object.prototype;
+
+const hasOnly = (value, keys) =>
+  Object.keys(value).every((key) => keys.includes(key));
+
+/**
+ * A copy of one well-formed scope, or `StoreError("invalid-input")`. Closed
+ * input: no key beyond the type's own.
+ */
+export function readScopeInput(scope) {
+  const bad = () => new StoreError("invalid-input");
+  if (!isPlainObject(scope) || !WHITEBOARD_SCOPE_TYPES.includes(scope.type))
+    throw bad();
+  const { type } = scope;
+  if (type === "board") {
+    if (!hasOnly(scope, ["type"])) throw bad();
+    return { type };
+  }
+  if (BY_ID.has(type)) {
+    if (
+      !hasOnly(scope, ["type", "id"]) ||
+      typeof scope.id !== "string" ||
+      !ID_PATTERN.test(scope.id)
+    )
+      throw bad();
+    return { type, id: scope.id };
+  }
+  if (type === "area") {
+    if (
+      !hasOnly(scope, ["type", "name"]) ||
+      typeof scope.name !== "string" ||
+      scope.name.trim() === "" ||
+      scope.name.length > WHITEBOARD_AREA_NAME_MAX
+    )
+      throw bad();
+    return { type, name: scope.name };
+  }
+  const { rect } = scope;
+  if (
+    !hasOnly(scope, ["type", "rect"]) ||
+    !isPlainObject(rect) ||
+    !hasOnly(rect, RECT_KEYS) ||
+    !RECT_KEYS.every(
+      (key) => typeof rect[key] === "number" && Number.isFinite(rect[key]),
+    ) ||
+    !(rect.w > 0) ||
+    !(rect.h > 0)
+  )
+    throw bad();
+  return { type, rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h } };
+}
+
+const copyRect = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
+
+/** The smallest rect holding every rect of `rects`, or null for none. */
+function union(rects) {
+  if (rects.length === 0) return null;
+  const x = Math.min(...rects.map((r) => r.x)),
+    y = Math.min(...rects.map((r) => r.y)),
+    right = Math.max(...rects.map((r) => r.x + r.w)),
+    bottom = Math.max(...rects.map((r) => r.y + r.h));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/** The smallest rect holding every `[x, y]` of `points` (zero size for one). */
+function pointsBox(points) {
+  // Board units have at most two decimals: drop the float noise of a sum.
+  const cents = (v) => Math.round(v * 100) / 100;
+  const xs = points.map((p) => cents(p[0])),
+    ys = points.map((p) => cents(p[1]));
+  const x = Math.min(...xs),
+    y = Math.min(...ys);
+  return {
+    x,
+    y,
+    w: cents(Math.max(...xs) - x),
+    h: cents(Math.max(...ys) - y),
+  };
+}
+
+/**
+ * The stored rect of one object: its `box`; a group's members' boxes; an ink
+ * stroke's points around `at` (points are relative to `at`); a connector's
+ * free `point` ends only (a bound end has no coordinates of its own); null
+ * when the object has no stored extent of its own (a connector between two
+ * objects).
+ */
+export function objectBox(board, object, seen = new Set()) {
+  if (object.box) return copyRect(object.box);
+  if (seen.has(object.id)) return null;
+  seen.add(object.id);
+  if (object.type === "group") {
+    const byId = new Map(board.objects.map((o) => [o.id, o]));
+    return union(
+      object.members
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((member) => objectBox(board, member, seen))
+        .filter(Boolean),
+    );
+  }
+  if (object.type === "ink" && object.points?.length) {
+    return pointsBox(
+      object.points.map((p) => [object.at.x + p[0], object.at.y + p[1]]),
+    );
+  }
+  if (object.type === "connector") {
+    const free = [object.from, object.to]
+      .map((end) => end?.point)
+      .filter(Boolean)
+      .map((point) => [point.x, point.y]);
+    return free.length ? pointsBox(free) : null;
+  }
+  return null;
+}
+
+/**
+ * Pure: resolve a well-formed scope on a loaded board. `{ ok: true, scope,
+ * box, ... }` with the stored geometry, or the typed `target-missing` answer.
+ */
+export function resolveWhiteboardScope(board, scope) {
+  const missing = (ref) => ({
+    ok: false,
+    code: "target-missing",
+    scope: scope.type,
+    ref,
+  });
+  const objects = new Map(board.objects.map((o) => [o.id, o]));
+  switch (scope.type) {
+    case "board": {
+      const boxes = board.objects
+        .map((o) => objectBox(board, o))
+        .filter(Boolean);
+      return {
+        ok: true,
+        scope: "board",
+        overview: board.overview ? copyRect(board.overview) : null,
+        bounds: union(boxes),
+        box: board.overview ? copyRect(board.overview) : union(boxes),
+      };
+    }
+    case "frame":
+    case "layout": {
+      const o = objects.get(scope.id);
+      if (!o || o.type !== scope.type) return missing(scope.id);
+      return {
+        ok: true,
+        scope: scope.type,
+        id: o.id,
+        box: copyRect(o.box),
+        ...(o.type === "layout"
+          ? {
+              cells: o.cells.map((cell) => ({
+                id: cell.id,
+                box: copyRect(cell.box),
+                members: [...cell.members],
+              })),
+            }
+          : {}),
+      };
+    }
+    case "object": {
+      const o = objects.get(scope.id);
+      if (!o) return missing(scope.id);
+      return {
+        ok: true,
+        scope: "object",
+        id: o.id,
+        objectType: o.type,
+        box: objectBox(board, o),
+      };
+    }
+    case "step": {
+      const step = board.steps.find((s) => s.id === scope.id);
+      if (!step) return missing(scope.id);
+      const v = step.view;
+      let box = null;
+      if ("frame" in v) box = copyRect(objects.get(v.frame).box);
+      else if ("layout" in v) box = copyRect(objects.get(v.layout).box);
+      else if ("area" in v)
+        box = copyRect(board.areas.find((a) => a.id === v.area).rect);
+      else if ("rect" in v) box = copyRect(v.rect);
+      else
+        box = union(
+          v.objects
+            .map((id) => objects.get(id))
+            .filter(Boolean)
+            .map((o) => objectBox(board, o))
+            .filter(Boolean),
+        );
+      return {
+        ok: true,
+        scope: "step",
+        id: step.id,
+        view: structuredClone(v),
+        box,
+      };
+    }
+    case "area": {
+      const area = board.areas.find((a) => a.name === scope.name);
+      if (!area) return missing(scope.name);
+      return {
+        ok: true,
+        scope: "area",
+        id: area.id,
+        name: area.name,
+        box: copyRect(area.rect),
+      };
+    }
+    case "rect":
+      return { ok: true, scope: "rect", box: copyRect(scope.rect) };
+    default:
+      throw new StoreError("invalid-input");
+  }
+}
+
+export function createWhiteboardScopes(config) {
+  const c = config.context ?? createServiceContext(config);
+  const checks = readChecks(c);
+
+  /**
+   * The readable revision: the head for an author, else the current
+   * publication's, by the one document read rule (`readChecks(c).readAccess`,
+   * the rule `authorizeTarget` applies); anything else is not-found (the same
+   * as an unreadable document).
+   */
+  async function readableText(tx, actor, state, documentId) {
+    const access = await checks.readAccess(tx, actor, state, documentId);
+    if (!access.revision) throw new StoreError("not-found");
+    return access;
+  }
+
+  return Object.freeze({
+    /**
+     * `{ actor, documentId, scope }`: the scope's stored geometry on the
+     * revision the caller reads, or the typed `target-missing` answer.
+     */
+    async resolve({ actor, documentId, scope }) {
+      requireUuid(documentId);
+      const wanted = readScopeInput(scope);
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { d, source, revision } = await readableText(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        // Another kind answers as an unreadable document would.
+        if (d.kind !== "whiteboard") throw new StoreError("not-found");
+        const { board } = loadWhiteboard(revision.yaml);
+        // A stored revision always loads; a failure is a store fault.
+        if (!board) throw new StoreError("store-unavailable");
+        return {
+          documentId,
+          revisionId: revision.id,
+          source,
+          ...resolveWhiteboardScope(board, wanted),
+        };
+      });
+    },
+  });
+}

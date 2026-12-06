@@ -1,0 +1,7 @@
+# expect: bad-view at steps[0].view
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+steps:
+  - { id: st1, view: { objects: [n1], rect: { x: 0, y: 0, w: 10, h: 10 } } }

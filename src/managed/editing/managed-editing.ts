@@ -76,6 +76,8 @@ const MAX_BYTES: Readonly<Record<DocumentKind, number>> = Object.freeze({
   // DG-320: the design kinds (server registry maxBytes).
   theme: 512_000,
   "document-design": 512_000,
+  // DG-533: a whiteboard (server registry maxBytes).
+  whiteboard: MAX_SOURCE_BYTES,
 });
 
 export function maxSourceBytes(kind: DocumentKind): number {
@@ -93,12 +95,14 @@ export function sourceFormat(kind: DocumentKind): SourceFormat {
   // DG-260: a Project's profile is a YAML descriptor too, held as plain text; so is a Product's
   // (DG-256). DG-326: a theme's and a document design's text as well: nothing of the diagram
   // pipeline reads it, and a draft of one is edited as its file until the visual editors land.
+  // DG-533: a whiteboard's board too: the board view reads it, never the diagram pipeline.
   if (
     kind === "image" ||
     kind === "project" ||
     kind === "product" ||
     kind === "theme" ||
-    kind === "document-design"
+    kind === "document-design" ||
+    kind === "whiteboard"
   )
     return "descriptor";
   // DG-221: a story's slides and a story template's manifest are held as plain text, so
@@ -551,13 +555,15 @@ export function saveCodec(kind: DocumentKind): SaveCodec {
   // DG-225: a story template too: its `#` lines are YAML comments, and a small edit must change
   // only the lines it edits.
   // DG-326: a theme's and a document design's file too.
+  // DG-533: a whiteboard's board too: a write must change no other byte (invariant 9).
   if (
     kind === "image" ||
     kind === "project" ||
     kind === "product" ||
     kind === "story-template" ||
     kind === "theme" ||
-    kind === "document-design"
+    kind === "document-design" ||
+    kind === "whiteboard"
   )
     return IMAGE_CODEC;
   // DG-225: a story takes its own id passes, never a Markdown document's heading ids: its title

@@ -26,6 +26,7 @@ const KIND_NOUNS: Readonly<Record<DocumentKind, string>> = {
   product: "product",
   theme: "theme",
   "document-design": "document design",
+  whiteboard: "whiteboard",
 };
 
 export const MANAGED_FILE_LABELS = {

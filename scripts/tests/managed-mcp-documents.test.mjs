@@ -163,6 +163,8 @@ function world({ documents, revisions, published = {}, catalogEntries } = {}) {
     ...Object.values(docs).filter(
       (document) =>
         document.kind === "image" ||
+        // DG-533: and a whiteboard.
+        document.kind === "whiteboard" ||
         document.kind === "project" ||
         document.kind === "product",
     ),
@@ -1429,5 +1431,83 @@ test("find parts with documentId naming an Image asset returns no parts", async 
     assert.equal(result.value.document.kind, "image");
     assert.deepEqual(result.value.parts, []);
     assert.equal(JSON.stringify(result.value).includes("Boxes"), false);
+  }
+});
+
+// DG-533 K11 (unit): find kind "whiteboard" lists the boards a person may
+// read with their reference and, with the web origin, the link where the
+// board opens; a board has no directive and every other kind leaves it out.
+// What a person may not read is the search route's (DB suite managed-mcp).
+const BOARD = ID(12);
+function boardWorld() {
+  return world({
+    documents: {
+      [NOTE]: documentOf(NOTE, "Note", "doc", { publicationId: ID(77) }),
+      [DIAGRAM]: documentOf(DIAGRAM, "Shop", "diagram"),
+      [BOARD]: documentOf(BOARD, "Release board", "whiteboard"),
+    },
+    revisions: {
+      [NOTE]: revisionOf(NOTE, MARKDOWN),
+      [DIAGRAM]: revisionOf(DIAGRAM, DIAGRAM_YAML),
+      [BOARD]: revisionOf(
+        BOARD,
+        "title: Release board\nwhiteboard: 1\nobjects: []\n",
+      ),
+    },
+  });
+}
+
+test("DG-533: find kind whiteboard lists boards with a link and no directive; other kinds leave them out", async () => {
+  const origin = "https://atlas.example.test";
+  const call = caller(boardWorld(), { appOrigin: origin });
+  const expected = {
+    source: "ws",
+    id: BOARD,
+    kind: "whiteboard",
+    folderId: FOLDER,
+    title: "Release board",
+    reference: `ws/${BOARD}`,
+    viewUrl: `${origin}/#m/doc/${BOARD}`,
+  };
+  const listed = await call("find", { verb: "search", kind: "whiteboard" });
+  assert.equal(listed.ok, true, JSON.stringify(listed.value));
+  assert.deepEqual(listed.value.items, [expected]);
+  const searched = await call("find", {
+    verb: "search",
+    kind: "whiteboard",
+    query: "release",
+  });
+  assert.equal(searched.ok, true, JSON.stringify(searched.value));
+  assert.deepEqual(
+    searched.value.items.map((item) => [item.id, item.viewUrl, item.directive]),
+    [[BOARD, expected.viewUrl, undefined]],
+  );
+  // A search without a kind finds the board too, with its link and no
+  // directive, by its text or as one of the person's documents.
+  for (const args of [{ query: "release" }, {}]) {
+    const any = await call("find", { verb: "search", ...args, limit: 50 });
+    assert.equal(any.ok, true, JSON.stringify(any.value));
+    const found = any.value.items.find((item) => item.id === BOARD);
+    assert.deepEqual(
+      [found?.viewUrl, found?.directive],
+      [expected.viewUrl, undefined],
+      JSON.stringify(args),
+    );
+  }
+  // Without the web origin the reference stays and no link is invented.
+  const bare = await caller(boardWorld())("find", {
+    verb: "search",
+    kind: "whiteboard",
+  });
+  const { viewUrl: _link, ...withoutLink } = expected;
+  assert.deepEqual(bare.value.items, [withoutLink]);
+  for (const want of ["diagram", "story", "element", "include", "section"]) {
+    const items = (
+      await call("find", { verb: "search", kind: want, limit: 50 })
+    ).value.items;
+    assert.ok(
+      items.every((item) => item.id !== BOARD),
+      want,
+    );
   }
 });

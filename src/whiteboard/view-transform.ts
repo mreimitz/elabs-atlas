@@ -1,0 +1,97 @@
+/**
+ * DG-533: the read-only board view's camera: a pan offset and a zoom, kept by the view and never
+ * written to the source. A board point `p` is drawn at `p * k + (x, y)` on screen. Pure, so fit,
+ * pan, wheel zoom and pinch are tested without a browser.
+ */
+import type { Point, Rect } from "../spec/whiteboard-source.mjs";
+
+export interface ViewTransform {
+  readonly x: number;
+  readonly y: number;
+  readonly k: number;
+}
+
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 4;
+/** Screen pixels kept free around a fitted board. */
+export const FIT_PADDING = 32;
+
+export const IDENTITY: ViewTransform = Object.freeze({ x: 0, y: 0, k: 1 });
+
+export function clampZoom(k: number): number {
+  if (!Number.isFinite(k)) return 1;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
+}
+
+/** The transform that shows all of `rect` centred in a `width` by `height` viewport. */
+export function fitTransform(
+  rect: Rect | null,
+  width: number,
+  height: number,
+  padding = FIT_PADDING,
+): ViewTransform {
+  if (!rect || width <= 0 || height <= 0)
+    return { x: width / 2, y: height / 2, k: 1 };
+  const room = (size: number) => Math.max(size - padding * 2, 1);
+  const k = clampZoom(Math.min(room(width) / rect.w, room(height) / rect.h, 1));
+  return {
+    x: width / 2 - (rect.x + rect.w / 2) * k,
+    y: height / 2 - (rect.y + rect.h / 2) * k,
+    k,
+  };
+}
+
+/** `t` moved by a screen distance. */
+export function panBy(t: ViewTransform, dx: number, dy: number): ViewTransform {
+  return { x: t.x + dx, y: t.y + dy, k: t.k };
+}
+
+/** `t` zoomed by `factor`, the board point under the screen point `at` staying put. */
+export function zoomAt(
+  t: ViewTransform,
+  at: Point,
+  factor: number,
+): ViewTransform {
+  const k = clampZoom(t.k * factor);
+  const bx = (at.x - t.x) / t.k;
+  const by = (at.y - t.y) / t.k;
+  return { x: at.x - bx * k, y: at.y - by * k, k };
+}
+
+/** The zoom factor of one wheel step (`deltaY` in pixels; up zooms in). */
+export function wheelFactor(deltaY: number): number {
+  return Math.exp(-Math.max(-100, Math.min(100, deltaY)) * 0.002);
+}
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const middle = (a: Point, b: Point) => ({
+  x: (a.x + b.x) / 2,
+  y: (a.y + b.y) / 2,
+});
+
+/**
+ * The transform of a two-finger gesture: `start` was the transform when the fingers touched at
+ * `a0` and `b0`; they are now at `a1` and `b1`. The zoom follows the fingers' spread and the
+ * board point under their first midpoint follows the midpoint (pan and pinch at once).
+ */
+export function pinchTransform(
+  start: ViewTransform,
+  a0: Point,
+  b0: Point,
+  a1: Point,
+  b1: Point,
+): ViewTransform {
+  const d0 = distance(a0, b0);
+  const k = clampZoom(d0 > 0 ? (start.k * distance(a1, b1)) / d0 : start.k);
+  const m0 = middle(a0, b0);
+  const m1 = middle(a1, b1);
+  const bx = (m0.x - start.x) / start.k;
+  const by = (m0.y - start.y) / start.k;
+  return { x: m1.x - bx * k, y: m1.y - by * k, k };
+}
+
+/** The SVG `transform` attribute of `t`, rounded so a test and the walk read it exactly. */
+export function transformAttribute(t: ViewTransform): string {
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return `translate(${r(t.x)} ${r(t.y)}) scale(${r(t.k)})`;
+}

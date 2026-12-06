@@ -11,6 +11,8 @@ import { stringify } from "yaml";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
+import { createWhiteboardScopes } from "../../server/managed/whiteboard-scope.mjs";
+import { backfillSearchText } from "../../server/managed/search-text.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { createCredentialRevocations } from "../../server/managed/identity.mjs";
@@ -92,7 +94,8 @@ async function serve(t, dependencies) {
       res,
       requestId,
       dependencies,
-      logger: () => {},
+      // DG-533: the server log, kept for the refused-scope check.
+      logger: (...entry) => dependencies.logs?.push(JSON.stringify(entry)),
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -339,6 +342,8 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     layout,
     // DG-343 (D4c): the generic retry key's store, as composition passes it.
     retries,
+    // DG-533: the whiteboard tool's scope reads, as composition passes them.
+    whiteboards: createWhiteboardScopes({ store, tenantId, clock: Date.now }),
     // DG-313: image_create over the image asset adapter, as composition passes it.
     images: composed.dependencies.imageAssets,
     // DG-137 D6a: composition's story step id writer. The nested-direction conversion
@@ -381,7 +386,8 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       return actor;
     },
   });
-  const port = await serve(t, { mcp });
+  const logs = [];
+  const port = await serve(t, { mcp, logs });
 
   let id = 1;
   const rpc = (who, method, params, headers = {}) => {
@@ -470,8 +476,9 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     // compose_* and four catalog_*) and the 7 component_* tools of DG-112
     // step 3, spec_schema and diagram_kinds (1.4.0), public_get (DG-126) and layout_report (DG-117, 1.5.0),
     // and component_list and diagram_render (1.6.0); 1.7.0 (DG-136) adds no tool; 1.8.0 (DG-144) adds document_read, document_read_flattened, reference_search, document_write, document_create, template_fields and document_validate; 1.9.0 (DG-145) adds no tool; 1.10.0 (DG-181) adds the seven folder_publish* and folder_publication_* tools; 1.11.0 (DG-221) adds no tool; DG-205 adds asset_stats and DG-211 the seven comment_* tools (no version bump); 1.12.0 (DG-260) adds project_list, project_get, project_create and project_set; 1.13.0 (DG-261) adds project_stage_set; 1.14.0 (DG-262) adds project_apply, project_application_decide, project_follow and project_release_add; 1.15.0 (DG-256) adds product_list, product_get and product_create; 1.16.0 (DG-258) adds no tool; 1.17.0 (DG-258) adds product_uses; 1.18.0 (DG-297) adds no tool; 1.19.0 (DG-300) adds shared_folders, shared_folder_create, shared_folder_update, shared_folder_delete and shared_item_move; 1.20.0 (DG-259) adds no tool; 1.21.0 (DG-257) adds product_set_default, product_people_set, product_children_set and product_gallery_set; 1.22.0 (DG-286) adds no tool; 1.23.0 adds authoring_capabilities and the three gated illustration_* tools; 1.24.0 (DG-298) adds no tool; 1.25.0 (DG-299) adds catalog_area_get; 1.26.0 (DG-301) adds asset_access_get, asset_access_set, asset_parts_unreadable and shared_documents; 1.27.0 (DG-311) adds no tool; 1.28.0 (DG-314) adds product_attributes_set and product_catalog_set, and (DG-313) image_create; 1.29.0 (DG-315) adds document_copy; 1.30.0 adds no tool; 1.31.0 (DG-319) adds tags_get, tags_set and tags_suggest; 1.32.0 (DG-287) adds no tool; 1.33.0 (DG-227) adds story_contract, story_read, story_create, story_write, story_validate and story_render; 1.34.0 (DG-323) adds no tool; 1.35.0 (DG-341, 1.32.0 before the story track landed) adds folder_publication_continue; 1.36.0 (DG-334) adds tools_enable; 1.37.0 (DG-330) adds no tool; 2.0.0 (DG-331) adds find and removes reference_search and catalog_search; 3.10.0 (DG-379) adds document_changed_since_visit; 3.11.0 (DG-165) adds document_block_list, document_block_get, document_block_put and document_block_delete (the composition's block adapter); 3.12.0 (RS-36) adds theme_read, theme_write, story_template_read and story_template_write (DG-420); DG-415 to DG-418 add no tool; 3.13.0 (DG-411) adds no tool (insertScene takes section); 3.17.0 (DG-335) adds lock, thread and inbox; 3.19.0 (DG-335 history) adds history; 3.20.0 (DG-335 media and people) adds media and people; 3.21.0 (DG-335 design) adds design; 4.0.0 (DG-227) replaces the six story_* tools with the story facade; 4.1.0 (DG-335 comment, proposal, access, activity and trash) adds comment, proposal, access, activity and trash; 4.2.0 (DG-335 E3) adds project and product; 4.7.0 (DG-388) adds file_import and file_import_status; 4.8.0 (DG-333), 4.9.0 (DG-333), 4.10.0 (DG-343) and 4.11.0 (DG-371) add no tool; 4.12.0 (DG-466) adds story_template_schema; 4.13.0 (DG-467, DG-468) adds no tool; 4.25.0 (DG-499) adds admin_audit_list; 4.26.0 (DG-502) adds no tool; 4.28.0 (DG-515) adds no tool; 4.29.0 (DG-514) adds no tool; 4.31.0 (DG-486) adds no tool. The pinned number catches a tool missing from both lists.
-    // 4.30.0 adds admin_home_featured; 4.33.0 changes design arguments only.
-    assert.equal(listed.length, 157);
+    // 4.30.0 adds admin_home_featured; 4.33.0 changes design arguments only;
+    // 4.35.0 (DG-533) adds whiteboard.
+    assert.equal(listed.length, 158);
     const session = await ok(alex, "session_get");
     assert.equal(session.subject.id, alex.actor.id);
     // The configured public origin, never a request header.
@@ -1492,6 +1499,8 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         "doc",
         "image",
         "story",
+        // DG-533: Publish to Public offers a whiteboard too.
+        "whiteboard",
         "component",
       ]);
       assert.equal(diagrams.path, "Public/Assets");
@@ -3549,6 +3558,209 @@ story:
           "shared_list",
         ],
       );
+    },
+  );
+
+  // DG-533 K11, K12 and carry-over 5: the whiteboard tool and find's
+  // whiteboard kind as an Author's key, against PostgreSQL.
+  await t.test(
+    "DG-533: an Author finds, reads in pages, validates and writes a board; an Outsider gets nothing",
+    async () => {
+      const stickies = Array.from(
+        { length: 8 },
+        (_, index) =>
+          `  - { id: qk-sticky-${index}, type: sticky, box: { x: ${40 + index * 10}, y: 60, w: 100, h: 100 }, text: Quokka migration ${index} }`,
+      );
+      const text = `title: Quokka board\nwhiteboard: 1\nobjects:\n  - { id: qk-frame, type: frame, title: Now, box: { x: 0, y: 0, w: 400, h: 300 }, members: [qk-sticky-0] }\n${stickies.join("\n")}\n`;
+      const created = await ok(bea, "whiteboard", {
+        verb: "create",
+        title: "Quokka board",
+        text,
+      });
+      const board = created.document.id;
+      assert.equal(created.valid, true, JSON.stringify(created));
+
+      // K11: find a sticky's text, with kind whiteboard and without a kind,
+      // and get the board with its link. Every page of the search. (Without a
+      // query, find lists the person's private drafts, the library and the
+      // catalog; a created board is no draft, so the search is by text.)
+      await backfillSearchText(store);
+      const searchAll = async (who, args) => {
+        const items = [];
+        let cursor;
+        let pages = 0;
+        do {
+          const page = await ok(who, "find", {
+            ...args,
+            ...(cursor ? { cursor } : {}),
+          });
+          items.push(...page.items);
+          cursor = page.nextCursor;
+        } while (cursor && ++pages < 50);
+        return { items };
+      };
+      for (const kind of [{ kind: "whiteboard" }, {}]) {
+        const byText = await searchAll(bea, {
+          verb: "search",
+          ...kind,
+          query: "Quokka migration",
+        });
+        const hit = byText.items.find((item) => item.id === board);
+        assert.ok(hit, JSON.stringify({ kind, byText }));
+        assert.equal(hit.kind, "whiteboard");
+        assert.equal(hit.viewUrl, `${ORIGIN}/#m/doc/${board}`);
+        assert.equal(hit.directive, undefined);
+      }
+
+      // K12: the overview, then the objects page by page.
+      const overview = await ok(bea, "whiteboard", {
+        verb: "read",
+        documentId: board,
+        limit: 5,
+      });
+      assert.equal(overview.counts.objects, 9);
+      assert.equal(overview.headRevisionId, created.revisionId);
+      assert.equal(overview.objects, undefined);
+      const first = await ok(bea, "whiteboard", {
+        verb: "read",
+        documentId: board,
+        cursor: overview.nextCursor,
+      });
+      assert.deepEqual(
+        [first.offset, first.objects.map((o) => o.id)],
+        [
+          0,
+          [
+            "qk-frame",
+            "qk-sticky-0",
+            "qk-sticky-1",
+            "qk-sticky-2",
+            "qk-sticky-3",
+          ],
+        ],
+      );
+      const second = await ok(bea, "whiteboard", {
+        verb: "read",
+        documentId: board,
+        cursor: first.nextCursor,
+      });
+      assert.deepEqual(
+        [second.offset, second.objects.map((o) => o.id), second.nextCursor],
+        [5, ["qk-sticky-4", "qk-sticky-5", "qk-sticky-6", "qk-sticky-7"], null],
+      );
+
+      // Validate stores nothing, for an invalid text or a change on the head.
+      const revisionsOf = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM revisions WHERE document_id = $1",
+            [board],
+          )
+        ).rows[0].n;
+      const before = await revisionsOf();
+      const invalid = await ok(bea, "whiteboard", {
+        verb: "validate",
+        text: "title: Broken\nwhiteboard: 1\nobjects:\n  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 0, h: 10 }, color: '#ff0000' }\n",
+      });
+      assert.equal(invalid.valid, false, JSON.stringify(invalid));
+      const onHead = await ok(bea, "whiteboard", {
+        verb: "validate",
+        documentId: board,
+        operations: [{ op: "remove", id: "qk-sticky-7" }],
+      });
+      assert.equal(onHead.valid, true, JSON.stringify(onHead));
+      assert.equal(await revisionsOf(), before);
+
+      // A write: then the old etag is refused, naming the live revision.
+      const written = await ok(bea, "whiteboard", {
+        verb: "write",
+        documentId: board,
+        etag: overview.etag,
+        expectedRevisionId: overview.headRevisionId,
+        operations: [
+          { op: "update", id: "qk-sticky-1", set: { text: "Quokka shipped" } },
+        ],
+      });
+      assert.equal(await revisionsOf(), before + 1);
+      const live = written.revision.id;
+      const stale = await refused(
+        bea,
+        "whiteboard",
+        {
+          verb: "write",
+          documentId: board,
+          etag: overview.etag,
+          expectedRevisionId: overview.headRevisionId,
+          operations: [{ op: "remove", id: "qk-sticky-2" }],
+        },
+        "precondition-failed",
+      );
+      assert.equal(stale.currentRevisionId, live);
+      assert.match(stale.hint, new RegExp(`${live}.*Read it again`));
+      assert.equal(await revisionsOf(), before + 1);
+
+      // A repeat after a dropped answer, same key: one revision.
+      const change = {
+        verb: "write",
+        documentId: board,
+        etag: written.etag,
+        expectedRevisionId: live,
+        operations: [{ op: "remove", id: "qk-sticky-7" }],
+        idempotencyKey: randomUUID(),
+      };
+      const once = await ok(bea, "whiteboard", change);
+      const again = await ok(bea, "whiteboard", change);
+      assert.equal(again.replayed, true, JSON.stringify(again));
+      assert.equal(again.revision.id, once.revision.id);
+      assert.equal(await revisionsOf(), before + 2);
+
+      // The Outsider: nothing found, every read refused as not-found, and
+      // the server log carries none of the board's text or object IDs.
+      const logged = logs.length;
+      const outsiderKind = await searchAll(dana, {
+        verb: "search",
+        kind: "whiteboard",
+      });
+      assert.equal(
+        outsiderKind.items.some((item) => item.id === board),
+        false,
+      );
+      for (const kind of [{ kind: "whiteboard" }, {}]) {
+        const outsiderText = await searchAll(dana, {
+          verb: "search",
+          ...kind,
+          query: "Quokka migration",
+        });
+        assert.equal(
+          outsiderText.items.some((item) => item.id === board),
+          false,
+          JSON.stringify(kind),
+        );
+      }
+      for (const args of [
+        { verb: "read", documentId: board },
+        {
+          verb: "read",
+          documentId: board,
+          scope: { type: "frame", id: "qk-frame" },
+        },
+        {
+          verb: "read",
+          documentId: board,
+          scope: { type: "object", id: "qk-sticky-1" },
+        },
+        {
+          verb: "validate",
+          documentId: board,
+          operations: [{ op: "remove", id: "qk-sticky-3" }],
+        },
+      ]) {
+        const answer = await refused(dana, "whiteboard", args, "not-found");
+        assert.doesNotMatch(JSON.stringify(answer), /Quokka|qk-/);
+      }
+      const outsiderLog = logs.slice(logged).join("\n");
+      assert.ok(outsiderLog.length > 0, "the calls were logged");
+      assert.doesNotMatch(outsiderLog, /Quokka|qk-/);
     },
   );
 });

@@ -39,7 +39,20 @@ function factFailure(code) {
   Error.captureStackTrace?.(error, factFailure);
   throw error;
 }
-export function safeYaml(yaml) {
+/** The default read budget of `safeYaml`: 50,000 lexemes and 25,000 nodes. */
+const READ_BUDGET = Object.freeze({ lexemes: 50000, nodes: 25000 });
+/**
+ * DG-533: a whiteboard's read budget, sized from the largest source rather than the default
+ * counts. A board at its object limit (src/spec/whiteboard-source.mjs `WHITEBOARD_LIMITS`,
+ * 2,000 objects) measures about one lexeme and 0.37 nodes per byte, past the default budget;
+ * this one admits four lexemes and one node per byte of the largest source, so the byte bound
+ * stays the one that decides. Depth, flow depth and indentation keep their bounds.
+ */
+export const WHITEBOARD_READ_BUDGET = Object.freeze({
+  lexemes: 4 * MAX_ASSET_SOURCE_BYTES,
+  nodes: MAX_ASSET_SOURCE_BYTES,
+});
+export function safeYaml(yaml, budget = READ_BUDGET) {
   if (UTF8.encode(yaml).length > MAX_ASSET_SOURCE_BYTES)
     factFailure("read-budget-exceeded");
   // Parser input is bounded; AST alias nodes are refused before toJSON, so
@@ -47,7 +60,7 @@ export function safeYaml(yaml) {
   let lexicalWork = 0,
     flowDepth = 0;
   for (const lexeme of new Lexer().lex(yaml)) {
-    if (++lexicalWork > 50000) factFailure("read-budget-exceeded");
+    if (++lexicalWork > budget.lexemes) factFailure("read-budget-exceeded");
     if (lexeme === "[" || lexeme === "{") {
       if (++flowDepth > MAX_FLOW_DEPTH) factFailure("read-budget-exceeded");
     } else if (lexeme === "]" || lexeme === "}") flowDepth--;
@@ -72,7 +85,7 @@ export function safeYaml(yaml) {
   if (doc.errors.length) return { ok: false };
   let nodes = 0;
   function walk(n, depth = 0) {
-    if (++nodes > 25000 || depth > MAX_DEPTH)
+    if (++nodes > budget.nodes || depth > MAX_DEPTH)
       factFailure("read-budget-exceeded");
     if (isAlias(n)) return false;
     // Object conversion is lossless only for string keys. Typed/collection
@@ -372,6 +385,7 @@ export const YAML_SOURCE_FORMATS = Object.freeze([
   "theme",
   "document-design",
   "profile-descriptor",
+  "whiteboard",
 ]);
 /**
  * DG-64: the contract diagnostics of YAML source `yaml` of kind `kind` past a bound of its

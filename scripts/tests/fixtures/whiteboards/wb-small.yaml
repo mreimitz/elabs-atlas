@@ -1,0 +1,81 @@
+# Atlas whiteboard: the shared small fixture (DG-533 acceptance K2).
+# Hand-written: this comment, the key order below and the flow mappings must survive a tool write.
+title: Ingest review
+whiteboard: 1
+style: { pattern: solid, line: sketch }
+objects:
+  - type: frame # frames sit at the bottom of the z-order
+    id: f-ingest
+    title: Ingest path
+    box: { x: -200, y: -100, w: 760, h: 520 }
+    members: [n1, n2, s-api, c-calls, t-note]
+  - id: f-store
+    type: frame
+    title: Storage
+    box: { y: -100, x: 640, w: 520, h: 520 }
+    members: [s-db, p-schema, n3]
+  - id: n1
+    type: sticky
+    box: { x: -160, y: -40, w: 160, h: 160 }
+    text: Latency budget is 200 ms
+    color: note-2
+  - box: { x: -160, y: 180, w: 160, h: 160 }
+    id: n2
+    type: sticky
+    text: Who owns retries?
+  - id: s-api
+    type: shape
+    shape: rect
+    box: { x: 80, y: 40, w: 200, h: 120 }
+    label: Ingest API
+  - id: c-calls
+    type: connector
+    from: { object: s-api, anchor: right }
+    to: { object: s-db, anchor: left }
+    label: writes
+    pattern: dashed
+  - id: t-note
+    type: text
+    box: { x: 80, y: 220, w: 360, h: 60 }
+    text: Every write passes the API.
+  - id: s-db
+    type: shape
+    shape: ellipse
+    box: { x: 700, y: 40, w: 180, h: 120 }
+    label: Event store
+    color: accent-2
+  - id: p-schema
+    type: placement
+    asset: doc-7f3a91
+    part: event-model
+    resolution: approved
+    box: { x: 700, y: 200, w: 400, h: 180 }
+  - id: n3
+    type: sticky
+    box: { x: 920, y: 20, w: 160, h: 160 }
+    text: Retention 30 days
+    color: note-4
+  - id: c-free
+    type: connector
+    from: { object: n3, anchor: bottom }
+    to: { point: { x: 1000.5, y: 460.25 } }
+  - id: i-mark
+    type: ink
+    at: { x: -180, y: 380 }
+    brush: marker
+    color: accent-1
+    points: [[0, 0, 0.5], [40.5, 6.25, 0.6], [92, 4]]
+areas:
+  - id: a-hot
+    name: Hot path
+    rect: { x: -200, y: -100, w: 1360, h: 300 }
+steps:
+  - id: st-1
+    title: Where requests enter
+    caption: The ingest API takes every write.
+    view: { frame: f-ingest }
+  - id: st-2
+    view: { area: a-hot }
+  - caption: Storage keeps events for 30 days.
+    id: st-3
+    view: { objects: [s-db, n3] }

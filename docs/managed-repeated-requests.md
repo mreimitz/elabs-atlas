@@ -115,6 +115,11 @@ there from the generic key in 4.21.0): a retry whose derived text would differ s
 an HTTP key reused by one of these tools, or the reverse, is `conflict` (409
 `idempotency-conflict` over HTTP), never a second item.
 
+A whiteboard (DG-533, 4.35.0) follows the same two rules: `whiteboard` verb `create` keys the
+content create by its own arguments under `content.create`, and verb `write` takes the generic
+MCP key, so a `write` repeated after a dropped answer with the same key makes one revision and
+answers the first call's ids and etag with `replayed: true`.
+
 A key one of these tools kept before 4.21.0 (in `mcp.write`) still replays: the MCP layer looks a
 caller's key up there first and answers the kept pins with `replayed: true`. A replay through the
 services answers the full first answer, read as the person now, without `replayed`.

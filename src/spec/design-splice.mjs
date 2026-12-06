@@ -75,6 +75,12 @@
  *
  * A path is an array of keys from the top-level mapping. Nothing here follows an alias or writes
  * inside an anchored node: an edit there would change every place that refers to it.
+ *
+ * DG-533: a path may step into a list by item index (a non-negative integer after a key, as in
+ * `["objects", 3, "box", "x"]`), so a whiteboard object's field is one scalar splice too. A
+ * list item is read and written through, never created, removed or replaced whole: an index
+ * past the end is `"invalid"`, a path ending at an index is `"source-only"`, and `removeEntry`
+ * takes key-only paths.
  */
 import { isAlias, isMap, isScalar, isSeq, parse, parseDocument } from "yaml";
 
@@ -294,7 +300,9 @@ function sameValue(a, b) {
 function valueIn(root, path) {
   let node = root;
   for (const key of path) {
-    if (!isPlainObject(node)) return undefined;
+    if (typeof key === "number") {
+      if (!Array.isArray(node)) return undefined;
+    } else if (!isPlainObject(node)) return undefined;
     node = node[key];
   }
   return node;
@@ -302,8 +310,10 @@ function valueIn(root, path) {
 
 function setIn(root, path, value) {
   let node = root;
-  for (const key of path.slice(0, -1)) {
-    if (!isPlainObject(node[key])) node[key] = {};
+  for (const [at, key] of path.slice(0, -1).entries()) {
+    // A list item is stepped through, never created (locate refuses a missing one).
+    if (typeof path[at + 1] !== "number" && !isPlainObject(node[key]))
+      node[key] = {};
     node = node[key];
   }
   node[path.at(-1)] = value;
@@ -359,10 +369,23 @@ function locate(doc, path) {
     if (map.anchor) refuse(`an anchor (&${map.anchor}) on the way`);
     const pair = findPair(map, path[index]);
     if (!pair) return { map, maps, flow, missing: index };
-    const node = pair.value;
+    let node = pair.value;
     if (isAlias(node)) refuse("an alias on the way");
     if (node?.anchor) refuse(`an anchor (&${node.anchor}) on the way`);
     if (index === path.length - 1) return { map, maps, flow, pair, node };
+    // DG-533: list indices after a key step into that list's items.
+    while (typeof path[index + 1] === "number") {
+      if (!isSeq(node)) return { map, maps, flow, blocked: index, node };
+      flow = flow || Boolean(node.flow);
+      const item = node.items[path[index + 1]];
+      index += 1;
+      if (item === undefined)
+        reject(`${path.slice(0, index + 1).join(".")} does not exist`);
+      if (isAlias(item)) refuse("an alias on the way");
+      if (item?.anchor) refuse(`an anchor (&${item.anchor}) on the way`);
+      if (index === path.length - 1) refuse("a whole list item");
+      node = item;
+    }
     if (!isMap(node)) return { map, maps, flow, blocked: index, node };
     map = node;
     flow = flow || Boolean(map.flow);
@@ -650,8 +673,12 @@ function needsRead(op) {
 
 const isPath = (path) =>
   Array.isArray(path) &&
-  path.length > 0 &&
-  path.every((key) => typeof key === "string" && key !== "");
+  typeof path[0] === "string" &&
+  path.every(
+    (key) =>
+      (typeof key === "string" && key !== "") ||
+      (Number.isInteger(key) && key >= 0),
+  );
 
 const isWritable = (value) =>
   typeof value === "string" ||
@@ -689,7 +716,10 @@ function writeEdits(text, doc, path, write, minDepth) {
   if (located.blocked !== undefined)
     refuse(`${path.slice(0, located.blocked + 1).join(".")} is not a mapping`);
   if (located.missing !== undefined) {
-    if (located.missing < minDepth)
+    if (
+      located.missing < minDepth ||
+      path.slice(located.missing).some((key) => typeof key === "number")
+    )
       reject(`${path.slice(0, located.missing + 1).join(".")} does not exist`);
     const holder = path.slice(0, located.missing);
     return insertEdits(
@@ -770,7 +800,8 @@ export function setScalar(text, op) {
 export function removeEntry(text, op) {
   if (!needsRead(op)) return invalid("no read snapshot");
   const { path, read } = op;
-  if (!isPath(path)) return invalid("bad arguments");
+  if (!isPath(path) || path.some((key) => typeof key === "number"))
+    return invalid("bad arguments");
   const doc = load(text);
   if (!doc) return invalid("the text does not parse");
   return guarded(() => {

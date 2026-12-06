@@ -1,0 +1,5 @@
+# expect: wrong-type at objects[0].text
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: text, text: [a, b], box: { x: 0, y: 0, w: 100, h: 100 } }

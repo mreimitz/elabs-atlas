@@ -10,6 +10,7 @@
  * Approving with open threads is allowed (supervisor 2026-10-27): the confirmation says how many
  * stay open on the published document.
  */
+import { whiteboardReusedIdRefusal } from "../whiteboard/approval-refusal";
 import { useCallback, useEffect, useId, useState } from "react";
 import {
   Label,
@@ -552,6 +553,8 @@ export function ProposalDecisionBlock({
             stale: changed || conflict,
             blocked: isBlockedContent(caught),
             message:
+              // DG-533: a whiteboard change that brings back a deleted ID says how to recover.
+              whiteboardReusedIdRefusal(caught) ??
               explainedConflict(caught) ??
               (conflict && deciding === "approve"
                 ? REVIEW_LABELS.staleApproval

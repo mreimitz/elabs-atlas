@@ -76,6 +76,125 @@ export const SETTINGS_PREVIEW_ROUTE: Route = {
   name: "settings-preview",
 };
 
+// ── DG-533: the whiteboard scope grammar ────────────────────────────────────────────────
+// A board's address may name one part of it: `&frame=<id>`, `&object=<id>`, `&layout=<id>`,
+// `&step=<id>`, `&area=<name>` or `&rect=<x>,<y>,<w>,<h>` (board units). The server resolves
+// the same scopes (server/managed/whiteboard-scope.mjs) and writes the search's part links
+// with them (server/managed/search-query.mjs `partLink`).
+
+/** DG-533: one part of a whiteboard an address names. */
+export type WhiteboardScope =
+  | { type: "frame" | "object" | "layout" | "step"; id: string }
+  | { type: "area"; name: string }
+  | { type: "rect"; rect: { x: number; y: number; w: number; h: number } };
+
+/** The parameter names of the scope grammar, in the order a type is read. */
+export const WHITEBOARD_SCOPE_PARAMS = [
+  "frame",
+  "object",
+  "layout",
+  "step",
+  "area",
+  "rect",
+] as const;
+/** A board ID (src/spec/whiteboard-source.mjs `ID_PATTERN`; a test keeps the two equal). */
+export const WHITEBOARD_SCOPE_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** The longest area name a link carries (`reference_edges.target_scope_ref`, migration 130). */
+export const WHITEBOARD_AREA_NAME_MAX = 256;
+/** One number of a `rect`: plain decimal digits, no exponent, no unit, no blank. */
+const RECT_NUMBER = /^-?\d{1,15}(?:\.\d{1,15})?$/;
+
+/** A `rect` value's four numbers, or null: four finite numbers, `w` and `h` above zero. */
+function readRect(
+  value: string,
+): Extract<WhiteboardScope, { type: "rect" }>["rect"] | null {
+  const items = value.split(",");
+  if (items.length !== 4 || !items.every((item) => RECT_NUMBER.test(item)))
+    return null;
+  // `+ 0` turns a written `-0` into 0, so a written rect reads back equal.
+  const [x, y, w, h] = items.map((item) => Number(item) + 0) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (![x, y, w, h].every(Number.isFinite) || !(w > 0) || !(h > 0)) return null;
+  return { x, y, w, h };
+}
+
+/** One scope part's value read as its type, or null when it is malformed. */
+function readScopeValue(
+  type: (typeof WHITEBOARD_SCOPE_PARAMS)[number],
+  value: string,
+): WhiteboardScope | null {
+  if (type === "rect") {
+    const rect = readRect(value);
+    return rect ? { type, rect } : null;
+  }
+  if (type === "area") {
+    const name = decodeSegment(value);
+    return name.trim() !== "" && name.length <= WHITEBOARD_AREA_NAME_MAX
+      ? { type, name }
+      : null;
+  }
+  return WHITEBOARD_SCOPE_ID.test(value) ? { type, id: value } : null;
+}
+
+/**
+ * DG-533: the one scope a board address's `&`-parts name, or null. A `step=` part that is no
+ * board ID is the diagram's step index (`step=2`), never a scope. More than one scope part, or
+ * a malformed one (an ID outside the board ID rule, a blank or over-long area name, a `rect`
+ * that is not four plain finite numbers with `w` and `h` above zero) names no scope at all, so
+ * a link never opens on a part its author did not mean.
+ */
+export function readWhiteboardScope(
+  parts: readonly string[],
+): WhiteboardScope | null {
+  const found: WhiteboardScope[] = [];
+  for (const part of parts) {
+    const at = part.indexOf("=");
+    if (at < 0) continue;
+    const key = part.slice(0, at);
+    const value = part.slice(at + 1);
+    const type = WHITEBOARD_SCOPE_PARAMS.find((name) => name === key);
+    if (type === undefined) continue;
+    if (type === "step" && !WHITEBOARD_SCOPE_ID.test(value)) continue;
+    const scope = readScopeValue(type, value);
+    if (scope === null) return null;
+    found.push(scope);
+  }
+  return found.length === 1 ? found[0]! : null;
+}
+
+/** DG-533: the `&`-part (without the `&`) naming `scope`, or null when it would not read back. */
+export function writeWhiteboardScope(scope: WhiteboardScope): string | null {
+  let part: string;
+  if (scope.type === "rect") {
+    const { x, y, w, h } = scope.rect;
+    part = `rect=${[x, y, w, h].map((n) => String(n + 0)).join(",")}`;
+  } else if (scope.type === "area")
+    part = `area=${encodeURIComponent(scope.name)}`;
+  else part = `${scope.type}=${scope.id}`;
+  const read = readWhiteboardScope([part]);
+  return read !== null && sameScope(read, scope) ? part : null;
+}
+
+function sameScope(a: WhiteboardScope, b: WhiteboardScope): boolean {
+  if (a.type === "rect" && b.type === "rect")
+    return (["x", "y", "w", "h"] as const).every(
+      (key) => a.rect[key] === b.rect[key] + 0,
+    );
+  if (a.type === "area" && b.type === "area") return a.name === b.name;
+  return (
+    a.type === b.type &&
+    a.type !== "rect" &&
+    a.type !== "area" &&
+    b.type !== "rect" &&
+    b.type !== "area" &&
+    a.id === b.id
+  );
+}
+
 /** `#d/<path>`: a workspace diagram. */
 const DOC_PREFIX = "d/";
 const DEV_PREFIX = "dev/";
@@ -164,6 +283,11 @@ export type Route =
       figure?: string;
       /** One release: an old `#doc=<text>` share link (DG-16) maps here. */
       share?: string;
+      /**
+       * DG-533: a managed whiteboard's scope (`&frame=`, `&object=`, `&layout=`, `&step=<id>`,
+       * `&area=`, `&rect=`; `readWhiteboardScope`). Read on a managed document's address only.
+       */
+      scope?: WhiteboardScope;
     }
   | { kind: "catalog"; vendor?: string; entry?: string; browser?: BrowserState }
   /**
@@ -434,10 +558,12 @@ export function parseRoute(hash: string): Route {
     const history = historyPart?.slice("history=".length);
     const figurePart = parts.find((part) => part.startsWith("figure="));
     const figure = figurePart?.slice("figure=".length);
+    const scope = readWhiteboardScope(parts);
     return {
       kind: "doc",
       path: managedPath(id),
       ...flags,
+      ...(scope ? { scope } : {}),
       ...(parts.includes("edit-story") ? { editStory: true } : {}),
       ...(compare ? { compare } : {}),
       ...(history && isCanonicalUuid(history) ? { history } : {}),
@@ -582,6 +708,11 @@ export function toHash(route: Route): string {
         FIGURE_ID.test(route.figure)
       )
         params.push(`figure=${route.figure}`);
+      const scope =
+        managedId !== null && route.scope
+          ? writeWhiteboardScope(route.scope)
+          : null;
+      if (scope !== null) params.push(scope);
       const findValue = route.find ? writeFind(route.find) : null;
       if (findValue !== null) params.push(`${FIND_PARAM}=${findValue}`);
       const head =

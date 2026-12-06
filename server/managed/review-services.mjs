@@ -2712,8 +2712,23 @@ export function createReviewServices(config) {
       waitsOn = null,
     },
   ) {
-    const target = f.documents[p.targetDocumentId],
-      audit = {
+    const target = f.documents[p.targetDocumentId];
+    // DG-533 invariant 2: a whiteboard's approval never publishes an ID the target's chain
+    // retired, before anything is written. A proposal is not stale (a whiteboard never merges,
+    // K10), but a copy's text may still carry an ID the target deleted after the copy was
+    // made (its save rebased onto the current publication). Refused with a save's code and
+    // words; a stale proposal's merge (`merged`) was saved to the target and checked there.
+    // The target's own revision is already in its chain: publishing it reuses nothing.
+    if (
+      merged === null &&
+      p.submittedDocumentId !== target.id &&
+      assetKind(target.kind)?.format === "whiteboard"
+    )
+      await tx.revisions.refuseRetiredWhiteboardIds(
+        target.headRevisionId,
+        f.revisions[p.submittedRevisionId].yaml,
+      );
+    const audit = {
         ...commandAudit(actor, "publication.approve", requestId),
         ...(server ? { details: server } : {}),
       },

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard asset kind, source contract and lifecycle"
 description: "Add a managed whiteboard kind: versioned exact YAML with stable object, frame, layout-cell and step IDs, server validation of geometry and references, revision preconditions, the ordinary lifecycle (create, find, search, move, tag, trash, restore, history, proposals, approval), and the shared scope and authorization contract every later slice uses; reachable through MCP core discovery and the opt-in whiteboard facade."
 tags: ["roadmap", "DG-533"]
-timestamp: "2026-12-05T13:24:21Z"
+timestamp: "2026-12-06T03:12:43Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -20,11 +20,11 @@ A board must be a first-class governed asset before any editing, reuse or review
 
 ## Milestones
 
-- [ ] Dialect and schema: whiteboard source with ordered objects, connections, frames, layouts with cell IDs, saved overview and ordered steps; parser, normalizer and validator with typed diagnostics and capacity limits
-- [ ] Hosted kind: create in ordinary folders, blank and approved starters, revisions with expectedRevisionId and etag, stale save rejected without losing the author's edits, a retried save answered from the retry ledger, history, proposals and approval
-- [ ] Find and search by title, tag and authored text; asset picker and workspace listings show boards; permission-filtered
-- [ ] Shared scope contract: board, frame, layout, step, named area and drawn area scopes with stable addressing, one server-side authorization check and a part-level reference edge, reused by later slices
-- [ ] MCP: core find and guide return boards; opt-in whiteboards group with whiteboard contract, read (overview then paged objects), create, validate and write; contract, docs and reference updated; tool-list budgets held
+- [x] Dialect and schema: whiteboard source with ordered objects, connections, frames, layouts with cell IDs, saved overview and ordered steps; parser, normalizer and validator with typed diagnostics and capacity limits
+- [x] Hosted kind: create in ordinary folders, blank and approved starters, revisions with expectedRevisionId and etag, stale save rejected without losing the author's edits, a retried save answered from the retry ledger, history, proposals and approval
+- [x] Find and search by title, tag and authored text; workspace listings show boards; permission-filtered (the asset picker leg moved to DG-540, see the log of 2026-12-06)
+- [x] Shared scope contract: board, frame, layout, step, named area and drawn area scopes with stable addressing, one server-side authorization check and a part-level reference edge, reused by later slices
+- [x] MCP: core find and guide return boards; opt-in whiteboards group with whiteboard contract, read (overview then paged objects), create, validate and write; contract, docs and reference updated; tool-list budgets held
 
 ## Scope
 
@@ -113,7 +113,7 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | K9 | `wb-small` | Reader | Resolve board, frame, layout, step, named-area and rectangle scopes | Each resolves to the stored geometry; a scope naming a missing ID gives a typed "target missing" answer | DB suite |
 | K10 | `wb-small` | Author | Proposal, approval, trash, restore, history list | Same results as for a diagram of the same folder policy | DB suite |
 | K11 | seeded workspace | a fresh API key of Author | `find` with `kind: "whiteboard"` and with free text from a sticky | The board is returned with a link; Outsider's key gets nothing | `managed-mcp.test.mjs` and DB suite `managed-mcp` |
-| K12 | `wb-representative` | Author's key, group enabled | `whiteboard` verb `read` twice (overview, then second page), `validate` with an invalid text, `write` with an old etag, `write` repeated after a dropped response with the same retry key | Overview then page 2; validate stores nothing; conflict names the live revision ID and says to read again; one revision after the repeat | `managed-mcp.test.mjs`, DB suite |
+| K12 | `wb-representative` | Author's key, group enabled | `whiteboard` verb `read` twice (overview, then second page), `validate` with an invalid text, `write` with an old etag, `write` repeated after a dropped response with the same retry key | Overview then page 2; validate stores nothing; conflict names the live revision ID and says to read again; one revision after the repeat | `managed-mcp-whiteboard.test.mjs`, DB suite |
 | K13 | registry | n/a | `tools/list` default; with `whiteboards`; server instructions; each guide section | Default at most 61,440 bytes in both eras with at least 2,000 bytes left; `whiteboards` group at most 32,768 bytes; instructions under 8,000 characters; sections at most 20 KiB; three-request cold start still reaches a result | `managed-mcp.test.mjs`, `managed-mcp-guide-size.test.mjs` |
 | K14 | empty folder, Light then Dark | Author, pointer; then keyboard only | Create dialog: choose Whiteboard, name it, open, reload, find it in search and in the reference picker | Board opens empty with its editor shell; listed in search and picker with the whiteboard icon | Walk step `whiteboardCreateWalk` in `scripts/tests/managed-e2e-browser.mjs` |
 | K15 | `wb-small` | Reader at 390×844 | Open the board link | Board renders read-only, pans and zooms by touch; no edit control exists | Same walk step, phone part |

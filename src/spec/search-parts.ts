@@ -12,6 +12,7 @@
  * | `doc` | the `lead` (text before the first heading, when there is any), then one `section` per heading |
  * | `story` | one `slide` per slide, then each `scene`, `section` and `route` of the front matter's `story` |
  * | `product`, `project`, `image` | one `card` |
+ * | `whiteboard` (DG-533) | one `element` per frame and layout, one `step` per step, one `element` without an id per named area, then one `element` per other object with words (`whiteboardTextItems`) |
  *
  * Each part has its `type`, its `id` as written in the source (null when it has none; a card
  * has none), its `label` (what a reader calls it), its `identifiers` (its id and references,
@@ -39,6 +40,8 @@ import {
   searchFieldsOfStory,
   searchFieldsOfYaml,
   searchIndexTextOfFields,
+  WHITEBOARD_KIND,
+  whiteboardTextItems,
   type IndexedBox,
 } from "./search-fields";
 import {
@@ -353,6 +356,22 @@ function storyParts(parsed: ParsedStory): RawPart[] {
   return parts;
 }
 
+/**
+ * DG-533: a whiteboard's parts (`whiteboardTextItems`, in its order). An object or step part's
+ * id is its board ID, so the hit's link opens that object or step (search-query.mjs `partLink`);
+ * an area's part has no id (its link names the area by name, which a part row does not keep),
+ * so it opens the board. A part without a label is called by its text's first sentence.
+ */
+function whiteboardParts(root: YamlMap): RawPart[] {
+  return whiteboardTextItems(root).map((item) => ({
+    type: item.role === "step" ? "step" : "element",
+    id: item.role === "area" ? null : item.id,
+    label: item.label || (item.text === "" ? "" : firstSentence(item.text)),
+    identifiers: item.role === "area" ? [] : texts(item.id),
+    blocks: texts(item.text),
+  }));
+}
+
 const CARD_FIELDS: Record<string, (root: YamlMap) => string[]> = {
   product: productSearchFields,
   project: projectSearchFields,
@@ -369,6 +388,7 @@ function rawParts(text: string, kind: string | undefined): RawPart[] {
 function yamlParts(parsed: unknown, kind: string | undefined): RawPart[] {
   const root = asMap(parsed);
   if (!root) return [];
+  if (kind === WHITEBOARD_KIND) return whiteboardParts(root);
   if (kind === "image")
     return [
       {

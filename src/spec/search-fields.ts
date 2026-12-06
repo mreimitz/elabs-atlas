@@ -242,6 +242,96 @@ export function imageSearchFields(root: Record<string, unknown>): string[] {
   return fields;
 }
 
+/** DG-533: the stored kind of a whiteboard (server/managed/asset-kinds.mjs). */
+export const WHITEBOARD_KIND = "whiteboard";
+
+/**
+ * DG-533: one thing a reader names on a whiteboard, with its authored words: an object, an
+ * area or a step (src/spec/whiteboard-source.mjs). `label` is what the board calls it (a frame's
+ * or layout's title, a shape's label, an area's name, a step's title), `text` its text (a
+ * sticky's or text's words, a connector's label, an image's alt text, a step's caption).
+ */
+export interface WhiteboardTextItem {
+  role: "object" | "area" | "step";
+  /** The object's type (`sticky`, `frame`, …); `area` or `step` for the others. */
+  type: string;
+  id: string | null;
+  label: string;
+  text: string;
+}
+
+/** Object types read as scope targets even without words (a frame or layout is a region). */
+const WHITEBOARD_REGIONS = new Set(["frame", "layout"]);
+
+/**
+ * DG-533 (Search: title, tag and authored text indexed): the authored text of a whiteboard
+ * root, read tolerantly (a key of the wrong shape adds nothing). Frames and layouts come first
+ * (in object order), then steps, then areas, then every other object with words in z-order,
+ * so the scope targets a search links to are never the rows R2 of search-parts.ts merges.
+ * Never a placement's asset ID or part (invariant 6: a placement holds no text of its own),
+ * never geometry, ink, group membership or style.
+ */
+export function whiteboardTextItems(
+  root: Record<string, unknown>,
+): WhiteboardTextItem[] {
+  const regions: WhiteboardTextItem[] = [];
+  const others: WhiteboardTextItem[] = [];
+  const words = (value: unknown) => asString(value)?.trim() ?? "";
+  for (const item of Array.isArray(root.objects) ? root.objects : []) {
+    const map = asMap(item);
+    const type = asString(map?.type);
+    if (!map || type === undefined) continue;
+    const id = asString(map.id)?.trim() ?? null;
+    let label = "";
+    let text = "";
+    if (type === "frame" || type === "layout") label = words(map.title);
+    else if (type === "shape") label = words(map.label);
+    else if (type === "sticky" || type === "text") text = words(map.text);
+    else if (type === "connector") text = words(map.label);
+    else if (type === "image") text = words(map.alt);
+    const region = WHITEBOARD_REGIONS.has(type);
+    if (!region && label === "" && text === "") continue;
+    (region ? regions : others).push({ role: "object", type, id, label, text });
+  }
+  const steps: WhiteboardTextItem[] = [];
+  for (const item of Array.isArray(root.steps) ? root.steps : []) {
+    const map = asMap(item);
+    if (!map) continue;
+    steps.push({
+      role: "step",
+      type: "step",
+      id: asString(map.id)?.trim() ?? null,
+      label: words(map.title),
+      text: words(map.caption),
+    });
+  }
+  const areas: WhiteboardTextItem[] = [];
+  for (const item of Array.isArray(root.areas) ? root.areas : []) {
+    const map = asMap(item);
+    const name = map ? words(map.name) : "";
+    if (name !== "")
+      areas.push({
+        role: "area",
+        type: "area",
+        id: asString(map?.id)?.trim() ?? null,
+        label: name,
+        text: "",
+      });
+  }
+  return [...regions, ...steps, ...areas, ...others];
+}
+
+/** DG-533: a whiteboard's search boxes: one per `whiteboardTextItems` item. */
+export function whiteboardSearchBoxes(
+  root: Record<string, unknown>,
+): IndexedBox[] {
+  return whiteboardTextItems(root).map(({ id, label, text }) => ({
+    ...(id !== null ? { id } : {}),
+    ...(label !== "" ? { title: label } : {}),
+    ...(text !== "" ? { description: text } : {}),
+  }));
+}
+
 /** The kinds whose files are searched by their own fields, not as diagrams. */
 const PROFILE_SEARCH_FIELDS: Record<
   string,
@@ -261,6 +351,8 @@ const PROFILE_SEARCH_FIELDS: Record<
  * with only a description). DG-478: a document of `kind` `story` is read with the story grammar:
  * its front matter's fields as any YAML root's, then one box per slide (`storySearchSource`);
  * an `image` descriptor's fields are `imageSearchFields`, each a box with only a description.
+ * DG-533: a `whiteboard`'s fields are `whiteboardSearchBoxes` (each object, area and step with
+ * words, and every frame and layout).
  */
 export function searchFieldsOfText(
   text: string,
@@ -325,6 +417,10 @@ export function searchFieldsOfYaml(
       !Array.isArray(parsed)
     ) {
       const root = parsed as Record<string, unknown>;
+      // DG-533: a whiteboard is read by its own fields, never walked as a diagram (a sticky's
+      // text is under `text`, which no diagram box key names).
+      if (kind === WHITEBOARD_KIND)
+        return { description: "", boxes: whiteboardSearchBoxes(root) };
       const profileFields =
         kind === undefined || !Object.hasOwn(PROFILE_SEARCH_FIELDS, kind)
           ? undefined

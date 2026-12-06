@@ -14,6 +14,7 @@
  * spike.
  */
 import { FACTS_LIMITS } from "./facts.mjs";
+import { ID_PATTERN } from "../../src/spec/whiteboard-source.mjs";
 
 /** Contract 2, section 5: the field weights, D C B A. */
 export const WEIGHTS = "{0.1, 0.2, 0.4, 1.0}";
@@ -909,10 +910,22 @@ export function usedInStatement(ids, scope) {
 /**
  * Contract 3, section 4: where a part opens, as an app route that exists.
  * `stepIndex` is a step's place (0-based) among its document's steps.
+ * DG-533: `kind` is the document's stored kind. A whiteboard's part opens
+ * with the board's scope grammar (src/routes/use-hash.ts
+ * `writeWhiteboardScope`): an element is the object of that ID
+ * (`&object=<id>`, a frame and a layout included: each is an object of the
+ * board), a step the step of that ID (`&step=<id>`, never an index); a part
+ * without a board ID (an area, see search-parts.ts) opens the board.
  */
-export function partLink(documentId, part) {
+export function partLink(documentId, part, kind) {
   const doc = `#m/doc/${documentId}`;
   const id = typeof part?.id === "string" ? part.id : "";
+  if (kind === "whiteboard") {
+    if (!ID_PATTERN.test(id)) return doc;
+    if (part?.type === "element") return `${doc}&object=${id}`;
+    if (part?.type === "step") return `${doc}&step=${id}`;
+    return doc;
+  }
   switch (part?.type) {
     case "element":
     case "flow":

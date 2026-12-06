@@ -49,6 +49,7 @@ import {
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import {
   documentKindsFor,
+  referenceKindsFor,
   FIND_HINTS,
 } from "../../server/managed/mcp/document-tools.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
@@ -547,7 +548,7 @@ test("the ranked search answers every fixture case through the HTTP route and ke
       // DG-515: find's reference search (partTypes, kind any) covers stories.
       kinds:
         partTypes && want === "any"
-          ? [...documentKindsFor(want), "story"]
+          ? [...referenceKindsFor(want), "story"]
           : documentKindsFor(want),
     });
     const found = await find({

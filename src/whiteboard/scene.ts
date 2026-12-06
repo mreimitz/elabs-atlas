@@ -1,0 +1,361 @@
+/**
+ * DG-533: what the read-only board view draws for a whiteboard source: each object's place,
+ * shape and role colours, connectors resolved to their two ends, and the board's bounds. Pure
+ * and React free, so the drawing is tested without a browser.
+ *
+ * Colours come only from theme tokens by role (invariant 7): one source draws Light and Dark,
+ * and no literal colour is ever written. Selection, camera and every other transient state stay
+ * out of the source; the view keeps them.
+ */
+import {
+  loadWhiteboard,
+  type Anchor,
+  type ConnectorEnd,
+  type Point,
+  type Rect,
+  type WhiteboardBoard,
+  type WhiteboardObject,
+} from "../spec/whiteboard-source.mjs";
+
+/** The stroke (and text) colour of a colour role, as a CSS value of theme tokens. */
+export function roleStroke(role: string): string {
+  const [family, n] = splitRole(role);
+  switch (family) {
+    case "ink":
+      return `var(--foreground-${n})`;
+    case "accent":
+      return `var(--chart-${n})`;
+    case "note":
+      return `var(--chart-${n + 6})`;
+    case "positive":
+      return "var(--success)";
+    case "caution":
+      return "var(--warning)";
+    case "negative":
+      return "var(--destructive)";
+    default:
+      return "var(--muted-foreground)";
+  }
+}
+
+/** The fill of a colour role: a tint of its stroke over the card surface. */
+export function roleFill(role: string): string {
+  const [family] = splitRole(role);
+  if (family === "neutral") return "var(--surface-muted)";
+  if (family === "ink") return "var(--card)";
+  const share = family === "note" ? 28 : 16;
+  return `color-mix(in oklab, ${roleStroke(role)} ${share}%, var(--card))`;
+}
+
+function splitRole(role: string): [string, number] {
+  const match = /^(ink|accent|note)-([1-6])$/.exec(role);
+  if (match) return [match[1] as string, Number(match[2])];
+  if (role === "positive" || role === "caution" || role === "negative")
+    return [role, 0];
+  return ["neutral", 0];
+}
+
+export type SceneItem =
+  | {
+      kind: "frame";
+      id: string;
+      box: Rect;
+      title: string;
+      stroke: string;
+      fill: string;
+    }
+  | {
+      kind: "layout";
+      id: string;
+      box: Rect;
+      title: string;
+      cells: Rect[];
+    }
+  | {
+      kind: "sticky";
+      id: string;
+      box: Rect;
+      text: string;
+      stroke: string;
+      fill: string;
+    }
+  | { kind: "text"; id: string; box: Rect; text: string; color: string }
+  | {
+      kind: "shape";
+      id: string;
+      shape: "rect" | "ellipse" | "diamond";
+      box: Rect;
+      label: string;
+      stroke: string;
+      fill: string;
+      dash: string | null;
+    }
+  | {
+      kind: "connector";
+      id: string;
+      from: Point;
+      to: Point;
+      label: string;
+      stroke: string;
+      dash: string | null;
+      arrowStart: boolean;
+      arrowEnd: boolean;
+    }
+  | {
+      kind: "ink";
+      id: string;
+      points: Point[];
+      width: number;
+      stroke: string;
+      opacity: number;
+    }
+  | {
+      kind: "placeholder";
+      id: string;
+      box: Rect;
+      label: string;
+    };
+
+export interface Scene {
+  readonly title: string;
+  readonly items: readonly SceneItem[];
+  /** The rectangle every drawn item fits in; null for an empty board. */
+  readonly bounds: Rect | null;
+  /** The board's saved overview, else `bounds`: what the view fits on open. */
+  readonly home: Rect | null;
+}
+
+export type SceneResult =
+  { ok: true; scene: Scene } | { ok: false; problems: readonly string[] };
+
+/** The scene of a whiteboard source, or its problems when the text is no valid board. */
+export function sceneOfText(text: string): SceneResult {
+  const loaded = loadWhiteboard(text);
+  if (!loaded.board)
+    return {
+      ok: false,
+      problems: loaded.diagnostics.map((d) => d.message),
+    };
+  return { ok: true, scene: sceneOf(loaded.board) };
+}
+
+const DASHES: Record<string, string | null> = {
+  solid: null,
+  dashed: "8 6",
+  dotted: "2 5",
+};
+
+/** The scene of a normalized board, in its z-order (first drawn first). */
+export function sceneOf(board: WhiteboardBoard): Scene {
+  const byId = new Map<string, WhiteboardObject>();
+  for (const object of board.objects) byId.set(object.id, object);
+  const items: SceneItem[] = [];
+  for (const object of board.objects) {
+    const item = itemOf(object, byId);
+    if (item) items.push(item);
+  }
+  const bounds = boundsOf(items);
+  return {
+    title: board.title,
+    items,
+    bounds,
+    home: board.overview ?? bounds,
+  };
+}
+
+function itemOf(
+  object: WhiteboardObject,
+  byId: ReadonlyMap<string, WhiteboardObject>,
+): SceneItem | null {
+  switch (object.type) {
+    case "frame":
+      return {
+        kind: "frame",
+        id: object.id,
+        box: object.box,
+        title: object.title,
+        stroke: roleStroke(object.color),
+        fill: `color-mix(in oklab, ${roleFill(object.color)} 45%, transparent)`,
+      };
+    case "layout":
+      return {
+        kind: "layout",
+        id: object.id,
+        box: object.box,
+        title: object.title,
+        cells: object.cells.map((cell) => ({
+          x: object.box.x + cell.box.x,
+          y: object.box.y + cell.box.y,
+          w: cell.box.w,
+          h: cell.box.h,
+        })),
+      };
+    case "sticky":
+      return {
+        kind: "sticky",
+        id: object.id,
+        box: object.box,
+        text: object.text,
+        stroke: roleStroke(object.color),
+        fill: roleFill(object.color),
+      };
+    case "text":
+      return {
+        kind: "text",
+        id: object.id,
+        box: object.box,
+        text: object.text,
+        color: roleStroke(object.color),
+      };
+    case "shape":
+      return {
+        kind: "shape",
+        id: object.id,
+        shape: object.shape,
+        box: object.box,
+        label: object.label,
+        stroke: roleStroke(object.color),
+        fill: roleFill(object.color),
+        dash: DASHES[object.pattern] ?? null,
+      };
+    case "connector": {
+      const from = endPoint(object.from, byId);
+      const to = endPoint(object.to, byId);
+      if (!from || !to) return null;
+      return {
+        kind: "connector",
+        id: object.id,
+        from,
+        to,
+        label: object.label,
+        stroke: roleStroke(object.color),
+        dash: DASHES[object.pattern] ?? null,
+        arrowStart: object.arrow === "start" || object.arrow === "both",
+        arrowEnd: object.arrow === "end" || object.arrow === "both",
+      };
+    }
+    case "ink":
+      return {
+        kind: "ink",
+        id: object.id,
+        points: object.points.map(([x = 0, y = 0]) => ({
+          x: object.at.x + x,
+          y: object.at.y + y,
+        })),
+        width:
+          object.brush === "marker"
+            ? object.width * 2
+            : object.brush === "highlighter"
+              ? object.width * 4
+              : object.width,
+        stroke: roleStroke(object.color),
+        opacity: object.brush === "highlighter" ? 0.4 : 1,
+      };
+    case "image":
+      return {
+        kind: "placeholder",
+        id: object.id,
+        box: object.box,
+        label: object.alt,
+      };
+    case "placement":
+      return {
+        kind: "placeholder",
+        id: object.id,
+        box: object.box,
+        label: object.part ? `${object.asset} · ${object.part}` : object.asset,
+      };
+    case "group":
+      return null;
+  }
+}
+
+/** Where a connector end sits: its point, or the named anchor of the object it is bound to. */
+export function endPoint(
+  end: ConnectorEnd,
+  byId: ReadonlyMap<string, WhiteboardObject>,
+): Point | null {
+  if ("point" in end) return end.point;
+  const target = byId.get(end.object);
+  const box = target ? boxOf(target, byId) : null;
+  return box ? anchorPoint(box, end.anchor) : null;
+}
+
+export function anchorPoint(box: Rect, anchor: Anchor): Point {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  switch (anchor) {
+    case "top":
+      return { x: cx, y: box.y };
+    case "right":
+      return { x: box.x + box.w, y: cy };
+    case "bottom":
+      return { x: cx, y: box.y + box.h };
+    case "left":
+      return { x: box.x, y: cy };
+    default:
+      return { x: cx, y: cy };
+  }
+}
+
+function boxOf(
+  object: WhiteboardObject,
+  byId: ReadonlyMap<string, WhiteboardObject>,
+  depth = 0,
+): Rect | null {
+  if ("box" in object) return object.box;
+  if (object.type === "ink") return pointsBounds(inkPoints(object));
+  if (object.type === "group" && depth < 8) {
+    const boxes = object.members
+      .map((id) => byId.get(id))
+      .map((member) => (member ? boxOf(member, byId, depth + 1) : null))
+      .filter((box): box is Rect => box !== null);
+    return unionOf(boxes);
+  }
+  return null;
+}
+
+function inkPoints(object: Extract<WhiteboardObject, { type: "ink" }>) {
+  return object.points.map(([x = 0, y = 0]) => ({
+    x: object.at.x + x,
+    y: object.at.y + y,
+  }));
+}
+
+function pointsBounds(points: readonly Point[]): Rect | null {
+  if (!points.length) return null;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return {
+    x,
+    y,
+    w: Math.max(Math.max(...xs) - x, 1),
+    h: Math.max(Math.max(...ys) - y, 1),
+  };
+}
+
+function unionOf(rects: readonly Rect[]): Rect | null {
+  if (!rects.length) return null;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.w));
+  const bottom = Math.max(...rects.map((r) => r.y + r.h));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/** The rectangle every drawn item fits in; null when nothing is drawn. */
+export function boundsOf(items: readonly SceneItem[]): Rect | null {
+  const rects: Rect[] = [];
+  for (const item of items) {
+    if (item.kind === "connector") {
+      const r = pointsBounds([item.from, item.to]);
+      if (r) rects.push(r);
+    } else if (item.kind === "ink") {
+      const r = pointsBounds(item.points);
+      if (r) rects.push(r);
+    } else rects.push(item.box);
+  }
+  return unionOf(rects);
+}

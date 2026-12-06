@@ -552,7 +552,9 @@ export function TopBar() {
   // their place.
   const profileKind =
     documentKind === "project" || documentKind === "product" || designDraft;
-  const viewChoices = !profileKind && documentKind !== "image";
+  // DG-533: a whiteboard has no Web or Pages presentation, so it offers no view choice either.
+  const viewChoices =
+    !profileKind && documentKind !== "image" && documentKind !== "whiteboard";
   // DG-141 step 7: a hosted Markdown document's own exports, in the same Export menu.
   const documentExport =
     managedPath !== null &&

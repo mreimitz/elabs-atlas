@@ -1,0 +1,7 @@
+# expect: transient-state at viewport
+# invariant 8: viewport, selection, presence and undo are never stored
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+viewport: { x: 0, y: 0, zoom: 1.5 }

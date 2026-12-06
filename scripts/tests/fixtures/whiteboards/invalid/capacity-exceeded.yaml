@@ -1,0 +1,11 @@
+# expect: capacity-exceeded at objects[4]
+# invariant 10: containers nest at most 4 deep; this chain is 5 deep
+whiteboard: 1
+title: Case
+objects:
+  - { id: f1, type: frame, box: { x: 0, y: 0, w: 900, h: 900 }, members: [f2] }
+  - { id: f2, type: frame, box: { x: 0, y: 0, w: 800, h: 800 }, members: [f3] }
+  - { id: f3, type: frame, box: { x: 0, y: 0, w: 700, h: 700 }, members: [f4] }
+  - { id: f4, type: frame, box: { x: 0, y: 0, w: 600, h: 600 }, members: [g5] }
+  - { id: g5, type: group, members: [n1] }
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }

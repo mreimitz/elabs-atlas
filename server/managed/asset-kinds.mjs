@@ -23,7 +23,10 @@
  *   brand template's contract;
  *   `story-template` (DG-221) is a brand template's manifest and
  *   layout parts, retained without validation until its schema exists
- *   (DG-222), so it is never publishable.
+ *   (DG-222), so it is never publishable;
+ *   `whiteboard` (DG-533) is a whiteboard's YAML source, checked on every
+ *   save by src/spec/whiteboard-source.mjs `loadWhiteboard` (its capacity
+ *   limits, its IDs never reused across the board's revisions).
  * - `catalog`: the kind has catalog behaviour (DG-129): it holds a (role,
  *   vendor) catalog slot, a shared one needs `catalog.write`, its creation
  *   changes catalog policy and it claims its slot only in the Catalog
@@ -42,7 +45,8 @@
  *   names any dependency selection or linked asset is `invalid-input`, and
  *   only the server's own create links the object (a brand template,
  *   `story-template`, is the other `none` kind). The generic create
- *   refuses every `none` kind, and the story kind by its format (it
+ *   refuses every `none` kind but a whiteboard (DG-533: a board carries no
+ *   pins and is created by the generic create), and the story kind by its format (it
  *   follows its references, DG-288): a story is created only by
  *   content-services `createStory` (DG-227: POST /api/v1/stories and the
  *   MCP `story` (verb create)), a brand template by DG-222's create.
@@ -54,7 +58,10 @@
  *   or null when the version is the dialect version written in the content.
  * - `compare`: how two revisions are compared (`yaml`: exact text diff plus
  *   structural YAML comparison; `text`: the exact text diff only, with
- *   `semanticStatus: "unavailable"` and no YAML parsing).
+ *   `semanticStatus: "unavailable"` and no YAML parsing; `whiteboard`,
+ *   DG-533: as `yaml`, read with the whiteboard read budget
+ *   (safe-yaml.mjs `WHITEBOARD_READ_BUDGET`), so a board at its object
+ *   limit still compares structurally).
  * - `exportRoot` and `exportExtension`: the top-level directory and the file
  *   extension of an exported file of the kind (operator export and backup).
  * - `proposalSlots`: the area slots offered to a proposal of a new
@@ -410,6 +417,30 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: ["public-products"],
     refusedSlots: PROFILE_REFUSALS("public-products"),
+    refusedOwnSlots: PROJECTS_TOP,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-533 (RS-40 whiteboard concept): a whiteboard, one YAML board of
+    // objects, frames, layouts, areas and steps (src/spec/whiteboard-source.mjs).
+    // It carries no pins and is never pinned; its part-level links are the
+    // scope deliverable's (reference_edges.target_scope, migration 130). It
+    // goes where a Markdown document goes: anywhere but the Catalog area.
+    id: "whiteboard",
+    mediaType: "application/yaml",
+    maxBytes: 2000000,
+    format: "whiteboard",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "whiteboard",
+    exportRoot: "whiteboards",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
     refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,

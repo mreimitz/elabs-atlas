@@ -1,0 +1,8 @@
+# expect: duplicate-name at areas[1].name
+whiteboard: 1
+title: Case
+objects:
+  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 } }
+areas:
+  - { id: a1, name: Hot path, rect: { x: 0, y: 0, w: 10, h: 10 } }
+  - { id: a2, name: Hot path, rect: { x: 20, y: 0, w: 10, h: 10 } }

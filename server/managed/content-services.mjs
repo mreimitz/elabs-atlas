@@ -73,6 +73,7 @@ import {
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { pinnedBlockFacts } from "./block-pins.mjs";
+import { retiredWhiteboardIds, whiteboardProblem } from "./whiteboard-ids.mjs";
 import {
   addMissingHeadingIds,
   diagnosticsInSent,
@@ -426,6 +427,14 @@ export function createContentServices(config) {
       const problems = storySaveProblems(data.inspection);
       if (problems.length) error.storyProblems = problems;
     }
+    // DG-533: a whiteboard's refusal names each problem in the dialect's own words (a capacity
+    // diagnostic names its limit), the place it is at first.
+    if (assetKind(kind)?.format === "whiteboard") {
+      const problems = (data.inspection?.issues ?? [])
+        .filter((issue) => issue.severity === "error")
+        .map((issue) => whiteboardProblem(issue));
+      if (problems.length) error.storyProblems = problems;
+    }
     return error;
   }
   /**
@@ -472,8 +481,10 @@ export function createContentServices(config) {
     const storyKind = assetKind(request?.kind)?.format === "story";
     if (!story && storyKind) throw new StoreError("story-create-elsewhere");
     if (story !== storyKind) throw new StoreError("invalid-input");
+    // DG-533: a whiteboard carries no pins yet is created here, from a blank or starter board.
     if (
-      assetKind(request?.kind)?.references === "none" ||
+      (assetKind(request?.kind)?.references === "none" &&
+        assetKind(request?.kind)?.format !== "whiteboard") ||
       assetKind(request?.kind)?.format === "profile-descriptor"
     )
       throw new StoreError("invalid-input");
@@ -1118,15 +1129,34 @@ export function createContentServices(config) {
         restore: options.restoreId ? inherited.r : null,
         baseDocumentIds,
         assetDocumentIds,
+        // DG-533: a whiteboard save's retired IDs, from the head's stored ever-seen set (one
+        // row, never the history); a restore brings its revision back as it was.
+        retiredIds:
+          assetKind(h.d.kind)?.format === "whiteboard" && !options.restoreId
+            ? retiredWhiteboardIds(
+                await tx.revisions.whiteboardIds(h.d.headRevisionId),
+                h.r.yaml,
+              )
+            : [],
       };
     });
     const source = await sources.inspect(initial.captured, {
         kind: initial.h.d.kind,
         yamlText: input.yaml,
         schemaVersion: input.schemaVersion,
+        retiredIds: initial.retiredIds,
       }),
       inspection = sources.get(source);
-    if (initial.h.d.visibility === "shared" && !inspection.valid)
+    // DG-533: a whiteboard past a capacity limit, or reusing a retired ID, is refused whatever
+    // its visibility (a private draft keeps other errors, never a board past the limits every
+    // reader is sized for nor one breaking the never-reused ID rule, invariant 2).
+    if (
+      (initial.h.d.visibility === "shared" ||
+        inspection.inspection?.issues?.some((issue) =>
+          ["capacity-exceeded", "reused-id"].includes(issue.code),
+        )) &&
+      !inspection.valid
+    )
       throw refusedInSent(
         invalidContent(initial.h.d.kind, inspection),
         insertions,

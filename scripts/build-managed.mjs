@@ -276,6 +276,14 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-227: the story the hosted MCP story facade's verb from-document builds from a document
   // (SHARED_SPEC_RUNTIME; imports the runtime dependency yaml only).
   "src/spec/story-starters/document-story.mjs",
+  // DG-533: the whiteboard source format server/managed/content-compatibility.mjs checks every
+  // whiteboard save with, and its schema (SHARED_SPEC_RUNTIME; both import the design splice
+  // above and the runtime dependency yaml only).
+  "src/spec/whiteboard-source.mjs",
+  "src/spec/whiteboard-schema.mjs",
+  // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
+  // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
+  "src/spec/whiteboard-starters.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1096,6 +1104,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-476: the figure display grammar (style and hero drawing) server/managed/document-references.mjs
   // reads for a figure embed's override (imports nothing).
   "src/illustration/figure/display.mjs",
+  // DG-533: the whiteboard source format every whiteboard save is checked with, and its JSON
+  // Schema; they import the design splice above and the runtime dependency yaml only.
+  "src/spec/whiteboard-source.mjs",
+  "src/spec/whiteboard-schema.mjs",
+  // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
+  "src/spec/whiteboard-starters.mjs",
 ]);
 
 /**
@@ -1444,6 +1458,11 @@ export function opsImportAllowed(file) {
       // DG-476: the figure display grammar (style and hero drawing) the document references read
       // for a figure embed's override; imports nothing.
       "src/illustration/figure/display.mjs",
+      // DG-533: the whiteboard source format server/managed/content-compatibility.mjs checks
+      // every whiteboard save with (the import CLI validates boards as the runtime does), and
+      // the design splice it imports; both import the runtime dependency yaml only.
+      "src/spec/whiteboard-source.mjs",
+      "src/spec/design-splice.mjs",
     ].includes(file)
   );
 }

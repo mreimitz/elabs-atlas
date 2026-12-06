@@ -108,7 +108,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-569-design-pictures-resolve-through](DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
-* [DG-571-document-design-print-roles](DG-571-document-design-print-roles/item.md) — Document design print roles · `planned`
+* [DG-571-document-design-print-roles](DG-571-document-design-print-roles/item.md) — Document design print roles · `active`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `planned`
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
 * [DG-574-chart-owned-by-parent](DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `planned`

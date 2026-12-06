@@ -92,6 +92,33 @@ export const DOCUMENT_LAYOUT_METRICS = Object.freeze({
       (name) => [name, points(-200, 200)],
     ),
   ),
+  // DG-571: the first page's title, apart from `typography.opening-space`.
+  "cover-title-top": points(0, 600),
+  "cover-title-width": points(36, 600),
+});
+/**
+ * DG-571: the theme colour roles a print role may name. Each is a role the content theme root
+ * always emits (`contentThemeRoot`), so a named role is a colour of the design's own theme.
+ */
+export const DOCUMENT_PRINT_COLOUR_ROLES = Object.freeze({
+  accent: "var(--atlas-brand-brand-accent)",
+  "accent-strong": "var(--atlas-brand-brand-accent-strong)",
+  "accent-2": "var(--atlas-brand-brand-accent-2)",
+  ink: "var(--atlas-brand-brand-ink)",
+  "ink-strong": "var(--atlas-brand-brand-ink-strong)",
+  muted: "var(--atlas-brand-brand-muted)",
+  rule: "var(--atlas-brand-brand-rule)",
+  heading: "var(--atlas-brand-document-heading-2)",
+  subheading: "var(--atlas-brand-document-heading-3)",
+  bullet: "var(--atlas-brand-document-bullet)",
+  "sidebar-title": "var(--atlas-brand-document-sidebar-light-title)",
+});
+/** DG-571: the font weights a print role may name. */
+export const DOCUMENT_PRINT_WEIGHTS = Object.freeze({
+  regular: "400",
+  medium: "500",
+  semibold: "600",
+  bold: "700",
 });
 export const DOCUMENT_PRINT_CHOICES = Object.freeze({
   "list-marker-colour": {
@@ -111,8 +138,21 @@ export const DOCUMENT_PRINT_CHOICES = Object.freeze({
   "footer-title-align": { start: "start", center: "center", end: "end" },
   "legal-code-position": { flow: "static", end: "absolute" },
   "ordered-list-markers": { native: "decimal", tabbed: "none" },
+  // DG-571: descriptor and contents-row weight and colour; the light aside as a border.
+  "descriptor-weight": DOCUMENT_PRINT_WEIGHTS,
+  "descriptor-colour": DOCUMENT_PRINT_COLOUR_ROLES,
+  "contents-row-weight": DOCUMENT_PRINT_WEIGHTS,
+  "contents-row-colour": DOCUMENT_PRINT_COLOUR_ROLES,
+  "light-aside": { fill: "fill", border: "border" },
+  "light-aside-stroke": DOCUMENT_PRINT_COLOUR_ROLES,
 });
-
+/** DG-571: the one fixed line on the first page, bottom left: one line of plain text. */
+export const DOCUMENT_COVER_LINE = Object.freeze({
+  type: "string",
+  minLength: 1,
+  maxLength: 160,
+  pattern: "^[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+});
 /** No arbitrary CSS values or property names reach the page through a design. */
 export function documentPrintVariables(manifest) {
   const result = {};
@@ -148,5 +188,28 @@ export function documentPrintVariables(manifest) {
   }
   if (manifest?.layout?.["contents-leaders"] === "dots")
     result["--basic-contents-label-flex"] = "0 1 auto";
+  const line = manifest?.["cover-line"];
+  if (typeof line === "string" && coverLineAllowed(line))
+    result["--basic-cover-line"] = cssString(line);
   return result;
+}
+
+/** A cover line as the schema takes it: 1 to 160 characters, no control or line separator. */
+function coverLineAllowed(text) {
+  return (
+    text.length >= 1 &&
+    [...text].length <= DOCUMENT_COVER_LINE.maxLength &&
+    // eslint-disable-next-line no-control-regex -- the control characters are what it refuses
+    !/[\u0000-\u001f\u007f\u2028\u2029]/.test(text)
+  );
+}
+
+/** `value` as a CSS string token that nothing in it can leave (`paged-layout.ts` `cssString`). */
+function cssString(value) {
+  let escaped = "";
+  for (const character of value) {
+    if (character === "\\" || character === '"') escaped += `\\${character}`;
+    else escaped += character;
+  }
+  return `"${escaped}"`;
 }

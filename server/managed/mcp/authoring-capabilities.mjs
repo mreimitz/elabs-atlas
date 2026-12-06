@@ -39,7 +39,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.42.0: DG-562 (chart write by operations; sizes, column and a step's focus in the chart format).
 // 4.43.0: DG-546 (design verbs read and write for every design draft and section design
 // owners; find takes the design kinds; proposal_approve refuses a design).
-export const MCP_CONTRACT_VERSION = "4.43.0";
+// 4.44.0: DG-571 (the Basic family's document design print roles).
+export const MCP_CONTRACT_VERSION = "4.44.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -53,15 +53,37 @@ The same operation is `POST /api/v1/design-drafts` with `{"newDocumentDesign":{"
 
 Optional `typography` metrics are points, 1–100 for sizes and baseline leading. Unknown names, CSS strings, nonfinite and out-of-range numbers are refused by the saved design validator. Existing designs keep their previous values when these fields are omitted.
 
-| Role             | Controls                                                                                                                                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Ordinary lists   | `list-size`, `list-leading`; `list-small-size`, `list-small-leading`, `list-large-size`, `list-large-leading` for lists inside any block with `size="small"` or `size="large"` (including columns and leads). A loose item's paragraphs use the same list metrics.                   |
-| Markers          | `list-marker-size`; `layout.unordered-list-markers` (`disc`, `circle`, `square`); `layout.list-marker-colour` (`accent`, `ink`, `bullet`), where `bullet` reads `overrides.document.bullet` or the theme's role. Existing ordered native/tabbed numbering and indents are retained.  |
-| Section headings | `heading-size`, `heading-leading` for Markdown `##`; Markdown `###` uses optional `subheading-size`, `subheading-leading`, `subheading-before`, `subheading-after`, `subheading-tracking` (spacing/tracking 0–100 pt). Absent subheading metrics follow the existing heading values. |
-| Leads/subtitles  | `lead-size`, `lead-leading`, with `lead-small-size/leading` and `lead-large-size/leading`. Paragraphs follow the lead role; lists inside the lead follow the list role of that size.                                                                                                 |
-| Sidebar text     | Existing `sidebar-size/leading` and title metrics, plus `sidebar-small-size/leading` and `sidebar-large-size/leading`. Closing-band small asides keep their existing legal metrics.                                                                                                  |
-| Contents         | `contents-title-size/leading`, `contents-row-size/leading`, `contents-title-after`, `contents-row-after` (spacing 0–100 pt); `layout.contents-indent` (0–100 pt) and `layout.contents-leaders` (`none`, `dots`). Numbers are aligned and written from the final native page layout.  |
-| Descriptor       | Existing `descriptor-size`, `layout.descriptor-position` (`flow`, `above`), `descriptor-top`, plus `layout.descriptor-align` (`start`, `center`, `end`). `start` places the front matter `type` at the left above the editable title.                                                |
+| Role                             | Controls                                                                                                                                                                                                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary lists                   | `list-size`, `list-leading`; `list-small-size`, `list-small-leading`, `list-large-size`, `list-large-leading` for lists inside any block with `size="small"` or `size="large"` (including columns and leads). A loose item's paragraphs use the same list metrics.                       |
+| Markers                          | `list-marker-size`; `layout.unordered-list-markers` (`disc`, `circle`, `square`); `layout.list-marker-colour` (`accent`, `ink`, `bullet`), where `bullet` reads `overrides.document.bullet` or the theme's role. Existing ordered native/tabbed numbering and indents are retained.      |
+| Section headings                 | `heading-size`, `heading-leading` for Markdown `##`; Markdown `###` uses optional `subheading-size`, `subheading-leading`, `subheading-before`, `subheading-after`, `subheading-tracking` (spacing/tracking 0–100 pt). Absent subheading metrics follow the existing heading values.     |
+| Leads/subtitles                  | `lead-size`, `lead-leading`, with `lead-small-size/leading` and `lead-large-size/leading`. Paragraphs follow the lead role; lists inside the lead follow the list role of that size.                                                                                                     |
+| Sidebar text                     | Existing `sidebar-size/leading` and title metrics, plus `sidebar-small-size/leading` and `sidebar-large-size/leading`. Closing-band small asides keep their existing legal metrics.                                                                                                      |
+| Contents                         | `contents-title-size/leading`, `contents-row-size/leading`, `contents-title-after`, `contents-row-after` (spacing 0–100 pt); `layout.contents-indent` (0–100 pt) and `layout.contents-leaders` (`none`, `dots`). Numbers are aligned and written from the final native page layout.      |
+| Descriptor                       | Existing `descriptor-size`, `layout.descriptor-position` (`flow`, `above`), `descriptor-top`, plus `layout.descriptor-align` (`start`, `center`, `end`). `start` places the front matter `type` at the left above the editable title.                                                    |
+| Descriptor and contents emphasis | DG-571: `layout.descriptor-weight` and `layout.contents-row-weight` (`regular`, `medium`, `semibold`, `bold`); `layout.descriptor-colour` and `layout.contents-row-colour` (a colour role, below). The row weight and colour reach both the label and its page number.                   |
+| Light aside border               | DG-571: `layout.light-aside: border` draws every `:::aside{tone="light"}` as a 1 pt border without paper, in `layout.light-aside-stroke` (a colour role; default: the light sidebar's title colour). `fill` (the default) keeps the paper.                                               |
+| Cover title                      | DG-571: `layout.cover-title-top` (0–600 pt) puts the first page's title (the first `#`) that far below the top of the body, whatever `typography.opening-space` says. `layout.cover-title-width` (36–600 pt) is its widest line; a longer title wraps and stops after three lines.       |
+| Cover line                       | DG-571: the top-level `cover-line` is one line of plain text (1–160 characters, no line break) printed at the bottom left of the first page, in the footer title's size and the subheading colour. On a design whose running boxes start on page 1 it takes that page's bottom-left box. |
+
+A DG-571 colour role names one colour of the design's theme, never a colour value: `accent`, `accent-strong`, `accent-2`, `ink`, `ink-strong`, `muted`, `rule` (the theme's `brand` roles), `heading` and `subheading` (the document heading colours), `bullet` and `sidebar-title` (the light sidebar's title). It follows the theme's light and dark values like every other role. For example:
+
+```yaml
+# Neutral example values.
+cover-line: Draft for review
+layout:
+  descriptor-weight: semibold
+  descriptor-colour: accent
+  contents-row-weight: medium
+  contents-row-colour: muted
+  light-aside: border
+  light-aside-stroke: rule
+  cover-title-top: 180
+  cover-title-width: 320
+```
+
+A design without these keys prints exactly as before: no rule and no variable is added for a role it leaves out.
 
 The nearest sized block chooses the list treatment, including nested small/large blocks. Size variants are explicit saved metrics; when omitted, a variant falls back to its normal role, then the original Basic body/sidebar values. This preserves accepted existing designs. These numeric print controls apply to Basic; Plain and Whitepaper retain their existing family typography.
 

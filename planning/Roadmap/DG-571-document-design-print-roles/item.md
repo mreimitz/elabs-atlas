@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document design print roles"
 description: "A document design can set the print roles the released basic whitepaper family lacks: descriptor and contents-row font weight and colour, a light aside drawn as a border, a fixed cover text line, and a cover title offset and maximum width."
 tags: ["roadmap", "DG-571"]
-timestamp: "2026-12-07T09:37:02Z"
-status: "planned"
+timestamp: "2026-12-07T13:53:51Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ Partner edition, rc.4 production (2026-12-06): its whitepaper template cannot ex
 
 ## Milestones
 
-- [ ] Descriptor and contents-row font weight and colour roles
-- [ ] Light aside as a border with a stroke colour role instead of a fill
-- [ ] Cover text zone for a fixed line, bottom left
-- [ ] Cover title top offset independent of the opening space, and a title maximum width
+- [x] Descriptor and contents-row font weight and colour roles
+- [x] Light aside as a border with a stroke colour role instead of a fill
+- [x] Cover text zone for a fixed line, bottom left
+- [x] Cover title top offset independent of the opening space, and a title maximum width
 
 ## Scope
 
@@ -32,14 +32,14 @@ Partner edition, rc.4 production (2026-12-06): its whitepaper template cannot ex
   - a light aside drawn as a 1 pt border with a stroke colour role, as an alternative to its fill;
   - a cover text zone for one fixed line, bottom left;
   - a cover title top offset independent of the opening space, and a title maximum width (the title wraps, up to three lines).
-- Every role reaches the paged view, print and the server PDF; a design without them looks as today.
+- Every role reaches the paged view, print and the exported PDF; a design without them looks as today.
 - Not here: the Web reader layout ([DG-568](/Roadmap/completed/DG-568-document-web-reader-smaller/item.md) owns its files).
 
 ## Acceptance (pass/fail)
 
 | # | Action | Observable result | Proof |
 | --- | --- | --- | --- |
-| W1 | Document design sets each new role | The paged view and the server PDF show it, light and dark | Unit and walk step |
+| W1 | Document design sets each new role | The paged view and the exported PDF show it, light and dark | Unit and walk step |
 | W2 ◆ | Existing document designs without the roles | Pixel-identical before and after | Walk screenshots |
 | W3 | Long cover title with a maximum width | Wraps to at most three lines | Unit |
 | W4 | Design write over MCP with the new roles | Validates and stores them | DB suite |

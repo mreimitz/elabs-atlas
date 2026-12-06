@@ -14,6 +14,7 @@ import { designDiagramFrame } from "../../figures/diagram-frame";
 import { BASIC_DESIGN } from "./basic";
 import type { DocumentFrame } from "./types";
 import { documentPrintVariables } from "../../../../server/managed/document-print-metrics.mjs";
+import { basicRoleCss } from "./basic-roles";
 
 export type { DocumentDesign } from "./types";
 
@@ -40,9 +41,12 @@ export function resolvedDocumentDesign(
   manifest: Record<string, unknown> | null,
 ): DocumentDesign {
   const family = documentDesign(manifest?.family ?? name);
+  // DG-571: the Basic family's print roles, only those the design sets ("" for none).
+  const roles = family.id === "basic" ? basicRoleCss(manifest) : "";
   return {
     ...family,
     name,
+    ...(roles ? { css: `${family.css}\n${roles}` } : {}),
     nativeContents: ["typography", "layout"].some((group) =>
       Object.keys((manifest?.[group] ?? {}) as Record<string, unknown>).some(
         (key) => key.startsWith("contents-"),

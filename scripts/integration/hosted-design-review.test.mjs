@@ -1672,3 +1672,68 @@ test("independent document design names remain unique for quoted, flow and escap
     assert.deepEqual(await d.writtenCounts(), before);
   }
 });
+
+test("DG-571: a Basic design's print roles written over MCP validate and are stored as written", async (t) => {
+  const d = await designWorld(t);
+  const { w, dora } = d;
+  const mcp = designMcp(d);
+  const created = await w.post(dora, "/api/v1/design-drafts", {
+    newDocumentDesign: {
+      name: "print-roles",
+      label: "Print roles",
+      family: "basic",
+    },
+  });
+  assert.equal(created.status, 201, created.body);
+  const documentId = created.json.documentId;
+  const roles = [
+    "design: print-roles",
+    "version: 1.0.0",
+    "theme: base",
+    "family: basic",
+    "label: Print roles",
+    "# A neutral line, not any organization's text.",
+    'cover-line: "Draft for review"',
+    "layout:",
+    "  descriptor-weight: semibold",
+    "  descriptor-colour: accent",
+    "  contents-row-weight: medium",
+    "  contents-row-colour: muted",
+    "  light-aside: border",
+    "  light-aside-stroke: rule",
+    "  cover-title-top: 180",
+    "  cover-title-width: 320",
+    "",
+  ].join("\n");
+  const write = async (yaml) => {
+    const read = await mcp(dora, "diagram_read", { documentId });
+    assert.equal(read.isError, false, JSON.stringify(read.value));
+    return mcp(dora, "diagram_write", {
+      documentId,
+      etag: read.value.etag,
+      expectedRevisionId: read.value.revision.id,
+      yaml,
+      schemaVersion: "1",
+    });
+  };
+  const written = await write(roles);
+  assert.equal(written.isError, false, JSON.stringify(written.value));
+  assert.equal(await headText(w, documentId), roles);
+  const head = (await w.record(documentId)).headRevisionId;
+  for (const invalid of [
+    roles.replace("descriptor-colour: accent", "descriptor-colour: red"),
+    roles.replace("light-aside: border", "light-aside: dashed"),
+    roles.replace("cover-title-width: 320", "cover-title-width: 900"),
+    roles.replace('"Draft for review"', '"two\\nlines"'),
+  ]) {
+    const refused = await write(invalid);
+    assert.equal(refused.isError, true, invalid);
+    assert.equal(
+      refused.value.code,
+      "validation-failed",
+      JSON.stringify(refused.value),
+    );
+    assert.equal((await w.record(documentId)).headRevisionId, head);
+    assert.equal(await headText(w, documentId), roles);
+  }
+});

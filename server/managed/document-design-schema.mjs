@@ -10,6 +10,7 @@ import {
   DOCUMENT_TYPOGRAPHY_METRICS,
   DOCUMENT_LAYOUT_METRICS,
   DOCUMENT_PRINT_CHOICES,
+  DOCUMENT_COVER_LINE,
 } from "./document-print-metrics.mjs";
 
 /** The fixed code layouts a document design picks from. */
@@ -36,7 +37,7 @@ export default {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   title: "Atlas document design v1",
   description:
-    "A document design (DG-320; RS-27 concept §3.1, H8): `design`, `version`, the `theme` it takes (pinned by `theme-version` when set), the fixed code layout `family`, a `label`, whether the document opens with a `contents` page, the default frame of its diagram embeds (`figures.diagram-frame`: none, plain or card; an embed's own `frame` wins), theme `overrides` (tokens, brand, fonts, logos, document; the shapes of schema/theme.v1.json) and the cover and page-art `zones` (rect in page shares: `w` and `h` 0 to 1, `x` and `y` -1 to 1.5 with the centre -0.5 to 1.5, so a picture may hang off any page edge; `behind-next` sits behind the next figure or card; `art` names any Design piece slug, a digit first included).",
+    "A document design (DG-320; RS-27 concept §3.1, H8): `design`, `version`, the `theme` it takes (pinned by `theme-version` when set), the fixed code layout `family`, a `label`, whether the document opens with a `contents` page, the default frame of its diagram embeds (`figures.diagram-frame`: none, plain or card; an embed's own `frame` wins), theme `overrides` (tokens, brand, fonts, logos, document; the shapes of schema/theme.v1.json), the Basic family's fixed first-page `cover-line` and the cover and page-art `zones` (rect in page shares: `w` and `h` 0 to 1, `x` and `y` -1 to 1.5 with the centre -0.5 to 1.5, so a picture may hang off any page edge; `behind-next` sits behind the next figure or card; `art` names any Design piece slug, a digit first included).",
   type: "object",
   additionalProperties: false,
   required: ["design", "version", "theme", "family"],
@@ -102,7 +103,7 @@ export default {
     },
     layout: {
       description:
-        "Optional bounded point spacing and named presentation choices for the Basic family. Brand-specific values live in the saved design.",
+        "Optional bounded point spacing and named presentation choices for the Basic family. Brand-specific values live in the saved design. DG-571 print roles: `descriptor-weight` and `contents-row-weight` (regular, medium, semibold, bold); `descriptor-colour`, `contents-row-colour` and `light-aside-stroke` name a colour role of the design's theme (accent, accent-strong, accent-2, ink, ink-strong, muted, rule, heading, subheading, bullet, sidebar-title); `light-aside: border` draws a light aside as a 1 pt border in its `light-aside-stroke` role (default its title colour) with no fill; `cover-title-top` places the first page's title that many points below the content top whatever `typography.opening-space` is, and `cover-title-width` bounds its width so it wraps, at most three lines.",
       type: "object",
       additionalProperties: false,
       properties: {
@@ -127,6 +128,11 @@ export default {
           themeSchema.properties[group],
         ]),
       ),
+    },
+    "cover-line": {
+      ...DOCUMENT_COVER_LINE,
+      description:
+        "DG-571: one fixed line of plain text the Basic family prints at the bottom left of the first page, in the footer title's size and colour (1 to 160 characters, one line).",
     },
     zones: { $ref: "#/$defs/zones" },
   },

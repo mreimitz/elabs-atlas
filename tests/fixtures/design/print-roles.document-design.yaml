@@ -1,0 +1,20 @@
+design: example-print-roles
+version: 1.0.0
+theme: base
+family: basic
+contents: false
+# Neutral test values (DG-571), not any organization's design.
+cover-line: Draft for review
+typography:
+  opening-space: 24
+layout:
+  descriptor-position: above
+  descriptor-align: start
+  descriptor-weight: semibold
+  descriptor-colour: accent
+  contents-row-weight: medium
+  contents-row-colour: muted
+  light-aside: border
+  light-aside-stroke: rule
+  cover-title-top: 180
+  cover-title-width: 320

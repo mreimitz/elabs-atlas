@@ -101656,6 +101656,8 @@ function walkSteps(origin) {
     // the catalog's Design family and the Whitepaper template.
     admin(whitepaperWalk, starter),
     admin(nativeDocumentPrintWalk, starter),
+    // DG-571: the Basic family's print roles in Pages and the PDF, light and dark.
+    admin(documentPrintRolesWalk, starter),
     // Step 21s2 (DG-323, formerly DG-178): design change writes refused with design-moved for an
     // administrator and a reader; the design reads from the default theme, not editable. DG-328:
     // the administrator's bar links to the design in Design, so the seeded designs must exist.
@@ -110258,4 +110260,292 @@ async function nativeDocumentPrintWalk(origin, { admin, adminName }) {
     await restoreTheme(admin, themeBefore);
     if (viewportBefore) await admin.setViewportSize(viewportBefore);
   }
+}
+
+/**
+ * DG-571: a published Basic design's print roles (descriptor and contents-row weight and colour,
+ * a light aside drawn as a border, the cover line, the cover title's top and width) measured on
+ * hosted Pages, in light and dark, and on the PDF surface.
+ */
+async function documentPrintRolesWalk(origin, { admin, adminName }) {
+  const tag = randomUUID().slice(0, 8);
+  const who = `${adminName}: document print roles`;
+  const name = `walk-print-roles-${tag}`;
+  const base = join(root, "tests/fixtures/design");
+  const design = readFileSync(
+    join(base, "print-roles.document-design.yaml"),
+    "utf8",
+  ).replaceAll("example-print-roles", name);
+  const text = readFileSync(join(base, "print-roles.md"), "utf8").replaceAll(
+    "example-print-roles",
+    name,
+  );
+  const themeBefore = await keepTheme(admin);
+  const viewportBefore = admin.viewportSize();
+  const area = (await apiAgain(admin, "GET", "/api/v1/design-area?limit=50"))
+    .body;
+  const folder = area.children.items.find(
+    (item) => item.slot === "design-documents",
+  ).id;
+  const draft = await apiAgain(admin, "POST", "/api/v1/design-drafts", {
+    newDocumentDesign: { name, label: "Print roles proof", family: "basic" },
+  });
+  expect(draft.status).toBe(201);
+  const id = draft.body.documentId;
+  const head = await apiAgain(admin, "GET", `/api/v1/documents/${id}`);
+  const saved = await apiAgain(
+    admin,
+    "POST",
+    `/api/v1/documents/${id}/revisions`,
+    {
+      expectedRevisionId: head.body.headRevisionId,
+      yaml: design,
+      schemaVersion: "1",
+      summary: "Print roles proof",
+    },
+    { "If-Match": head.etag },
+  );
+  expect(saved.status).toBe(201);
+  const revision = (await apiAgain(admin, "GET", `/api/v1/documents/${id}`))
+    .body.headRevisionId;
+  const proposal = await apiAgain(admin, "POST", "/api/v1/proposals", {
+    targetFolderId: folder,
+    submittedDocumentId: id,
+    submittedRevisionId: revision,
+    expectedPublicationId: null,
+    summary: "Disposable print roles proof",
+  });
+  expect(proposal.status).toBe(201);
+  const review = await apiAgain(
+    admin,
+    "GET",
+    `/api/v1/proposals/${proposal.body.id}`,
+  );
+  const approved = await apiAgain(
+    admin,
+    "POST",
+    `/api/v1/proposals/${proposal.body.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: revision,
+      comment: "Disposable proof only",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  expect(approved.status).toBe(201);
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: personal.body.root.id,
+    title: "Print roles proof",
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  expect(made.status).toBe(201);
+  const docId = made.body.id;
+  const storedBefore = await headOf(admin, docId);
+  const measure = () => admin.evaluate(measurePrintRoles);
+  const assertRoles = (where, m) => {
+    check(
+      `${who} (${where}): the descriptor takes its saved weight and colour role`,
+      m.descriptor.weight === "600" && m.descriptor.colour === m.roles.accent,
+      JSON.stringify({ descriptor: m.descriptor, roles: m.roles }),
+    );
+    check(
+      `${who} (${where}): contents rows and their numbers take the saved weight and colour role`,
+      m.rows.length === 2 &&
+        m.rows.every(
+          (row) =>
+            row.weight === "500" &&
+            row.numberWeight === "500" &&
+            row.colour === m.roles.muted &&
+            row.numberColour === m.roles.muted,
+        ),
+      JSON.stringify({ rows: m.rows, roles: m.roles }),
+    );
+    check(
+      `${who} (${where}): a light aside is a 1 pt border in its stroke role, without paper`,
+      // The border's drawn width snaps to device pixels at the view's zoom: present, not exact.
+      m.aside &&
+        m.aside.width > 0 &&
+        m.aside.style === "solid" &&
+        m.aside.colour === m.roles.rule &&
+        m.aside.paper === "rgba(0, 0, 0, 0)",
+      JSON.stringify({ aside: m.aside, roles: m.roles }),
+    );
+    check(
+      `${who} (${where}): the cover line prints bottom left on the first page only`,
+      m.coverLine.first === '"Draft for review"' &&
+        !m.coverLine.later.includes('"Draft for review"'),
+      JSON.stringify(m.coverLine),
+    );
+    check(
+      `${who} (${where}): the cover title starts at its saved top and wraps inside its width to three lines`,
+      Math.abs(m.title.top - 180) < 1 &&
+        m.title.width <= 320.5 &&
+        m.title.lines === 3,
+      JSON.stringify(m.title),
+    );
+  };
+  try {
+    for (const [label, width, theme] of [
+      ["desktop-light", 1280, LIGHT],
+      ["desktop-dark", 1280, DARK],
+      ["phone-light", 390, LIGHT],
+      ["phone-dark", 390, DARK],
+    ]) {
+      await admin.setViewportSize({ width: 1280, height: 900 });
+      await preferTheme(admin, theme);
+      await admin.goto(`${origin}/#m/doc/${docId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        admin.locator('[data-slot="markdown-document-workspace"]'),
+      ).toBeVisible({ timeout: 60000 });
+      await admin.getByRole("radio", { name: "Pages", exact: true }).click();
+      await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+        "data-status",
+        "ready",
+        { timeout: 90000 },
+      );
+      await admin.setViewportSize({ width, height: 900 });
+      await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+        "data-status",
+        "ready",
+        { timeout: 90000 },
+      );
+      const metrics = await measure();
+      assertRoles(label, metrics);
+      writeFileSync(
+        join(out, `print-roles-${label}.json`),
+        JSON.stringify(metrics, null, 2),
+      );
+      await shot(admin, `print-roles-${label}`);
+    }
+    await admin.setViewportSize({ width: 1280, height: 900 });
+    await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+      "data-status",
+      "ready",
+      { timeout: 90000 },
+    );
+    await admin.evaluate(() => {
+      window.__printRolesOriginal = window.print;
+      window.print = () => {
+        window.__printRolesReady = true;
+      };
+    });
+    const wide = admin.getByRole("button", { name: "Export", exact: true });
+    if (await wide.isVisible()) await wide.click();
+    else {
+      await admin
+        .getByRole("button", { name: "Document options", exact: true })
+        .click();
+      await admin
+        .getByRole("menuitem", { name: "Export", exact: true })
+        .click();
+    }
+    await admin.getByRole("menuitem", { name: "PDF", exact: true }).click();
+    await admin.waitForFunction(() => window.__printRolesReady === true, null, {
+      timeout: 90000,
+    });
+    assertRoles("PDF", await measure());
+    await admin.pdf({
+      path: join(out, "print-roles.pdf"),
+      printBackground: true,
+      preferCSSPageSize: true,
+    });
+    await admin.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    const documentAfter = await headOf(admin, docId);
+    check(
+      `${who}: rendering leaves the saved document unchanged`,
+      documentAfter.yaml === storedBefore.yaml &&
+        documentAfter.document.headRevisionId ===
+          storedBefore.document.headRevisionId,
+    );
+  } finally {
+    await admin.evaluate(() => {
+      if (window.__printRolesOriginal) {
+        window.dispatchEvent(new Event("afterprint"));
+        window.print = window.__printRolesOriginal;
+        delete window.__printRolesOriginal;
+      }
+    });
+    await restoreTheme(admin, themeBefore);
+    if (viewportBefore) await admin.setViewportSize(viewportBefore);
+  }
+}
+
+/** In the page: the print roles as laid out, in points of the unscaled A4 page. */
+function measurePrintRoles() {
+  const scope =
+    document.querySelector(
+      '[data-slot="document-print-surface"] .pagedjs_pages',
+    ) ?? document.querySelector('[data-slot="paged-view"]');
+  const pages = [...scope.querySelectorAll(".pagedjs_page")];
+  const first = pages[0];
+  // Pages may be drawn scaled: measure against the page's own A4 width (595.28 pt).
+  const pt = first.getBoundingClientRect().width / 595.28;
+  const print = first.querySelector('[data-slot="document-print"]');
+  const role = (name) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(--atlas-brand-brand-${name})`;
+    print.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  };
+  const descriptor = scope.querySelector(
+    '[data-slot="document-basic-descriptor"]',
+  );
+  const rows = [
+    ...scope.querySelectorAll('[data-slot="document-print-contents-entry"]'),
+  ].map((node) => {
+    const number = node.querySelector("[data-print-page-of]");
+    return {
+      weight: getComputedStyle(node).fontWeight,
+      colour: getComputedStyle(node).color,
+      numberWeight: getComputedStyle(number).fontWeight,
+      numberColour: getComputedStyle(number).color,
+    };
+  });
+  const asideNode = scope.querySelector(
+    '[data-slot="atlas-aside"][data-tone="light"]',
+  );
+  const asideStyle = asideNode && getComputedStyle(asideNode);
+  const marginText = (page) => {
+    const box = page.querySelector(".pagedjs_margin-bottom-left");
+    const content = box?.querySelector(".pagedjs_margin-content") ?? box;
+    return content ? getComputedStyle(content, "::after").content : "";
+  };
+  const body = first.querySelector('[data-slot="document-print-body"]');
+  const title = first.querySelector(
+    '[data-slot="document-print-body"] [data-slot="documentation-prose"] > h3',
+  );
+  const titleRect = title.getBoundingClientRect();
+  const leading = parseFloat(getComputedStyle(title).lineHeight);
+  return {
+    roles: { accent: role("accent"), muted: role("muted"), rule: role("rule") },
+    descriptor: {
+      weight: getComputedStyle(descriptor).fontWeight,
+      colour: getComputedStyle(descriptor).color,
+    },
+    rows,
+    aside: asideStyle && {
+      width: parseFloat(asideStyle.borderTopWidth) * 0.75,
+      style: asideStyle.borderTopStyle,
+      colour: asideStyle.borderTopColor,
+      paper: asideStyle.backgroundColor,
+    },
+    coverLine: {
+      first: marginText(first),
+      later: pages.slice(1).map(marginText),
+    },
+    title: {
+      top: (titleRect.top - body.getBoundingClientRect().top) / pt,
+      width: titleRect.width / pt,
+      lines: Math.round(title.clientHeight / leading),
+    },
+  };
 }

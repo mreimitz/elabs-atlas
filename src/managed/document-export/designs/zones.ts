@@ -867,18 +867,35 @@ async function readThemes(
   return { records, defaultTheme };
 }
 
-/** The effective theme a document design `manifest` takes among the published themes. */
+/**
+ * The effective theme a document design `manifest` takes among the published themes. DG-324:
+ * `kind` `diagram` resolves a standalone diagram's or illustration's own `theme:` by the same
+ * shared resolver (`loadDiagramTheme`).
+ */
 export async function loadDocumentTheme(
   client: ThemeLogoReader,
   manifest: Record<string, unknown>,
+  kind: "document-design" | "diagram" = "document-design",
 ): Promise<EffectiveTheme | null> {
   const published = await readThemes(client, manifest);
   if (!published) return null;
   return resolveTheme(
-    { kind: "document-design", data: manifest },
+    { kind, data: manifest },
     createDesignIndex({ themes: published.records }),
     { defaultTheme: published.defaultTheme },
   ).effective;
+}
+
+/**
+ * DG-324: the effective theme of a standalone diagram or illustration, whose `manifest` is
+ * `{ theme }` (its own `theme:`) or `{}` (the tenant default). A diagram carries no design or
+ * package pin, so it has its own reader beside the document ones the pin scan names.
+ */
+export function loadDiagramTheme(
+  client: ThemeLogoReader,
+  manifest: Record<string, unknown>,
+): Promise<EffectiveTheme | null> {
+  return loadDocumentTheme(client, manifest, "diagram");
 }
 
 const keptLogos = new WeakMap<

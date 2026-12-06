@@ -31,6 +31,7 @@ import { CanvasContextMenu } from "../interaction/context-menu"; // DG-206
 import { InspectorPane } from "../panes/inspector-pane"; // DG-14
 import { DrillDownView } from "../interaction/drill-down-view";
 import { PresentationView } from "../interaction/presentation-view"; // DG-18
+import { StandaloneThemeScope } from "../managed/standalone-theme"; // DG-324
 import { MOTION_CLASS, motionMs } from "../motion";
 import {
   EDITOR_WIDTH_MAX,
@@ -92,9 +93,12 @@ function CanvasWithInspector({ phone }: { phone: boolean }) {
     <div className="relative flex h-full w-full min-w-0 flex-col">
       <div className="relative flex min-h-0 w-full min-w-0 flex-1">
         <div className="min-w-0 flex-1">
-          <CanvasContextMenu>
-            <CanvasPane />
-          </CanvasContextMenu>
+          {/* DG-324: the diagram's own theme stops at its canvas; the inspector is the shell's. */}
+          <StandaloneThemeScope>
+            <CanvasContextMenu>
+              <CanvasPane />
+            </CanvasContextMenu>
+          </StandaloneThemeScope>
         </div>
         <InspectorPane overlay={phone} />
       </div>
@@ -318,7 +322,9 @@ export function DocumentWorkspace({
             <CanvasPane presenting canvasOnly />
           </main>
         ) : presentation ? (
-          <PresentationView />
+          <StandaloneThemeScope>
+            <PresentationView />
+          </StandaloneThemeScope>
         ) : phone ? (
           <PhoneWorkspace />
         ) : (
@@ -326,7 +332,9 @@ export function DocumentWorkspace({
         )}
       </div>
       {drilling && !loading && into ? (
-        <DrillDownView chain={into} canvasOnly={canvasOnly} />
+        <StandaloneThemeScope>
+          <DrillDownView chain={into} canvasOnly={canvasOnly} />
+        </StandaloneThemeScope>
       ) : null}
       {overlay}
     </div>

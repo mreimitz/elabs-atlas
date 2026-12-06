@@ -32,6 +32,7 @@ import type { EmbeddedIcon } from "../viewer/manifest";
 import { liveViewState } from "./publish-view-state";
 import { pictureFileName, saveBlob } from "./export";
 import { stampHtml, type DownloadStamp } from "./download-stamp";
+import { standaloneThemeFor } from "../managed/standalone-theme"; // DG-324
 async function dataIcon(path: string): Promise<string> {
   if (!path.startsWith("/icons/") || path.includes(".."))
     throw new Error("The icon asset is outside the shipped icon set.");
@@ -113,11 +114,15 @@ export async function publishDiagram({
             .filter((node) => node.data.detailFold)
             .map((node) => node.id),
         );
+  // DG-324 (H12): a standalone diagram's own `theme:`, else the tenant default, resolved as the
+  // canvas draws it; the file embeds the resolved values, so it reads no theme when opened.
+  const contentTheme = await standaloneThemeFor(sourcePath, drawn.ast?.theme);
   const snapshot = await createViewerSnapshot({
     text,
     view: liveViewState(sourcePath, detailFolded),
     detail,
     theme: document.documentElement.getAttribute("data-theme") ?? "light",
+    contentTheme,
     catalog: managed
       ? ([...new Set(currentDocumentCatalog().values())].map((entry) => ({
           ...entry,

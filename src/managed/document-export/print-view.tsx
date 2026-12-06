@@ -55,6 +55,7 @@ import {
   type PrintHeading,
 } from "./contents";
 import { contentThemeRoot } from "../../themes/content-root.mjs";
+import { ContentThemeValues } from "../../themes/content-theme-context";
 
 export const PRINT_LABELS = {
   contents: "Contents",
@@ -170,50 +171,54 @@ export function PrintView({
                 <DiagramFrameDefaultContext.Provider
                   value={design.diagramFrame ?? null}
                 >
-                  <div
-                    data-slot="document-print"
-                    data-audience={audience}
-                    data-design={design.id}
-                    data-design-name={design.name ?? design.id}
-                    data-native-lists={design.nativeLists ? "" : undefined}
-                    data-list-markers={
-                      design.variables["--basic-unordered-list-markers"]
-                    }
-                    data-native-contents={
-                      design.nativeContents ||
-                      Object.keys(authoredContents).length > 0
-                        ? ""
-                        : undefined
-                    }
-                    data-atlas-theme={theme["data-atlas-theme"]}
-                    style={theme.style}
-                    // No background of its own: the page paints the paper (`print.css`), and the page
-                    // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
-                    // root hid every decoration except in the margins).
-                    className="flex flex-col text-foreground"
-                  >
-                    <Cover
-                      fields={cover}
-                      placements={design.placements}
-                      logo={design.logo}
-                    />
-                    {design.contents ? (
-                      <PrintContents
-                        entries={contents}
-                        native={design.nativeContents}
-                      />
-                    ) : null}
-                    <article
-                      data-slot="document-print-body"
-                      className="flex min-w-0 flex-col gap-4"
+                  {/* DG-324 (H12): an embedded figure or drawing takes the document's theme; the root below
+                      carries its properties, paper is light. */}
+                  <ContentThemeValues theme={design.theme} scheme="light">
+                    <div
+                      data-slot="document-print"
+                      data-audience={audience}
+                      data-design={design.id}
+                      data-design-name={design.name ?? design.id}
+                      data-native-lists={design.nativeLists ? "" : undefined}
+                      data-list-markers={
+                        design.variables["--basic-unordered-list-markers"]
+                      }
+                      data-native-contents={
+                        design.nativeContents ||
+                        Object.keys(authoredContents).length > 0
+                          ? ""
+                          : undefined
+                      }
+                      data-atlas-theme={theme["data-atlas-theme"]}
+                      style={theme.style}
+                      // No background of its own: the page paints the paper (`print.css`), and the page
+                      // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
+                      // root hid every decoration except in the margins).
+                      className="flex flex-col text-foreground"
                     >
-                      <DocumentationMarkdown
-                        text={drawn}
-                        extensions={extensions}
-                        variant="document"
+                      <Cover
+                        fields={cover}
+                        placements={design.placements}
+                        logo={design.logo}
                       />
-                    </article>
-                  </div>
+                      {design.contents ? (
+                        <PrintContents
+                          entries={contents}
+                          native={design.nativeContents}
+                        />
+                      ) : null}
+                      <article
+                        data-slot="document-print-body"
+                        className="flex min-w-0 flex-col gap-4"
+                      >
+                        <DocumentationMarkdown
+                          text={drawn}
+                          extensions={extensions}
+                          variant="document"
+                        />
+                      </article>
+                    </div>
+                  </ContentThemeValues>
                 </DiagramFrameDefaultContext.Provider>
               </IllustrationPrintContext.Provider>
             </StoryPartPaperContext.Provider>

@@ -67,6 +67,30 @@ function subscribePage(onChange: () => void): () => void {
 const pageScheme = () => (resolveThemeIsDark() ? "dark" : "light");
 
 /**
+ * DG-324: the theme for what `children` read through `useContentTheme()`, with no element: for a
+ * host whose own root already carries `contentThemeRoot(scheme, theme)` (the document print root,
+ * whose page layout splits its children). Without a theme it renders its children and nothing else.
+ */
+export function ContentThemeValues({
+  theme,
+  scheme,
+  children,
+}: {
+  theme: ContentThemeInput | null | undefined;
+  scheme: "light" | "dark";
+  children: ReactNode;
+}) {
+  if (!theme || !contentThemeKey(theme)) return children;
+  return (
+    <ContentThemeContext.Provider value={theme}>
+      <ContentSchemeContext.Provider value={scheme}>
+        {children}
+      </ContentSchemeContext.Provider>
+    </ContentThemeContext.Provider>
+  );
+}
+
+/**
  * Carries `theme` for what it wraps. `scheme` is the page's own unless the host fixes one
  * (print takes `light`). The element is `display: contents`, so it adds no box.
  */

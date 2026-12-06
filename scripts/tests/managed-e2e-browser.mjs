@@ -86892,9 +86892,12 @@ function pdfMagentaFills(pdf) {
  * design with a marketecture and an illustration as scenes. In both schemes the marketecture's hero
  * and the illustration's accent paint the theme's colour in the story and not on their own pages,
  * and a control of the application outside the story's content root keeps the shipped `--primary`
- * (H11). The theme also holds a picture of its own: `ownThemeArtworkChecks` reads it in every view
- * of a document and a story (DG-569), and the JPEG background both designs name on a slide, a page
- * and both prints (DG-551). The step deletes what it made.
+ * (H11). A standalone illustration naming the theme itself (`theme:`, as Properties › Theme writes
+ * it) paints the theme's accent on its own page while the document bar keeps the shipped
+ * `--primary`, and its Interactive HTML file embeds the resolved accent (DG-324). The theme also
+ * holds a picture of its own: `ownThemeArtworkChecks` reads it in every view of a document and a
+ * story (DG-569), and the JPEG background both designs name on a slide, a page and both prints
+ * (DG-551). The step deletes what it made.
  *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
@@ -87133,6 +87136,20 @@ async function themedDiagramWalk(origin, { admin, reader }) {
       `Themed illustration ${suffix}`,
       "tests/fixtures/story-player/scene-illustration.yaml",
     );
+    // The same illustration standing alone and naming the theme at its root.
+    const namedIllustration = await api(admin, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `Themed illustration naming its theme ${suffix}`,
+      kind: "diagram",
+      yaml: fixture(
+        "tests/fixtures/story-player/scene-illustration.yaml",
+      ).replace(
+        /^kind: illustration$/m,
+        `kind: illustration\ntheme: ${themeName}`,
+      ),
+      schemaVersion: "2",
+      dependencySelections: [],
+    });
     const story = await api(admin, "POST", "/api/v1/stories", {
       folderId: rootId,
       title: `Themed story ${suffix}`,
@@ -87175,15 +87192,21 @@ async function themedDiagramWalk(origin, { admin, reader }) {
       ].join("\n"),
     });
     check(
-      `Setup: ${who}: both drawings and the story that embeds them are saved`,
+      `Setup: ${who}: the drawings and the story that embeds two of them are saved`,
       marketecture.status === 201 &&
         illustration.status === 201 &&
+        namedIllustration.status === 201 &&
         story.status === 201,
-      `${marketecture.status} ${illustration.status} ${story.status} ${JSON.stringify(story.body?.code ?? "")}`,
+      `${marketecture.status} ${illustration.status} ${namedIllustration.status} ${story.status} ${JSON.stringify(story.body?.code ?? "")}`,
     );
-    for (const created of [marketecture, illustration, story])
+    for (const created of [
+      marketecture,
+      illustration,
+      namedIllustration,
+      story,
+    ])
       if (created.status === 201) made.push(created.body.id);
-    if (story.status !== 201) return;
+    if (story.status !== 201 || namedIllustration.status !== 201) return;
 
     /** A colour as the bytes it paints, whatever notation the browser reports it in. */
     const bytes = (page, selector, read) =>
@@ -87301,6 +87324,85 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           JSON.stringify(own) !== JSON.stringify(accent),
           `${own}`,
         );
+
+        // DG-324: a standalone drawing naming the theme takes it; the document bar stays the shell's.
+        await open(`#m/doc/${namedIllustration.body.id}`, DRAWING, scheme);
+        await expect
+          .poll(
+            async () => JSON.stringify(await bytes(admin, DRAWING, "--accent")),
+            { timeout: 30000 },
+          )
+          .toBe(JSON.stringify(accent))
+          .catch(() => undefined);
+        const named = await bytes(admin, DRAWING, "--accent");
+        check(
+          `${who}, ${scheme}: an illustration alone naming the theme paints its accent`,
+          JSON.stringify(named) === JSON.stringify(accent) &&
+            (await admin
+              .locator(`[data-slot="content-theme"] ${DRAWING}`)
+              .count()) > 0,
+          `${named} against ${accent}`,
+        );
+        const bar = await bytes(
+          admin,
+          '[data-slot="diagram-toolbar"]',
+          "--primary",
+        );
+        const barAccent = await bytes(
+          admin,
+          '[data-slot="diagram-toolbar"]',
+          "--atlas-brand-brand-accent",
+        );
+        check(
+          `${who}, ${scheme}: beside it the document bar keeps the shipped --primary and not the theme's brand.accent`,
+          JSON.stringify(bar) ===
+            JSON.stringify(await paintOf(admin, SHIPPED_PRIMARY[scheme])) &&
+            JSON.stringify(barAccent) !== JSON.stringify(accent) &&
+            (await admin
+              .locator(
+                '[data-slot="content-theme"] [data-slot="diagram-toolbar"]',
+              )
+              .count()) === 0,
+          `${bar} against shipped; accent ${barAccent}`,
+        );
+      }
+
+      // DG-324: the published file embeds the resolved theme, so offline it paints the same accent.
+      await open(`#m/doc/${namedIllustration.body.id}`, DRAWING, "light");
+      const wide = admin
+        .locator('[data-slot="diagram-toolbar"]')
+        .getByRole("button", { name: "Export", exact: true });
+      if (await wide.isVisible()) {
+        await expect(wide).toBeEnabled({ timeout: 60000 });
+        await wide.click();
+      } else {
+        await admin.getByRole("button", { name: "Diagram options" }).click();
+        await admin
+          .getByRole("menuitem", { name: "Export", exact: true })
+          .click();
+      }
+      const published = join(out, `themed-illustration-${suffix}.html`);
+      const [download] = await Promise.all([
+        admin.waitForEvent("download", { timeout: 120000 }),
+        admin
+          .getByRole("menuitem", { name: "Interactive HTML", exact: true })
+          .click(),
+      ]);
+      await download.saveAs(published);
+      const view = await admin.context().newPage();
+      try {
+        await view.goto(pathToFileURL(published).href);
+        await expect(view.locator(DRAWING).first()).toBeVisible({
+          timeout: 60000,
+        });
+        const offline = await bytes(view, DRAWING, "--accent");
+        check(
+          `${who}: the published file of the illustration naming the theme paints its accent offline`,
+          JSON.stringify(offline) === JSON.stringify(ACCENT.light),
+          `${offline} against ${ACCENT.light}`,
+        );
+      } finally {
+        await view.close();
       }
       await ownThemeArtworkChecks(
         origin,

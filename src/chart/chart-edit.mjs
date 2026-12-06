@@ -16,9 +16,14 @@
  *   one from the columns; panels, a picked series, notes and periods that no longer match the
  *   data are dropped (`repairChart`).
  *
- * Exports: the edits below; `parsePastedTable(text)` (pasted cells to typed columns and rows);
- * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
- * state); `editFailed(result)`.
+ * A key-figure card chart (DG-562) takes the same edits where it has the thing: its name and
+ * texts, its parts (`addPart` with `card` or `text`, `removePart`, `movePart`, `setPart`), its
+ * steps' titles and narrations, its data, and `setForm` among the card forms. Its measures,
+ * period and options have edits of their own in chart-card-edit.mjs, exported from here too.
+ *
+ * Exports: the edits below and those of chart-card-edit.mjs; `parsePastedTable(text)` (pasted
+ * cells to typed columns and rows); `shownState(chart, stepId)` (what a step, or the chart as
+ * authored, shows, as a step's state); `editFailed(result)`.
  */
 import {
   CHART_LIMITS,
@@ -26,10 +31,22 @@ import {
   FIGURE_VALUES,
   PART_DEFAULT_WIDTH,
   PART_WIDTHS,
+  chartForm,
 } from "../spec/chart-schema.mjs";
 import { CARD_WIDTHS } from "../spec/chart-card-schema.mjs";
-import { normalizeChart, validateChart } from "../spec/chart-source.mjs";
+import {
+  isCardChart,
+  normalizeChart,
+  validateChart,
+} from "../spec/chart-source.mjs";
 import { chartSeries, resolveChartState } from "../spec/chart-values.mjs";
+import {
+  addCardPart,
+  finishCardChart,
+  setCardForm,
+} from "./chart-card-edit.mjs";
+
+export * from "./chart-card-edit.mjs";
 
 const clone = (value) => structuredClone(value);
 
@@ -56,6 +73,7 @@ function authoredShape(chart) {
 
 /** The result of an edit: the valid chart, or the diagnostics that refuse it. */
 function finish(next) {
+  if (isCardChart(next)) return finishCardChart(next);
   const diagnostics = validateChart(authoredShape(next));
   return diagnostics.length > 0
     ? { chart: null, diagnostics }
@@ -158,8 +176,19 @@ export function setTitle(chart, title) {
   return finish({ ...clone(chart), title: String(title) });
 }
 
-/** The form the chart is drawn in; one the format cannot build yet is refused. */
+/**
+ * The form the chart is drawn in; one the format cannot build yet is refused. A card chart
+ * changes among the card forms (`setCardForm`), and a drawn chart among the drawn ones: the
+ * two hold different things, so a change between them is refused.
+ */
 export function setForm(chart, form) {
+  if (isCardChart(chart)) return setCardForm(chart, String(form));
+  if (chartForm(String(form))?.card)
+    return refuse(
+      "form",
+      `The form \`${form}\` is a key-figure card: it states measures, and this chart draws columns. Start a new chart for it.`,
+      "bad-cards",
+    );
   return finish({ ...clone(chart), form: String(form) });
 }
 
@@ -317,9 +346,11 @@ export function setPanels(chart, panels) {
 
 /**
  * A new part. A figure takes the first value no figure shows yet and goes before the chart; a
- * text goes after the chart, which makes room beside it (two thirds and a third).
+ * text goes after the chart, which makes room beside it (two thirds and a third). In a card
+ * chart the part is a `card` or a `text` and goes last (`addCardPart`).
  */
-export function addPart(chart, kind) {
+export function addPart(chart, kind, options) {
+  if (isCardChart(chart)) return addCardPart(chart, kind, options);
   const next = clone(chart);
   const at = next.parts.findIndex((part) => part.kind === "chart");
   if (kind === "figure") {
@@ -382,9 +413,13 @@ const PART_FIELDS = Object.freeze({
   figure: ["value", "width", "phone"],
   chart: ["width"],
   text: ["text", "width", "phone"],
+  card: ["measure", "title", "sentence", "width", "phone"],
 });
 
-/** Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them. */
+/**
+ * Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them; of a
+ * card `measure`, `title` and `sentence` (an empty title or sentence gives the default again).
+ */
 export function setPart(chart, id, patch) {
   const index = chart.parts.findIndex((part) => part.id === id);
   if (index < 0) return refuse("parts", `The chart has no part \`${id}\`.`);

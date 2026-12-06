@@ -11,9 +11,9 @@ server behind them: `src/spec/chart-schema.mjs` (constants, form catalogue, limi
 tests are `scripts/tests/chart-source.test.mjs` and `scripts/tests/chart-values.test.mjs`.
 
 **Key-figure card forms.** Twelve more forms describe key-figure cards (a number with its
-target, its pace, its forecast and so on). A source naming one of them is valid, and everything
-such a card states is computed, but **no card is drawn yet**: there is no drawing for these
-forms anywhere in Atlas. They have their own fields, described in
+target, its pace, its forecast and so on). A source naming one of them is valid, everything
+such a card states is computed, and the chart sheet draws it as cards. They have their own
+fields, described in
 [Key-figure card forms](#key-figure-card-forms); everything before that section describes the
 drawn forms.
 
@@ -338,8 +338,21 @@ as cards inside its usual frame (headline, subheader, parts, source line):
 `src/chart/chart-card-model.mjs` turns the computed values into what each card shows (every
 number and word of it), and `src/chart/chart-card-sheet.tsx` draws that. A card narrower than
 304 px takes a compact arrangement, whatever the width of the page. In the catalogue the forms
-are `valid: true`, `buildable: true` and `draws: card`. The chart editor's panels do not edit
-measures and cards yet; a card chart is edited as text.
+are `valid: true`, `buildable: true` and `draws: card`.
+
+**Editing.** The chart editor's side panel edits a card chart through
+`src/chart/chart-card-edit.mjs` (pure edits, each checked by the validator and refused whole
+when the result would be invalid): the headline, subheader and source line, the period, the
+options of the form that are one value, the form itself among the card forms (refused with the
+format's diagnostic when the measures do not give what the new form needs), the cards (add,
+remove, reorder, measure, `title`, `sentence`, `width`, `phone`), and of a measure its
+`label`, `unit`, `currency`, `duration`, `decimals`, `direction`, `value`, `noun`, its
+baselines that are one value, its `thresholds` and its `limit`. The panel shows of these only
+what the chart's form reads. Edited as text, in the Data tab or the source: the columns a
+measure reads (`series`, `labels`, `records`, the `series` of a baseline), `accumulates`,
+`bands`, `normal`, the options that name a baseline or measures (`target`, `compare`,
+`reference`, `satellites`), `statusLabels`, and adding or removing a measure. A step of a card
+chart is its title and narration; it changes nothing on the cards.
 
 The modules are `src/spec/chart-card-schema.mjs` (constants, options and values of each form,
 the default sentences), `src/spec/chart-card-source.mjs` (validate, normalize, write; reached

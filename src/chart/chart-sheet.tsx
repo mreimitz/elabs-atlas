@@ -139,7 +139,7 @@ const spanOf = (part: SheetPart): CSSProperties => ({
 
 /**
  * The sheet of a chart. A key-figure card chart (DG-562) is drawn by the card sheet, in the
- * same frame; its texts are selected here and edited in the chart's source.
+ * same frame; its texts and cards are selected here and edited in the inspector.
  */
 export function ChartSheet(props: ChartSheetProps) {
   const { chart } = props;

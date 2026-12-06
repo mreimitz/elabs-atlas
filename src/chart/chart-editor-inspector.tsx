@@ -5,34 +5,20 @@
  * the emphasis; a part its value or text, its width and its place; a step of the walkthrough
  * what the step shows.
  *
+ * A key-figure card chart (DG-562) has no panels, marks or emphasis, so those are not shown:
+ * its settings are the form, the headline and subheader, the period, the cards and the options
+ * of the form, and a selected card shows its measure (`chart-editor-cards.tsx`). Its steps keep
+ * a title and a narration only.
+ *
  * Every control edits through `chart-edit.mjs`: the edit either gives a chart the format
  * accepts or is refused, and a refused edit is written under the field it came from. Rarely
  * used options sit behind a "More" disclosure per section, and the search field at the top
  * keeps only the settings whose name matches.
  */
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  Braces,
-  ChevronRight,
-  Plus,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
 import {
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -46,23 +32,18 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
-  Textarea,
-  ToggleGroup,
-  ToggleGroupItem,
 } from "@elabs-ai/components-ui";
 import {
   CHART_FORMS,
   CHART_PLACEHOLDERS,
   EMPHASIS_RULES,
   FIGURE_VALUES,
-  placeholdersIn,
   type EmphasisRule,
   type FigureValue,
 } from "../spec/chart-schema.mjs";
+import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
 import type {
   Chart,
-  ChartDiagnostic,
   ChartEmphasis,
   ChartMark,
   ChartPart,
@@ -74,14 +55,30 @@ import {
 } from "../spec/chart-values.mjs";
 import * as edits from "./chart-edit.mjs";
 import type { ChartEditResult, PartWidth, TextSlot } from "./chart-edit.mjs";
+import {
+  CardChartSections,
+  CardFields,
+  Refusal,
+  cardTextValues,
+} from "./chart-editor-cards";
+import {
+  ActionRow,
+  Choices,
+  ListRow,
+  More,
+  SearchContext,
+  Section,
+  Setting,
+  SwitchRow,
+  TextField,
+  ValueTextField,
+  numberEdit,
+  type ApplyEdit,
+  type TextValue,
+} from "./chart-editor-fields";
 import type { ChartSheetSelection } from "./chart-sheet-shared";
 
-/** Makes one edit; the diagnostics when it was refused, null when it was made. */
-export type ApplyEdit = (
-  edit: (chart: Chart) => ChartEditResult,
-  /** Edits with the same key, one after the other, are one step of undo. */
-  key?: string,
-) => ChartDiagnostic[] | null;
+export type { ApplyEdit };
 
 export interface ChartInspectorProps {
   chart: Chart;
@@ -91,6 +88,10 @@ export interface ChartInspectorProps {
   apply: ApplyEdit;
   onSelect: (selection: ChartSheetSelection | null) => void;
 }
+
+/** A part of a drawn chart, or a card of a card chart. */
+type AnyPart = ChartPart | CardPart;
+const partsOf = (chart: Chart) => chart.parts as AnyPart[];
 
 // ---------------------------------------------------------------- words
 
@@ -177,360 +178,25 @@ export function inspectorTitle(
     const mark = chart.marks.find((item) => item.id === selection.id);
     return mark ? MARK_LABELS[mark.kind] : "Mark";
   }
-  const part = chart.parts.find((item) => item.id === selection.id);
+  const part = partsOf(chart).find((item) => item.id === selection.id);
   return part ? `${PART_LABELS[part.kind]} · Part` : "Part";
 }
 
-// ---------------------------------------------------------------- search and layout
-
-/** The search text, lower case; a setting is shown when its name holds it. */
-const SearchContext = createContext("");
-const matches = (query: string, ...names: string[]) =>
-  query === "" || names.some((name) => name.toLowerCase().includes(query));
-
-/** One setting, found by its name. */
-function Setting({ name, children }: { name: string; children: ReactNode }) {
-  const query = useContext(SearchContext);
-  if (!matches(query, name)) return null;
-  return <div data-setting={name}>{children}</div>;
+/** The values a text of the chart can name in braces (`partId`: the sentence of that card). */
+function textValues(chart: Chart, partId?: string): TextValue[] {
+  if (isCardChart(chart)) return cardTextValues(chart, partId);
+  const values = computeChartValues(chart);
+  return CHART_PLACEHOLDERS.map((name) => {
+    const filled = fillChartText(`{${name}}`, values);
+    return {
+      name,
+      label: PLACEHOLDER_LABELS[name] ?? name,
+      shown: filled.unresolved.length > 0 ? "" : filled.text,
+    };
+  });
 }
-
-/** A group of settings under a quiet heading; gone when the search leaves none of them. */
-function Section({
-  title,
-  names,
-  end,
-  children,
-}: {
-  title: string;
-  /** The names of the settings in it, for the search. */
-  names: readonly string[];
-  /** A small control at the end of the heading row (the add menu). */
-  end?: ReactNode;
-  children: ReactNode;
-}) {
-  const query = useContext(SearchContext);
-  if (!matches(query, ...names)) return null;
-  return (
-    <section data-section={title} className="flex flex-col gap-3">
-      <div className="flex min-h-7 items-center justify-between gap-2">
-        <h3 className="m-0 text-xs font-semibold text-muted-foreground">
-          {title}
-        </h3>
-        {end}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** Rarely used options of a section; open while a search is on. */
-function More({ children }: { children: ReactNode }) {
-  const query = useContext(SearchContext);
-  const [open, setOpen] = useState(false);
-  const shown = open || query !== "";
-  return (
-    <Collapsible open={shown} onOpenChange={setOpen}>
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-more=""
-          className="-ms-2 self-start text-muted-foreground"
-        >
-          <ChevronRight
-            aria-hidden="true"
-            className={`size-3.5 ${shown ? "rotate-90" : ""}`}
-          />
-          More
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-3 pt-2">
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-/** One choice of a few, as a segmented control. */
-function Choices<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: readonly { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-2">
-      <span id={id} className="text-sm font-medium">
-        {label}
-      </span>
-      <ToggleGroup
-        type="single"
-        variant="segmented"
-        size="sm"
-        value={value}
-        aria-labelledby={id}
-        className="flex-wrap self-start"
-      >
-        {options.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            data-value={option.value}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    </div>
-  );
-}
-
-function SwitchRow({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex items-center gap-2">
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
-      <Label htmlFor={id}>{label}</Label>
-    </div>
-  );
-}
-
-/** A row of a list that selects a thing: what it is, and what it holds. */
-function ListRow({
-  kind,
-  detail,
-  row,
-  onClick,
-}: {
-  kind: string;
-  detail: string;
-  /** The thing's ID, for a test to find the row. */
-  row: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="-mx-2 h-auto min-h-8 w-[calc(100%+1rem)] justify-between gap-3 px-2 py-1.5 text-start font-normal"
-      data-row={row}
-      onClick={onClick}
-    >
-      <span className="shrink-0">{kind}</span>
-      <span className="min-w-0 truncate text-muted-foreground">{detail}</span>
-    </Button>
-  );
-}
-
-/**
- * A text field that keeps what is typed while the edit it makes is refused, and says why. It
- * takes the chart's value again when that changes from outside (undo, a drag on the sheet).
- */
-function useDraft(
-  value: string,
-  commit: (text: string) => ChartDiagnostic[] | null,
-) {
-  const [draft, setDraft] = useState(value);
-  const [error, setError] = useState<string | null>(null);
-  const sent = useRef(value);
-  useEffect(() => {
-    if (value === sent.current) return;
-    sent.current = value;
-    setDraft(value);
-    setError(null);
-  }, [value]);
-  const change = (text: string) => {
-    setDraft(text);
-    const refused = commit(text);
-    if (refused) setError(refused[0]?.message ?? "This cannot be set.");
-    else {
-      sent.current = text;
-      setError(null);
-    }
-  };
-  return { draft, error, change };
-}
-
-function TextField({
-  label,
-  value,
-  commit,
-  description,
-  multiline = false,
-  numeric = false,
-}: {
-  label: string;
-  value: string;
-  commit: (text: string) => ChartDiagnostic[] | null;
-  description?: string;
-  multiline?: boolean;
-  numeric?: boolean;
-}) {
-  const { draft, error, change } = useDraft(value, commit);
-  return (
-    <FieldRow
-      label={label}
-      description={description}
-      error={error ?? undefined}
-      className="min-w-0"
-    >
-      {multiline ? (
-        <Textarea
-          rows={4}
-          value={draft}
-          onChange={(event) => change(event.currentTarget.value)}
-        />
-      ) : (
-        <Input
-          type={numeric ? "number" : "text"}
-          value={draft}
-          onChange={(event) => change(event.currentTarget.value)}
-        />
-      )}
-    </FieldRow>
-  );
-}
-
-/** A number typed as text: refused in words when it is none. */
-const numberEdit =
-  (edit: (value: number) => ChartDiagnostic[] | null) => (text: string) => {
-    const value = Number(text);
-    const refused: ChartDiagnostic[] = [
-      {
-        code: "bad-cell",
-        severity: "error",
-        path: "",
-        message: "Type a number.",
-      },
-    ];
-    return text.trim() === "" || !Number.isFinite(value)
-      ? refused
-      : edit(value);
-  };
 
 // ---------------------------------------------------------------- texts
-
-/** A text with value placeholders: typing "/" offers the values the chart computes. */
-function ValueTextField({
-  chart,
-  label,
-  value,
-  commit,
-}: {
-  chart: Chart;
-  label: string;
-  value: string;
-  commit: (text: string) => ChartDiagnostic[] | null;
-}) {
-  const { draft, error, change } = useDraft(value, commit);
-  const [open, setOpen] = useState(false);
-  const field = useRef<HTMLTextAreaElement | null>(null);
-  const caret = useRef<number | null>(null);
-  const values = computeChartValues(chart);
-  const shown = (name: string) => {
-    const filled = fillChartText(`{${name}}`, values);
-    return filled.unresolved.length > 0 ? "no value now" : filled.text;
-  };
-  const insert = (name: string) => {
-    const at = caret.current ?? draft.length;
-    const token = `{${name}}`;
-    change(`${draft.slice(0, at)}${token}${draft.slice(at)}`);
-    caret.current = at + token.length;
-    // The menu gives the focus back to its trigger; the caret goes after what was inserted.
-    window.setTimeout(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(at + token.length, at + token.length);
-    }, 0);
-  };
-  const used = [...new Set(placeholdersIn(draft))];
-  return (
-    <div className="flex flex-col gap-2">
-      <FieldRow
-        label={label}
-        description="Type / in the text to insert a value from the data."
-        error={error ?? undefined}
-        className="min-w-0"
-      >
-        <Textarea
-          ref={field}
-          rows={3}
-          value={draft}
-          onChange={(event) => change(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "/" || event.metaKey || event.ctrlKey) return;
-            event.preventDefault();
-            caret.current = event.currentTarget.selectionStart;
-            setOpen(true);
-          }}
-          onBlur={(event) => {
-            caret.current = event.currentTarget.selectionStart;
-          }}
-        />
-      </FieldRow>
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Insert a value"
-            className="self-start"
-            data-insert-value=""
-          >
-            <Braces aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="max-h-72 overflow-y-auto"
-          onCloseAutoFocus={(event) => event.preventDefault()}
-        >
-          {CHART_PLACEHOLDERS.map((name) => (
-            <DropdownMenuItem
-              key={name}
-              data-placeholder={name}
-              onSelect={() => insert(name)}
-              className="justify-between gap-4"
-            >
-              <span>{PLACEHOLDER_LABELS[name] ?? name}</span>
-              <span className="text-muted-foreground tabular-nums">
-                {shown(name)}
-              </span>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {used.length > 0 ? (
-        <dl data-values-used="" className="m-0 flex flex-col gap-1 text-xs">
-          <dt className="font-semibold text-muted-foreground">Values used</dt>
-          {used.map((name) => (
-            <dd key={name} className="m-0 flex justify-between gap-3">
-              <span>{PLACEHOLDER_LABELS[name] ?? name}</span>
-              <span className="text-muted-foreground tabular-nums">
-                {shown(name)}
-              </span>
-            </dd>
-          ))}
-        </dl>
-      ) : null}
-    </div>
-  );
-}
 
 function TextsInspector({
   chart,
@@ -553,7 +219,7 @@ function TextsInspector({
               />
             ) : (
               <ValueTextField
-                chart={chart}
+                values={textValues(chart)}
                 label={SLOT_LABELS[slot]}
                 value={chart.text[slot].text}
                 commit={commit}
@@ -675,32 +341,6 @@ function EmphasisFields({
 
 // ---------------------------------------------------------------- one selected thing
 
-/** The row of a selected thing's own actions: move, and remove at the end. */
-function ActionRow({
-  onRemove,
-  children,
-}: {
-  onRemove?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-1 border-t pt-3">
-      {children}
-      {onRemove ? (
-        <IconButton
-          label="Remove"
-          icon={<Trash2 aria-hidden="true" />}
-          variant="ghost"
-          size="icon-sm"
-          className="ms-auto"
-          data-remove=""
-          onClick={onRemove}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 function MarkInspector({
   chart,
   mark,
@@ -795,7 +435,7 @@ function PartInspector({
   apply,
   onSelect,
 }: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect"> & {
-  part: ChartPart;
+  part: AnyPart;
 }) {
   const set = (patch: edits.PartPatch, field: string) =>
     apply(
@@ -805,6 +445,9 @@ function PartInspector({
   const index = chart.parts.findIndex((item) => item.id === part.id);
   return (
     <>
+      {part.kind === "card" && isCardChart(chart) ? (
+        <CardFields chart={chart} part={part} apply={apply} />
+      ) : null}
       {part.kind === "figure" ? (
         <Setting name="Value">
           <FieldRow label="Value">
@@ -831,7 +474,7 @@ function PartInspector({
       {part.kind === "text" ? (
         <Setting name="Text">
           <ValueTextField
-            chart={chart}
+            values={textValues(chart)}
             label="Text"
             value={part.text}
             commit={(text) => set({ text }, "text")}
@@ -902,6 +545,7 @@ function StepInspector({
 }: Pick<ChartInspectorProps, "chart" | "apply"> & { stepId: string }) {
   const step = chart.steps.find((item) => item.id === stepId);
   if (!step) return null;
+  const cards = isCardChart(chart);
   const shown = edits.shownState(chart, stepId);
   const unit = computeChartValues(chart).unit;
   return (
@@ -931,6 +575,12 @@ function StepInspector({
           }
         />
       </Setting>
+      {cards ? (
+        <p data-step-cards="" className="m-0 text-xs text-muted-foreground">
+          The cards look the same at every step. A step of a card chart is its
+          title and its narration.
+        </p>
+      ) : null}
       {chart.marks.length > 0 ? (
         <Section
           title="This step shows"
@@ -955,17 +605,19 @@ function StepInspector({
           ))}
         </Section>
       ) : null}
-      <EmphasisFields
-        chart={chart}
-        emphasis={shown.emphasis}
-        onChange={(emphasis) =>
-          apply((now) =>
-            edits.setStepState(now, stepId, {
-              emphasis: { ...shown.emphasis, ...emphasis },
-            }),
-          )
-        }
-      />
+      {cards ? null : (
+        <EmphasisFields
+          chart={chart}
+          emphasis={shown.emphasis}
+          onChange={(emphasis) =>
+            apply((now) =>
+              edits.setStepState(now, stepId, {
+                emphasis: { ...shown.emphasis, ...emphasis },
+              }),
+            )
+          }
+        />
+      )}
     </>
   );
 }
@@ -976,6 +628,10 @@ const NO_PANELS = "__none__";
 const ADD_PARTS = [
   ["figure", "One number from the data, with its label"],
   ["text", "A few sentences beside or under the chart"],
+] as const;
+const ADD_CARD_PARTS = [
+  ["card", "A measure that has no card yet"],
+  ["text", "A few sentences beside the cards"],
 ] as const;
 const ADD_MARKS = [
   ["reference-line", "A target, limit or average to read against"],
@@ -992,18 +648,26 @@ function ChartSettings({
   const textColumns = chart.data.columns.filter(
     (column) => column.type === "text",
   );
-  const partDetail = (part: ChartPart) =>
+  const cards = isCardChart(chart) ? chart : null;
+  const parts = partsOf(chart);
+  const [formRefusal, setFormRefusal] = useState<string | null>(null);
+  const partDetail = (part: AnyPart) =>
     part.kind === "figure"
       ? FIGURE_LABELS[part.value]
       : part.kind === "text"
         ? part.text
-        : WIDTH_LABELS[part.width];
+        : part.kind === "card"
+          ? part.title ||
+            (cards?.measures.find((item) => item.id === part.measure)?.label ??
+              part.measure)
+          : WIDTH_LABELS[part.width];
   /** Makes an edit that adds a thing, and selects the thing it added. */
   const addAndSelect = (
     edit: (chart: Chart) => ChartEditResult,
     kind: "part" | "mark",
   ) => {
-    const list = (from: Chart) => (kind === "part" ? from.parts : from.marks);
+    const list = (from: Chart): { id: string }[] =>
+      kind === "part" ? from.parts : from.marks;
     const before = new Set(list(chart).map((item) => item.id));
     let added: string | undefined;
     const refused = apply((now) => {
@@ -1013,7 +677,9 @@ function ChartSettings({
       return result;
     });
     if (!refused && added) onSelect({ kind, id: added });
+    return refused ? (refused[0]?.message ?? "This cannot be added.") : null;
   };
+  const [partRefusal, setPartRefusal] = useState<string | null>(null);
   return (
     <>
       <Section title="Form" names={["Form", "Change form", "Name"]}>
@@ -1030,22 +696,30 @@ function ChartSettings({
                 align="end"
                 className="max-h-80 overflow-y-auto"
               >
-                {CHART_FORMS.filter((form) => form.buildable && !form.card).map(
-                  (form) => (
-                    <DropdownMenuItem
-                      key={form.id}
-                      data-form={form.id}
-                      onSelect={() =>
-                        apply((now) => edits.setForm(now, form.id))
-                      }
-                    >
-                      {form.label}
-                    </DropdownMenuItem>
-                  ),
-                )}
+                {CHART_FORMS.filter(
+                  (form) => form.buildable && Boolean(form.card) === !!cards,
+                ).map((form) => (
+                  <DropdownMenuItem
+                    key={form.id}
+                    data-form={form.id}
+                    onSelect={() => {
+                      const refused = apply((now) =>
+                        edits.setForm(now, form.id),
+                      );
+                      setFormRefusal(
+                        refused
+                          ? `${form.label}: ${refused[0]?.message ?? "this form does not fit the chart."}`
+                          : null,
+                      );
+                    }}
+                  >
+                    {form.label}
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          <Refusal message={formRefusal} />
         </Setting>
         <More>
           <Setting name="Name">
@@ -1061,29 +735,48 @@ function ChartSettings({
         </More>
       </Section>
 
+      {cards ? (
+        <Section
+          title="Headline and subheader"
+          names={["Headline and subheader", "Headline", "Subheader"]}
+        >
+          <TextsInspector
+            chart={chart}
+            apply={apply}
+            slots={["headline", "subheader"]}
+          />
+        </Section>
+      ) : null}
+      {cards ? <CardChartSections chart={cards} apply={apply} /> : null}
+
       <Section
-        title="Parts"
-        names={["Parts", ...chart.parts.map((part) => PART_LABELS[part.kind])]}
+        title={cards ? "Cards" : "Parts"}
+        names={[
+          cards ? "Cards" : "Parts",
+          ...parts.map((part) => PART_LABELS[part.kind]),
+        ]}
         end={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Add a part"
+                aria-label={cards ? "Add a card" : "Add a part"}
                 data-add="part"
               >
                 <Plus aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {ADD_PARTS.map(([kind, detail]) => (
+              {(cards ? ADD_CARD_PARTS : ADD_PARTS).map(([kind, detail]) => (
                 <DropdownMenuItem
                   key={kind}
                   data-add-part={kind}
                   className="flex-col items-start gap-0.5"
                   onSelect={() =>
-                    addAndSelect((now) => edits.addPart(now, kind), "part")
+                    setPartRefusal(
+                      addAndSelect((now) => edits.addPart(now, kind), "part"),
+                    )
                   }
                 >
                   <span>{PART_LABELS[kind]}</span>
@@ -1097,7 +790,7 @@ function ChartSettings({
         }
       >
         <div className="flex flex-col">
-          {chart.parts.map((part) => (
+          {parts.map((part) => (
             <Setting key={part.id} name={PART_LABELS[part.kind]}>
               <ListRow
                 kind={PART_LABELS[part.kind]}
@@ -1108,154 +801,166 @@ function ChartSettings({
             </Setting>
           ))}
         </div>
+        <Refusal message={partRefusal} />
       </Section>
 
-      <Section
-        title="Panels"
-        names={[
-          "Panels",
-          "One small chart per",
-          "Order",
-          "Same scale in every panel",
-        ]}
-      >
-        <Setting name="One small chart per">
-          <FieldRow label="One small chart per">
-            <Select
-              value={chart.panels?.by ?? NO_PANELS}
-              onValueChange={(by) =>
-                apply((now) =>
-                  edits.setPanels(now, by === NO_PANELS ? null : { by }),
-                )
-              }
-            >
-              <SelectTrigger data-panels-by="">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_PANELS}>None, one chart</SelectItem>
-                {textColumns.map((column) => (
-                  <SelectItem key={column.key} value={column.key}>
-                    {column.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FieldRow>
-        </Setting>
-        {chart.panels ? (
-          <>
-            <Setting name="Order">
-              <FieldRow label="Order">
+      {cards ? null : (
+        <>
+          <Section
+            title="Panels"
+            names={[
+              "Panels",
+              "One small chart per",
+              "Order",
+              "Same scale in every panel",
+            ]}
+          >
+            <Setting name="One small chart per">
+              <FieldRow label="One small chart per">
                 <Select
-                  value={chart.panels.order}
-                  onValueChange={(order) =>
+                  value={chart.panels?.by ?? NO_PANELS}
+                  onValueChange={(by) =>
                     apply((now) =>
-                      edits.setPanels(now, {
-                        order: order as NonNullable<Chart["panels"]>["order"],
-                      }),
+                      edits.setPanels(now, by === NO_PANELS ? null : { by }),
                     )
                   }
                 >
-                  <SelectTrigger data-panels-order="">
+                  <SelectTrigger data-panels-by="">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="data">As in the data</SelectItem>
-                    <SelectItem value="lowest-last-first">
-                      Lowest last value first
-                    </SelectItem>
-                    <SelectItem value="highest-last-first">
-                      Highest last value first
-                    </SelectItem>
+                    <SelectItem value={NO_PANELS}>None, one chart</SelectItem>
+                    {textColumns.map((column) => (
+                      <SelectItem key={column.key} value={column.key}>
+                        {column.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </FieldRow>
             </Setting>
-            <More>
-              <Setting name="Same scale in every panel">
-                <SwitchRow
-                  label="Same scale in every panel"
-                  checked={chart.panels.sharedScale}
-                  onChange={(sharedScale) =>
-                    apply((now) => edits.setPanels(now, { sharedScale }))
-                  }
-                />
-              </Setting>
-            </More>
-          </>
-        ) : null}
-      </Section>
+            {chart.panels ? (
+              <>
+                <Setting name="Order">
+                  <FieldRow label="Order">
+                    <Select
+                      value={chart.panels.order}
+                      onValueChange={(order) =>
+                        apply((now) =>
+                          edits.setPanels(now, {
+                            order: order as NonNullable<
+                              Chart["panels"]
+                            >["order"],
+                          }),
+                        )
+                      }
+                    >
+                      <SelectTrigger data-panels-order="">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="data">As in the data</SelectItem>
+                        <SelectItem value="lowest-last-first">
+                          Lowest last value first
+                        </SelectItem>
+                        <SelectItem value="highest-last-first">
+                          Highest last value first
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FieldRow>
+                </Setting>
+                <More>
+                  <Setting name="Same scale in every panel">
+                    <SwitchRow
+                      label="Same scale in every panel"
+                      checked={chart.panels.sharedScale}
+                      onChange={(sharedScale) =>
+                        apply((now) => edits.setPanels(now, { sharedScale }))
+                      }
+                    />
+                  </Setting>
+                </More>
+              </>
+            ) : null}
+          </Section>
 
-      <Section
-        title="On the chart"
-        names={[
-          "On the chart",
-          "Emphasis",
-          "Rule",
-          "Series",
-          ...chart.marks.map((mark) => MARK_LABELS[mark.kind]),
-        ]}
-        end={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Add to the chart"
-                data-add="mark"
-              >
-                <Plus aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {ADD_MARKS.map(([kind, detail]) => (
-                <DropdownMenuItem
-                  key={kind}
-                  data-add-mark={kind}
-                  className="flex-col items-start gap-0.5"
-                  onSelect={() =>
-                    addAndSelect((now) => edits.addMark(now, kind), "mark")
-                  }
-                >
-                  <span>{MARK_LABELS[kind]}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {detail}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      >
-        {chart.marks.length > 0 ? (
-          <div className="flex flex-col">
-            {chart.marks.map((mark) => (
-              <Setting key={mark.id} name={MARK_LABELS[mark.kind]}>
-                <ListRow
-                  kind={MARK_LABELS[mark.kind]}
-                  detail={markSummary(mark, values.unit)}
-                  row={mark.id}
-                  onClick={() => onSelect({ kind: "mark", id: mark.id })}
-                />
-              </Setting>
-            ))}
-          </div>
-        ) : null}
-        <EmphasisFields
-          chart={chart}
-          emphasis={chart.emphasis}
-          onChange={(emphasis) =>
-            apply((now) => edits.setEmphasis(now, emphasis))
-          }
-        />
-      </Section>
+          <Section
+            title="On the chart"
+            names={[
+              "On the chart",
+              "Emphasis",
+              "Rule",
+              "Series",
+              ...chart.marks.map((mark) => MARK_LABELS[mark.kind]),
+            ]}
+            end={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Add to the chart"
+                    data-add="mark"
+                  >
+                    <Plus aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {ADD_MARKS.map(([kind, detail]) => (
+                    <DropdownMenuItem
+                      key={kind}
+                      data-add-mark={kind}
+                      className="flex-col items-start gap-0.5"
+                      onSelect={() =>
+                        addAndSelect((now) => edits.addMark(now, kind), "mark")
+                      }
+                    >
+                      <span>{MARK_LABELS[kind]}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {detail}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+          >
+            {chart.marks.length > 0 ? (
+              <div className="flex flex-col">
+                {chart.marks.map((mark) => (
+                  <Setting key={mark.id} name={MARK_LABELS[mark.kind]}>
+                    <ListRow
+                      kind={MARK_LABELS[mark.kind]}
+                      detail={markSummary(mark, values.unit)}
+                      row={mark.id}
+                      onClick={() => onSelect({ kind: "mark", id: mark.id })}
+                    />
+                  </Setting>
+                ))}
+              </div>
+            ) : null}
+            <EmphasisFields
+              chart={chart}
+              emphasis={chart.emphasis}
+              onChange={(emphasis) =>
+                apply((now) => edits.setEmphasis(now, emphasis))
+              }
+            />
+          </Section>
+        </>
+      )}
 
       <Section title="Texts" names={["Texts", ...Object.values(SLOT_LABELS)]}>
         {(Object.keys(SLOT_LABELS) as TextSlot[]).map((slot) => (
           <Setting key={slot} name={SLOT_LABELS[slot]}>
             <SwitchRow
-              label={SLOT_LABELS[slot]}
+              // A card chart has the headline's field on the same screen: the switch says "show".
+              label={
+                cards
+                  ? `Show the ${SLOT_LABELS[slot].toLowerCase()}`
+                  : SLOT_LABELS[slot]
+              }
               checked={chart.text[slot].show}
               onChange={(show) =>
                 apply((now) => edits.setTextShown(now, slot, show))
@@ -1281,7 +986,7 @@ export function ChartInspector(props: ChartInspectorProps) {
       : undefined;
   const part =
     selection?.kind === "part"
-      ? chart.parts.find((item) => item.id === selection.id)
+      ? partsOf(chart).find((item) => item.id === selection.id)
       : undefined;
   const panelKey = selection?.kind === "panel" ? selection.id : undefined;
   let body: ReactNode = null;

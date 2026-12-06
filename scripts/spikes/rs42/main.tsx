@@ -2,7 +2,7 @@
  * RS-42 spike (DG-555). The page opens on the chart Create step (`src/chart/chart-create.tsx`);
  * creating a chart leads into the real chart editor (`src/chart/chart-editor.tsx`), which holds
  * the chart's text in memory: nothing is saved. `?view=editor` opens the editor at once on the
- * `starter`; `?view=gallery` is the sheet gallery described next; `?view=cards` shows the
+ * `starter` (also a card starter: `pace`, `streak-stressed`); `?view=gallery` is the sheet gallery described next; `?view=cards` shows the
  * key-figure card forms (DG-562, `cards.tsx`).
  *
  * The gallery: the real chart sheet (`src/chart/chart-sheet.tsx`) on the three
@@ -24,6 +24,7 @@ import {
   type ChartSheetSelection,
   type SheetWidth,
 } from "../../../src/chart/chart-sheet";
+import { CHART_CARD_STARTERS } from "../../../src/spec/chart-card-starters.mjs";
 import { loadChart } from "../../../src/spec/chart-source.mjs";
 import {
   CHART_STARTER_LABELS,
@@ -326,17 +327,19 @@ const SPIKE_LABEL = (
   </p>
 );
 
+/** What `?view=editor&starter=` opens: a starter of the format, or of a card form (`pace`). */
+const EDITOR_STARTERS: Record<string, string> = {
+  ...CHART_STARTERS,
+  ...CHART_CARD_STARTERS,
+};
+
 /** The create step, then the editor on the chart it made. */
 function Studio() {
   const [source, setSource] = useState<string | null>(() =>
     query.get("view") === "editor"
-      ? CHART_STARTERS[
-          pick(
-            "starter",
-            Object.keys(CHART_STARTERS) as (keyof typeof CHART_STARTERS)[],
-            "figures-and-note",
-          )
-        ]
+      ? EDITOR_STARTERS[
+          pick("starter", Object.keys(EDITOR_STARTERS), "figures-and-note")
+        ]!
       : null,
   );
   useEffect(() => {

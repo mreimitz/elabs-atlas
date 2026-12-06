@@ -25,7 +25,8 @@ export declare function editFailed(
 
 export type TextSlot = "headline" | "subheader" | "source";
 export type MarkKind = "reference-line" | "range" | "note";
-export type PartKind = "figure" | "chart" | "text";
+/** `card` only in a key-figure card chart, which has no `figure` and no `chart` part. */
+export type PartKind = "figure" | "chart" | "text" | "card";
 export type PartWidth = "quarter" | "third" | "half" | "two-thirds" | "full";
 
 export interface MarkPatch {
@@ -43,6 +44,10 @@ export interface PartPatch {
   phone?: PhoneMode;
   value?: FigureValue;
   text?: string;
+  /** Of a card part: the measure it states; "" for the default title or sentence. */
+  measure?: string;
+  title?: string;
+  sentence?: string;
 }
 /** What a step shows, as `shownState` reads it and `setStepState` takes it. */
 export interface StepShown {
@@ -55,6 +60,8 @@ export interface PastedTable {
   rows: ChartCell[][] | null;
   diagnostics: ChartDiagnostic[];
 }
+
+export * from "./chart-card-edit.mjs";
 
 export declare function repairChart(chart: Chart): ChartEditResult;
 export declare function setTitle(chart: Chart, title: string): ChartEditResult;
@@ -88,7 +95,12 @@ export declare function setPanels(
   chart: Chart,
   panels: Partial<ChartPanels> | null,
 ): ChartEditResult;
-export declare function addPart(chart: Chart, kind: PartKind): ChartEditResult;
+export declare function addPart(
+  chart: Chart,
+  kind: PartKind,
+  /** In a card chart: the measure a new card states. */
+  options?: { measure?: string },
+): ChartEditResult;
 export declare function removePart(chart: Chart, id: string): ChartEditResult;
 export declare function movePart(
   chart: Chart,
@@ -101,9 +113,7 @@ export declare function setPart(
   patch: PartPatch,
 ): ChartEditResult;
 /** The widths a part of this kind may take; a card part takes any of them. */
-export declare function partWidths(
-  kind: PartKind | "card",
-): readonly PartWidth[];
+export declare function partWidths(kind: PartKind): readonly PartWidth[];
 export declare function shownState(
   chart: Chart,
   stepId?: string | null,

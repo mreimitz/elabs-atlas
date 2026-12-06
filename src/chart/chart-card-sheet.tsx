@@ -273,8 +273,17 @@ function Card({
       className={cn(
         "@container h-full min-w-0 rounded-sm",
         ruled && "border-t pt-4",
+        onSelect && "cursor-pointer",
       )}
       style={{ boxShadow: selected ? SHEET_SELECTED_RING : undefined }}
+      // A click anywhere on the card selects it; the button below is the same for the keyboard.
+      onClick={
+        onSelect
+          ? (event) => {
+              if (!(event.target as Element).closest("button, a")) onSelect();
+            }
+          : undefined
+      }
     >
       {onSelect ? (
         <button

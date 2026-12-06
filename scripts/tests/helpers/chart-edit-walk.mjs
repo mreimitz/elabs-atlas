@@ -15,6 +15,12 @@
  * picker, and selecting a series, then the value axis, from the keyboard shows only that
  * thing's settings. Done saves one revision that holds the new encoding and the option, and
  * the sheet draws the new categories.
+ *
+ * Upload (DG-559 milestone 1): on a bar chart of the author's own, the Data view takes a CSV
+ * file (a BOM, a title line, semicolons and decimal commas): the report names what was read
+ * and what was skipped, the grid and the sheet show the new rows, and the columns named as
+ * before keep their roles. A second file dropped on the table replaces the data again; one
+ * Undo takes the drop back. Done saves one revision that holds the uploaded rows.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -296,6 +302,7 @@ export async function runChartEditWalk(
   await shot(reader, "chart-edit-reader");
 
   await runSettings(origin, { author, who, api, check, verify, shot, folder });
+  await runUpload(origin, { author, who, api, check, verify, shot, folder });
 }
 
 /** Milestone 3: the encoding, a column option and a series' own settings, without text. */
@@ -466,4 +473,166 @@ async function runSettings(
     }),
   );
   await shot(author, "chart-settings-saved");
+}
+
+const UPLOAD_COMMENT = "# Kept by the chart upload walk.";
+const UPLOAD_CHART = SETTINGS_CHART.replace(SETTINGS_COMMENT, UPLOAD_COMMENT);
+/** A BOM, a title line, an empty line, semicolons, decimal commas and an empty row. */
+const UPLOAD_CSV =
+  "\uFEFFCosts by tree\n\nName;Cost;Gain\nElm;6,5;7\nFir;4;2,25\n;;\n";
+
+/** Milestone 1 of DG-559: a CSV file uploaded, then a file dropped, into the Data view. */
+async function runUpload(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart upload ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: UPLOAD_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a bar chart to upload into`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  await verify(`${who}: the chart to upload into draws its rows`, () =>
+    expect(view.locator('[data-part="chart-auto"]')).toContainText("Alder", {
+      timeout: 60000,
+    }),
+  );
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const views = author.locator('[data-slot="chart-view-controls"]');
+  const undo = author.locator('[data-slot="chart-undo"]');
+  await verify(`${who}: the editor opens for the upload`, () =>
+    expect(editor).toBeVisible({ timeout: 60000 }),
+  );
+  await views.locator('[data-chart-view="data"]').click();
+  await verify(`${who}: the Data view offers Upload file`, () =>
+    expect(editor.locator('[data-data-action="upload"]')).toBeVisible({
+      timeout: 30000,
+    }),
+  );
+  await editor.locator('[data-part="chart-upload-input"]').setInputFiles({
+    name: "costs.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(UPLOAD_CSV, "utf8"),
+  });
+  const report = editor.locator(
+    '[data-part="chart-upload-report"][data-state="read"]',
+  );
+  await verify(
+    `${who}: the upload report names what was read and what was skipped`,
+    async () => {
+      await expect(
+        report.locator('[data-part="chart-upload-summary"]'),
+      ).toHaveText("Read 2 rows and 3 columns from “costs.csv”.", {
+        timeout: 30000,
+      });
+      const details = report.locator('[data-part="chart-upload-details"]');
+      await expect(details).toContainText(
+        "Semicolon separated, decimal comma.",
+      );
+      await expect(details).toContainText("The first row names the columns.");
+      await expect(details).toContainText(
+        "Skipped 1 line above the table that held a single value",
+      );
+      await expect(details).toContainText("Skipped 2 empty rows.");
+    },
+  );
+  await verify(`${who}: the grid shows the uploaded rows`, async () => {
+    await expect(editor.locator('[data-cell="r0c0"]')).toHaveValue("Elm");
+    await expect(editor.locator('[data-cell="r0c1"]')).toHaveValue("6.5");
+    await expect(editor.locator('[data-cell="r1c2"]')).toHaveValue("2.25");
+    await expect(editor.locator('[data-cell="r2c0"]')).toHaveCount(0);
+  });
+  await shot(author, "chart-upload-report");
+
+  // A second file, dropped on the table; one Undo takes it back.
+  const transfer = await author.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(["Name,Cost\nOak,9\n"], "drop.csv", { type: "text/csv" }),
+    );
+    return data;
+  });
+  await editor
+    .locator('[data-part="chart-data-drop"]')
+    .dispatchEvent("drop", { dataTransfer: transfer });
+  await verify(
+    `${who}: a file dropped on the table replaces the data`,
+    async () => {
+      await expect(
+        report.locator('[data-part="chart-upload-summary"]'),
+      ).toHaveText("Read 1 row and 2 columns from “drop.csv”.", {
+        timeout: 30000,
+      });
+      await expect(editor.locator('[data-cell="r0c0"]')).toHaveValue("Oak");
+    },
+  );
+  await verify(`${who}: one Undo takes the dropped file back`, async () => {
+    await undo.click();
+    await expect(editor.locator('[data-cell="r0c0"]')).toHaveValue("Elm");
+  });
+  await views.locator('[data-chart-view="chart"]').click();
+  await verify(`${who}: the sheet redraws with the uploaded rows`, async () => {
+    const sheet = editor.locator('[data-part="chart-auto"]');
+    await expect(sheet).toContainText("Elm", { timeout: 30000 });
+    await expect(sheet).not.toContainText("Alder");
+  });
+
+  // Done saves one revision with the uploaded rows and the roles kept.
+  await toggle.click();
+  await verify(
+    `${who}: the head revision holds the uploaded rows and keeps the roles`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            const saved = revision.body?.yaml;
+            if (typeof saved !== "string") return null;
+            const { chart } = loadChart(saved);
+            return (
+              JSON.stringify(chart?.data?.rows) ===
+                JSON.stringify([
+                  ["Elm", 6.5, 7],
+                  ["Fir", 4, 2.25],
+                ]) &&
+              chart?.encoding?.x === "name" &&
+              chart?.encoding?.y?.join() === "cost,gain" &&
+              saved.startsWith(UPLOAD_COMMENT)
+            );
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+    },
+  );
+  await shot(author, "chart-upload-saved");
 }

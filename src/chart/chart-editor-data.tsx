@@ -3,12 +3,21 @@
  * holds each column's label and type; every cell is a field; rows and columns are added and
  * removed; a copied block is pasted over the cells from the one in focus (pasted into a column's
  * label, it replaces the whole table, its first line being the labels); rows and columns swap.
+ * DG-559: a CSV or Excel file, uploaded or dropped on the table, replaces the data
+ * (chart-editor-upload.tsx).
  *
  * A plain table of fields: the published DataGrid shows data and does not edit it. Every change
  * is an edit of `chart-edit.mjs`, so a value the column's type refuses is said under the table
  * and the chart keeps its last value.
  */
-import { memo, useEffect, useRef, useState, type ClipboardEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
 import { ArrowLeftRight, Plus, Trash2 } from "lucide-react";
 import {
   Button,
@@ -29,6 +38,11 @@ import type {
 import * as edits from "./chart-edit.mjs";
 import type { ChartEditResult } from "./chart-edit.mjs";
 import type { ApplyEdit } from "./chart-editor-inspector";
+import {
+  ChartUploadButton,
+  ChartUploadReport,
+  useChartUpload,
+} from "./chart-editor-upload";
 
 const TYPE_LABELS: Record<ColumnType, string> = {
   date: "Date",
@@ -120,6 +134,19 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
     );
     return !refused;
   };
+  const upload = useChartUpload(
+    (edit) => commit(edit, undefined, "upload"),
+    (message) =>
+      setProblem({
+        place: "upload",
+        diagnostics: [
+          { code: "bad-row", severity: "error", path: "data", message },
+        ],
+      }),
+  );
+  const [dropping, setDropping] = useState(false);
+  const carriesFiles = (event: DragEvent) =>
+    Array.from(event.dataTransfer.types).includes("Files");
   // The fields are memoized; they call the newest handlers through this.
   const handlers = useRef({ commit, chart });
   handlers.current = { commit, chart };
@@ -209,11 +236,14 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
           <ArrowLeftRight aria-hidden="true" />
           Swap rows and columns
         </Button>
+        <ChartUploadButton upload={upload} />
         <p className="m-0 ms-auto text-xs text-muted-foreground">
           {rows.length} rows, {columns.length} columns. Paste a copied block
-          over the cells; into a column label, it replaces the table.
+          over the cells; into a column label, it replaces the table. A CSV or
+          Excel file dropped on the table replaces it too.
         </p>
       </div>
+      <ChartUploadReport upload={upload} />
       <p
         role="status"
         data-part="chart-data-problem"
@@ -223,7 +253,30 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
           ? `Not changed: ${problem.diagnostics[0]?.message ?? "the table refuses this."}`
           : ""}
       </p>
-      <div className="overflow-auto rounded-md border bg-card">
+      <div
+        data-part="chart-data-drop"
+        data-dropping={dropping || undefined}
+        className={`overflow-auto rounded-md border bg-card ${
+          dropping ? "ring-2 ring-ring" : ""
+        }`}
+        onDragOver={(event) => {
+          if (!carriesFiles(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setDropping(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setDropping(false);
+        }}
+        onDrop={(event) => {
+          if (!carriesFiles(event)) return;
+          event.preventDefault();
+          setDropping(false);
+          const file = event.dataTransfer.files[0];
+          if (file) upload.read(file);
+        }}
+      >
         <table
           aria-label="The chart's data"
           className="w-full border-collapse text-sm"

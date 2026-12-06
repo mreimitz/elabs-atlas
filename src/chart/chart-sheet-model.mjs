@@ -23,7 +23,8 @@
  * never what the sheet claims.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
-import { designSpec } from "./chart-design-options.mjs";
+import { designAxes, designSpec } from "./chart-design-options.mjs";
+import { libraryInput } from "./chart-encoding.mjs";
 import {
   chartFigure,
   chartPanels,
@@ -224,10 +225,13 @@ function extent(numbers) {
 }
 
 /**
- * One drawing of the chart: the rows the library reads (`x` and one `s<n>` field per series),
- * its series and the marks drawn in it.
+ * One drawing of the chart: the rows the sheet reads (`x` and one `s<n>` field per series),
+ * its series and the marks drawn in it. Drawn by the library's general drawing (`library`),
+ * also what the library reads (chart-encoding.mjs, `libraryInput`).
  */
 function buildPanel({
+  chart,
+  library,
   key,
   title,
   series,
@@ -328,6 +332,7 @@ function buildPanel({
     emphasised: drawn.some((item) => item.emphasised),
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
+    library: library ? libraryInput(chart, drawn, data) : null,
     marks: { referenceLines, ranges, notes },
     description: [
       ...sentences,
@@ -384,6 +389,8 @@ export function chartSheetModel(chart, options = {}) {
   const built = split
     ? names.map((name, index) =>
         buildPanel({
+          chart,
+          library: false,
           key: String(name),
           title: String(name),
           series: chartSeries(
@@ -399,6 +406,8 @@ export function chartSheetModel(chart, options = {}) {
       )
     : [
         buildPanel({
+          chart,
+          library: mode === "auto",
           key: "chart",
           title: chart.title,
           series: chartSeries(chart),
@@ -462,6 +471,8 @@ export function chartSheetModel(chart, options = {}) {
       stacked: chart.form.startsWith("stacked-"),
       // The drawing options of `design` the form reads (chart-design-options.mjs).
       design: designSpec(chart),
+      // The axes with options of their own, which a selection can name (library drawings only).
+      axes: mode === "auto" ? designAxes(chart) : [],
     },
     // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
     name: headline?.text ?? chart.title,

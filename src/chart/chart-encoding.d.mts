@@ -1,0 +1,34 @@
+import type { Chart, ChartCell, ChartColumn } from "../spec/chart-source.mjs";
+
+export interface EncodingRole {
+  /** The role's name in the form's words ("Categories", "Rows from"). */
+  label: string;
+  help: string | null;
+  /** The columns the role takes. */
+  columns: ChartColumn[];
+}
+export interface EncodingRoles {
+  /** Null when the form does not read the x column. */
+  x: EncodingRole | null;
+  /** `many`: the form reads several value columns now (no series column is set). */
+  y: EncodingRole & { many: boolean };
+  /** Null when the form reads no series column and none is set. */
+  series: EncodingRole | null;
+}
+export function encodingRoles(chart: Chart): EncodingRoles | null;
+
+export interface LibraryInput {
+  data: Record<string, unknown>[];
+  series: { key: string; label: string }[];
+  fields: Record<string, unknown>;
+}
+export function libraryInput(
+  chart: Chart,
+  drawn: readonly {
+    key: string;
+    name: string;
+    dataKey: string;
+    points: readonly { x: ChartCell; y: number | null }[];
+  }[],
+  data: readonly Record<string, ChartCell>[],
+): LibraryInput;

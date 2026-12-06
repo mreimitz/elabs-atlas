@@ -6,11 +6,19 @@
 
 /** The kinds of thing a sheet lets an editor select. */
 export type ChartSheetThing =
-  "headline" | "subheader" | "source" | "mark" | "panel" | "part";
+  | "headline"
+  | "subheader"
+  | "source"
+  | "mark"
+  | "panel"
+  | "part"
+  | "series"
+  | "axis";
 
 /**
- * One selected thing. `id` is the mark's or the part's id, or the panel's value of the panel
- * column; the three text slots have none.
+ * One selected thing. `id` is the mark's or the part's id, the panel's value of the panel
+ * column, the series' key (a value column's key, or a value of the series column), or the
+ * axis (`value` or `category`); the three text slots have none.
  */
 export interface ChartSheetSelection {
   kind: ChartSheetThing;

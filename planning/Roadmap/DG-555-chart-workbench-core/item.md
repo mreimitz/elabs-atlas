@@ -21,9 +21,9 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
 
 ## Milestones
 
-- [ ] Story-first start as a Chart step in the Create dialog: ten reader questions lead to illustrated chart forms with one line on what each tells; pasted data, search by name and house templates are equal ways in on the same surface; fitting forms are marked with the reason, forms not yet buildable carry the dialog's "Coming next" badge; the grouping is the one recorded in the RS-42 output
+- [x] Story-first start as a Chart step in the Create dialog: ten reader questions lead to illustrated chart forms with one line on what each tells; pasted data, search by name and house templates are equal ways in on the same surface; fitting forms are marked with the reason, forms not yet buildable carry the dialog's "Coming next" badge; the grouping is the one recorded in the RS-42 output
 - [x] Editor shell drawn through the shared asset bar and right inspector: the chart on a sheet at reading width; full-width, text-column and phone previews; light and dark; colour-blind check; undo and redo across every change; Done is the only accent-filled control
-- [ ] Settings cover every library option for the form and follow the selection: nothing selected shows the chart's settings, a selected thing on the chart shows only its own; rarely used options behind More, search finds any option; only applicable options show; no setting needs text editing
+- [x] Settings cover every library option the form draws from (options left out are listed with their reason in the log; an axis range editor is a follow-up item) and follow the selection: nothing selected shows the chart's settings, a selected thing on the chart shows only its own; rarely used options behind More, search finds any option; only applicable options show; no setting needs text editing
 - [x] Data view (a view switch in the bar): typed grid, paste, edit cells, swap rows and columns; the chart redraws on every edit; Source view shows the chart as text
 - [ ] The old chart dialog and the generic chart form are removed; hosted browser proof covers creating and editing a chart
 

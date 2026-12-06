@@ -10,9 +10,17 @@
  * stays in the text and draws nothing. The options the library has and this list leaves out
  * are listed, with the reason, in the DG-555 log (2026-12-06).
  *
+ * A `column` option names a data column by its key (`colorBy: { key: region }`): the editor
+ * offers the columns of the types it takes, and `designSpec` hands the library the field the
+ * sheet puts that column's values under on every row (`designColumnField`), so the option
+ * draws the column the author picked. The columns that draw the chart itself (category,
+ * values, series) are the chart's `encoding`, set with `setEncoding`, not options here.
+ *
  * React free, no DOM. Exports: `DESIGN_OPTIONS`, `designOptionsFor(chart)`, `designSpec(chart)`,
- * `designValue(chart, option)`, `designChoice(option, value)`, `checkDesignValue(option, value)`.
- * The edit that writes a value is `setDesign` in chart-edit.mjs.
+ * `designColumns(chart)`, `designColumnField(key)`, `designColumnChoices(chart, option)`,
+ * `designValue(chart, option)`,
+ * `designChoice(option, value)`, `checkDesignValue(option, value, chart?)`. The edit that
+ * writes a value is `setDesign` in chart-edit.mjs.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
 
@@ -57,7 +65,11 @@ const choice = (id, label, value = id) => ({ id, label, value });
  * One option: `path` in `design` (and in the library's spec), `label` (the inspector's name, and
  * what the search finds), `kind` (`choice`, `switch`, `number`, `text`), `choices` for a
  * choice, `draws` (the library types that read it), `more` (behind the "More" disclosure),
- * `time` (read only when the x column holds dates), `help` (a line under the field).
+ * `time` (read only when the x column holds dates), `help` (a line under the field). A
+ * `column` option names the column types it takes (`columns`) and may add fields beside the
+ * key from the column picked (`beside`); `needs` names an option path that must hold a value
+ * before the option is read (a comparison's label needs a comparison). `axis` (`value` or
+ * `category`) marks an option of one axis: selecting that axis shows it on its own.
  */
 export const DESIGN_OPTIONS = Object.freeze(
   [
@@ -153,6 +165,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     },
     {
       id: "value-axis-title",
+      axis: "value",
       path: ["axes", "y", "title"],
       label: "Value axis title",
       kind: "text",
@@ -160,6 +173,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     },
     {
       id: "category-axis-title",
+      axis: "category",
       path: ["axes", "x", "title"],
       label: "Category axis title",
       kind: "text",
@@ -168,6 +182,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     },
     {
       id: "value-scale",
+      axis: "value",
       path: ["axes", "y", "scale"],
       label: "Value scale",
       kind: "choice",
@@ -183,6 +198,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     },
     {
       id: "grid",
+      axis: "value",
       path: ["axes", "y", "gridMode"],
       label: "Grid lines",
       kind: "choice",
@@ -197,6 +213,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     },
     {
       id: "date-format",
+      axis: "category",
       path: ["dateFormat"],
       label: "Date labels",
       kind: "choice",
@@ -356,6 +373,81 @@ export const DESIGN_OPTIONS = Object.freeze(
       draws: ["treemap"],
     },
     {
+      id: "colour-by",
+      path: ["colorBy", "key"],
+      label: "Colour by column",
+      kind: "column",
+      columns: ["text", "number"],
+      help: "Each bar or point takes the colour of its value in this column: one colour per name, or shades for numbers.",
+      beside: (column) => ({
+        scale: column.type === "number" ? "sequential" : "categorical",
+      }),
+      draws: ["bar", "scatter"],
+    },
+    {
+      id: "group-by",
+      path: ["groupBy"],
+      label: "Group by column",
+      kind: "column",
+      columns: ["text"],
+      help: "Rows that share a value in this column sit together; a waterfall closes each group with a subtotal.",
+      draws: ["bar", "dumbbell", "waterfall"],
+    },
+    {
+      id: "comparison",
+      path: ["comparison", "key"],
+      label: "Compare with column",
+      kind: "column",
+      columns: ["number"],
+      help: "A muted bar behind each bar, such as last year's figure.",
+      beside: (column) => ({ label: column.label }),
+      draws: ["bar"],
+      more: true,
+    },
+    {
+      id: "comparison-label",
+      path: ["labels", "comparison"],
+      label: "Comparison label",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("value", "Its value"),
+        choice("difference", "The difference"),
+        choice("none", "None"),
+      ],
+      needs: ["comparison", "key"],
+      draws: ["bar"],
+      more: true,
+    },
+    {
+      id: "size-by",
+      path: ["size", "key"],
+      label: "Size by column",
+      kind: "column",
+      columns: ["number"],
+      help: "A third number: the larger its value, the larger the point.",
+      draws: ["scatter"],
+    },
+    {
+      id: "point-labels",
+      path: ["labels", "points", "key"],
+      label: "Point labels from",
+      kind: "column",
+      columns: ["text"],
+      help: "Names points with this column where they have room.",
+      draws: ["scatter"],
+    },
+    {
+      id: "shape-by",
+      path: ["shapeBy", "key"],
+      label: "Shape by column",
+      kind: "column",
+      columns: ["text"],
+      help: "One point shape per value; reads in grey and beside colour. Four values at most read well.",
+      draws: ["scatter"],
+      more: true,
+    },
+    {
       id: "emphasis",
       path: ["emphasis"],
       label: "Drawing style",
@@ -368,7 +460,15 @@ export const DESIGN_OPTIONS = Object.freeze(
       draws: ALL,
       more: true,
     },
-  ].map((option) => Object.freeze({ more: false, time: false, ...option })),
+  ].map((option) =>
+    Object.freeze({
+      more: false,
+      time: false,
+      needs: null,
+      axis: null,
+      ...option,
+    }),
+  ),
 );
 
 const isRecord = (value) =>
@@ -383,13 +483,50 @@ function timeX(chart) {
   );
 }
 
-/** The options the chart's form reads, in catalogue order; none for a card chart. */
+/**
+ * The options the chart's form reads, in catalogue order; none for a card chart. An option
+ * that needs another one (`needs`) is read only while that one holds a value.
+ */
 export function designOptionsFor(chart) {
   const draws = chartForm(chart.form)?.draws;
   if (!draws) return [];
   const time = timeX(chart);
   return DESIGN_OPTIONS.filter(
-    (option) => option.draws.includes(draws) && (!option.time || time),
+    (option) =>
+      option.draws.includes(draws) &&
+      (!option.time || time) &&
+      (option.needs === null ||
+        designValue(chart, { path: option.needs }) !== undefined),
+  );
+}
+
+/** The axes a selection can name, with the inspector's name for each. */
+export const DESIGN_AXES = Object.freeze({
+  value: "Value axis",
+  category: "Category axis",
+});
+
+/** The axes of the chart that have options of their own, value axis first. */
+export function designAxes(chart) {
+  const options = designOptionsFor(chart);
+  return Object.keys(DESIGN_AXES).filter((axis) =>
+    options.some((option) => option.axis === axis),
+  );
+}
+
+/** The options of one axis the chart's form reads (selecting the axis shows only these). */
+export function designAxisOptions(chart, axis) {
+  return designOptionsFor(chart).filter((option) => option.axis === axis);
+}
+
+/** The field a column's values are under on the rows the sheet hands the library. */
+export const designColumnField = (key) => `col:${key}`;
+
+/** The data columns a `column` option may name: those of the types it takes. */
+export function designColumnChoices(chart, option) {
+  if (option.kind !== "column") return [];
+  return (chart.data?.columns ?? []).filter((column) =>
+    option.columns.includes(column.type),
   );
 }
 
@@ -408,9 +545,21 @@ export function designChoice(option, value) {
   return option.choices?.find((item) => same(item.value, value)) ?? null;
 }
 
-/** Null when `value` is one the option takes, else why not, in words. */
-export function checkDesignValue(option, value) {
+/**
+ * Null when `value` is one the option takes, else why not, in words. A `column` option's value
+ * is checked against the chart's columns when the chart is given.
+ */
+export function checkDesignValue(option, value, chart) {
   if (value === undefined) return null;
+  if (option.kind === "column") {
+    if (typeof value !== "string" || value === "") return "Pick a column.";
+    if (!chart) return null;
+    const column = chart.data?.columns?.find((item) => item.key === value);
+    if (!column) return `The data has no column ${value}.`;
+    return option.columns.includes(column.type)
+      ? null
+      : `Pick a column of ${option.columns.join(" or ")}s.`;
+  }
   if (option.kind === "choice")
     return designChoice(option, value) ? null : "Pick one of the choices.";
   if (option.kind === "switch")
@@ -428,24 +577,48 @@ export function checkDesignValue(option, value) {
   return value.length > 200 ? "Keep it to 200 characters." : null;
 }
 
+/** The options of `designOptionsFor` that hold a value the option takes, with that value. */
+function readOptions(chart) {
+  if (!isRecord(chart.design)) return [];
+  return designOptionsFor(chart)
+    .map((option) => ({ option, value: designValue(chart, option) }))
+    .filter(
+      ({ option, value }) =>
+        value !== undefined && checkDesignValue(option, value, chart) === null,
+    );
+}
+
 /**
  * The spec fields the chart's `design` sets for its form: only the options the form reads,
  * only values the option takes. A value written by hand that the editor would not write
- * (an unknown choice, a number out of range) draws nothing.
+ * (an unknown choice, a number out of range, a column the data has not got) draws nothing.
+ * A `column` option names the field the sheet puts that column under (`designColumnField`),
+ * with the fields it adds beside the key.
  */
 export function designSpec(chart) {
   const out = {};
-  if (!isRecord(chart.design)) return out;
-  for (const option of designOptionsFor(chart)) {
-    const value = designValue(chart, option);
-    if (value === undefined || checkDesignValue(option, value) !== null)
-      continue;
+  for (const { option, value } of readOptions(chart)) {
     let at = out;
     for (const key of option.path.slice(0, -1)) {
       if (!isRecord(at[key])) at[key] = {};
       at = at[key];
     }
-    at[option.path.at(-1)] = structuredClone(value);
+    if (option.kind === "column") {
+      const column = chart.data.columns.find((item) => item.key === value);
+      at[option.path.at(-1)] = designColumnField(value);
+      if (option.beside) Object.assign(at, option.beside(column));
+    } else at[option.path.at(-1)] = structuredClone(value);
   }
   return out;
+}
+
+/** The keys of the columns the `column` options name, which the sheet puts on every row. */
+export function designColumns(chart) {
+  return [
+    ...new Set(
+      readOptions(chart)
+        .filter(({ option }) => option.kind === "column")
+        .map(({ value }) => value),
+    ),
+  ];
 }

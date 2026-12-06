@@ -9,9 +9,16 @@
  * author's comment and changes no other row. After a reload the page draws the saved revision.
  * The reader opens the same chart: it is drawn, the page says it is view only, no editor opens,
  * and a revision the reader sends is refused.
+ *
+ * Settings (milestone 3): on a bar chart of the author's own, the Columns section's picker moves
+ * the categories to another column, a column option (Group by) names a column through its
+ * picker, and selecting a series, then the value axis, from the keyboard shows only that
+ * thing's settings. Done saves one revision that holds the new encoding and the option, and
+ * the sheet draws the new categories.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { loadChart } from "../../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 
 const SUBHEADER = "Share of orders delivered on time, by region and month.";
@@ -21,6 +28,30 @@ const COMMENT = "# Kept by the chart edit walk.";
 /** The first row of the starter, and the same row after the edit. */
 const FIRST_ROW = "    - [2026-01, North, 91]";
 const EDITED_ROW = "    - [2026-01, North, 77]";
+const SETTINGS_COMMENT = "# Kept by the chart settings walk.";
+/** Names and codes are unique per row, so either draws one bar per row. */
+const SETTINGS_CHART = `${SETTINGS_COMMENT}
+chart: 1
+title: Costs and gains
+form: bars
+data:
+  columns:
+    - { key: name, label: Name, type: text }
+    - { key: code, label: Code, type: text }
+    - { key: region, label: Region, type: text }
+    - { key: cost, label: Cost, type: number }
+    - { key: gain, label: Gain, type: number }
+  rows:
+    - [Alder, AL-1, North, 3, 5]
+    - [Birch, BI-2, North, 4, 2]
+    - [Cedar, CE-3, South, 6, 7]
+    - [Dogwood, DO-4, South, 5, 4]
+encoding:
+  x: name
+  y: [cost, gain]
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
 
 export async function runChartEditWalk(
   origin,
@@ -263,4 +294,176 @@ export async function runChartEditWalk(
     `${refused.status} ${refused.body?.code ?? ""}`,
   );
   await shot(reader, "chart-edit-reader");
+
+  await runSettings(origin, { author, who, api, check, verify, shot, folder });
+}
+
+/** Milestone 3: the encoding, a column option and a series' own settings, without text. */
+async function runSettings(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart settings ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: SETTINGS_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a bar chart`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  await verify(`${who}: the bar chart draws one bar per name`, () =>
+    expect(view.locator('[data-part="chart-auto"]')).toContainText("Alder", {
+      timeout: 60000,
+    }),
+  );
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+  await verify(
+    `${who}: with nothing selected the inspector shows the chart's columns`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "chart", {
+        timeout: 60000,
+      });
+      await expect(inspector.locator('[data-section="Columns"]')).toBeVisible();
+      await expect(inspector.locator('[data-encoding="x"]')).toContainText(
+        "Name",
+      );
+    },
+  );
+
+  // The encoding, through the picker.
+  await inspector.locator('[data-encoding="x"]').click();
+  await author.locator('[role="option"][data-column="code"]').click();
+  await verify(
+    `${who}: picking Code for the categories redraws the bars`,
+    async () => {
+      await expect(inspector.locator('[data-encoding="x"]')).toContainText(
+        "Code",
+      );
+      await expect(editor.locator('[data-part="chart-auto"]')).toContainText(
+        "AL-1",
+        { timeout: 30000 },
+      );
+    },
+  );
+
+  // A column option, through its picker.
+  const groupBy = inspector.locator('[data-design="group-by"]');
+  await verify(`${who}: the bar chart offers Group by as a column picker`, () =>
+    expect(groupBy).toBeVisible({ timeout: 30000 }),
+  );
+  await groupBy.click();
+  await author.locator('[role="option"][data-choice="region"]').click();
+  await verify(`${who}: Group by shows the region column`, () =>
+    expect(groupBy).toContainText("Region"),
+  );
+
+  // A series, from the keyboard: only its own settings.
+  const seriesButton = editor.locator(
+    '[data-part="chart-series-button"][data-series="cost"]',
+  );
+  await seriesButton.focus();
+  await author.keyboard.press("Enter");
+  await verify(
+    `${who}: selecting the Cost series shows only that series' settings`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "series", {
+        timeout: 30000,
+      });
+      await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+        "Cost",
+      );
+      await expect(inspector.locator('[data-section="Columns"]')).toHaveCount(
+        0,
+      );
+      await expect(inspector.locator('[data-design="group-by"]')).toHaveCount(
+        0,
+      );
+      await expect(inspector.locator('[data-section="Texts"]')).toHaveCount(0);
+    },
+  );
+  await shot(author, "chart-settings-series");
+
+  // An axis, from the keyboard: only its own options.
+  await editor
+    .locator('[data-part="chart-axis-button"][data-axis="value"]')
+    .focus();
+  await author.keyboard.press("Enter");
+  await verify(
+    `${who}: selecting the value axis shows only that axis' options`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "axis", {
+        timeout: 30000,
+      });
+      await expect(inspector.locator('[data-design="grid"]')).toBeVisible();
+      await expect(
+        inspector.getByLabel("Value axis title", { exact: true }),
+      ).toBeVisible();
+      await expect(inspector.locator('[data-design="group-by"]')).toHaveCount(
+        0,
+      );
+      await expect(inspector.locator('[data-section="Columns"]')).toHaveCount(
+        0,
+      );
+    },
+  );
+
+  // Done saves one revision with both settings.
+  await toggle.click();
+  let saved = null;
+  await verify(
+    `${who}: the head revision holds the new categories and the grouping`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            saved = revision.body?.yaml ?? null;
+            if (typeof saved !== "string") return null;
+            const { chart } = loadChart(saved);
+            return (
+              chart?.encoding?.x === "code" &&
+              chart?.design?.groupBy === "region" &&
+              saved.startsWith(SETTINGS_COMMENT)
+            );
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+    },
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: after a reload the sheet draws the codes`, () =>
+    expect(view.locator('[data-part="chart-auto"]')).toContainText("AL-1", {
+      timeout: 60000,
+    }),
+  );
+  await shot(author, "chart-settings-saved");
 }

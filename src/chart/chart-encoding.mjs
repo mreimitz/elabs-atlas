@@ -1,0 +1,321 @@
+/**
+ * DG-555: the columns a chart draws, as the editor offers them and as the chart library reads
+ * them. React free, no DOM.
+ *
+ * A chart's `encoding` (docs/chart-format.md) names the x column, the value columns and the
+ * series column. Each form reads them in its own words: a scatter has a horizontal and a
+ * vertical number, a bar chart categories and values, a heat grid columns and rows.
+ * `encodingRoles(chart)` gives those words, which roles the form reads, and the columns each
+ * role takes; the edit is `setEncoding` in chart-edit.mjs.
+ *
+ * The sheet hands the library rows (chart-sheet-model.mjs): by default one row per x value
+ * with one field per series. Several library charts read another shape, and the role a column
+ * plays is mapped into it here (`libraryInput`), so the encoding is what draws:
+ * - a scatter takes every data row as a point, not one per x value;
+ * - a heat grid and a ranking over time take one row per value, with the series' name as the
+ *   grid's row or the ranked entity (the library's `y2`);
+ * - a histogram, a box and a strip take one row per value, grouped by series (`group`);
+ * - a treemap takes a tree: the series as groups, the x values as tiles (`hierarchy`);
+ * - two-point rows drawn as dots take every series (`valueKeys`);
+ * - price candles read the four value columns in order as open, high, low and close.
+ * The columns the `column` drawing options name (chart-design-options.mjs) are put on every
+ * row under `designColumnField(key)`.
+ *
+ * Exports: `encodingRoles(chart)`, `libraryInput(chart, drawn, data)`.
+ */
+import { chartForm } from "../spec/chart-schema.mjs";
+import { designColumnField, designColumns } from "./chart-design-options.mjs";
+
+const role = (label, help = null) => ({ label, help });
+
+/**
+ * The words for each role by the library type that draws the form: `x`, `y` and `series`
+ * (null: the form does not read that column), and `many` (whether the form reads more than
+ * one value column).
+ */
+const ROLES = Object.freeze({
+  line: {
+    x: role("Across"),
+    y: role("Values"),
+    series: role("Lines from", "One line per name in this column."),
+    many: true,
+  },
+  area: {
+    x: role("Across"),
+    y: role("Values"),
+    series: role("Areas from", "One area per name in this column."),
+    many: true,
+  },
+  stream: {
+    x: role("Across"),
+    y: role("Values"),
+    series: role("Streams from", "One stream per name in this column."),
+    many: true,
+  },
+  bar: {
+    x: role("Categories"),
+    y: role("Values"),
+    series: role("Bars from", "One bar per name in this column, side by side."),
+    many: true,
+  },
+  scatter: {
+    x: role("Horizontal"),
+    y: role("Vertical"),
+    series: role("Groups from", "One colour of points per name."),
+    many: true,
+  },
+  pie: { x: role("Slices"), y: role("Size"), series: null, many: false },
+  donut: { x: role("Slices"), y: role("Size"), series: null, many: false },
+  funnel: { x: role("Stages"), y: role("Value"), series: null, many: false },
+  unit: { x: role("Parts"), y: role("Count"), series: null, many: false },
+  waterfall: {
+    x: role("Steps"),
+    y: role("Change"),
+    series: null,
+    many: false,
+  },
+  treemap: {
+    x: role("Tiles"),
+    y: role("Size"),
+    series: role("Groups from", "Tiles that share a name sit in one group."),
+    many: true,
+  },
+  heatmap: {
+    x: role("Columns"),
+    y: role("Value"),
+    series: role("Rows from", "One row of cells per name in this column."),
+    many: true,
+  },
+  calendar: { x: role("Days"), y: role("Value"), series: null, many: false },
+  histogram: {
+    x: null,
+    y: role("Values"),
+    series: role("Groups from", "One distribution per name."),
+    many: true,
+  },
+  box: {
+    x: null,
+    y: role("Values"),
+    series: role("Groups from", "One box per name."),
+    many: true,
+  },
+  strip: {
+    x: null,
+    y: role("Values"),
+    series: role("Groups from", "One strip per name."),
+    many: true,
+  },
+  bump: {
+    x: role("Periods"),
+    y: role("Ranked by", "A column named rank is read as the rank itself."),
+    series: role("Ranked names from", "One line per name in this column."),
+    many: true,
+  },
+  dumbbell: {
+    x: role("Rows"),
+    y: role(
+      "Values",
+      "The first two are the start and the end; drawn as dots, every value.",
+    ),
+    series: role("Start and end from", "The first two names in this column."),
+    many: true,
+  },
+  radar: {
+    x: role("Spokes"),
+    y: role("Values"),
+    series: role("Shapes from", "One shape per name in this column."),
+    many: true,
+  },
+  candlestick: {
+    x: role("Dates"),
+    y: role(
+      "Open, high, low, close",
+      "Four value columns, in this order: open, high, low, close.",
+    ),
+    series: null,
+    many: true,
+  },
+  choropleth: {
+    x: role("Places"),
+    y: role("Value"),
+    series: null,
+    many: false,
+  },
+});
+
+/**
+ * The roles the chart's form reads, in its words, with the columns each takes: `x` any
+ * column, `y` number columns, `series` text columns other than x. Null for a card chart or a
+ * form nothing draws. A role the form does not read is null, except a series column that is
+ * set: it is offered so it can be cleared.
+ */
+export function encodingRoles(chart) {
+  const roles = ROLES[chartForm(chart.form)?.draws ?? ""];
+  if (!roles || !chart.encoding) return null;
+  const columns = chart.data.columns;
+  const x = chart.encoding.x;
+  const series =
+    roles.series ??
+    (chart.encoding.series === null
+      ? null
+      : role("Series from", "This form reads one value per row: clear it."));
+  return {
+    x: roles.x && { ...roles.x, columns },
+    y: {
+      ...roles.y,
+      many: roles.many && chart.encoding.series === null,
+      columns: columns.filter(
+        (column) => column.type === "number" && column.key !== x,
+      ),
+    },
+    series: series && {
+      ...series,
+      columns: columns.filter(
+        (column) => column.type === "text" && column.key !== x,
+      ),
+    },
+  };
+}
+
+const RANK = /^(rank|position|place)$/i;
+
+/** The first data row of each x value, by the x value. */
+function firstRows(chart) {
+  const xIndex = chart.data.columns.findIndex(
+    (column) => column.key === chart.encoding.x,
+  );
+  const rows = new Map();
+  for (const row of chart.data.rows)
+    if (!rows.has(row[xIndex])) rows.set(row[xIndex], row);
+  return rows;
+}
+
+/** The fields of the columns the drawing options name, read from one data row. */
+function attach(chart, keys, row) {
+  const out = {};
+  for (const key of keys) {
+    const index = chart.data.columns.findIndex((column) => column.key === key);
+    out[designColumnField(key)] = row?.[index] ?? null;
+  }
+  return out;
+}
+
+/** One row per value of every series: `x`, the series' name under `group`, the value. */
+function melt(drawn, valueKey) {
+  return drawn.flatMap((item) =>
+    item.points.map((point) => ({
+      x: point.x,
+      group: item.name,
+      [valueKey]: point.y,
+    })),
+  );
+}
+
+/** A tree of the values: the series as groups (when there are several), the x values as tiles. */
+function hierarchy(chart, drawn) {
+  const tiles = (points) => {
+    const sums = new Map();
+    for (const point of points)
+      if (typeof point.y === "number")
+        sums.set(String(point.x), (sums.get(String(point.x)) ?? 0) + point.y);
+    return [...sums]
+      .filter(([, value]) => value > 0)
+      .map(([name, value]) => ({ name, value }));
+  };
+  const children =
+    drawn.length === 1
+      ? tiles(drawn[0].points)
+      : drawn
+          .map((item) => ({ name: item.name, children: tiles(item.points) }))
+          .filter((group) => group.children.length > 0);
+  return { name: chart.title, children };
+}
+
+/**
+ * What the library's general drawing reads for the chart: `data` (its rows), `series` (the
+ * value fields, with the names a reader sees) and `fields` (spec fields the encoding sets:
+ * `y2`, `group`, `hierarchy`, `valueKeys`). `drawn` is the panel's series (`key`, `name`,
+ * `dataKey`, `points`); `data` the panel's rows, one per x value.
+ */
+export function libraryInput(chart, drawn, data) {
+  const draws = chartForm(chart.form)?.draws ?? null;
+  const keys = designColumns(chart);
+  const series = drawn.map((item) => ({ key: item.dataKey, label: item.name }));
+  const yColumn = chart.data.columns.find(
+    (column) => column.key === chart.encoding.y[0],
+  );
+  const valueLabel = yColumn?.label ?? "Value";
+
+  if (draws === "scatter") {
+    // Every data row is a point; a series column puts each on its series' field.
+    const index = (key) =>
+      chart.data.columns.findIndex((column) => column.key === key);
+    const x = index(chart.encoding.x);
+    const by =
+      chart.encoding.series === null ? -1 : index(chart.encoding.series);
+    const fieldOf = new Map(drawn.map((item) => [item.key, item.dataKey]));
+    const rows = chart.data.rows
+      .filter((row) => row[x] !== null)
+      .map((row) => {
+        const out = { x: row[x], ...attach(chart, keys, row) };
+        if (by >= 0) {
+          const field = fieldOf.get(row[by]);
+          if (field) out[field] = row[index(chart.encoding.y[0])];
+        } else
+          for (const [at, key] of chart.encoding.y.entries())
+            out[drawn[at]?.dataKey ?? `s${at}`] = row[index(key)];
+        return out;
+      });
+    return { data: rows, series, fields: {} };
+  }
+  if (draws === "heatmap" || draws === "bump") {
+    const valueKey =
+      draws === "bump" && drawn.length > 0 && RANK.test(chart.encoding.y[0])
+        ? "rank"
+        : "value";
+    return {
+      data: melt(drawn, valueKey),
+      series: [{ key: valueKey, label: valueLabel }],
+      fields: { y2: "group" },
+    };
+  }
+  if (draws === "histogram" || draws === "box" || draws === "strip") {
+    const label = drawn.length === 1 ? drawn[0].name : valueLabel;
+    return {
+      data: melt(drawn, "value"),
+      series: [{ key: "value", label }],
+      fields: drawn.length > 1 ? { group: "group" } : {},
+    };
+  }
+  const rows = firstRows(chart);
+  const withColumns = data.map((row) => ({
+    ...row,
+    ...attach(chart, keys, rows.get(row.x)),
+  }));
+  if (draws === "treemap")
+    return {
+      data: withColumns,
+      series,
+      fields: { hierarchy: hierarchy(chart, drawn) },
+    };
+  if (draws === "dumbbell")
+    return {
+      data: withColumns,
+      series,
+      fields: { valueKeys: drawn.map((item) => item.dataKey) },
+    };
+  if (draws === "candlestick" && drawn.length === 4) {
+    const names = ["open", "high", "low", "close"];
+    return {
+      data: data.map((row) => {
+        const out = { x: row.x };
+        for (const [at, item] of drawn.entries())
+          out[names[at]] = row[item.dataKey];
+        return out;
+      }),
+      series: drawn.map((item, at) => ({ key: names[at], label: item.name })),
+      fields: {},
+    };
+  }
+  return { data: withColumns, series, fields: {} };
+}

@@ -61,7 +61,10 @@ import {
   type Chart,
   type ChartDiagnostic,
 } from "../spec/chart-source.mjs";
+import { isCardChart } from "../spec/chart-card-source.mjs";
+import { chartSeries } from "../spec/chart-values.mjs";
 import { schemeAttributes, type ColourScheme } from "../themes/app-theme";
+import { designAxes } from "./chart-design-options.mjs";
 import * as edits from "./chart-edit.mjs";
 import { ChartDataView } from "./chart-editor-data";
 import {
@@ -796,6 +799,16 @@ function selectionExists(chart: Chart, selection: ChartSheetSelection) {
   if (selection.kind === "part")
     return chart.parts.some((part) => part.id === selection.id);
   if (selection.kind === "panel") return chart.panels !== null;
+  if (selection.kind === "series") {
+    if (isCardChart(chart)) return false;
+    try {
+      return chartSeries(chart).some((item) => item.key === selection.id);
+    } catch {
+      return false;
+    }
+  }
+  if (selection.kind === "axis")
+    return designAxes(chart).some((axis) => axis === selection.id);
   return chart.text[selection.kind].show;
 }
 

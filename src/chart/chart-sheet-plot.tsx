@@ -708,6 +708,18 @@ function AutoDrawing({
   model: ChartSheetModel;
   panel: SheetPanel;
 }) {
+  const library = useMemo(
+    () =>
+      panel.library ?? {
+        data: panel.data,
+        series: panel.series.map((item) => ({
+          key: item.dataKey,
+          label: item.name,
+        })),
+        fields: {},
+      },
+    [panel],
+  );
   const spec = useMemo<ChartSpec>(() => {
     const annotations: ChartSpecAnnotation[] = [
       ...panel.marks.referenceLines.map((line): ChartSpecAnnotation => ({
@@ -735,8 +747,10 @@ function AutoDrawing({
     return {
       // The drawing options first: what the chart format itself says always wins.
       ...model.form.design,
+      // The fields the encoding sets in the library's shape (y2, group, hierarchy, ...).
+      ...library.fields,
       type: (model.form.draws ?? undefined) as ChartType | undefined,
-      data: panel.data,
+      data: library.data,
       x: "x",
       xType:
         model.plot.x.type === "date"
@@ -744,25 +758,88 @@ function AutoDrawing({
           : model.plot.x.type === "number"
             ? "number"
             : "category",
-      series: panel.series.map((item) => ({
-        key: item.dataKey,
-        label: item.name,
-      })),
+      series: library.series,
       stacked: model.form.stacked || undefined,
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
     };
-  }, [model, panel]);
+  }, [model, panel, library]);
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (
     <div role="group" aria-label={model.name} data-part="chart-auto">
       <p className="sr-only">{panel.description}</p>
       <AutoChart
-        key={`${model.form.id}|${panel.series.length}`}
+        // A new encoding draws a new chart: the library keeps an axis across data changes.
+        key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
         spec={spec}
         plotHeight={SINGLE_HEIGHT[model.width]}
       />
+    </div>
+  );
+}
+
+/**
+ * The series of a drawing as buttons that select one, for the keyboard and a screen reader:
+ * hidden until one has the focus, like the marks' buttons.
+ */
+function SeriesButtons({
+  panel,
+  selected,
+  onSelect,
+}: Pick<ChartSheetPlotProps, "selected" | "onSelect"> & {
+  panel: SheetPanel;
+}) {
+  if (!onSelect || panel.series.length === 0) return null;
+  return (
+    <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
+      {panel.series.map((series) => (
+        <button
+          key={series.key}
+          type="button"
+          data-part="chart-series-button"
+          data-series={series.key}
+          aria-pressed={isSelected(selected, "series", series.key)}
+          className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect({ kind: "series", id: series.key });
+          }}
+        >
+          {`Select series: ${series.name}`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The axes of a library drawing as buttons that select one, like the series' buttons. */
+function AxisButtons({
+  model,
+  selected,
+  onSelect,
+}: Pick<ChartSheetPlotProps, "selected" | "onSelect"> & {
+  model: ChartSheetModel;
+}) {
+  if (!onSelect || model.form.axes.length === 0) return null;
+  return (
+    <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
+      {model.form.axes.map((axis) => (
+        <button
+          key={axis}
+          type="button"
+          data-part="chart-axis-button"
+          data-axis={axis}
+          aria-pressed={isSelected(selected, "axis", axis)}
+          className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect({ kind: "axis", id: axis });
+          }}
+        >
+          {`Select the ${axis} axis`}
+        </button>
+      ))}
     </div>
   );
 }
@@ -945,6 +1022,7 @@ function Panel(
           ))}
         </div>
       ) : null}
+      <SeriesButtons panel={panel} selected={selected} onSelect={onSelect} />
       {onSelect && marks.length > 0 ? (
         <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
           {marks.map((mark) => (
@@ -1091,9 +1169,21 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   if (form.mode === "none" || !only) return notDrawn;
   const drawing =
     form.mode === "auto" ? (
-      <DrawingBoundary key={form.id} fallback={notDrawn}>
-        <AutoDrawing model={model} panel={only} />
-      </DrawingBoundary>
+      <>
+        <DrawingBoundary key={form.id} fallback={notDrawn}>
+          <AutoDrawing model={model} panel={only} />
+        </DrawingBoundary>
+        <SeriesButtons
+          panel={only}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+        <AxisButtons
+          model={model}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+      </>
     ) : plot.split ? (
       <div
         data-part="chart-panels"

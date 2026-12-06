@@ -509,6 +509,8 @@ test("a form the library draws is one chart, never panels", () => {
     draws: "area",
     stacked: true,
     design: {},
+    // DG-555: both axes have options of their own, so a selection can name them.
+    axes: ["value", "category"],
   });
   assert.equal(model.plot.split, false);
   assert.equal(model.plot.panels.length, 1);

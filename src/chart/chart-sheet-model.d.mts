@@ -8,6 +8,8 @@ import type {
   RangeAxis,
 } from "../spec/chart-schema.mjs";
 import type { Chart, ChartCell } from "../spec/chart-source.mjs";
+import type { DesignAxis } from "./chart-design-options.mjs";
+import type { LibraryInput } from "./chart-encoding.mjs";
 
 /** The preview widths of a sheet. */
 export type SheetWidth = "full" | "column" | "phone";
@@ -106,6 +108,11 @@ export interface SheetPanel {
   series: SheetSeries[];
   /** One row per x value: `x`, and one field per series (`dataKey`), null for a gap. */
   data: Record<string, ChartCell>[];
+  /**
+   * What the library's general drawing reads, in the shape its chart type takes
+   * (chart-encoding.mjs); null for a panel the sheet draws itself.
+   */
+  library: LibraryInput | null;
   marks: {
     referenceLines: SheetReferenceLine[];
     ranges: SheetRange[];
@@ -132,6 +139,8 @@ export interface ChartSheetModel {
      * library's spec (chart-design-options.mjs); empty when it sets none.
      */
     design: Record<string, unknown>;
+    /** The axes with options of their own that a selection can name; none for the line form. */
+    axes: DesignAxis[];
   };
   /**
    * The accessible name: the filled headline, else the chart's title. The headline, the

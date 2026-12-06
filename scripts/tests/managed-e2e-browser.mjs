@@ -98261,8 +98261,9 @@ async function chartPlaceWalk(origin, people) {
 /**
  * DG-555: an author edits a chart on its page (a text in the inspector, a cell in the Data view,
  * Undo and Redo in the page's bar) and Done saves one revision that keeps the author's comment;
- * a reload draws it, and a reader of the same chart gets no editor and no write
- * (scripts/tests/helpers/chart-edit-walk.mjs).
+ * a reload draws it, and a reader of the same chart gets no editor and no write. On a bar chart
+ * the author changes the columns drawn and a column option through pickers, and a selected
+ * series or axis shows only its own settings (scripts/tests/helpers/chart-edit-walk.mjs).
  */
 async function chartEditWalk(origin, people) {
   await runChartEditWalk(origin, {

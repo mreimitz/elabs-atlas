@@ -95,6 +95,11 @@ export declare function setPanels(
   chart: Chart,
   panels: Partial<ChartPanels> | null,
 ): ChartEditResult;
+/** Which columns the chart draws; the fields left out keep their value. */
+export declare function setEncoding(
+  chart: Chart,
+  patch: { x?: string; y?: readonly string[]; series?: string | null },
+): ChartEditResult;
 /** One drawing option in `design`; `value` undefined leaves it out. */
 export declare function setDesign(
   chart: Chart,

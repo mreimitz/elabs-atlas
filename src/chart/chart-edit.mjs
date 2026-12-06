@@ -22,7 +22,8 @@
  * period and options have edits of their own in chart-card-edit.mjs, exported from here too.
  *
  * Exports: the edits below and those of chart-card-edit.mjs; `parsePastedTable(text)` (pasted
- * cells to typed columns and rows); `setDesign(chart, path, value)` (one drawing option);
+ * cells to typed columns and rows); `setEncoding(chart, patch)` (which columns are drawn);
+ * `setDesign(chart, path, value)` (one drawing option);
  * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
  * state); `editFailed(result)`.
  */
@@ -341,6 +342,53 @@ export function setPanels(chart, panels) {
           ...panels,
         };
   return finish(next);
+}
+
+// ---------------------------------------------------------------- encoding
+
+/**
+ * Which columns the chart draws: any of `x` (the category or x column), `y` (the value
+ * columns) and `series` (the column whose values name the series, or `null`). The others keep
+ * their value. Taken together they stay a drawable encoding: the x column leaves the values
+ * and the series; with a series column only the first value column is read, so the others
+ * go; no value column is refused. A column that is not in the data, or of a type the role
+ * does not take, is refused by the format. What pointed at a series or an x value that is
+ * gone (a picked series, a note) is dropped, as `repairChart` does.
+ */
+export function setEncoding(chart, patch = {}) {
+  const has = (key) => chart.data.columns.some((column) => column.key === key);
+  const x = patch.x === undefined ? chart.encoding.x : String(patch.x);
+  if (!has(x)) return refuse("encoding.x", `The data has no column \`${x}\`.`);
+  let series =
+    patch.series === undefined
+      ? chart.encoding.series
+      : patch.series === null
+        ? null
+        : String(patch.series);
+  if (series !== null && !has(series))
+    return refuse("encoding.series", `The data has no column \`${series}\`.`);
+  if (series === x) series = null;
+  const wanted = patch.y === undefined ? chart.encoding.y : patch.y;
+  if (!Array.isArray(wanted))
+    return refuse("encoding.y", "Name the value columns as a list.");
+  let y = [...new Set(wanted.map(String))].filter((key) => key !== x);
+  // The only value column moved to x: the old x column takes its place when it holds numbers.
+  const was = chart.data.columns.find((item) => item.key === chart.encoding.x);
+  if (y.length === 0 && patch.y === undefined && was?.type === "number")
+    y = [was.key];
+  for (const key of y)
+    if (!has(key))
+      return refuse("encoding.y", `The data has no column \`${key}\`.`);
+  if (series !== null) y = y.slice(0, 1);
+  if (y.length === 0)
+    return refuse(
+      "encoding.y",
+      "Keep at least one value column: the chart draws its numbers.",
+      "bad-encoding",
+    );
+  const next = clone(chart);
+  next.encoding = { ...next.encoding, x, y, series };
+  return finish(repair(next));
 }
 
 // ---------------------------------------------------------------- design

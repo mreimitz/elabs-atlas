@@ -23,9 +23,10 @@ fields, described in
 [Key-figure card forms](#key-figure-card-forms); everything before that section describes the
 drawn forms.
 
-**What does not exist yet.** Atlas has no chart editor: a chart is changed through the MCP tool
-or the API, not in the browser. The chart block inside a document is a different, older format
-and is unchanged.
+**Editing.** A person who may save a chart edits it on its own page: the chart, its data and its
+source, with settings for the encoding, the drawing and the selected series or axis. The MCP tool
+and the API change the same text. The chart block inside a document is a different, older format
+and keeps its own dialog until it is converted.
 
 **Placing a chart in a document.** A Markdown document places a saved chart with the leaf
 directive `::chart-asset{ref=ws/<chart id>}` (optional `title`, `description`, `caption`,

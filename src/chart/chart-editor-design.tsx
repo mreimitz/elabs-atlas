@@ -3,7 +3,9 @@
  * `design` that the chart's form reads (chart-design-options.mjs): the common ones open, the
  * rare ones behind "More". The search at the top of the inspector finds each by its name and
  * opens "More" while it is on. A form the library does not draw (a key-figure card, the line
- * form beyond its curve) shows only what it reads, or no section at all.
+ * form beyond its curve) shows only what it reads, or no section at all. An option that names
+ * a data column (colour, size, group by a column) is a pick of the columns of its types. A
+ * selected axis shows only its own options (`AxisFields`).
  */
 import {
   FieldRow,
@@ -18,8 +20,11 @@ import * as edits from "./chart-edit.mjs";
 import {
   checkDesignValue,
   designChoice,
+  designAxisOptions,
+  designColumnChoices,
   designOptionsFor,
   designValue,
+  type DesignAxis,
   type DesignOption,
 } from "./chart-design-options.mjs";
 import {
@@ -33,6 +38,8 @@ import {
 
 /** A value written by hand that none of the choices holds. */
 const WRITTEN = "__written__";
+/** A column option left out: no column is named. */
+const NO_COLUMN = "__none__";
 
 const refusal = (message: string): ChartDiagnostic[] => [
   { code: "out-of-range", severity: "error", path: "design", message },
@@ -49,7 +56,7 @@ function DesignField({
 }) {
   const value = designValue(chart, option);
   const set = (next: unknown) => {
-    const wrong = checkDesignValue(option, next);
+    const wrong = checkDesignValue(option, next, chart);
     if (wrong) return refusal(wrong);
     return apply((now) => edits.setDesign(now, option.path, next), option.id);
   };
@@ -84,6 +91,43 @@ function DesignField({
         }
       />
     );
+  if (option.kind === "column") {
+    const columns = designColumnChoices(chart, option);
+    const known = columns.some((column) => column.key === value);
+    return (
+      <FieldRow label={option.label} description={option.help}>
+        <Select
+          value={
+            value === undefined ? NO_COLUMN : known ? String(value) : WRITTEN
+          }
+          onValueChange={(key) => set(key === NO_COLUMN ? undefined : key)}
+        >
+          <SelectTrigger data-design={option.id}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {value !== undefined && !known ? (
+              <SelectItem value={WRITTEN} disabled>
+                As written in the source
+              </SelectItem>
+            ) : null}
+            <SelectItem value={NO_COLUMN} data-choice={NO_COLUMN}>
+              None
+            </SelectItem>
+            {columns.map((column) => (
+              <SelectItem
+                key={column.key}
+                value={column.key}
+                data-choice={column.key}
+              >
+                {column.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </FieldRow>
+    );
+  }
   const chosen = designChoice(option, value);
   return (
     <FieldRow label={option.label} description={option.help}>
@@ -111,6 +155,27 @@ function DesignField({
         </SelectContent>
       </Select>
     </FieldRow>
+  );
+}
+
+/** The options of one selected axis, all open: the axis is what the author chose to edit. */
+export function AxisFields({
+  chart,
+  axis,
+  apply,
+}: {
+  chart: Chart;
+  axis: DesignAxis;
+  apply: ApplyEdit;
+}) {
+  return (
+    <>
+      {designAxisOptions(chart, axis).map((option) => (
+        <Setting key={option.id} name={option.label}>
+          <DesignField chart={chart} option={option} apply={apply} />
+        </Setting>
+      ))}
+    </>
   );
 }
 

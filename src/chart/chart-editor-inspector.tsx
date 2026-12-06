@@ -1,8 +1,9 @@
 /**
  * DG-555: the inspector of the chart editor (`chart-editor.tsx`). It follows the selection:
- * nothing selected shows the chart's settings (form, parts, panels, what is on the chart, the
- * drawing options of the form, the texts); a selected text shows its field; a reference line its value, label and shade; a panel
- * the emphasis; a part its value or text, its width and its place; a step of the walkthrough
+ * nothing selected shows the chart's settings (form, the columns it draws, parts, panels, what
+ * is on the chart, the drawing options of the form, the texts); a selected text shows its
+ * field; a reference line its value, label and shade; a panel the emphasis; a series its name
+ * and emphasis; an axis its title, scale, grid and date labels; a part its value or text, its width and its place; a step of the walkthrough
  * what the step shows.
  *
  * A key-figure card chart (DG-562) has no panels, marks or emphasis, so those are not shown:
@@ -77,7 +78,13 @@ import {
   type TextValue,
 } from "./chart-editor-fields";
 import type { ChartSheetSelection } from "./chart-sheet-shared";
-import { DesignSection } from "./chart-editor-design";
+import { AxisFields, DesignSection } from "./chart-editor-design";
+import {
+  DESIGN_AXES,
+  designAxes,
+  type DesignAxis,
+} from "./chart-design-options.mjs";
+import { ColumnsSection } from "./chart-editor-columns";
 
 export type { ApplyEdit };
 
@@ -175,6 +182,14 @@ export function inspectorTitle(
     return "Headline and subheader";
   if (selection.kind === "source") return "Source line";
   if (selection.kind === "panel") return `${selection.id ?? ""} · Panel`;
+  if (selection.kind === "series") {
+    const series = isCardChart(chart)
+      ? undefined
+      : chartSeries(chart).find((item) => item.key === selection.id);
+    return `${series?.name ?? selection.id ?? ""} · Series`;
+  }
+  if (selection.kind === "axis")
+    return DESIGN_AXES[selection.id as DesignAxis] ?? "Axis";
   if (selection.kind === "mark") {
     const mark = chart.marks.find((item) => item.id === selection.id);
     return mark ? MARK_LABELS[mark.kind] : "Mark";
@@ -430,6 +445,74 @@ function MarkInspector({
   );
 }
 
+/**
+ * A selected series: its name (a value column's name; a series named by the data is renamed in
+ * the data), the emphasis on it, and taking a value column off the chart.
+ */
+function SeriesInspector({
+  chart,
+  seriesKey,
+  apply,
+  onSelect,
+}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect"> & {
+  seriesKey: string;
+}) {
+  const byColumn = chart.encoding.series === null;
+  const column = byColumn
+    ? chart.data.columns.findIndex((item) => item.key === seriesKey)
+    : -1;
+  const from = chart.data.columns.find(
+    (item) => item.key === chart.encoding.series,
+  );
+  return (
+    <>
+      <Setting name="Name">
+        {column >= 0 ? (
+          <TextField
+            label="Name"
+            value={chart.data.columns[column]?.label ?? ""}
+            description="The name of its value column, everywhere the chart shows it."
+            commit={(label) =>
+              apply(
+                (now) => edits.renameColumn(now, column, label),
+                `series.${seriesKey}.name`,
+              )
+            }
+          />
+        ) : (
+          <FieldRow
+            label="Name"
+            description={`Named by the data, in the column ${from?.label ?? ""}. Change it in the Data view.`}
+          >
+            <span data-series-name="">{seriesKey}</span>
+          </FieldRow>
+        )}
+      </Setting>
+      <EmphasisFields
+        chart={chart}
+        emphasis={
+          chart.emphasis.mode === "pick" && chart.emphasis.pick !== seriesKey
+            ? { ...chart.emphasis, mode: "off" }
+            : chart.emphasis
+        }
+        pickLabel="This one"
+        pick={seriesKey}
+        onChange={(emphasis) =>
+          apply((now) => edits.setEmphasis(now, emphasis))
+        }
+      />
+      {column >= 0 && chart.encoding.y.length > 1 ? (
+        <ActionRow
+          onRemove={() => {
+            const y = chart.encoding.y.filter((key) => key !== seriesKey);
+            if (!apply((now) => edits.setEncoding(now, { y }))) onSelect(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function PartInspector({
   chart,
   part,
@@ -651,6 +734,8 @@ function ChartSettings({
   );
   const cards = isCardChart(chart) ? chart : null;
   const parts = partsOf(chart);
+  const drawnSeries = cards ? [] : chartSeries(chart);
+  const chartAxes = cards ? [] : designAxes(chart);
   const [formRefusal, setFormRefusal] = useState<string | null>(null);
   const partDetail = (part: AnyPart) =>
     part.kind === "figure"
@@ -735,6 +820,8 @@ function ChartSettings({
           </Setting>
         </More>
       </Section>
+
+      {cards ? null : <ColumnsSection chart={chart} apply={apply} />}
 
       {cards ? (
         <Section
@@ -893,6 +980,8 @@ function ChartSettings({
               "Emphasis",
               "Rule",
               "Series",
+              "Axis",
+              ...chartAxes.map((axis) => DESIGN_AXES[axis]),
               ...chart.marks.map((mark) => MARK_LABELS[mark.kind]),
             ]}
             end={
@@ -927,6 +1016,28 @@ function ChartSettings({
               </DropdownMenu>
             }
           >
+            <div className="flex flex-col">
+              {chartAxes.map((axis) => (
+                <Setting key={`axis-${axis}`} name="Axis">
+                  <ListRow
+                    kind="Axis"
+                    detail={DESIGN_AXES[axis]}
+                    row={`axis:${axis}`}
+                    onClick={() => onSelect({ kind: "axis", id: axis })}
+                  />
+                </Setting>
+              ))}
+              {drawnSeries.map((item) => (
+                <Setting key={`series-${item.key}`} name="Series">
+                  <ListRow
+                    kind="Series"
+                    detail={item.name}
+                    row={`series:${item.key}`}
+                    onClick={() => onSelect({ kind: "series", id: item.key })}
+                  />
+                </Setting>
+              ))}
+            </div>
             {chart.marks.length > 0 ? (
               <div className="flex flex-col">
                 {chart.marks.map((mark) => (
@@ -992,6 +1103,12 @@ export function ChartInspector(props: ChartInspectorProps) {
       ? partsOf(chart).find((item) => item.id === selection.id)
       : undefined;
   const panelKey = selection?.kind === "panel" ? selection.id : undefined;
+  const seriesKey = selection?.kind === "series" ? selection.id : undefined;
+  const axis =
+    selection?.kind === "axis" &&
+    designAxes(chart).includes(selection.id as DesignAxis)
+      ? (selection.id as DesignAxis)
+      : undefined;
   let body: ReactNode = null;
   if (!selection)
     body = stepId ? (
@@ -1034,6 +1151,18 @@ export function ChartInspector(props: ChartInspectorProps) {
         onSelect={onSelect}
       />
     );
+  else if (seriesKey !== undefined)
+    body = (
+      <SeriesInspector
+        key={seriesKey}
+        chart={chart}
+        seriesKey={seriesKey}
+        apply={apply}
+        onSelect={onSelect}
+      />
+    );
+  else if (axis)
+    body = <AxisFields key={axis} chart={chart} axis={axis} apply={apply} />;
   else if (panelKey !== undefined)
     body = (
       <EmphasisFields

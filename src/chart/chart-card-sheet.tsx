@@ -25,7 +25,7 @@ import {
   type CSSProperties,
 } from "react";
 import { StaticChartPreviewProvider } from "@elabs-ai/components-charts";
-import { StatusBadge } from "@elabs-ai/components-ui";
+import { cn, StatusBadge } from "@elabs-ai/components-ui";
 import { prefersReducedMotion } from "../motion";
 import type { CardChart } from "../spec/chart-card-source.mjs";
 import { CardVisualDrawing } from "./chart-card-forms";
@@ -158,11 +158,14 @@ function Card({
   card,
   still,
   selected,
+  ruled,
   onSelect,
 }: {
   card: CardModel;
   still: boolean;
   selected: boolean;
+  /** A rule above the card: only between cards stacked in one column, never above the first. */
+  ruled: boolean;
   onSelect?: () => void;
 }) {
   const [ref, compact] = useCompact();
@@ -264,7 +267,11 @@ function Card({
       data-card-kind={card.kind}
       data-compact={compact ? "" : undefined}
       data-selected={selected ? "" : undefined}
-      className="@container h-full min-w-0 rounded-sm border-t pt-4"
+      data-ruled={ruled ? "" : undefined}
+      className={cn(
+        "@container h-full min-w-0 rounded-sm",
+        ruled && "border-t pt-4",
+      )}
       style={{ boxShadow: selected ? SHEET_SELECTED_RING : undefined }}
     >
       {onSelect ? (
@@ -359,7 +366,7 @@ export function ChartCardSheet({
           marginTop: model.headline || model.subheader ? 22 : 0,
         }}
       >
-        {model.parts.map((part) =>
+        {model.parts.map((part, index) =>
           part.kind === "card" ? (
             <div
               key={part.id}
@@ -371,6 +378,7 @@ export function ChartCardSheet({
                 card={part.card}
                 still={still}
                 selected={isSheetSelected(selected, "part", part.id)}
+                ruled={phone && index > 0}
                 onSelect={
                   onSelect
                     ? () => onSelect({ kind: "part", id: part.id })

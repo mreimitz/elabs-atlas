@@ -38,5 +38,17 @@ export const SHEET_INK = {
   muted: "var(--chart-foreground-muted, var(--muted-foreground))",
 } as const;
 
+/**
+ * The footer of a sheet (source line, period): smaller than any text of the chart itself and
+ * set apart by a rule and more room, so a reader sees at once it is about the chart, not in it.
+ */
+export const SHEET_FOOTER_CLASS =
+  "border-t text-[11px] leading-4 tracking-wide";
+export const SHEET_FOOTER_STYLE = {
+  marginTop: 28,
+  paddingTop: 10,
+  color: SHEET_INK.muted,
+} as const;
+
 /** The ring of a selected thing. */
 export const SHEET_SELECTED_RING = "0 0 0 2px var(--foreground)";

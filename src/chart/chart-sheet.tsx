@@ -26,6 +26,8 @@ import {
 } from "./chart-sheet-model.mjs";
 import {
   isSheetSelected,
+  SHEET_FOOTER_CLASS,
+  SHEET_FOOTER_STYLE,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
@@ -380,8 +382,8 @@ function DrawnChartSheet({
       {model.source ? (
         <figcaption
           data-part="chart-source"
-          className="border-t text-xs leading-4"
-          style={{ marginTop: 16, paddingTop: 10, color: SHEET_INK.muted }}
+          className={SHEET_FOOTER_CLASS}
+          style={SHEET_FOOTER_STYLE}
         >
           {sourceEdit ? (
             editor(sourceEdit)

@@ -45,6 +45,8 @@ import {
 import type { SheetWidth } from "./chart-sheet-model.mjs";
 import {
   isSheetSelected,
+  SHEET_FOOTER_CLASS,
+  SHEET_FOOTER_STYLE,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
@@ -404,8 +406,11 @@ export function ChartCardSheet({
       {model.source || model.period ? (
         <figcaption
           data-part="chart-source"
-          className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 border-t text-xs leading-4"
-          style={{ marginTop: 20, paddingTop: 10, ...muted }}
+          className={cn(
+            "flex flex-wrap justify-between gap-x-4 gap-y-0.5",
+            SHEET_FOOTER_CLASS,
+          )}
+          style={SHEET_FOOTER_STYLE}
         >
           {model.source ? (
             <SheetThing kind="source" {...select}>

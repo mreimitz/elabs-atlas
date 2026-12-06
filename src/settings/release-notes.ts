@@ -54,6 +54,24 @@ export interface ReleaseNote {
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     date: "2026-12-06",
+    title: "Whiteboards and charts",
+    changes: [
+      {
+        type: "new",
+        text: "Create a whiteboard from the Create dialog, blank or from a starter. Whiteboards are found by search, keep their history, can be proposed for review, and open read-only on desktop and phone.",
+      },
+      {
+        type: "new",
+        text: "Create a chart from the Create dialog. A chart, or a set of key-figure cards, appears on its own page, is found by search and keeps its history.",
+      },
+      {
+        type: "new",
+        text: "AI assistants connected to Atlas can read and write whiteboards and charts. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
+      },
+    ],
+  },
+  {
+    date: "2026-12-06",
     version: "1.261206.75929",
     title: "A calmer document reader and finer print control",
     changes: [

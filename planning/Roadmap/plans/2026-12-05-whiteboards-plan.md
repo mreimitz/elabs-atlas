@@ -75,8 +75,8 @@ Every acceptance table uses these names. The fixtures and the generator are buil
 | **Outsider** | A person with no access to the board's folder | same |
 | **Admin** | A workspace administrator who grants and removes access during a test | same |
 | `wb-small` | 12 objects, 2 frames | Seeded per test |
-| `wb-representative` | 100 objects, 20 placements, 8 steps | `tests/fixtures/whiteboards/representative-v1.yaml`, generated with seed 40 by `scripts/tests/fixtures/whiteboard-boards.mjs` |
-| `wb-stress` | 500 objects, 50 images | `stress-v1.yaml`, seed 41 |
+| `wb-representative` | 100 objects, 20 placements, 8 steps | `tests/fixtures/whiteboards/representative-v2.yaml`, generated with seed 40 by `scripts/tests/fixtures/whiteboard-boards.mjs` |
+| `wb-stress` | 500 objects, 50 images | `stress-v2.yaml`, seed 41 |
 | `src-diagram`, `src-doc`, `src-image`, `src-story`, `src-restricted` | Sources placed on a board; Reader cannot read the last | DG-537 |
 | `wb-placed`, `wb-walk`, `wb-zero` | `wb-small` with the five sources placed; the same plus a Bento layout and three steps; a board with an overview and no steps | DG-537, DG-539 |
 | `story-wb`, `doc-embeds` | A Story with a board scene between two text scenes; a Document with six board embeds | DG-539, DG-540 |

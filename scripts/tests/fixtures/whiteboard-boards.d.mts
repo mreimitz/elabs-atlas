@@ -1,0 +1,10 @@
+export const SEEDS: Record<string, number>;
+export const ANCHOR_SET: string[];
+export const ARROW_SET: string[];
+export const COLOR_ROLES: string[];
+export function assertBoard(board: unknown): void;
+export function assertFinalShape(board: unknown): void;
+export function boardObject(name: string): unknown;
+export function boardYaml(name: string): string;
+export function whiteboardYaml(board: unknown): string;
+export function fixtureFile(name: string): string;

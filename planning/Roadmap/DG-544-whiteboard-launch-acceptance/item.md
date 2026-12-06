@@ -50,7 +50,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 ## Affected interfaces
 
 - `scripts/tests/managed-e2e-browser.mjs`: the Whiteboard walk steps of the earlier items, run together on the integrated build, plus one new journey step `whiteboardJourneyWalk`.
-- `scripts/tests/whiteboard-timing.mjs` and the fixtures `tests/fixtures/whiteboards/representative-v1.yaml` and `stress-v1.yaml` from [DG-532](/Roadmap/DG-532-whiteboard-editor-study/item.md), unchanged since the study (a changed fixture gets a new version and a new baseline).
+- `scripts/tests/whiteboard-timing.mjs` and the fixtures `tests/fixtures/whiteboards/representative-v2.yaml` and `stress-v2.yaml` from [DG-532](/Roadmap/DG-532-whiteboard-editor-study/item.md), unchanged since the study (a changed fixture gets a new version and a new baseline).
 - `scripts/load-managed.mjs` for the HTTP side (board read, save, search) under the DG-62 budgets; it measures no frames.
 - The hosted deployment's render service ([DG-382](/Roadmap/DG-382-render-service-in-deployment/item.md)).
 - Results are recorded as a finding in `docs/findings/` and a release note, written when the item is built.

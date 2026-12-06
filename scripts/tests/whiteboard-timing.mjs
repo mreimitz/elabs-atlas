@@ -1,0 +1,926 @@
+/**
+ * DG-532 timing harness for the whiteboard editor study (acceptance S2, S3, S5, S9). It starts its
+ * own throwaway hosted Atlas (`pnpm dev:managed --ephemeral --port 0 --json`: no `--db-port`, never
+ * port 6181), signs in, opens the study (`?wb-study=<fixture>` on a hosted document), and measures:
+ *
+ * - `open`: a cold open (a new browser context with only the sign-in carried over, so an empty
+ *   HTTP cache) to the study's `wb-study:select-ready` mark, in two series: `route` (the app is
+ *   loaded; the hash route to the document is set; the route-start mark to select-ready) and `cold`
+ *   (navigation start to select-ready, which includes the dev server's unbundled app boot).
+ * - `gesture`: the frame interval during pan, zoom, drag, marquee and resize. `requestAnimationFrame`
+ *   gaps (the method of `craftProofWalk` step A19 in managed-e2e-browser.mjs) over the window from
+ *   the first to the last pointer (or wheel) event of the scripted gesture, plus long tasks in it.
+ *   One pointer event is sent per animation frame, as a 60 Hz input does.
+ * - `feedback`: input to first visible feedback per discrete action (select, key move, drag begin,
+ *   create, type: one character into a sticky being edited): the input event's `timeStamp` to the
+ *   second animation frame after the first DOM mutation it causes, or after its `input` event for
+ *   typing, whose text changes no DOM node (the convention of story-present-timing.mjs).
+ *
+ *   node scripts/tests/whiteboard-timing.mjs [options]
+ *     --fixture wb-small,representative-v2,stress-v2   boards (default representative-v2)
+ *     --theme light,dark                               themes (default light)
+ *     --zoom 0.25,1,4                                  gesture zoom levels (default 1)
+ *     --gestures pan,zoom,drag,marquee,resize          (default all five)
+ *     --reps 5               gesture runs per fixture, theme, zoom and gesture (default 5)
+ *     --gesture-ms 3600      length of one gesture (200 frames at 60 Hz need 3333 ms)
+ *     --opens 40             cold opens per fixture and theme (default 40)
+ *     --feedback-samples 50  samples per discrete action (default 50)
+ *     --rtt 50               emulated round trip in ms, 0 for none (default 50; browser network conditions)
+ *     --rtt-scope all|api    all requests (default) or only /api/ requests (a routed delay)
+ *     --delay GET:/api/v1/documents:1500   routed delay (repeatable); the planted open regression
+ *     --plant busy100|snap-offset          add `&wb-plant=` to the study URL (planted regression)
+ *     --hold-previews 20     S3: hold the preview reads of the board's first 20 placements
+ *                            unresolved (a routed hold) for the page's life (default 0; the
+ *                            feedback run stops if fewer tiles than that are loading)
+ *     --only open,gesture,feedback         what to measure (default all three)
+ *     --open-mode route,cold   `route`: app loaded, hash route to the document to select-ready;
+ *                              `cold`: navigation start to select-ready (default both)
+ *     --label name           output name: <out>/harness-<name>.json (default: clean or the plant)
+ *     --out dir              default .local/evidence/DG-532
+ *     --trace                record one Chrome trace per fixture, theme and zoom of the gestures
+ *     ATLAS_E2E_CPU_SLOWDOWN=4  (environment) CPU slowdown rate
+ *
+ * Targets (item DG-532, proposed defaults; override only to record a different threshold):
+ *   --target-open 2000, --target-frame 20 (stress: 33), --target-feedback 50 (ms, p95).
+ * A p95 is nearest-rank over the pooled samples; the worst single run is reported beside it.
+ * Minimums (item): 5 runs with at least 200 frames each per gesture, 40 opens, 50 feedback samples.
+ * A check is `pass`, `fail` or `not-enough-samples`: below the minimum it is never a pass, and a
+ * value over the target is a fail whatever the sample count (a failure cannot hide behind it).
+ *
+ * Output: `harness-<label>.json` (meta: device, browser, viewport, refresh rate, commit, round trip;
+ * every sample; the checks) and a summary on stdout. Exit 0 when every check passes, 1 when any
+ * fails, 3 when none fails but one lacks samples.
+ */
+import { cpus, loadavg, platform, release, totalmem, arch } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
+import {
+  fixtureBoard,
+  heldAssets,
+  isHeldPreviewRead,
+  parseHoldPreviews,
+  withUuidAssets,
+} from "./helpers/whiteboard-hold-previews.mjs";
+import { whiteboardYaml } from "./fixtures/whiteboard-boards.mjs";
+import {
+  CANVAS_NAME,
+  frames,
+  launchBrowser,
+  percentile,
+  round,
+  verdict,
+  firstDocumentId,
+  nodeCentre,
+  openContext,
+  runFacts,
+  setZoom,
+  signIn,
+  startStudyServer,
+  studyUrl,
+  throttle,
+  waitSelectReady,
+} from "./helpers/whiteboard-study-host.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+const { values } = parseArgs({
+  options: {
+    fixture: { type: "string", default: "representative-v2" },
+    theme: { type: "string", default: "light" },
+    zoom: { type: "string", default: "1" },
+    gestures: { type: "string", default: "pan,zoom,drag,marquee,resize" },
+    reps: { type: "string", default: "5" },
+    "gesture-ms": { type: "string", default: "3600" },
+    opens: { type: "string", default: "40" },
+    "feedback-samples": { type: "string", default: "50" },
+    rtt: { type: "string", default: "50" },
+    "rtt-scope": { type: "string", default: "all" },
+    delay: { type: "string", multiple: true, default: [] },
+    plant: { type: "string" },
+    "hold-previews": { type: "string", default: "0" },
+    only: { type: "string", default: "open,gesture,feedback" },
+    label: { type: "string" },
+    out: { type: "string", default: join(root, ".local/evidence/DG-532") },
+    trace: { type: "boolean", default: false },
+    "open-mode": { type: "string", default: "route,cold" },
+    "target-open": { type: "string", default: "2000" },
+    "target-frame": { type: "string" },
+    "target-feedback": { type: "string", default: "50" },
+  },
+});
+const list = (text) => text.split(",").filter(Boolean);
+const config = {
+  fixtures: list(values.fixture),
+  themes: list(values.theme),
+  zooms: list(values.zoom).map(Number),
+  gestures: list(values.gestures),
+  reps: Number(values.reps),
+  gestureMs: Number(values["gesture-ms"]),
+  opens: Number(values.opens),
+  feedbackSamples: Number(values["feedback-samples"]),
+  rtt: Number(values.rtt),
+  rttScope: values["rtt-scope"],
+  delays: values.delay.map((text) => {
+    const [method, path, ms] = text.split(/:(?=\/)|:(?=\d+$)/);
+    return { method, path, ms: Number(ms) };
+  }),
+  plant: values.plant ?? null,
+  holdPreviews: parseHoldPreviews(values["hold-previews"]),
+  only: list(values.only),
+  openModes: list(values["open-mode"]),
+  cpuSlowdown: Number(process.env.ATLAS_E2E_CPU_SLOWDOWN) || 1,
+  trace: values.trace,
+};
+const MIN = { runs: 5, frames: 200, opens: 40, feedback: 50 };
+const targetFrame = (fixture) =>
+  Number(values["target-frame"] ?? (fixture === "stress-v2" ? 33 : 20));
+const TARGET = {
+  open: Number(values["target-open"]),
+  feedback: Number(values["target-feedback"]),
+};
+const label = values.label ?? config.plant ?? "clean";
+await mkdir(values.out, { recursive: true });
+
+const checks = [];
+const addCheck = (check) => {
+  checks.push(check);
+  console.log(
+    `${check.status.toUpperCase().padEnd(18)} ${check.name}: p95 ${check.p95}${check.unit} (target ${check.target}${check.unit}), n=${check.n}${check.worstRun === undefined ? "" : `, worst run ${check.worstRun}${check.unit}`}${check.note ? ` [${check.note}]` : ""}`,
+  );
+};
+
+/** A run is `loaded` when the 1-minute load average is over this at the start or the end. */
+export const LOADED_ABOVE = 4;
+
+async function main() {
+  const loadAtStart = round(loadavg()[0]);
+  const server = await startStudyServer({
+    logFile: join(values.out, `harness-${label}-server.log`),
+  });
+  const browser = await launchBrowser();
+  const results = { opens: [], gestures: [], feedback: [] };
+  let meta;
+  try {
+    const setup = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const person = server.users.find((u) => u.key === "bea") ?? server.users[0];
+    const home = await signIn(setup, server.origin, person.displayName);
+    const docId = await firstDocumentId(home);
+    const storageState = await setup.storageState();
+    // S3 (`--hold-previews`): each fixture as a hosted whiteboard whose assets are UUIDs, so its
+    // preview reads are sent and can be held (see the helper's note).
+    const hosted = new Map();
+    for (const fixture of config.holdPreviews ? config.fixtures : []) {
+      const board = withUuidAssets(fixtureBoard(fixture));
+      const id = await storeWhiteboard(home, `${fixture} held previews`, board);
+      hosted.set(fixture, { id, board });
+    }
+    await setup.close();
+
+    const urlFor = (fixture) => {
+      const url = new URL(
+        studyUrl(server.origin, docId, {
+          board: fixture,
+          plant: config.plant ?? undefined,
+        }),
+      );
+      if (hosted.has(fixture))
+        url.searchParams.set("wb-board", hosted.get(fixture).id);
+      return url.href;
+    };
+
+    /**
+     * Routed delays (`--delay`), the `api` scope of the emulated round trip, and the held preview
+     * reads (`--hold-previews`; never answered, so `held` counts the reads still unresolved).
+     */
+    async function routes(page, fixture) {
+      const wanted = [...config.delays];
+      if (config.rtt > 0 && config.rttScope === "api")
+        wanted.push({ method: "*", path: "/api/", ms: config.rtt });
+      const hold = config.holdPreviews
+        ? heldAssets(hosted.get(fixture).board, config.holdPreviews)
+        : null;
+      const held = { count: 0, seen: [] };
+      if (wanted.length === 0 && !hold) return held;
+      await page.route("**/api/**", async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (hold && held.seen.length < 40)
+          held.seen.push(`${request.method()} ${path}`);
+        if (hold && isHeldPreviewRead(request.method(), path, hold)) {
+          held.count += 1;
+          return; // Held: no answer while the page lives.
+        }
+        let wait = 0;
+        for (const d of wanted)
+          if (
+            (d.method === "*" || d.method === request.method()) &&
+            path.startsWith(d.path)
+          )
+            wait += d.ms;
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        await route.continue();
+      });
+      return held;
+    }
+
+    async function openPage(fixture, theme, { cold = false } = {}) {
+      const context = await openContext(browser, storageState, { theme });
+      const page = await context.newPage();
+      await throttle(page, {
+        cpuSlowdown: config.cpuSlowdown,
+        roundTripMs: config.rttScope === "all" ? config.rtt : 0,
+      });
+      const held = await routes(page, fixture);
+      await page.goto(urlFor(fixture), { waitUntil: "commit" });
+      const marks = await waitSelectReady(page);
+      if (!cold) await frames(page, 5);
+      return { context, page, marks, held };
+    }
+
+    const facts = async (page) => {
+      // Idle refresh: the median animation-frame gap over half a second.
+      const refresh = await page.evaluate(
+        () =>
+          new Promise((done) => {
+            const times = [];
+            const tick = (t) => {
+              times.push(t);
+              if (times.length < 40) requestAnimationFrame(tick);
+              else {
+                const gaps = times
+                  .slice(1)
+                  .map((x, i) => x - times[i])
+                  .sort((a, b) => a - b);
+                done(gaps[Math.floor(gaps.length / 2)]);
+              }
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+      return {
+        idleFrameMs: round(refresh),
+        refreshHz: Math.round(1000 / refresh),
+        scheme: await page.evaluate(
+          () => document.documentElement.dataset.colorScheme,
+        ),
+        userAgent: await page.evaluate(() => navigator.userAgent),
+      };
+    };
+
+    /** Measured round trip of a tiny same-origin request, with the throttle in place. */
+    const measureRoundTrip = (page) =>
+      page.evaluate(async () => {
+        const times = [];
+        for (let i = 0; i < 8; i++) {
+          const t = performance.now();
+          await fetch(`/api/v1/me/published?limit=1&r=${i}`, {
+            cache: "no-store",
+          });
+          times.push(performance.now() - t);
+        }
+        times.sort((a, b) => a - b);
+        return times[Math.floor(times.length / 2)];
+      });
+
+    // ---- Board open ----------------------------------------------------------------------------
+    // `route`: the app is loaded (home); the hash route to the document is set and the study opens,
+    // so the document request, the study chunk and the board draw are all inside the window: from
+    // the harness's route-start mark to `wb-study:select-ready`. `cold`: navigation start to the
+    // same mark (the dev server's unbundled app boot is inside it, which a production bundle is not).
+    if (config.only.includes("open"))
+      for (const fixture of config.fixtures)
+        for (const theme of config.themes)
+          for (const mode of config.openModes) {
+            const times = [];
+            for (let i = 0; i < config.opens; i++) {
+              const context = await openContext(browser, storageState, {
+                theme,
+              });
+              const page = await context.newPage();
+              await throttle(page, {
+                cpuSlowdown: config.cpuSlowdown,
+                roundTripMs: config.rttScope === "all" ? config.rtt : 0,
+              });
+              await routes(page);
+              if (mode === "cold") {
+                await page.goto(urlFor(fixture), { waitUntil: "commit" });
+                const marks = await waitSelectReady(page);
+                times.push(marks["wb-study:select-ready"]);
+              } else {
+                const query = new URL(urlFor(fixture)).search;
+                await page.goto(`${server.origin}/${query}`, {
+                  waitUntil: "domcontentloaded",
+                });
+                await page
+                  .getByText(/^Welcome, /)
+                  .waitFor({ state: "visible", timeout: 120000 });
+                await frames(page, 5);
+                await page.evaluate((id) => {
+                  performance.mark("wb-harness:route-start");
+                  location.hash = `#m/doc/${id}`;
+                }, docId);
+                const marks = await waitSelectReady(page);
+                const start = await page.evaluate(
+                  () =>
+                    performance.getEntriesByName("wb-harness:route-start")[0]
+                      .startTime,
+                );
+                times.push(marks["wb-study:select-ready"] - start);
+              }
+              await context.close();
+            }
+            results.opens.push({ fixture, theme, mode, times });
+            const p95 = percentile(times, 0.95);
+            addCheck({
+              name: `open ${mode} ${fixture} ${theme}`,
+              kind: "open",
+              unit: "ms",
+              target: TARGET.open,
+              p95: round(p95),
+              n: times.length,
+              worstRun: round(Math.max(...times)),
+              status: verdict(p95, TARGET.open, times.length >= MIN.opens),
+            });
+          }
+
+    // ---- Gestures and feedback on one warm page per fixture and theme ----------------------------
+    const needPage =
+      config.only.includes("gesture") || config.only.includes("feedback");
+    for (const fixture of needPage ? config.fixtures : [])
+      for (const theme of config.themes) {
+        const { context, page, held } = await openPage(fixture, theme);
+        const pageFacts = await facts(page);
+        const roundTripMeasured = round(await measureRoundTrip(page));
+        meta ??= {
+          pageFacts,
+          roundTripMeasured,
+        };
+        meta.pageFacts = pageFacts;
+        if (pageFacts.scheme !== theme)
+          throw new Error(
+            `the page draws in ${pageFacts.scheme}, not ${theme}: the theme key did not take`,
+          );
+        await installRecorders(page);
+        const canvas = page.getByRole("application", { name: CANVAS_NAME });
+        const objects = await page.evaluate(() =>
+          [...document.querySelectorAll(".react-flow__node")].map((n) =>
+            n.getAttribute("data-id"),
+          ),
+        );
+        const subject =
+          ["n3", "st1", "st2", "n1", "sh1"].find((id) =>
+            objects.includes(id),
+          ) ?? objects[0];
+
+        if (config.only.includes("gesture"))
+          for (const zoom of config.zooms) {
+            const tracePath = join(
+              values.out,
+              `harness-${label}-${fixture}-${theme}-z${zoom}.trace.json`,
+            );
+            if (config.trace)
+              await browser.startTracing(page, { path: tracePath });
+            for (const gesture of config.gestures) {
+              const runs = [];
+              for (let rep = 0; rep < config.reps; rep++) {
+                const run = await runGesture(
+                  page,
+                  canvas,
+                  gesture,
+                  zoom,
+                  subject,
+                );
+                runs.push(run);
+                if (run.skipped) break;
+              }
+              const entry = { fixture, theme, zoom, gesture, runs };
+              results.gestures.push(entry);
+              const live = runs.filter((r) => !r.skipped);
+              const pooled = live.flatMap((r) => r.gaps);
+              const p95 = percentile(pooled, 0.95);
+              const target = targetFrame(fixture);
+              const enough =
+                live.length >= MIN.runs &&
+                live.every((r) => r.gaps.length + 1 >= MIN.frames);
+              addCheck({
+                name: `frame interval ${gesture} ${fixture} ${theme} zoom ${zoom}`,
+                kind: "frame",
+                unit: "ms",
+                target,
+                p95: round(p95),
+                n: pooled.length,
+                worstRun: round(
+                  Math.max(
+                    0,
+                    ...live.map((r) => percentile(r.gaps, 0.95) ?? 0),
+                  ),
+                ),
+                longTasks: live.reduce((n, r) => n + r.longTasks.length, 0),
+                worstLongTaskMs: round(
+                  Math.max(
+                    0,
+                    ...live.flatMap((r) => r.longTasks.map((t) => t.duration)),
+                  ),
+                ),
+                status:
+                  live.length === 0
+                    ? "not-enough-samples"
+                    : verdict(p95, target, enough),
+                note:
+                  live.length === 0
+                    ? runs[0]?.skipped
+                    : enough
+                      ? undefined
+                      : `runs ${live.length}/${MIN.runs}, frames per run min ${Math.min(...live.map((r) => r.gaps.length + 1))}/${MIN.frames}`,
+              });
+            }
+            if (config.trace) await browser.stopTracing();
+          }
+
+        if (config.only.includes("feedback")) {
+          await setZoom(
+            page,
+            1,
+            (await nodeCentre(page, subject)) ?? undefined,
+          );
+          if (config.holdPreviews) {
+            // S3: the previews are still held when the actions are measured.
+            const loading = await page
+              .locator('[data-preview="loading"]')
+              .count();
+            console.log(
+              `held previews: ${loading} tiles loading, ${held.count} reads held unresolved`,
+            );
+            if (loading < config.holdPreviews || held.count === 0)
+              throw new Error(
+                `--hold-previews ${config.holdPreviews}: only ${loading} tiles are loading (${held.count} reads held); the hold did not take. Tiles: ${JSON.stringify(
+                  await page.evaluate(() =>
+                    [...document.querySelectorAll("[data-preview]")].map((t) =>
+                      t.getAttribute("data-preview"),
+                    ),
+                  ),
+                )}; API reads seen: ${held.seen.join(", ")}`,
+              );
+          }
+          for (const action of [
+            "select",
+            "key-move",
+            "drag-begin",
+            "create",
+            "type",
+          ]) {
+            const samples = await feedbackSamples(page, canvas, action);
+            results.feedback.push({ fixture, theme, action, samples });
+            const p95 = percentile(samples, 0.95);
+            addCheck({
+              name: `feedback ${action} ${fixture} ${theme}${config.holdPreviews ? ` held-previews ${config.holdPreviews}` : ""}`,
+              kind: "feedback",
+              unit: "ms",
+              target: TARGET.feedback,
+              p95: round(p95),
+              n: samples.length,
+              worstRun: round(Math.max(0, ...samples)),
+              status: verdict(
+                p95,
+                TARGET.feedback,
+                samples.length >= MIN.feedback,
+              ),
+            });
+          }
+        }
+        await context.close();
+      }
+
+    // ---- Output ----------------------------------------------------------------------------------
+    const browserVersion = browser.version();
+    const failed = checks.filter((c) => c.status === "fail");
+    const lacking = checks.filter((c) => c.status === "not-enough-samples");
+    meta = {
+      ...(meta ?? {}),
+      startedAt: new Date().toISOString(),
+      device: {
+        platform: `${platform()} ${release()} ${arch()}`,
+        cpu: cpus()[0]?.model,
+        cores: cpus().length,
+        memoryGiB: Math.round(totalmem() / 2 ** 30),
+        loadAverage1m: round(loadavg()[0]),
+        loadAverage1mAtStart: loadAtStart,
+        loadAverage1mAtEnd: round(loadavg()[0]),
+        loaded: loadAtStart > LOADED_ABOVE || loadavg()[0] > LOADED_ABOVE,
+      },
+      browser: `Chromium ${browserVersion} (Playwright, headless)`,
+      viewport: { width: 1440, height: 900 },
+      ...runFacts(),
+      roundTrip: {
+        emulatedMs: config.rtt,
+        scope: config.rttScope,
+        measuredMs: meta?.roundTripMeasured ?? null,
+        note: "Chromium network-condition latency is the whole request-to-headers time (25 ms each way at 50).",
+      },
+      cpuSlowdown: config.cpuSlowdown,
+      minimums: MIN,
+      config,
+      node: process.version,
+    };
+    const file = join(values.out, `harness-${label}.json`);
+    await writeFile(
+      file,
+      `${JSON.stringify({ meta, checks, results }, null, 1)}\n`,
+    );
+    console.log(
+      `\n${checks.length} checks: ${checks.length - failed.length - lacking.length} pass, ${failed.length} fail, ${lacking.length} not enough samples`,
+    );
+    console.log(
+      `device ${meta.device.cpu}, ${meta.browser}, viewport 1440x900, refresh ${meta.pageFacts?.refreshHz ?? "n/a"} Hz, commit ${meta.commit}${meta.dirty ? " (dirty)" : ""}, round trip emulated ${config.rtt} ms measured ${meta.roundTrip.measuredMs ?? "n/a"} ms, cpu x${config.cpuSlowdown}`,
+    );
+    if (meta.device.loaded)
+      console.log(
+        `LOADED RUN: 1-minute load average ${meta.device.loadAverage1mAtStart} at the start, ${meta.device.loadAverage1mAtEnd} at the end (over ${LOADED_ABOVE}); this is not a baseline`,
+      );
+    console.log(`wrote ${file}`);
+    process.exitCode = failed.length ? 1 : lacking.length ? 3 : 0;
+  } finally {
+    await browser.close();
+    const stopped = await server.stop();
+    if (stopped?.code && stopped.code !== 0 && stopped.code !== 130)
+      console.error(`server stop: ${JSON.stringify(stopped)}`);
+  }
+}
+
+// ---- In-page recorders and drivers ------------------------------------------------------------
+
+/** Frame times, long tasks, the first and last pointer or wheel event, and the feedback probe. */
+async function installRecorders(page) {
+  await page.evaluate(() => {
+    const rec = (window.__wb = {
+      frames: [],
+      tasks: [],
+      first: null,
+      last: null,
+      armed: false,
+      fbInput: null,
+      fbResult: null,
+      fbWatching: false,
+      fbMoveOnly: false,
+    });
+    const tick = (t) => {
+      rec.frames.push(t);
+      if (rec.frames.length > 20000) rec.frames.splice(0, 10000);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries())
+        rec.tasks.push({ start: e.startTime, duration: e.duration });
+    }).observe({ type: "longtask" });
+    const motion = (event) => {
+      if (!rec.armed) return;
+      rec.first ??= event.timeStamp;
+      rec.last = event.timeStamp;
+    };
+    addEventListener("pointermove", motion, true);
+    addEventListener("wheel", motion, true);
+    // Feedback: the input's timestamp, then the second frame after the first DOM change.
+    const input = (event) => {
+      if (!rec.fbWatching || rec.fbInput !== null) return;
+      if (rec.fbMoveOnly && event.type !== "pointermove") return;
+      rec.fbInput = event.timeStamp;
+    };
+    for (const type of ["pointerdown", "pointermove", "keydown"])
+      addEventListener(type, input, true);
+    // Typing changes a textarea's value, which no DOM mutation reports: its `input` event is the
+    // change, painted on the frames after it.
+    addEventListener(
+      "input",
+      () => {
+        if (!rec.fbWatching || rec.fbInput === null || rec.fbResult !== null)
+          return;
+        rec.fbResult = -1;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            rec.fbResult = performance.now();
+          }),
+        );
+      },
+      true,
+    );
+    const root = document.querySelector('[data-slot="whiteboard-study"]');
+    new MutationObserver(() => {
+      if (!rec.fbWatching || rec.fbInput === null || rec.fbResult !== null)
+        return;
+      rec.fbResult = -1;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          rec.fbResult = performance.now();
+        }),
+      );
+    }).observe(root, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+}
+
+/** A point of the pane (no node or control over it), scanning from the bottom right. */
+const panePoint = (page) =>
+  page.evaluate(() => {
+    const r = document.querySelector(".react-flow").getBoundingClientRect();
+    for (let y = r.bottom - 120; y > r.top + 40; y -= 30)
+      for (let x = r.right - 160; x > r.left + 40; x -= 30) {
+        const el = document.elementFromPoint(x, y);
+        if (el?.classList.contains("react-flow__pane")) return { x, y };
+      }
+    return null;
+  });
+
+/** Brings `id` into view at `zoom` and returns its screen centre. */
+async function prepare(page, canvas, zoom, id) {
+  await canvas.focus();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+1");
+  await frames(page, 3);
+  // Selecting from the outline keeps the object in view at 100% (it centres it when it is off).
+  await page
+    .getByRole("button", { name: new RegExp(`: ${id}$|${id}`) })
+    .first()
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  await frames(page, 3);
+  const at = await nodeCentre(page, id);
+  await setZoom(page, zoom, at ?? undefined);
+  return nodeCentre(page, id);
+}
+
+/** One scripted gesture; one pointer or wheel event per animation frame for `gestureMs`. */
+async function runGesture(page, canvas, gesture, zoom, subject) {
+  const at = await prepare(page, canvas, zoom, subject);
+  if (!at) return { skipped: `object ${subject} is not drawn` };
+  let start = at;
+  let press = true;
+  let after = async () => {};
+  if (gesture === "marquee" || gesture === "pan") {
+    start = await panePoint(page);
+    if (!start) return { skipped: "no empty pane point to start from" };
+    if (gesture === "pan") {
+      await page.keyboard.press("h");
+      after = async () => page.keyboard.press("v");
+    }
+  }
+  if (gesture === "resize") {
+    // Select the object by clicking it, so its resize handles are drawn.
+    await page.mouse.click(at.x, at.y);
+    await frames(page, 3);
+    const handle = page
+      .locator(".react-flow__resize-control.handle.bottom.right")
+      .first();
+    const box = await handle
+      .waitFor({ timeout: 5000 })
+      .then(() => handle.boundingBox())
+      .catch(() => null);
+    if (!box) return { skipped: "no resize handle (object not selected)" };
+    start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  const radius = 90;
+  const ms = config.gestureMs;
+  await page.evaluate(() => {
+    const rec = window.__wb;
+    rec.first = null;
+    rec.last = null;
+    rec.armed = true;
+  });
+  const t0 = Date.now();
+  const place = (t) => {
+    const a = (t / 1200) * 2 * Math.PI;
+    if (gesture === "marquee")
+      return {
+        x: start.x - 140 + 60 * Math.sin(a) - 60,
+        y: start.y - 100 + 40 * Math.cos(a) - 40,
+      };
+    if (gesture === "resize")
+      return {
+        x: start.x + 40 + 30 * Math.sin(a),
+        y: start.y + 30 + 20 * Math.cos(a),
+      };
+    return {
+      x: start.x + radius * Math.sin(a),
+      y: start.y + (radius * (1 - Math.cos(a))) / 2,
+    };
+  };
+  if (gesture === "zoom") {
+    await page.keyboard.down("Control");
+    let sign = 1;
+    let lastFlip = 0;
+    while (Date.now() - t0 < ms) {
+      const t = Date.now() - t0;
+      if (t - lastFlip > 600) {
+        sign = -sign;
+        lastFlip = t;
+      }
+      await page.mouse.wheel(0, sign * 12);
+      await frames(page, 1);
+    }
+    await page.keyboard.up("Control");
+  } else {
+    const p0 = place(0);
+    await page.mouse.move(p0.x, p0.y);
+    if (press) await page.mouse.down({ button: "left" });
+    while (Date.now() - t0 < ms) {
+      const p = place(Date.now() - t0);
+      await page.mouse.move(p.x, p.y);
+      await frames(page, 1);
+    }
+    await page.mouse.up({ button: "left" });
+    await after();
+  }
+  const data = await page.evaluate(() => {
+    const rec = window.__wb;
+    rec.armed = false;
+    const inWindow = rec.frames.filter((t) => t >= rec.first && t <= rec.last);
+    return {
+      first: rec.first,
+      last: rec.last,
+      frames: inWindow,
+      tasks: rec.tasks.filter(
+        (t) => t.start + t.duration >= rec.first && t.start <= rec.last,
+      ),
+      gestureMark: performance
+        .getEntriesByName("wb-study:gesture")
+        .slice(-1)
+        .map((m) => m.duration)[0],
+    };
+  });
+  await page.keyboard.press("Control+z").catch(() => {});
+  await frames(page, 2);
+  if (data.first === null)
+    return { skipped: "the gesture sent no pointer or wheel event" };
+  const gaps = data.frames.slice(1).map((t, i) => t - data.frames[i]);
+  return {
+    windowMs: round(data.last - data.first),
+    gaps: gaps.map(round),
+    longTasks: data.tasks.map((t) => ({
+      start: round(t.start),
+      duration: round(t.duration),
+    })),
+    studyMarkGestureMs:
+      data.gestureMark === undefined ? null : round(data.gestureMark),
+  };
+}
+
+/** Stores `board` as a hosted whiteboard in the person's Personal space; returns its ID. */
+async function storeWhiteboard(page, title, board) {
+  const made = await page.evaluate(
+    async ({ title, yaml }) => {
+      const csrf = (
+        await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
+      ).token;
+      const root = (
+        await (await fetch("/api/v1/personal", { cache: "no-store" })).json()
+      ).root.id;
+      const response = await fetch("/api/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          folderId: root,
+          title,
+          kind: "whiteboard",
+          yaml,
+          schemaVersion: "1",
+          dependencySelections: [],
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    { title, yaml: whiteboardYaml(board) },
+  );
+  if (made.status !== 201)
+    throw new Error(
+      `storing the held-previews board failed: ${made.status} ${made.body?.code ?? ""}`,
+    );
+  return made.body.id;
+}
+
+/** Input-to-first-visible-feedback samples for one discrete action. */
+async function feedbackSamples(page, canvas, action) {
+  const samples = [];
+  // Two clickable objects whose centres are really theirs (not covered by a frame).
+  const clickable = await page.evaluate(() => {
+    const out = [];
+    const r = document.querySelector(".react-flow").getBoundingClientRect();
+    for (const n of document.querySelectorAll(".react-flow__node")) {
+      const b = n.getBoundingClientRect();
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      if (
+        x < r.left + 20 ||
+        x > r.right - 20 ||
+        y < r.top + 20 ||
+        y > r.bottom - 20
+      )
+        continue;
+      if (document.elementFromPoint(x, y)?.closest(".react-flow__node") === n)
+        out.push({ id: n.getAttribute("data-id"), x, y });
+    }
+    return out;
+  });
+  const targets = clickable.filter((c) => !/^f|^fr/.test(c.id)).slice(0, 2);
+  if (targets.length < 2)
+    targets.push(...clickable.slice(0, 2 - targets.length));
+  const arm = (moveOnly = false) =>
+    page.evaluate((moveOnly) => {
+      const rec = window.__wb;
+      rec.fbInput = null;
+      rec.fbResult = null;
+      rec.fbMoveOnly = moveOnly;
+      rec.fbWatching = true;
+    }, moveOnly);
+  const collect = async () => {
+    await page.waitForFunction(
+      () => window.__wb.fbResult !== null && window.__wb.fbResult > 0,
+      undefined,
+      { timeout: 10000 },
+    );
+    const { input, result } = await page.evaluate(() => {
+      const rec = window.__wb;
+      rec.fbWatching = false;
+      return { input: rec.fbInput, result: rec.fbResult };
+    });
+    return result - input;
+  };
+  await canvas.focus();
+  for (let i = 0; i < config.feedbackSamples; i++) {
+    const a = targets[0];
+    const b = targets[0];
+    try {
+      if (action === "select") {
+        // Start from an empty selection: click empty canvas, then press the object.
+        const empty = await panePoint(page);
+        if (empty) await page.mouse.click(empty.x, empty.y);
+        await frames(page, 3);
+        await page.mouse.move(a.x, a.y);
+        await frames(page, 2);
+        await arm();
+        // A node is selected on the click (press and release), so the press is the input.
+        await page.mouse.click(a.x, a.y);
+        samples.push(await collect());
+      } else if (action === "key-move") {
+        await page.mouse.click(a.x, a.y);
+        await frames(page, 3);
+        await arm();
+        await page.keyboard.press("ArrowRight");
+        samples.push(await collect());
+        await page.keyboard.press("Control+z");
+      } else if (action === "drag-begin") {
+        const empty = await panePoint(page);
+        if (empty) await page.mouse.click(empty.x, empty.y);
+        await frames(page, 3);
+        await page.mouse.move(b.x, b.y);
+        await page.mouse.down();
+        await frames(page, 3);
+        await arm(true);
+        await page.mouse.move(b.x + 14, b.y + 6, { steps: 1 });
+        samples.push(await collect());
+        await page.mouse.up();
+        await page.keyboard.press("Control+z");
+      } else if (action === "create") {
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("n");
+        await frames(page, 2);
+        await arm();
+        await page.keyboard.press("Enter");
+        samples.push(await collect());
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Control+z");
+      } else if (action === "type") {
+        // A new sticky opens its text for editing; one character typed into it is the input.
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("n");
+        await page.keyboard.press("Enter");
+        await page.locator('textarea[aria-label="Text"]').waitFor();
+        await frames(page, 2);
+        await arm();
+        await page.keyboard.press("a");
+        samples.push(await collect());
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Control+z");
+        await page.keyboard.press("Control+z");
+      }
+    } catch (error) {
+      await page.mouse.up().catch(() => {});
+      await page.evaluate(() => (window.__wb.fbWatching = false));
+      console.error(
+        `feedback ${action} sample ${i}: ${error.message.split("\n")[0]}`,
+      );
+    }
+    await frames(page, 3);
+    await canvas.focus();
+  }
+  return samples;
+}
+
+await main();

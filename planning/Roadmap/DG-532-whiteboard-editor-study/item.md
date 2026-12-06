@@ -39,7 +39,7 @@ Every later Whiteboard slice inherits the editor foundation. The research propos
 ### Fixtures: how they are made and versioned
 
 - Generator: `scripts/tests/fixtures/whiteboard-boards.mjs`, a seeded generator in the style of `scripts/tests/fixtures/random-process.mjs` (mulberry32 `rng(seed)`); seeds are constants in the file (`representative` seed 40, `stress` seed 41).
-- Output, checked in: `tests/fixtures/whiteboards/representative-v1.yaml` and `stress-v1.yaml`. The version is the file suffix; a change to the generator or the dialect writes `-v2` and keeps `-v1` until no test reads it. A unit test regenerates each file from its seed and compares bytes, so a silent generator change fails.
+- Output, checked in: `tests/fixtures/whiteboards/representative-v2.yaml` and `stress-v2.yaml`. The version is the file suffix; a change to the generator or the dialect writes `-v2` and keeps `-v1` until no test reads it. A unit test regenerates each file from its seed and compares bytes, so a silent generator change fails.
 - `representative-v1`: 100 objects (40 stickies, 20 shapes, 15 text, 15 connectors with bindings, 4 frames, 2 groups, 4 ink strokes), 20 governed placements (8 diagram, 6 document excerpt, 4 image, 2 Story cover), 8 walkthrough steps, coordinates on both sides of the origin.
 - `stress-v1`: 500 objects, 50 images, 80 connectors, 10 groups, mixed Clean and Sketch styles, 3 nested frames.
 - Until DG-533 lands the fixture is written in the draft source shape of RS-40; DG-533 converts it once and the byte test pins the result.
@@ -103,7 +103,7 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 
 | # | Fixture | Actor and access | Action | Observable result | Proof |
 | --- | --- | --- | --- | --- | --- |
-| S1 | `representative-v1`, `stress-v1` | Author, hosted dev mode | Regenerate both fixtures from their seeds | Bytes equal the checked-in files | Unit (`scripts/tests/whiteboard-fixtures.test.mjs`) |
+| S1 | `representative-v2`, `stress-v2` | Author, hosted dev mode | Regenerate both fixtures from their seeds | Bytes equal the checked-in files | Unit (`scripts/tests/whiteboard-fixtures.test.mjs`) |
 | S2 | both | Author | Open each board 40 times cold at the emulated 50 ms round trip | The finding lists device, browser, viewport, refresh rate, commit, round trip, repetitions and trace file for every percentile | `whiteboard-timing.mjs` output attached to the finding |
 | S3 | `representative-v1` | Author | Select, type into a sticky and begin a drag while 20 previews are held unresolved by a routed delay | Each action gives visible feedback within the feedback target; no preview request blocks it | Browser script, recorded |
 | S4 | `wb-small` | Author | Drag an object to an edge, centre and equal-gap target at 25%, 100% and 400% zoom, at x<0 and x>0 | Released coordinates equal the displayed target exactly; typing the same numbers gives the same geometry | Unit (resolver) and browser script |

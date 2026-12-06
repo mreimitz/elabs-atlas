@@ -6,6 +6,8 @@
  * 2026-10-06) render the same workspace; each brings its own loading and error overlay.
  */
 import {
+  Suspense,
+  lazy,
   useEffect,
   useRef,
   useState,
@@ -40,6 +42,7 @@ import {
   useMode,
 } from "./mode-store";
 import { usePublishLibraryDemand } from "./use-workspace-layout"; // DG-284
+import { whiteboardStudyRequested } from "../whiteboard-study/flag";
 
 /** The workspace's strings, in one place (`conventions/i18n-strings`). */
 const WORKSPACE_LABELS = {
@@ -48,6 +51,20 @@ const WORKSPACE_LABELS = {
   editor: "Editor",
   canvas: "Canvas",
 } as const;
+
+/**
+ * DG-532 study, development builds only: `?wb-study` in the page URL swaps the canvas and
+ * inspector for the whiteboard editor study (read once at load; reload to switch). The check of
+ * `import.meta.env.DEV` stays inline so a production build drops the study entirely.
+ */
+const WhiteboardStudy =
+  import.meta.env.DEV && whiteboardStudyRequested()
+    ? lazy(() =>
+        import("../whiteboard-study/study-surface").then((module) => ({
+          default: module.WhiteboardStudySurface,
+        })),
+      )
+    : null;
 
 /**
  * DG-14: the inspector sits beside the canvas and collapses to zero width; on a phone it
@@ -61,6 +78,14 @@ const WORKSPACE_LABELS = {
  * nothing into a 0-width container.
  */
 function CanvasWithInspector({ phone }: { phone: boolean }) {
+  if (WhiteboardStudy)
+    return (
+      <div className="relative flex h-full w-full min-w-0 flex-col">
+        <Suspense fallback={null}>
+          <WhiteboardStudy />
+        </Suspense>
+      </div>
+    );
   // No second toolbar above the canvas: the top bar already carries the diagram's controls
   // (owner, 2026-10-19).
   return (

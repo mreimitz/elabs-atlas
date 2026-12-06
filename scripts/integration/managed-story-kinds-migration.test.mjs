@@ -77,6 +77,7 @@ const KIND_COLUMNS = [
   ["reference_edges", "kind", "reference_edges_kind_check"],
   ["folder_publication_items", "kind", null],
 ];
+/** The pin kinds after this migration (its renamed `story` included). */
 const PINS = [
   "diagram",
   "catalog",
@@ -86,6 +87,8 @@ const PINS = [
   "story",
   "product",
 ];
+/** The pin kind a later migration adds (134: chart, DG-554). */
+const LATER_PINS = ["chart"];
 
 /** The values the check `constraint` takes, probed on a temporary table. */
 async function accepted(db, table, column, constraint, values) {
@@ -566,9 +569,12 @@ test("the story kinds migration renames the Presentation kinds and pins in place
       for (const [table, column, constraint] of KIND_COLUMNS.slice(3, 5))
         assert.deepEqual(
           sorted(await accepted(db, table, column, constraint, probed)),
-          sorted(PINS),
+          sorted([...PINS, ...LATER_PINS]),
           constraint,
         );
+      // The reference index also takes the kinds 130 (whiteboard, DG-533)
+      // and 132 (chart, DG-554) add to it after this migration (134 makes
+      // chart a pin kind too, above).
       assert.deepEqual(
         sorted(
           await accepted(
@@ -579,7 +585,11 @@ test("the story kinds migration renames the Presentation kinds and pins in place
             probed,
           ),
         ),
-        sorted(PINS.filter((kind) => kind !== "catalog")),
+        sorted([
+          ...PINS.filter((kind) => kind !== "catalog"),
+          "whiteboard",
+          "chart",
+        ]),
       );
     },
   );

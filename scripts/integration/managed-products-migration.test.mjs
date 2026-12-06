@@ -86,12 +86,23 @@ const NEW_PINS = ["story", "product"];
 /** Every kind check 057 widens: table, column, constraint, before, after. */
 assert.ok(ASSET_KIND_IDS.includes("product"));
 assert.ok(ASSET_KIND_IDS.includes("story"));
-/** The design kinds a later migration adds (080, DG-320): refused at 55. */
-const DESIGN_KINDS = ["theme", "document-design"];
-for (const kind of DESIGN_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
+/**
+ * The kinds a later migration adds (080: the design kinds, DG-320; 130:
+ * whiteboard, DG-533; 132: chart, DG-554): refused at 55.
+ */
+const LATER_KINDS = ["theme", "document-design", "whiteboard", "chart"];
+for (const kind of LATER_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
+/** The kinds 130 and 132 also add to the reference index. */
+const LATER_EDGES = ["whiteboard", "chart"];
+/**
+ * What 134 (DG-554) adds: the chart pin to the dependency checks, the
+ * reference index triggers and reference_edges_of(), and the `chart-asset`
+ * part to the export part names.
+ */
+const LATER_PINS = ["chart"];
 const STORED = former(
   ASSET_KIND_IDS.filter(
-    (kind) => kind !== "product" && !DESIGN_KINDS.includes(kind),
+    (kind) => kind !== "product" && !LATER_KINDS.includes(kind),
   ),
 );
 const PINS = ["diagram", "catalog", "doc", "image", "project"];
@@ -126,28 +137,28 @@ const KIND_CHECKS = [
     "kind",
     "revision_dependencies_kind_check",
     PINS,
-    [...PINS, ...NEW_PINS],
+    [...PINS, ...NEW_PINS, ...LATER_PINS],
   ],
   [
     "publication_dependencies",
     "kind",
     "publication_dependencies_kind_check",
     PINS,
-    [...PINS, ...NEW_PINS],
+    [...PINS, ...NEW_PINS, ...LATER_PINS],
   ],
   [
     "reference_edges",
     "kind",
     "reference_edges_kind_check",
     EDGES,
-    [...EDGES, ...NEW_PINS],
+    [...EDGES, ...NEW_PINS, ...LATER_EDGES],
   ],
   [
     "export_parts",
     "name",
     "export_parts_name_check",
     PARTS,
-    [...PARTS, "product"],
+    [...PARTS, "product", "chart-asset"],
   ],
 ];
 const PROBED = [
@@ -161,6 +172,8 @@ const PROBED = [
     "Product",
     "Presentation",
     "presentations",
+    // 134 (DG-554): an export part name, refused before it.
+    "chart-asset",
     // DG-287: the former names pass no check after 078.
     "presentation",
     "presentation-template",
@@ -762,7 +775,7 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
         assert.match(def, /DEFERRABLE INITIALLY DEFERRED/, on_table);
         assert.deepEqual(
           quotedKinds(def),
-          sorted([...EDGES, ...NEW_PINS]),
+          sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
           on_table,
         );
       }
@@ -777,8 +790,8 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
         sorted([...m[1].matchAll(/'([a-z-]+)'/g)].map((v) => v[1])),
       );
       assert.deepEqual(lists, [
-        sorted([...EDGES, ...NEW_PINS]),
-        sorted([...EDGES, ...NEW_PINS]),
+        sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
+        sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
       ]);
     },
   );

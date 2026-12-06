@@ -1164,21 +1164,30 @@ test("prefetched rows are dropped when the scan ends", async (t) => {
   });
 });
 
+// The revision columns the store keeps to itself, which revision values never
+// carry: `whiteboard_ids` (DG-533, migration 130) is read only by the
+// whiteboard paths of repositories/content.mjs (`whiteboardChain`,
+// `revisions.whiteboardIds`), and its `revision` read strips it.
+const STORE_INTERNAL_REVISION_COLUMNS = ["whiteboard_ids"];
 // The batched and one-by-one reads select these columns instead of `*`:
-// they must stay every column of the live schema.
+// they must stay every column of the live schema, less the store-internal
+// ones above, so a column added later still fails here until it is listed.
 test("documents and revisions are read with every column", async (t) => {
   const store = await database(t);
-  const columns = async (table) =>
+  const columns = async (table, without = []) =>
     (
       await store.read((tx) =>
         tx.query(
-          "SELECT string_agg(column_name,',' ORDER BY ordinal_position) AS c FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1",
-          [table],
+          "SELECT string_agg(column_name,',' ORDER BY ordinal_position) AS c FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND NOT column_name=ANY($2::text[])",
+          [table, without],
         ),
       )
     ).rows[0].c;
   assert.equal(readModelsModule.DOCUMENT_COLUMNS, await columns("documents"));
-  assert.equal(readModelsModule.REVISION_COLUMNS, await columns("revisions"));
+  assert.equal(
+    readModelsModule.REVISION_COLUMNS,
+    await columns("revisions", STORE_INTERNAL_REVISION_COLUMNS),
+  );
 });
 
 // DG-160 review: a document renamed between the page's size measurement and

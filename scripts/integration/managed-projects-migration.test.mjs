@@ -83,24 +83,33 @@ const current = (kinds) =>
   );
 /**
  * Kinds a later migration adds (057: product, DG-256; 080: theme and
- * document-design, DG-320).
+ * document-design, DG-320; 130: whiteboard, DG-533; 132: chart, DG-554).
  */
-const LATER_KINDS = ["product", "theme", "document-design"];
+const LATER_KINDS = [
+  "product",
+  "theme",
+  "document-design",
+  "whiteboard",
+  "chart",
+];
 /**
  * What later migrations add to each kind check after 048: 057 (DG-256) the
- * product kind and 080 (DG-320) the two design kinds to the stored-kind
- * checks, 057 the product kind to the export part names and the presentation and
+ * product kind, 080 (DG-320) the two design kinds, 130 (DG-533) the
+ * whiteboard kind and 132 (DG-554) the chart kind to the stored-kind checks;
+ * 057 the product kind to the export part names and the presentation and
  * product pins to the dependency checks and the reference index (the
- * presentation pin by its name after 078, `story`).
+ * presentation pin by its name after 078, `story`); 130 and 132 their kinds
+ * to the reference index; 134 (DG-554) the chart pin to the dependency
+ * checks and the `chart-asset` part to the export part names.
  */
 const LATER_ADDS = {
   documents_kind_check: LATER_KINDS,
   proposal_display_metadata_submitted_kind_check: LATER_KINDS,
   publication_display_metadata_kind_check: LATER_KINDS,
-  revision_dependencies_kind_check: ["story", "product"],
-  publication_dependencies_kind_check: ["story", "product"],
-  reference_edges_kind_check: ["story", "product"],
-  export_parts_name_check: ["product"],
+  revision_dependencies_kind_check: ["story", "product", "chart"],
+  publication_dependencies_kind_check: ["story", "product", "chart"],
+  reference_edges_kind_check: ["story", "product", "whiteboard", "chart"],
+  export_parts_name_check: ["product", "chart-asset"],
 };
 /** Every kind check 048 widens: table, column, constraint, values before. */
 const STORED = former(
@@ -156,6 +165,8 @@ const PROBED = [
     "include",
     "projects",
     "Project",
+    // 134 (DG-554): an export part name, refused before it.
+    "chart-asset",
     // DG-287: the former names pass no check after 078.
     "presentation",
     "presentation-template",

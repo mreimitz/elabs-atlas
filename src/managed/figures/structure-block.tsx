@@ -12,13 +12,20 @@
  * on a phone). The line is drawn by `src/index.css` from `data-divider`, so the editor, the
  * preview, the published view and the PDF draw the same line.
  *
+ * DG-568: in a document's Web view a grid stands on the 632 px text track, and whether its
+ * columns stack is judged per column: side by side while every column keeps a readable width
+ * (`READABLE_COLUMN`), stacked below it. A grid sets `data-stacked` on itself from its own width
+ * (`columnsStack`), which `web-grid.css` reads; elsewhere (the Pages view, the PDF, the editor)
+ * the grid keeps its phone rule.
+ *
  * Owner request 2026-10-21: `::space` (an empty line of the visual editor) is one line of
  * empty space, the height of a line of body text, on screen and on paper.
  */
 import { AuthoredContentsBlock } from "../document-export/contents";
 import { cn } from "@elabs-ai/components-ui";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { StructureBlock } from "../document-embeds";
+import { useWebBlock } from "../document-web/web-block-context";
 import {
   WhitepaperBlock,
   isWhitepaperBlock,
@@ -38,13 +45,40 @@ export const GRID_GAP = "1.5rem";
 export const hasDivider = (attributes: Record<string, string | undefined>) =>
   attributes.divider === "true";
 
+/** The shares of a grid of `count` columns with the written `ratio` (equal when none fits). */
+export function gridParts(ratio: string | undefined, count: number): number[] {
+  return ratio && RATIO.test(ratio) && ratio.split(":").length === count
+    ? ratio.split(":").map(Number)
+    : Array.from({ length: Math.max(count, 1) }, () => 1);
+}
+
 /** The CSS grid template for a grid of `count` columns with the written `ratio`. */
 export function gridTemplate(ratio: string | undefined, count: number): string {
-  const parts =
-    ratio && RATIO.test(ratio) && ratio.split(":").length === count
-      ? ratio.split(":")
-      : Array.from({ length: Math.max(count, 1) }, () => "1");
-  return parts.map((part) => `minmax(0, ${part}fr)`).join(" ");
+  return gridParts(ratio, count)
+    .map((part) => `minmax(0, ${part}fr)`)
+    .join(" ");
+}
+
+/** DG-568: the narrowest column a Web reader keeps side by side (12rem at 16 px). */
+export const READABLE_COLUMN = 192;
+
+/**
+ * DG-568: whether a grid `width` px wide, with these column shares and `gap` px between columns,
+ * stacks its columns: when its narrowest column would fall under `minColumn` px. On the 632 px
+ * text track two equal columns, 2:1 and three equal columns stand side by side; 1:3, 1:2:1 and
+ * four columns stack.
+ */
+export function columnsStack(
+  width: number,
+  parts: readonly number[],
+  gap: number,
+  minColumn: number = READABLE_COLUMN,
+): boolean {
+  if (parts.length < 2) return false;
+  const total = parts.reduce((sum, part) => sum + part, 0);
+  const room = width - gap * (parts.length - 1);
+  const narrowest = (room * Math.min(...parts)) / total;
+  return narrowest < minColumn;
 }
 
 export function PageBreakMark({ className }: { className?: string }) {
@@ -92,8 +126,33 @@ export function ColumnsGrid({
   className?: string;
   children: ReactNode;
 }) {
+  const web = useWebBlock() !== null;
+  const ref = useRef<HTMLDivElement>(null);
+  const key = gridParts(ratio, count).join(":");
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!web || !element) return;
+    const parts = key.split(":").map(Number);
+    // Set on the element itself, not through state: no second render, no flash of side-by-side
+    // columns before they stack.
+    const judge = () => {
+      const gap = Number.parseFloat(getComputedStyle(element).columnGap);
+      const stacked = columnsStack(
+        element.getBoundingClientRect().width,
+        parts,
+        Number.isFinite(gap) ? gap : 24,
+      );
+      element.dataset.stacked = stacked ? "true" : "false";
+    };
+    judge();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(judge);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [web, key]);
   return (
     <div
+      ref={ref}
       data-slot="atlas-columns"
       data-ratio={ratio}
       data-divider={divider ? "true" : undefined}

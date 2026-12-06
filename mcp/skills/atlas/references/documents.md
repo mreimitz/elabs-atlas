@@ -89,8 +89,9 @@ steps 2 and 3 below say. HTML and a deployment without `file_import` follow the 
 
 A figure's `frame` is `none` (no frame; the diagram's own canvas is its only frame), `plain` (a
 hairline border, no fill) or `card` (the grey Web frame, a white card on paper). Without it the
-document design's `figures: { diagram-frame: … }` decides, else `card`. Under `plain` or `card` the
-diagram drops its own ground panel: one frame per embed. Images, stories and scenes take `card` only.
+document design's `figures: { diagram-frame: … }` decides, else `none` (no card and no light
+ground on the Web). Under `plain` or `card` the diagram drops its own ground panel: one frame per
+embed. Images, stories and scenes take `card` only.
 
 Every text block takes `size="small|normal|large"`. There is no colour, font or margin
 attribute: the design decides (body 10pt, lead 14pt, callouts 12pt, steps 8.5pt; green
@@ -180,7 +181,7 @@ not change. The front matter's `reader` chooses it: `article`, `reference` or `h
 value is ignored, and `document_validate` reports it as a warning on path `reader` (the document stays
 valid). Without `reader`, a document with at least 3 directory blocks, its includes counted, is a
 hub; otherwise `solution-design`, `reference-architecture`, `release-notes` and `research` are
-references, and every other kind (or none) is an article. A reference sets its body at 17/27 with
+references, and every other kind (or none) is an article. A reference sets its body at 15/24 with
 no lead paragraph and numbers sections (`2.1`); article and hub number chapters only.
 
 Two blocks are recognised from plain Markdown in every reader:

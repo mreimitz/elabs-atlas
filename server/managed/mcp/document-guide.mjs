@@ -85,7 +85,7 @@ export const WHITEPAPER_GUIDE = Object.freeze({
     decoration:
       '::decoration{ref="design/<piece>" at="top-right" size="0.7" bleed="true" x="0.5" y="0.25"} — document artwork; x and y (both or neither, -0.5 to 1.5) are the picture\'s centre as shares of the page, written when an author drags it in the page view. Inside a band it is the band\'s artwork.',
     diagram:
-      '::diagram{ref="ws/<id>" lens="technical" frame="card" width="80%" align="center" background="none" titlecard="false" legend="false" details="false"} — a figure; frame is none (no frame: the diagram\'s own canvas is its only frame), plain (a hairline border) or card (the grey Web frame, a white card on paper; use it on a band), else the design\'s figures.diagram-frame, else card. Under plain or card the diagram drops its own ground panel, one frame per embed. Width and align size it, titlecard/legend/details switch the picture\'s own chrome off, background="none" drops the dotted paper.',
+      '::diagram{ref="ws/<id>" lens="technical" frame="card" width="80%" align="center" background="none" titlecard="false" legend="false" details="false"} — a figure; frame is none (no frame: the diagram\'s own canvas is its only frame), plain (a hairline border) or card (the grey Web frame, a white card on paper; use it on a band), else the design\'s figures.diagram-frame, else none (no card and no light ground on the Web). Under plain or card the diagram drops its own ground panel, one frame per embed. Width and align size it, titlecard/legend/details switch the picture\'s own chrome off, background="none" drops the dotted paper.',
     footnote:
       "A footnote is Markdown: text.[^1] in the body and [^1]: Source, year. as its own paragraph; the PDF prints it at the foot of its page and numbers it as written.",
   }),
@@ -187,9 +187,9 @@ export const WEB_GUIDE = Object.freeze({
     callout: `:::callout{icon="${blockIconSet}/<icon>" placement="inline|margin"} ... ::: - placement="margin" marks it as a side note; like an aside it stays in the text column.`,
   }),
   readers: Object.freeze([
-    "article: running text at 19/31 with a lead paragraph; chapters are numbered.",
-    "reference: a denser body at 17/27 without a lead paragraph; chapters and sections are numbered (2.1).",
-    "hub: an index of other documents at 19/31; its include headings merge (see the include rules).",
+    "article: running text at 15/24 with a lead paragraph; chapters are numbered.",
+    "reference: a body at 15/24 without a lead paragraph; chapters and sections are numbered (2.1).",
+    "hub: an index of other documents at 15/24; its include headings merge (see the include rules).",
   ]),
   hubBlocks: Object.freeze({
     directory:

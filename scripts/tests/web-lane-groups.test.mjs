@@ -338,8 +338,9 @@ test("figure groups stay in flow even with a previously margin-sized figure", as
     const group = document.querySelector("[data-web-lane-group]");
     const figure = document.querySelector('[data-web-block="diagram#0"]');
     assert.equal(style(group).display, active ? "grid" : "contents", size);
-    if (!active)
-      assert.equal(style(figure).gridColumn, size === "wide" ? "wide" : "body");
+    // DG-568 contract change: a figure marked wide (a stale mark) stays on the text track too
+    // (it took the wide track).
+    if (!active) assert.equal(style(figure).gridColumn, "body", size);
   }
   // Without a lane a figure that earned nothing wider stays on the body.
   const { document, style } = styledAt(css, 800, markup("margin"));
@@ -353,14 +354,16 @@ test("figure groups stay in flow even with a previously margin-sized figure", as
   );
 });
 
-test("a figure's size class puts its block on the wide or the body track, and every block on the body on a phone", () => {
+// DG-568 contract change: no size class takes a figure off the text track (a wide one took the
+// wide track from 640 px of container).
+test("a figure's block stands on the text track whatever its size class, on a phone too (DG-568)", () => {
   const markup = (size) =>
     `<div data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="diagram#0" data-role="diagram" data-track="body" data-size="${size}"></div></div></div>`;
   for (const [pane, size, column] of [
-    [1600, "wide", "wide"],
+    [1600, "wide", "body"],
     [1600, "body", "body"],
     [1600, "margin", "body"],
-    [900, "wide", "wide"],
+    [900, "wide", "body"],
     [600, "wide", "body"],
   ]) {
     const { document, style } = styledAt(css, pane, markup(size));

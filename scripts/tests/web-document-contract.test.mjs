@@ -447,9 +447,7 @@ const CHECKS = {
       );
       const span = flat.slice(a, b + 1).map((p) => p.block);
       assert.deepEqual(
-        report.filter(
-          (r) => r.rule === "R2" && !r.exempt && span.includes(r.block),
-        ),
+        report.filter((r) => r.rule === "R2" && span.includes(r.block)),
         [],
         `no block from ${between[0]} to ${between[1]} is demoted`,
       );
@@ -500,18 +498,22 @@ for (const fixture of fixtures) {
   }
 }
 
-test("07-rhythm: the gallery's R2 line says it is exempt and keeps it wide", async () => {
+// DG-568 contract change: a gallery is on the text track, so R2 has nothing to demote or exempt
+// (it was wide and exempt from R2). R2's demotion of a third full block is tested in
+// web-reader-text-track.test.mjs.
+test("07-rhythm: the gallery stands on the text track and no R2 line names it (DG-568)", async () => {
   const { placements, report } = await laidOut("07-rhythm");
   const gallery = placements.find((p) => p.block === "gallery#0");
-  assert.equal(gallery.track, "wide");
+  assert.equal(gallery.track, "body");
   assert.ok(
-    report.some(
-      (r) => r.block === "gallery#0" && r.rule === "R2" && r.exempt === true,
-    ),
+    !report.some((r) => r.block === "gallery#0" && r.rule === "R2"),
+    "no R2 line for the gallery",
   );
 });
 
-test("a margin block falls back to the body at every width (no margin track, DG-253), and @wide keys need a wide container", async () => {
+// DG-568 contract change: the strip gallery was wide (full in a wide container); it is on the
+// text track at every width now.
+test("a margin block falls back to the body at every width (no margin track, DG-253), and a strip gallery is on the text track at every width (DG-568)", async () => {
   const { readWebBody } = await load("src/managed/document-web/web-blocks.ts");
   const { layoutWebBody } = await load(
     "src/managed/document-web/web-layout.ts",
@@ -532,7 +534,7 @@ test("a margin block falls back to the body at every width (no margin track, DG-
     narrow.placements.map((p) => [p.block, p.track, p.rule]),
     [
       ["aside#0", "body", "fallback"],
-      ["gallery#0", "wide", "table"],
+      ["gallery#0", "body", "table"],
     ],
   );
   const wide = layoutWebBody(blocks, { wide: true });
@@ -540,12 +542,14 @@ test("a margin block falls back to the body at every width (no margin track, DG-
     wide.placements.map((p) => [p.block, p.track, p.rule]),
     [
       ["aside#0", "body", "fallback"],
-      ["gallery#0", "full", "table"],
+      ["gallery#0", "body", "table"],
     ],
   );
 });
 
-test("with a lane the margin track exists: margin blocks take it, and band[long] is wide (DG-372)", async () => {
+// DG-568 contract change: a long band was wide; it is on the text track, its tint still drawn
+// a step beyond the text's edges (web-bands.css).
+test("with a lane the margin track exists: margin blocks take it, and band[long] is on the text track (DG-372, DG-568)", async () => {
   // RS-33 contract 1 section 4 replaced DG-253's "no margin track at any width" for frames
   // with a lane; without a lane (the test above) a margin block still falls back to the body.
   const { readWebBody } = await load("src/managed/document-web/web-blocks.ts");
@@ -584,7 +588,11 @@ test("with a lane the margin track exists: margin blocks take it, and band[long]
     children: [],
   };
   const placed = layoutWebBody([band], { wide: true }).placements[0];
-  assert.equal(placed.track, "wide", "a long band is wide, not full");
+  assert.equal(
+    placed.track,
+    "body",
+    "a long band is on the text track, not full",
+  );
   assert.ok(placed.flags.includes("long"), "its long mark is a flag");
 });
 
@@ -898,9 +906,10 @@ test("02-roles-diagnostics: the metrics and faq rows", async () => {
     );
 });
 
-// Owner decision 2026-10-30 (DG-255, "Line up with text"): four metrics keep the wide track, the
-// one column, on a wide container too (it expected `full` there).
-test("metrics keep the wide track at every width, four columns too", async () => {
+// Owner decision 2026-10-30 (DG-255, "Line up with text"): four metrics keep one track at every
+// width, on a wide container too (it expected `full` there). DG-568 contract change: that track
+// is the text track now (it was the wide track).
+test("metrics keep the text track at every width, four columns too (DG-568)", async () => {
   const { readWebBody } = await load("src/managed/document-web/web-blocks.ts");
   const { layoutWebBody } = await load(
     "src/managed/document-web/web-layout.ts",
@@ -912,9 +921,9 @@ test("metrics keep the wide track at every width, four columns too", async () =>
       p.role,
       p.track,
     ]);
-  assert.deepEqual(track(metrics(4), { wide: true }), [["metrics", "wide"]]);
-  assert.deepEqual(track(metrics(4), {}), [["metrics", "wide"]]);
-  assert.deepEqual(track(metrics(3), { wide: true }), [["metrics", "wide"]]);
+  assert.deepEqual(track(metrics(4), { wide: true }), [["metrics", "body"]]);
+  assert.deepEqual(track(metrics(4), {}), [["metrics", "body"]]);
+  assert.deepEqual(track(metrics(3), { wide: true }), [["metrics", "body"]]);
 });
 
 // DG-252: the gallery rows of fixtures 01 and 02, ahead of the keys other items own.

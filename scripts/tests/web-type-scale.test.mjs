@@ -3,14 +3,15 @@
  * the real renderer's markup (the whitepaper fixture through the body extensions and the Web
  * layout) with `web-grid.css` applied in JSDOM for a 1392 px and a 390 px container
  * (`helpers/reader-frame-css.mjs` evaluates the container queries). Every expected value is
- * `tests/fixtures/document-reader/frame/tokens.json`'s: title 44/48, chapter (`#`, drawn as h2 in
- * the Web presentation) 30/36 at -0.012em with 72 px, a hairline and 26 px above, section (h3)
- * 22/28 with 48 px, subsection (h4) 17/24 with 32 px, 12 px from a heading to its content, body
- * 19/31, tables 16/26, captions 14/20, 20 px between paragraphs, 8 px between list items, 40 px
- * above a figure and 20 px below; below 640 px title 32/36, chapter 24/30, section 20/26, body
- * 17/28. Headings take the strong foreground token. These replace DG-285's values (RS-24: 40/44
- * title, 28/34 h3 chapter, 16/26 body, 14/21 tables, a uniform 16 px gap), which RS-33 D2 and D5
- * reversed. Rendered pixels at 1718/1392/390 are the walk's.
+ * `tests/fixtures/document-reader/frame/tokens.json`'s. DG-568 (contract change: the reader's
+ * smaller scale) set them to: title 30/36, chapter (`#`, drawn as h2 in the Web presentation)
+ * 24/30 at -0.012em with 72 px above, section (h3) 19/26 with 48 px, subsection (h4) 16/24 with
+ * 32 px, 12 px from a heading to its content, body 15/24, tables 14/22, captions 13/18, 20 px
+ * between paragraphs, 8 px between list items, 40 px above a figure and 20 px below; below 640 px
+ * title 26/32, chapter 22/28, section 18/24, body 15/24 (the one body size). Headings take the
+ * strong foreground token. These replace RS-33's (title 36/42, chapter 28/34, body 18/29, tables
+ * 16/26, captions 14/20), which had replaced DG-285's. Rendered pixels at 1718/1392/390 are the
+ * walk's.
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -240,7 +241,7 @@ test("Web body, list, table, caption, code and figure spacing", async () => {
       table.querySelector("th"),
       table.querySelector("td"),
     ])
-      assert.deepEqual(type(cell), wide.dense, `${pane}px: table text 16/26`);
+      assert.deepEqual(type(cell), wide.dense, `${pane}px: table text 14/22`);
     const code = [...prose.querySelectorAll("code")].find(
       (node) => node.textContent === "inline code",
     );
@@ -290,7 +291,7 @@ test("Web body, list, table, caption, code and figure spacing", async () => {
   assert.deepEqual(
     [captionPx("font-size"), captionPx("line-height")],
     wide.caption,
-    "caption 14/20",
+    "caption 13/18",
   );
   assert.equal(
     captionPx("margin-block-start"),
@@ -338,8 +339,9 @@ test("Web main title by its data-part hook, and the reading pane on the card sur
 
 /**
  * DG-374's lane groups wrap the body blocks a margin block stands beside (an aside, the
- * footnotes after the last paragraph): those paragraphs and lists are still the body, 19/31
- * (17/28 below 640 px), never the prose components' 14 px role. The reader walk's last
+ * footnotes after the last paragraph): those paragraphs and lists are still the body (DG-568:
+ * 15/24 at every width; it was 19/31 and 17/28 below 640 px), never the prose components'
+ * 14 px role. The reader walk's last
  * paragraph before the footnotes was drawn 14 px.
  * DG-378 (contract change): RS-33 contract 4 section 5, item 1: "Notes: the footnotes. On a
  * container with a lane each footnote is also drawn in the lane beside the paragraph that refers

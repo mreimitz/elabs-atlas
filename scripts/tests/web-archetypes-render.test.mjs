@@ -5,7 +5,7 @@
  * link the reader may not open keeps its words and is no link; the meta shows the resolved state
  * and date; routes are cards; a dropped label heading keeps its id at its place; tables with
  * equal headers share one template; the asset icon shows in rows and routes only; the reference
- * body is 17/27 with chapter and section numbers. It fails on the old styles, or if a selector no
+ * body is 15/24 (DG-568: the reader's one body size; it was 17/27) with chapter and section numbers. It fails on the old styles, or if a selector no
  * longer matches what the renderer draws. Rendered pixels and focus order are the browser walk's.
  */
 import "../register-css-test-loader.mjs";
@@ -177,7 +177,8 @@ test("directory rows share the one template, show their count and the resolved m
     [e.HUB_LABELS.rows(3), e.HUB_LABELS.rows(2)],
   );
   for (const directory of directories) {
-    assert.equal(wrapperOf(directory).getAttribute("data-track"), "wide");
+    // DG-568 contract change: a directory stands on the text track (it was wide).
+    assert.equal(wrapperOf(directory).getAttribute("data-track"), "body");
     assert.equal(
       style(directory).getPropertyValue("--atlas-directory-columns").trim(),
       e.DIRECTORY_COLUMNS,
@@ -188,8 +189,9 @@ test("directory rows share the one template, show their count and the resolved m
       const s = style(row);
       assert.equal(s.display, "grid");
       assert.equal(s.gridTemplateColumns, "var(--atlas-directory-columns)");
-      assert.equal(px(s.fontSize), "16px", "rows are dense text");
-      assert.equal(px(s.lineHeight), "26px");
+      // DG-568 contract change: dense rows are 14/22 under the 15/24 body (they were 16/26).
+      assert.equal(px(s.fontSize), "14px", "rows are dense text");
+      assert.equal(px(s.lineHeight), "22px");
       assert.deepEqual(
         [...row.children].map((c) => c.getAttribute("data-part")),
         ["title", "purpose", "meta"],
@@ -239,7 +241,8 @@ test("routes are cards: label linking the chain's first document, N documents, t
   const { e, document } = await page(HUB);
   const routes = document.querySelector('ul[data-slot="atlas-routes"]');
   assert.ok(routes, "the routes list is drawn as cards");
-  assert.equal(wrapperOf(routes).getAttribute("data-track"), "wide");
+  // DG-568 contract change: route cards stand on the text track (they were wide).
+  assert.equal(wrapperOf(routes).getAttribute("data-track"), "body");
   const cards = [...routes.querySelectorAll('[data-slot="atlas-route-card"]')];
   assert.deepEqual(
     cards.map((card) => [
@@ -333,7 +336,9 @@ test("the asset icon shows in directory rows and routes, never in running text",
   }
 });
 
-test("the reference body is 17/27 at every width, with no lead size; other archetypes use 18/29", async () => {
+// DG-568 contract change: the reader has one body size, 15/24, the reference included (it was
+// 17/27 for a reference and 18/29 for the others); the narrow and reference scales match.
+test("the reference body is 15/24 at every width, with no lead size, as other archetypes (DG-568)", async () => {
   for (const pane of [1200, 600]) {
     const { document, style } = await page(REFERENCE, { pane });
     const prose = document.querySelectorAll(
@@ -341,16 +346,16 @@ test("the reference body is 17/27 at every width, with no lead size; other arche
     );
     assert.ok(prose.length >= 3);
     for (const p of prose) {
-      assert.equal(px(style(p).fontSize), "17px", `${pane}: ${words(p)}`);
-      assert.equal(px(style(p).lineHeight), "27px", `${pane}: ${words(p)}`);
+      assert.equal(px(style(p).fontSize), "15px", `${pane}: ${words(p)}`);
+      assert.equal(px(style(p).lineHeight), "24px", `${pane}: ${words(p)}`);
     }
   }
   const article = await page(REFERENCE, { archetype: "article" });
   const p = article.document.querySelector(
     '[data-slot="documentation-prose"] > [data-web-block] > p',
   );
-  assert.equal(px(article.style(p).fontSize), "18px");
-  assert.equal(px(article.style(p).lineHeight), "29px");
+  assert.equal(px(article.style(p).fontSize), "15px");
+  assert.equal(px(article.style(p).lineHeight), "24px");
 });
 
 test("a reference numbers its chapters and the sections after the first chapter", async () => {
@@ -434,7 +439,8 @@ test("the stylesheet is Web only, from theme tokens, without !important or an ht
 // container with a lane each footnote is also drawn in the lane beside the paragraph that refers
 // to it". The list of footnotes stands on the text track and no longer groups the last paragraph;
 // the last paragraph refers to its own note, whose lane copy stands beside it.
-test("a reference's paragraphs and lists in a lane group (beside a note or a footnote's lane copy) are 17/27 too", async () => {
+// DG-568 contract change: 15/24 (it was 17/27).
+test("a reference's paragraphs and lists in a lane group (beside a note or a footnote's lane copy) are 15/24 too", async () => {
   const text = `---
 title: Reference
 reader: reference
@@ -474,10 +480,10 @@ The last words, beside their own note.[^2]
       ...grouped,
       ...grouped.flatMap((n) => [...n.querySelectorAll("li")]),
     ]) {
-      assert.equal(px(style(node).fontSize), "17px", `${pane}: ${words(node)}`);
+      assert.equal(px(style(node).fontSize), "15px", `${pane}: ${words(node)}`);
       assert.equal(
         px(style(node).lineHeight),
-        "27px",
+        "24px",
         `${pane}: ${words(node)}`,
       );
     }

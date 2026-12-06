@@ -48,9 +48,10 @@ A v1 story's scenes and a document's embedded figure draw it the same way. `styl
 marketecture, in v1 as in v0; any other kind refuses it with `not-for-kind`.
 
 One frame per embed (DG-468, owner decision 2026-11-29): when a document draws a frame around an
-embedded diagram (`::diagram{frame}` `plain` or `card`, card when nothing is written; on paper
-only a chosen `card`), the diagram is drawn without its own ground panel; with `frame="none"` the
-diagram's own canvas is the only frame. A `dark` canvas keeps its ground everywhere.
+embedded diagram (`::diagram{frame}` `plain` or `card`; on paper only a chosen `card`), the diagram
+is drawn without its own ground panel; with `frame="none"` the diagram's own canvas is the only
+frame. Without a written frame (or a design's `figures.diagram-frame`) a document draws none on
+the Web (DG-568): no card and no light ground panel. A `dark` canvas keeps its ground everywhere.
 
 `audience` (DG-138) says who may see an architecture zone or node in exported output.
 `internal` draws an outline "Internal" badge first in the node's badge row, or in the zone's

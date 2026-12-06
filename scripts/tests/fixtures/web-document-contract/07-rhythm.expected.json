@@ -1,12 +1,12 @@
 {
   "tracks": [
-    { "block": "diagram#0", "track": "wide" },
-    { "block": "diagram#1", "track": "wide",  "rule": "R1", "note": "extra gap step before it" },
-    { "block": "diagram#2", "track": "body",  "rule": "R2", "note": "third consecutive breakout without body text: demoted wide→body" },
+    { "block": "diagram#0", "track": "body" },
+    { "block": "diagram#1", "track": "body",  "note": "DG-568: a diagram is on the text track, no breakout, so R1 does not fire" },
+    { "block": "diagram#2", "track": "body",  "note": "DG-568: no breakout run, so R2 does not fire; three full blocks in a row still demote the third (web-reader-text-track.test.mjs)" },
     { "block": "paragraph", "track": "body" },
     { "block": "band#0",    "track": "full" },
     { "block": "quote#0",   "track": "full",  "rule": "R1" },
-    { "block": "gallery#0", "track": "wide",  "rule": "R2", "note": "third breakout in a row: demoted full-candidate? It is wide by table; demotion would make it body, but figures inside a gallery are exempt → stays wide. The test asserts 'wide' and a report line {rule:'R2', exempt:true}" },
+    { "block": "gallery#0", "track": "body",  "note": "DG-568: a gallery is on the text track, no breakout; the R2 exemption it once had is gone" },
     { "block": "aside#0",   "track": "body",   "rule": "fallback", "note": "no margin track (owner decision 2026-10-29): drawn as a note in the text column" },
     { "block": "aside#1",   "track": "body",   "rule": "fallback", "note": "no margin track, so R3 never fires: drawn as a note right after aside#0" },
     { "block": "aside#2",   "track": "body",   "rule": "fallback", "note": "95 words > 90-word cap: long-aside warning, drawn inline" }

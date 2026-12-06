@@ -219,7 +219,8 @@ test("assets follow the notes on the text track at every width; previous, next a
   );
 });
 
-test("the end matter's labels, asset rows, neighbour labels and colophon are the caption role, 14/20 (contract 1 section 3)", () => {
+// DG-568 contract change: the caption role is 13/18 under the 15/24 body (it was 14/20).
+test("the end matter's labels, asset rows, neighbour labels and colophon are the caption role, 13/18 (contract 1 section 3, DG-568)", () => {
   const markup = draw(TEXT);
   for (const pane of [390, 800, 1600]) {
     const { document, style } = styledAt(CSS, pane, html(markup));
@@ -233,7 +234,7 @@ test("the end matter's labels, asset rows, neighbour labels and colophon are the
     for (const part of parts)
       assert.deepEqual(
         [style(part).fontSize, style(part).lineHeight],
-        ["0.875rem", "1.25rem"],
+        ["0.8125rem", "1.125rem"],
         `${pane}px: ${part.getAttribute("data-slot")} "${part.textContent}"`,
       );
   }

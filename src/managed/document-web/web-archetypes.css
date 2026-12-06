@@ -3,10 +3,11 @@
  * and the visual editor keep today's styles. Theme tokens only.
  *
  * - The reference archetype (`[data-archetype="reference"]` on the Web container, `archetype.ts`):
- *   body 17/27 at every width, no lead size, chapters numbered `01` (13/18, 600, tabular) and the
+ *   body 15/24 at every width (DG-568: the reader's one body size; it was 17/27), no lead size, chapters numbered `01` (13/18, 600, tabular) and the
  *   sections of a chapter `2.1`.
  * - Directory rows (`hub-blocks-extension.tsx`) on one template, `--atlas-directory-columns`
- *   (title, purpose, meta), 16/26 with a hairline between rows; one column below 640 px.
+ *   (title, purpose, meta), 14/22 (DG-568; it was 16/26) with a hairline between rows; one column
+ *   below 640 px.
  * - Routes cards, tables sharing one column template, and a heading M2 drops (an empty anchor).
  * - In running text a link is colour and underline: the asset icon is drawn in directory rows and
  *   routes only (the references chip sits in the masthead, outside the prose). */
@@ -47,8 +48,8 @@
   > [data-web-lane-group]
   > [data-web-block][data-role="lead"]
   :is(p, li) {
-  font-size: 1.0625rem;
-  line-height: 1.6875rem;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
 }
 
 /* Chapter and section numbers. A chapter is a heading block holding an h2 (Markdown `#`); its
@@ -136,8 +137,8 @@
   margin: 0;
   padding-block: 0.75rem;
   border-block-end: 1px solid var(--border);
-  font-size: 1rem;
-  line-height: 1.625rem;
+  font-size: 0.875rem;
+  line-height: 1.375rem;
 }
 [data-presentation="web"]
   [data-slot="atlas-directory-row"]
@@ -185,7 +186,8 @@
   color: var(--muted-foreground);
 }
 
-/* Routes: cards on the wide track, each with its label, "N documents" and the chain. */
+/* Routes: cards on the text track (DG-568; it was the wide track), each with its label,
+ * "N documents" and the chain. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
   [data-web-block]
@@ -211,8 +213,8 @@
   height: 100%;
 }
 [data-presentation="web"] [data-slot="atlas-route-card"] > [data-part="label"] {
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
   font-weight: 600;
   color: var(--foreground-1);
 }
@@ -222,8 +224,8 @@
   color: var(--muted-foreground);
 }
 [data-presentation="web"] [data-slot="atlas-route-card"] > [data-part="chain"] {
-  font-size: 1rem;
-  line-height: 1.625rem;
+  font-size: 0.875rem;
+  line-height: 1.375rem;
 }
 
 /* Tables with equal header cells: one column template (`shared-tables.ts`), the shares set on

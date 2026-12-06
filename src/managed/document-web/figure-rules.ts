@@ -4,11 +4,14 @@
  * proved against its cases (`tests/fixtures/document-reader/figures/`,
  * `scripts/tests/web-figure-rules.test.mjs`).
  *
- * - `sizeFigure`: the size class (lane, wide, body) and drawn size of a figure whose author wrote
+ * - `sizeFigure`: the size class (lane, body) and drawn size of a figure whose author wrote
  *   no `width`, `align` or `crop`. Never above natural size; at most 70 percent of the viewport's
- *   height, never less than 320 px; centred on its track (`inset`).
+ *   height, never less than 320 px; centred on its track (`inset`). DG-568 (owner decision
+ *   2026-12-06): a figure wider than the text track no longer takes the wide track; it is scaled
+ *   down to the text track's width, its edges on the paragraph edges, and the lightbox shows it
+ *   large.
  * - `reserveFigure`: the box a figure keeps before it is drawn: its known size (in memory or
- *   remembered, `figure-size-memory.ts`), else a default ratio by directive on the wide track.
+ *   remembered, `figure-size-memory.ts`), else a default ratio by directive on the text track.
  * - `numberFigures`: "Figure N" in document order; a decorative image gets none, a gallery one
  *   number with lettered items, a story of several steps one number per step.
  * - `laneGroups`: which body blocks a margin block stands beside (section 4).
@@ -39,8 +42,8 @@ export const DEFAULT_RATIO = {
 
 export type FigureDirective = keyof typeof DEFAULT_RATIO;
 
-/** The track a figure's size earns (`data-size` on its block). */
-export type FigureTrack = "margin" | "wide" | "body";
+/** The track a figure's size earns (`data-size` on its block). DG-568: never the wide track. */
+export type FigureTrack = "margin" | "body";
 
 export interface FigureSize {
   width: number;
@@ -61,7 +64,7 @@ export interface SizedFigure {
 export const heightCap = (viewportHeight: number): number =>
   Math.max(FIGURE.minCap, Math.round(FIGURE.heightShare * viewportHeight));
 
-type Frame = Pick<ReaderFrame, "lane" | "laneWidth" | "text" | "wide">;
+type Frame = Pick<ReaderFrame, "lane" | "laneWidth" | "text">;
 
 /** The size class of a figure whose author wrote no width, align or crop. Never upscales. */
 export function sizeFigure(
@@ -76,9 +79,6 @@ export function sizeFigure(
   if (frame.lane && tall && width <= frame.laneWidth + FIGURE.laneSlack) {
     track = "margin";
     room = frame.laneWidth;
-  } else if (width > frame.text) {
-    track = "wide";
-    room = frame.wide;
   } else {
     track = "body";
     room = frame.text;
@@ -114,8 +114,8 @@ export function reserveFigure(
   const ratio =
     DEFAULT_RATIO[directive as FigureDirective] ?? DEFAULT_RATIO.diagram;
   const assumed = known ?? {
-    width: frame.wide,
-    height: Math.round(frame.wide / ratio),
+    width: frame.text,
+    height: Math.round(frame.text / ratio),
   };
   const sized = sizeFigure(assumed, frame, viewportHeight);
   return {

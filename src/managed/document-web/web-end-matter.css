@@ -32,8 +32,8 @@
   --atlas-space-before: 0px;
 }
 
-/* The end matter is the caption, note and provenance role of contract 1 section 3, 14/20, like a
- * figure's caption (`web-grid.css`); the prototype's 13 px labels give way to the contract. The
+/* The end matter is the caption, note and provenance role of contract 1 section 3, 13/18
+ * (DG-568; it was 14/20), like a figure's caption (`web-grid.css`); the prototype's 13 px labels give way to the contract. The
  * prose's own `p` line height is overruled. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
@@ -43,8 +43,8 @@
     [data-slot="atlas-web-neighbour"] [data-field="label"],
     [data-slot="atlas-web-colophon"]
   ) {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
 }
 
 /* The labels: "Notes", "Built from live assets" (the prototype's small upper case). */

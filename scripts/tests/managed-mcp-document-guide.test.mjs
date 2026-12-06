@@ -148,7 +148,8 @@ test("DG-377: the Web guide teaches the reader key, the hub blocks and the inclu
     guide.readers.map((line) => line.split(":")[0]),
     ["article", "reference", "hub"],
   );
-  assert.match(guide.readers[1], /17\/27/);
+  // DG-568 contract change: the reference body is the reader's one body size, 15/24 (it was 17/27).
+  assert.match(guide.readers[1], /15\/24/);
   assert.match(guide.hubBlocks.directory, /at least 2 items/);
   assert.match(guide.hubBlocks.directory, /two-column table/);
   assert.match(

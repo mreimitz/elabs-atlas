@@ -1,6 +1,6 @@
 [
   {
-    "name": "wide landscape, larger than the wide track",
+    "name": "wide landscape, larger than the text track: scaled down to it (DG-568)",
     "size": {
       "width": 1180,
       "height": 664
@@ -8,15 +8,15 @@
     "pane": 1392,
     "viewport": 900,
     "expected": {
-      "track": "wide",
-      "drawnWidth": 928,
-      "drawnHeight": 522,
+      "track": "body",
+      "drawnWidth": 632,
+      "drawnHeight": 356,
       "inset": 0,
       "capped": false
     }
   },
   {
-    "name": "between text and wide: natural size, centred on the wide track",
+    "name": "between text and wide: scaled down to the text track (DG-568)",
     "size": {
       "width": 859,
       "height": 433
@@ -24,10 +24,10 @@
     "pane": 1392,
     "viewport": 900,
     "expected": {
-      "track": "wide",
-      "drawnWidth": 859,
-      "drawnHeight": 433,
-      "inset": 34,
+      "track": "body",
+      "drawnWidth": 632,
+      "drawnHeight": 319,
+      "inset": 0,
       "capped": false
     }
   },
@@ -136,7 +136,7 @@
     "pane": 390,
     "viewport": 800,
     "expected": {
-      "track": "wide",
+      "track": "body",
       "drawnWidth": 350,
       "drawnHeight": 176,
       "inset": 0,

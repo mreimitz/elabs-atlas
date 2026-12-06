@@ -111,15 +111,16 @@ test("web-grid.css and resolveFrame agree at every width from 320 to 2000 px", a
       hasLane(pane) ? "lane" : "body",
       `${pane}px: a margin block's column`,
     );
-    // A block on the full track pads its text back to the wide track's edges.
+    // A block on the full track pads its text back to the text track's edges (DG-568 contract
+    // change: it padded back to the wide track's edges; no block stands on the wide track now).
     assert.equal(
       drawn.fullStart + drawn.padStart,
-      drawn.wideStart,
+      drawn.textStart,
       `${pane}px: pad start`,
     );
     assert.equal(
       drawn.fullEnd - drawn.padEnd,
-      drawn.wideEnd,
+      drawn.textEnd,
       `${pane}px: pad end`,
     );
   }
@@ -146,31 +147,25 @@ test("the reading grid reserves no navigation column and spacing stays role-base
   );
 });
 
-test("a column block stacks below 640 px of its own width, and columns are exempt from R2", async () => {
-  const markup =
-    '<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="columns#0" data-role="columns" data-track="wide"><div data-slot="atlas-columns" style="grid-template-columns: 1fr 1fr"><div data-slot="atlas-column"></div><div data-slot="atlas-column"></div></div></div></div></div>';
-  const column = (width) => {
-    const { document, style } = styledAt(CSS, 1392, markup, {
-      "atlas-columns": width,
-    });
+// DG-568 contract change: a column block stands on the text track, and whether its columns stack
+// is judged per column (`columnsStack` sets `data-stacked`, web-reader-text-track.test.mjs), no
+// longer by a 640 px container query on its own width that stacked every column block on the
+// 632 px track; with no wide track there is no R2 exemption either.
+test("a column block stands on the text track, stacks by its data-stacked mark, and R2 has nothing to exempt (DG-568)", async () => {
+  const markup = (stacked) =>
+    `<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="columns#0" data-role="columns" data-track="body"><div data-slot="atlas-columns" data-stacked="${stacked}" style="grid-template-columns: 1fr 1fr"><div data-slot="atlas-column"></div><div data-slot="atlas-column"></div></div></div></div></div>`;
+  const column = (stacked, pane = 1392) => {
+    const { document, style } = styledAt(CSS, pane, markup(stacked));
     const block = style(document.querySelector('[data-web-block="columns#0"]'));
-    // JSDOM keeps the shorthand as written.
-    assert.equal(
-      block.getPropertyValue("container"),
-      "atlas-columns / inline-size",
-    );
+    assert.equal(block.getPropertyValue("grid-column"), "body");
+    assert.equal(block.getPropertyValue("container"), "");
     return style(
       document.querySelector('[data-slot="atlas-column"]'),
     ).getPropertyValue("grid-column");
   };
-  assert.equal(column(608), "1 / -1", "a 608 px column block stacks");
-  assert.equal(column(639), "1 / -1");
-  assert.notEqual(
-    column(640),
-    "1 / -1",
-    "from 640 px its columns stand side by side",
-  );
-  assert.notEqual(column(928), "1 / -1");
+  assert.equal(column("true"), "1 / -1", "a stacked grid stacks");
+  assert.equal(column("true", 390), "1 / -1");
+  assert.notEqual(column("false"), "1 / -1", "side by side on the text track");
 
   const { layoutWebBody } = await load(
     "src/managed/document-web/web-layout.ts",
@@ -185,20 +180,14 @@ test("a column block stacks below 640 px of its own width, and columns are exemp
     children: [],
   }));
   const { placements, report } = layoutWebBody(blocks, { wide: true });
-  const columns = placements.find(
-    (placement) => placement.block === "columns#0",
+  assert.deepEqual(
+    placements.map((p) => [p.block, p.track]),
+    [
+      ["diagram#0", "body"],
+      ["image#0", "body"],
+      ["columns#0", "body"],
+    ],
   );
-  // The third breakout in a row: R2 fires, and the column block keeps the wide track.
-  assert.equal(
-    columns.track,
-    "wide",
-    "a third breakout in a row: columns keep the wide track",
-  );
-  assert.equal(columns.exempt, true);
-  assert.ok(
-    report.some(
-      (entry) =>
-        entry.block === "columns#0" && entry.rule === "R2" && entry.exempt,
-    ),
-  );
+  assert.ok(!report.some((entry) => entry.rule === "R2"), "no breakout run");
+  assert.ok(!placements.some((p) => "exempt" in p), "no exemption");
 });

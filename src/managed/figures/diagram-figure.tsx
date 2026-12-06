@@ -77,10 +77,10 @@ import {
 } from "./render-figure";
 import { FIGURE_LABELS } from "./embed-placeholder";
 import {
-  documentDrawsFrame,
   paperCard,
   resolveDiagramFrame,
   useDiagramFrameDefault,
+  webDropsGround,
   type DiagramFrame,
 } from "./diagram-frame";
 import { authorSized, useWebBlock } from "../document-web/web-block-context";
@@ -110,8 +110,9 @@ const RESERVED_HEIGHT = 240;
 /**
  * The drawing an embed asks for (DG-285: the reference picker's Expand preview too). DG-468 (one
  * frame per embed): when the document draws its frame around it, the diagram is drawn without its
- * ground panel. On the Web that is `plain` or `card` (the embed's own, else `design`'s default,
- * else `card`); on `paper` (the Pages view and the PDF) only a chosen `card`, the white card:
+ * ground panel. On the Web that is `plain` or `card` (the embed's own, else `design`'s default),
+ * and (DG-568) an embed nobody chose a frame for, which draws no frame and no ground panel; a
+ * written `none` keeps the diagram's canvas. On `paper` (the Pages view and the PDF) only a chosen `card`, the white card:
  * every other paper figure is unframed, so the diagram's own canvas stays its one frame.
  */
 export function figureRequest(
@@ -123,9 +124,7 @@ export function figureRequest(
   const { lens, step, look, frame, figureStyle, figureHero } =
     entry.attributes ?? {};
   const resolved = resolveDiagramFrame(frame, design);
-  const framed = paper
-    ? paperCard(resolved)
-    : documentDrawsFrame(resolved.frame);
+  const framed = paper ? paperCard(resolved) : webDropsGround(resolved);
   return {
     part: entry.part,
     lens: lens ?? "technical",
@@ -309,7 +308,8 @@ function WebDiagramFigure({
         : authored,
     [authored, lens, pinned],
   );
-  // DG-467: the frame the document draws: the embed's own, else its design's default, else card.
+  // DG-467: the frame the document draws: the embed's own, else its design's default, else none
+  // (DG-568).
   const design = useDiagramFrameDefault();
   const { frame: documentFrame } = resolveDiagramFrame(
     authored.attributes?.frame,

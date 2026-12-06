@@ -50,18 +50,20 @@ async function draw(text) {
 const wrapperOf = (markup, block) =>
   markup.match(new RegExp(`<div data-web-block="${block}"[^>]*>`))?.[0];
 
+// DG-568 contract change: the hero, columns, features, diagram and wide table were wide; every
+// block that is not a full fill stands on the text track, and no R2 line fires on the fixture.
 test("each top-level block of the whitepaper fixture is wrapped on its track", async () => {
   const markup = await draw(TEXT);
   const expected = {
-    "hero#main": "wide",
+    "hero#main": "body",
     "pagebreak#0": "none",
     "heading s-vp7": "body",
-    "columns#0": "wide",
-    "features#0": "wide",
+    "columns#0": "body",
+    "features#0": "body",
     "features#1": "body",
     "band#1": "full",
-    "diagram#2": "wide",
-    "table#0": "wide",
+    "diagram#2": "body",
+    "table#0": "body",
     "table#1": "body",
     "quote#0": "full",
     "quote#1": "body",
@@ -72,11 +74,9 @@ test("each top-level block of the whitepaper fixture is wrapped on its track", a
     assert.ok(tag, `${block} has a wrapper`);
     assert.match(tag, new RegExp(`data-track="${track}"`), block);
   }
-  // The third breakout in a row: R2 fired, but a table wide for its content keeps its track.
-  assert.match(
-    wrapperOf(markup, "table#0"),
-    /data-rule="R2"[^>]*data-exempt=""/,
-  );
+  // No breakout run: the table is on the text track by the table, and no block is exempt.
+  assert.match(wrapperOf(markup, "table#0"), /data-rule="table"/);
+  assert.doesNotMatch(markup, /data-exempt/);
   assert.match(wrapperOf(markup, "columns#0"), /data-flags="figureFirst"/);
 });
 
@@ -89,10 +89,12 @@ test("a band is drawn inside its wrapper and its children are placed again", asy
   assert.equal(wrapperOf(markup, "band#0"), undefined, "merged into the hero");
   // Its decoration marker is kept, loose, for the layers that place the art.
   assert.match(markup, /data-src="design\/streak-on-dark"/);
-  // The teal band's diagram is a child of a full block, so it keeps its own (wide) track.
-  assert.match(wrapperOf(markup, "diagram#1"), /data-track="wide"/);
+  // The teal band's diagram is a child of a full block, so it keeps its own track: the text
+  // track (DG-568 contract change; it was wide).
+  assert.match(wrapperOf(markup, "diagram#1"), /data-track="body"/);
 });
 
+// DG-568 contract change: that one track is the text track (it was wide).
 test("a metrics row of four keeps the one column at every width (owner decision 2026-10-30)", async () => {
   const text = [
     ":::metrics{columns=4}",
@@ -104,7 +106,7 @@ test("a metrics row of four keeps the one column at every width (owner decision 
   ].join("\n");
   const tag = wrapperOf(await draw(text), "metrics#0");
   assert.ok(tag);
-  assert.match(tag, /data-track="wide"/);
+  assert.match(tag, /data-track="body"/);
   // It had `data-wide-track="full"`: across the full track it ran past the text.
   assert.doesNotMatch(tag, /data-wide-track/);
 });

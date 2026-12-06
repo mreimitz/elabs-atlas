@@ -141,7 +141,7 @@ function toMasthead(
   const { placement, wideTrack: _wide, ...rest } = block as Placed;
   const placed: Placed = {
     ...rest,
-    placement: { ...placement, track: picture ? "wide" : "body" },
+    placement: { ...placement, track: "body" },
     children: [
       masthead,
       ...(lead.length

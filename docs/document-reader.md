@@ -1,10 +1,15 @@
 # Document reader
 
-The Web reader centres prose and wider figures on the same axis within the available document
-canvas. The workspace explorer and an open document inspector take space outside that canvas.
+The Web reader centres every block on one text track within the available document canvas. The
+workspace explorer and an open document inspector take space outside that canvas.
 
-The prose track is at most 632 CSS pixels and the wide track at most 928, with at least 20 pixels
-of equal gutters. Notes and tall figures stay in the reading flow. No empty note lane or left
+The text track is at most 632 CSS pixels, with at least 20 pixels of equal gutters (DG-568). Every
+block of a document's Web view stands on it, aligned with the paragraph edges: tables, data
+tables, diagram embeds, images, charts, grids, feature and step rows, metrics, directories and
+routes. A table wider than the track scrolls sideways inside it; a wider diagram scales down to fit
+and still opens large in the lightbox; a chart, image or grid scales or reflows inside it. A
+full-track fill (a band, a dark quote, a cover or split main hero) keeps its edge-to-edge ground, with its content on
+the text track. No block takes a wider track. Notes and tall figures stay in the reading flow. No empty note lane or left
 outline column is reserved. The frame follows the preview's container, including beside an
 editor, without an alignment breakpoint.
 
@@ -28,10 +33,23 @@ range. Reading time includes the document's counted includes. Closing the panel 
 reopening measures the latest reading position. Content and conversations scroll independently
 above it. The panel and footer are reading controls and are absent from page/PDF output.
 
-Web body text is 18/29 pixels on desktop and 17/28 in a narrow preview. The title is 36/42
-(32/36 narrow); chapter, section and subsection headings are 28/34, 22/28 and 18/26. Dense blocks
-remain 16/26 and captions 14/20. Reference documents keep their deliberate 17/27 body scale.
-These presentation rules do not change page/PDF typography or the active brand's fonts and colours.
+Web body text is 15/24 pixels, on desktop, in a narrow preview and in reference documents alike
+(DG-568). The title is 30/36 (26/32 narrow), the dek 18/27 (17/26 narrow) and the lead 17/26
+(16/24 narrow); chapter, section and subsection headings are 24/30, 19/26 and 16/24 (22/28 and
+18/24 narrow). Tables and dense blocks are 14/22, captions 13/18 and a pulled quote 22/30 (19/26
+narrow). These presentation rules do not change page/PDF typography or the active brand's fonts
+and colours.
+
+A column section (`:::columns`) stands on the text track with its outer edges on the paragraph
+edges. Its columns stand side by side while every column keeps a readable width of 192 pixels,
+judged per column from the grid's own width and ratio; below that they stack. Headings and
+paragraphs in a column keep the reader's sizes outside it (a `###` stays a `###`), and an aside
+in a column keeps its sidebar text.
+
+A diagram embed without its own `frame` draws no card, padding box or light ground panel in the
+Web view: the diagram stands on the page. A dark canvas keeps its ground. A written `frame`, or a
+design's `figures.diagram-frame`, is drawn as written. The Pages view and the PDF keep their own
+diagram treatment.
 
 An explicit front-matter title takes precedence. Otherwise a lone opening Markdown title is
 drawn once as the masthead title, preserving its heading anchor even when the workspace gives the

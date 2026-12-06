@@ -544,15 +544,20 @@ a.atlas-cta__button:focus-visible {
   display: none;
 }
 
-/* Grid: `columns` columns, at most two on a phone. */
+/* Grid: `columns` columns, at most two on a phone. Three columns from 36rem: the document Web
+ * reader's text track is 632 px (DG-568), and from 40rem a three-tile gallery there flowed two
+ * and one (walk, 2026-12-06: tiles at 428/752/428). Four columns keep 40rem; on the text track
+ * they stand as two rows of two. */
 .atlas-gallery[data-style="grid"] .atlas-gallery__items {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-@container atlas-gallery (width >= 40rem) {
+@container atlas-gallery (width >= 36rem) {
   .atlas-gallery:not([data-paper])[data-style="grid"][data-columns="3"]
     .atlas-gallery__items {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+@container atlas-gallery (width >= 40rem) {
   .atlas-gallery:not([data-paper])[data-style="grid"][data-columns="4"]
     .atlas-gallery__items {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -710,8 +715,10 @@ a.atlas-cta__button:focus-visible {
   .atlas-gallery__text {
   opacity: 0;
 }
-/* A phone: the panels are stacked cards, the figure above its label. */
-@container atlas-gallery (width < 40rem) {
+/* A phone: the panels are stacked cards, the figure above its label. Below 36rem, so the
+ * document Web reader's 632 px text track (DG-568) keeps the expanding panels; from 40rem it
+ * drew the phone's stacked cards on a desktop (walk, 2026-12-06). */
+@container atlas-gallery (width < 36rem) {
   .atlas-gallery:not([data-paper])[data-style="strip"] .atlas-gallery__items {
     height: auto;
     flex-direction: column;

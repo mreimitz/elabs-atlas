@@ -139,8 +139,11 @@ export function MastheadPicture({ children }: { children: ReactNode }) {
   useEffect(() => {
     const image = frame.current?.querySelector("img");
     const src = image?.currentSrc || image?.getAttribute("src") || "";
+    // No source yet (an attached picture waits for its references, `PendingPicture` with an
+    // empty `src`): keep checking, so the frame stays mounted and the drawn picture is probed
+    // once it arrives. Refusing here unmounted the frame for good (DG-568 walk, 2026-12-06).
     if (!src) {
-      setDraw(false);
+      setDraw(null);
       return;
     }
     let live = true;

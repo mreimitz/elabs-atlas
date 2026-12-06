@@ -8,8 +8,10 @@ export {
   documentDrawsFrame,
   paperCard,
   resolveDiagramFrame,
+  webDropsGround,
   withoutGround,
 } from "../../../src/managed/figures/diagram-frame";
+export { figureRequest } from "../../../src/managed/figures/diagram-figure";
 export { figureKey } from "../../../src/managed/figures/figure-renderer";
 export { figureInputs } from "../../../src/managed/figures/offscreen-figure";
 export { figureAttributes } from "../../../src/managed/document-embeds";

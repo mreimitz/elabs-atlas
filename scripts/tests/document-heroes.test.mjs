@@ -252,8 +252,10 @@ test("the Web body marks hero positions and variants, band pictures, and maps th
   assert.ok(byId["band#0"].marks.includes("image"));
   const { placements } = layoutWebBody(blocks, { wide: true });
   const track = Object.fromEntries(placements.map((p) => [p.block, p.track]));
-  assert.equal(track["hero#0"], "wide");
-  assert.equal(track["hero#1"], "wide");
+  // DG-568 contract change: an editorial main hero and a split sub hero were wide; they stand on
+  // the text track now. Their print forms (below) are unchanged.
+  assert.equal(track["hero#0"], "body");
+  assert.equal(track["hero#1"], "body");
   assert.equal(track["hero#2"], "body");
   const print = (id) => printFormOf(byId[id], track[id]);
   assert.equal(print("hero#0"), "cover (design)");

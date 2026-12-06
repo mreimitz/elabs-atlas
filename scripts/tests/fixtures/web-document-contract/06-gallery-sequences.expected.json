@@ -14,7 +14,7 @@
     "gallery#1": "adaptive → feature unless a panel exceeds 55% page height, then sequence",
     "story#0": "sequence (one step figure after another, as today)"
   },
-  "tracks": { "gallery#0": "wide", "gallery#1@wide": "full", "gallery#1@narrow": "wide", "diagram#1": "wide" },
+  "tracks": { "gallery#0": "body", "gallery#1@wide": "body", "gallery#1@narrow": "body", "diagram#1": "body" },
   "phone": { "gallery#1": "stacked cards" },
-  "note": "Sequence membership is per gallery or per story chapter; the standalone diagram opens alone. Step counts come from a stub story resolver in the test."
+  "note": "DG-568: every gallery and figure of a document's Web view stands on the text track, a strip too. Sequence membership is per gallery or per story chapter; the standalone diagram opens alone. Step counts come from a stub story resolver in the test."
 }

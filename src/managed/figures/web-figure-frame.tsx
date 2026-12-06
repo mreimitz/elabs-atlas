@@ -200,13 +200,7 @@ export function useFigureBox(
       });
   }, [own, sizeKey, naturalWidth, naturalHeight]);
   const room =
-    frame && track
-      ? track === "wide"
-        ? frame.wide
-        : track === "margin"
-          ? frame.laneWidth
-          : frame.text
-      : null;
+    frame && track ? (track === "margin" ? frame.laneWidth : frame.text) : null;
   return {
     track: own ? track : null,
     sized,

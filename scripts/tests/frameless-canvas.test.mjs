@@ -235,9 +235,11 @@ test("the figure inputs drop the ground for ground: false, for both lenses, and 
 
 // ── DG-467: the embed frame ──────────────────────────────────────────────────────────
 
-test("the embed's frame wins, then the design's default, then card", () => {
+// DG-568 (owner decision 2026-12-06): the default became none (it was card); the expectations
+// below that name the default changed with that contract.
+test("the embed's frame wins, then the design's default, then none", () => {
   assert.deepEqual(m.resolveDiagramFrame(undefined), {
-    frame: "card",
+    frame: "none",
     written: false,
   });
   assert.deepEqual(m.resolveDiagramFrame("plain", "none"), {
@@ -249,7 +251,7 @@ test("the embed's frame wins, then the design's default, then card", () => {
     written: true,
   });
   assert.deepEqual(m.resolveDiagramFrame("odd", "odd"), {
-    frame: "card",
+    frame: "none",
     written: false,
   });
   assert.equal(m.documentDrawsFrame("none"), false);
@@ -257,6 +259,38 @@ test("the embed's frame wins, then the design's default, then card", () => {
   assert.equal(m.paperCard(m.resolveDiagramFrame(undefined)), false);
   assert.equal(m.paperCard(m.resolveDiagramFrame(undefined, "card")), true);
   assert.equal(m.paperCard(m.resolveDiagramFrame("plain", "card")), false);
+});
+
+test("DG-568: on the Web an embed without a frame draws no card and drops the ground panel; a written none keeps the canvas", () => {
+  // No choice anywhere: no frame, and the diagram's light ground panel is dropped too.
+  assert.equal(m.webDropsGround(m.resolveDiagramFrame(undefined)), true);
+  assert.equal(m.webDropsGround(m.resolveDiagramFrame(undefined, null)), true);
+  // A written none (the embed's or the design's) keeps the diagram's canvas as its one frame.
+  assert.equal(m.webDropsGround(m.resolveDiagramFrame("none")), false);
+  assert.equal(
+    m.webDropsGround(m.resolveDiagramFrame(undefined, "none")),
+    false,
+  );
+  // A written plain or card draws the document's frame and drops the panel, as before.
+  assert.equal(m.webDropsGround(m.resolveDiagramFrame("plain")), true);
+  assert.equal(m.webDropsGround(m.resolveDiagramFrame("card")), true);
+  assert.equal(
+    m.webDropsGround(m.resolveDiagramFrame(undefined, "card")),
+    true,
+  );
+  // Paper is unchanged: without a written card there is no card.
+  assert.equal(m.paperCard(m.resolveDiagramFrame(undefined)), false);
+  // The request a figure makes: on the Web the default asks for no ground (a dark canvas keeps
+  // its own, `figureInputs` above); on paper the default and a written none keep the canvas.
+  const entry = (attributes) => ({ part: PART, attributes });
+  assert.equal(m.figureRequest(entry({})).ground, false);
+  assert.equal(m.figureRequest(entry({}), null, true).ground, undefined);
+  assert.equal(m.figureRequest(entry({ frame: "none" })).ground, undefined);
+  assert.equal(m.figureRequest(entry({}), "none").ground, undefined);
+  assert.equal(
+    m.figureRequest(entry({ frame: "card" }), null, true).ground,
+    false,
+  );
 });
 
 test("a diagram directive's frame none, plain and card reach the figure as written", () => {

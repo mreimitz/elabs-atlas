@@ -692,12 +692,13 @@ test("DG-374: in a Web block every figure has one frame, its size class, its num
   const frames = pane.querySelectorAll('[data-slot="web-figure-frame"]');
   assert.equal(frames.length, 5);
   // Size classes on the pane's frame (`sizeFigure`): the lane only inside a lane group's stack.
+  // DG-568 contract change: a wide image and a diagram take the text track (they were wide).
   assert.deepEqual(Object.fromEntries(report), {
-    "image#0": "wide",
+    "image#0": "body",
     "image#1": "body",
     "image#2": "body",
     "image#3": "body",
-    "diagram#0": "wide",
+    "diagram#0": "body",
   });
   const frame = ui.reader.resolveFrame(PANE);
   const wide = ui.rules.sizeFigure(
@@ -1340,16 +1341,18 @@ async function drawFrame(attributes, design = null, paper = false) {
   return { ...mounted, requests };
 }
 
-test("DG-467: frame none, plain and card draw three frames on the Web; badge and expand stay over the picture", async () => {
+// DG-568 contract change: an embed with no frame written (by it or the design) draws no card and
+// drops the diagram's ground panel (it drew a card); a written none keeps the canvas as drawn.
+test("DG-467, DG-568: frame none, plain and card draw three frames on the Web, no frame written draws none without the ground panel; badge and expand stay over the picture", async () => {
   ui.setManagedRoutes(true);
   window.location.hash = `#m/doc/${DOC}`;
   const cases = [
-    [{}, "card"],
-    [{ frame: "card" }, "card"],
-    [{ frame: "plain" }, "plain"],
-    [{ frame: "none" }, "none"],
+    [{}, "none", false],
+    [{ frame: "card" }, "card", false],
+    [{ frame: "plain" }, "plain", false],
+    [{ frame: "none" }, "none", undefined],
   ];
-  for (const [attributes, expected] of cases) {
+  for (const [attributes, expected, ground] of cases) {
     const { pane, unmount, requests } = await drawFrame(attributes);
     try {
       const frame = pane.querySelector('[data-slot="web-figure-frame"]');
@@ -1375,14 +1378,11 @@ test("DG-467: frame none, plain and card draw three frames on the Web; badge and
       assert.ok(frame.querySelector('[data-slot="web-figure-status"]'), name);
       assert.ok(frame.querySelector('[data-slot="figure-expand"]'), name);
       assert.ok(frame.querySelector('[data-slot="web-figure-picture"]'), name);
-      // One frame per embed: the document's frame (plain, card) drops the diagram's ground panel.
+      // One frame per embed: the document's frame (plain, card) drops the diagram's ground panel,
+      // and so does no frame at all; a written none keeps it.
       assert.ok(requests.length > 0, name);
       for (const request of requests)
-        assert.equal(
-          request.ground,
-          expected === "none" ? undefined : false,
-          name,
-        );
+        assert.equal(request.ground, ground, name);
     } finally {
       ui.replaceFigureRenderer(null);
       await unmount();
@@ -1893,9 +1893,10 @@ test("DG-374: a story read before keeps its whole chapter's height on the next v
       lens: "technical",
       step: "story",
     });
-    // A chapter drawn on the wide track, at its width.
+    // A chapter drawn on the text track, at its width (DG-568 contract change: every figure is
+    // on the text track; it was remembered at the wide track's width).
     ui.memory.rememberFigureSize(chapter, {
-      width: ui.reader.resolveFrame(PANE).wide,
+      width: ui.reader.resolveFrame(PANE).text,
       height: 1234,
     });
     const { pane, unmount } = await mountPane(unreadPage());
@@ -2281,8 +2282,12 @@ test("DG-374: a drawn element card reports the size class of its drawn card and 
             frame,
             VIEWPORT,
           );
-          // The drawn card's class, not the 4:3 default the element reserves before it is read.
-          assert.notEqual(sized.track, reserved.track);
+          // The drawn card's class and box, not the 4:3 default the element reserves before it is
+          // read. DG-568 contract change: both are on the text track now (the default was wide),
+          // so the drawn card differs from the default by its box, no longer by its class.
+          assert.equal(sized.track, "body");
+          assert.equal(reserved.track, "body");
+          assert.notEqual(sized.drawnHeight, reserved.height);
           assert.equal(report.get("element#0"), sized.track);
           const key = ui.memory.figureSizeKey({
             ref: sizeRef,

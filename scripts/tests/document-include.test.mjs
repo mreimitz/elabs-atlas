@@ -304,9 +304,11 @@ test("DG-247: in the Web presentation an included text is laid out on the page's
     passage,
     /<div data-web-block="[^"]+"[^>]*data-track="body"[^>]*><p[^>]*>Intro text\.<\/p>/,
   );
+  // DG-568 contract change: an included diagram stands on the text track (it was wide), as the
+  // host's diagrams do.
   assert.match(
     passage,
-    /<div data-web-block="diagram#0"[^>]*data-track="wide"/,
+    /<div data-web-block="diagram#0"[^>]*data-track="body"/,
   );
   // Only the host opens with a hero; the included document's front matter draws none.
   assert.equal(count(html, 'data-web-block="hero#main"'), 1);

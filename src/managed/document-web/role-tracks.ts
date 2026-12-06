@@ -8,55 +8,52 @@
  * DG-253 (owner decision 2026-10-29) kept the `margin` keys but drew no margin track. DG-372
  * (RS-33 contract 1, section 4): the margin track exists whenever the frame has a lane
  * (`reader-frame.ts`); without one the layout gives each margin block the body (`fallback`), as
- * before. `figcaption[of wide]` is gone (a caption stays under its figure), and a long band, a
- * directory table or list and a routes list take the wide track (RS-33 contract 4).
- * Owner decision 2026-10-30 (DG-255): a row of four metrics keeps the wide track, the one column
- * every block shares, at every width (it had `metrics[columns=4]@wide: full`).
+ * before.
+ *
+ * DG-568 (owner decisions 2026-12-06): no block of a document's Web view takes the wide track.
+ * Every block that had it (tables and data tables with many columns, charts, images, diagrams,
+ * stories, elements, steps and feature grids, metric rows, galleries, directory and route
+ * lists, column sections, long bands, editorial and sub heroes) stands on the text track, its
+ * edges on the paragraph edges: a wide table scrolls sideways inside it, a wide picture is
+ * scaled down to fit. This supersedes the wide-track choices of DG-255 (a row of four metrics),
+ * RS-33 contract 4 (directory, routes and long band) and RS-33 spike F1 (column sections). Only
+ * the full-bleed fills (bands, dark quotes, cover and split main heroes) still run edge to edge,
+ * with their content on the text track (`web-grid.css`).
  */
 export const ROLE_TRACKS = {
   paragraph: "body",
   heading: "body",
   list: "body",
-  "list[directory]": "wide",
-  "list[routes]": "wide",
   blockquote: "body",
   thematicBreak: "body",
   code: "body",
   lead: "body",
   callout: "body",
   "callout[placement=margin]": "margin",
-  steps: "wide",
-  "steps[columns=1]": "body",
-  features: "wide",
-  "features[columns=1]": "body",
+  steps: "body",
+  features: "body",
   quote: "body",
   "quote[tone=dark]": "full",
   cta: "body",
-  columns: "wide",
-  metrics: "wide",
+  columns: "body",
+  metrics: "body",
   table: "body",
-  "table[cols>=4 || avgCell>60]": "wide",
-  "table[directory]": "wide",
   chart: "body",
-  "chart[series>2 || categories>8]": "wide",
   datatable: "body",
-  "datatable[cols>5]": "wide",
-  image: "wide",
-  "image[portrait]": "body",
-  diagram: "wide",
-  story: "wide",
-  element: "wide",
+  image: "body",
+  diagram: "body",
+  story: "body",
+  element: "body",
   catalog: "body",
   include: "inherit",
-  gallery: "wide",
-  "gallery[style=strip]@wide": "full",
+  gallery: "body",
   band: "full",
   "band[opener]": "full",
-  "band[long]": "wide",
-  "hero[main,editorial]": "wide",
+  "band[long]": "body",
+  "hero[main,editorial]": "body",
   "hero[main,split]": "full",
   "hero[main,cover]": "full",
-  "hero[sub,split]": "wide",
+  "hero[sub,split]": "body",
   "hero[sub,plain]": "body",
   aside: "margin",
   footnotes: "margin",
@@ -81,6 +78,26 @@ export const ROLE_TRACKS = {
  * (`galleryPrintForm`); `adaptive` is decided per gallery once the pages are laid out.
  */
 export const PRINT_FORMS = {
+  // DG-568: print is unchanged while the Web view puts every block on the text track. The blocks
+  // the Web view once placed on its wide track still print across the print area, so their print
+  // form is keyed by role here, no longer read from the Web track.
+  "list[directory]": "print area (~170mm)",
+  "list[routes]": "print area (~170mm)",
+  steps: "print area (~170mm)",
+  "steps[columns=1]": "text column",
+  features: "print area (~170mm)",
+  "features[columns=1]": "text column",
+  columns: "print area (~170mm)",
+  metrics: "print area (~170mm)",
+  "table[cols>=4 || avgCell>60]": "print area (~170mm)",
+  "table[directory]": "print area (~170mm)",
+  "chart[series>2 || categories>8]": "print area (~170mm)",
+  "datatable[cols>5]": "print area (~170mm)",
+  image: "print area (~170mm)",
+  "image[portrait]": "text column",
+  diagram: "print area (~170mm)",
+  element: "print area (~170mm)",
+  "band[long]": "print area (~170mm)",
   "hero[main]": "cover (design)",
   "hero[sub,split]": "picture at print width beside the heading",
   "hero[sub,plain]": "numbered eyebrow above the heading",
@@ -99,7 +116,6 @@ export const PRINT_FORMS = {
   "gallery[pages=sequence]": "sequence",
   story: "sequence (one step figure after another, as today)",
   footnotes: "footnote area",
-  "track:wide": "print area (~170mm)",
   "track:full": "bleed",
   "track:body": "text column",
 } as const;
@@ -118,8 +134,8 @@ export const GALLERY_PHONE_FORMS = {
 /** Where a block goes: a grid track, out of flow, or (an include) its own body's tracks. */
 export type WebTrack = (typeof ROLE_TRACKS)[keyof typeof ROLE_TRACKS];
 
-/** The tracks that break out of the body column (rhythm rules R1 and R2). */
-export const BREAKOUTS: ReadonlySet<WebTrack> = new Set(["wide", "full"]);
+/** The tracks that break out of the body column (rhythm rules R1 and R2): DG-568, only `full`. */
+export const BREAKOUTS: ReadonlySet<WebTrack> = new Set(["full"]);
 
 /** The tracks that take no place in the flow of blocks. */
 export const OUT_OF_FLOW: ReadonlySet<WebTrack> = new Set([

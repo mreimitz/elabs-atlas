@@ -7,17 +7,17 @@
     { "block": "decoration#0",        "track": "positioned",                   "rule": "table" },
     { "block": "pagebreak#0",         "track": "none",                         "rule": "table" },
     { "block": "heading s-vp7",       "track": "body" },
-    { "block": "columns#0",           "track": "wide",  "flags": ["figureFirst"] },
+    { "block": "columns#0",           "track": "body",  "flags": ["figureFirst"] },
     { "block": "decoration#1",        "track": "none" },
-    { "block": "features#0",          "track": "wide" },
+    { "block": "features#0",          "track": "body" },
     { "block": "features#1",          "track": "body" },
     { "block": "band#1",              "track": "full",  "children": [
-        { "block": "diagram#1", "track": "wide" },
+        { "block": "diagram#1", "track": "body" },
         { "block": "paragraph", "track": "body" },
-        { "block": "steps#0",   "track": "wide" } ] },
+        { "block": "steps#0",   "track": "body" } ] },
     { "block": "decoration#2",        "track": "backdrop-of-next" },
-    { "block": "diagram#2",           "track": "wide" },
-    { "block": "table#0",             "track": "wide",  "rule": "table[avgCell>60]" },
+    { "block": "diagram#2",           "track": "body" },
+    { "block": "table#0",             "track": "body",  "rule": "table" },
     { "block": "table#1",             "track": "body" },
     { "block": "quote#0",             "track": "full" },
     { "block": "quote#1",             "track": "body" },
@@ -27,9 +27,9 @@
     { "rule": "R2", "between": ["features#0", "band#1"], "note": "features#1 (body) sits between, so no demotion happens here; the test asserts that band#1 keeps full" }
   ],
   "roleTable": {
-    "note": "DG-372, RS-33 role-tracks.delta.json: null means the key left the table",
+    "note": "DG-372, RS-33 role-tracks.delta.json: null means the key left the table; DG-568 puts every Web block on the text track, so the wide keys left it and a long band is body",
     "aside": "margin", "footnotes": "margin", "callout[placement=margin]": "margin", "pagebreak": "none",
-    "band[long]": "wide", "table[directory]": "wide", "list[directory]": "wide", "list[routes]": "wide",
+    "band[long]": "body", "table[directory]": null, "list[directory]": null, "list[routes]": null,
     "figcaption[of wide]": null
   },
   "print": {

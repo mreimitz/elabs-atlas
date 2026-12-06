@@ -1,5 +1,5 @@
 /**
- * DG-376 (RS-33 decision D8): a band over 120 words is a tinted section on the wide track; the
+ * DG-376 (RS-33 decision D8): a band over 120 words is a tinted section (DG-568: on the text track); the
  * opening band and a band that opens with a heading keep the band form. `bandForm` runs over the
  * contract's cases, and the `long` mark `readWebBody` gives a band follows the same rule on real
  * documents. It fails if the 120-word limit moves, if the opening band or an opener becomes

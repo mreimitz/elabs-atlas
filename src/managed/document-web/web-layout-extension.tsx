@@ -936,7 +936,6 @@ function layoutExtension(
             data-rule={placement.rule}
             data-flags={placement.flags.join(" ") || undefined}
             data-gap={placement.gap ? "" : undefined}
-            data-exempt={placement.exempt ? "" : undefined}
           >
             {placement.flags.includes("long") ? (
               <WebBandFormContext.Provider value="tinted">

@@ -2,12 +2,11 @@
  * DG-247: the Web layout engine (RS-20 contract §5). Every block gets a track from the role
  * table (`ROLE_TRACKS`), then the rhythm rules run over the top-level blocks in order:
  *
- * - R1: a breakout (`wide`/`full`) right after another breakout gets one extra gap step.
- * - R2: the third consecutive breakout with no body block between is demoted one track
- *   (`full`→`wide`, `wide`→`body`). Exempt: a gallery (its figures stay together), a column
- *   block (DG-372, RS-33 spike F1: demoted to the 608 px text track it drew two 280 px columns)
- *   and a table, chart or data table that is wide because of its own content (demoting it would
- *   make it scroll); an exempt block keeps its track and the report says `exempt: true`.
+ * - R1: a breakout (`full`, DG-568: the one track past the text) right after another breakout
+ *   gets one extra gap step.
+ * - R2: the third consecutive breakout with no body block between is demoted to the body.
+ *   DG-568 retired its exemptions (a gallery, a column block, a table, chart or data table wide
+ *   by its own content): none of them breaks out of the text track any more.
  * - R3 never fires: it pushed one margin block below another. DG-372 keeps that behaviour with
  *   the margin track back; lane groups replace it (DG-374).
  * - R4: a column grid with a figure-only column stacks that column first (`figureFirst`).
@@ -50,8 +49,6 @@ export interface WebPlacement {
   flags: string[];
   /** R1: one extra gap step before this block. */
   gap?: true;
-  /** R2 fired but the block is exempt. */
-  exempt?: true;
   /** The placed children of a full-track container. */
   children?: WebPlacement[];
 }
@@ -62,7 +59,6 @@ export interface WebReportEntry {
   role: string;
   track: WebTrack;
   rule: WebRule;
-  exempt?: true;
 }
 
 export interface WebLayout {
@@ -196,7 +192,7 @@ export function galleryPrintForm(
       marks: [],
       children: [],
     },
-    "wide",
+    "body",
   ).split(" ")[0];
   return form === "feature" || form === "sequence" || form === "adaptive"
     ? form
@@ -267,16 +263,9 @@ function place(
   return placement;
 }
 
-/** Whether R2 leaves the block where the table put it. */
-const exemptFromR2 = (p: WebPlacement) =>
-  p.role === "gallery" ||
-  p.role === "columns" ||
-  (["table", "chart", "datatable"].includes(p.role) &&
-    p.rule.startsWith("table["));
-
+/** R2's demotion: DG-568, a full-track block steps down to the body (there is no wide track). */
 const DEMOTE: Partial<Record<WebTrack, WebTrack>> = {
-  full: "wide",
-  wide: "body",
+  full: "body",
 };
 
 /** Places every block of a body (from `readWebBody`) for a container described by `options`. */
@@ -302,13 +291,8 @@ export function layoutWebBody(
     };
     if (BREAKOUTS.has(p.track)) {
       if (run >= 2) {
-        if (exemptFromR2(p)) {
-          p.exempt = true;
-          fire("R2", { exempt: true });
-        } else {
-          p.track = DEMOTE[p.track] ?? p.track;
-          fire("R2");
-        }
+        p.track = DEMOTE[p.track] ?? p.track;
+        fire("R2");
       }
       run = BREAKOUTS.has(p.track) ? run + 1 : 0;
       if (BREAKOUTS.has(p.track) && previous && BREAKOUTS.has(previous.track)) {

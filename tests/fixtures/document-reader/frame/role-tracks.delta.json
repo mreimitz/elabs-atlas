@@ -1,6 +1,7 @@
 {
   "file": "src/managed/document-web/role-tracks.ts",
-  "tracks": ["body", "wide", "full", "margin"],
+  "tracks": ["body", "full", "margin"],
+  "dg568": "Every block of a document's Web view stands on the text track: the wide track and the wide keys left the table, a long band is body, R2 demotes full to body and exempts nothing.",
   "margin": "Present whenever the frame has a lane (tracks.cases.json, lane true). Without a lane a margin block falls back to the body, as DG-253 does today at every width.",
   "unchanged": {
     "aside": "margin",
@@ -9,22 +10,22 @@
     "pagebreak": "none"
   },
   "removed": {
-    "figcaption[of wide]": "A caption stays under its figure, starting on the figure's left edge."
+    "figcaption[of wide]": "A caption stays under its figure, starting on the figure's left edge.",
+    "table[directory]": "DG-568: a directory table is on the text track, as every table.",
+    "list[directory]": "DG-568: a directory is on the text track.",
+    "list[routes]": "DG-568: route cards are on the text track."
   },
   "added": {
-    "band[long]": "wide",
-    "table[directory]": "wide",
-    "list[directory]": "wide",
-    "list[routes]": "wide"
+    "band[long]": "body"
   },
   "marks": {
     "long": "bands/band-form.cases.json: form tinted",
     "directory": "archetypes/directory.expected.json: form directory",
     "routes": "archetypes/directory.expected.json: form routes"
   },
-  "notInTheTable": "A figure's size class (figures/size-class.cases.json) is not a role-table key: a figure's size is known only once it is drawn or remembered, so the figure sets data-size (margin, body, wide) on its block and the grid reads that. The table's diagram, story, element and image keys stay as they are and name the track a figure is reserved on.",
+  "notInTheTable": "A figure's size class (figures/size-class.cases.json) is not a role-table key: a figure's size is known only once it is drawn or remembered, so the figure sets data-size (margin or body; DG-568 removed wide) on its block and the grid reads that. The table's diagram, story, element and image keys stay as they are and name the track a figure is reserved on.",
   "rhythm": {
-    "R2": { "exemptAdded": ["columns"], "why": "live spike: a two-column block demoted to the 608 px text track draws two 280 px columns" },
+    "R2": { "exemptAdded": [], "why": "DG-568: no wide track, so nothing is exempt; a column section is on the text track and stacks per column (structure-block.tsx columnsStack)" },
     "R3": "Fires again when the lane is present (it never fired while there was no margin track): lane-groups.cases.json replaces its push-down with stacking in one group."
   }
 }

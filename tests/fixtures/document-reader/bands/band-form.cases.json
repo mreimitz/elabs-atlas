@@ -20,13 +20,13 @@
     }
   },
   {
-    "name": "over the limit: a tinted section on the wide track",
+    "name": "over the limit: a tinted section on the text track (DG-568)",
     "band": {
       "words": 121
     },
     "expected": {
       "form": "tinted",
-      "track": "wide"
+      "track": "body"
     }
   },
   {
@@ -36,7 +36,7 @@
     },
     "expected": {
       "form": "tinted",
-      "track": "wide"
+      "track": "body"
     }
   },
   {

@@ -1,15 +1,15 @@
 [
   {
-    "name": "a diagram never drawn here: 16:9 on the wide track",
+    "name": "a diagram never drawn here: 16:9 on the text track (DG-568)",
     "directive": "diagram",
     "known": null,
     "pane": 1392,
     "viewport": 900,
     "expected": {
       "source": "default",
-      "track": "wide",
-      "width": 928,
-      "height": 522
+      "track": "body",
+      "width": 632,
+      "height": 356
     }
   },
   {
@@ -29,16 +29,16 @@
     }
   },
   {
-    "name": "an element: 4:3, height capped",
+    "name": "an element: 4:3 on the text track (DG-568)",
     "directive": "element",
     "known": null,
     "pane": 1392,
     "viewport": 900,
     "expected": {
       "source": "default",
-      "track": "wide",
-      "width": 840,
-      "height": 630
+      "track": "body",
+      "width": 632,
+      "height": 474
     }
   },
   {

@@ -646,9 +646,13 @@ try {
   out.abort = { reason: abortResult === reason, gone: !alive(pid) };
   file = pidFile();
   process.env.KIT_HANG_STUBBORN = "1";
-  const timed = kit.runCheckModule(hang, { id: "kit-probe", timeout: 300 });
+  // The bound counts from the spawn, so it includes Node's own start-up: under a loaded machine
+  // (a gate beside a DB run) that alone passed 300 ms and the check was ended before it wrote its
+  // pid. The outcome is observed from the start, so an early end fails the assertions below
+  // instead of crashing the probe with an unhandled rejection.
+  const timed = settle(kit.runCheckModule(hang, { id: "kit-probe", timeout: 2000 }));
   pid = await startedPid(file);
-  const timeoutResult = await settle(timed);
+  const timeoutResult = await timed;
   delete process.env.KIT_HANG_STUBBORN;
   out.timeout = {
     message: timeoutResult instanceof Error ? timeoutResult.message : timeoutResult,
@@ -708,7 +712,7 @@ test("in a builder-shaped tree, runCheckModule refuses linked checks folders and
       out.timeout,
       {
         message:
-          "runCheckModule: pack/kit-probe/checks/hang.mjs timed out after 300 ms",
+          "runCheckModule: pack/kit-probe/checks/hang.mjs timed out after 2000 ms",
         gone: true,
       },
       "timeout (a check that ignores SIGTERM is killed)",

@@ -45091,17 +45091,83 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
     }
     await admin.setViewportSize({ width: 1280, height: 1000 });
     // From 2000 px the inspector was docked and open. At 1280 the workspace is the viewport less
-    // the explorer, which an earlier step may have left wide (280 px gives 1000 px), so whether
-    // it docks depends on that width (docs/document-reader.md: "Where the available workspace
-    // is narrower than 1040 pixels ... the inspector opens over the document"). Its state is read
-    // once it has placed itself, not while the resize still moves it under the pointer.
+    // the sidebar: about 1000 px with the sidebar expanded (280 px), about 1232 px with only its
+    // 48 px rail. Both sides of the threshold are checked on purpose, whatever state an earlier
+    // step left (docs/document-reader.md: "Where the available workspace is narrower than 1040
+    // pixels ... the inspector opens over the document"); the sidebar ends as it was found.
+    // Each state is read once the inspector has placed itself, not while the resize still moves
+    // it under the pointer.
+    const sidebar = admin.locator('[data-slot="sidebar"][data-state]').first();
+    await expect(sidebar).toHaveAttribute(
+      "data-state",
+      /^(expanded|collapsed)$/,
+      { timeout: 30000 },
+    );
+    const sidebarFound = await sidebar.getAttribute("data-state");
+    const sidebarTo = async (state) => {
+      if (state === "expanded") return expandSidebar(admin);
+      if ((await sidebar.getAttribute("data-state")) === "expanded")
+        await admin
+          .getByRole("button", { name: "Toggle Sidebar" })
+          .first()
+          .click();
+      await expect(sidebar).toHaveAttribute("data-state", "collapsed", {
+        timeout: 10000,
+      });
+    };
+    const layoutWidth = () =>
+      admin
+        .locator('[data-slot="document-contents-layout"]')
+        .evaluate((layout) => layout.getBoundingClientRect().width);
+    // The sidebar eases its width after its state flips, so the workspace is read once two reads
+    // a quarter second apart agree, not on the first frame of the transition.
+    const settled = async () => {
+      let last = -1;
+      await expect
+        .poll(
+          async () => {
+            const now = await layoutWidth();
+            const same = now === last;
+            last = now;
+            return same;
+          },
+          { intervals: [250], timeout: 10000 },
+        )
+        .toBe(true);
+      return last;
+    };
+    const available = [];
+    for (const state of sidebarFound === "expanded"
+      ? ["expanded", "collapsed"]
+      : ["collapsed", "expanded"]) {
+      await sidebarTo(state);
+      await settled();
+      await placed();
+      const width = await settled();
+      available.push(width);
+      await verify(
+        `${who} (${theme}): at 1280 with the sidebar ${state}, the inspector ${width < 1040 ? "opens over" : "docks beside"} the document (${Math.round(width)} px available)`,
+        async () => {
+          if (width < 1040)
+            await expect(inspector).toHaveAttribute("data-overlay", "");
+          else await expect(inspector).not.toHaveAttribute("data-overlay");
+        },
+      );
+    }
+    check(
+      `${who} (${theme}): at 1280 the sidebar's two states put the workspace on both sides of 1040 px`,
+      available.some((width) => width < 1040) &&
+        available.some((width) => width >= 1040),
+      JSON.stringify({
+        available,
+        autoRail: await admin.locator("[data-library-rail]").count(),
+      }),
+    );
+    // Closed only once the restored width has settled: closed while the narrow overlay still
+    // shows, the close is not remembered and the docked panel opens again.
+    await sidebarTo(sidebarFound);
+    await settled();
     await placed();
-    const available = await admin
-      .locator('[data-slot="document-contents-layout"]')
-      .evaluate((layout) => layout.getBoundingClientRect().width);
-    if (available < 1040)
-      await expect(inspector).toHaveAttribute("data-overlay", "");
-    else await expect(inspector).not.toHaveAttribute("data-overlay");
     if ((await inspector.getAttribute("data-state")) === "open")
       await inspector
         .getByRole("button", { name: "Close document panel" })

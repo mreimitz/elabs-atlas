@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import pg from "pg";
+import { runSuite } from "./db-suite-run.mjs";
 import { DB_SUITES, inRunOrder } from "./db-suites.mjs";
 import { holdHeavyLock, refuseProofRun } from "./heavy-lock.mjs";
 // --suite <name>[,<name>…] runs only those suites (file names in scripts/integration/ without
@@ -542,6 +543,7 @@ try {
     suites.splice(0, start);
   }
   const failed = [];
+  let stopped = "";
   for (const suite of suites) {
     const currentBinding = JSON.parse(
       docker([
@@ -553,8 +555,7 @@ try {
     )["5432/tcp"];
     if (currentBinding.length !== 1 || currentBinding[0].HostIp !== "127.0.0.1")
       throw new Error("Loopback binding required");
-    const result = spawnSync(process.execPath, ["--test", suite], {
-      stdio: "inherit",
+    const result = await runSuite(suite, {
       env: {
         ...process.env,
         ATLAS_DB_TEST_URL: `postgresql://${user}:${password}@127.0.0.1:${currentBinding[0].HostPort}/${database}`,
@@ -563,11 +564,19 @@ try {
         ATLAS_DB_TEST_IMAGE_DIGEST: digest,
       },
     });
-    if ((result.status ?? 1) === 0) continue;
+    if (result.interrupted) {
+      stopped = suite;
+      break;
+    }
+    if (result.status === 0) continue;
     failed.push(suite);
     if (!keepGoing) break;
   }
-  if (failed.length) {
+  if (stopped) {
+    // Stopped by hand: the container is still removed below.
+    console.error(`Stopped during ${stopped}`);
+    process.exitCode = 130;
+  } else if (failed.length) {
     process.exitCode = 1;
     if (keepGoing) console.log(JSON.stringify({ failedSuites: failed }));
   }

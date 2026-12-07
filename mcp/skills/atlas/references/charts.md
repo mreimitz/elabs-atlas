@@ -148,11 +148,17 @@ Rules worth knowing:
 - `emphasis`: `{mode: "off"}`, `{mode: pick, pick: <series>}` or `{mode: rule, rule}` with
   `furthest-below-reference` (needs a reference line), `highest-last` or `largest-change`.
   Emphasise one thing; colour that does not answer the question is noise.
-- `text`: `headline`, `subheader`, `source`, each `{text?, show?}`. Placeholders such as
+- `text`: `headline`, `subheader`, `note` (under the parts), `source` and `byline`, each
+  `{text?, show?}`, shown unless `show: false`; `download` (a link to the data) and `logo`, each
+  `{show: true}` to switch it on. In a headline, a subheader and a note, placeholders such as
   `{below.count}`, `{lowest.name}`, `{highest.value}`, `{gain.name}` and `{emphasis.name}` (the
-  full list is `contract`'s `placeholders`) keep the headline right when the numbers change; prefer
+  full list is `contract`'s `placeholders`) keep the text right when the numbers change; prefer
   them to typed numbers. Always give a `source` line.
-- `parts`: at most six, in reading order, exactly one `chart` part (`width: two-thirds|full`);
+- `parts`: at most six in at most three rows, in reading order, with at least one `chart` part.
+  Parts fill rows of twelve columns (quarter 3, third 4, half 6, two-thirds 8, full 12); one that
+  does not fit starts the next row. A `chart` part takes `width: quarter|third|half|two-thirds|full`
+  (a quarter or a third is a small chart without panels), `form: line|columns|bars` to draw it
+  differently from the chart's own form, and `series: <series>` to draw that one series only;
   `figure` parts show a computed value (`below-count`, `lowest-last`, `highest-last`,
   `average-last`, `largest-gain`; `width: quarter|third|half`); `text` parts hold a short authored
   note (`width: third|half|full`). `phone: hide` leaves a part out on a phone.
@@ -306,7 +312,7 @@ validate again before saving.
 | `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                         |
 | `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.   |
 | `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                     |
-| `bad-parts`                | Not exactly one `chart` part (drawn), or no card (card form).                                                           |
+| `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                        |
 | `unknown-reference`        | `emphasis.pick`, a note's `at` or a step's `marks` names a series, x value or mark ID the chart does not have.          |
 | `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                |
 | `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                  |

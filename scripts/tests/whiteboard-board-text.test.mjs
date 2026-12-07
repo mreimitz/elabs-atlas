@@ -10,18 +10,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { ssrTestServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // One module graph, so the view and the test read the same widths.
-const vite = await createServer({
-  root,
-  configFile: false,
-  logLevel: "error",
-  appType: "custom",
-  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-  optimizeDeps: { noDiscovery: true, include: [] },
-});
+const vite = await ssrTestServer(root, { server: { watch: null } });
 test.after(() => vite.close());
 const words = await vite.ssrLoadModule("/src/whiteboard/board-text.ts");
 const { SceneShape } = await vite.ssrLoadModule(

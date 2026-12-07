@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T03:08:00Z"
+timestamp: "2026-12-07T09:30:00Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -101,3 +101,4 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - "Values on the chart" now writes the first, the last, the highest or every value on bars side by side, in the chart's number format. First and last follow the data, not the bar order. A bar thinner than 20 px gets no value (the chart library's rule).
   - Product call (chart track): stacked bars are no longer offered that option, and no bars are offered "Date labels", because their drawing reads neither. A stored value stays in the file and is left out of the drawing.
   - Proof: `chart-bar-values` (5 tests) failed with the change reverted; the chart unit tests (501) pass. Looked at in Chrome as columns, grouped bars and lying bars on a phone width.
+- 2026-12-07: Known limit: on a threshold card the marker touches the value above it. It is a matter of spacing; the marker's position and the value are right. To fix with milestone 5.

@@ -85,6 +85,10 @@
 * [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [A design can be released any number of times](DG-573-design-releases-without-limit/) - Browse a design can be released any number of times.
+* [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.
+* [Story PDF draws what is placed on a slide](DG-575-story-pdf-slide-embeds/) - Browse story pdf draws what is placed on a slide.
+* [Percent area charts in documents](DG-576-percent-area-charts/) - Browse percent area charts in documents.
+* [Source editor keeps the first typed character](DG-577-source-editor-first-character/) - Browse source editor keeps the first typed character.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.

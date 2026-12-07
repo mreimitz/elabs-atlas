@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart checks"
 description: "The workbench checks a chart as it is made and says in plain words what to fix: unreadable on a phone, colours that cannot be told apart, no description for screen readers, no source, a truncated axis that exaggerates, too many series, and a form that does not fit the data."
 tags: ["roadmap", "DG-561"]
-timestamp: "2026-12-07T01:20:00Z"
+timestamp: "2026-12-07T09:30:00Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -68,3 +68,4 @@ Enterprise charts must be trustworthy and accessible without a specialist review
   - Not covered by the checks, recorded in `docs/chart-checks.md`: one series drawn in different colours in different parts (DG-562 milestone 4, linked parts); key-figure parts one by one; Colour by with more than six values, where the chart library draws a grey ramp; and the colour-scale forms and the accent-against-grey pair listed under milestone 1.
   - Not done here: milestone 3 (the folder rule, the results over MCP), and the check that typed numbers in a headline still match the data.
 - 2026-12-07: Milestone 2 ticked. `chartEditWalk` passed on 01292e472 (72 of 72 checks) with the section `runChecks`: the count in the bar, the list, Escape, both fixes followed, one saved revision, and a reader's page that has the description for a screen reader and no checks. It passed again on ad6f57428. Not seen in a browser: the entry in the narrow options menu of the hosted page.
+- 2026-12-07: Known fault, from reading the code: for a pie that groups its small slices as Other, the colour check names the wrong slices. `drawnSlices` (`src/chart/chart-checks.mjs`) keeps the first categories in data order, while the charts package keeps the largest values (`groupSmallSlices`). The number of slices is right, so `pie-too-many-slices` is not affected. To fix with milestone 3.

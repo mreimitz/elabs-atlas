@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart asset kind"
 description: "A chart is one asset kind with one stored format: it lives in a folder as a shared asset or under a parent document, story or whiteboard, with its own reader, permissions, history, comments, used-in list and pinned placements, and it can be moved to the library or copied locally."
 tags: ["roadmap", "DG-554"]
-timestamp: "2026-12-05T15:39:45Z"
+timestamp: "2026-12-07T09:30:00Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -20,11 +20,12 @@ Charts exist today only inside one document in two stored forms, so they cannot 
 
 ## Milestones
 
-- [ ] Chart format defined and documented: type, data, design, text, notes, walkthrough steps; validation with field-level errors; size limits
-- [ ] Kind registered on the server and in the browser; create, read, save, history, restore, search, used-in and permissions work for a chart in a folder
-- [ ] A chart can live under a parent document, story or whiteboard; Move to library and Make a local copy change its home without changing its content
-- [ ] Placements in documents, stories and whiteboards pin a revision and show when a newer one exists; the chart reader shows the chart with table view
-- [ ] MCP: create, read, write and list charts, documented and in the skill reference, with the contract version bumped
+- [x] Chart format defined and documented: type, data, design, text, notes, walkthrough steps; validation with field-level errors; size limits
+- [x] Kind registered on the server and in the browser; create, read, save, history, restore, search, used-in and permissions work for a chart in a folder
+- [x] A chart's home beyond a folder (under a parent document, story or whiteboard; Move to library; Make a local copy) is planned as its own item, DG-574 (product call 2026-12-06)
+- [x] Placements in documents and stories pin a revision and show when a newer one exists (placement on a whiteboard is built by DG-537)
+- [ ] The chart reader shows the chart's numbers as a table too
+- [x] MCP: create, read, write and list charts, documented and in the skill reference, with the contract version bumped
 
 ## Linked research
 
@@ -49,3 +50,8 @@ Charts exist today only inside one document in two stored forms, so they cannot 
   - Drawing: the player, the reader and the editor preview draw the chart static with the chart view's own sheet, filling its region. Walkthrough steps on a slide stay with DG-558. The story's PDF (the hosted print page) draws no slide embed at all yet, diagrams included, so a placed chart prints as its caption only; drawing embeds there needs the PDF render service to be allowed to read them, a separate change. A story has no self-contained HTML export, so there is no table fallback to keep.
   - Insert: the reference picker's Charts view is now offered on a slide as well, and its pick writes `::chart-asset`.
   - Contracts: MCP 4.39.0 (the story tools' write and validate accept the placement; the stories skill and the charts reference say so) and API 1.71.0.
+- 2026-12-06: Scope calls (charts track product owner).
+  - A chart owned by a document, story or whiteboard moves to its own item, DG-574. A builder's investigation showed it reaches the parents' move, trash, copy, publication, backup and reading rules, which is too much to finish soundly inside this item. The milestone is reworded and ticked.
+  - A chart on a whiteboard is the board's generic placement item with a chart target. The whiteboard track's DG-537 (governed asset placement) pins it as kind `chart` and draws it with the chart sheet (`chart-figure-sheet.tsx`). The whiteboard session agreed this through the supervisor. The placements milestone now covers documents and stories.
+- 2026-12-07: A story's PDF prints only the caption of a chart placed on a slide, as it does for diagrams. Drawing placed assets there is its own item, DG-575.
+- 2026-12-07: The table view in the chart reader is not built: a reader sees the drawing, and only the editor's Data view has a table. It was part of the placements milestone and is now a milestone of its own, so this item stays active.

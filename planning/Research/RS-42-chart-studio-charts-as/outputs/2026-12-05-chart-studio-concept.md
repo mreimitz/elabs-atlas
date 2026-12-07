@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-06T08:38:12Z"
+timestamp: "2026-12-07T09:20:00Z"
 status: "review"
 ---
 
@@ -290,6 +290,16 @@ variations under a form ("line, split into panels"), so an author finds them fro
   right when data or target change; a hand-picked mark is the alternative.
 - A headline with typed numbers that no longer match the chart is flagged to the author; this
   becomes a chart check.
+
+Scope round (charts track, 2026-12-06 and 2026-12-07).
+
+- A chart owned by a document, story or whiteboard keeps the one chart kind, with a parent link,
+  and is built as its own item (DG-574), after the chart kind. Reusing document Blocks was
+  rejected: it would split one chart format across two stores and cover only Markdown documents.
+- A chart on a whiteboard is the board's generic placement with a chart target; the whiteboard
+  track builds it (DG-537). There is no chart-specific board item.
+- A story's PDF prints only the caption of what is placed on a slide; drawing it is its own item
+  (DG-575) for every kind, not a chart feature.
 
 Atlas-fit round (owner, 2026-12-05, on the fourth mockup: "looks funny, concept it so its fits to
 atlas"). These calls replace the start screen layout and the device switches above where they

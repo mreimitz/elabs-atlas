@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T08:49:55Z"
+timestamp: "2026-12-07T09:20:28Z"
 status: "active"
 ---
 
@@ -119,6 +119,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-571-document-design-print-roles](DG-571-document-design-print-roles/item.md) — Document design print roles · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `planned`
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
+* [DG-574-chart-owned-by-parent](DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `planned`
+* [DG-575-story-pdf-slide-embeds](DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `planned`
+* [DG-576-percent-area-charts](DG-576-percent-area-charts/item.md) — Percent area charts in documents · `planned`
+* [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`

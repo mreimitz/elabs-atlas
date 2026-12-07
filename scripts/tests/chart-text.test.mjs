@@ -90,6 +90,35 @@ test("adding and removing things keeps every comment and the other lines", () =>
   }
 });
 
+test("DG-555: a single value column that becomes a list keeps the comments", () => {
+  const typed = `# Kept by the orchard team.
+chart: 1
+title: Trees
+form: bars
+data:
+  columns:
+    - { key: name, label: Name, type: text }
+    - { key: cost, label: Cost, type: number }
+    - { key: gain, label: Gain, type: number }
+  rows:
+    - [Elm, 6.5, 7]
+encoding:
+  x: name
+  y: cost # the cost first
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+  const values = (y) => (chart) =>
+    edits.setEncoding(chart, { ...chart.encoding, y });
+  const { out, changed, gone } = written(values(["cost", "gain"]), typed);
+  assert.match(out, /^# Kept by the orchard team\.\n/);
+  assert.deepEqual(gone, ["  y: cost # the cost first"]);
+  assert.deepEqual(changed, ["  y: [ cost, gain ] # the cost first"]);
+  // And back to one column.
+  const one = written(values(["cost"]), out);
+  assert.deepEqual(one.changed, ["  y: cost # the cost first"]);
+});
+
 test("a text the merge cannot keep is written afresh, and still reads back", () => {
   const before = read(TYPED);
   const after = edits.setTitle(before, "Renamed").chart;

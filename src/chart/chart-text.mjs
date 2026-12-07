@@ -47,6 +47,9 @@ function freshNode(document, value, like) {
 /** A replacement node keeps the comments and the blank line of the node it replaces. */
 function replaced(document, old, value) {
   const node = freshNode(document, value, old);
+  // One value that becomes a list of values stays on its line: `y: cost`, `y: [cost, gain]`.
+  if (isScalar(old) && isSeq(node) && node.items.every(isScalar))
+    node.flow = true;
   if (old && typeof old === "object") {
     if (old.commentBefore) node.commentBefore = old.commentBefore;
     if (old.comment) node.comment = old.comment;
@@ -154,7 +157,7 @@ function merge(document, node, before, after, edits, flow = false) {
     node.items.length = after.length;
     return node;
   }
-  if (!isCollection(after) && !isPlainObject(after) && isScalar(node)) {
+  if (!Array.isArray(after) && !isPlainObject(after) && isScalar(node)) {
     if (node.value !== after) {
       edits.values.push({
         range: node.range,

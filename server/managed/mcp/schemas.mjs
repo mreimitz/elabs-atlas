@@ -342,16 +342,31 @@ const compilers = [false, true].map((allErrors) => {
  */
 export const DETAILED_ISSUE_BYTES = 8 * 1024;
 
+// The validators of every schema compiled so far, by the schema's text. Ajv
+// caches by object identity, and each registry build writes its schemas
+// anew: without this map every further build compiled the same schemas again
+// (about 0.5 s) and kept them for the life of the process (about 13 MB).
+// The schemas come from code, never from a request, so the map stays small.
+const compiled = new Map();
+
 /**
- * Compiles one tool input schema (strict; module initialization only):
- * `validate` stops at the first failure; `detailed` collects all of them
- * and must only run on a request of at most DETAILED_ISSUE_BYTES.
+ * Compiles one tool input schema (strict; module initialization only), once
+ * per schema text: `validate` stops at the first failure; `detailed` collects
+ * all of them and must only run on a request of at most DETAILED_ISSUE_BYTES.
+ * Equal schemas share their validators: read `errors` right after the call
+ * that set it, never after an await.
  */
 export function compileInput(schema) {
-  return {
-    validate: compilers[0].compile(schema),
-    detailed: compilers[1].compile(schema),
-  };
+  const text = JSON.stringify(schema);
+  let validators = compiled.get(text);
+  if (!validators) {
+    validators = {
+      validate: compilers[0].compile(schema),
+      detailed: compilers[1].compile(schema),
+    };
+    compiled.set(text, validators);
+  }
+  return validators;
 }
 
 const MAX_ISSUES = 5;

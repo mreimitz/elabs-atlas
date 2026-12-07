@@ -27,6 +27,7 @@ import {
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { groupOf, listedDefinition } from "../../server/managed/mcp/groups.mjs";
 import { TransportError } from "../../server/managed/routes/transport.mjs";
+import { fullRegistry } from "../generate-mcp-reference.mjs";
 
 const CONTRACT = JSON.parse(
   readFileSync(
@@ -419,6 +420,29 @@ test("DG-334: every registered tool keeps its validation under local definitions
       tool.name,
     );
   }
+});
+
+test("a second registry build compiles no schema again", () => {
+  const build = () => fullRegistry().map(listedDefinition);
+  const first = build();
+  const second = build();
+  assert.ok(first.length > 20);
+  assert.equal(second.length, first.length);
+  first.forEach((tool, index) => {
+    const again = second[index];
+    assert.equal(again.name, tool.name);
+    assert.ok(again.inputSchema !== tool.inputSchema, "written anew");
+    const one = compileInput(tool.inputSchema);
+    const two = compileInput(again.inputSchema);
+    assert.ok(one.validate === two.validate, tool.name);
+    assert.ok(one.detailed === two.detailed, tool.name);
+  });
+  // Another schema, even one limit apart, has its own validators.
+  const text = (maxLength) => compileInput({ type: "string", maxLength });
+  assert.equal(text(3).validate("four"), false);
+  assert.equal(text(4).validate("four"), true);
+  assert.equal(text(3).detailed("four"), false);
+  assert.equal(text(4).detailed("four"), true);
 });
 
 test("DG-334, DG-333: the server instructions stay within the 8,000-character budget", async () => {

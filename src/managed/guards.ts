@@ -26,7 +26,7 @@ export type DocumentKind =
   | "document-design"
   // DG-533: the whiteboard (RS-40): created from the Create dialog, edited on its page (DG-534).
   | "whiteboard"
-  // DG-554: the chart (RS-42): created from the Create dialog, shown read only.
+  // DG-554: the chart (RS-42): created from the Create dialog, edited on its page (DG-555).
   | "chart";
 export type Visibility = "shared" | "private";
 

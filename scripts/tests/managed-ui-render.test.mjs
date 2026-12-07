@@ -1334,6 +1334,32 @@ test("the conflict banner appears only during a conflict and offers both choices
   store.set({ status: { kind: "saved" } });
 });
 
+test("a chart's save messages name a chart, not an image", () => {
+  const { store } = ui.managedEditing();
+  const before = store.get();
+  const id = "chart-being-edited";
+  store.set({
+    documentId: id,
+    loaded: { document: { id, kind: "chart", title: "Visits" } },
+    status: { kind: "invalid", message: "Fix the problems." },
+  });
+  try {
+    const note = renderToStaticMarkup(
+      h(ui.InvalidSaveNote, { documentId: id, title: "Visits" }),
+    );
+    assert.match(note, /A chart is saved only while it has no problems/);
+    store.set({
+      status: { kind: "conflict", theirs: { yaml: "chart: 1\n" } },
+    });
+    assert.match(
+      renderToStaticMarkup(h(ui.ConflictBanner)),
+      /Someone else saved this chart while you were editing/,
+    );
+  } finally {
+    store.set(before);
+  }
+});
+
 // Owner decision of 2026-10-06: a managed document has the local top bar; the server's actions
 // sit in the File menu on its name, and its save state shows like a workspace file's.
 test("the File menu offers the server's actions the session allows, in a fixed order", () => {

@@ -311,10 +311,10 @@ const managedWhiteboards: WhiteboardCreation = {
 };
 
 /**
- * DG-554: the Chart step. A chart is saved where a document is (never under Catalog), made from
- * the default starter with the author's name as its title, and created with the generic create.
- * It opens in view: the chart page is read only until its editor arrives. DG-555: made from the
- * Create step's question, form, start (an arrangement or a chart of Public › Templates) and data.
+ * DG-554: the Chart step. A chart is saved where a document is (never under Catalog) and created
+ * with the generic create, with the author's name as its title. DG-555: made from the Create
+ * step's question, form, start (an arrangement or a chart of Public › Templates) and data. It
+ * opens in view; Edit on its page opens the editor.
  */
 const managedCharts: ChartCreation = {
   allowed: managedDocuments.allowed,

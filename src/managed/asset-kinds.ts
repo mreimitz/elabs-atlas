@@ -195,8 +195,8 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     opensInDiagramEditor: false,
   }),
   // DG-554: a chart, one YAML source of a data table and the chart drawn from it (RS-42). The
-  // server stores and checks it; the Create dialog makes one from the default starter and the
-  // page shows it read only (`src/managed/charts/`) until its editor lands.
+  // server stores and checks it; the Create dialog makes one and its page shows and edits it
+  // (`src/managed/charts/`, DG-555).
   chart: Object.freeze({
     id: "chart",
     label: "Chart",

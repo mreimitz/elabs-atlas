@@ -104,6 +104,14 @@ export const DESIGN_SAVE_LABELS = {
   conflictTitle: "Someone else saved this design while you were editing",
 } as const;
 
+/** DG-555: the labels that name the kind, for a chart. */
+export const CHART_SAVE_LABELS = {
+  ...SAVE_LABELS,
+  invalidNote:
+    "Not saved. A chart is saved only while it has no problems; fix them and it saves again.",
+  conflictTitle: "Someone else saved this chart while you were editing",
+} as const;
+
 /**
  * DG-534: the labels that name the kind, for a whiteboard. The stale-save title and body are
  * the item's own words; the failure reason and the editing-stopped body come with the status
@@ -120,7 +128,14 @@ export const WHITEBOARD_SAVE_LABELS = {
 
 /** Which wording the open document's save messages use: false is a diagram's. */
 export type SaveWording =
-  boolean | "image" | "project" | "product" | "design" | "story" | "whiteboard";
+  | boolean
+  | "image"
+  | "project"
+  | "product"
+  | "design"
+  | "story"
+  | "chart"
+  | "whiteboard";
 
 /** The save labels of a wording. */
 export function saveLabels(wording: SaveWording): {
@@ -131,6 +146,7 @@ export function saveLabels(wording: SaveWording): {
   if (wording === "product") return PRODUCT_SAVE_LABELS;
   if (wording === "design") return DESIGN_SAVE_LABELS;
   if (wording === "story") return STORY_SAVE_LABELS;
+  if (wording === "chart") return CHART_SAVE_LABELS;
   if (wording === "whiteboard") return WHITEBOARD_SAVE_LABELS;
   return wording ? DOCUMENT_SAVE_LABELS : SAVE_LABELS;
 }
@@ -147,6 +163,7 @@ export function useHeldMarkdown(): SaveWording {
     if (kind === "product") return "product";
     if (kind === "theme" || kind === "document-design") return "design";
     if (kind === "story") return "story";
+    if (kind === "chart") return "chart";
     if (kind === "whiteboard") return "whiteboard";
     const format = sourceFormat(kind);
     return format === "descriptor" ? "image" : format === "markdown";
@@ -211,11 +228,13 @@ export function downloadCurrent(title: string) {
           : loaded?.document.kind === "theme" ||
               loaded?.document.kind === "document-design"
             ? "design"
-            : loaded?.document.kind === "whiteboard"
-              ? "whiteboard"
-              : format === "descriptor"
-                ? "image"
-                : "diagram");
+            : loaded?.document.kind === "chart"
+              ? "chart"
+              : loaded?.document.kind === "whiteboard"
+                ? "whiteboard"
+                : format === "descriptor"
+                  ? "image"
+                  : "diagram");
   // Only the file name differs: the text is saved exactly as shown.
   downloadYaml(heldText(), `${base}${markdown ? ".md" : ".yaml"}`);
 }

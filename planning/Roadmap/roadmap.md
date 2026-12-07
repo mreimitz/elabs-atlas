@@ -88,7 +88,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `planned`
-* [DG-546-design-mcp-every-draft](DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `planned`
+* [DG-546-design-mcp-every-draft](DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `active`
 * [DG-547-theme-package](DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `planned`
 * [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `planned`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`

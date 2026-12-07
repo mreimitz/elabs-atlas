@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { assetKind } from "../asset-kinds.mjs";
 import { designIdentity } from "../design-resolution.mjs";
+import {
+  MAX_DOCUMENT_DESIGN_LENGTH,
+  parseDocumentDesign,
+} from "../document-design.mjs";
 import { copyError } from "../routes/copies.mjs";
 import { domainError } from "../routes/domain.mjs";
 import { StoreError } from "../store-errors.mjs";
@@ -60,6 +64,35 @@ export const DESIGN_TOOL_KINDS = Object.freeze({
 });
 
 /**
+ * DG-546: the three kinds design (verb write) changes, each with its noun and text limit:
+ * theme_write's and story_template_write's two and the document design.
+ */
+export const DESIGN_WRITE_KINDS = Object.freeze({
+  theme: Object.freeze({ noun: "theme", maxLength: MAX_THEME_LENGTH }),
+  "story-template": Object.freeze({
+    noun: "story template",
+    maxLength: MAX_TEMPLATE_LENGTH,
+  }),
+  "document-design": Object.freeze({
+    noun: "document design",
+    maxLength: MAX_DOCUMENT_DESIGN_LENGTH,
+  }),
+});
+
+/**
+ * DG-546: whether `document` is the caller's own draft, written in place: a private draft
+ * (a copy of a published design) or a document the caller owns that was never published
+ * (a new theme or an independent document design, which lands shared in the caller's
+ * Personal area so that it can be proposed into its Design section). A published design,
+ * even one the caller owns, is drafted from instead.
+ */
+export const isOwnDraft = (actor, document) =>
+  typeof actor?.id === "string" &&
+  document?.ownerId === actor.id &&
+  (document.visibility === "private" ||
+    typeof document.publicationId !== "string");
+
+/**
  * DG-333: each design tool's reference (tool-reference.mjs), beside the
  * tools the loop below makes for both kinds.
  */
@@ -79,7 +112,8 @@ const DESIGN_REFERENCE = Object.freeze({
     example: { documentId: "00000000-0000-4000-8000-000000000018" },
   },
   theme_write: {
-    whenNot: "story templates; use story_template_write.",
+    whenNot:
+      "a section design owner's write, or a document design; use design (verb write).",
     errors: [
       "invalid-request",
       "not-found",
@@ -90,7 +124,7 @@ const DESIGN_REFERENCE = Object.freeze({
       "locked",
     ],
     result:
-      "`{draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
+      "`{kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
     operation: "`getDocument`, `saveRevision`, `createDesignDraft`",
     example: {
       documentId: "00000000-0000-4000-8000-000000000018",
@@ -113,7 +147,8 @@ const DESIGN_REFERENCE = Object.freeze({
     example: { documentId: "00000000-0000-4000-8000-000000000019" },
   },
   story_template_write: {
-    whenNot: "themes; use theme_write.",
+    whenNot:
+      "a section design owner's write, or a document design; use design (verb write).",
     errors: [
       "invalid-request",
       "not-found",
@@ -124,7 +159,7 @@ const DESIGN_REFERENCE = Object.freeze({
       "locked",
     ],
     result:
-      "`{draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
+      "`{kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
     operation: "`getDocument`, `saveRevision`, `createDesignDraft`",
     example: {
       documentId: "00000000-0000-4000-8000-000000000019",
@@ -207,7 +242,11 @@ function diagnosticsOf(list) {
  */
 function ownDiagnostics(kind, text) {
   const { diagnostics } =
-    kind === "theme" ? parseTheme(text) : parseTemplate(text);
+    kind === "theme"
+      ? parseTheme(text)
+      : kind === "document-design"
+        ? parseDocumentDesign(text)
+        : parseTemplate(text);
   return diagnostics.map((d) => ({
     stage: "template",
     code: d.code,
@@ -244,27 +283,23 @@ async function revisionText(reads, actor, documentId, revisionId) {
 }
 
 /**
- * The tools, or none without the administration, read, write and copy adapters a hosted
- * composition gives them (as every tool family here, by the adapter's presence). `tool` is
- * tools.mjs's definition helper; `writeBodyBytes` bounds a write's whole request (the document
- * save's limit).
+ * DG-546: the write every design write tool shares (design verb write, theme_write and
+ * story_template_write), over the read, write and copy adapters. Nothing here authorizes:
+ * the read decides who sees the design, the save decides who changes a draft (the author of a
+ * private draft, a contributor of a shared one), and the design-draft rule decides who drafts
+ * from a published design (an administrator or a design owner of its section).
+ *
+ * `write({actor, args, requestId, state, kind})`: `kind` fixes the design kind (an alias
+ * tool); without it any of DESIGN_WRITE_KINDS is taken and every other kind is not-found, as
+ * an unknown id. `args.dryRun` checks the text as the save would and stores nothing.
  */
-export function designTools({
-  tool,
-  admin,
-  reads,
-  writes,
-  copies,
-  proposals,
-  writeBodyBytes,
-}) {
-  if (!admin || !reads || !writes || !copies) return [];
-  const gate = ({ actor }) => admin.gate({ actor });
-
+export function designWriter({ reads, writes, copies, proposals }) {
   /** The document as this person reads it; another kind is not-found, as an unknown id. */
   async function designDocument(actor, documentId, kind) {
     const found = await reads.getDocument({ actor, documentId });
-    if (found?.value?.kind !== kind) throw new StoreError("not-found");
+    const actual = found?.value?.kind;
+    if (kind === undefined ? !DESIGN_WRITE_KINDS[actual] : actual !== kind)
+      throw new StoreError("not-found");
     return found;
   }
 
@@ -289,10 +324,6 @@ export function designTools({
     }
   }
 
-  /** Whether `document` is the caller's own private draft (else a design to draft from). */
-  const ownDraft = (actor, document) =>
-    document.visibility === "private" && document.ownerId === actor.id;
-
   /**
    * The ordinary save of `text` into `documentId` as the person, at `expectedRevisionId`
    * under `etag`; `dryRun` checks it and writes nothing.
@@ -312,38 +343,217 @@ export function designTools({
     });
 
   /**
-   * The dry run of the save: a text with errors refuses the write with its diagnostics
-   * (`state.diagnosis`) before anything is written. A shared document's dry run refuses
-   * invalid text itself (`invalid-content`); a private draft's answers `valid: false`.
+   * The dry run of the save, as `{valid, diagnosticCount, diagnostics}`. A shared document's
+   * dry run refuses invalid text itself (`invalid-content`, its diagnostics plus the text's
+   * own); a private draft's answers `valid: false`. Any other refusal is thrown.
    */
-  async function checked({ state, ...attempt }) {
+  async function diagnosed(attempt) {
     let result;
     try {
       result = await save({ ...attempt, dryRun: true });
     } catch (error) {
-      if (storeCode(error) === "invalid-content")
-        state.diagnosis = {
-          valid: false,
-          ...diagnosticsOf(
-            merged(
-              error?.diagnostics,
-              ownDiagnostics(attempt.kind, attempt.input.yaml),
-            ),
+      if (storeCode(error) !== "invalid-content") throw error;
+      return {
+        valid: false,
+        ...diagnosticsOf(
+          merged(
+            error?.diagnostics,
+            ownDiagnostics(attempt.kind, attempt.input.yaml),
           ),
-        };
-      throw error;
+        ),
+      };
     }
     const found = Array.isArray(result?.diagnostics)
       ? result.diagnostics
       : Array.isArray(result?.value?.diagnostics)
         ? result.value.diagnostics
         : [];
-    if (result?.valid === false || errorsIn(found).length) {
-      state.diagnosis = { valid: false, ...diagnosticsOf(found) };
+    return {
+      valid: !(result?.valid === false || errorsIn(found).length),
+      ...diagnosticsOf(found),
+    };
+  }
+
+  /**
+   * The dry run as a gate: a text with errors refuses the write with its diagnostics
+   * (`state.diagnosis`) before anything is written.
+   */
+  async function checked({ state, ...attempt }) {
+    const diagnosis = await diagnosed(attempt);
+    if (!diagnosis.valid) {
+      state.diagnosis = diagnosis;
       throw new StoreError("invalid-content");
     }
-    return diagnosticsOf(found);
+    return diagnosis;
   }
+
+  async function write({ actor, args, requestId, state, kind }) {
+    const found = await designDocument(actor, args.documentId, kind);
+    const document = found.value;
+    const designKind = document.kind;
+    const { noun } = DESIGN_WRITE_KINDS[designKind];
+    // Stale before anything else: the head this write is based on moved.
+    if (document.headRevisionId !== args.expectedRevision)
+      throw new StoreError("conflict");
+    const own = isOwnDraft(actor, document);
+    if (!own && typeof document.publicationId !== "string")
+      throw new ToolArgumentError([
+        `documentId: this ${noun} has no published version to draft from; change it in Atlas.`,
+      ]);
+    const summary = args.summary ?? "";
+    // The check runs on the named document itself: the draft's own save, or, for a published
+    // design, the same check its draft's save makes. Nothing is written.
+    const attempt = {
+      actor,
+      kind: designKind,
+      documentId: document.id,
+      etag: found.etag,
+      input: {
+        expectedRevisionId: args.expectedRevision,
+        yaml: args.text,
+        summary,
+      },
+    };
+    const identity = designIdentity(designKind, args.text);
+    if (args.dryRun === true) {
+      const diagnosis = await diagnosed(attempt);
+      return {
+        dryRun: true,
+        kind: designKind,
+        ...diagnosis,
+        name: identity?.name ?? null,
+        version: identity?.version ?? null,
+        next: diagnosis.valid
+          ? "Nothing was stored. Write it again without dryRun to save it."
+          : "Nothing was stored. Fix the diagnostics and check again.",
+      };
+    }
+    let draft, target;
+    if (own) {
+      target = { documentId: document.id, etag: found.etag };
+      draft = {
+        documentId: document.id,
+        created: false,
+        basePublicationId: null,
+        sourceVersion: null,
+        currentVersion: null,
+      };
+      await checked({ state, ...attempt });
+    } else {
+      await checked({ state, ...attempt });
+      const { value: made } = await copies.createDesignDraft({
+        actor,
+        input: { sourcePublicationId: document.publicationId },
+        requestId,
+      });
+      draft = {
+        documentId: made.documentId,
+        created: true,
+        basePublicationId: made.basePublicationId ?? null,
+        sourceVersion: made.sourceVersion ?? null,
+        currentVersion: made.currentVersion ?? null,
+      };
+      state.draft = draft;
+      const fresh = await reads.getDocument({
+        actor,
+        documentId: made.documentId,
+      });
+      target = {
+        documentId: made.documentId,
+        etag: fresh.etag,
+        head: fresh.value?.headRevisionId,
+      };
+    }
+    // As the design editor saves a draft: the draft keeps the base its creation gave it.
+    const saved = await save({
+      actor,
+      kind: designKind,
+      requestId,
+      documentId: target.documentId,
+      etag: target.etag,
+      input: {
+        expectedRevisionId: target.head ?? args.expectedRevision,
+        yaml: args.text,
+        summary,
+      },
+    });
+    const revision = withoutYaml(saved?.value ?? {});
+    const { diagnostics, ...rest } = revision;
+    const revisionId = rest.id ?? "revision.id";
+    // A draft of a published design goes back to it; a never-published draft of the
+    // caller's own (a new theme or document design) goes into its Design section.
+    const next =
+      draft.created || typeof document.publicationId === "string"
+        ? `Propose it with proposal_submit: targetDocumentId ${draft.created ? document.id : `the published ${noun}`}, submittedDocumentId ${target.documentId}, submittedRevisionId ${revisionId}, expectedPublicationId ${draft.created ? draft.basePublicationId : `the published ${noun}'s publicationId`}.`
+        : `Propose it with proposal_submit: targetFolderId its Design section (design verb area), submittedDocumentId ${target.documentId}, submittedRevisionId ${revisionId}, expectedPublicationId null.`;
+    return {
+      kind: designKind,
+      draft,
+      revision: rest,
+      etag: saved?.etag,
+      name: identity?.name ?? null,
+      version: identity?.version ?? null,
+      ...diagnosticsOf(diagnostics),
+      next: `${next} A design owner or an administrator approves it in Atlas.`,
+    };
+  }
+
+  /**
+   * The design with its whole live text, as theme_read answers it: the current publication's
+   * text for a published design, else the head revision's (the caller's own draft).
+   */
+  async function read({ actor, documentId, kind }) {
+    const { value, etag } = await designDocument(actor, documentId, kind);
+    const own = isOwnDraft(actor, value);
+    const live =
+      !own && typeof value.publicationId === "string"
+        ? await publishedText(actor, value.id)
+        : undefined;
+    const text =
+      live ??
+      (await revisionText(reads, actor, value.id, value.headRevisionId)) ??
+      null;
+    const identity = text === null ? null : designIdentity(value.kind, text);
+    return {
+      document: value,
+      etag,
+      kind: value.kind,
+      name: identity?.name ?? null,
+      version: identity?.version ?? null,
+      text,
+      revisionId: value.headRevisionId ?? null,
+      publicationId: value.publicationId ?? null,
+      draft: own,
+    };
+  }
+
+  return { read, write };
+}
+
+/** What a failed write carries besides its code: the diagnostics and a draft already made. */
+export const designWriteExtra = (state) => ({
+  ...(state.diagnosis ?? {}),
+  ...(state.draft ? { draft: state.draft } : {}),
+});
+
+/**
+ * The tools, or none without the administration, read, write and copy adapters a hosted
+ * composition gives them (as every tool family here, by the adapter's presence). `tool` is
+ * tools.mjs's definition helper; `writeBodyBytes` bounds a write's whole request (the document
+ * save's limit).
+ */
+export function designTools({
+  tool,
+  admin,
+  reads,
+  writes,
+  copies,
+  proposals,
+  writeBodyBytes,
+}) {
+  if (!admin || !reads || !writes || !copies) return [];
+  const gate = ({ actor }) => admin.gate({ actor });
+  const writer = designWriter({ reads, writes, copies, proposals });
 
   const tools = [];
   for (const [kind, names] of Object.entries(DESIGN_TOOL_KINDS)) {
@@ -353,49 +563,19 @@ export function designTools({
         name: names.read,
         ...DESIGN_REFERENCE[names.read],
         title: `Read ${noun}`,
-        description: `Administrators only (anyone else gets not-found, as for an unknown id): a ${noun} (kind "${kind}") with its whole YAML text: a published one in the Design area, or your own draft of one. Returns {document, etag, kind, name, version, text, revisionId, publicationId, draft}: text is the live one: the current publication's for a published ${noun} (an approved change publishes its draft's revision), else the head revision's; revisionId is the document's head (pass it to ${names.write}), publicationId the current publication (null before the first), name and version what the text declares (null unless it is a valid ${noun}), draft true for your own private draft. Give revisionId to ${names.write} as expectedRevision. Find a ${noun} with library_list (query: its title)${kind === "story-template" ? " or story (verb contract) (template: its name; the answer's documentId)" : ""}. A document of another kind is not-found.${kind === "story-template" ? ` Every key a ${noun} may hold, each described: ${STORY_TEMPLATE_SCHEMA_TOOL}.` : ""}`,
+        description: `Administrators only (anyone else gets not-found, as for an unknown id): a ${noun} (kind "${kind}") with its whole YAML text: a published one in the Design area, or your own draft of one. Returns {document, etag, kind, name, version, text, revisionId, publicationId, draft}: text is the live one: the current publication's for a published ${noun} (an approved change publishes its draft's revision), else the head revision's; revisionId is the document's head (pass it to ${names.write}), publicationId the current publication (null before the first), name and version what the text declares (null unless it is a valid ${noun}), draft true for your own draft. Give revisionId to ${names.write} as expectedRevision. Find a ${noun} with find (kind ${kind})${kind === "story-template" ? " or story (verb contract) (template: its name; the answer's documentId)" : ""}. A document of another kind is not-found.${kind === "story-template" ? ` Every key a ${noun} may hold, each described: ${STORY_TEMPLATE_SCHEMA_TOOL}.` : ""}`,
         properties: { documentId: uuid(`The ${noun}'s document ID.`) },
         required: ["documentId"],
         gate,
         mapError: domainError,
-        run: async ({ actor, args }) => {
-          const { value, etag } = await designDocument(
-            actor,
-            args.documentId,
-            kind,
-          );
-          const live =
-            !ownDraft(actor, value) && typeof value.publicationId === "string"
-              ? await publishedText(actor, value.id)
-              : undefined;
-          const text =
-            live ??
-            (await revisionText(
-              reads,
-              actor,
-              value.id,
-              value.headRevisionId,
-            )) ??
-            null;
-          const identity = text === null ? null : designIdentity(kind, text);
-          return {
-            document: value,
-            etag,
-            kind,
-            name: identity?.name ?? null,
-            version: identity?.version ?? null,
-            text,
-            revisionId: value.headRevisionId ?? null,
-            publicationId: value.publicationId ?? null,
-            draft: ownDraft(actor, value),
-          };
-        },
+        run: ({ actor, args }) =>
+          writer.read({ actor, documentId: args.documentId, kind }),
       }),
       tool({
         name: names.write,
         ...DESIGN_REFERENCE[names.write],
         title: `Change ${noun}`,
-        description: `Administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. For a published ${noun} in the Design area it makes your private draft of it in your Personal area (based on its current publication) and saves the text there; the published ${noun} does not change. For your own draft (draft: true in ${names.read}) it saves into that draft. expectedRevision is the revisionId of your latest ${names.read} of documentId: when someone saved since, it is conflict and nothing is written, so read again. The text is the whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters), checked as Atlas checks a ${noun} save first${kind === "story-template" ? ` (the keys it may hold, each described: ${STORY_TEMPLATE_SCHEMA_TOOL})` : ""}: with errors it is refused (validation-failed) with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}. Then propose it with proposal_submit (targetDocumentId: the published ${noun}, submittedDocumentId: draft.documentId, submittedRevisionId: revision.id, expectedPublicationId: draft.basePublicationId); a design owner or an administrator approves it in Atlas. If the draft was made but its save failed, the error carries draft: write to draft.documentId next time.`,
+        description: `Use design (verb write), which section design owners may call too. Kept as an alias, administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. A published ${noun} gets your draft of it in your Personal area, with the text saved there; your own draft (draft: true in ${names.read}) is saved in place. expectedRevision is the revisionId of your latest ${names.read}; when someone saved since, it is conflict. The whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters) is checked first${kind === "story-template" ? ` (${STORY_TEMPLATE_SCHEMA_TOOL})` : ""}: with errors it is validation-failed with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {kind, draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}; next says how to propose it with proposal_submit. If the draft was made but its save failed, the error carries draft.`,
         kind: "write",
         maxBodyBytes: writeBodyBytes,
         properties: {
@@ -420,106 +600,9 @@ export function designTools({
         required: ["documentId", "expectedRevision", "text"],
         gate,
         mapError: copyError,
-        errorExtra: (state) => ({
-          ...(state.diagnosis ?? {}),
-          ...(state.draft ? { draft: state.draft } : {}),
-        }),
-        run: async ({ actor, args, requestId, state }) => {
-          const found = await designDocument(actor, args.documentId, kind);
-          const document = found.value;
-          // Stale before anything else: the head this write is based on moved.
-          if (document.headRevisionId !== args.expectedRevision)
-            throw new StoreError("conflict");
-          const summary = args.summary ?? "";
-          let draft, target;
-          if (ownDraft(actor, document)) {
-            target = { documentId: document.id, etag: found.etag };
-            draft = {
-              documentId: document.id,
-              created: false,
-              basePublicationId: null,
-              sourceVersion: null,
-              currentVersion: null,
-            };
-            await checked({
-              actor,
-              kind,
-              state,
-              documentId: document.id,
-              etag: found.etag,
-              input: {
-                expectedRevisionId: args.expectedRevision,
-                yaml: args.text,
-                summary,
-              },
-            });
-          } else {
-            if (typeof document.publicationId !== "string")
-              throw new ToolArgumentError([
-                `documentId: this ${noun} has no published version to draft from; change it in Atlas.`,
-              ]);
-            // The same check the draft's save makes, on the design itself: nothing is written.
-            await checked({
-              actor,
-              kind,
-              state,
-              documentId: document.id,
-              etag: found.etag,
-              input: {
-                expectedRevisionId: args.expectedRevision,
-                yaml: args.text,
-                summary,
-              },
-            });
-            const { value: made } = await copies.createDesignDraft({
-              actor,
-              input: { sourcePublicationId: document.publicationId },
-              requestId,
-            });
-            draft = {
-              documentId: made.documentId,
-              created: true,
-              basePublicationId: made.basePublicationId ?? null,
-              sourceVersion: made.sourceVersion ?? null,
-              currentVersion: made.currentVersion ?? null,
-            };
-            state.draft = draft;
-            const fresh = await reads.getDocument({
-              actor,
-              documentId: made.documentId,
-            });
-            target = {
-              documentId: made.documentId,
-              etag: fresh.etag,
-              head: fresh.value?.headRevisionId,
-            };
-          }
-          // As the design editor saves a draft: the draft keeps the base its creation gave it.
-          const saved = await save({
-            actor,
-            kind,
-            requestId,
-            documentId: target.documentId,
-            etag: target.etag,
-            input: {
-              expectedRevisionId: target.head ?? args.expectedRevision,
-              yaml: args.text,
-              summary,
-            },
-          });
-          const identity = designIdentity(kind, args.text);
-          const revision = withoutYaml(saved?.value ?? {});
-          const { diagnostics, ...rest } = revision;
-          return {
-            draft,
-            revision: rest,
-            etag: saved?.etag,
-            name: identity?.name ?? null,
-            version: identity?.version ?? null,
-            ...diagnosticsOf(diagnostics),
-            next: `Propose it with proposal_submit: targetDocumentId ${draft.created ? document.id : "the published " + noun + " (none for a new theme: targetFolderId Design › Themes, in Atlas)"}, submittedDocumentId ${target.documentId}, submittedRevisionId ${rest.id ?? "revision.id"}, expectedPublicationId ${draft.created ? draft.basePublicationId : "the published " + noun + "'s publicationId"}. A design owner or an administrator approves it in Atlas.`,
-          };
-        },
+        errorExtra: designWriteExtra,
+        run: ({ actor, args, requestId, state }) =>
+          writer.write({ actor, args, requestId, state, kind }),
       }),
     );
   }

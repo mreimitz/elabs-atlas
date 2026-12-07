@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { assetKind } from "../asset-kinds.mjs";
 import {
   DocumentReadOnlyError,
   IMAGE_ASSET,
@@ -27,7 +26,8 @@ import {
  * decides in Atlas), before any write and before any content engine call.
  *
  * The services decide nothing here: this guard only reads a document's
- * stored kind as the same person, through the adapters the read tools call.
+ * stored kind (for a proposal decision, the kind the proposal records) as the
+ * same person, through the adapters the read tools call.
  * A document's kind never changes, so the lookup cannot race the write.
  *
  * It fails closed. Only one answer lets a tool through without a kind: the
@@ -67,13 +67,6 @@ export const PROJECT_KIND = "project";
 export const PRODUCT_KIND = "product";
 /** DG-554: a chart (docs/chart-format.md), placed in a document by ::chart-asset. */
 export const CHART_KIND = "chart";
-
-/**
- * The exact-diff header of a Markdown comparison: its file labels carry the
- * kind's extension (`--- before.md`), a YAML kind's `--- before.yaml`
- * (managed-platform-contract.md, Documents: Compare).
- */
-const MARKDOWN_DIFF = `--- before${assetKind(DOCUMENT_KIND).exportExtension}\n`;
 
 /**
  * The read's answer that this person cannot see the item: `not-found` from
@@ -166,19 +159,18 @@ export function refuseDocumentKind(kind, instead) {
 }
 
 /**
- * Whether a proposal review compares Markdown, from its comparison alone:
- * the text diff of a document (DG-136) names `before.md`, and a comparison
- * of two equal texts is `unavailable` only in text mode or for unreadable
- * YAML, which no proposable diagram has. Only for a proposal whose documents
- * the person cannot read (a reviewer of a proposal into a Public folder).
+ * DG-546 (owner decision 2026-12-05): an AI session stops at proposing a
+ * design. Approving a proposal of a theme, story design or document design
+ * (publishing it) stays with a person in Atlas, as the tenant default does;
+ * review and decide (reject, request changes, withdraw) stay open for the
+ * themes and document designs they served before.
  */
-export function comparesMarkdown(comparison) {
-  const diff = comparison?.exactYamlDiff;
-  if (typeof diff !== "string") return false;
-  return (
-    diff.startsWith(MARKDOWN_DIFF) ||
-    (diff === "" && comparison.semanticStatus === "unavailable")
-  );
+const PERSON_APPROVES = new Set(["theme", "story-template", "document-design"]);
+
+/** Raises the approval refusal for a design kind (PERSON_APPROVES), and when no kind is known. */
+export function refuseApproval(kind) {
+  if (typeof kind !== "string" || PERSON_APPROVES.has(kind))
+    throw new DocumentReadOnlyError(PERSON_DECIDES);
 }
 
 /**
@@ -221,57 +213,23 @@ export function documentGuard({ reads, proposals } = {}) {
 
   /**
    * Refuses a decision tool (review, decide, approve) on proposal
-   * `proposalId` when it publishes a `doc`: a person decides. The
-   * proposal names its documents; the first one this person can read gives
-   * the kind (a proposal's submitted and target documents share it). For a
-   * proposal into a Public folder whose submitted document only its author
-   * reads, `review()` (the tool's own review read, or one made here) decides
-   * from its comparison. Each read here lets the tool through only when it
-   * answers `not-found`; a review that fails otherwise (for example a
-   * capacity-exceeded comparison) fails the tool, so nothing is approved.
+   * `proposalId` when a person decides it: a `doc`, a story or a story
+   * template, and with `approve` (proposal_approve) every design kind
+   * (refuseApproval, DG-546). The kind is the one the proposal records at
+   * submission (ReviewProposal.kind: never missing, and the database holds it
+   * equal to its documents' kind). No document is read for it: a new asset
+   * proposed into a folder names none, and its draft is often one only the
+   * author reads. An approval without a kind is refused. Only a proposal this
+   * person cannot read (`not-found`) passes, to the service's own refusal.
    */
-  async function proposal(actor, proposalId, review) {
+  async function proposal(actor, proposalId, { approve = false } = {}) {
     if (!proposals?.getProposal) return;
     const found = (
       await readable(() => proposals.getProposal({ actor, proposalId }))
     )?.value;
     if (!found) return;
-    const ids = [
-      ...new Set(
-        [
-          found.submittedDocumentId,
-          found.targetDocumentId,
-          found.createdDocumentId,
-        ].filter((id) => typeof id === "string"),
-      ),
-    ];
-    for (const id of ids) {
-      const kind = await documentKind(actor, id);
-      if (kind !== undefined) return refuseDocumentKind(kind, PERSON_DECIDES);
-    }
-    if (
-      typeof found.targetDocumentId === "string" &&
-      proposals.getPublishedDocument
-    ) {
-      const kind = (
-        await readable(() =>
-          proposals.getPublishedDocument({
-            actor,
-            documentId: found.targetDocumentId,
-          }),
-        )
-      )?.document?.kind;
-      if (kind !== undefined) return refuseDocumentKind(kind, PERSON_DECIDES);
-    }
-    const load =
-      review ??
-      (proposals.getReview
-        ? () => proposals.getReview({ actor, proposalId })
-        : undefined);
-    if (!load) return;
-    const comparison = (await readable(load))?.value?.comparison;
-    if (comparesMarkdown(comparison))
-      throw new DocumentReadOnlyError(PERSON_DECIDES);
+    refuseDocumentKind(found.kind, PERSON_DECIDES);
+    if (approve) refuseApproval(found.kind);
   }
 
   return Object.freeze({ documentKind, document, image, proposal });

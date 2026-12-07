@@ -53,6 +53,13 @@ const HEAD = "66666666-6666-4666-8666-666666666666";
 const PUBLICATION = "77777777-7777-4777-8777-777777777777";
 const PROPOSAL = "88888888-8888-4888-8888-888888888888";
 const NEW_REVISION = "99999999-9999-4999-8999-999999999999";
+// DG-546: a new theme and a new document design as the draft verb makes them (shared, in
+// the person's Personal area, never published), a published theme the person owns, and a
+// document of another kind.
+const NEW_THEME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const NEW_DOCUMENT_DESIGN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const OWNED_PUBLISHED = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const DIAGRAM = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ETAG = '"d-1"';
 const WAVE = `sha256:${"b".repeat(64)}`;
 const STORED = `sha256:${"c".repeat(64)}`;
@@ -103,6 +110,38 @@ const DOCUMENTS = {
   [STORY_DESIGN]: {
     id: STORY_DESIGN,
     kind: "story-template",
+    visibility: "private",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: null,
+  },
+  [NEW_THEME]: {
+    id: NEW_THEME,
+    kind: "theme",
+    visibility: "shared",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: null,
+  },
+  [NEW_DOCUMENT_DESIGN]: {
+    id: NEW_DOCUMENT_DESIGN,
+    kind: "document-design",
+    visibility: "shared",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: null,
+  },
+  [OWNED_PUBLISHED]: {
+    id: OWNED_PUBLISHED,
+    kind: "theme",
+    visibility: "shared",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: PUBLICATION,
+  },
+  [DIAGRAM]: {
+    id: DIAGRAM,
+    kind: "diagram",
     visibility: "private",
     ownerId: PERSON,
     headRevisionId: HEAD,
@@ -205,6 +244,8 @@ test("design follows the facade convention in group documents", async () => {
   assert.deepEqual(Object.keys(tool.facade.verbs), [
     "area",
     "draft",
+    "read",
+    "write",
     "impact",
     "artwork-list",
     "artwork-add",
@@ -214,12 +255,13 @@ test("design follows the facade convention in group documents", async () => {
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
       assert.ok(TOOL_ERROR_CODES.includes(code), code);
-  for (const verb of ["impact", "artwork-list"])
+  for (const verb of ["read", "impact", "artwork-list"])
     assert.equal(tool.writeFor({ verb }), false, verb);
   // DG-343: area creates a missing Design area for an administrator.
   for (const verb of [
     "area",
     "draft",
+    "write",
     "artwork-add",
     "artwork-replace",
     "artwork-retire",
@@ -229,6 +271,8 @@ test("design follows the facade convention in group documents", async () => {
   assert.equal(tool.costFor({ verb: "draft" }), 3);
   assert.equal(tool.costFor({ verb: "artwork-add" }), 4);
   assert.equal(tool.costFor({ verb: "artwork-retire" }), 2);
+  assert.equal(tool.costFor({ verb: "read" }), 2);
+  assert.equal(tool.costFor({ verb: "write" }), 4);
 });
 
 test("artwork data has the upload route's 512 KiB cap and picture types", async () => {
@@ -747,7 +791,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.42.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+  assert.equal(mcp.serverInfo.version, "4.43.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [
@@ -760,4 +804,238 @@ test("the contract lists the facade with its operations, actions and version", (
       mcp.tools.some((tool) => tool.name === name),
       name,
     );
+});
+
+// DG-546: the own-draft rule, the kind-generic write with dryRun, and read.
+
+test("isOwnDraft: a private draft or a never-published document of the person's", async () => {
+  const { isOwnDraft } =
+    await import("../../server/managed/mcp/design-tools.mjs");
+  const own = (id) => isOwnDraft(ACTOR, DOCUMENTS[id]);
+  assert.equal(own(DRAFT), true);
+  assert.equal(own(NEW_THEME), true);
+  assert.equal(own(NEW_DOCUMENT_DESIGN), true);
+  // Published: drafted from, even when the person owns it.
+  assert.equal(own(OWNED_PUBLISHED), false);
+  assert.equal(own(PUBLISHED), false);
+  // Someone else's never-published document is not the person's draft.
+  assert.equal(
+    isOwnDraft(ACTOR, { ...DOCUMENTS[NEW_THEME], ownerId: OTHER }),
+    false,
+  );
+  assert.equal(isOwnDraft({}, DOCUMENTS[NEW_THEME]), false);
+  assert.equal(isOwnDraft(ACTOR, undefined), false);
+});
+
+test("write saves into the person's new shared draft as into a private one", async () => {
+  for (const [documentId, kind, text] of [
+    [
+      DRAFT,
+      "theme",
+      "theme: harbour\nversion: 1.1.0\nextends: base\nlabel: Harbour\n",
+    ],
+    [
+      NEW_THEME,
+      "theme",
+      "theme: harbour\nversion: 1.0.0\nextends: base\nlabel: Harbour\n",
+    ],
+    [
+      NEW_DOCUMENT_DESIGN,
+      "document-design",
+      "design: memo\nversion: 1.0.0\ntheme: base\nfamily: plain\nlabel: Memo\n",
+    ],
+  ]) {
+    const { tool, calls } = await facadeOf();
+    const result = await run(tool, {
+      verb: "write",
+      documentId,
+      expectedRevision: HEAD,
+      text,
+      summary: "Next",
+    });
+    assert.deepEqual(names(calls), [
+      "getDocument",
+      "saveRevision",
+      "saveRevision",
+    ]);
+    const [, check] = calls[1];
+    const [, saved] = calls[2];
+    assert.equal(check.dryRun, true);
+    assert.equal(saved.dryRun, undefined);
+    for (const call of [check, saved]) {
+      assert.equal(call.documentId, documentId);
+      assert.equal(call.input.yaml, text);
+      assert.equal(call.input.expectedRevisionId, HEAD);
+      assert.equal(call.input.schemaVersion, assetKind(kind).schemaVersion);
+      assert.equal(call.ifMatch, ETAG);
+    }
+    assert.equal(result.verb, "write");
+    assert.equal(result.kind, kind);
+    assert.equal(result.draft.documentId, documentId);
+    assert.equal(result.draft.created, false);
+    assert.equal(result.revision.id, NEW_REVISION);
+    assert.equal(result.revision.yaml, undefined);
+    // A never-published draft goes into its Design section.
+    if (documentId !== DRAFT) assert.match(result.next, /targetFolderId/);
+  }
+});
+
+test("write of a published design, owned or not, drafts it first", async () => {
+  for (const documentId of [PUBLISHED, OWNED_PUBLISHED]) {
+    const { tool, calls } = await facadeOf();
+    const result = await run(tool, {
+      verb: "write",
+      documentId,
+      expectedRevision: HEAD,
+      text: "theme: harbour\nversion: 2.0.0\nextends: base\nlabel: Harbour\n",
+    });
+    assert.deepEqual(names(calls), [
+      "getDocument",
+      "saveRevision",
+      "createDesignDraft",
+      "getDocument",
+      "saveRevision",
+    ]);
+    assert.equal(calls[1][1].dryRun, true);
+    assert.equal(calls[1][1].documentId, documentId);
+    assert.deepEqual(calls[2][1].input, { sourcePublicationId: PUBLICATION });
+    assert.equal(calls[4][1].documentId, DRAFT);
+    assert.equal(result.draft.created, true);
+    assert.match(result.next, new RegExp(`targetDocumentId ${documentId}`));
+  }
+});
+
+test("write with dryRun checks the text and stores nothing", async () => {
+  const valid = await facadeOf();
+  const checked = await run(valid.tool, {
+    verb: "write",
+    documentId: NEW_DOCUMENT_DESIGN,
+    expectedRevision: HEAD,
+    text: "design: memo\nversion: 1.0.0\ntheme: base\nfamily: plain\nlabel: Memo\n",
+    dryRun: true,
+  });
+  assert.deepEqual(names(valid.calls), ["getDocument", "saveRevision"]);
+  assert.equal(valid.calls[1][1].dryRun, true);
+  assert.equal(checked.dryRun, true);
+  assert.equal(checked.valid, true);
+  assert.equal(checked.kind, "document-design");
+  assert.equal(checked.name, "memo");
+  assert.equal(checked.diagnosticCount, 0);
+  // A published design is checked in place: no draft is made.
+  const published = await facadeOf();
+  await run(published.tool, {
+    verb: "write",
+    documentId: PUBLISHED,
+    expectedRevision: HEAD,
+    text: "theme: harbour\nversion: 2.0.0\nextends: base\nlabel: Harbour\n",
+    dryRun: true,
+  });
+  assert.deepEqual(names(published.calls), ["getDocument", "saveRevision"]);
+  // An invalid text: valid false with the text's own diagnostics, still nothing stored.
+  const refused = new StoreError("invalid-content");
+  refused.diagnostics = [];
+  const invalid = await facadeOf({ answers: { saveRevision: refused } });
+  const answer = await run(invalid.tool, {
+    verb: "write",
+    documentId: NEW_DOCUMENT_DESIGN,
+    expectedRevision: HEAD,
+    text: "design: memo\nversion: 1.0.0\ntheme: base\nfamily: scroll\nlabel: Memo\n",
+    dryRun: true,
+  });
+  assert.deepEqual(names(invalid.calls), ["getDocument", "saveRevision"]);
+  assert.equal(answer.valid, false);
+  assert.ok(answer.diagnosticCount > 0);
+  assert.ok(answer.diagnostics.some((d) => d.path.includes("family")));
+});
+
+test("write refuses another kind, a stale revision and an invalid text before storing", async () => {
+  const other = await facadeOf();
+  await assert.rejects(
+    run(other.tool, {
+      verb: "write",
+      documentId: DIAGRAM,
+      expectedRevision: HEAD,
+      text: "x: 1\n",
+    }),
+    { name: "StoreError", code: "not-found" },
+  );
+  assert.deepEqual(names(other.calls), ["getDocument"]);
+  const stale = await facadeOf();
+  await assert.rejects(
+    run(stale.tool, {
+      verb: "write",
+      documentId: NEW_THEME,
+      expectedRevision: NEW_REVISION,
+      text: "theme: harbour\n",
+    }),
+    { name: "StoreError", code: "conflict" },
+  );
+  assert.deepEqual(names(stale.calls), ["getDocument"]);
+  const refused = new StoreError("invalid-content");
+  refused.diagnostics = [];
+  const invalid = await facadeOf({ answers: { saveRevision: refused } });
+  const state = {};
+  await assert.rejects(
+    invalid.tool.run({
+      actor: ACTOR,
+      args: {
+        verb: "write",
+        documentId: NEW_THEME,
+        expectedRevision: HEAD,
+        text: "theme: harbour\nversion: nope\n",
+      },
+      requestId: "req-1",
+      state,
+    }),
+    { name: "StoreError", code: "invalid-content" },
+  );
+  assert.deepEqual(names(invalid.calls), ["getDocument", "saveRevision"]);
+  const extra = invalid.tool.errorExtra(state);
+  assert.equal(extra.valid, false);
+  assert.ok(extra.diagnosticCount > 0);
+});
+
+test("artwork-add works on the person's new shared theme draft", async () => {
+  const { tool, calls } = await facadeOf();
+  const result = await run(tool, {
+    verb: "artwork-add",
+    documentId: NEW_THEME,
+    expectedRevision: HEAD,
+    name: "Mark",
+    data: PNG_BASE64,
+    mediaType: "image/png",
+  });
+  assert.deepEqual(names(calls), [
+    "getDocument",
+    "getRevision",
+    "uploadArtwork",
+    "saveRevision",
+  ]);
+  assert.equal(result.slug, "mark");
+  const listed = await run(tool, {
+    verb: "artwork-list",
+    documentId: NEW_THEME,
+  });
+  assert.equal(listed.draft, true);
+});
+
+test("read gives a design's whole live text for any of the three kinds", async () => {
+  const { tool } = await facadeOf();
+  const own = await run(tool, { verb: "read", documentId: NEW_THEME });
+  assert.equal(own.kind, "theme");
+  assert.equal(own.draft, true);
+  assert.equal(own.text, DRAFT_TEXT);
+  assert.equal(own.revisionId, HEAD);
+  const published = await run(tool, { verb: "read", documentId: PUBLISHED });
+  assert.equal(published.draft, false);
+  assert.equal(published.text, PUBLISHED_TEXT);
+  const designDoc = await run(tool, {
+    verb: "read",
+    documentId: NEW_DOCUMENT_DESIGN,
+  });
+  assert.equal(designDoc.kind, "document-design");
+  await assert.rejects(run(tool, { verb: "read", documentId: DIAGRAM }), {
+    name: "StoreError",
+    code: "not-found",
+  });
 });

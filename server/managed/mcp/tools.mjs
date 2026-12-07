@@ -58,6 +58,7 @@ import {
   refuseProductKind,
   refuseWhiteboardKind,
   refuseChartKind,
+  storyAsset,
   createdPins,
   OTHER_TOOL_HINTS,
   keyedOptions,
@@ -1024,11 +1025,11 @@ export function createManagedTools({
         reads.getDocument({ actor, documentId: input.submittedDocumentId }),
       )
     )?.value;
-    // DG-144: a Markdown document's open proposal is withdrawn by a person
-    // in Atlas; proposal_decide refuses it.
+    // DG-144: the open proposal of a Markdown document, a story or a story
+    // template is withdrawn by a person in Atlas; proposal_decide refuses it.
     if (code === "conflict")
       return [
-        document?.kind === DOCUMENT_KIND
+        document?.kind === DOCUMENT_KIND || storyAsset(document?.kind)
           ? "targetFolderId: this document already has an open proposal into this folder. proposal_list (status submitted) finds it; a person withdraws it in Atlas before it is proposed again."
           : "targetFolderId: this document already has an open proposal into this folder. Find it with proposal_list (status submitted) and withdraw it with proposal_decide before proposing again.",
       ];
@@ -3158,15 +3159,11 @@ export function createManagedTools({
       properties: { proposalId: ids.proposal },
       required: ["proposalId"],
       run: async ({ actor, args }) => {
-        // One review read, shared with the guard when it needs one.
-        let reading;
-        const review = () =>
-          (reading ??= proposals.getReview({
-            actor,
-            proposalId: args.proposalId,
-          }));
-        await guard.proposal(actor, args.proposalId, review);
-        const { value, etag: tag } = await review();
+        await guard.proposal(actor, args.proposalId);
+        const { value, etag: tag } = await proposals.getReview({
+          actor,
+          proposalId: args.proposalId,
+        });
         return { review: value, etag: tag };
       },
     }),
@@ -3240,7 +3237,7 @@ export function createManagedTools({
       },
       title: "Approve and publish",
       description:
-        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) is refused: a person approves it in Atlas.",
+        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) or of a design (a theme, story design or document design) is refused: a person approves it in Atlas.",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3275,7 +3272,7 @@ export function createManagedTools({
       errorExtra: (state) =>
         state.idempotencyKey ? { idempotencyKey: state.idempotencyKey } : {},
       run: async ({ actor, args, requestId, state }) => {
-        await guard.proposal(actor, args.proposalId);
+        await guard.proposal(actor, args.proposalId, { approve: true });
         const idempotencyKey = args.idempotencyKey ?? randomUUID();
         state.idempotencyKey = idempotencyKey;
         const { value, etag: tag } = await proposals.approveProposal({
@@ -4424,7 +4421,8 @@ export function createManagedTools({
                 }),
         }),
       );
-    // DG-420: read and change a theme or story template, administrators only.
+    // DG-420: read and change a theme or story template, administrators only
+    // (DG-546: the writes are aliases of design verb write).
     tools.push(
       ...designTools({
         tool,
@@ -4520,6 +4518,7 @@ export function createManagedTools({
   tools.push(
     ...designAreaTools({
       envelope: withEnvelope,
+      writeBodyBytes: MCP_BODY_BYTES,
       personal,
       copies,
       design,

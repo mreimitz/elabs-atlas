@@ -125,6 +125,8 @@ async function designWorld(t) {
       proposals: deps.proposals,
       personal: deps.personal,
       design: deps.design,
+      // DG-546 A6: the document tools (find among them), as composition passes them.
+      references: deps.references,
     }),
     retries: {
       find: (args) => retries.find(args),
@@ -133,13 +135,14 @@ async function designWorld(t) {
       readFolder: (args) => deps.reads.getFolder(args),
     },
   });
-  const design = async (who, args) => {
+  /** DG-546: any tool, called as /mcp calls it for `who`. */
+  const tool = async (who, name, args) => {
     const response = await protocol.request(
       {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "design", arguments: args },
+        params: { name, arguments: args },
       },
       {
         actor: who.actor,
@@ -154,6 +157,7 @@ async function designWorld(t) {
       value: JSON.parse(response.result.content[0].text),
     };
   };
+  const design = (who, args) => tool(who, "design", args);
   const upload = (who, documentId, bytes) =>
     call(w.port, `/api/v1/documents/${documentId}/theme-artwork`, {
       method: "POST",
@@ -173,9 +177,14 @@ async function designWorld(t) {
     theo,
     rita,
     nick,
+    folders,
+    reads,
+    sections,
+    selection,
     themes,
     theme: await w.record(theme.id),
     design,
+    tool,
     upload,
     written,
   };
@@ -497,6 +506,372 @@ test("DG-335 design facade matches the Design routes", async (t) => {
         "not-found",
         "unknown proposal",
       );
+    },
+  );
+});
+
+/**
+ * DG-546: the design verbs work on every draft its author made, and design write covers the
+ * three design kinds. Theo owns Design › Themes, Dora owns Design › Document designs; Rita and
+ * Nick read. A1: a new theme draft is written, gets artwork and is proposed. A2: a new document
+ * design is checked with dryRun (nothing stored), written and proposed. A3: a Themes-only owner
+ * changes no document design. A4: a reader changes nothing. A6: find takes the design kinds.
+ */
+test("DG-546 design write works on every new draft its author made", async (t) => {
+  const d = await designWorld(t);
+  const { w, erin, theo, rita, nick, design, tool, written } = d;
+  const dora = await w.employee("Dora");
+  const documents = d.sections["design-documents"].id;
+  await d.folders.setGrants({
+    actor: erin.actor,
+    folderId: documents,
+    input: {
+      accessMode: "inherited",
+      owners: [erin, dora].map(d.selection),
+      grants: [erin, dora].map((who) => ({
+        principal: d.selection(who),
+        role: "folder-owner",
+      })),
+    },
+    ifMatch: (await d.reads.folder({ actor: erin.actor, folderId: documents }))
+      .etag,
+    requestId: randomUUID(),
+  });
+  const report = (
+    await w.content.createDesign({
+      actor: dora.actor,
+      folderId: documents,
+      title: "Report design",
+      manifest:
+        "design: report\nversion: 1.0.0\ntheme: base\nfamily: plain\nlabel: Report\n",
+      kind: "document-design",
+      requestId: randomUUID(),
+    })
+  ).value;
+  const reported = await w.approve(dora, await w.propose(dora, report.id));
+  assert.equal(reported.status, 201, reported.body);
+  const textOf = async (who, documentId, revisionId) =>
+    (
+      await w.dependencies.reads.getRevision({
+        actor: who.actor,
+        documentId,
+        revisionId,
+      })
+    ).yaml;
+
+  let themeDraft, themeHead, themeProposal;
+  await t.test(
+    "A1: a design owner writes a new theme draft, adds artwork and proposes it",
+    async () => {
+      const drafted = await design(theo, {
+        verb: "draft",
+        newTheme: { name: "harbour", label: "Harbour" },
+      });
+      assert.equal(drafted.ok, true, JSON.stringify(drafted.value));
+      themeDraft = drafted.value.documentId;
+      const head = (await w.record(themeDraft)).headRevisionId;
+      const text =
+        "theme: harbour\nversion: 1.0.0\nextends: base\nlabel: Harbour\ndescription: The harbour look.\n";
+      const wrote = await design(theo, {
+        verb: "write",
+        documentId: themeDraft,
+        expectedRevision: head,
+        text,
+        summary: "Describe the look",
+      });
+      assert.equal(wrote.ok, true, JSON.stringify(wrote.value));
+      assert.equal(wrote.value.kind, "theme");
+      assert.equal(wrote.value.name, "harbour");
+      assert.equal(wrote.value.draft.documentId, themeDraft);
+      assert.equal(wrote.value.draft.created, false);
+      const afterWrite = await w.record(themeDraft);
+      assert.equal(wrote.value.revision.id, afterWrite.headRevisionId);
+      assert.equal(
+        await textOf(theo, themeDraft, afterWrite.headRevisionId),
+        text,
+      );
+      const added = await design(theo, {
+        verb: "artwork-add",
+        documentId: themeDraft,
+        expectedRevision: afterWrite.headRevisionId,
+        name: "Waves",
+        data: SVG.toString("base64"),
+        mediaType: "image/svg+xml",
+      });
+      assert.equal(added.ok, true, JSON.stringify(added.value));
+      assert.equal(added.value.slug, "waves");
+      const listed = await design(theo, {
+        verb: "artwork-list",
+        documentId: themeDraft,
+      });
+      assert.equal(listed.ok, true, JSON.stringify(listed.value));
+      assert.equal(listed.value.draft, true);
+      themeHead = added.value.revision.id;
+      const proposed = await tool(theo, "proposal_submit", {
+        targetFolderId: d.themes,
+        submittedDocumentId: themeDraft,
+        submittedRevisionId: themeHead,
+        expectedPublicationId: null,
+        summary: "Harbour",
+      });
+      assert.equal(proposed.ok, true, JSON.stringify(proposed.value));
+      assert.equal(proposed.value.proposal.submittedRevisionId, themeHead);
+      themeProposal = proposed.value.proposal.id;
+      const submitted = await textOf(theo, themeDraft, themeHead);
+      assert.ok(submitted.includes("description: The harbour look."));
+      assert.ok(submitted.includes("waves"), submitted);
+    },
+  );
+
+  await t.test(
+    "A2: a document design owner checks a new draft with dryRun, writes it and proposes it",
+    async () => {
+      const drafted = await design(dora, {
+        verb: "draft",
+        newDocumentDesign: { name: "memo", label: "Memo" },
+      });
+      assert.equal(drafted.ok, true, JSON.stringify(drafted.value));
+      const memo = drafted.value.documentId;
+      const head = (await w.record(memo)).headRevisionId;
+      const text =
+        "design: memo\nversion: 1.0.0\ntheme: base\nfamily: whitepaper\nlabel: Memo\n";
+      const before = await written();
+      const checked = await design(dora, {
+        verb: "write",
+        documentId: memo,
+        expectedRevision: head,
+        text,
+        dryRun: true,
+      });
+      assert.equal(checked.ok, true, JSON.stringify(checked.value));
+      assert.equal(checked.value.dryRun, true);
+      assert.equal(checked.value.valid, true);
+      assert.equal(checked.value.kind, "document-design");
+      const refused = await design(dora, {
+        verb: "write",
+        documentId: memo,
+        expectedRevision: head,
+        text: text.replace("whitepaper", "scroll"),
+        dryRun: true,
+      });
+      assert.equal(refused.ok, true, JSON.stringify(refused.value));
+      assert.equal(refused.value.valid, false);
+      assert.ok(refused.value.diagnosticCount > 0);
+      assert.ok(
+        refused.value.diagnostics.some((x) => x.path.includes("family")),
+        JSON.stringify(refused.value.diagnostics),
+      );
+      assert.deepEqual(await written(), before);
+      assert.equal((await w.record(memo)).headRevisionId, head);
+
+      const wrote = await design(dora, {
+        verb: "write",
+        documentId: memo,
+        expectedRevision: head,
+        text,
+      });
+      assert.equal(wrote.ok, true, JSON.stringify(wrote.value));
+      assert.equal(wrote.value.kind, "document-design");
+      assert.equal(wrote.value.name, "memo");
+      const saved = await w.record(memo);
+      assert.equal(wrote.value.revision.id, saved.headRevisionId);
+      assert.equal(await textOf(dora, memo, saved.headRevisionId), text);
+      // An invalid text is refused with its diagnostics and nothing is written.
+      const kept = await written();
+      const invalid = await design(dora, {
+        verb: "write",
+        documentId: memo,
+        expectedRevision: saved.headRevisionId,
+        text: text.replace("whitepaper", "scroll"),
+      });
+      assert.equal(invalid.ok, false, JSON.stringify(invalid.value));
+      assert.equal(invalid.value.code, "validation-failed");
+      assert.ok(invalid.value.diagnosticCount > 0);
+      assert.deepEqual(await written(), kept);
+      const proposed = await tool(dora, "proposal_submit", {
+        targetFolderId: documents,
+        submittedDocumentId: memo,
+        submittedRevisionId: saved.headRevisionId,
+        expectedPublicationId: null,
+        summary: "Memo",
+      });
+      assert.equal(proposed.ok, true, JSON.stringify(proposed.value));
+    },
+  );
+
+  await t.test(
+    "A3: a Themes-only design owner writes no document design",
+    async () => {
+      const published = await w.record(report.id);
+      const before = await written();
+      for (const dryRun of [false, true]) {
+        const refused = await design(theo, {
+          verb: "write",
+          documentId: report.id,
+          expectedRevision: published.headRevisionId,
+          text: "design: report\nversion: 1.1.0\ntheme: base\nfamily: plain\nlabel: Report\n",
+          ...(dryRun ? { dryRun } : {}),
+        });
+        assert.equal(refused.ok, false, JSON.stringify(refused.value));
+        assert.equal(refused.value.code, "not-found");
+      }
+      const draft = await design(theo, {
+        verb: "draft",
+        sourcePublicationId: published.publicationId,
+      });
+      assert.equal(draft.ok, false, JSON.stringify(draft.value));
+      assert.equal(draft.value.code, "not-found");
+      assert.deepEqual(await written(), before);
+      assert.deepEqual(await w.record(report.id), published);
+    },
+  );
+
+  await t.test("A4: a reader is refused every design write", async () => {
+    const theme = await w.record(d.theme.id);
+    const draftHead = (await w.record(themeDraft)).headRevisionId;
+    const before = await written();
+    for (const who of [rita, nick]) {
+      const attempts = [
+        {
+          verb: "write",
+          documentId: d.theme.id,
+          expectedRevision: theme.headRevisionId,
+          text: "theme: corporate\nversion: 9.0.0\nextends: base\nlabel: Corporate\n",
+        },
+        {
+          verb: "write",
+          documentId: themeDraft,
+          expectedRevision: draftHead,
+          text: "theme: harbour\nversion: 1.0.0\nextends: base\nlabel: Harbour\n",
+        },
+        {
+          verb: "write",
+          documentId: report.id,
+          expectedRevision: (await w.record(report.id)).headRevisionId,
+          text: "design: report\nversion: 1.1.0\ntheme: base\nfamily: plain\nlabel: Report\n",
+          dryRun: true,
+        },
+        {
+          verb: "artwork-add",
+          documentId: themeDraft,
+          expectedRevision: draftHead,
+          name: "Leaf",
+          data: SVG_PUBLISHED.toString("base64"),
+          mediaType: "image/svg+xml",
+        },
+        {
+          verb: "artwork-add",
+          documentId: d.theme.id,
+          expectedRevision: theme.headRevisionId,
+          name: "Leaf",
+          data: SVG_PUBLISHED.toString("base64"),
+          mediaType: "image/svg+xml",
+        },
+        { verb: "draft", newTheme: { name: "reef", label: "Reef" } },
+        {
+          verb: "draft",
+          newDocumentDesign: { name: "brief", label: "Brief" },
+        },
+        { verb: "draft", sourcePublicationId: theme.publicationId },
+      ];
+      for (const args of attempts) {
+        const refused = await design(who, args);
+        assert.equal(
+          refused.ok,
+          false,
+          `${args.verb} ${JSON.stringify(refused.value)}`,
+        );
+      }
+      const proposed = await tool(who, "proposal_submit", {
+        targetFolderId: d.themes,
+        submittedDocumentId: themeDraft,
+        submittedRevisionId: draftHead,
+        expectedPublicationId: null,
+      });
+      assert.equal(proposed.ok, false, JSON.stringify(proposed.value));
+    }
+    assert.deepEqual(await written(), before);
+    assert.deepEqual(await w.record(d.theme.id), theme);
+  });
+
+  await t.test(
+    "a new theme is never approved over MCP: not by an administrator who cannot read its draft, nor by its author",
+    async () => {
+      // The draft sits in Theo's Personal area: Erin reads the proposal only.
+      await assert.rejects(
+        async () =>
+          w.dependencies.reads.getDocument({
+            actor: erin.actor,
+            documentId: themeDraft,
+          }),
+        { code: "not-found" },
+      );
+      const before = await written();
+      for (const who of [erin, theo]) {
+        const pending = await tool(who, "proposal_get", {
+          proposalId: themeProposal,
+        });
+        assert.equal(pending.ok, true, JSON.stringify(pending.value));
+        assert.equal(pending.value.proposal.kind, "theme");
+        assert.equal(pending.value.proposal.targetDocumentId, null);
+        const refused = await tool(who, "proposal_approve", {
+          proposalId: themeProposal,
+          etag: pending.value.etag,
+          submittedRevisionId: themeHead,
+          expectedPublicationId: null,
+        });
+        assert.equal(refused.ok, false, JSON.stringify(refused.value));
+        assert.equal(refused.value.code, "invalid-request");
+        assert.deepEqual(refused.value.issues, [
+          "A person approves, rejects or withdraws a document's publication in Atlas.",
+        ]);
+      }
+      assert.deepEqual(await written(), before);
+      const still = await tool(erin, "proposal_get", {
+        proposalId: themeProposal,
+      });
+      assert.equal(still.value.proposal.status, "submitted");
+      assert.equal(still.value.proposal.createdDocumentId, null);
+      // Erin still reviews it over MCP, and approves it in Atlas.
+      const review = await tool(erin, "proposal_review", {
+        proposalId: themeProposal,
+      });
+      assert.equal(review.ok, true, JSON.stringify(review.value));
+      const approved = await w.approve(erin, still.value.proposal);
+      assert.equal(approved.status, 201, approved.body);
+    },
+  );
+
+  await t.test(
+    "A6: find takes the design kinds and finds the designs its caller reads",
+    async () => {
+      for (const [kind, query, id] of [
+        ["theme", "House", d.theme.id],
+        ["document-design", "Report", report.id],
+      ]) {
+        const found = await tool(rita, "find", { verb: "search", kind, query });
+        assert.equal(found.ok, true, JSON.stringify(found.value));
+        assert.ok(
+          found.value.items.some((item) => item.id === id),
+          JSON.stringify(found.value),
+        );
+        assert.ok(found.value.items.every((item) => item.kind === kind));
+        assert.ok(found.value.items.every((item) => !item.directive));
+      }
+      const none = await tool(rita, "find", {
+        verb: "search",
+        kind: "story-template",
+        query: "House",
+      });
+      assert.equal(none.ok, true, JSON.stringify(none.value));
+      assert.deepEqual(
+        none.value.items.filter((item) => item.kind !== "story-template"),
+        [],
+      );
+      // Without a kind, the designs stay out of a search, as before.
+      const any = await tool(rita, "find", { verb: "search", query: "House" });
+      assert.equal(any.ok, true, JSON.stringify(any.value));
+      assert.ok(any.value.items.every((item) => item.id !== d.theme.id));
     },
   );
 });

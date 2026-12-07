@@ -80,7 +80,6 @@ import {
   documentRefusal,
   toolError,
 } from "../../server/managed/mcp/errors.mjs";
-import { comparesMarkdown } from "../../server/managed/mcp/documents.mjs";
 import {
   DEFAULT_TOOL_GROUPS,
   GROUP_PURPOSES,
@@ -883,7 +882,10 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       ...paged,
       listProposals: method("listProposals", page([])),
       submitProposal: method("submitProposal", { value: { id: ID(6) } }),
-      getProposal: method("getProposal", { value: { id: ID(6) }, etag: ETAG }),
+      getProposal: method("getProposal", {
+        value: { id: ID(6), kind: "diagram" },
+        etag: ETAG,
+      }),
       decideProposal: method("decideProposal", {
         value: { id: ID(6) },
         etag: ETAG2,
@@ -1857,7 +1859,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.42.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+    version: "4.43.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1950,7 +1952,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.42.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+    version: "4.43.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   },
 };
 
@@ -7510,6 +7512,7 @@ function documentFakes(extra = {}) {
     getProposal: ({ proposalId }) => ({
       value: reviewProposalOf(proposalId, {
         targetDocumentId: proposalId === DOC_PROPOSAL ? DOC : ID(2),
+        kind: proposalId === DOC_PROPOSAL ? "doc" : "diagram",
       }),
       etag: ETAG,
     }),
@@ -7656,6 +7659,171 @@ test("every tool that still refuses a document names the tool to use, before any
       `${name}: ${JSON.stringify(result.value)}`,
     );
   }
+});
+
+// DG-546 (owner decision 2026-12-05): an AI session stops at proposing a design;
+// approving (publishing) a theme, story design or document design stays with a
+// person in Atlas. Review and decide still take a theme or document design.
+const DESIGN_PROPOSALS = new Map([
+  [ID(53), [ID(54), "theme"]],
+  [ID(55), [ID(56), "document-design"]],
+  [ID(57), [ID(59), "story-template"]],
+]);
+function designProposalFakes() {
+  const base = documentFakes();
+  const kinds = new Map([...DESIGN_PROPOSALS.values()]);
+  return {
+    ...base,
+    getDocument: (input) =>
+      kinds.has(input.documentId)
+        ? {
+            value: documentOf(input.documentId, ID(1), "House", {
+              kind: kinds.get(input.documentId),
+            }),
+            etag: ETAG,
+          }
+        : base.getDocument(input),
+    getProposal: (input) =>
+      DESIGN_PROPOSALS.has(input.proposalId)
+        ? {
+            value: reviewProposalOf(input.proposalId, {
+              targetDocumentId: DESIGN_PROPOSALS.get(input.proposalId)[0],
+              kind: DESIGN_PROPOSALS.get(input.proposalId)[1],
+            }),
+            etag: ETAG,
+          }
+        : base.getProposal(input),
+  };
+}
+
+test("DG-546: proposal_approve refuses a design proposal before any write; review and decide still take a theme or document design", async (t) => {
+  const { mcp, calls } = build({ overrides: designProposalFakes() });
+  const port = await serve(t, { mcp });
+  for (const [proposalId, [, kind]] of DESIGN_PROPOSALS) {
+    const before = calls.length;
+    assertDocumentRefusal(
+      await tool(port, "proposal_approve", {
+        ...VALID.proposal_approve,
+        proposalId,
+      }),
+      `approve ${kind}`,
+      PERSON,
+    );
+    const made = calls.slice(before).map(([method]) => method);
+    assert.equal(made.includes("approveProposal"), false, kind);
+    assert.deepEqual(
+      made.filter((method) => CHANGES.has(method)),
+      [],
+      kind,
+    );
+  }
+  for (const proposalId of [ID(53), ID(55)]) {
+    for (const name of ["proposal_review", "proposal_decide"]) {
+      const args =
+        name === "proposal_decide"
+          ? { ...VALID.proposal_decide, proposalId }
+          : { proposalId };
+      const result = await tool(port, name, args);
+      assert.equal(
+        result.isError,
+        false,
+        `${name}: ${JSON.stringify(result.value)}`,
+      );
+    }
+  }
+  // A diagram's proposal is still approved over MCP.
+  const result = await tool(port, "proposal_approve", VALID.proposal_approve);
+  assert.equal(result.isError, false, JSON.stringify(result.value));
+});
+
+// A new design is proposed into its section: the proposal names no document
+// (targetDocumentId null, and a ReviewProposal never names the draft), and the
+// draft sits in its author's Personal area. Its recorded kind decides.
+test("DG-546: proposal_approve refuses a new design whose draft the approver cannot read", async (t) => {
+  let kind;
+  const { mcp, calls } = build({
+    overrides: {
+      getDocument: () => {
+        throw new StoreError("not-found");
+      },
+      getProposal: ({ proposalId }) => {
+        const value = reviewProposalOf(proposalId, {
+          targetFolderId: ID(4),
+          kind,
+        });
+        if (kind === undefined) delete value.kind;
+        return { value, etag: ETAG };
+      },
+      getReview: () => ({
+        value: {
+          proposal: {},
+          comparison: {
+            exactYamlDiff:
+              "--- before.yaml\n+++ after.yaml\n@@ -0,0 +1 @@\n+a\n",
+            semanticStatus: "available",
+          },
+        },
+        etag: ETAG,
+      }),
+    },
+  });
+  const port = await serve(t, { mcp });
+  const count = (method) => calls.filter(([m]) => m === method).length;
+  // undefined: no kind is known, so nothing is approved.
+  for (kind of [
+    "theme",
+    "story-template",
+    "document-design",
+    "story",
+    "doc",
+    undefined,
+  ])
+    assertDocumentRefusal(
+      await tool(port, "proposal_approve", VALID.proposal_approve),
+      `approve a new ${kind}`,
+      PERSON,
+    );
+  assert.equal(count("approveProposal"), 0);
+  // A story or story design is a person's decision throughout, as documented.
+  for (kind of ["story", "story-template"]) {
+    assertDocumentRefusal(
+      await tool(port, "proposal_review", { proposalId: ID(6) }),
+      `review a new ${kind}`,
+      PERSON,
+    );
+    assertDocumentRefusal(
+      await tool(port, "proposal_decide", VALID.proposal_decide),
+      `decide a new ${kind}`,
+      PERSON,
+    );
+  }
+  assert.equal(count("getReview"), 0);
+  assert.equal(count("decideProposal"), 0);
+  // A new theme or document design is still reviewed and sent back.
+  for (kind of ["theme", "document-design"])
+    for (const [name, args] of [
+      ["proposal_review", { proposalId: ID(6) }],
+      ["proposal_decide", VALID.proposal_decide],
+    ]) {
+      const result = await tool(port, name, args);
+      assert.equal(result.isError, false, `${name} a new ${kind}`);
+    }
+  // Every other new asset is approved as before.
+  const open = [
+    "diagram",
+    "component",
+    "catalog-entry",
+    "image",
+    "project",
+    "product",
+    "whiteboard",
+    "chart",
+  ];
+  for (kind of open) {
+    const result = await tool(port, "proposal_approve", VALID.proposal_approve);
+    assert.equal(result.isError, false, `approve a new ${kind}`);
+  }
+  assert.equal(count("approveProposal"), open.length);
 });
 
 test("documentRefusal names only a tool, and refuses even without one", () => {
@@ -8620,142 +8788,44 @@ test("proposal_submit sends an Image asset's author to Atlas, never to a write t
   assert.doesNotMatch(issues, /diagram_write|document_write/);
 });
 
-test("a document's proposal is refused from its review when the person cannot read its documents", async (t) => {
-  const review = (diff) => ({
-    value: {
-      proposal: {},
-      comparison: { exactYamlDiff: diff, semanticStatus: "unavailable" },
-    },
-    etag: ETAG,
-  });
-  let diff = "--- before.md\n+++ after.md\n@@ -1 +1 @@\n-# A\n+# B\n";
-  const { mcp, calls } = build({
-    overrides: documentFakes({
-      // A new document into a Public folder: the proposal names no
-      // document, so its review decides.
-      getProposal: ({ proposalId }) => ({
-        value: reviewProposalOf(proposalId, { targetFolderId: ID(4) }),
-        etag: ETAG,
-      }),
-      getReview: () => review(diff),
-    }),
-  });
-  const port = await serve(t, { mcp });
-  const count = (method) => calls.filter(([m]) => m === method).length;
-  assertDocumentRefusal(
-    await tool(port, "proposal_review", { proposalId: ID(6) }),
-    "proposal_review",
-    PERSON,
-  );
-  assert.equal(count("getReview"), 1);
-  assertDocumentRefusal(
-    await tool(port, "proposal_approve", VALID.proposal_approve),
-    "proposal_approve",
-    PERSON,
-  );
-  assert.equal(count("approveProposal"), 0);
-  for (const decision of ["withdraw", "reject", "request-changes"])
-    assertDocumentRefusal(
-      await tool(port, "proposal_decide", {
-        ...VALID.proposal_decide,
-        decision,
-      }),
-      `proposal_decide ${decision}`,
-      PERSON,
-    );
-  assert.equal(count("decideProposal"), 0);
-  // A diagram's review reads once and answers as before.
-  diff = "--- before.yaml\n+++ after.yaml\n@@ -1 +1 @@\n-a\n+b\n";
-  const before = count("getReview");
-  const read = await tool(port, "proposal_review", { proposalId: ID(6) });
-  assert.equal(read.isError, false, JSON.stringify(read.value));
-  assert.equal(count("getReview") - before, 1);
-  const approved = await tool(port, "proposal_approve", VALID.proposal_approve);
-  assert.equal(approved.isError, false, JSON.stringify(approved.value));
-  assert.equal(count("approveProposal"), 1);
-});
-
-test("the proposal guard over the ReviewProposal shape: one case per branch", async (t) => {
+test("the proposal guard decides by the proposal's recorded kind, wherever its documents are", async (t) => {
   // The fakes return exactly the contract's ReviewProposal, which never
-  // names the submitted document.
+  // names the submitted document and always carries the kind.
   const shape = reviewProposalOf(ID(1), {});
   assert.deepEqual(
     Object.keys(shape).sort(),
     [...managedContract.components.schemas.ReviewProposal.required].sort(),
   );
   assert.equal(Object.hasOwn(shape, "submittedDocumentId"), false);
-  const HIDDEN_DIAGRAM = ID(55);
-  const markdown = {
-    exactYamlDiff: "--- before.md\n+++ after.md\n@@ -1 +1 @@\n-# A\n+# B\n",
-    semanticStatus: "unavailable",
-  };
-  const yamlDiff = {
-    exactYamlDiff: "--- before.yaml\n+++ after.yaml\n@@ -1 +1 @@\n-a\n+b\n",
-    semanticStatus: "available",
-  };
-  // [label, proposal fields (null: the person cannot read the proposal),
-  //  review comparison, refused, review read]
-  const cases = [
-    ["live target is a document", { targetDocumentId: DOC }, yamlDiff, true],
+  // [label, proposal fields (null: the person cannot read the proposal)]
+  const places = [
+    ["live target", { targetDocumentId: ID(2) }],
     [
-      "created document of an approved folder proposal is a document",
-      { targetFolderId: ID(4), createdDocumentId: DOC, status: "approved" },
-      yamlDiff,
-      true,
-    ],
-    [
-      "hidden target whose publication is a document",
+      "target the person cannot read",
       { targetDocumentId: HIDDEN, expectedPublicationId: ID(7) },
-      yamlDiff,
-      true,
     ],
+    ["new document into a folder", { targetFolderId: ID(4) }],
     [
-      "new document into a folder: Markdown review",
-      { targetFolderId: ID(4) },
-      markdown,
-      true,
-      true,
+      "created document of an approved folder proposal",
+      { targetFolderId: ID(4), createdDocumentId: ID(2), status: "approved" },
     ],
-    [
-      "new document into a folder: two equal Markdown texts",
-      { targetFolderId: ID(4) },
-      { exactYamlDiff: "", semanticStatus: "unavailable" },
-      true,
-      true,
-    ],
-    ["live target is a diagram", { targetDocumentId: ID(2) }, markdown, false],
-    [
-      "hidden target whose publication is a diagram",
-      { targetDocumentId: HIDDEN_DIAGRAM, expectedPublicationId: ID(7) },
-      markdown,
-      false,
-    ],
-    [
-      "new document into a folder: YAML review",
-      { targetFolderId: ID(4) },
-      yamlDiff,
-      false,
-      true,
-    ],
-    ["a proposal the person cannot read", null, markdown, false],
-  ].map(([label, fields, comparison, refused, reviewRead = false], index) => ({
+  ];
+  const cases = [
+    ...places.flatMap(([label, fields]) => [
+      [`${label}: a document`, { ...fields, kind: "doc" }, true],
+      [`${label}: a diagram`, { ...fields, kind: "diagram" }, false],
+    ]),
+    // The service then answers not-found to the same person itself.
+    ["a proposal the person cannot read", null, false],
+  ].map(([label, fields, refused], index) => ({
     id: ID(60 + index),
     label,
     fields,
-    comparison,
     refused,
-    reviewRead,
   }));
   const byId = new Map(cases.map((entry) => [entry.id, entry]));
-  const fakes = documentFakes();
   const { mcp, calls } = build({
-    overrides: {
-      ...fakes,
-      getDocument: (input) => {
-        if (input.documentId === HIDDEN_DIAGRAM)
-          throw new StoreError("not-found");
-        return fakes.getDocument(input);
-      },
+    overrides: documentFakes({
       getProposal: ({ proposalId }) => {
         const entry = byId.get(proposalId);
         if (!entry.fields) throw new StoreError("not-found");
@@ -8764,63 +8834,35 @@ test("the proposal guard over the ReviewProposal shape: one case per branch", as
           etag: ETAG,
         };
       },
-      getPublishedDocument: ({ documentId }) => ({
-        document: {
-          kind: documentId === HIDDEN ? "doc" : "diagram",
-        },
-        snapshot: {},
-      }),
-      getReview: ({ proposalId }) => ({
-        value: { proposal: {}, comparison: byId.get(proposalId).comparison },
+      getReview: () => ({
+        value: { proposal: {}, comparison: {} },
         etag: ETAG,
       }),
-    },
+    }),
   });
   const port = await serve(t, { mcp });
   for (const entry of cases)
-    for (const [name, args, writer] of [
-      [
+    for (const [name, args, service] of [
+      ["proposal_review", {}, "getReview"],
+      ...["withdraw", "reject", "request-changes"].map((decision) => [
         "proposal_decide",
-        { ...VALID.proposal_decide, decision: "withdraw" },
+        { ...VALID.proposal_decide, decision },
         "decideProposal",
-      ],
+      ]),
       ["proposal_approve", VALID.proposal_approve, "approveProposal"],
     ]) {
-      const label = `${entry.label}: ${name}`;
+      const label = `${entry.label}: ${name} ${args.decision ?? ""}`;
       const before = calls.length;
       const result = await tool(port, name, { ...args, proposalId: entry.id });
       const made = calls.slice(before).map(([method]) => method);
       if (entry.refused) assertDocumentRefusal(result, label, PERSON);
       else assert.equal(result.isError, false, label);
       assert.equal(
-        made.filter((method) => method === writer).length,
+        made.filter((method) => method === service).length,
         entry.refused ? 0 : 1,
         label,
       );
-      assert.equal(made.includes("getReview"), entry.reviewRead, label);
     }
-});
-
-test("comparesMarkdown recognises only a document's text comparison", () => {
-  assert.equal(
-    comparesMarkdown({ exactYamlDiff: "--- before.md\n+++ after.md\n" }),
-    true,
-  );
-  // Two equal Markdown texts: an empty diff, unavailable in text mode.
-  assert.equal(
-    comparesMarkdown({ exactYamlDiff: "", semanticStatus: "unavailable" }),
-    true,
-  );
-  assert.equal(
-    comparesMarkdown({ exactYamlDiff: "", semanticStatus: "available" }),
-    false,
-  );
-  assert.equal(
-    comparesMarkdown({ exactYamlDiff: "--- before.yaml\n+++ after.yaml\n" }),
-    false,
-  );
-  assert.equal(comparesMarkdown(undefined), false);
-  assert.equal(comparesMarkdown({ exactYamlDiff: null }), false);
 });
 
 test("the document guard stays silent when the person cannot see the document (not-found), and fails closed otherwise", async (t) => {
@@ -8846,11 +8888,8 @@ test("the document guard stays silent when the person cannot see the document (n
 });
 
 test("the document guard fails closed on unavailable and capacity-exceeded reads; only not-found lets the service decide", async (t) => {
-  // Proposals that name no document the person can read: PUBLIC_FIRST is a
-  // first publication into Public (the review decides), PUBLISHED_TARGET
-  // names a target (HIDDEN) whose publication gives the kind.
+  // A first publication into Public: it names no document.
   const PUBLIC_FIRST = ID(53);
-  const PUBLISHED_TARGET = ID(54);
   const fakes = documentFakes();
   /** The read that fails, and with what; every other read answers. */
   let failing = {};
@@ -8863,26 +8902,10 @@ test("the document guard fails closed on unavailable and capacity-exceeded reads
       ...fakes,
       getDocument: failable("getDocument", fakes.getDocument),
       getProposal: failable("getProposal", ({ proposalId }) => ({
-        value: reviewProposalOf(
-          proposalId,
-          proposalId === PUBLISHED_TARGET
-            ? { targetDocumentId: HIDDEN, expectedPublicationId: ID(7) }
-            : { targetFolderId: ID(4) },
-        ),
-        etag: ETAG,
-      })),
-      getPublishedDocument: failable("getPublishedDocument", () => ({
-        document: { kind: "diagram" },
-        snapshot: {},
-      })),
-      getReview: failable("getReview", () => ({
-        value: {
-          proposal: {},
-          comparison: {
-            exactYamlDiff: "--- before.yaml\n+++ after.yaml\n",
-            semanticStatus: "available",
-          },
-        },
+        value: reviewProposalOf(proposalId, {
+          targetFolderId: ID(4),
+          kind: "diagram",
+        }),
         etag: ETAG,
       })),
     },
@@ -8900,24 +8923,6 @@ test("the document guard fails closed on unavailable and capacity-exceeded reads
     ],
     [
       "getProposal",
-      "proposal_decide",
-      { ...VALID.proposal_decide, proposalId: PUBLIC_FIRST },
-      "decideProposal",
-    ],
-    [
-      "getPublishedDocument",
-      "proposal_approve",
-      { ...VALID.proposal_approve, proposalId: PUBLISHED_TARGET },
-      "approveProposal",
-    ],
-    [
-      "getReview",
-      "proposal_approve",
-      { ...VALID.proposal_approve, proposalId: PUBLIC_FIRST },
-      "approveProposal",
-    ],
-    [
-      "getReview",
       "proposal_decide",
       { ...VALID.proposal_decide, proposalId: PUBLIC_FIRST },
       "decideProposal",
@@ -9372,6 +9377,51 @@ test("DG-334: tools/list offers the core group, adds the header's groups, and ev
       `default tools/list is ${Buffer.byteLength(response.body)} bytes`,
     );
   }
+});
+
+test("DG-546 A7: a fresh client calls design write (dry run and save) without tools_enable", async (t) => {
+  // design is listed with the documents group (the core list has no room for
+  // it); tools/call takes it by name on a fresh client, through its adapters.
+  const THEME_DRAFT = ID(54);
+  const { mcp, calls } = build({ overrides: designProposalFakes() });
+  const port = await serve(t, { mcp });
+  const listed = (await rpc(port, "tools/list")).json.result.tools.map(
+    (entry) => entry.name,
+  );
+  assert.equal(listed.includes("design"), false);
+  assert.equal(listed.includes("tools_enable"), true);
+  const text = "theme: house\nversion: 1.0.0\nextends: atlas\nlabel: House\n";
+  const args = {
+    verb: "write",
+    documentId: THEME_DRAFT,
+    expectedRevision: ID(3),
+    text,
+  };
+  let before = calls.length;
+  const dry = await tool(port, "design", { ...args, dryRun: true });
+  assert.equal(dry.isError, false, JSON.stringify(dry.value));
+  assert.equal(dry.value.dryRun, true);
+  assert.equal(dry.value.kind, "theme");
+  let made = calls.slice(before);
+  assert.equal(
+    made.some(([method, input]) => method === "saveRevision" && !input.dryRun),
+    false,
+    JSON.stringify(made),
+  );
+  before = calls.length;
+  const saved = await tool(port, "design", args);
+  assert.equal(saved.isError, false, JSON.stringify(saved.value));
+  assert.equal(saved.value.kind, "theme");
+  made = calls.slice(before);
+  assert.ok(
+    made.some(
+      ([method, input]) =>
+        method === "saveRevision" &&
+        !input.dryRun &&
+        input.documentId === THEME_DRAFT,
+    ),
+    JSON.stringify(made),
+  );
 });
 
 test("DG-334: tools_enable saves the key's groups and the next tools/list lists them; the header still decides", async (t) => {

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design MCP works on every draft"
 description: "A design owner's AI session can create, write, add artwork to and propose any design over MCP, including a brand-new theme, story design or document design, with the same permissions as the browser and without a client reconnect."
 tags: ["roadmap", "DG-546"]
-timestamp: "2026-12-05T10:12:29Z"
-status: "planned"
+timestamp: "2026-12-07T13:53:32Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,16 +20,16 @@ The 2027 corporate design update was refused at every first version (new drafts 
 
 ## Milestones
 
-- [ ] New drafts private to their author; MCP write and artwork verbs work on them
-- [ ] One design write verb for theme, story design and document design, with dry run
-- [ ] Section design owners write and propose over MCP; design writes in the always-on group; design kinds in find
+- [x] MCP write and artwork verbs work on every draft its author owns, new drafts included (new drafts stay shared in Personal; decision 2026-12-06 below)
+- [x] One design write verb for theme, story design and document design, with dry run
+- [x] Section design owners write and propose over MCP; design writes listed after one `tools_enable` with `documents` (owner 2026-12-06); design kinds in find
 
 ## Scope
 
 - Every new design draft (New theme, New document design, and the story design start of [DG-548](/Roadmap/DG-548-design-start-empty-or-copy/item.md)) is private to its author until proposed, as copied drafts already are. If that changes what the browser shows in Personal, the alternative is an MCP check that accepts any draft the caller owns; the builder picks one and records why.
 - One write verb in the `design` facade for theme, story design and document design, with `dryRun` returning diagnostics. `theme_write` and `story_template_write` stay as aliases for one contract minor, then their rows say "use design write".
 - Permissions as in the browser: a section's design owners write, upload artwork and propose in that section; administrators everywhere; readers nothing.
-- Design writes move into the always-on group that already carries `design`, so no `tools_enable` and no client reconnect.
+- Design writes live in the `design` facade of the `documents` group: a design owner's client lists them after one `tools_enable` with `documents` and one reconnect (owner 2026-12-06; the always-on list has no room for the facade).
 - `find` accepts the design kinds (`theme`, `story-template`, `document-design`).
 - Not here: approval and the tenant default (stay in the browser, owner 2026-12-05); bulk upload ([DG-551](/Roadmap/DG-551-design-bulk-upload-bundle/item.md)).
 
@@ -58,7 +58,7 @@ Read on 2026-12-05.
 | A4 | Reader's key | Every write verb | Refused, nothing stored | DB suite |
 | A5 | Browser, design owner | Create a new theme | The draft shows where it showed before, or the recorded change is visible in the screenshot set | Walk `designReviewWalk` or the item's own step |
 | A6 | Any key | `find` with each design kind | Returns the readable designs of that kind | Unit and DB suite |
-| A7 | Fresh client | Call design write without `tools_enable` | Tool is listed and works | `managed-mcp.test.mjs` |
+| A7 | Fresh client | Call design write without `tools_enable`; then list after `tools_enable` with `documents` | Call works; tool listed after the save | `managed-mcp.test.mjs` |
 
 ## MCP slice
 
@@ -73,6 +73,9 @@ Read on 2026-12-05.
 
 - Section design owners may change designs over MCP (owner 2026-12-05).
 - An AI session stops at proposal; approval and the default stay in the browser (owner 2026-12-05).
+- 2026-12-06, builder: the MCP accepts any draft its caller owns (`isOwnDraft` in `server/managed/mcp/design-tools.mjs`: owned and private, or owned and never published) instead of making new drafts private. Making them private would change the browser: a new theme or document design is shared in its author's Personal root, and the approval of a new document requires a shared, unlinked document (`provePublicationAudience` in `server/managed/policy.mjs`), so private new drafts could no longer be proposed into a section. The MCP check changes nothing the browser shows, so A5 holds by construction.
+- 2026-12-06, builder: `proposal_approve` refuses a proposal of a theme, story design or document design (it published them before), so approval stays in the browser as the owner decided; `proposal_review` and `proposal_decide` still take a theme or document design. `design` also gains verb `read`, because a section design owner otherwise had no MCP read of a design's whole text and head revision (`theme_read` is administrators only).
+- 2026-12-06, builder: `design` stays in the `documents` group. The core list measures 57,604 bytes against its ceiling of 59,440, and the facade alone is about 23,700 bytes, so it cannot join core without raising the ceiling, which the item forbids. A fresh client calls `design` by name without `tools_enable` (tools/call takes every tool; `managed-mcp.test.mjs`, "DG-546 A7"), but it is listed only after `tools_enable` names `documents`. Owner 2026-12-06: ship it so; design owners switch on `documents` once.
 
 ## Linked research
 

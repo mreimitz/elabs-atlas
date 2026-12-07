@@ -70,6 +70,13 @@ const STEP_ID = /^st-[a-z0-9]{3,8}$/;
 const REVISION_HASH = /^[a-f0-9]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** DG-546: the design kinds find takes, each its own document kind. */
+export const DESIGN_WANTS = Object.freeze([
+  "theme",
+  "story-template",
+  "document-design",
+]);
+
 export const WANTS = Object.freeze([
   "any",
   "diagram",
@@ -88,6 +95,9 @@ export const WANTS = Object.freeze([
   "whiteboard",
   // DG-554: charts, found with their link and their ::chart-asset line.
   "chart",
+  // DG-546: the designs (read and written with design), found by name; no
+  // directive inserts one.
+  ...DESIGN_WANTS,
 ]);
 
 /**
@@ -119,6 +129,10 @@ export function documentKindsFor(want) {
       return ["whiteboard"];
     case "chart":
       return ["chart"];
+    case "theme":
+    case "story-template":
+    case "document-design":
+      return [want];
     default:
       // DG-533: a search without a kind finds boards too (with their link).
       return [
@@ -276,6 +290,8 @@ function itemDirective(kind, documentId, want, title) {
   if (kind === CHART_KIND) return wsDirective("chart-asset", documentId);
   // DG-533: no directive shows a whiteboard; find gives its link instead.
   if (kind === "whiteboard") return undefined;
+  // DG-546: nor a design (a document names its design by name).
+  if (DESIGN_WANTS.includes(kind)) return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -1713,7 +1729,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (::chart-asset).",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (::chart-asset); theme, story-template, document-design: designs (no directive).",
 };
 const FIND_LIMIT = {
   type: "integer",

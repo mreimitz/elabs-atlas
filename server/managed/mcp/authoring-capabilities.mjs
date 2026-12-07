@@ -37,7 +37,9 @@ import { inputObject } from "./schemas.mjs";
 // 4.41.0: DG-534 (whiteboard write's typed operations and refs, read's select, and
 // returnedFromRevisionIds on write and validate).
 // 4.42.0: DG-562 (chart write by operations; sizes, column and a step's focus in the chart format).
-export const MCP_CONTRACT_VERSION = "4.42.0";
+// 4.43.0: DG-546 (design verbs read and write for every design draft and section design
+// owners; find takes the design kinds; proposal_approve refuses a design).
+export const MCP_CONTRACT_VERSION = "4.43.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

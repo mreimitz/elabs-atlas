@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-12-02T10:33:01Z"
+timestamp: "2026-12-07T09:37:02Z"
 status: "current"
 ---
 
@@ -369,6 +369,21 @@ Completed 2026-12-02. Roadmap item: [DG-474](/Roadmap/completed/DG-474-live-figu
 - `src/illustration/live/`
 - `src/nodes/illustration/use-live-figure.ts`
 - `scripts/check-live-build.mjs`
+
+### DG-568 — Document Web reader: smaller text, figures on the text width, diagrams without cards
+
+Completed 2026-12-07. Roadmap item: [DG-568](/Roadmap/completed/DG-568-document-web-reader-smaller/item.md).
+
+**Shipped:** The document Web reader uses smaller text (body 15/24 px), and every block except full-bleed fills stands on the 632 px text width; diagrams draw without a card unless the author writes a frame; galleries and column sections fit the text width.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** On main, not in a published release yet.
+
+**Where the code lives:**
+
+- `src/managed/document-web/role-tracks.ts`
+- `src/managed/document-web/web-grid.css`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

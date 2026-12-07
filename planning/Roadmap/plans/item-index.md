@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Atlas roadmap — organization internal platform first"
 description: "Release membership, scope and dependencies of every open roadmap item."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-06T19:28:49Z"
+timestamp: "2026-12-07T09:37:12Z"
 status: "active"
 ---
 
@@ -34,7 +34,7 @@ Internal V1 means the upcoming professional organization employee service; V2 is
 | [DG-76](../completed/DG-76-proposal-approval-publication/item.md)   | Change proposals, owner self-approval, and atomic publication      | DG-75, DG-73                                                                       | planned     |
 | [DG-77](../completed/DG-77-version-history-compare-restore/item.md) | Full saved history, YAML comparison, and restore as a new revision | DG-74, DG-73, DG-76                                                                | planned     |
 | [DG-78](../completed/DG-78-azure-infrastructure/item.md)            | Repeatable Azure infrastructure and isolated environments          | DG-71, DG-57                                                                       | planned     |
-| [DG-79](../DG-79-automatic-release-deployment/item.md)    | Stable-release automatic deployment and application rollback       | DG-78, DG-61, DG-74, DG-72                                                         | planned     |
+| [DG-79](../completed/DG-79-automatic-release-deployment/item.md)    | Stable-release automatic deployment and application rollback       | DG-78, DG-61, DG-74, DG-72                                                         | planned     |
 | [DG-80](../completed/DG-80-backup-restore/item.md)                  | Protected backups and verified one-hour/four-hour recovery         | DG-78, DG-74, DG-65                                                                | planned     |
 | [DG-81](../completed/DG-81-managed-observability/item.md)           | Operational telemetry, audit, alerting, and service ownership      | DG-57, DG-78, DG-73                                                                | planned     |
 | DG-83 (in the source repository)            | Production acceptance, release handover, and rollback rehearsal    | DG-56, DG-58, DG-59, DG-60, DG-61, DG-62, DG-64, DG-65, DG-77, DG-79, DG-80, DG-81 | planned     |
@@ -68,7 +68,7 @@ Internal V1 means the upcoming professional organization employee service; V2 is
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------- |
 | [DG-34](../completed/DG-34-closure/item.md)        | Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance                                                       | DG-23, DG-27, DG-28, DG-29, DG-30, DG-31, DG-32, DG-33 | planned |
 | [DG-41](../completed/DG-41-styles-page/item.md)    | Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions                               | DG-37, DG-22                                           | planned |
-| [DG-42](../DG-42-theme-bindings/item.md) | Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording | DG-37                                                  | planned |
+| [DG-42](../completed/DG-42-theme-bindings/item.md) | Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording | DG-37                                                  | planned |
 
 ## Dependency and archive rules
 

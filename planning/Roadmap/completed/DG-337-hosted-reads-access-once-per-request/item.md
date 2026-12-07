@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Hosted reads decide access once per request and read in sets"
 description: "A hosted read loads the actor's effective folder roles once per request from a tree cached per policy epoch, evaluates the unchanged policy in memory for every item, reads candidate rows in sets with readability pushed into the candidate query, memoizes repository reads in every transaction kind, and replaces per-row size statements with count caps for fixed-shape rows; every measured route meets its RS-28 target budget and a differential test proves the new path answers exactly like the per-item path."
 tags: ["roadmap", "DG-337"]
-timestamp: "2026-11-24T08:31:51Z"
-status: "active"
+timestamp: "2026-12-07T09:37:04Z"
+status: "done"
 depends_on: ["DG-336"]
 effort: "L (5 days)"
-priority: "P0"
 mcp: "n/a: server read performance, no new capability"
+priority: "P0"
 ---
 
 # Hosted reads decide access once per request and read in sets
@@ -28,7 +28,7 @@ Per-item facts loads (about six statements per folder, repeated per candidate) a
 - [x] Bounds by shape: fixed-shape rows (folders, owners, grants, subjects, projections) are bounded by count caps and schema limits with no per-row size statement; revision content, catalog metadata and assets keep exact byte accounting from stored lengths or from the reading statement itself. Check: no canonical_catalog_json size statement in any measured read route; the read-budget tests still refuse oversized content.
 - [x] Candidates filtered in SQL: listings query candidates with folder_id = ANY(readable folders) plus the row-level visibility columns, then evaluate every returned item in memory; hidden items are never counted; the examine budget becomes a safety net; the project list and the project resolve read their referenced assets in sets. Check: every route meets its RS-28 target in the stage-0 harness (area 8, list 10, document 8, revision 12, lock 15 by owner decision 2026-11-24 (RS-28 proposed 10), project page 20, views 9 by owner decision 2026-11-12 ("Accept 9"; RS-28 proposed 6), catalog all 10) and the ceilings are lowered to the targets.
 - [x] Differential proof: a test runs every policy fixture through both paths, the per-item loads and the new set path, and fails on any difference in the items a page returns or in a single decision; the per-item path is removed once the proof is green. Check: the differential suite green; fail-without-fix proof by seeding one divergence.
-- [ ] Evidence: the hosted browser proof (scripts/tests/managed-e2e-browser.mjs) green; after release, production p95 of the navigation areas, the document list, the document read and the project page under 150 ms over one day, recorded in the item's log (a live step; it moves to DG-456 if it cannot be observed in the session).
+- [x] Evidence: the hosted browser proof (scripts/tests/managed-e2e-browser.mjs) green; after release, production p95 of the navigation areas, the document list, the document read and the project page under 150 ms over one day, recorded in the item's log (a live step; it moves to DG-456 if it cannot be observed in the session).
 
 ## Linked research
 

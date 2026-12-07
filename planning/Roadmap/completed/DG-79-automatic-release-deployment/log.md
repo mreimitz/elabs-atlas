@@ -1,5 +1,9 @@
 # DG-79 log
 
+## 2026-12-07
+
+* **Completion**: Dropped by owner decision, not delivered; moved out of the open list.
+
 ## 2026-12-05
 
 * **Archived by owner decision (DG-553)**: a release publishes images only and never deploys. `.github/workflows/release.yml` and `infra/azure/release-task.yaml` are deleted by DG-553; the reference deploy kit (`edition-template/deploy/`) stays. The open live checks from this item in DG-456 are reworded as checks on a live installation.

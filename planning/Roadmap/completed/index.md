@@ -251,6 +251,7 @@
 * [MCP surface shape: tool groups and facades](DG-334-mcp-surface-groups-facades/) - Browse mcp surface shape: tool groups and facades.
 * [MCP coverage for collaboration, history, media and the Design area](DG-335-mcp-collaboration-history-media/) - Browse mcp coverage for collaboration, history, media and the design area.
 * [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
+* [Hosted reads decide access once per request and read in sets](DG-337-hosted-reads-access-once-per-request/) - Browse hosted reads decide access once per request and read in sets.
 * [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
 * [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
@@ -319,6 +320,7 @@
 * [Deploy kit with the compose and Azure targets](DG-402-deploy-kit-with-the/) - Browse deploy kit with the compose and azure targets.
 * [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
+* [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
@@ -333,6 +335,7 @@
 * [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.
 * [Story design tokens, outlines, arrows, icons and contrast conditions](DG-418-story-design-tokens-outlines-arrows-icons/) - Browse story design tokens, outlines, arrows, icons and contrast conditions.
 * [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
+* [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
 * [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
@@ -438,6 +441,7 @@
 * [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
+* [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.
 * [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
@@ -455,12 +459,14 @@
 * [Change proposals, owner self-approval, and atomic publication](DG-76-proposal-approval-publication/) - Browse change proposals, owner self-approval, and atomic publication.
 * [Full saved history, YAML comparison, and restore as a new revision](DG-77-version-history-compare-restore/) - Browse full saved history, yaml comparison, and restore as a new revision.
 * [Repeatable Azure infrastructure and isolated environments](DG-78-azure-infrastructure/) - Browse repeatable azure infrastructure and isolated environments.
+* [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.
 * [Protected backups and verified one-hour/four-hour recovery](DG-80-backup-restore/) - Browse protected backups and verified one-hour/four-hour recovery.
 * [Operational telemetry, audit, alerting, and service ownership](DG-81-managed-observability/) - Browse operational telemetry, audit, alerting, and service ownership.
 * [Optional authenticated hosted MCP using shared policy](DG-82-hosted-mcp-authorization/) - Browse optional authenticated hosted mcp using shared policy.
 * [Card family and catalog shelves](DG-84-ui-card-family-catalog-shelves/) - Browse card family and catalog shelves.
 * [Live home hero and fingerprint covers](DG-85-ui-live-hero-fingerprints/) - Browse live home hero and fingerprint covers.
 * [Canvas entry, lens control and navigation](DG-86-ui-canvas-entry-lens-navigation/) - Browse canvas entry, lens control and navigation.
+* [Present mode as cinema](DG-87-ui-present-mode-cinema/) - Browse present mode as cinema.
 * [Shell: labeled rail, pinned Home tab, theme switch, settings sheet](DG-88-ui-shell-rail-tabs-settings/) - Browse shell: labeled rail, pinned home tab, theme switch, settings sheet.
 * [Drafting texture layer](DG-89-ui-drafting-texture-layer/) - Browse drafting texture layer.
 * [Catalog entry editing and blank components](DG-90-catalog-entry-editing/) - Browse catalog entry editing and blank components.

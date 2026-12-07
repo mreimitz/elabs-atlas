@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-12-02T11:03:50Z"
+timestamp: "2026-12-07T09:37:07Z"
 status: "current"
 ---
 
@@ -267,6 +267,20 @@ Completed 2026-12-02. Roadmap item: [DG-405](/Roadmap/completed/DG-405-community
 **Planned vs delivered:** The feature request issue form was replaced by a link to Discussions (Ideas) once the owner switched Discussions on (2026-12-02)
 
 **Known gaps:** Private vulnerability reporting returns 404 on a private repository; it is switched on right after the public flip (DG-406 post-flip checklist); Every commit's author and committer address is a personal one, and the removed run logs and hand-off notes remain in history; DG-406's rewrite covers only the former organization's name, so whether it also covers these is an open owner question in DG-406's log
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-406 — Rewrite git history to remove the former organization's name before going public
+
+Completed 2026-12-07. Roadmap item: [DG-406](/Roadmap/completed/DG-406-rewrite-history-former-name/item.md).
+
+**Shipped:** The git history on GitHub no longer carries the former organization's name in any commit message, path or text file outside the pinned files; rewritten and force-pushed on 2026-12-02 with the owner's yes, before the repository became public.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Binary files in the history (373 on 2026-12-07, mostly images) were not read for the name.; One local branch, rescue/DG-491-home, still stands on the old history and must never be pushed.
 
 **Where the code lives:**
 

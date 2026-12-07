@@ -3,13 +3,14 @@ type: "Roadmap Item"
 title: "Present mode as cinema"
 description: "Presenting dims the chrome to one top strip (title, step rail, exit), gives the story caption a large-type card with the step number as a display numeral, a segmented progress rail across the top, a soft inset vignette on the canvas, and keyboard hints that show once; the published viewer keeps parity."
 tags: ["roadmap", "DG-87", "ui", "P1"]
-timestamp: "2026-10-10T14:00:00Z"
-status: "archived"
-priority: "P1"
-track: "experience"
-effort: "S (half a day)"
+timestamp: "2026-12-07T09:37:14Z"
+status: "done"
 depends_on: ["DG-86", "DG-31"]
+effort: "S (half a day)"
+mcp: "n/a: reverted by the owner on 2026-10-07, no hosted capability"
+priority: "P1"
 source: "docs/findings/2026-10-03-ui-concept-drafting-table.md"
+track: "experience"
 ---
 
 # Present mode as cinema

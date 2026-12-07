@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T09:20:28Z"
+timestamp: "2026-12-07T09:37:14Z"
 status: "active"
 ---
 
@@ -58,7 +58,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
 * [DG-326-design-review-impact](DG-326-design-review-impact/item.md) — Drafts, review and impact report for themes and designs · `active`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
-* [DG-337-hosted-reads-access-once-per-request](DG-337-hosted-reads-access-once-per-request/item.md) — Hosted reads decide access once per request and read in sets · `active`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
@@ -66,8 +65,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
-* [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
-* [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
@@ -113,7 +110,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
 * [DG-566-chart-map-form](DG-566-chart-map-form/item.md) — Map charts · `planned`
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
-* [DG-568-document-web-reader-smaller](DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `planned`
 * [DG-569-design-pictures-resolve-through](DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-571-document-design-print-roles](DG-571-document-design-print-roles/item.md) — Document design print roles · `planned`
@@ -125,8 +121,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
-* [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `archived`
-* [DG-87-ui-present-mode-cinema](DG-87-ui-present-mode-cinema/item.md) — Present mode as cinema · `archived`
 
 ## Completed Roadmap Items
 
@@ -379,6 +373,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-334-mcp-surface-groups-facades](completed/DG-334-mcp-surface-groups-facades/item.md) — MCP surface shape: tool groups and facades · `done`
 * [DG-335-mcp-collaboration-history-media](completed/DG-335-mcp-collaboration-history-media/item.md) — MCP coverage for collaboration, history, media and the Design area · `done`
 * [DG-336-hosted-read-cost-counters](completed/DG-336-hosted-read-cost-counters/item.md) — Hosted read cost counters and statement budgets · `done`
+* [DG-337-hosted-reads-access-once-per-request](completed/DG-337-hosted-reads-access-once-per-request/item.md) — Hosted reads decide access once per request and read in sets · `done`
 * [DG-338-hosted-freshness-and-page-loading](completed/DG-338-hosted-freshness-and-page-loading/item.md) — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop · `done`
 * [DG-34-closure](completed/DG-34-closure/item.md) — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance · `done`
 * [DG-340-slides-follow-design-contract](completed/DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `done`
@@ -447,6 +442,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-402-deploy-kit-with-the](completed/DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `done`
 * [DG-403-mail-scheduler-and-storage](completed/DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `done`
 * [DG-405-community-files-and-a](completed/DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `done`
+* [DG-406-rewrite-history-former-name](completed/DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`
@@ -461,6 +457,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-417-marketecture-arrows-label-cells-legend](completed/DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `done`
 * [DG-418-story-design-tokens-outlines-arrows-icons](completed/DG-418-story-design-tokens-outlines-arrows-icons/item.md) — Story design tokens, outlines, arrows, icons and contrast conditions · `done`
 * [DG-419-story-ink-and-render-fixes](completed/DG-419-story-ink-and-render-fixes/item.md) — Story ink-on-fill and render-unavailable fixes · `done`
+* [DG-42-theme-bindings](completed/DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `done`
 * [DG-420-admin-mcp-designs-themes](completed/DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `done`
 * [DG-421-story-slide-rendering-fixes](completed/DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `done`
 * [DG-422-phone-header-v2](completed/DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `done`
@@ -566,6 +563,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
+* [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
@@ -583,12 +581,14 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-76-proposal-approval-publication](completed/DG-76-proposal-approval-publication/item.md) — Change proposals, owner self-approval, and atomic publication · `done`
 * [DG-77-version-history-compare-restore](completed/DG-77-version-history-compare-restore/item.md) — Full saved history, YAML comparison, and restore as a new revision · `done`
 * [DG-78-azure-infrastructure](completed/DG-78-azure-infrastructure/item.md) — Repeatable Azure infrastructure and isolated environments · `done`
+* [DG-79-automatic-release-deployment](completed/DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `done`
 * [DG-80-backup-restore](completed/DG-80-backup-restore/item.md) — Protected backups and verified one-hour/four-hour recovery · `done`
 * [DG-81-managed-observability](completed/DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `done`
 * [DG-82-hosted-mcp-authorization](completed/DG-82-hosted-mcp-authorization/item.md) — Optional authenticated hosted MCP using shared policy · `done`
 * [DG-84-ui-card-family-catalog-shelves](completed/DG-84-ui-card-family-catalog-shelves/item.md) — Card family and catalog shelves · `done`
 * [DG-85-ui-live-hero-fingerprints](completed/DG-85-ui-live-hero-fingerprints/item.md) — Live home hero and fingerprint covers · `done`
 * [DG-86-ui-canvas-entry-lens-navigation](completed/DG-86-ui-canvas-entry-lens-navigation/item.md) — Canvas entry, lens control and navigation · `done`
+* [DG-87-ui-present-mode-cinema](completed/DG-87-ui-present-mode-cinema/item.md) — Present mode as cinema · `done`
 * [DG-88-ui-shell-rail-tabs-settings](completed/DG-88-ui-shell-rail-tabs-settings/item.md) — Shell: labeled rail, pinned Home tab, theme switch, settings sheet · `done`
 * [DG-89-ui-drafting-texture-layer](completed/DG-89-ui-drafting-texture-layer/item.md) — Drafting texture layer · `done`
 * [DG-90-catalog-entry-editing](completed/DG-90-catalog-entry-editing/item.md) — Catalog entry editing and blank components · `done`

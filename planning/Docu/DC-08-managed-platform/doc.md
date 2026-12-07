@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-06T19:28:53Z"
+timestamp: "2026-12-07T09:37:09Z"
 status: "current"
 ---
 
@@ -1959,6 +1959,20 @@ Completed 2026-11-09. Roadmap item: [DG-336](/Roadmap/completed/DG-336-hosted-re
 - `server/managed/request-cost.mjs`
 - `scripts/integration/managed-statement-budget.test.mjs`
 
+### DG-337 — Hosted reads decide access once per request and read in sets
+
+Completed 2026-12-07. Roadmap item: [DG-337](/Roadmap/completed/DG-337-hosted-reads-access-once-per-request/item.md).
+
+**Shipped:** Hosted reads decide access once per request from a cached folder tree and role map, and read in sets; listings and search query only documents the caller could read.
+
+**Planned vs delivered:** The browser proof is green on two heads, not one: 279 of 284 walk steps on 37fc6798d, the other five on b4556ece1 after its fixes.
+
+**Known gaps:** Production p95 after a release is a pilot acceptance milestone (DG-456).
+
+**Where the code lives:**
+
+- `server/managed/role-map-cache.mjs`
+
 ### DG-338 — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop
 
 Completed 2026-11-24. Roadmap item: [DG-338](/Roadmap/completed/DG-338-hosted-freshness-and-page-loading/item.md).
@@ -1980,7 +1994,7 @@ Completed 2026-12-06. Roadmap item: [DG-34](/Roadmap/completed/DG-34-closure/ite
 
 **Shipped:** Nothing was built: the showcases, harvest inventory v2 and recorded tour were superseded by the hosted platform, the starter content and the story pilot.
 
-**Planned vs delivered:** Delivered as planned.
+**Planned vs delivered:** Not delivered: superseded by the hosted platform, the starter content and the story pilot.
 
 **Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by the hosted platform, starter content and the story pilot
 
@@ -3499,6 +3513,20 @@ Completed 2026-11-30. Roadmap item: [DG-78](/Roadmap/completed/DG-78-azure-infra
 
 - `infra/azure/`
 - `scripts/deploy/`
+
+### DG-79 — Stable-release automatic deployment and application rollback
+
+Completed 2026-12-07. Roadmap item: [DG-79](/Roadmap/completed/DG-79-automatic-release-deployment/item.md).
+
+**Shipped:** Nothing ships from this item: dropped by owner decision of 2026-12-05. A release publishes images only and never deploys; DG-553 deleted the deploying workflow and registry task.
+
+**Planned vs delivered:** Not delivered: dropped by owner decision of 2026-12-05.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-80 — Protected backups and verified one-hour/four-hour recovery
 

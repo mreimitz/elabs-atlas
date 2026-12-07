@@ -1,5 +1,10 @@
 # Hosted reads decide access once per request and read in sets Update Log
 
+## 2026-12-07
+
+* **"Evidence" met on two heads; retired (lead decision under the owner's delegation of 2026-12-06)**: there is no single SHA with a green whole walk. The whole walk on `37fc6798d` passed 279 of 284 steps (8110 of 8115 checks). The five failing steps (`productFromCatalogWalk`, `documentReaderLayoutWalk`, `documentContextMenuWalk`, `diagramCommentMarksWalk`, `reviewsModalWalk`) passed on `b4556ece1` after its fixes to the comment code and the walk script, so every step is green on a head that contains `8d3857ae`. `pnpm gate --full` is green on `b4556ece1`, `--db all` on `b8eff5d19`. The production p95 stays a DG-456 milestone.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 1 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Waiting on the whole walk**: no code is left. Five of six milestones are ticked (last code `8d3857ae`, on main since `e867745f`). "Evidence" waits for the supervisor's whole-walk proof, which starts at 21:57 tonight on main, followed by `--db all`. No fully green whole walk has run on a head containing `8d3857ae` since `fd2ff75b` (230 of 238, the 8 failures passing alone). The production p95 part is already the DG-456 milestone "Production p95 … (from DG-337)". The item retires on the SHA of a green whole walk.

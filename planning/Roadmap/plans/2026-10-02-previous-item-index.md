@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "apps/diagram — roadmap"
 description: "Superseded roadmap index from before the 2026-10-02 replan."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-06T19:28:36Z"
+timestamp: "2026-12-07T09:37:12Z"
 status: "archived"
 ---
 
@@ -105,7 +105,7 @@ v1 (DG-01 … DG-19) is done. Track 2 turns the MVP into **Atlas**. Same rules: 
 | [DG-37](../completed/DG-37-style-system/item.md) | 3    | Style system: profile schema + loader + cascade (theme → workspace → folder → diagram), four box anatomies, lens renderers, profile linter; `atlas-clean` / `atlas-visual` / `org-marketecture` | DG-36, DG-20, DG-21 | style-system §2, §4 | done (R1, ac5033de) |
 | [DG-38](../completed/DG-38-lens-switch/item.md) | 3    | Lens switch: Technical \| Visual, profile chip (view-only swap, Apply to…), lane layout, **the smooth animated lens transition (S10, choreography §7)**, box hover/⌥-click, export/present honour the lens | DG-37, DG-27, DG-31 | visual-lens §5, style-system §7 | done (R1, ac5033de) |
 | [DG-41](../completed/DG-41-styles-page/item.md) | 3    | Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP `style.*`; completions | DG-37, DG-22 | style-system §3 | planned |
-| [DG-42](../DG-42-theme-bindings/item.md) | 3    | Theme bindings: hero + default profiles per theme family (S1); AWS/Azure/GCP families app-side (S2); neutral owner colouring (S3) | DG-37 | style-system §6 | planned |
+| [DG-42](../completed/DG-42-theme-bindings/item.md) | 3    | Theme bindings: hero + default profiles per theme family (S1); AWS/Azure/GCP families app-side (S2); neutral owner colouring (S3) | DG-37 | style-system §6 | planned |
 | [DG-39](../DG-39-vendor-profiles/item.md) | 4    | Vendor profiles from public material (SAP repo first, AWS, Azure, GCP; Databricks pill set); the organization deck's 11 diagrams reproduced side by side (on-brand acceptance) | DG-38, DG-42 | style-system §1, §4, S6, S7 | planned |
 | [DG-40](../DG-40-pptx-export/item.md) | 4    | PPTX export with editable shapes (pptxgenjs), one slide per diagram or story step, both lenses | DG-38 | S9 | planned |
 | [DG-56](../completed/DG-56-sharing-permissions-ui/item.md) | 4    | Sharing & permissions UI: spaces, share dialog, visibility chips, permission-aware actions, owner component page (protection `locked` default, extension points, releases), request-change | DG-21, DG-26, DG-27, DG-23 | platform §3, §6; P4–P6 | planned |

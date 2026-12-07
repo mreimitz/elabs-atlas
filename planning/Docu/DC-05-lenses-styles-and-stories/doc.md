@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-06T19:29:05Z"
+timestamp: "2026-12-07T09:37:14Z"
 status: "current"
 ---
 
@@ -522,7 +522,7 @@ Completed 2026-12-06. Roadmap item: [DG-340](/Roadmap/completed/DG-340-slides-fo
 
 **Shipped:** Nothing was built under this item: its slide-contract fixes were superseded by DG-429 and the neutral pack design.
 
-**Planned vs delivered:** Delivered as planned.
+**Planned vs delivered:** Not delivered by this item: superseded by DG-429 and the neutral pack design.
 
 **Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by DG-429 and the neutral pack design
 
@@ -779,7 +779,7 @@ Completed 2026-12-06. Roadmap item: [DG-41](/Roadmap/completed/DG-41-styles-page
 
 **Shipped:** Nothing was built: a Styles page was superseded by the Design area (DG-320 to DG-329) and DG-420.
 
-**Planned vs delivered:** Delivered as planned.
+**Planned vs delivered:** Not delivered: superseded by the Design area.
 
 **Known gaps:** Obsolete by lead decision 2026-12-06 under the owner's delegation of 2026-12-06; superseded by the Design area
 
@@ -860,6 +860,20 @@ Completed 2026-11-22. Roadmap item: [DG-419](/Roadmap/completed/DG-419-story-ink
 
 - `server/managed/`
 - `docs/managed-runbooks.md`
+
+### DG-42 — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording
+
+Completed 2026-12-07. Roadmap item: [DG-42](/Roadmap/completed/DG-42-theme-bindings/item.md).
+
+**Shipped:** Nothing more ships from this item: the organization part came with DG-37 and DG-88; the vendor theme families were dropped by owner decision of 2026-10-10.
+
+**Planned vs delivered:** Not delivered by this item: the vendor theme families were dropped by owner decision of 2026-10-10; the organization part came with DG-37 and DG-88.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-421 — Story slide rendering fixes: tables, product cards, kicker, grid type scale
 
@@ -1079,6 +1093,20 @@ Completed 2026-10-10. Roadmap item: [DG-86](/Roadmap/completed/DG-86-ui-canvas-e
 
 - `src/panes/canvas-entry.ts`
 - `src/shell/top-bar.tsx`
+
+### DG-87 — Present mode as cinema
+
+Completed 2026-12-07. Roadmap item: [DG-87](/Roadmap/completed/DG-87-ui-present-mode-cinema/item.md).
+
+**Shipped:** Nothing ships from this item: built in bd2dd5fe and reverted by the owner on 2026-10-07 (347e05ac); only the data-presenting hook remains.
+
+**Planned vs delivered:** Not delivered: built, then reverted by the owner on 2026-10-07.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-92 — Sequence diagram kind
 

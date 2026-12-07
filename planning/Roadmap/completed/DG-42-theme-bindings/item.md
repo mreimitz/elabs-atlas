@@ -2,17 +2,17 @@
 type: "Roadmap Item"
 title: "Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording"
 description: "Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording"
-tags: ["roadmap","DG-42","unscheduled","deferred","P2"]
-timestamp: "2026-10-10T14:00:00Z"
-status: "archived"
+tags: ["roadmap", "DG-42", "unscheduled", "deferred", "P2"]
+timestamp: "2026-12-07T09:37:11Z"
+status: "done"
+depends_on: ["DG-37"]
+effort: "M (2–3 days)"
+mcp: "n/a: dropped by owner decision 2026-10-10, no hosted capability"
 priority: "P2"
 release: "unscheduled"
-track: "deferred"
-effort: "M (2–3 days)"
-depends_on: ["DG-37"]
 source: "planning/Research/RS-04-visual-lens/outputs/2026-09-27-visual-lens-concept.md, planning/Research/RS-05-style-system/outputs/2026-09-27-style-system-concept.md — S1, S2, S3; style-system concept §6.1"
+track: "deferred"
 ---
-
 
 # DG-42 Theme bindings
 
@@ -20,7 +20,7 @@ source: "planning/Research/RS-04-visual-lens/outputs/2026-09-27-visual-lens-conc
 
 The organization Bright/Dark/System presentation and bindings are delivered. Broader vendor/theme-family expansion remains deferred and requires a new product decision; it is not part of the organization internal launch.
 
-The remaining historical feature specification below is design input, not an instruction to override [CURRENT.md](../plans/current.md).
+The remaining historical feature specification below is design input, not an instruction to override [CURRENT.md](../../plans/current.md).
 
 Read both concept docs (`2026-09-27-visual-lens-concept.md`, `2026-09-27-style-system-concept.md`, decisions S1–S9) and `docs/verified-apis.md` first.
 
@@ -42,7 +42,7 @@ When this deferred item is explicitly scheduled, revalidate its APIs and scope a
 
 ## Scheduling boundary
 
-This item remains open but is not a dependency of the Azure internal release. Re-harden before implementation; filing or retaining it does not authorize implementation, external publication, or changes in another repository.
+Closed without further delivery (owner decision 2026-10-10); it was never a dependency of the Azure internal release. Re-harden before implementation; filing or retaining it does not authorize implementation, external publication, or changes in another repository.
 
 ## Original roadmap metadata
 

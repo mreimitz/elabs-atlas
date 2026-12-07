@@ -3,16 +3,16 @@ type: "Roadmap Item"
 title: "Managed workload capacity and browser performance budgets"
 description: "Managed workload capacity and browser performance budgets"
 tags: ["roadmap", "DG-62", "internal-v1", "azure-internal", "M4", "P0"]
-timestamp: "2026-12-01T20:30:00Z"
+timestamp: "2026-12-07T09:37:04Z"
 status: "active"
 depends_on: ["DG-74", "DG-75", "DG-76", "DG-58"]
 effort: "M (estimate; revalidate before implementation)"
+mcp: "n/a: performance budgets, no hosted capability"
 milestone: "M4"
 priority: "P0"
 release: "internal-v1"
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
 track: "azure-internal"
-mcp: "n/a: performance budgets, no hosted capability"
 ---
 
 # DG-62 — Managed workload capacity and browser performance budgets
@@ -25,7 +25,7 @@ Planning only. Read [CURRENT.md](../plans/current.md), the [deployment concept](
 
 Earlier local measurements cover bounded diagrams, not the hosted workload. Size for 400 eligible accounts and 5–10 concurrent sessions without inventing a 400-concurrent requirement.
 
-Measured 2026-10-20 (DG-181 work, scratch timing on a throwaway database): one per-document policy decision (`document.write` facts for a single document) costs about 27 queries and 28 ms, because the facts loader reads documents, folder grants, proposals, subjects, publications and display metadata one at a time; a policy scan costs about 34 ms per item. The component replacement review (DG-110) paid this for every scanned document, so its 5-second pages examined only a few dozen documents and the hosted walk timed out under machine load. `withoutOccurrences` in `server/managed/component-services.mjs` now rules out documents without an occurrence in one read (pages about 4 s in the walk); batching the facts loader for many documents was the remaining fix; on 2026-11-08 the owner approved the hosted read path concept ([RS-28](../../Research/RS-28-hosted-read-path-concept/outputs/2026-11-08-hosted-read-path-concept.md)), and that fix now belongs to [DG-337](../DG-337-hosted-reads-access-once-per-request/item.md), whose stage-0 counters ([DG-336](../completed/DG-336-hosted-read-cost-counters/item.md)) this item's load test reuses.
+Measured 2026-10-20 (DG-181 work, scratch timing on a throwaway database): one per-document policy decision (`document.write` facts for a single document) costs about 27 queries and 28 ms, because the facts loader reads documents, folder grants, proposals, subjects, publications and display metadata one at a time; a policy scan costs about 34 ms per item. The component replacement review (DG-110) paid this for every scanned document, so its 5-second pages examined only a few dozen documents and the hosted walk timed out under machine load. `withoutOccurrences` in `server/managed/component-services.mjs` now rules out documents without an occurrence in one read (pages about 4 s in the walk); batching the facts loader for many documents was the remaining fix; on 2026-11-08 the owner approved the hosted read path concept ([RS-28](../../Research/RS-28-hosted-read-path-concept/outputs/2026-11-08-hosted-read-path-concept.md)), and that fix now belongs to [DG-337](../completed/DG-337-hosted-reads-access-once-per-request/item.md), whose stage-0 counters ([DG-336](../completed/DG-336-hosted-read-cost-counters/item.md)) this item's load test reuses.
 
 ## Progress (2026-12-01)
 

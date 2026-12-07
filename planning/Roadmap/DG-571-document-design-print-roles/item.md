@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document design print roles"
 description: "A document design can set the print roles the released basic whitepaper family lacks: descriptor and contents-row font weight and colour, a light aside drawn as a border, a fixed cover text line, and a cover title offset and maximum width."
 tags: ["roadmap", "DG-571"]
-timestamp: "2026-12-06T18:23:18Z"
+timestamp: "2026-12-07T09:37:02Z"
 status: "planned"
 mcp: "in-item"
 ---
@@ -33,7 +33,7 @@ Partner edition, rc.4 production (2026-12-06): its whitepaper template cannot ex
   - a cover text zone for one fixed line, bottom left;
   - a cover title top offset independent of the opening space, and a title maximum width (the title wraps, up to three lines).
 - Every role reaches the paged view, print and the server PDF; a design without them looks as today.
-- Not here: the Web reader layout ([DG-568](/Roadmap/DG-568-document-web-reader-smaller/item.md) owns its files).
+- Not here: the Web reader layout ([DG-568](/Roadmap/completed/DG-568-document-web-reader-smaller/item.md) owns its files).
 
 ## Acceptance (pass/fail)
 

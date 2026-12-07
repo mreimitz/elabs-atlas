@@ -2,25 +2,24 @@
 type: "Roadmap Item"
 title: "Stable-release automatic deployment and application rollback"
 description: "Stable-release automatic deployment and application rollback"
-tags: ["roadmap","DG-79","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-12-05T12:30:00Z"
-status: "archived"
+tags: ["roadmap", "DG-79", "internal-v1", "azure-internal", "M4", "P0"]
+timestamp: "2026-12-07T09:37:09Z"
+status: "done"
+depends_on: ["DG-78", "DG-61", "DG-74", "DG-72"]
+effort: "L (estimate; revalidate before implementation)"
+mcp: "n/a: deployment automation, no hosted capability"
+milestone: "M4"
 priority: "P0"
 release: "internal-v1"
-milestone: "M4"
-track: "azure-internal"
-effort: "L (estimate; revalidate before implementation)"
-depends_on: ["DG-78","DG-61","DG-74","DG-72"]
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
-mcp: "n/a: deployment automation, no hosted capability"
+track: "azure-internal"
 ---
-
 
 # DG-79 — Stable-release automatic deployment and application rollback
 
 **Internal V1 priority: professional organization employee platform.** No deferred V2 item is a release prerequisite.
 
-Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. Bounded implementation slices are authorized; Azure provisioning, spending, corporate identity registration and production promotion remain owner actions. Progress and evidence are in this item's log.
+Read [CURRENT.md](../../plans/current.md), the [deployment concept](../../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. Bounded implementation slices are authorized; Azure provisioning, spending, corporate identity registration and production promotion remain owner actions. Progress and evidence are in this item's log.
 
 ## Owner decisions that change this item
 

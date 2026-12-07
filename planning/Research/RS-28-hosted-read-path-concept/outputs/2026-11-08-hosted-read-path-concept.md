@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Hosted read path concept, validated against best practice"
 description: "The concept behind every hosted read today, its validation against established practice for multi-user document workspaces, and a target concept with options for the owner."
 tags: ["research", "output", "RS-28", "performance", "authorization", "hosted"]
-timestamp: "2026-12-06T19:28:56Z"
+timestamp: "2026-12-07T09:37:04Z"
 status: "draft"
 ---
 
@@ -132,7 +132,7 @@ Recommendation: **C, delivered in the order of section 7**, because A alone leav
 
 Ordering against neighbouring items: stages 0 and 1 depend on nothing else. [DG-332](../../../Roadmap/completed/DG-332-mcp-call-cost-and-refusals/item.md) (MCP call cost) edits the same facts loader; it and stage 1 never run in the same batch, and whichever lands second rebases, with stage 1's budget harness covering the MCP call-cost caps as well. Stage 2's navigation changes land after [DG-113](../../../Roadmap/completed/DG-113-retire-local-file-mode/item.md) step 2 has folded the sidebar, or DG-113 rebases if stage 2 lands first.
 
-Each stage is one roadmap item, allocated on 2026-11-08 after the owner's approval: stage 0 [DG-336](../../../Roadmap/completed/DG-336-hosted-read-cost-counters/item.md), stage 1 [DG-337](../../../Roadmap/DG-337-hosted-reads-access-once-per-request/item.md), stage 2 [DG-338](../../../Roadmap/completed/DG-338-hosted-freshness-and-page-loading/item.md), stage 3 [DG-339](../../../Roadmap/DG-339-hosted-events-and-safety-nets/item.md); each depends on the one before. DG-62's "batching the facts loader" moves into DG-337.
+Each stage is one roadmap item, allocated on 2026-11-08 after the owner's approval: stage 0 [DG-336](../../../Roadmap/completed/DG-336-hosted-read-cost-counters/item.md), stage 1 [DG-337](../../../Roadmap/completed/DG-337-hosted-reads-access-once-per-request/item.md), stage 2 [DG-338](../../../Roadmap/completed/DG-338-hosted-freshness-and-page-loading/item.md), stage 3 [DG-339](../../../Roadmap/DG-339-hosted-events-and-safety-nets/item.md); each depends on the one before. DG-62's "batching the facts loader" moves into DG-337.
 
 ## 8. Decisions
 

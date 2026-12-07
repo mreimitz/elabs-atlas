@@ -393,6 +393,7 @@ export async function runChartExportWalk(
       name: `Chart export ${stamp}`,
       validity: "7d",
     });
+    let pictureUrl = null;
     try {
       const mcp = mcpClient(origin, key.body?.secret);
       await mcp.initialize();
@@ -428,6 +429,7 @@ export async function runChartExportWalk(
         return null;
       }
       const { imageUrl, width, height } = answer.value;
+      pictureUrl = imageUrl;
       check(
         `${readerWho}'s assistant: gets a link to the picture of the revision on screen`,
         !answer.isError &&
@@ -437,6 +439,17 @@ export async function runChartExportWalk(
       );
       const mine = await openPicture(reader, imageUrl);
       const other = await openPicture(author, imageUrl);
+      const keyed = await fetch(imageUrl, {
+        headers: { authorization: `Bearer ${key.body.secret}` },
+      });
+      const keyedBytes = Buffer.from(await keyed.arrayBuffer());
+      check(
+        `${readerWho}'s assistant: the link opens the same picture with the API key`,
+        keyed.status === 200 &&
+          keyed.headers.get("content-type") === "image/png" &&
+          keyedBytes.equals(Buffer.from(mine.data ?? "", "base64")),
+        `${keyed.status} ${keyed.headers.get("content-type")}`,
+      );
       check(
         `${readerWho}: the link opens the picture in their browser`,
         mine.status === 200 && mine.type === "image/png",
@@ -453,6 +466,17 @@ export async function runChartExportWalk(
     } finally {
       if (key.body?.key?.id)
         await api(reader, "DELETE", `/api/v1/me/api-keys/${key.body.key.id}`);
+      if (pictureUrl) {
+        const ended = await fetch(pictureUrl, {
+          headers: { authorization: `Bearer ${key.body.secret}` },
+        });
+        await ended.arrayBuffer();
+        check(
+          `${readerWho}'s assistant: once the key is revoked, the same link answers 401`,
+          ended.status === 401,
+          String(ended.status),
+        );
+      }
     }
   }
 }

@@ -78,9 +78,11 @@ forms are drawn as cards.
    `as: "csv"`: the same revision's rows, computed columns included. To change data, use the
    operations; a CSV is never written back.
    To see the saved chart, `render` it (`width` full, column or phone; `theme` light or dark). It
-   answers `imageUrl`, a link to the picture that works about 5 minutes in a browser where the
-   person is signed in to Atlas. It does not open with an API key: without such a browser, give
-   the link to the person and do not say you have seen the chart. `render-unavailable` with
+   answers `imageUrl`, a private link to the picture that works about 5 minutes. Fetch it with this
+   connection's API key (`Authorization: Bearer`) or open it in a browser where the person is
+   signed in to Atlas, look at the picture, and correct the chart if a label is cut or the message
+   does not show. If you can do neither, give the link to the person and do not say you have seen
+   the chart. `render-unavailable` with
    `retryable: false` means this server draws no pictures; `validate` is the check that remains.
 7. To show the chart inside a Markdown document, place it there with
    `::chart-asset{ref=ws/<chart id>}` ([documents](documents.md)); the document pins the

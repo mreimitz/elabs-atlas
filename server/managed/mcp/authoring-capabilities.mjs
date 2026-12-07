@@ -50,7 +50,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.50.0: DG-559 (chart write's data operations; a column's unit, format and formula).
 // 4.51.0: DG-545 (shared whiteboard precision operations and their previews).
 // 4.52.0: DG-560 (chart read's `as`: "csv"; the chart verb render).
-export const MCP_CONTRACT_VERSION = "4.52.0";
+// 4.53.0: DG-560 (a chart's picture link opens with the API key; the render summary says so).
+export const MCP_CONTRACT_VERSION = "4.53.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

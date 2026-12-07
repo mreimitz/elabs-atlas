@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart page and downloads"
 description: "A chart can be published as its own self-contained interactive page with a playable walkthrough, and downloaded as PNG, SVG, PDF and CSV; print and PDF match the screen."
 tags: ["roadmap", "DG-560"]
-timestamp: "2026-12-07T22:43:26Z"
+timestamp: "2026-12-07T22:51:17Z"
 status: "done"
 depends_on: ["DG-554", "DG-558"]
 mcp: "in-item"
@@ -53,7 +53,7 @@ Owner decision 2026-12-05: placements, downloads and a self-contained page; no e
 - **PDF through the browser's print dialog,** as a document does, on a page of the chart's size. The render service was rejected for the same reasons. Limit: a browser that ignores a page size given by the page prints on its own paper.
 - **The chart page is its own template.** Adding charts to the diagram's template would make every published diagram larger. The template for live figures is already separate for that reason.
 - **The assistant's picture is drawn by the render service.** An assistant has no browser. The chart has its own page for it, and the one-job grant reads exactly the revision or publication asked for. The other option, a made-up story with the chart on one slide, was rejected: it would need a false manifest and would draw the chart at slide size. The answer is a private link that expires, as for a slide's picture, and not an image inside the reply.
-- **That link opens in the person's signed-in browser only.** A personal API key may open exactly one address under `/api`, the slide picture (owner decision 2026-11-07). A second address needs the owner's decision.
+- **That link opens in the person's signed-in browser or with their personal API key.** The item shipped with the browser only, because a key could open exactly one address under `/api`, the slide picture (owner decision 2026-11-07). The owner then allowed this second address, "like slides" (owner decision 2026-12-07; API contract 1.78.0, MCP 4.53.0). Every check of the slide picture applies, and the contract test names exactly these two addresses.
 - **CSV is not recorded.** The link in the chart's footer is not recorded today, and the database accepts no `csv` format without a migration.
 - **No embedding on other sites** (owner decision 2026-12-05).
 
@@ -84,3 +84,6 @@ Owner decision 2026-12-05: placements, downloads and a self-contained page; no e
   - The PNG (phone, dark), the SVG and the PDF (full page, light) and the offline page were looked at: headline, six panels, target line, emphasis and source line are as on the sheet.
   - Added to the walk after that run: an assistant with the reader's key reads the same rows as the CSV file and gets the picture from the real render service; the link opens for the reader and answers 404 to the chart's author.
 - 2026-12-07: `chartExportWalk` passed 66 of 66 checks on main with DG-575 and the image list fix, the assistant's picture from the real render service included. All milestones are met.
+- 2026-12-07: The owner was asked whether an assistant may open a chart's private picture link with the person's own access key, as allowed for slide pictures on 2026-11-07, and answered "Yes, like slides". The choice read: "The assistant can look at the chart it made and correct it. It sees only charts that person may read."
+  - `getChartRenderImage` now takes the session or one personal API key through the same code as `getStoryRenderImage` (`server/managed/routes/story-exports.mjs`). The link itself is unchanged: sealed for the person, 5 minutes, the chart read again on every request.
+  - Proof: `scripts/tests/managed-chart-render-image.test.mjs` (another person's key, an ended key, lost access, an expired link, another chart's address, two credentials, a key from a web page, the limiter) and the walk step `chartExportWalk` (68 of 68 checks, with the real render service).

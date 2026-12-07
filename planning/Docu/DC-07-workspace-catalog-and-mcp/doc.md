@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T22:43:25Z"
+timestamp: "2026-12-07T22:51:17Z"
 status: "current"
 ---
 
@@ -763,7 +763,9 @@ Completed 2026-12-07. Roadmap item: [DG-560](/Roadmap/completed/DG-560-chart-pag
 
 **Planned vs delivered:** The page is made from the Export menu, as a diagram's page is, and not from the publish flow. MCP returns a picture and the CSV text, no exported files (owner decision 2026-11-12). The CSV download is not recorded.
 
-**Known gaps:** The link to an assistant's picture opens in the person's signed-in browser only; a personal API key does not open it. A browser that ignores a page size given by the page prints the PDF on its own paper. Not run: an image build, a touch device, a real screen reader.
+**Added after the item (owner decision 2026-12-07):** the link to an assistant's picture opens with the person's API key as well as in their signed-in browser, as a slide's picture does.
+
+**Known gaps:** A browser that ignores a page size given by the page prints the PDF on its own paper. Not run: an image build, a touch device, a real screen reader.
 
 **Where the code lives:**
 

@@ -48,8 +48,8 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  *   (getStoryRenderImage, DG-227 story (verb render)) → 200 `image/png`, one slide
  *   of the kept render a story (verb render) call drew, for the person it was drawn
  *   for (story-render-images.mjs `serve`). Exactly one credential: the
- *   session cookie, or (owner decision 2026-11-07, the one /api route that
- *   takes it) one `Authorization: Bearer <personal API key>` checked by the
+ *   session cookie, or (owner decision 2026-11-07; only this route and
+ *   getChartRenderImage take it) one `Authorization: Bearer <personal API key>` checked by the
  *   same authentication as /mcp (`dependencies.renderImageKeys`: the MCP
  *   adapter's authenticate, actor check, Origin rule and per-key, per-person
  *   and process limiter, each key request one token). Both together are 400;
@@ -64,8 +64,9 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  * - `GET /api/v1/charts/{documentId}/render-image?token=<link token>`
  *   (getChartRenderImage, DG-560 chart (verb render)) → 200 `image/png`, the kept picture a
  *   chart (verb render) call drew, for the person it was drawn for (chart-render-images.mjs
- *   `serve`). Session cookie only: no API key opens it. Any refusal of the token, the read or
- *   the kept picture is the same 404 `not-found`.
+ *   `serve`). The same one credential as getStoryRenderImage, session cookie or personal API
+ *   key (owner decision 2026-12-07), with the same refusals. Any refusal of the token, the
+ *   read or the kept picture is the same 404 `not-found`.
  *
  * All four answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
@@ -425,100 +426,79 @@ async function renderImageActor({ req, res, dependencies, requestId, held }) {
   return actor;
 }
 
-/** GET /api/v1/stories/{documentId}/render-image (getStoryRenderImage) → image/png. */
-async function getStoryRenderImage(context) {
-  const held = [];
-  try {
-    return await serveStoryRenderImage(context, held);
-  } finally {
-    for (const release of held) release();
-  }
-}
-
-async function serveStoryRenderImage(
-  { req, res, params = {}, dependencies, requestId },
-  held,
-) {
-  const actor = await renderImageActor({
+/**
+ * One picture link's answer. `images` picks the link service from the
+ * dependencies and `serve` asks it for the kept picture as the caller.
+ */
+const renderImageHandler = ({ filename, images, serve }) =>
+  async function renderImage({
     req,
     res,
+    params = {},
     dependencies,
     requestId,
-    held,
-  });
-  try {
-    if (!UUID.test(params.documentId ?? "")) throw invalid();
-    const query = parseQuery(req.url, { token: linkToken }, ["token"]);
-    const images = dependencies.storyRenderImages;
-    if (typeof images?.serve !== "function")
-      throw renderUnavailable(dependencies);
-    const page = await images.serve({
-      actor,
-      storyId: params.documentId.toLowerCase(),
-      token: query.token,
-    });
-    res.writeHead(200, {
-      "Content-Type": "image/png",
-      "Content-Length": String(page.png.length),
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cross-Origin-Resource-Policy": "same-origin",
-      "Content-Disposition": 'inline; filename="slide.png"',
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-    });
-    res.end(req.method === "HEAD" ? undefined : page.png);
-  } catch (error) {
-    // A credential that ended during the read is answered like admission's
-    // 401: cleared session cookies for a session, the /mcp challenge for a key.
-    const mapped = storyExportError(error, res);
-    if (publicError(mapped).status === 401 && !res.headersSent) {
-      if (req.headersDistinct?.authorization === undefined)
-        res.setHeader("Set-Cookie", clearedSessionCookies());
-      else res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+  }) {
+    const held = [];
+    try {
+      const actor = await renderImageActor({
+        req,
+        res,
+        dependencies,
+        requestId,
+        held,
+      });
+      try {
+        if (!UUID.test(params.documentId ?? "")) throw invalid();
+        const query = parseQuery(req.url, { token: linkToken }, ["token"]);
+        const service = images(dependencies);
+        if (typeof service?.serve !== "function")
+          throw renderUnavailable(dependencies);
+        const { png } = await serve(service, {
+          actor,
+          documentId: params.documentId.toLowerCase(),
+          token: query.token,
+        });
+        res.writeHead(200, {
+          "Content-Type": "image/png",
+          "Content-Length": String(png.length),
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Cross-Origin-Resource-Policy": "same-origin",
+          "Content-Disposition": `inline; filename="${filename}"`,
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        });
+        res.end(req.method === "HEAD" ? undefined : png);
+      } catch (error) {
+        // A credential that ended during the read is answered like admission's
+        // 401: cleared session cookies for a session, the /mcp challenge for a key.
+        const mapped = storyExportError(error, res);
+        if (publicError(mapped).status === 401 && !res.headersSent) {
+          if (req.headersDistinct?.authorization === undefined)
+            res.setHeader("Set-Cookie", clearedSessionCookies());
+          else res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+        }
+        throw mapped;
+      }
+    } finally {
+      for (const release of held) release();
     }
-    throw mapped;
-  }
-}
+  };
+
+/** GET /api/v1/stories/{documentId}/render-image (getStoryRenderImage) → image/png. */
+const getStoryRenderImage = renderImageHandler({
+  filename: "slide.png",
+  images: (dependencies) => dependencies.storyRenderImages,
+  serve: (service, { actor, documentId, token }) =>
+    service.serve({ actor, storyId: documentId, token }),
+});
 
 /** GET /api/v1/charts/{documentId}/render-image (getChartRenderImage) → image/png. */
-async function getChartRenderImage({ req, res, params = {}, dependencies }) {
-  const cookies = managedCookies(req);
-  if (!cookies.session) throw anonymous();
-  const identity = dependencies?.identity;
-  if (typeof identity?.authenticate !== "function") throw serviceUnavailable();
-  try {
-    const actor = await identity.authenticate({
-      sessionToken: cookies.session,
-    });
-    if (!UUID.test(params.documentId ?? "")) throw invalid();
-    const query = parseQuery(req.url, { token: linkToken }, ["token"]);
-    const images = dependencies.chartRenderImages;
-    if (typeof images?.serve !== "function")
-      throw renderUnavailable(dependencies);
-    const picture = await images.serve({
-      actor,
-      documentId: params.documentId.toLowerCase(),
-      token: query.token,
-    });
-    res.writeHead(200, {
-      "Content-Type": "image/png",
-      "Content-Length": String(picture.png.length),
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cross-Origin-Resource-Policy": "same-origin",
-      "Content-Disposition": 'inline; filename="chart.png"',
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-    });
-    res.end(req.method === "HEAD" ? undefined : picture.png);
-  } catch (error) {
-    const mapped = storyExportError(error, res);
-    if (publicError(mapped).status === 401 && !res.headersSent)
-      res.setHeader("Set-Cookie", clearedSessionCookies());
-    throw mapped;
-  }
-}
+const getChartRenderImage = renderImageHandler({
+  filename: "chart.png",
+  images: (dependencies) => dependencies.chartRenderImages,
+  serve: (service, input) => service.serve(input),
+});
 
 /** DG-226 fragment; mounted through `routes/index.mjs`. */
 export const storyExportRoutes = defineRoutes([

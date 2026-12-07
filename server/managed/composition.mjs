@@ -2399,7 +2399,7 @@ function composeWith({
           clock,
         });
       // DG-560 chart (verb render): a chart's picture link, sealed and bound the same way
-      // under its own HKDF info. It opens with the person's browser session only.
+      // under its own HKDF info.
       if (dependencies.storyExports?.configured && dependencies.reads)
         dependencies.chartRenderImages = createChartRenderImages({
           keys: cursors.keys,
@@ -2411,11 +2411,14 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
           clock,
         });
-      // Owner decision 2026-11-07: a story's picture link also opens with the asking
-      // person's personal API key, checked exactly as /mcp checks it and
+      // Owner decisions 2026-11-07 (story) and 2026-12-07 (chart): a picture link also
+      // opens with the asking person's personal API key, checked exactly as /mcp checks it and
       // counted against the same per-key limiter. Without hosted MCP no key
       // is accepted there either.
-      if (dependencies.storyRenderImages && dependencies.mcp)
+      if (
+        (dependencies.storyRenderImages || dependencies.chartRenderImages) &&
+        dependencies.mcp
+      )
         dependencies.renderImageKeys = Object.freeze({
           authenticate: dependencies.mcp.authenticate,
           actorShaped: dependencies.mcp.actorShaped,

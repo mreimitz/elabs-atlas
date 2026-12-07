@@ -1,14 +1,23 @@
 import {
+  declaredIds,
+  declaredThings,
+  highestRetiredIds,
+  thingId,
+} from "../../src/spec/whiteboard-ids.mjs";
+import {
   loadWhiteboard,
   parseWhiteboard,
 } from "../../src/spec/whiteboard-source.mjs";
+
+export { declaredIds, highestRetiredIds };
 
 /**
  * DG-533: the IDs a whiteboard save may not use again. A whiteboard's IDs (its objects', layout
  * cells', areas' and steps', one shared space) are never reused across the board's revisions
  * (src/spec/whiteboard-source.mjs, invariant 2): every ID an earlier revision declared that the
  * head no longer declares is retired, and a save naming one is refused with `reused-id`. A
- * restore is exempt (it brings an earlier revision back as it was).
+ * restore is exempt (it brings an earlier revision back as it was), and so is the same thing
+ * brought back by a save that proves it (`returnedWhiteboardThings`).
  *
  * `everSeen` is the head revision's stored ever-seen set (`revisions.whiteboard_ids`, migration
  * 130; `everSeenWhiteboardIds`), `head` the head's text, so the check reads one row, never the
@@ -29,10 +38,50 @@ export function retiredWhiteboardIds(everSeen, head) {
  * set never shrinks along the board's chain. Sorted and without duplicates.
  */
 export function everSeenWhiteboardIds(parentEverSeen, text) {
-  const ids = declaredIds(text);
-  for (const id of Array.isArray(parentEverSeen) ? parentEverSeen : [])
-    if (typeof id === "string") ids.add(id);
-  return [...ids].sort();
+  return whiteboardIdSets(parentEverSeen, text).everSeen;
+}
+
+/**
+ * DG-534: `everSeenWhiteboardIds` and what it leaves retired in the new revision (the parent's
+ * ever-seen IDs the text does not declare), from one reading of the text. Both sorted.
+ */
+export function whiteboardIdSets(parentEverSeen, text) {
+  const declared = declaredIds(text);
+  const retired = new Set(
+    (Array.isArray(parentEverSeen) ? parentEverSeen : []).filter(
+      (id) => typeof id === "string" && !declared.has(id),
+    ),
+  );
+  return {
+    everSeen: [...declared, ...retired].sort(),
+    retired: [...retired].sort(),
+  };
+}
+
+/**
+ * DG-534: the retired IDs `text` uses again, as `Map<id, Set<thing>>` (`declaredThings`): what a
+ * named earlier revision has to declare for the save to bring each one back. Every thing the text
+ * declares under the ID counts, so a text using it twice for two things proves both or neither.
+ */
+export function returnedWhiteboardThings(text, retired) {
+  const returned = new Map();
+  if (!retired.length) return returned;
+  const gone = new Set(retired);
+  for (const thing of declaredThings(parseWhiteboard(text).value)) {
+    const id = thingId(thing);
+    if (gone.has(id))
+      returned.set(id, (returned.get(id) ?? new Set()).add(thing));
+  }
+  return returned;
+}
+
+/** DG-534: takes from `returned` every thing the earlier revision `text` declares the same. */
+export function proveReturnedThings(returned, text) {
+  const declared = declaredThings(parseWhiteboard(text).value);
+  for (const [id, things] of returned) {
+    for (const thing of things) if (declared.has(thing)) things.delete(thing);
+    if (things.size === 0) returned.delete(id);
+  }
 }
 
 /**
@@ -59,29 +108,4 @@ export function whiteboardProblem(d) {
     sceneId: null,
     line: null,
   };
-}
-
-/**
- * Every ID one whiteboard text declares: each string `id` property anywhere in the board (an
- * object, a layout cell, an area or a step). References name other things under other keys
- * (`from`, `to`, `asset`, …), so they are not counted.
- */
-export function declaredIds(text) {
-  const ids = new Set();
-  if (typeof text !== "string") return ids;
-  const { value } = parseWhiteboard(text);
-  const stack = value && typeof value === "object" ? [value] : [];
-  while (stack.length) {
-    const node = stack.pop();
-    if (Array.isArray(node)) {
-      for (const child of node)
-        if (child && typeof child === "object") stack.push(child);
-      continue;
-    }
-    for (const [key, child] of Object.entries(node)) {
-      if (key === "id" && typeof child === "string") ids.add(child);
-      else if (child && typeof child === "object") stack.push(child);
-    }
-  }
-  return ids;
 }

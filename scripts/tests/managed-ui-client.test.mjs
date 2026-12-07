@@ -108,6 +108,15 @@ test("guards accept schema-valid bodies unchanged", () => {
     ],
   });
   assert.deepEqual(valid("Revision", r, guards.parseRevision), r);
+  // DG-534: a whiteboard revision's highest retired IDs pass the guard; a malformed list fails it.
+  const board = { ...r, highestRetiredIds: ["n2", "s7"] };
+  assert.deepEqual(valid("Revision", board, guards.parseRevision), board);
+  assert.throws(() =>
+    guards.parseRevision({ ...r, highestRetiredIds: ["n2", 7] }, "Revision"),
+  );
+  assert.throws(() =>
+    guards.parseRevision({ ...r, highestRetiredIds: [""] }, "Revision"),
+  );
   assert.deepEqual(
     valid("RevisionPage", page([r], "c"), guards.parseRevisionPage),
     page([r], "c"),
@@ -379,7 +388,7 @@ test("guards pin each object's exact key set to the contract", () => {
       // DG-508: the sharing summary, for whoever may change its sharing.
       "sharing",
     ],
-    Revision: ["author"],
+    Revision: ["author", "highestRetiredIds"],
     DeletedDocumentItem: ["updatedAt"],
     PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
     SearchHit: [

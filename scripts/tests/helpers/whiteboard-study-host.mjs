@@ -19,7 +19,7 @@ export function studyUrl(origin, docId, { board = "wb-small", plant } = {}) {
   return `${origin}/?${query}#m/doc/${docId}`;
 }
 
-/** Starts the server and returns `{ origin, users, stop }`. */
+/** Starts the server and returns `{ origin, apiOrigin, users, stop }`. */
 export async function startStudyServer({ logFile }) {
   const harness = startDevManagedHarness([], { logFile });
   let ready;
@@ -35,6 +35,7 @@ export async function startStudyServer({ logFile }) {
   }
   return {
     origin: ready.origin,
+    apiOrigin: ready.apiOrigin,
     users: ready.users,
     stop: () => stopDevManagedHarness(harness),
   };

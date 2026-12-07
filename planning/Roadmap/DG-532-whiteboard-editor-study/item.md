@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard editor study and foundation decision"
 description: "Prove on a named desktop and a named physical tablet, through the hosted app, that Atlas can deliver fast, precise and recoverable board editing, and record the editor foundation the later slices build on, with release thresholds set from the measured evidence."
 tags: ["roadmap", "DG-532"]
-timestamp: "2026-12-06T08:38:12Z"
+timestamp: "2026-12-07T08:31:56Z"
 status: "active"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
@@ -83,6 +83,7 @@ experience-engineer for the study build; the primary agent records the decision.
 - Simultaneous editing stays in [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md); this item works for one author at a time with revision preconditions. Workshop facilitation is a separate question.
 - Run the interaction study before choosing the production editor foundation (RS-40 sequence step 1).
 - Performance values in the launch criteria are starting targets; thresholds are fixed only after device and network evidence.
+- Desktop thresholds for the first release: feedback p95 at most 50 ms, frame interval p95 at most 20 ms, and cold open p95 at most 2 s on a production build, on the representative board and the owner's Mac (product call 2026-12-07, elabs-atlas-4b, the session that sets the repository order). The tablet thresholds and the stress board stay open.
 
 - The desktop reference device is the owner's development Mac, the machine the hosted walk runs on today; its model, display refresh rate and browser version are recorded with the baseline. The reference tablet is the owner's Android tablet; its model, Android and browser version, display refresh rate and pen are recorded with the baseline. The pen rows need a pen that tablet supports; if it has none, they stay unproven and the item says so. (owner 2026-12-05)
 - The tablet has a supported pen, and the owner runs the tablet session (S8 and the tablet half of S2) in the week of 2026-12-07 once the study build is ready (owner 2026-12-05).

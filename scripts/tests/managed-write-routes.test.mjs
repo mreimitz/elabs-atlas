@@ -126,6 +126,8 @@ function fakeWrites(state) {
     },
     saveRevision: async (input) => {
       record("saveRevision", input);
+      // DG-534: a test may stand in for the content service's keyed save.
+      if (state.saveRevision) return state.saveRevision(input);
       return { value: { id, documentId: input.documentId }, etag: ETAG };
     },
     searchPrincipals: async (input) => {
@@ -809,6 +811,127 @@ test("the creates pass an optional Idempotency-Key on and refuse a malformed one
   }
 });
 
+// DG-534: the save takes the same optional Idempotency-Key (DG-343's
+// `content.save` key) so a browser can retry a save whose answer was lost.
+const KEYED = [...CREATES, routes.saveRevision];
+test("the save passes an optional Idempotency-Key on and refuses a malformed one", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const key = randomUUID();
+  const keyed = await write(port, routes.saveRevision, {
+    headers: { "Idempotency-Key": key },
+  });
+  assert.equal(keyed.status, 201, keyed.body);
+  assert.equal(keyed.headers.etag, ETAG);
+  assert.deepEqual(state.calls, [
+    {
+      name: "saveRevision",
+      actor: state.calls[0].actor,
+      documentId: id,
+      input: { x: 1 },
+      ifMatch: ETAG,
+      requestId: state.calls[0].requestId,
+      idempotencyKey: key,
+    },
+  ]);
+  // Without the header no key reaches the service.
+  const plain = await write(port, routes.saveRevision);
+  assert.equal(plain.status, 201, plain.body);
+  assert.equal("idempotencyKey" in state.calls[1], false);
+  for (const bad of ["not-a-key", key.toUpperCase(), `${key}0`])
+    assertError(
+      await write(port, routes.saveRevision, {
+        headers: { "Idempotency-Key": bad },
+      }),
+      400,
+      "invalid-request",
+    );
+  // A key never stands in for the If-Match the save requires.
+  assertError(
+    await write(port, routes.saveRevision, {
+      headers: { "Idempotency-Key": key, "If-Match": undefined },
+    }),
+    428,
+    "precondition-required",
+  );
+  assert.equal(state.calls.length, 2);
+});
+
+// DG-534: a keyed save through the route, against a stand-in that keeps keys
+// as the content service's retryFor does: the key is looked up before the
+// If-Match check, its fingerprint is the document and the body as sent, and
+// the same key with another body is the marked conflict.
+test("a keyed save repeat replays the first 201, even under a stale If-Match; another body is 409", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const etagOf = (version) => `"${String(version).padStart(43, "v")}"`;
+  const stored = new Map();
+  let version = 1,
+    writes = 0;
+  state.saveRevision = async ({
+    documentId,
+    input,
+    ifMatch,
+    idempotencyKey,
+  }) => {
+    const fingerprint = JSON.stringify({ documentId, input });
+    const earlier = stored.get(idempotencyKey);
+    if (earlier) {
+      if (earlier.fingerprint !== fingerprint)
+        throw Object.defineProperty(new StoreError("conflict"), "idempotency", {
+          value: true,
+        });
+      return { value: earlier.value, etag: etagOf(version) };
+    }
+    if (ifMatch !== etagOf(version))
+      throw new StoreError("precondition-failed");
+    version += 1;
+    writes += 1;
+    const value = { id: randomUUID(), documentId };
+    if (idempotencyKey !== undefined)
+      stored.set(idempotencyKey, { fingerprint, value });
+    return { value, etag: etagOf(version) };
+  };
+  const key = randomUUID(),
+    body = '{"yaml":"a: 1\\n"}';
+  const first = await write(port, routes.saveRevision, {
+    headers: { "Idempotency-Key": key, "If-Match": etagOf(1) },
+    body,
+  });
+  assert.equal(first.status, 201, first.body);
+  assert.equal(first.headers.etag, etagOf(2));
+  // The answer was lost: the client sends the same key and body with the
+  // If-Match it still holds, which is now stale.
+  const again = await write(port, routes.saveRevision, {
+    headers: { "Idempotency-Key": key, "If-Match": etagOf(1) },
+    body,
+  });
+  assert.equal(again.status, 201, again.body);
+  assert.deepEqual(again.json, first.json);
+  assert.equal(again.headers.etag, etagOf(2));
+  assert.equal(writes, 1);
+  // The same key with another body is refused and writes nothing.
+  assertError(
+    await write(port, routes.saveRevision, {
+      headers: { "Idempotency-Key": key, "If-Match": etagOf(2) },
+      body: '{"yaml":"a: 2\\n"}',
+    }),
+    409,
+    "idempotency-conflict",
+  );
+  // Without a key the same stale request is the ordinary 412.
+  assertError(
+    await write(port, routes.saveRevision, {
+      headers: { "If-Match": etagOf(1) },
+      body,
+    }),
+    412,
+    "precondition-failed",
+  );
+  assert.equal(writes, 1);
+  assert.equal(state.calls.length, 4);
+});
+
 test("If-Match and Idempotency-Key follow the contract per operation", async (t) => {
   const state = newState();
   const { port } = await running(t, { state });
@@ -824,11 +947,11 @@ test("If-Match and Idempotency-Key follow the contract per operation", async (t)
       400,
       "invalid-request",
     );
-  // Only the two creates declare an optional Idempotency-Key (DG-504
-  // milestone 2); every other command refuses it rather than silently
-  // ignoring it (a client must not believe a retry is deduplicated).
+  // Only the two creates (DG-504 milestone 2) and the save (DG-534) declare
+  // an optional Idempotency-Key; every other command refuses it rather than
+  // silently ignoring it (a client must not believe a retry is deduplicated).
   for (const route of Object.values(routes).filter(
-    (route) => !CREATES.includes(route),
+    (route) => !KEYED.includes(route),
   ))
     assertError(
       await write(port, route, {
@@ -1236,10 +1359,7 @@ test("a request key used for another request maps to 409 idempotency-conflict", 
     Object.defineProperty(new StoreError("conflict"), "idempotency", {
       value: true,
     });
-  for (const route of [
-    ...CREATES,
-    { method: "POST", path: "/api/v1/stories" },
-  ]) {
+  for (const route of [...KEYED, { method: "POST", path: "/api/v1/stories" }]) {
     state.fail = keyed();
     assertError(await write(port, route), 409, "idempotency-conflict");
     state.fail = new StoreError("idempotency-conflict");

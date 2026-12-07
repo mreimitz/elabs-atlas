@@ -477,7 +477,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     // step 3, spec_schema and diagram_kinds (1.4.0), public_get (DG-126) and layout_report (DG-117, 1.5.0),
     // and component_list and diagram_render (1.6.0); 1.7.0 (DG-136) adds no tool; 1.8.0 (DG-144) adds document_read, document_read_flattened, reference_search, document_write, document_create, template_fields and document_validate; 1.9.0 (DG-145) adds no tool; 1.10.0 (DG-181) adds the seven folder_publish* and folder_publication_* tools; 1.11.0 (DG-221) adds no tool; DG-205 adds asset_stats and DG-211 the seven comment_* tools (no version bump); 1.12.0 (DG-260) adds project_list, project_get, project_create and project_set; 1.13.0 (DG-261) adds project_stage_set; 1.14.0 (DG-262) adds project_apply, project_application_decide, project_follow and project_release_add; 1.15.0 (DG-256) adds product_list, product_get and product_create; 1.16.0 (DG-258) adds no tool; 1.17.0 (DG-258) adds product_uses; 1.18.0 (DG-297) adds no tool; 1.19.0 (DG-300) adds shared_folders, shared_folder_create, shared_folder_update, shared_folder_delete and shared_item_move; 1.20.0 (DG-259) adds no tool; 1.21.0 (DG-257) adds product_set_default, product_people_set, product_children_set and product_gallery_set; 1.22.0 (DG-286) adds no tool; 1.23.0 adds authoring_capabilities and the three gated illustration_* tools; 1.24.0 (DG-298) adds no tool; 1.25.0 (DG-299) adds catalog_area_get; 1.26.0 (DG-301) adds asset_access_get, asset_access_set, asset_parts_unreadable and shared_documents; 1.27.0 (DG-311) adds no tool; 1.28.0 (DG-314) adds product_attributes_set and product_catalog_set, and (DG-313) image_create; 1.29.0 (DG-315) adds document_copy; 1.30.0 adds no tool; 1.31.0 (DG-319) adds tags_get, tags_set and tags_suggest; 1.32.0 (DG-287) adds no tool; 1.33.0 (DG-227) adds story_contract, story_read, story_create, story_write, story_validate and story_render; 1.34.0 (DG-323) adds no tool; 1.35.0 (DG-341, 1.32.0 before the story track landed) adds folder_publication_continue; 1.36.0 (DG-334) adds tools_enable; 1.37.0 (DG-330) adds no tool; 2.0.0 (DG-331) adds find and removes reference_search and catalog_search; 3.10.0 (DG-379) adds document_changed_since_visit; 3.11.0 (DG-165) adds document_block_list, document_block_get, document_block_put and document_block_delete (the composition's block adapter); 3.12.0 (RS-36) adds theme_read, theme_write, story_template_read and story_template_write (DG-420); DG-415 to DG-418 add no tool; 3.13.0 (DG-411) adds no tool (insertScene takes section); 3.17.0 (DG-335) adds lock, thread and inbox; 3.19.0 (DG-335 history) adds history; 3.20.0 (DG-335 media and people) adds media and people; 3.21.0 (DG-335 design) adds design; 4.0.0 (DG-227) replaces the six story_* tools with the story facade; 4.1.0 (DG-335 comment, proposal, access, activity and trash) adds comment, proposal, access, activity and trash; 4.2.0 (DG-335 E3) adds project and product; 4.7.0 (DG-388) adds file_import and file_import_status; 4.8.0 (DG-333), 4.9.0 (DG-333), 4.10.0 (DG-343) and 4.11.0 (DG-371) add no tool; 4.12.0 (DG-466) adds story_template_schema; 4.13.0 (DG-467, DG-468) adds no tool; 4.25.0 (DG-499) adds admin_audit_list; 4.26.0 (DG-502) adds no tool; 4.28.0 (DG-515) adds no tool; 4.29.0 (DG-514) adds no tool; 4.31.0 (DG-486) adds no tool. The pinned number catches a tool missing from both lists.
     // 4.30.0 adds admin_home_featured; 4.33.0 changes design arguments only;
-    // 4.35.0 (DG-533) adds whiteboard; 4.36.0 (DG-554) adds chart; 4.37.0 changes chart arguments only; 4.38.0 adds ::chart-asset to the document tools; 4.39.0 adds it to the story tools; 4.40.0 widens the chart format.
+    // 4.35.0 (DG-533) adds whiteboard; 4.36.0 (DG-554) adds chart; 4.37.0 changes chart arguments only; 4.38.0 adds ::chart-asset to the document tools; 4.39.0 adds it to the story tools; 4.40.0 widens the chart format; 4.41.0 (DG-534) changes whiteboard arguments only.
     assert.equal(listed.length, 159);
     const session = await ok(alex, "session_get");
     assert.equal(session.subject.id, alex.actor.id);
@@ -3698,6 +3698,8 @@ story:
         "precondition-failed",
       );
       assert.equal(stale.currentRevisionId, live);
+      // DG-534 E14: and the live etag, so the next write needs no extra read for it.
+      assert.equal(stale.currentEtag, written.etag);
       assert.match(stale.hint, new RegExp(`${live}.*Read it again`));
       assert.equal(await revisionsOf(), before + 1);
 
@@ -3763,6 +3765,212 @@ story:
       const outsiderLog = logs.slice(logged).join("\n");
       assert.ok(outsiderLog.length > 0, "the calls were logged");
       assert.doesNotMatch(outsiderLog, /Quokka|qk-/);
+    },
+  );
+
+  // DG-534 E13: typed whiteboard operations and select, as the browser edits
+  // and selects, against PostgreSQL; a new ID skips the board's retired IDs
+  // (getRevision's highestRetiredIds); a Reader of the folder writes nothing.
+  await t.test(
+    "DG-534 E13: an Author edits a board with typed operations and selects by rectangle; a Reader is refused and nothing is stored",
+    async () => {
+      const { loadWhiteboard } =
+        await import("../../src/spec/whiteboard-source.mjs");
+      const { selectRect } =
+        await import("../../src/spec/whiteboard-geometry.mjs");
+      const edit = await import("../../src/spec/whiteboard-edit.mjs");
+      const text = `title: Wombat board\nwhiteboard: 1\nobjects:\n  - { id: wb-a, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 }, text: Wombat A }\n  - { id: wb-b, type: sticky, box: { x: 200, y: 0, w: 100, h: 100 }, text: Wombat B }\n  - { id: wb-lock, type: sticky, box: { x: 120, y: 20, w: 60, h: 60 }, locked: true }\n  - { id: n1, type: sticky, box: { x: 400, y: 0, w: 100, h: 100 }, text: Gone }\n`;
+      const created = await ok(bea, "whiteboard", {
+        verb: "create",
+        folderId: team.id,
+        title: "Wombat board",
+        text,
+      });
+      assert.equal(created.valid, true, JSON.stringify(created));
+      const board = created.document.id;
+      const revisionsOf = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM revisions WHERE document_id = $1",
+            [board],
+          )
+        ).rows[0].n;
+      const stored = async (revisionId) =>
+        (
+          await db.query(
+            "SELECT convert_from(source_bytes,'UTF8') AS yaml FROM revisions WHERE id = $1",
+            [revisionId],
+          )
+        ).rows[0].yaml;
+      // n1 is deleted: retired in the board's chain.
+      const removed = await ok(bea, "whiteboard", {
+        verb: "write",
+        documentId: board,
+        etag: created.etag,
+        expectedRevisionId: created.revisionId,
+        operations: [{ op: "remove", id: "n1" }],
+      });
+
+      // Select by rectangle: the browser's marquee, the locked sticky excluded.
+      const rect = { x: -10, y: -10, w: 330, h: 120 };
+      const overview = await ok(bea, "whiteboard", {
+        verb: "read",
+        documentId: board,
+        select: { rect, mode: "enclosing" },
+      });
+      const head = await stored(removed.revision.id);
+      assert.deepEqual(overview.selection, {
+        mode: "enclosing",
+        ...selectRect(loadWhiteboard(head).board, rect, "enclosing"),
+      });
+      assert.deepEqual(overview.selection.ids, ["wb-a", "wb-b"]);
+      assert.deepEqual(overview.selection.excluded, [
+        { id: "wb-lock", reason: "locked" },
+      ]);
+
+      // Typed operations: the stored text is the shared edit commands' text.
+      const operations = [
+        {
+          op: "insert",
+          type: "sticky",
+          box: { x: 0, y: 200, w: 120, h: 80 },
+          text: "Wombat new",
+          ref: "fresh",
+        },
+        { op: "connect", from: "wb-a", to: "fresh", ref: "link" },
+        { op: "group", ids: ["wb-a", "wb-b"], ref: "pair" },
+        {
+          op: "frame",
+          title: "Now",
+          box: { x: -20, y: 180, w: 200, h: 140 },
+          members: ["fresh"],
+        },
+      ];
+      const before = await revisionsOf();
+      const asReader = await tool(chris, "whiteboard", {
+        verb: "write",
+        documentId: board,
+        etag: overview.etag,
+        expectedRevisionId: overview.headRevisionId,
+        operations,
+      });
+      assert.equal(asReader.ok, false, JSON.stringify(asReader.value));
+      assert.ok(
+        ["not-found", "forbidden"].includes(asReader.value.code),
+        JSON.stringify(asReader.value),
+      );
+      assert.equal(await revisionsOf(), before);
+      const written = await ok(bea, "whiteboard", {
+        verb: "write",
+        documentId: board,
+        etag: overview.etag,
+        expectedRevisionId: overview.headRevisionId,
+        operations,
+      });
+      assert.equal(await revisionsOf(), before + 1);
+      // n1 is retired, so the new sticky is n2.
+      assert.deepEqual(written.refs, { fresh: "n2", link: "c1", pair: "g1" });
+      let expected = head;
+      for (const step of [
+        (t) =>
+          edit.insertObjects(
+            t,
+            [
+              {
+                type: "sticky",
+                box: { x: 0, y: 200, w: 120, h: 80 },
+                text: "Wombat new",
+              },
+            ],
+            { retiredIds: ["n1"] },
+          ),
+        (t) => edit.connect(t, { from: "wb-a", to: "n2" }),
+        (t) => edit.group(t, ["wb-a", "wb-b"]),
+        (t) =>
+          edit.frame(t, {
+            title: "Now",
+            box: { x: -20, y: 180, w: 200, h: 140 },
+            members: ["n2"],
+          }),
+      ]) {
+        const result = step(expected);
+        assert.equal(result.ok, true, JSON.stringify(result));
+        expected = result.text;
+      }
+      const saved = await stored(written.revision.id);
+      assert.equal(saved, expected);
+      const objects = new Map(
+        loadWhiteboard(saved).board.objects.map((o) => [o.id, o]),
+      );
+      assert.deepEqual(objects.get("n2").box, { x: 0, y: 200, w: 120, h: 80 });
+      assert.deepEqual(objects.get("g1").members, ["wb-a", "wb-b"]);
+      assert.deepEqual(objects.get("f1").members, ["n2"]);
+      assert.equal(objects.get("c1").to.object, "n2");
+
+      // DG-534 G: n1 comes back as the sticky it was, with the revision that had it named.
+      const back = (type) => ({
+        verb: "write",
+        documentId: board,
+        etag: written.etag,
+        expectedRevisionId: written.revision.id,
+        operations: [
+          {
+            op: "add",
+            list: "objects",
+            item: {
+              id: "n1",
+              type,
+              box: { x: 400, y: 0, w: 100, h: 100 },
+              ...(type === "shape" ? { shape: "rect" } : {}),
+            },
+          },
+        ],
+      });
+      const checked = async ({ documentId, operations }, proof) =>
+        ok(bea, "whiteboard", {
+          verb: "validate",
+          documentId,
+          operations,
+          ...proof,
+        });
+      const from = { returnedFromRevisionIds: [created.revisionId] };
+      for (const [type, proof] of [
+        ["sticky", {}],
+        ["shape", from],
+        ["sticky", { returnedFromRevisionIds: [written.revision.id] }],
+      ]) {
+        const answer = await checked(back(type), proof);
+        assert.equal(answer.valid, false, type);
+        assert.deepEqual(
+          answer.diagnostics.map((d) => d.code),
+          ["reused-id"],
+        );
+        const refusal = await refused(
+          bea,
+          "whiteboard",
+          { ...back(type), ...proof },
+          "validation-failed",
+        );
+        assert.match(JSON.stringify(refusal), /n1/);
+      }
+      const unknown = { returnedFromRevisionIds: [randomUUID()] };
+      assert.equal(
+        (await tool(bea, "whiteboard", { ...back("sticky"), ...unknown })).ok,
+        false,
+      );
+      assert.equal(await revisionsOf(), before + 1);
+      assert.equal((await checked(back("sticky"), from)).valid, true);
+      const returned = await ok(bea, "whiteboard", {
+        ...back("sticky"),
+        ...from,
+      });
+      assert.equal(await revisionsOf(), before + 2);
+      assert.equal(
+        loadWhiteboard(await stored(returned.revision.id)).board.objects.find(
+          (o) => o.id === "n1",
+        ).type,
+        "sticky",
+      );
     },
   );
 });

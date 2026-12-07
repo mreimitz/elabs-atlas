@@ -1,5 +1,9 @@
 # Whiteboard launch acceptance Update Log
 
+## 2026-12-07
+
+* **Product call: desktop thresholds (elabs-atlas-4b, the session that sets the repository order)**: Feedback p95 at most 50 ms, frame interval p95 at most 20 ms, and cold open p95 at most 2 s on a production build, on the representative board and the owner's Mac. The tablet thresholds and the stress board are not fixed yet.
+
 ## 2026-12-05
 
 * **Owner decision**: should DG-532 retire with only the tablet session open, its tablet rows (S8, tablet half of S2) become a launch gate here; the release still waits for them.

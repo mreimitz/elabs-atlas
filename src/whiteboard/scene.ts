@@ -13,6 +13,7 @@ import {
   type ConnectorEnd,
   type Point,
   type Rect,
+  type ShapeKind,
   type WhiteboardBoard,
   type WhiteboardObject,
 } from "../spec/whiteboard-source.mjs";
@@ -83,7 +84,7 @@ export type SceneItem =
   | {
       kind: "shape";
       id: string;
-      shape: "rect" | "ellipse" | "diamond";
+      shape: ShapeKind;
       box: Rect;
       label: string;
       stroke: string;
@@ -123,6 +124,8 @@ export interface Scene {
   readonly bounds: Rect | null;
   /** The board's saved overview, else `bounds`: what the view fits on open. */
   readonly home: Rect | null;
+  /** DG-534 (D2c-2): the board drawn, for the view's Outline panel and selection. */
+  readonly board?: WhiteboardBoard;
 }
 
 export type SceneResult =
@@ -160,6 +163,7 @@ export function sceneOf(board: WhiteboardBoard): Scene {
     items,
     bounds,
     home: board.overview ?? bounds,
+    board,
   };
 }
 
@@ -270,6 +274,28 @@ function itemOf(
   }
 }
 
+/** Corner radius of a `rounded` shape: a quarter of its shorter side (a plain `rect` has 8). */
+export function roundedRadius(box: Rect): number {
+  return Math.min(box.w, box.h) / 4;
+}
+
+/**
+ * A `cylinder` shape as two SVG paths: the body (walls, bottom curve and top) and the front rim
+ * of the top ellipse. The ellipses span the full width; their height is a sixth of the box,
+ * at most a quarter of its width.
+ */
+export function cylinderPaths(box: Rect): { body: string; rim: string } {
+  const { x, y, w, h } = box;
+  const rx = w / 2;
+  const ry = Math.min(h / 6, w / 4);
+  const top = y + ry;
+  const bottom = y + h - ry;
+  return {
+    body: `M ${x} ${top} L ${x} ${bottom} A ${rx} ${ry} 0 0 0 ${x + w} ${bottom} L ${x + w} ${top} A ${rx} ${ry} 0 0 0 ${x} ${top} Z`,
+    rim: `M ${x} ${top} A ${rx} ${ry} 0 0 0 ${x + w} ${top}`,
+  };
+}
+
 /** Where a connector end sits: its point, or the named anchor of the object it is bound to. */
 export function endPoint(
   end: ConnectorEnd,
@@ -322,26 +348,28 @@ function inkPoints(object: Extract<WhiteboardObject, { type: "ink" }>) {
   }));
 }
 
+/**
+ * The box of `points`, exactly (zero size for one); null for none. A loop, not
+ * `Math.min(...list)`: an ink stroke may have more points than a call takes arguments.
+ */
+export function boxOfPoints(points: readonly Point[]): Rect | null {
+  return unionOf(points.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 })));
+}
+
 function pointsBounds(points: readonly Point[]): Rect | null {
-  if (!points.length) return null;
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return {
-    x,
-    y,
-    w: Math.max(Math.max(...xs) - x, 1),
-    h: Math.max(Math.max(...ys) - y, 1),
-  };
+  const box = boxOfPoints(points);
+  return box && { ...box, w: Math.max(box.w, 1), h: Math.max(box.h, 1) };
 }
 
 function unionOf(rects: readonly Rect[]): Rect | null {
   if (!rects.length) return null;
-  const x = Math.min(...rects.map((r) => r.x));
-  const y = Math.min(...rects.map((r) => r.y));
-  const right = Math.max(...rects.map((r) => r.x + r.w));
-  const bottom = Math.max(...rects.map((r) => r.y + r.h));
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const r of rects) {
+    x = Math.min(x, r.x);
+    y = Math.min(y, r.y);
+    right = Math.max(right, r.x + r.w);
+    bottom = Math.max(bottom, r.y + r.h);
+  }
   return { x, y, w: right - x, h: bottom - y };
 }
 

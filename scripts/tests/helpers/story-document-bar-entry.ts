@@ -12,4 +12,7 @@ export { appThemes, LIGHT_THEME } from "../../../src/themes/app-theme";
 export { updateExternalDocument } from "../../../src/state/external-documents";
 export { storyEditorActions } from "../../../src/story-editor/store";
 export { publishEditProblems } from "../../../src/shell/edit-problems-store";
-export { markdownTextStore } from "../../../src/managed/editing/use-managed-editing";
+export {
+  managedEditing,
+  markdownTextStore,
+} from "../../../src/managed/editing/use-managed-editing";

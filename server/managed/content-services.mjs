@@ -33,6 +33,7 @@ import {
   createSourceSelection,
   CONTENT_RENDERER,
   exactSource,
+  requireAuthoring,
   revisionDto,
   boundedMetadata,
   normalizeDiagramReference,
@@ -73,7 +74,13 @@ import {
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { pinnedBlockFacts } from "./block-pins.mjs";
-import { retiredWhiteboardIds, whiteboardProblem } from "./whiteboard-ids.mjs";
+import {
+  highestRetiredIds,
+  proveReturnedThings,
+  retiredWhiteboardIds,
+  returnedWhiteboardThings,
+  whiteboardProblem,
+} from "./whiteboard-ids.mjs";
 import {
   addMissingHeadingIds,
   diagnosticsInSent,
@@ -1118,6 +1125,24 @@ export function createContentServices(config) {
         });
         if (missingIcon) captured.referenceDiagnostics.push(missingIcon);
       }
+      // DG-533: a whiteboard save's retired IDs, from the head's stored ever-seen set (one
+      // row, never the history); a restore brings its revision back as it was. DG-534: less
+      // the ones the save proves it brings back for the same thing.
+      const retiredIds =
+        assetKind(h.d.kind)?.format === "whiteboard" && !options.restoreId
+          ? retiredWhiteboardIds(
+              await tx.revisions.whiteboardIds(h.d.headRevisionId),
+              h.r.yaml,
+            )
+          : [];
+      const returnedIds = await returnedWhiteboardIds(
+        tx,
+        actor,
+        state,
+        h,
+        input,
+        retiredIds,
+      );
       return {
         profile,
         h: { d: h.d, r: h.r },
@@ -1131,15 +1156,8 @@ export function createContentServices(config) {
         restore: options.restoreId ? inherited.r : null,
         baseDocumentIds,
         assetDocumentIds,
-        // DG-533: a whiteboard save's retired IDs, from the head's stored ever-seen set (one
-        // row, never the history); a restore brings its revision back as it was.
-        retiredIds:
-          assetKind(h.d.kind)?.format === "whiteboard" && !options.restoreId
-            ? retiredWhiteboardIds(
-                await tx.revisions.whiteboardIds(h.d.headRevisionId),
-                h.r.yaml,
-              )
-            : [],
+        retiredIds: retiredIds.filter((id) => !returnedIds.includes(id)),
+        returnedIds,
       };
     });
     const source = await sources.inspect(initial.captured, {
@@ -1190,6 +1208,42 @@ export function createContentServices(config) {
       policyMutation: Boolean(initial.profile?.ownerSubjectId),
     });
     return handle;
+  }
+  /**
+   * DG-534: the retired IDs a whiteboard save brings back for the same thing. An ID never comes
+   * to mean another thing, but a deleted thing may return (an undo, "Keep mine") when the save
+   * names an earlier revision of this board (`returnedFromRevisionIds`) that declares the ID for
+   * it: the same object type, or likewise a layout cell, an area or a step.
+   *
+   * Naming one takes what reading it takes (`history.read` and authoring, as getRevision). A
+   * revision of another document and an unknown one are the same `invalid-input`, as is the
+   * argument on any other kind. The named texts are read only when the save uses a retired ID,
+   * and no further than the last one is proved. Revisions are immutable and the save's head is
+   * checked again under its lock, so what is proved here still holds when the store writes.
+   */
+  async function returnedWhiteboardIds(tx, actor, state, h, input, retiredIds) {
+    const named = input.returnedFromRevisionIds;
+    if (named === undefined) return [];
+    if (assetKind(h.d.kind)?.format !== "whiteboard")
+      throw new StoreError("invalid-input");
+    requireAuthoring(h.f, actor, state.now, h.d.id);
+    if (named.length && !(await tx.revisions.allOf(h.d.id, named)))
+      throw new StoreError("invalid-input");
+    const open = returnedWhiteboardThings(input.yaml, retiredIds),
+      returned = [...open.keys()];
+    for (const revisionId of named) {
+      if (open.size === 0) break;
+      const f = await authorized(
+        tx,
+        actor,
+        state,
+        "history.read",
+        { kind: "document", id: h.d.id, revisionId },
+        { partial: true },
+      );
+      proveReturnedThings(open, f.revisions[revisionId].yaml);
+    }
+    return returned.filter((id) => !open.has(id));
   }
   async function checkBase(tx, actor, state, d, base, explicit) {
     if (!explicit) return [];
@@ -1276,6 +1330,20 @@ export function createContentServices(config) {
   }
   const lock = (tx, ids, actor, state) =>
     lockSourceDocuments(c, tx, ids, actor, state);
+  /**
+   * The revision a save, a restore or a save's replay answers. DG-534: a whiteboard's with
+   * `highestRetiredIds`, as getRevision answers it, so the browser's next new ID needs no read.
+   */
+  async function savedRevision(tx, d, r) {
+    const value = revisionDto(r);
+    if (assetKind(d.kind)?.format !== "whiteboard") return value;
+    return {
+      ...value,
+      highestRetiredIds: highestRetiredIds(
+        await tx.revisions.retiredWhiteboardIds(r.id, r.yaml),
+      ),
+    };
+  }
   async function prove(tx, actor, state, d) {
     const f = await authorized(tx, actor, state, "document.write", {
       kind: "document",
@@ -1562,6 +1630,7 @@ export function createContentServices(config) {
         diagnostics: data.diagnostics,
         reviewBasePublicationId: p.initial.base,
         restoredFromRevisionId: p.initial.restore?.id ?? null,
+        returnedWhiteboardIds: p.initial.returnedIds,
         dependencies: data.dependencies,
         overrideBases: data.overrideBases ?? [],
         manifest: data.manifest.version === 2 ? data.manifest : undefined,
@@ -1589,7 +1658,7 @@ export function createContentServices(config) {
       });
     const result = await prove(tx, actor, state, d);
     const saved = {
-      value: revisionDto(result.r),
+      value: await savedRevision(tx, result.d, result.r),
       etag: tags.aggregateEtag({
         tenantId: c.settings.tenantId,
         kind: "document",
@@ -1783,7 +1852,7 @@ export function createContentServices(config) {
     return {
       value: create
         ? documentDto(await withOwner(tx, c.settings.tenantId, d))
-        : revisionDto(f.revisions[revisionId]),
+        : await savedRevision(tx, d, f.revisions[revisionId]),
       etag: tags.aggregateEtag({
         tenantId: c.settings.tenantId,
         kind: "document",

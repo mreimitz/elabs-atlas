@@ -20,6 +20,8 @@ import {
   validateManagedModel,
 } from "./projections.mjs";
 import { compareExactTexts } from "./snapshot-assembly.mjs";
+import { assetKind } from "./asset-kinds.mjs";
+import { highestRetiredIds } from "./whiteboard-ids.mjs";
 import {
   draftAccess,
   effectiveDocumentAccess,
@@ -140,6 +142,24 @@ export function createHistoryServices(config) {
               : error;
           }
           projecting = false;
+          // DG-534: a whiteboard revision also answers how far its retired IDs (its stored
+          // ever-seen set less the IDs its text declares) were numbered, so the browser editor
+          // and MCP never hand one out again. Never the IDs: a copy's set holds IDs of its
+          // source's drafts, which a reader of the copy may never have read.
+          if (
+            assetKind(f.documents[args.documentId]?.kind)?.format ===
+            "whiteboard"
+          )
+            return {
+              ...revision,
+              author,
+              highestRetiredIds: highestRetiredIds(
+                await tx.revisions.retiredWhiteboardIds(
+                  args.revisionId,
+                  revision.yaml,
+                ),
+              ),
+            };
           return { ...revision, author };
         });
       } catch (error) {

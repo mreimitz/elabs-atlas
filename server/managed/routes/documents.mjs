@@ -121,16 +121,36 @@ const createDocument = protectedWrite(
 /**
  * POST /api/v1/documents/{documentId}/revisions: SaveRevision under the
  * document If-Match. 201 Revision with the updated document ETag.
+ * DG-534: an optional Idempotency-Key, DG-343's `content.save` key. A repeat
+ * with the same key and body replays the first revision (before the If-Match
+ * check, so a retry after a lost answer is never a stale save); the same key
+ * with another body is 409 idempotency-conflict. A keyed replay reports a
+ * past outcome and writes nothing, so it answers through history read, not
+ * the save's write check (lead decision 2026-12-06, DG-534).
  */
 const saveRevision = protectedWrite(
-  { status: 201, ifMatch: "required" },
-  async ({ actor, params, body, ifMatch, requestId, writes }) => {
+  {
+    status: 201,
+    ifMatch: "required",
+    idempotency: "optional",
+    mapError: keyedWriteError,
+  },
+  async ({
+    actor,
+    params,
+    body,
+    ifMatch,
+    requestId,
+    writes,
+    idempotencyKey,
+  }) => {
     const { value, etag } = await writes.saveRevision({
       actor,
       documentId: params.documentId,
       input: body,
       ifMatch,
       requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
     return { body: value, etag };
   },

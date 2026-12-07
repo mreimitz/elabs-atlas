@@ -202,7 +202,7 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
         id: d.id,
         version: String(d.version),
       });
-    const save = (who, d, yaml, services = content) =>
+    const save = (who, d, yaml, services = content, named = undefined) =>
       services.save({
         actor: who,
         documentId: d.id,
@@ -211,6 +211,7 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
           yaml,
           schemaVersion: "1",
           summary: "",
+          ...(named ? { returnedFromRevisionIds: named } : {}),
         },
         ifMatch: etag(d),
         requestId: randomUUID(),
@@ -292,10 +293,36 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
       "retired IDs: an ID an earlier revision used and the head no longer does is refused; a kept ID is not",
       async () => {
         let d = (await create(bob, board(3, "Ids"), "Ids")).value;
+        const firstRevision = d.headRevisionId;
         await save(bob, d, board(2, "Ids")); // n2 is retired here
         d = await doc(d.id);
         await save(bob, d, `${board(2, "Ids")}# kept\n`);
         d = await doc(d.id);
+        // DG-534: getRevision answers each revision's highest retired IDs, for the editor and MCP.
+        const history = createHistoryServices({
+          ...settings,
+          contentServices: content,
+        });
+        const read = (revisionId) =>
+          history.revisionWithAuthor({
+            actor: bob,
+            documentId: d.id,
+            revisionId,
+          });
+        assert.deepEqual((await read(d.headRevisionId)).highestRetiredIds, [
+          "n2",
+        ]);
+        assert.deepEqual((await read(firstRevision)).highestRetiredIds, []);
+        assert.equal(
+          (
+            await history.revision({
+              actor: bob,
+              documentId: d.id,
+              revisionId: d.headRevisionId,
+            })
+          ).highestRetiredIds,
+          undefined,
+        );
         const before = await counts();
         await assert.rejects(
           save(bob, d, board(3, "Ids")),
@@ -308,6 +335,190 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
             ),
         );
         assert.deepEqual(await counts(), before);
+      },
+    );
+
+    const reusedId = (id) => (e) =>
+      e.code === "invalid-content" &&
+      (e.storyProblems ?? []).length === 1 &&
+      e.storyProblems[0].code === "reused-id" &&
+      e.storyProblems[0].message.includes(`"${id}"`);
+    await t.test(
+      "DG-534 A, C: a deleted thing comes back under its ID when the save names a revision that declares it for the same thing; anything else is refused and nothing is stored",
+      async () => {
+        const made = (await create(bob, board(4, "Back"), "Back")).value;
+        const named = (ids, yaml) => async () =>
+          save(bob, await doc(made.id), yaml, content, ids);
+        const r0 = made.headRevisionId;
+        // Two deletes in separate saves; each save answers how high the retired IDs go.
+        const r1 = (await named(undefined, board(3, "Back"))()).value;
+        assert.deepEqual(r1.highestRetiredIds, ["n3"]);
+        const r2 = (await named(undefined, board(2, "Back"))()).value;
+        assert.deepEqual(r2.highestRetiredIds, ["n3"]);
+        const before = [await counts(), await headOf(made.id)];
+        const other = board(4, "Back")
+          .replace("id: n3, type: sticky", "id: n3, type: shape, shape: rect")
+          .replace("text: Note 3", "label: Note 3");
+        const area = `${board(3, "Back")}areas:\n  - { id: n3, title: Other, box: { x: 0, y: 0, w: 9, h: 9 } }\n`;
+        for (const [attempt, problem] of [
+          [named(undefined, board(3, "Back")), "n2"],
+          [named([r2.id], board(3, "Back")), "n2"],
+          [named([r1.id], board(4, "Back")), "n3"],
+          [named([r0], other), "n3"],
+          [named([r0], area), "n3"],
+        ])
+          await assert.rejects(attempt(), (e) => {
+            assert.equal(e.code, "invalid-content", problem);
+            return (e.storyProblems ?? []).some((p) =>
+              p.message.includes(`"${problem}"`),
+            );
+          });
+        await assert.rejects(
+          named([r1.id], board(4, "Back"))(),
+          reusedId("n3"),
+        );
+        assert.deepEqual([await counts(), await headOf(made.id)], before);
+        // Undone together: one revision declares both. Then redo, and undo again.
+        const back = (await named([r0], board(4, "Back"))()).value;
+        assert.deepEqual(back.highestRetiredIds, []);
+        assert.equal((await headOf(made.id)).yaml, board(4, "Back"));
+        await named(undefined, board(2, "Back"))();
+        const again = (await named([r1.id, back.id], board(4, "Back"))()).value;
+        assert.deepEqual(again.highestRetiredIds, []);
+        // The stored ever-seen set is what it was: nothing left it, nothing doubled.
+        assert.deepEqual(
+          (
+            await client.query(
+              "SELECT whiteboard_ids FROM revisions WHERE id=$1",
+              [again.id],
+            )
+          ).rows[0].whiteboard_ids,
+          ["n0", "n1", "n2", "n3"],
+        );
+      },
+    );
+
+    await t.test(
+      "DG-534 D: an unknown revision, another document's, another kind, a duplicate, nine and no UUID are refused alike, and nothing is stored; a reader names nothing",
+      async () => {
+        const made = (await create(bob, board(2, "Args"), "Args")).value;
+        const foreign = (await create(bob, board(2, "Foreign"), "Foreign"))
+          .value;
+        await save(bob, made, board(1, "Args"));
+        const diagram = (
+          await content.create({
+            actor: bob,
+            input: {
+              folderId: root.id,
+              title: "Not a board",
+              kind: "diagram",
+              yaml: 'diagram: "1"\nnodes:\n  - id: root\nedges: []\n',
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+        const before = [
+          await counts(),
+          await headOf(made.id),
+          await headOf(diagram.id),
+        ];
+        const own = made.headRevisionId;
+        const answers = [];
+        const refusedAs = async (d, yaml, ids) => {
+          await assert.rejects(
+            async () => save(bob, await doc(d.id), yaml, content, ids),
+            (e) => {
+              const { status, code, message } = publicError(writeError(e));
+              answers.push({ status, code, message });
+              return true;
+            },
+          );
+        };
+        // The text brings n1 back, then nothing: the answer is the same.
+        for (const yaml of [board(2, "Args"), board(1, "Args")]) {
+          await refusedAs(made, yaml, [foreign.headRevisionId]);
+          await refusedAs(made, yaml, [randomUUID()]);
+          await refusedAs(made, yaml, [own, foreign.headRevisionId]);
+          await refusedAs(made, yaml, [own, own]);
+          await refusedAs(made, yaml, ["n1"]);
+          await refusedAs(
+            made,
+            yaml,
+            Array.from({ length: 9 }, () => randomUUID()),
+          );
+        }
+        await refusedAs(
+          diagram,
+          'diagram: "1"\nnodes:\n  - id: other\nedges: []\n',
+          [diagram.headRevisionId],
+        );
+        assert.equal(answers.length, 13);
+        for (const answer of answers) assert.deepEqual(answer, answers[0]);
+        assert.equal(answers[0].status, 400);
+        assert.equal(answers[0].code, "invalid-request");
+        for (const who of [rita, oscar])
+          for (const ids of [[own], [foreign.headRevisionId]])
+            await assert.rejects(
+              async () =>
+                save(who, await doc(made.id), board(2, "Args"), content, ids),
+              (e) => ["forbidden", "not-found"].includes(e.code),
+            );
+        assert.deepEqual(
+          [await counts(), await headOf(made.id), await headOf(diagram.id)],
+          before,
+        );
+      },
+    );
+
+    await t.test(
+      "DG-534 H: a save that brings nothing back reads no earlier revision, named or not",
+      async () => {
+        const made = (await create(bob, board(3, "Cost"), "Cost")).value;
+        const sent = [];
+        const query = pg.Client.prototype.query;
+        const measured = async (yaml, named) => {
+          const d = await doc(made.id);
+          sent.length = 0;
+          pg.Client.prototype.query = function (config, ...rest) {
+            sent.push({
+              text: typeof config === "string" ? config : config?.text,
+              values: JSON.stringify(
+                (typeof config === "string" ? rest[0] : config?.values) ?? [],
+              ),
+            });
+            return query.call(this, config, ...rest);
+          };
+          try {
+            await save(bob, d, yaml, content, named);
+          } finally {
+            pg.Client.prototype.query = query;
+          }
+          return [...sent];
+        };
+        const first = made.headRevisionId;
+        await measured(board(2, "Cost"));
+        const plain = await measured(`${board(2, "Cost")}# 1\n`);
+        const membership = (q) =>
+          /document_id=\$1 AND id=ANY\(\$2::uuid\[\]\)/.test(q.text);
+        assert.ok(plain.length > 0, "the queries were seen");
+        assert.equal(plain.filter(membership).length, 0);
+        assert.ok(!plain.some((q) => q.values.includes(first)));
+        const unneeded = await measured(`${board(2, "Cost")}# 2\n`, [first]);
+        assert.equal(unneeded.filter(membership).length, 1);
+        assert.deepEqual(
+          unneeded.filter((q) => !membership(q)).map((q) => q.text),
+          plain.map((q) => q.text),
+        );
+        assert.ok(
+          !unneeded.some((q) => !membership(q) && q.values.includes(first)),
+          "the named text is not read",
+        );
+        const needed = await measured(board(3, "Cost"), [first]);
+        assert.ok(
+          needed.some((q) => !membership(q) && q.values.includes(first)),
+        );
       },
     );
 
@@ -324,8 +535,9 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
           [id],
         )
       ).rows[0].n;
-    // `base`, when given, is the publication the save is reviewed against (a rebase).
-    const saveDraft = async (id, yaml, base) => {
+    // `base`, when given, is the publication the save is reviewed against (a rebase);
+    // `named`, when given, the earlier revisions its returning objects come from.
+    const saveDraft = async (id, yaml, base, named) => {
       const r = await record(id);
       await content.save({
         actor: bob,
@@ -336,6 +548,7 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
           schemaVersion: "1",
           summary: "",
           ...(base === undefined ? {} : { reviewBasePublicationId: base }),
+          ...(named === undefined ? {} : { returnedFromRevisionIds: named }),
         },
         ifMatch: etag(r),
         requestId: randomUUID(),
@@ -771,7 +984,7 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
       async () => {
         const inherit = await folder("Inherit");
         // The original declares n0, n1 and n2, then deletes n2 (retired in its chain) and is
-        // published without it.
+        // published without it. A draft in between also held an ID of the author's own words.
         const made = (
           await content.create({
             actor: bob,
@@ -786,6 +999,10 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
             requestId: randomUUID(),
           })
         ).value;
+        await saveDraft(
+          made.id,
+          `${board(3, "Inherited")}  - { id: project-heron, type: sticky, box: { x: 0, y: 400, w: 160, h: 160 } }\n`,
+        );
         const original = await saveDraft(made.id, board(2, "Inherited"));
         await (
           await propose(original, original, null)
@@ -820,8 +1037,55 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
               [copyId],
             )
           ).rows[0].whiteboard_ids,
-          ["n0", "n1", "n2"],
+          ["n0", "n1", "n2", "project-heron"],
         );
+        // DG-534: a reader of the copy learns how high the source's numbering went, never the
+        // IDs of its drafts.
+        const answered = await createHistoryServices({
+          ...settings,
+          contentServices: content,
+        }).revisionWithAuthor({
+          actor: bob,
+          documentId: copyId,
+          revisionId: (await record(copyId)).headRevisionId,
+        });
+        assert.deepEqual(answered.highestRetiredIds, ["n2"]);
+        assert.doesNotMatch(JSON.stringify(answered), /project-heron/);
+      },
+    );
+
+    await t.test(
+      "DG-534: a board whose save brought an object back is proposed and approved as any other",
+      async () => {
+        const place = await folder("Returned");
+        const made = (
+          await content.create({
+            actor: bob,
+            input: {
+              folderId: place.id,
+              title: "Returned",
+              kind: "whiteboard",
+              yaml: board(3, "Returned"),
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+        const shown = await saveDraft(made.id, board(2, "Returned"));
+        await (
+          await propose(shown, shown, null)
+        )();
+        const published = (await record(made.id)).publicationId;
+        assert.ok(published);
+        const back = await saveDraft(made.id, board(3, "Returned"), published, [
+          made.headRevisionId,
+        ]);
+        await (
+          await propose(back, back, published)
+        )();
+        assert.notEqual((await record(made.id)).publicationId, published);
+        assert.equal((await headOf(made.id)).yaml, board(3, "Returned"));
       },
     );
 

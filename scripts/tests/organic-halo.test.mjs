@@ -23,6 +23,25 @@ test("the plan covers the sheet and the widest reach around it", () => {
   assert.equal(organicPlan([]), null);
 });
 
+test("a whiteboard's mask takes a coarser pixel over the same area (DG-534)", () => {
+  const fine = organicPlan([sheet]);
+  const coarse = organicPlan([sheet], { unit: 8 });
+  assert.equal(fine.unit, 4);
+  assert.equal(coarse.unit, 8);
+  assert.deepEqual([coarse.x, coarse.y], [fine.x, fine.y]);
+  assert.ok(coarse.width * coarse.unit >= fine.width * fine.unit - 8);
+  assert.ok(coarse.width * coarse.height * 3 < fine.width * fine.height);
+  // The same halo, sampled coarser: full on the sheet, gone past every reach.
+  const alpha = organicAlpha([sheet], coarse);
+  const at = (x, y) =>
+    alpha[
+      Math.floor((y - coarse.y) / coarse.unit) * coarse.width +
+        Math.floor((x - coarse.x) / coarse.unit)
+    ];
+  assert.equal(at(200, 280), 255);
+  assert.equal(at(200, 560 + ORGANIC_REACH * 1.62), 0);
+});
+
 test("full on the sheet, gone far away, wandering in between", () => {
   const plan = organicPlan([sheet]);
   const alpha = organicAlpha([sheet], plan);
@@ -108,6 +127,18 @@ const LAYOUTS = {
     { x: 0, y: 0, width: 200, height: 120 },
     { x: 200, y: 0, width: 200, height: 120 },
     { x: 200, y: 0, width: 200, height: 120 },
+  ],
+  // DG-534: a whiteboard keeps many objects in every row, so the mask also culls columns.
+  "a busy board: rows of stickies, a wide frame, connector ends": [
+    { x: -40, y: -40, width: 1400, height: 60 },
+    ...Array.from({ length: 48 }, (_, i) => ({
+      x: (i % 8) * 170 + (i % 3) * 7,
+      y: Math.floor(i / 8) * 150 + (i % 5) * 3,
+      width: 120 + (i % 4) * 10,
+      height: 90,
+    })),
+    { x: 1700, y: 300, width: 1, height: 1 },
+    { x: -500, y: 990, width: 1, height: 1 },
   ],
   "off-grid places": [
     { x: -313.25, y: 77.5, width: 256.75, height: 141.125 },

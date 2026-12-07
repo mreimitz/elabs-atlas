@@ -230,12 +230,19 @@ export function currentMode(): DocMode {
  * under the story page) draws its own diagram in the diagram store. That diagram is not the
  * document the bar's Edit, `E` and the mode belong to (DG-412 fallout: back from a diagram
  * scene, Edit opened nothing).
+ *
+ * A document route is the document it names. Its page installs that document in the diagram
+ * store only once it opens; until then (loading, or held because another document's edits are
+ * not saved) the store still holds the document before, whose Edit state (Done) is not this
+ * route's (DG-534: the bar kept the earlier whiteboard's Done over the next one's page).
  */
 export function shownDocumentKey(
   path: string | null = diagramStore.get().path,
   route: Route = parseRoute(window.location.hash),
 ): string {
-  return route.kind === "story" ? managedPath(route.id) : docKey(path);
+  if (route.kind === "story") return managedPath(route.id);
+  if (route.kind === "doc" && route.path !== null) return route.path;
+  return docKey(path);
 }
 
 /** `shownDocumentKey`, re-read when the shown diagram or the route changes. */

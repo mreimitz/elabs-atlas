@@ -86,6 +86,8 @@ gets the same marks the first time its tab is shown.
    be saved (the save failed, a conflict holds it, or the text cannot be saved) asks first: Keep
    editing stays; Leave returns to view mode and keeps the change as the draft, so the next Edit
    shows it again. Nothing is discarded.
+   On a whiteboard's canvas or Outline, `Esc` puts down the gesture, the tool and then the
+   selection, and never leaves edit mode; Done does.
 6. Presenting (the presentation view owns its own `Esc`).
 
 A story that is playing, a drilled-into view and a document's picture editing also wait for any
@@ -216,6 +218,64 @@ else to the top bar. The arrow keys move along the toolbar, `Enter` or `Space` r
 the selected words or the link under the caret, as the Link tool does (the shell's palette never
 takes a key typed into text). `Alt` `F10`, `Mod` `K` and `Esc` are bound by the editor
 (`src/document-editor/visual-editor.tsx`), not by the shell keymap.
+
+## Whiteboard editor
+
+While a whiteboard is edited (DG-534), its canvas binds these keys whenever it has the focus;
+they are listed in `SHORTCUTS` (`src/shell/keymap.ts`) with a `whiteboard-` ID and bound by the
+editor (`src/whiteboard/editor/editor-controller.ts`), not by the shell keymap. The one exception
+is `Shift` `Enter`, which an entry of the Outline panel binds while it has the focus. A key the canvas
+uses never reaches the shell; `E`, `P`, `L` and `/` keep their shell meaning, and `Esc` with
+nothing to cancel, no tool on and nothing selected backs out to the shell's next layer. While an
+object's text is being typed, every key is the text's: no tool letter acts, and `Esc` (or `Mod`
+`Enter`) leaves the text with the object still selected, as one undo step. `Mod` `Z` and `Mod`
+`Shift` `Z` undo and redo on the board (the rows at the top).
+
+A creation tool makes one object and hands back the Select tool. A click places the object at
+its default size, centred on the pointer; a drag draws its box. A double-click on empty canvas
+adds a sticky note with the caret in it.
+
+Without a pointer, `Enter` places the tool's object. A sticky note, a text and a shape go to the
+middle of the visible canvas at their default size, 16 units further right and down for as long
+as another object has that corner. A frame goes around the selection, else to the middle, and
+takes in what the same box drawn with the pointer would. A connector runs from the first selected
+object to the second; with one object selected it starts there and runs right to a free point;
+otherwise it is a free line in the middle. `F2` types the selected object's text whatever the
+tool. To pick objects in an order of your own, open the Outline panel: `Enter` on an entry selects
+that object and goes to the canvas, `Shift` `Enter` adds it to the selection or takes it out and
+stays on the entry. An entry of a locked object only shows its lock.
+
+| Keys                  | Second binding | What it does                                                                                                           |
+| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `V`                   |                | The Select tool                                                                                                        |
+| `H`                   |                | The Hand tool, to pan                                                                                                  |
+| `N`                   |                | The Sticky tool (a click places a note, a drag draws it)                                                               |
+| `T`                   |                | The Text tool                                                                                                          |
+| `R`                   |                | The Shape tool, with the shape picked last                                                                             |
+| `C`                   |                | The Connector tool (drawn from or to a shape, it binds to it)                                                          |
+| `F`                   |                | The Frame tool (drawn around objects, it takes them in)                                                                |
+| `Space`               |                | Hold for the Hand while another tool is on                                                                             |
+| `Enter`               |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
+| `Enter`               | `F2`           | With the Select tool, type the selected object's text (a double-click does too; Esc leaves it)                         |
+| `←` `→` `↑` `↓`       |                | Move the selection 8 units (with Shift, 1)                                                                             |
+| `Mod` `←` `→` `↑` `↓` |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                           |
+| `Mod` `A`             |                | Select everything that is not locked                                                                                   |
+| `Tab`                 | `Shift` `Tab`  | Select the next or the previous object                                                                                 |
+| `Shift` `Enter`       |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                             |
+| `Esc`                 |                | Cancel a drag, then go back to the Select tool, then clear the selection                                               |
+| `Mod` `D`             |                | Duplicate the selection, 16 units to the side                                                                          |
+| `Delete`              | `Backspace`    | Delete the selection                                                                                                   |
+| `Mod` `G`             |                | Group the selection                                                                                                    |
+| `Mod` `Shift` `G`     |                | Ungroup the selected groups                                                                                            |
+| `]`                   |                | Bring the selection forward                                                                                            |
+| `[`                   |                | Send the selection backward                                                                                            |
+| `Mod` `]`             |                | Bring the selection to the front                                                                                       |
+| `Mod` `[`             |                | Send the selection to the back                                                                                         |
+| `Mod` `0`             |                | Zoom to fit the board                                                                                                  |
+| `Mod` `1`             |                | Zoom to 100 %                                                                                                          |
+| `Mod` `+`             |                | Zoom in                                                                                                                |
+| `Mod` `-`             |                | Zoom out                                                                                                               |
+| `Shift` `F10`         | `Menu`         | Open the menu of the selection, else of the board                                                                      |
 
 ## Stories
 

@@ -219,6 +219,7 @@ import {
 } from "./document-labels";
 import { useLoadPhase } from "./load-phase"; // DG-285
 import { WhiteboardView } from "../whiteboard/whiteboard-view"; // DG-533
+import { ManagedWhiteboard } from "../whiteboard/editor/managed-whiteboard"; // DG-534
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
@@ -1044,6 +1045,8 @@ export function ManagedDocumentPage({
   // DG-190: the Inspector and the Details panel never stay open together.
   useEffect(() => bindExclusivePanels(id), [id]);
 
+  // DG-534: a phone only reads (a whiteboard is edited on a larger screen).
+  const phone = useIsMobile();
   // Not editable: held in view mode, the reason in place of Edit. A conflict waits for a
   // decision that only the edit view offers.
   useEffect(() => {
@@ -1059,11 +1062,11 @@ export function ManagedDocumentPage({
             }
           : { mode: "view", reason: readOnlyReason },
       );
-    // DG-533: a whiteboard is read only until its editor arrives (DG-534).
-    else if (document?.kind === "whiteboard")
+    // DG-534: a phone reads a whiteboard; its editor needs a larger screen.
+    else if (document?.kind === "whiteboard" && phone)
       modeActions.lockMode(path, {
         mode: "view",
-        reason: WHITEBOARD_LABELS.viewOnly,
+        reason: WHITEBOARD_LABELS.phoneViewOnly,
       });
     else if (saveStatus === "conflict")
       modeActions.lockMode(path, {
@@ -1079,6 +1082,7 @@ export function ManagedDocumentPage({
     path,
     labels,
     document?.kind,
+    phone,
   ]);
   useEffect(() => () => modeActions.lockMode(path, null), [path]);
 
@@ -1211,7 +1215,6 @@ export function ManagedDocumentPage({
     !shownHere && (state.kind === "loading" || state.kind === "ready"),
     `${id}:${attempt}`,
   );
-  const phone = useIsMobile();
   // DG-205: the embedded assets of a page really shown count as viewed (source embed:<page>).
   useEmbedViews(references, shownHere && !canvasOnly);
   useSaveShortcut(shownHere && !canvasOnly && Boolean(permissions?.edit));
@@ -1434,13 +1437,24 @@ export function ManagedDocumentPage({
           />
         ) : (document?.kind ?? listedKind) === "whiteboard" ? (
           // DG-533: the read-only board view; a reader without access gets the ordinary page.
+          // DG-534: an author in edit mode gets the editor on the held text.
           <div
             data-slot="whiteboard-page"
             className="relative flex min-h-0 min-w-0 flex-1"
           >
             {shownHere && head ? (
-              <WhiteboardView
-                state={{ status: "ready", text: head.yaml }}
+              <ManagedWhiteboard
+                path={path}
+                savedText={head.yaml}
+                highestRetiredIds={head.highestRetiredIds}
+                editing={
+                  mode === "edit" &&
+                  Boolean(permissions?.edit) &&
+                  readOnlyReason === null &&
+                  !published &&
+                  !phone
+                }
+                title={document?.title}
                 onRetry={() => setAttempt((n) => n + 1)}
               />
             ) : state.kind === "error" && state.failure === "failed" ? (

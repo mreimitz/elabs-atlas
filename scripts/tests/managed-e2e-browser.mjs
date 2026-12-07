@@ -441,6 +441,8 @@ import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
 import { runSourceEditorRecoveryWalk } from "./managed-source-editor-recovery-walk.mjs";
 import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
+import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mjs";
+import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
@@ -98206,6 +98208,27 @@ async function whiteboardCreateWalk(origin, people) {
   });
 }
 
+/** DG-534 E7 to E10: a whiteboard's save going wrong (failure, conflict, lost answer, access withdrawn). */
+async function whiteboardRecoveryWalk(origin, people) {
+  await runWhiteboardRecoveryWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    folderPrincipal,
+    ownPrincipal,
+    headOf,
+    personalRootId,
+    light: LIGHT,
+    dark: DARK,
+    routedFailureHeader: ROUTED_FAILURE_HEADER,
+  });
+}
+
 /**
  * DG-554, DG-555: an author creates a chart from the Create dialog's chart step (questions, form
  * cards, search, arrangements, pasted data with Fits your data) into an empty folder; it opens
@@ -102438,6 +102461,28 @@ function walkSteps(origin) {
     admin(trashSearchWalk),
     // DG-533: create a whiteboard (K14) and read one on a touch phone (K15).
     adminAndReader(whiteboardCreateWalk),
+    // DG-534: a whiteboard's save states in the browser (E7 to E10).
+    authorAndAdmin(whiteboardRecoveryWalk),
+    step(whiteboardEditWalk, async (w) =>
+      whiteboardEditWalk(origin, {
+        ...(await author(w)),
+        ...(await w.admin()),
+        api: apiRaw,
+        check,
+        record,
+        verify,
+        shot,
+        wearTheme,
+        keepTheme,
+        restoreTheme,
+        folderPrincipal,
+        ownPrincipal,
+        headOf,
+        personalRootId,
+        light: LIGHT,
+        dark: DARK,
+      }),
+    ),
     admin(chartCreateWalk),
     admin(chartInsertWalk),
     admin(chartPlaceWalk),

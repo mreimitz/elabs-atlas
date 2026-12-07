@@ -1,0 +1,1583 @@
+/**
+ * DG-534: the editor's gestures and keys, React free. The component turns DOM events into calls
+ * here (points already in board units), and this module keeps the gesture in progress, shows its
+ * geometry through the store's preview (no commit per frame), and ends every gesture in exactly
+ * one edit command and one history step.
+ *
+ * Tools (`setTool`, the letters V H N T R C F): Select and Hand, and the creation tools, which
+ * make one object by a click (default size), a drag (its box) or Enter (`place`: the view's
+ * centre, or the selection for a frame and a connector), select it and hand back Select.
+ * Text editing (`beginText`, `finishText`) is one history step per typing session. Keys reach
+ * `onKey` only while the canvas itself has focus (the component checks), so a letter typed into
+ * a text field never reaches it; E, P, L and `/` are never used here and stay the shell's.
+ *
+ * Camera memory: only a person's gesture (pointer, wheel, keys) reports the camera to
+ * `host.onCameraMoved`; an automatic fit does not, so a board filled after it was first seen
+ * fits again.
+ *
+ * Touch and stylus (item "Pointer, touch and stylus"): a tap selects (on release, so a tap that
+ * becomes a pinch selects nothing), a drag on an object moves it, a one-finger drag on empty
+ * canvas pans (or draws the marquee when the tool row's toggle is on), two fingers pan and
+ * pinch-zoom, and a finger resting `LONG_PRESS_MS` opens the context menu (`host.openMenu`). A
+ * second finger cancels whatever the first one started; fingers left down after a pinch or a
+ * long-press do nothing until all are lifted. A press becomes a drag past `DRAG_THRESHOLD` (4 px)
+ * with a mouse or a pen and `TOUCH_DRAG_THRESHOLD` (8 px) with a finger. A pen is a mouse; while
+ * one is in range, touches are a resting palm and are ignored.
+ *
+ * Context menu (`menuTargetAt`, `menuApplies`, `menuRun`): what a right-click, a long-press or
+ * Shift+F10 acts on, and its entries; an entry with a key runs that key's own path here, so the
+ * two cannot differ and each is one history step.
+ */
+import type { ResizeHandle } from "../../spec/whiteboard-geometry.mjs";
+import type { EditOptions, EditResult } from "../../spec/whiteboard-edit.mjs";
+import {
+  arrange,
+  connect,
+  declaredIds,
+  frame as frameCommand,
+  group,
+  insertObjects,
+  ungroup,
+  updateObjects,
+  type ArrangeTarget,
+  type ConnectEnd,
+  type NewObject,
+} from "../../spec/whiteboard-edit.mjs";
+import {
+  boundsOf,
+  unitBounds,
+  unitOf,
+} from "../../spec/whiteboard-geometry.mjs";
+import { declaredThings } from "../../spec/whiteboard-ids.mjs";
+import type {
+  Point,
+  Rect,
+  ShapeKind,
+  WhiteboardBoard,
+} from "../../spec/whiteboard-source.mjs";
+import { createHistory, type History } from "../history";
+import { noteThings } from "../returned-things";
+import {
+  fitTransform,
+  glideAt,
+  panBy,
+  revealTransform,
+  pinchTransform,
+  wheelFactor,
+  zoomAt,
+  ZOOM_STEP,
+  type ViewTransform,
+} from "../view-transform";
+import {
+  DEFAULT_SIZE,
+  bindTargetAt,
+  connectableBox,
+  creationBox,
+  frameAround,
+  frameFor,
+  freeBox,
+  isCreationTool,
+  textFieldOf,
+  textObjectAt,
+  TOOLS,
+  type CreationTool,
+  type EditorTool,
+} from "./editor-tools";
+// The row's tools and the shape menu, for the tests that read them through the controller.
+export { SHAPE_KINDS, TOOLS } from "./editor-tools";
+import {
+  ARROW_FINE,
+  ARROW_STEP,
+  DRAG_THRESHOLD,
+  LONG_PRESS_MS,
+  TOUCH_DRAG_THRESHOLD,
+  allSelection,
+  aspectFor,
+  clickSelection,
+  dragRect,
+  duplicateCommand,
+  marqueeMode,
+  marqueeSelection,
+  moveCommand,
+  movePatches,
+  movePlan,
+  outlineUnits,
+  removeCommand,
+  resizeCommand,
+  resizePlan,
+  type ResizePlan,
+} from "./editor-commands";
+import { EDITOR_LABELS } from "./editor-labels";
+import type { EditorStore } from "./editor-store";
+
+/** One pointer event as the controller reads it. */
+export interface PointerInput {
+  /** Where the pointer is, in board units. */
+  point: Point;
+  /** Where the pointer is, in screen pixels relative to the canvas. */
+  screen: Point;
+  button: number;
+  shift: boolean;
+  /** Command on a Mac, Control elsewhere. */
+  mod: boolean;
+  alt: boolean;
+  /** The resize handle under the pointer, when the press starts on one. */
+  handle?: ResizeHandle | null;
+  /** `mouse` (when absent), `pen` or `touch`, as the DOM's `pointerType` says. */
+  pointerType?: string;
+  /** The DOM's `pointerId` (fingers are told apart by it); 1 when absent. */
+  pointerId?: number;
+}
+
+export interface KeyInput {
+  key: string;
+  shift: boolean;
+  mod: boolean;
+  alt: boolean;
+}
+
+export interface EditorHost {
+  /** The new source text after a command (the save loop takes it). */
+  onChange(text: string): void;
+  /**
+   * The server's highest deleted ID per prefix: new IDs are numbered above them. Only avoided,
+   * never validated: in a save conflict they are the other person's, and the text here may still
+   * hold one.
+   */
+  retiredIds?(): Iterable<string>;
+  /** How long a lock badge shows; the timer is the host's (tests pass their own). */
+  later?(callback: () => void, ms: number): unknown;
+  /** A person moved the camera (pointer, wheel or key): the session remembers it. */
+  onCameraMoved?(camera: ViewTransform): void;
+  /**
+   * The size in pixels of the canvas's visible part, from its top-left corner (the Outline panel
+   * takes the rest): fit, the outline's pick, 100 %, key zoom and Enter's placing use it.
+   */
+  viewport?(): { width: number; height: number } | undefined;
+  /** Milliseconds a zoom-to-fit animates (`--t-slow`), 0 under reduced motion. */
+  fitMs?(): number;
+  /** One animation frame; tests and hosts without frames may omit it (the move is then instant). */
+  frame?(callback: (now: number) => void): unknown;
+  /** Calls `callback` after `ms` unless the returned stop runs first (the long-press timer). */
+  timer?(callback: () => void, ms: number): () => void;
+  /** A long-press asks for the context menu at `screen` (canvas pixels), over board `point`. */
+  openMenu?(screen: Point, point: Point): void;
+}
+
+type Gesture =
+  | {
+      kind: "press";
+      start: Point;
+      startScreen: Point;
+      unit: string | null;
+      additive: boolean;
+      startSelection: readonly string[];
+      /** A finger: the selection waits for the release (a tap) or the drag. */
+      touch: boolean;
+      /** Locked objects under a finger's press, flashed when the tap ends. */
+      lockedHit: readonly string[];
+    }
+  | {
+      kind: "move";
+      start: Point;
+      movable: string[];
+      locked: string[];
+      startSelection: readonly string[];
+      dx: number;
+      dy: number;
+    }
+  | {
+      kind: "marquee";
+      start: Point;
+      additive: boolean;
+      startSelection: readonly string[];
+      units: readonly string[];
+      lockedIds: readonly string[];
+    }
+  | {
+      kind: "resize";
+      start: Point;
+      handle: ResizeHandle;
+      units: readonly string[];
+      plan: ResizePlan | null;
+      /** A finger's resize waits for `TOUCH_DRAG_THRESHOLD` px (a tap on a handle writes nothing). */
+      waitFrom: Point | null;
+    }
+  | { kind: "pan"; last: Point }
+  | {
+      kind: "pinch";
+      start: ViewTransform;
+      a: { id: number; at: Point };
+      b: { id: number; at: Point };
+    }
+  | {
+      kind: "create";
+      tool: CreationTool;
+      start: Point;
+      startScreen: Point;
+      end: Point | null;
+      slop: number;
+    };
+
+/** What the context menu acts on (`menuTargetAt`). */
+export interface BoardMenuTarget {
+  kind: "board-object" | "board-selection" | "board-canvas";
+  /** The units the entries act on: the selection, or the one locked object pressed. */
+  ids: readonly string[];
+  /** Where the menu opened, in board units (Add sticky here). */
+  point: Point;
+  /** The pressed object is locked: the menu offers Unlock only. */
+  locked: boolean;
+}
+
+/** The context menu's entries (`EDITOR_LABELS.menu` names them, `BOARD_MENU` orders them). */
+export type BoardMenuCommand =
+  | "edit-text"
+  | "duplicate"
+  | "delete"
+  | "group"
+  | "ungroup"
+  | "forward"
+  | "backward"
+  | "front"
+  | "back"
+  | "lock"
+  | "unlock"
+  | "add-sticky"
+  | "add-text"
+  | "select-all"
+  | "fit";
+
+/** The key each keyed entry runs through `onKey` (the keyboard map's own path). */
+const MENU_KEYS: Partial<Record<BoardMenuCommand, KeyInput>> = {
+  duplicate: { key: "d", shift: false, mod: true, alt: false },
+  delete: { key: "Delete", shift: false, mod: false, alt: false },
+  group: { key: "g", shift: false, mod: true, alt: false },
+  ungroup: { key: "g", shift: true, mod: true, alt: false },
+  forward: { key: "]", shift: false, mod: false, alt: false },
+  backward: { key: "[", shift: false, mod: false, alt: false },
+  front: { key: "]", shift: false, mod: true, alt: false },
+  back: { key: "[", shift: false, mod: true, alt: false },
+  "select-all": { key: "a", shift: false, mod: true, alt: false },
+  fit: { key: "0", shift: false, mod: true, alt: false },
+};
+
+const defaultTimer = (callback: () => void, ms: number) => {
+  const handle = setTimeout(callback, ms);
+  return () => clearTimeout(handle);
+};
+
+export type { EditorTool };
+
+/** How long a lock badge flashes: `--t-slow`. */
+export const FLASH_MS = 200;
+
+const union = (a: readonly string[], b: readonly string[]) => [
+  ...new Set([...a, ...b]),
+];
+
+export class EditorController {
+  readonly history: History = createHistory();
+  private gesture: Gesture | null = null;
+  /** Locked units the last marquee or Select all left out (they are named after a move). */
+  private leftLocked: readonly string[] = [];
+  /** Every ID any text in this session declared (`declaredIds`): new IDs never reuse one. */
+  private seen = new Set<string>();
+  /** Fingers down, by pointer ID, at their last canvas point. */
+  private touches = new Map<number, Point>();
+  /** The pointer driving the one-pointer gesture in progress. */
+  private owner: number | null = null;
+  private ownerTouch = false;
+  /** A pen hovers or touches the canvas: touches are a palm. */
+  private penNear = false;
+  /** Fingers left down after a pinch or a long-press do nothing until all are lifted. */
+  private spent = false;
+  private stopLongPress: (() => void) | null = null;
+
+  constructor(
+    readonly store: EditorStore,
+    private host: EditorHost,
+  ) {}
+
+  setHost(host: EditorHost): void {
+    this.host = host;
+  }
+
+  // ── Tools ────────────────────────────────────────────────────────────────
+
+  /** The active tool (the store's tool channel holds it for the tool row and the cursor). */
+  get tool(): EditorTool {
+    return this.store.getTool().tool;
+  }
+
+  /** Picks a tool; `shape` also picks the shape the Shape tool makes from now on. */
+  setTool(tool: EditorTool, shape?: ShapeKind): void {
+    this.cancel();
+    this.store.setTool(shape ? { tool, shape } : { tool });
+    if (tool !== "select") this.store.setHover(null);
+  }
+
+  /** Space held or let go: the Hand acts while it is down, whatever the tool. */
+  setSpaceHand(down: boolean): void {
+    this.store.setTool({ spaceHand: down });
+  }
+
+  // ── Text ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Takes a text from outside (the first load, the server, "Use theirs", a restored version). The
+   * text the editor already shows is ignored: that is how its own edit comes back from the host.
+   * Any other text is taken, also one this editor wrote earlier, and clears the history, since an
+   * undo must never write back over someone else's revision.
+   */
+  load(text: string): void {
+    if (text === this.store.text) return;
+    this.cancel();
+    this.history.clear();
+    this.take(text);
+  }
+
+  /** The store reads `text`; its IDs are remembered, and what they name (returned-things.ts). */
+  private take(text: string): void {
+    if (this.store.setText(text))
+      noteThings(text, declaredThings(this.store.board));
+    this.rememberIds(declaredIds(this.store.board));
+  }
+
+  /** New IDs never reuse one of `ids`. */
+  rememberIds(ids: Iterable<string>): void {
+    for (const id of ids) this.seen.add(id);
+  }
+
+  private options(): EditOptions {
+    return {
+      avoidIds: [...this.seen, ...(this.host.retiredIds?.() ?? [])],
+    };
+  }
+
+  /**
+   * Applies one command result as one history step. A refusal shows its line in the status and
+   * changes nothing. Returns whether the text changed.
+   */
+  run(label: string, result: EditResult, select?: readonly string[]): boolean {
+    if (!result.ok) {
+      this.store.setStatus(result.detail);
+      return false;
+    }
+    if (!result.changed) return false;
+    const before = this.store.text;
+    this.history.record({ label, before, after: result.text });
+    this.commit(result.text);
+    if (select) this.store.setSelection(select);
+    return true;
+  }
+
+  private commit(text: string): void {
+    this.take(text);
+    this.host.onChange(text);
+  }
+
+  undo(): void {
+    this.cancel();
+    const entry = this.history.undo();
+    if (!entry) {
+      this.store.setStatus(EDITOR_LABELS.nothingToUndo);
+      return;
+    }
+    this.commit(entry.before);
+    this.store.setStatus(EDITOR_LABELS.undone(entry.label));
+  }
+
+  redo(): void {
+    this.cancel();
+    const entry = this.history.redo();
+    if (!entry) {
+      this.store.setStatus(EDITOR_LABELS.nothingToRedo);
+      return;
+    }
+    this.commit(entry.after);
+    this.store.setStatus(EDITOR_LABELS.redone(entry.label));
+  }
+
+  // ── Selection ────────────────────────────────────────────────────────────
+
+  select(units: readonly string[]): void {
+    this.leftLocked = [];
+    this.store.setSelection(units);
+  }
+
+  selectAll(): void {
+    const board = this.store.board;
+    if (!board) return;
+    const result = allSelection(board);
+    this.store.setSelection(result.ids);
+    this.leftLocked = result.excluded
+      .filter((e) => e.reason === "locked")
+      .map((e) => e.id);
+    this.flash(this.leftLocked);
+  }
+
+  private flash(ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    this.store.setFlash(ids);
+    const later = this.host.later ?? ((cb, ms) => setTimeout(cb, ms));
+    later(() => this.store.setFlash([]), FLASH_MS);
+  }
+
+  // ── Camera ───────────────────────────────────────────────────────────────
+
+  /** The camera that shows the whole board in `width` by `height`; null without a board. */
+  private fitted(width: number, height: number): ViewTransform | null {
+    const board = this.store.view;
+    if (!board || width <= 0 || height <= 0) return null;
+    const items = this.store.drawnItems();
+    const home =
+      board.overview ?? (items.length > 0 ? boundsOfItems(this.store) : null);
+    return fitTransform(home, width, height);
+  }
+
+  /** The automatic fit on open: instant, and not remembered (it is no person's choice). */
+  fit(width: number, height: number): void {
+    const camera = this.fitted(width, height);
+    if (camera) this.store.setCamera(camera);
+  }
+
+  /** A camera a person asked for: shown and remembered. */
+  private moveCamera(camera: ViewTransform): void {
+    this.animation += 1;
+    this.store.setCamera(camera);
+    this.host.onCameraMoved?.(camera);
+  }
+
+  private animation = 0;
+
+  /**
+   * Mod+0: the board fits, the viewport animating over `--t-slow` (instant under reduced motion
+   * or without animation frames). The end camera is remembered; a later gesture stops it.
+   */
+  zoomToFit(): void {
+    const size = this.host.viewport?.();
+    const target = size ? this.fitted(size.width, size.height) : null;
+    if (target) this.glideTo(target);
+  }
+
+  /**
+   * D2c-2: the outline's pick. The object's unit (its outermost group, as a click selects) becomes
+   * the selection and the camera glides to show it (`revealTransform`: no move when it is in view
+   * already; instant under reduced motion). A locked unit is not selectable: its lock badge
+   * flashes, the selection stays, and the camera still shows it. Returns the selected unit.
+   */
+  reveal(id: string): string | null {
+    const board = this.store.board;
+    if (!board) return null;
+    const unit = unitOf(board, id) ?? id;
+    const selectable = allSelection(board).ids.includes(unit);
+    if (selectable) this.select([unit]);
+    else this.flash([unit]);
+    this.show(board, unit);
+    return selectable ? unit : null;
+  }
+
+  /**
+   * The outline's Shift+Enter and Shift+click: the object's unit joins the selection as its last
+   * (the order of picking is the direction Enter draws a connector in) and is brought into view,
+   * or leaves the selection. A locked unit does what `reveal` does with it.
+   */
+  toggle(id: string): void {
+    const board = this.store.board;
+    if (!board) return;
+    const unit = unitOf(board, id) ?? id;
+    const selection = this.store.getSelection();
+    if (selection.includes(unit)) {
+      this.select(selection.filter((other) => other !== unit));
+      return;
+    }
+    if (allSelection(board).ids.includes(unit))
+      this.select([...selection, unit]);
+    else this.flash([unit]);
+    this.show(board, unit);
+  }
+
+  /** Glides the camera to `unit`; no move when the visible canvas shows it already. */
+  private show(board: WhiteboardBoard, unit: string): void {
+    this.showRect(unitBounds(this.store.view ?? board, unit));
+  }
+
+  private showRect(bounds: Rect | null): void {
+    const size = this.host.viewport?.();
+    if (!bounds || !size || size.width <= 0 || size.height <= 0) return;
+    const camera = this.store.getCamera();
+    const target = revealTransform(camera, bounds, size.width, size.height);
+    if (target !== camera) this.glideTo(target);
+  }
+
+  /** A camera move a person asked for, gliding over `--t-slow` (instant without frames). */
+  private glideTo(target: ViewTransform): void {
+    const ms = this.host.fitMs?.() ?? 0;
+    const frame = this.host.frame;
+    if (ms <= 0 || !frame) {
+      this.moveCamera(target);
+      return;
+    }
+    const from = this.store.getCamera();
+    const run = (this.animation += 1);
+    this.host.onCameraMoved?.(target);
+    let start: number | null = null;
+    const step = (now: number) => {
+      if (run !== this.animation) return;
+      start ??= now;
+      const t = Math.min(1, (now - start) / ms);
+      this.store.setCamera(glideAt(from, target, t));
+      if (t < 1) frame(step);
+    };
+    frame(step);
+  }
+
+  /** Mod+1 (100 %) and Mod+plus and minus: zoom about the canvas's centre. */
+  zoomBy(factor: number | "actual"): void {
+    const size = this.host.viewport?.();
+    if (!size) return;
+    const camera = this.store.getCamera();
+    const centre = { x: size.width / 2, y: size.height / 2 };
+    this.moveCamera(
+      zoomAt(camera, centre, factor === "actual" ? 1 / camera.k : factor),
+    );
+  }
+
+  /** The wheel pans; with Mod (or a trackpad pinch, which arrives as Control) it zooms at `at`. */
+  wheel(dx: number, dy: number, mod: boolean, at: Point): void {
+    const camera = this.store.getCamera();
+    this.moveCamera(
+      mod ? zoomAt(camera, at, wheelFactor(dy)) : panBy(camera, -dx, -dy),
+    );
+  }
+
+  /** The middle of the visible canvas, in board units. */
+  private viewCentre(): Point {
+    const size = this.host.viewport?.() ?? { width: 0, height: 0 };
+    return this.toBoard({ x: size.width / 2, y: size.height / 2 });
+  }
+
+  toBoard(screen: Point): Point {
+    const { x, y, k } = this.store.getCamera();
+    return { x: (screen.x - x) / k, y: (screen.y - y) / k };
+  }
+
+  // ── Pointer ──────────────────────────────────────────────────────────────
+
+  get busy(): boolean {
+    return this.gesture !== null;
+  }
+
+  pointerDown(input: PointerInput): void {
+    const board = this.store.board;
+    if (!board) return;
+    const id = input.pointerId ?? 1;
+    const touch = input.pointerType === "touch";
+    if (input.pointerType === "pen") {
+      this.penNear = true;
+      // A palm that landed before the pen: what it started is undone.
+      if (this.touches.size > 0) this.dropTouches();
+    }
+    if (touch) {
+      if (this.penNear) return;
+      this.store.setTool({ touch: true });
+      this.touches.set(id, input.screen);
+      if (this.touches.size === 2 && !this.spent) {
+        this.startPinch();
+        return;
+      }
+      if (this.touches.size > 1 || this.spent) return;
+    } else if (this.gesture && this.owner !== id) return;
+    this.owner = id;
+    this.ownerTouch = touch;
+    if (input.button === 1) {
+      // As for the Hand below: a zoom-to-fit still gliding stops here.
+      this.animation += 1;
+      this.gesture = { kind: "pan", last: input.screen };
+      return;
+    }
+    if (input.button !== 0) return;
+    const { tool, spaceHand } = this.store.getTool();
+    if (tool === "hand" || spaceHand) {
+      // A pan takes the camera: a zoom-to-fit still gliding stops here.
+      this.animation += 1;
+      this.gesture = { kind: "pan", last: input.screen };
+      this.store.setTool({ panning: true });
+      return;
+    }
+    if (isCreationTool(tool)) {
+      this.store.setHover(null);
+      this.gesture = {
+        kind: "create",
+        tool,
+        start: input.point,
+        startScreen: input.screen,
+        end: null,
+        slop: touch ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD,
+      };
+      return;
+    }
+    const selection = this.store.getSelection();
+    if (input.handle && selection.length > 0) {
+      this.gesture = {
+        kind: "resize",
+        start: input.point,
+        handle: input.handle,
+        units: selection,
+        plan: null,
+        waitFrom: touch ? input.screen : null,
+      };
+      this.store.setTransforming(true);
+      return;
+    }
+    const additive = !touch && (input.shift || input.mod);
+    const hit = clickSelection(board, input.point);
+    const unit = hit.ids[0] ?? null;
+    const lockedHit = unit ? [] : hit.excluded.map((e) => e.id);
+    // A finger's selection waits for the tap or the drag: a press that becomes a pinch or a
+    // long-press must not have changed it.
+    if (!touch) {
+      this.flash(lockedHit);
+      if (unit) {
+        if (additive)
+          this.select(
+            selection.includes(unit)
+              ? selection.filter((id) => id !== unit)
+              : union(selection, [unit]),
+          );
+        else if (!selection.includes(unit)) this.select([unit]);
+      }
+    }
+    this.gesture = {
+      kind: "press",
+      start: input.point,
+      startScreen: input.screen,
+      unit,
+      additive,
+      startSelection: selection,
+      touch,
+      lockedHit,
+    };
+    if (touch) this.armLongPress();
+  }
+
+  pointerMove(input: PointerInput): void {
+    const board = this.store.board;
+    const id = input.pointerId ?? 1;
+    const touch = input.pointerType === "touch";
+    if (input.pointerType === "pen") this.penNear = true;
+    if (!board) return;
+    if (touch) {
+      if (this.penNear || !this.touches.has(id)) return;
+      this.touches.set(id, input.screen);
+      if (this.gesture?.kind === "pinch") {
+        this.pinchMove();
+        return;
+      }
+      if (this.spent) return;
+    }
+    const gesture = this.gesture;
+    if (!gesture) {
+      if (touch) return;
+      if (this.tool !== "select" || this.store.getTool().spaceHand) return;
+      const hit = clickSelection(board, input.point).ids[0] ?? null;
+      this.store.setHover(
+        hit && !this.store.getSelection().includes(hit) ? hit : null,
+      );
+      return;
+    }
+    if (this.owner !== null && id !== this.owner) return;
+    switch (gesture.kind) {
+      case "pinch":
+        return;
+      case "pan": {
+        const camera = this.store.getCamera();
+        this.store.setCamera(
+          panBy(
+            camera,
+            input.screen.x - gesture.last.x,
+            input.screen.y - gesture.last.y,
+          ),
+        );
+        gesture.last = input.screen;
+        return;
+      }
+      case "create": {
+        const distance = Math.hypot(
+          input.screen.x - gesture.startScreen.x,
+          input.screen.y - gesture.startScreen.y,
+        );
+        if (gesture.end === null && distance < gesture.slop) return;
+        gesture.end = input.point;
+        if (gesture.tool === "connector")
+          this.store.setDraft(null, { from: gesture.start, to: input.point });
+        else this.store.setDraft(dragRect(gesture.start, input.point));
+        return;
+      }
+      case "press": {
+        const distance = Math.hypot(
+          input.screen.x - gesture.startScreen.x,
+          input.screen.y - gesture.startScreen.y,
+        );
+        if (distance < (gesture.touch ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD))
+          return;
+        this.clearLongPress();
+        this.store.setHover(null);
+        if (gesture.touch && gesture.unit) {
+          // A finger dragging an object: it is selected now, then moved.
+          if (!this.store.getSelection().includes(gesture.unit))
+            this.select([gesture.unit]);
+        } else if (gesture.touch && !this.store.getTool().touchMarquee) {
+          // A finger on empty canvas pans, from where it touched down.
+          this.animation += 1;
+          this.gesture = { kind: "pan", last: gesture.startScreen };
+          this.store.setTool({ panning: true });
+          this.pointerMove(input);
+          return;
+        }
+        if (gesture.unit && this.store.getSelection().includes(gesture.unit)) {
+          const plan = movePlan(board, this.store.getSelection());
+          this.gesture = {
+            kind: "move",
+            start: gesture.start,
+            movable: plan.movable,
+            locked: union(plan.locked, this.leftLocked),
+            startSelection: gesture.startSelection,
+            dx: 0,
+            dy: 0,
+          };
+          this.store.setTransforming(true);
+          this.store.setLifted(movePatches(board, plan.movable, 0, 0).keys());
+        } else {
+          this.gesture = {
+            kind: "marquee",
+            start: gesture.start,
+            additive: gesture.additive,
+            startSelection: gesture.startSelection,
+            units: [],
+            lockedIds: [],
+          };
+        }
+        this.pointerMove(input);
+        return;
+      }
+      case "move": {
+        gesture.dx = input.point.x - gesture.start.x;
+        gesture.dy = input.point.y - gesture.start.y;
+        this.store.preview(
+          movePatches(board, gesture.movable, gesture.dx, gesture.dy),
+        );
+        return;
+      }
+      case "marquee": {
+        const rect = dragRect(gesture.start, input.point);
+        const result = marqueeSelection(board, rect, marqueeMode(input.alt));
+        gesture.units = gesture.additive
+          ? union(gesture.startSelection, result.ids)
+          : result.ids;
+        gesture.lockedIds = result.excluded
+          .filter((e) => e.reason === "locked")
+          .map((e) => e.id);
+        this.store.setMarquee(rect, gesture.units);
+        return;
+      }
+      case "resize": {
+        if (gesture.waitFrom) {
+          const distance = Math.hypot(
+            input.screen.x - gesture.waitFrom.x,
+            input.screen.y - gesture.waitFrom.y,
+          );
+          if (distance < TOUCH_DRAG_THRESHOLD) return;
+          gesture.waitFrom = null;
+        }
+        const delta = {
+          x: input.point.x - gesture.start.x,
+          y: input.point.y - gesture.start.y,
+        };
+        gesture.plan = resizePlan(
+          board,
+          gesture.units,
+          gesture.handle,
+          delta,
+          aspectFor(board, gesture.units, input.shift),
+        );
+        this.store.preview(gesture.plan?.patches ?? null);
+        return;
+      }
+    }
+  }
+
+  /** A pointer lifted (`input` names which; absent, the mouse). */
+  pointerUp(input?: Pick<PointerInput, "pointerType" | "pointerId">): void {
+    const id = input?.pointerId ?? 1;
+    if (input?.pointerType === "touch") {
+      if (!this.touches.delete(id)) return;
+      if (this.gesture?.kind === "pinch") {
+        this.gesture = null;
+        this.spent = this.touches.size > 0;
+        this.host.onCameraMoved?.(this.store.getCamera());
+        return;
+      }
+      if (this.touches.size === 0) this.spent = false;
+    }
+    if (this.gesture && this.owner !== null && id !== this.owner) return;
+    this.clearLongPress();
+    this.owner = null;
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (!gesture) return;
+    switch (gesture.kind) {
+      case "pinch":
+        return;
+      case "pan":
+        this.store.setTool({ panning: false });
+        this.host.onCameraMoved?.(this.store.getCamera());
+        return;
+      case "create":
+        this.store.setDraft(null);
+        this.create(gesture.tool, gesture.start, gesture.end);
+        return;
+      case "press": {
+        if (gesture.touch) {
+          // A tap: the object under it alone, or nothing (a locked one flashes its badge).
+          this.flash(gesture.lockedHit);
+          this.select(gesture.unit ? [gesture.unit] : []);
+          return;
+        }
+        if (gesture.additive) return;
+        if (!gesture.unit) this.select([]);
+        else if (this.store.getSelection().length > 1)
+          this.select([gesture.unit]);
+        return;
+      }
+      case "move":
+        this.finishMove(
+          gesture.movable,
+          gesture.locked,
+          gesture.dx,
+          gesture.dy,
+        );
+        return;
+      case "marquee": {
+        this.store.setMarquee(null);
+        this.store.setSelection(gesture.units);
+        this.leftLocked = gesture.lockedIds;
+        this.flash(gesture.lockedIds);
+        return;
+      }
+      case "resize": {
+        this.store.setTransforming(false);
+        const plan = gesture.plan;
+        if (!plan) return;
+        const result = resizeCommand(
+          this.store.text,
+          plan.patches,
+          this.options(),
+        );
+        if (!this.run(EDITOR_LABELS.resize(plan.patches.size), result))
+          this.store.preview(null);
+        return;
+      }
+    }
+  }
+
+  /** The browser took a pointer back (a system gesture): its gesture ends as Escape ends it. */
+  pointerCancel(input?: Pick<PointerInput, "pointerType" | "pointerId">): void {
+    if (input?.pointerType === "touch") {
+      this.touches.delete(input.pointerId ?? 1);
+      this.cancel();
+      if (this.touches.size === 0) this.spent = false;
+      return;
+    }
+    this.cancel();
+  }
+
+  /** The pen left the canvas's range: fingers count again. */
+  penLeave(): void {
+    this.penNear = false;
+  }
+
+  /** The area-select toggle of the tool row (touch only): a finger's drag draws the marquee. */
+  setTouchMarquee(on: boolean): void {
+    this.store.setTool({ touchMarquee: on });
+  }
+
+  /** Two fingers: the one-finger gesture is undone and the camera follows both. */
+  private startPinch(): void {
+    this.clearLongPress();
+    this.cancel();
+    const [a, b] = [...this.touches];
+    this.animation += 1;
+    this.owner = null;
+    this.gesture = {
+      kind: "pinch",
+      start: this.store.getCamera(),
+      a: { id: a![0], at: a![1] },
+      b: { id: b![0], at: b![1] },
+    };
+  }
+
+  private pinchMove(): void {
+    const gesture = this.gesture;
+    if (gesture?.kind !== "pinch") return;
+    const a = this.touches.get(gesture.a.id);
+    const b = this.touches.get(gesture.b.id);
+    if (!a || !b) return;
+    this.store.setCamera(
+      pinchTransform(gesture.start, gesture.a.at, gesture.b.at, a, b),
+    );
+  }
+
+  /** A palm's touches before a pen: whatever they started is undone, and they are forgotten. */
+  private dropTouches(): void {
+    if (this.ownerTouch || this.gesture?.kind === "pinch") this.cancel();
+    this.touches.clear();
+    this.spent = false;
+  }
+
+  private armLongPress(): void {
+    this.clearLongPress();
+    const timer = this.host.timer ?? defaultTimer;
+    this.stopLongPress = timer(() => {
+      this.stopLongPress = null;
+      const gesture = this.gesture;
+      if (gesture?.kind !== "press" || !gesture.touch) return;
+      this.gesture = null;
+      this.owner = null;
+      this.spent = true;
+      this.host.openMenu?.(gesture.startScreen, gesture.start);
+    }, LONG_PRESS_MS);
+  }
+
+  private clearLongPress(): void {
+    this.stopLongPress?.();
+    this.stopLongPress = null;
+  }
+
+  private finishMove(
+    movable: string[],
+    locked: readonly string[],
+    dx: number,
+    dy: number,
+  ): void {
+    this.store.setLifted([]);
+    this.store.setTransforming(false);
+    if (locked.length > 0) {
+      this.store.setStatus(EDITOR_LABELS.lockedNotMoved(locked.length));
+      this.flash(locked);
+    }
+    if (movable.length === 0 || (dx === 0 && dy === 0)) {
+      this.store.preview(null);
+      return;
+    }
+    const result = moveCommand(
+      this.store.text,
+      movable,
+      dx,
+      dy,
+      this.options(),
+    );
+    if (!this.run(EDITOR_LABELS.move(movable.length), result))
+      this.store.preview(null);
+  }
+
+  /** Escape mid-gesture: the start geometry and selection come back; nothing is written. */
+  cancel(): boolean {
+    const gesture = this.gesture;
+    this.clearLongPress();
+    if (!gesture) return false;
+    this.gesture = null;
+    this.owner = null;
+    // Fingers still down do nothing more until they are lifted.
+    if (this.touches.size > 0) this.spent = true;
+    this.store.preview(null);
+    this.store.setLifted([]);
+    this.store.setTransforming(false);
+    this.store.setMarquee(null);
+    this.store.setDraft(null);
+    if (gesture.kind === "pan") this.store.setTool({ panning: false });
+    // A move keeps what the press selected (the object in hand); a marquee gives back the old set.
+    if (gesture.kind === "marquee")
+      this.store.setSelection(gesture.startSelection);
+    return true;
+  }
+
+  // ── Creation ─────────────────────────────────────────────────────────────
+
+  /**
+   * One creation gesture ends: a click (`end` null) or a drag from `start` to `end`. The new
+   * object is selected and fades in, the tool goes back to Select, and a sticky, a text or a
+   * frame opens for typing. Returns the new object's ID, or null when the command refused.
+   */
+  create(tool: CreationTool, start: Point, end: Point | null): string | null {
+    const board = this.store.board;
+    if (!board) return null;
+    const result =
+      tool === "connector"
+        ? this.connectorFrom(board, start, end)
+        : tool === "frame"
+          ? this.frameAt(board, creationBox(tool, start, end))
+          : this.objectAt(board, tool, creationBox(tool, start, end));
+    return this.created(tool, result);
+  }
+
+  /**
+   * Enter with a creation tool on: one object without a pointer, finished as a click's is. A
+   * sticky, a text and a shape go to the view's centre, past any object already there. A frame
+   * goes around the selection, else to the view's centre, and takes in what the same box drawn
+   * with the pointer would; it comes into view with its title open for typing. A connector runs from the first selected object to the second, from
+   * the only one to a free point on its right, else free across the view's centre; its ends bind
+   * by ID, so an object lying over the selected one never takes the binding.
+   */
+  place(tool: CreationTool): string | null {
+    const board = this.store.board;
+    if (!board) return null;
+    const centre = this.viewCentre();
+    if (tool === "connector")
+      return this.created(tool, this.connectorBetween(board, centre));
+    if (tool === "frame") {
+      const around = boundsOf(board, this.store.getSelection());
+      const box = around
+        ? frameAround(around)
+        : creationBox(tool, centre, null);
+      const id = this.created(tool, this.frameAt(board, box));
+      if (id) this.showRect(box);
+      return id;
+    }
+    return this.created(
+      tool,
+      this.objectAt(board, tool, freeBox(board, tool, centre)),
+    );
+  }
+
+  /** The end of every creation: one history step, selected, back to Select, open for typing. */
+  private created(tool: CreationTool, result: EditResult): string | null {
+    const id = result.ok ? (result.ids?.[0] ?? null) : null;
+    this.store.setTool({ tool: "select" });
+    // Marked before the commit draws it: its first render fades it in.
+    if (id) this.store.markFresh([id]);
+    if (!this.run(EDITOR_LABELS.create(tool), result, id ? [id] : undefined))
+      return null;
+    if (!id) return null;
+    if (tool === "sticky" || tool === "text" || tool === "frame")
+      this.beginText(id);
+    return id;
+  }
+
+  /**
+   * A double-click with the Select tool: on an object with a text, that text opens for typing;
+   * on empty canvas (or a frame's body), a sticky is placed there, open for typing.
+   */
+  doubleClick(point: Point): void {
+    const board = this.store.board;
+    if (!board || this.tool !== "select" || this.gesture) return;
+    const target = this.textTargetAt(point);
+    if (target) {
+      this.beginText(target);
+      return;
+    }
+    const hit = clickSelection(board, point);
+    const unit = hit.ids[0];
+    const empty =
+      hit.excluded.length === 0 &&
+      (!unit || board.objects.find((o) => o.id === unit)?.type === "frame");
+    if (empty) this.create("sticky", point, null);
+  }
+
+  private objectAt(
+    board: WhiteboardBoard,
+    tool: "sticky" | "text" | "shape",
+    box: Rect,
+  ) {
+    const object: NewObject =
+      tool === "shape"
+        ? { type: "shape", shape: this.store.getTool().shape, box }
+        : tool === "text"
+          ? { type: "text", box, text: "" }
+          : { type: "sticky", box };
+    const frame = frameFor(board, box);
+    return insertObjects(this.store.text, [object], {
+      ...this.options(),
+      ...(frame ? { frame } : {}),
+    });
+  }
+
+  /** A new frame takes the unlocked top-level units its box holds whole. */
+  private frameAt(board: WhiteboardBoard, box: Rect) {
+    const members = clickFreeUnits(board, box);
+    return frameCommand(this.store.text, { box, members }, this.options());
+  }
+
+  /** A connector from the object (or point) at `start` to the one at `end`. */
+  private connectorFrom(
+    board: WhiteboardBoard,
+    start: Point,
+    end: Point | null,
+  ) {
+    const to = end ?? {
+      x: start.x + DEFAULT_SIZE.connector.w,
+      y: start.y,
+    };
+    const fromId = bindTargetAt(board, start);
+    let toId = bindTargetAt(board, to);
+    if (toId === fromId) toId = null;
+    const endOf = (id: string | null, point: Point): ConnectEnd =>
+      id ?? { point };
+    return connect(
+      this.store.text,
+      { from: endOf(fromId, start), to: endOf(toId, to) },
+      this.options(),
+    );
+  }
+
+  /** Enter's connector: between the selected objects, else free across `centre`. */
+  private connectorBetween(board: WhiteboardBoard, centre: Point) {
+    const length = DEFAULT_SIZE.connector.w;
+    const selection = this.store.getSelection();
+    const boxes = selection.map((id) => connectableBox(board, id));
+    const [first, second] = selection;
+    const [box, other] = boxes;
+    let ends: { from: ConnectEnd; to: ConnectEnd };
+    if (selection.length === 2 && box && other)
+      ends = { from: first!, to: second! };
+    else if (selection.length === 1 && box)
+      ends = {
+        from: first!,
+        to: { point: { x: box.x + box.w + length, y: box.y + box.h / 2 } },
+      };
+    else
+      ends = {
+        from: { point: { x: centre.x - length / 2, y: centre.y } },
+        to: { point: { x: centre.x + length / 2, y: centre.y } },
+      };
+    return connect(this.store.text, ends, this.options());
+  }
+
+  // ── Text editing ─────────────────────────────────────────────────────────
+
+  /** The object whose text a double-click at `point` edits, or null. */
+  textTargetAt(point: Point): string | null {
+    const board = this.store.board;
+    return board ? textObjectAt(board, point) : null;
+  }
+
+  /**
+   * Opens an object's text for typing (Enter with the Select tool, F2, a double-click, a new
+   * sticky). A locked object, or one without a text, does not open. The object is selected.
+   */
+  beginText(id: string): boolean {
+    const board = this.store.board;
+    const object = board?.objects.find((o) => o.id === id);
+    const field = textFieldOf(object);
+    if (!object || !field || object.locked) return false;
+    this.finishText(null);
+    this.cancel();
+    const initial = String((object as Record<string, unknown>)[field] ?? "");
+    if (this.store.getSelection().join() !== id) this.select([id]);
+    this.store.setEditing({ id, field, initial });
+    return true;
+  }
+
+  /**
+   * Leaves the text field: `value` is written as one history step when it differs (null leaves
+   * without writing). The object stays selected.
+   */
+  finishText(value: string | null): void {
+    const editing = this.store.getEditing();
+    if (!editing) return;
+    this.store.setEditing(null);
+    if (value === null || value === editing.initial) return;
+    const result = updateObjects(
+      this.store.text,
+      [{ id: editing.id, set: { [editing.field]: value } }],
+      this.options(),
+    );
+    this.run(EDITOR_LABELS.editText, result, [editing.id]);
+  }
+
+  // ── Context menu ─────────────────────────────────────────────────────────
+
+  /**
+   * What the context menu opened at `point` (board units) acts on: an object (selected first, as
+   * a right-click selects), the selection it belongs to, a locked object (Unlock only), or empty
+   * canvas. Without a point (Shift+F10, the Menu key) it is the selection, else the canvas at the
+   * view's centre.
+   */
+  menuTargetAt(point: Point | null): BoardMenuTarget {
+    this.cancel();
+    const board = this.store.board;
+    const selection = this.store.getSelection();
+    const unitsTarget = (
+      ids: readonly string[],
+      at: Point,
+    ): BoardMenuTarget => ({
+      kind: ids.length > 1 ? "board-selection" : "board-object",
+      ids,
+      point: at,
+      locked: false,
+    });
+    if (point && board) {
+      const hit = clickSelection(board, point);
+      const unit = hit.ids[0] ?? null;
+      if (unit) {
+        if (!selection.includes(unit)) this.select([unit]);
+        return unitsTarget(this.store.getSelection(), point);
+      }
+      const locked = hit.excluded.find((e) => e.reason === "locked");
+      if (locked)
+        return { kind: "board-object", ids: [locked.id], point, locked: true };
+      return { kind: "board-canvas", ids: [], point, locked: false };
+    }
+    const bounds = this.store.getOverlay().selectionBounds;
+    if (selection.length > 0 && bounds)
+      return unitsTarget(selection, { x: bounds.x, y: bounds.y + bounds.h });
+    return {
+      kind: "board-canvas",
+      ids: [],
+      point: this.viewCentre(),
+      locked: false,
+    };
+  }
+
+  /** Where a keyboard-opened menu shows, in canvas pixels: under the target's left edge. */
+  menuAnchor(target: BoardMenuTarget): Point {
+    const { x, y, k } = this.store.getCamera();
+    const bounds =
+      target.ids.length > 0 ? this.store.getOverlay().selectionBounds : null;
+    if (!bounds)
+      return { x: target.point.x * k + x, y: target.point.y * k + y };
+    const w = bounds.w * k;
+    return {
+      x: bounds.x * k + x + Math.min(w / 2, 24),
+      y: (bounds.y + bounds.h) * k + y,
+    };
+  }
+
+  /** The header of the menu: the object's words or kind, the count, or the board. */
+  menuLabel(target: BoardMenuTarget): string {
+    if (target.kind === "board-canvas") return EDITOR_LABELS.menuCanvas;
+    if (target.kind === "board-selection")
+      return EDITOR_LABELS.selected(target.ids.length);
+    const object = this.store.board?.objects.find(
+      (o) => o.id === target.ids[0],
+    );
+    const field = textFieldOf(object);
+    const words = field
+      ? String((object as Record<string, unknown>)[field] ?? "").trim()
+      : "";
+    const first = words.split("\n")[0]!;
+    if (first)
+      return first.length > 40 ? `${first.slice(0, 39).trimEnd()}…` : first;
+    return EDITOR_LABELS.kinds[object?.type ?? ""] ?? EDITOR_LABELS.menuCanvas;
+  }
+
+  /** Whether `command` is offered for `target` (a locked object offers Unlock only). */
+  menuApplies(command: BoardMenuCommand, target: BoardMenuTarget): boolean {
+    const board = this.store.board;
+    if (!board) return false;
+    if (target.locked) return command === "unlock";
+    if (
+      command === "add-sticky" ||
+      command === "add-text" ||
+      command === "select-all" ||
+      command === "fit"
+    )
+      return target.kind === "board-canvas";
+    const objects = target.ids
+      .map((id) => board.objects.find((o) => o.id === id))
+      .filter((o) => o !== undefined);
+    if (target.kind === "board-canvas" || objects.length === 0) return false;
+    switch (command) {
+      case "edit-text":
+        return objects.length === 1 && textFieldOf(objects[0]) !== null;
+      case "group":
+        return objects.length >= 2;
+      case "ungroup":
+        return objects.some((o) => o.type === "group");
+      case "unlock":
+        return false;
+      default:
+        return true;
+    }
+  }
+
+  /**
+   * Runs a menu entry on `target`: an entry with a key runs that key (one history step, the same
+   * path); Edit text opens the text as Enter does; Lock and Unlock are one step each; Add sticky
+   * and Add text here place the object where the menu opened, as the tools' click does.
+   */
+  menuRun(command: BoardMenuCommand, target: BoardMenuTarget): boolean {
+    if (!this.menuApplies(command, target)) return false;
+    if (target.kind !== "board-canvas" && !target.locked)
+      this.select(target.ids);
+    const key = MENU_KEYS[command];
+    if (key) return this.onKey(key);
+    switch (command) {
+      case "edit-text":
+        return this.beginText(target.ids[0]!);
+      case "lock":
+      case "unlock": {
+        const on = command === "lock";
+        const result = updateObjects(
+          this.store.text,
+          target.ids.map((id) => ({ id, set: { locked: on } })),
+          this.options(),
+        );
+        // A locked object cannot stay selected; an unlocked one is.
+        return this.run(
+          EDITOR_LABELS.lock(on, target.ids.length),
+          result,
+          on ? [] : target.ids,
+        );
+      }
+      case "add-sticky":
+        return this.create("sticky", target.point, null) !== null;
+      case "add-text":
+        return this.create("text", target.point, null) !== null;
+      default:
+        return false;
+    }
+  }
+
+  // ── Keys ─────────────────────────────────────────────────────────────────
+
+  /** One key on the focused canvas; true when the editor used it (the caller prevents default). */
+  onKey(input: KeyInput): boolean {
+    const board = this.store.board;
+    if (!board) return false;
+    const { key, shift, mod, alt } = input;
+    const selection = this.store.getSelection();
+    if (key === "Escape") {
+      if (this.cancel()) return true;
+      if (this.tool !== "select") {
+        this.setTool("select");
+        return true;
+      }
+      if (selection.length === 0) return false;
+      this.select([]);
+      return true;
+    }
+    if (this.gesture) return false;
+    const lower = key.toLowerCase();
+    if (!mod && !alt && !shift) {
+      const tool = TOOL_KEYS[lower];
+      if (tool) {
+        this.setTool(tool);
+        return true;
+      }
+      if (key === "Enter" && isCreationTool(this.tool)) {
+        this.place(this.tool);
+        return true;
+      }
+      if (key === "Enter" || key === "F2") {
+        const only = selection.length === 1 ? selection[0]! : null;
+        return only ? this.beginText(only) : false;
+      }
+    }
+    if (mod && !alt && !shift && (key === "0" || key === "1")) {
+      if (key === "0") this.zoomToFit();
+      else this.zoomBy("actual");
+      return true;
+    }
+    if (mod && !alt && (key === "=" || key === "+")) {
+      this.zoomBy(ZOOM_STEP);
+      return true;
+    }
+    if (mod && !alt && (key === "-" || key === "_")) {
+      this.zoomBy(1 / ZOOM_STEP);
+      return true;
+    }
+    if (mod && !alt && lower === "g") {
+      if (shift) {
+        const groups = selection.filter(
+          (id) => board.objects.find((o) => o.id === id)?.type === "group",
+        );
+        if (groups.length === 0) return true;
+        const result = ungroup(this.store.text, groups, this.options());
+        this.run(
+          EDITOR_LABELS.ungroup(groups.length),
+          result,
+          result.ok ? (result.ids ?? []) : undefined,
+        );
+        return true;
+      }
+      if (selection.length < 2) return true;
+      const result = group(this.store.text, selection, this.options());
+      this.run(
+        EDITOR_LABELS.group(selection.length),
+        result,
+        result.ok ? (result.ids ?? []) : undefined,
+      );
+      return true;
+    }
+    if (!alt && (key === "]" || key === "[")) {
+      if (selection.length === 0) return true;
+      const to: ArrangeTarget =
+        key === "]" ? (mod ? "front" : "forward") : mod ? "back" : "backward";
+      const result = arrange(this.store.text, selection, to, this.options());
+      this.run(EDITOR_LABELS.arrange(to), result, selection);
+      return true;
+    }
+    if (mod && !alt && lower === "z") {
+      if (shift) this.redo();
+      else this.undo();
+      return true;
+    }
+    if (mod && !alt && !shift && lower === "y") {
+      this.redo();
+      return true;
+    }
+    if (mod && !alt && !shift && lower === "a") {
+      this.selectAll();
+      return true;
+    }
+    if (mod && !alt && !shift && lower === "d") {
+      if (selection.length === 0) return true;
+      const result = duplicateCommand(
+        this.store.text,
+        selection,
+        this.options(),
+      );
+      const copies = result.ok ? (result.copies ?? {}) : {};
+      this.run(
+        EDITOR_LABELS.duplicate(selection.length),
+        result,
+        selection.map((id) => copies[id]).filter((id): id is string => !!id),
+      );
+      return true;
+    }
+    if (!mod && !alt && (key === "Delete" || key === "Backspace")) {
+      if (selection.length === 0) return false;
+      const result = removeCommand(this.store.text, selection, this.options());
+      this.run(EDITOR_LABELS.remove(selection.length), result, []);
+      return true;
+    }
+    if (!mod && !alt && key === "Tab") return this.step(shift ? -1 : 1);
+    const arrow = ARROWS[key];
+    if (arrow && mod && !alt) {
+      if (selection.length === 0) return false;
+      const by = shift ? ARROW_FINE : ARROW_STEP;
+      const plan = resizePlan(
+        board,
+        selection,
+        "se",
+        { x: arrow[0] * by, y: arrow[1] * by },
+        false,
+      );
+      if (!plan || plan.patches.size === 0) return true;
+      const result = resizeCommand(
+        this.store.text,
+        plan.patches,
+        this.options(),
+      );
+      this.run(EDITOR_LABELS.resize(plan.patches.size), result);
+      return true;
+    }
+    if (arrow && !mod && !alt) {
+      if (selection.length === 0) return false;
+      const by = shift ? ARROW_FINE : ARROW_STEP;
+      const plan = movePlan(board, selection);
+      this.finishMove(
+        plan.movable,
+        union(plan.locked, this.leftLocked),
+        arrow[0] * by,
+        arrow[1] * by,
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /** Tab and Shift+Tab: the next or previous unit in outline order; past the end, focus leaves. */
+  private step(direction: 1 | -1): boolean {
+    const board = this.store.board;
+    if (!board) return false;
+    const order = outlineUnits(board);
+    if (order.length === 0) return false;
+    const selection = this.store.getSelection();
+    const current =
+      selection.length > 0
+        ? order.indexOf(
+            direction > 0 ? selection[selection.length - 1]! : selection[0]!,
+          )
+        : -1;
+    const next =
+      current === -1 ? (direction > 0 ? 0 : -1) : current + direction;
+    if (next < 0 || next >= order.length) return false;
+    this.select([order[next]!]);
+    return true;
+  }
+}
+
+/** The tool letters (V H N T R C F), from the tool row's own list. */
+const TOOL_KEYS: Record<string, EditorTool> = Object.fromEntries(
+  TOOLS.map(({ tool, key }) => [key.toLowerCase(), tool]),
+);
+
+/**
+ * The top-level units a new frame's box holds whole, unlocked and not yet in a frame: what a
+ * frame drawn around objects takes in.
+ */
+function clickFreeUnits(board: WhiteboardBoard, box: Rect): string[] {
+  const framed = new Set<string>();
+  for (const object of board.objects)
+    if (object.type === "frame")
+      for (const id of object.members) framed.add(id);
+  return marqueeSelection(board, box, "enclosing").ids.filter((id) => {
+    const object = board.objects.find((o) => o.id === id);
+    return (
+      object && object.type !== "frame" && !object.locked && !framed.has(id)
+    );
+  });
+}
+
+const ARROWS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+function boundsOfItems(store: EditorStore): Rect | null {
+  const view = store.view;
+  if (!view) return null;
+  let rect: Rect | null = null;
+  for (const item of store.drawnItems()) {
+    const box =
+      item.kind === "connector"
+        ? spanOf([item.from, item.to])
+        : item.kind === "ink"
+          ? spanOf(item.points)
+          : item.box;
+    if (!box) continue;
+    rect = rect ? unite(rect, box) : box;
+  }
+  return rect;
+}
+
+function spanOf(points: readonly Point[]): Rect | null {
+  if (points.length === 0) return null;
+  // A loop: an ink stroke may have more points than a call takes arguments.
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y } of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+function unite(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(a.x + a.w, b.x + b.w) - x,
+    h: Math.max(a.y + a.h, b.y + b.h) - y,
+  };
+}
+
+export type { ViewTransform };

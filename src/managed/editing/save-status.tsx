@@ -20,10 +20,12 @@ import {
   DialogHeader,
   DialogTitle,
   Text,
+  useIsMobile,
 } from "@elabs-ai/components-ui";
 import { downloadYaml } from "../../io/files";
 import { sourceFormat, type SaveStatus } from "./managed-editing";
 import { YamlDiff } from "../yaml-diff";
+import { WHITEBOARD_LABELS } from "../../whiteboard/labels";
 import {
   heldText,
   managedEditing,
@@ -102,9 +104,23 @@ export const DESIGN_SAVE_LABELS = {
   conflictTitle: "Someone else saved this design while you were editing",
 } as const;
 
+/**
+ * DG-534: the labels that name the kind, for a whiteboard. The stale-save title and body are
+ * the item's own words; the failure reason and the editing-stopped body come with the status
+ * (`WHITEBOARD_EDITING_LABELS`).
+ */
+export const WHITEBOARD_SAVE_LABELS = {
+  ...SAVE_LABELS,
+  invalidNote:
+    "Not saved. A whiteboard is saved only while it has no errors; fix them and it saves again.",
+  conflictTitle: "Someone else saved this whiteboard while you were editing",
+  conflictBody:
+    "Your changes are still here and are not saved. Compare the two versions, then keep yours or take theirs. Both stay in the history.",
+} as const;
+
 /** Which wording the open document's save messages use: false is a diagram's. */
 export type SaveWording =
-  boolean | "image" | "project" | "product" | "design" | "story";
+  boolean | "image" | "project" | "product" | "design" | "story" | "whiteboard";
 
 /** The save labels of a wording. */
 export function saveLabels(wording: SaveWording): {
@@ -115,6 +131,7 @@ export function saveLabels(wording: SaveWording): {
   if (wording === "product") return PRODUCT_SAVE_LABELS;
   if (wording === "design") return DESIGN_SAVE_LABELS;
   if (wording === "story") return STORY_SAVE_LABELS;
+  if (wording === "whiteboard") return WHITEBOARD_SAVE_LABELS;
   return wording ? DOCUMENT_SAVE_LABELS : SAVE_LABELS;
 }
 
@@ -130,6 +147,7 @@ export function useHeldMarkdown(): SaveWording {
     if (kind === "product") return "product";
     if (kind === "theme" || kind === "document-design") return "design";
     if (kind === "story") return "story";
+    if (kind === "whiteboard") return "whiteboard";
     const format = sourceFormat(kind);
     return format === "descriptor" ? "image" : format === "markdown";
   });
@@ -193,9 +211,11 @@ export function downloadCurrent(title: string) {
           : loaded?.document.kind === "theme" ||
               loaded?.document.kind === "document-design"
             ? "design"
-            : format === "descriptor"
-              ? "image"
-              : "diagram");
+            : loaded?.document.kind === "whiteboard"
+              ? "whiteboard"
+              : format === "descriptor"
+                ? "image"
+                : "diagram");
   // Only the file name differs: the text is saved exactly as shown.
   downloadYaml(heldText(), `${base}${markdown ? ".md" : ".yaml"}`);
 }
@@ -249,6 +269,8 @@ export function SaveStatusLine({ title }: { title: string }) {
  * "Not saved"): what happened, Retry, and a download of exactly what is on screen. Text with
  * errors is not a banner: it came and went as the person typed and moved the whole page
  * (owner report 2026-10-10); the top bar's problem list says it instead (`InvalidSaveNote`).
+ * DG-534: a whiteboard has no problem list and is never typed as text, so a save the server
+ * refused is shown here too, with the server's words: they name the object that is the cause.
  */
 export function SaveProblemBanner({
   documentId,
@@ -263,7 +285,9 @@ export function SaveProblemBanner({
   const markdown = useHeldMarkdown();
   if (
     status === null ||
-    (status.kind !== "failed" && status.kind !== "read-only")
+    (status.kind !== "failed" &&
+      status.kind !== "read-only" &&
+      !(status.kind === "invalid" && markdown === "whiteboard"))
   )
     return null;
   return (
@@ -348,8 +372,34 @@ function Comparison({ theirs }: { theirs: string }) {
 export function ConflictBanner() {
   const status = useManagedEditing((s) => s.status);
   const [comparing, setComparing] = useState(false);
-  const labels = saveLabels(useHeldMarkdown());
+  const wording = useHeldMarkdown();
+  const labels = saveLabels(wording);
+  // DG-534: a phone only reads a whiteboard, so the version is chosen on a larger screen; the
+  // banner keeps the edits safe with a download instead of Keep mine and Use theirs.
+  const phone = useIsMobile();
+  const title = useManagedEditing((s) => s.loaded?.document.title ?? "");
   if (status.kind !== "conflict") return null;
+  if (phone && wording === "whiteboard")
+    return (
+      <div
+        role="alert"
+        data-slot="managed-conflict"
+        className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning bg-muted px-3 py-2"
+      >
+        <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+        <Text className="min-w-0 flex-1 font-medium">
+          {WHITEBOARD_LABELS.phoneConflict}
+        </Text>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => downloadCurrent(title)}
+        >
+          <Download aria-hidden="true" />
+          {SAVE_LABELS.download}
+        </Button>
+      </div>
+    );
   const theirs = status.theirs.yaml;
   return (
     <div
@@ -361,7 +411,7 @@ export function ConflictBanner() {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Text className="font-medium">{labels.conflictTitle}</Text>
         <Text variant="meta" tone="muted">
-          {SAVE_LABELS.conflictBody}
+          {labels.conflictBody}
         </Text>
       </div>
       <div className="flex flex-wrap gap-2">

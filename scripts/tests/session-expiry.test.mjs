@@ -234,6 +234,12 @@ test("kept text comes back once for the same account and is gone after", () => {
   assert.deepEqual(takeKeptEdit(storage, ME, "doc-1"), edit());
   assert.equal(takeKeptEdit(storage, ME, "doc-1"), null, "taken once");
   assert.equal(storage.length, 0);
+  // DG-534: with the revisions a whiteboard's save names; a damaged list is no kept edit.
+  const named = edit({ returnedFromRevisionIds: ["rev-0"] });
+  keepEdit(storage, ME, named);
+  assert.deepEqual(takeKeptEdit(storage, ME, "doc-1"), named);
+  keepEdit(storage, ME, edit({ returnedFromRevisionIds: [7] }));
+  assert.equal(takeKeptEdit(storage, ME, "doc-1"), null);
 
   keepEdit(storage, ME, edit());
   clearKeptEdit(storage, "doc-1");

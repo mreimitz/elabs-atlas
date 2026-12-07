@@ -15,7 +15,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   Home announcement), `approveProposal`, `approveFolderPublication` and `promoteImage` require
   it; `sendShareEmail`, `sendDocumentShareEmail` and `sendInvitationEmail` take it optionally
   (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
-  `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below). The test
+  `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below), and
+  `saveRevision` (DG-534, contract 1.72.0: the same key and body answer the first revision again,
+  looked up before the `If-Match` check, so a retry after a lost answer is never a stale save). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -78,8 +80,9 @@ before. With it:
 
 ### The replay window (DG-521)
 
-A kept answer in `idempotency_results` (the creates above, the required-key operations, and the
-hosted MCP keys, generic and `content.create`) replays for at least 7 days. A daily job deletes
+A kept answer in `idempotency_results` (the creates above, the keyed browser saves of
+`saveRevision`, the required-key operations, and the hosted MCP keys, generic and
+`content.create`) replays for at least 7 days. A daily job deletes
 answers older than that, so an answer is gone at most about a day later; a repeat with its key is
 then a new request, and the same key with another request no longer conflicts. A client that
 retries later than 7 days after the first call must not count on a replay.

@@ -139,6 +139,8 @@ function bar(
     // `sceneDiagram`: the story page shows a diagram scene, which draws its own diagram in the
     // diagram store while the story's text stays in the Markdown store.
     sceneDiagram = false,
+    // `saveStatus`: the browser's editing session holds this document with this save status.
+    saveStatus = null,
   } = {},
 ) {
   const document = documentBody({
@@ -168,6 +170,11 @@ function bar(
     settled: true,
   });
   ui.updateExternalDocument(path, { title: document.title, kind });
+  ui.managedEditing().store.set(
+    saveStatus
+      ? { documentId: document.id, status: saveStatus }
+      : { documentId: null, status: { kind: "saved" } },
+  );
   ui.markdownTextStore.set({
     text: "",
     path: sceneDiagram ? path : null,
@@ -525,6 +532,38 @@ test("a whiteboard's bar offers no Web or Pages view switch, as an image's does 
         !bar(kind, mode).includes(VIEW_SWITCH),
         `a ${kind} in ${mode} draws no view switch`,
       );
+});
+
+test("a whiteboard in Edit shows its save state the whole time, as a story does (DG-534)", () => {
+  const stateOf = (markup) =>
+    tagOf(
+      region(markup, "diagram-toolbar-location", "diagram-toolbar-actions"),
+      'data-slot="managed-save-status"',
+    );
+  const saved = bar("whiteboard", "edit", { saveStatus: { kind: "saved" } });
+  assert.match(stateOf(saved), /data-status="saved"/);
+  assert.match(stateOf(saved), /title="All changes saved"/);
+  assert.match(saved, /<span class="sr-only"> All changes saved<\/span>/);
+  const saving = bar("whiteboard", "edit", { saveStatus: { kind: "pending" } });
+  assert.match(stateOf(saving), /data-status="saving"/);
+  assert.match(stateOf(saving), /title="Saving…"/);
+  const failed = bar("whiteboard", "edit", {
+    saveStatus: {
+      kind: "failed",
+      message: "Atlas could not reach the server.",
+    },
+  });
+  assert.match(stateOf(failed), /data-status="failed"/);
+  assert.equal(
+    (saved.match(/data-slot="managed-save-status"/g) ?? []).length,
+    1,
+    "the state is shown once",
+  );
+  // In reading, only a state that needs action shows, as for every other kind.
+  assert.doesNotMatch(
+    bar("whiteboard", "view", { saveStatus: { kind: "saved" } }),
+    /data-slot="managed-save-status"/,
+  );
 });
 
 test("a story page opened at a named version says which one in the bar, and only there", () => {

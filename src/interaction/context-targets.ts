@@ -5,13 +5,23 @@
  * Diagram elements are found by their rendered element id: a React Flow node or edge carries
  * `data-id`. The document kinds (`selection`, `block`, `chart-part`, `figure`) are resolved in
  * `document-targets.ts` from the visual editor's view, which keeps ProseMirror out of the canvas.
+ *
+ * DG-534: the whiteboard editor's targets (`board-object`, `board-selection`, `board-canvas`)
+ * carry their board (`board`), resolved by the editor itself. Only actions registered with
+ * `board: true` apply to them, and those apply to nothing else (`context-actions.ts`), so a
+ * diagram's or a document's menu never shows a board entry and the other way round.
  */
 
 export type DiagramTargetKind =
   "node" | "flow" | "zone" | "lane" | "message" | "step";
 
+/** DG-534: a whiteboard object, a multi-selection, or empty board canvas. */
+export type BoardTargetKind =
+  "board-object" | "board-selection" | "board-canvas";
+
 export type ContextTargetKind =
   | DiagramTargetKind
+  | BoardTargetKind
   | "sheet"
   | "area"
   | "selection"
@@ -42,6 +52,25 @@ export interface DocumentSurface {
    */
   paste(range: DocumentRange): Promise<boolean>;
 }
+
+/**
+ * DG-534: the whiteboard a board target lives in, for its actions: whether an entry applies to
+ * this target and running it (the editor's own command, one history step).
+ */
+export interface BoardSurface {
+  applies(command: string): boolean;
+  run(command: string): void;
+}
+
+const BOARD_KINDS: ReadonlySet<string> = new Set([
+  "board-object",
+  "board-selection",
+  "board-canvas",
+]);
+
+/** Whether a target is on a whiteboard. */
+export const isBoardTarget = (target: { kind: string }): boolean =>
+  BOARD_KINDS.has(target.kind);
 
 /** A rectangle in sheet (flow) coordinates. */
 export interface SheetRect {
@@ -74,6 +103,8 @@ export interface ContextTarget {
   category?: string;
   /** The document the target lives in (document targets only). */
   surface?: DocumentSurface;
+  /** The whiteboard the target lives in (board targets only). */
+  board?: BoardSurface;
 }
 
 /** What the drawn graph says about an element id. */

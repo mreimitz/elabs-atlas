@@ -5,8 +5,8 @@
 
 /**
  * The author's hint on an empty board (DG-533 interaction spec). The board view of DG-533 is read
- * only, so it shows `WHITEBOARD_LABELS.empty` to everyone; the editor (DG-534) shows this hint
- * to an author until the board's first object, and never again for that board.
+ * only, so it shows `WHITEBOARD_LABELS.empty` to every reader; the editor (DG-534) shows this hint
+ * to an author while the board has no object.
  */
 export const WHITEBOARD_EMPTY_HINT =
   "Double-click to add a note, or pick a tool.";
@@ -25,10 +25,21 @@ export const WHITEBOARD_LABELS = Object.freeze({
   /** A board that could not be read. */
   loadFailed: "This whiteboard could not be loaded.",
   retry: "Try again",
+  /** DG-534: why a phone shows a whiteboard read only, in place of Edit. */
+  phoneViewOnly: "Whiteboards are edited on a larger screen.",
+  /** DG-534: the conflict banner on a phone, which only reads: the version is chosen elsewhere. */
+  phoneConflict:
+    "Someone else saved this whiteboard. Choose which version to keep on a larger screen.",
   /** The canvas's accessible name. */
   canvas: "Whiteboard",
-  /** Why the page is view only until the editor arrives. */
-  viewOnly: "Whiteboards are read only for now.",
+  /** DG-534: the zoom control; "Fit board" is the context menu's own name for it. */
+  zoom: Object.freeze({
+    group: "Zoom",
+    fit: "Fit board",
+    out: "Zoom out",
+    actual: "Zoom to 100%",
+    in: "Zoom in",
+  }),
   starterNames: Object.freeze({
     blank: "Blank",
     "architecture-review": "Architecture review",

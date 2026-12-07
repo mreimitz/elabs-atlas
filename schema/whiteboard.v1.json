@@ -272,6 +272,10 @@
             },
             "color": {
               "$ref": "#/$defs/color"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -295,11 +299,15 @@
             },
             "color": {
               "$ref": "#/$defs/color"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
         {
-          "description": "A shape with an optional label.",
+          "description": "A shape with an optional label; `rounded` is a rounded rectangle.",
           "type": "object",
           "required": ["id", "type", "shape", "box"],
           "additionalProperties": false,
@@ -311,7 +319,14 @@
               "const": "shape"
             },
             "shape": {
-              "enum": ["rect", "ellipse", "diamond"]
+              "enum": [
+                "rect",
+                "rounded",
+                "ellipse",
+                "diamond",
+                "triangle",
+                "cylinder"
+              ]
             },
             "box": {
               "$ref": "#/$defs/rect"
@@ -327,6 +342,10 @@
             },
             "pattern": {
               "enum": ["solid", "dashed", "dotted"]
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -362,6 +381,10 @@
             },
             "pattern": {
               "enum": ["solid", "dashed", "dotted"]
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -411,6 +434,10 @@
             },
             "color": {
               "$ref": "#/$defs/color"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -435,6 +462,10 @@
             },
             "alt": {
               "type": "string"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -463,6 +494,10 @@
             },
             "box": {
               "$ref": "#/$defs/rect"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -489,6 +524,10 @@
             },
             "color": {
               "$ref": "#/$defs/color"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -506,6 +545,10 @@
             },
             "members": {
               "$ref": "#/$defs/members"
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         },
@@ -550,6 +593,10 @@
                   }
                 }
               }
+            },
+            "locked": {
+              "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+              "type": "boolean"
             }
           }
         }

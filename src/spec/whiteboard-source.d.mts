@@ -71,7 +71,8 @@ export type ObjectType =
   | "layout";
 export type LineStyle = "clean" | "sketch";
 export type Pattern = "solid" | "dashed" | "dotted";
-export type ShapeKind = "rect" | "ellipse" | "diamond";
+export type ShapeKind =
+  "rect" | "rounded" | "ellipse" | "diamond" | "triangle" | "cylinder";
 export type Anchor = "top" | "right" | "bottom" | "left" | "center";
 export type Arrow = "none" | "start" | "end" | "both";
 export type Brush = "pen" | "marker" | "highlighter";
@@ -104,8 +105,11 @@ export interface Point {
 export type ConnectorEnd =
   { object: string; anchor: Anchor } | { point: Point };
 
-/** A normalized object: every optional key of its type present (null when it has no default). */
-export type WhiteboardObject =
+/**
+ * A normalized object: every optional key of its type present (null when it has no default),
+ * and `locked` (false unless the source says true).
+ */
+export type WhiteboardObject = (
   | { id: string; type: "sticky"; box: Rect; text: string; color: ColorRole }
   | { id: string; type: "text"; box: Rect; text: string; color: ColorRole }
   | {
@@ -165,7 +169,8 @@ export type WhiteboardObject =
       /** Each cell's box is relative to the layout's box. */
       cells: { id: string; box: Rect; members: string[] }[];
       title: string;
-    };
+    }
+) & { locked: boolean };
 
 export type StepView =
   | { frame: string }

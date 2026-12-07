@@ -22,8 +22,15 @@ export const ORGANIC_FADE_END = ORGANIC_REACH * (1 + WANDER);
 
 const PAD = ORGANIC_FADE_END + 8;
 
-/** The mask's place and resolution, or null when there is nothing to hug. */
-export function organicPlan(rects: readonly HaloRect[]): HaloPlan | null {
+/**
+ * The mask's place and resolution, or null when there is nothing to hug. `unit` is the finest
+ * mask pixel in flow units (4 by default); a whiteboard, repainting while objects move, takes
+ * a coarser one: the fade is soft and the dots, at least 8 units apart, sample it.
+ */
+export function organicPlan(
+  rects: readonly HaloRect[],
+  { unit: finest = BASE_UNIT }: { unit?: number } = {},
+): HaloPlan | null {
   if (rects.length === 0) return null;
   let left = Infinity;
   let top = Infinity;
@@ -39,7 +46,7 @@ export function organicPlan(rects: readonly HaloRect[]): HaloPlan | null {
   const y = top - PAD;
   const spanX = right + PAD - x;
   const spanY = bottom + PAD - y;
-  const unit = Math.max(BASE_UNIT, Math.max(spanX, spanY) / MAX_SIDE);
+  const unit = Math.max(finest, Math.max(spanX, spanY) / MAX_SIDE);
   return {
     x,
     y,
@@ -76,10 +83,12 @@ export function valueNoise(x: number, y: number, seed = 1): number {
 
 /**
  * One alpha byte per mask pixel, row by row: 1 at a sheet, easing to 0 at the reach, where
- * the reach at each pixel is the average scaled by the noise there. The mask is redrawn on
- * every frame a card glides (`dot-ground.tsx`), so each row only looks at the sheets whose
- * widest reach comes near it, and a pixel past every reach is left clear without its noise:
- * the same mask, cheaply (review r4: a 666 x 271 mask took about 16 ms a frame).
+ * the reach at each pixel is the average scaled by the noise there. The mask is redrawn while
+ * cards glide and whiteboard objects move (`ground-painter.ts`), so each row only looks at the
+ * sheets whose widest reach comes near it (review r4: a 666 x 271 mask took about 16 ms a
+ * frame), each of those only at the columns its widest reach comes near (DG-534: a board of
+ * hundreds of objects keeps many in every row), and a pixel past every reach is left clear
+ * without its noise: the same mask, cheaply.
  */
 export function organicAlpha(
   rects: readonly HaloRect[],
@@ -92,49 +101,60 @@ export function organicAlpha(
   noiseAt?: (x: number, y: number) => [number, number],
 ): Uint8ClampedArray {
   const alpha = new Uint8ClampedArray(plan.width * plan.height);
-  const lefts = new Float64Array(rects.length);
-  const rights = new Float64Array(rects.length);
-  const dys = new Float64Array(rects.length);
+  // Per column of the current row: the nearest sheet's squared distance and its offsets.
+  const bests = new Float64Array(plan.width);
+  const bestXs = new Float64Array(plan.width);
+  const bestYs = new Float64Array(plan.width);
+  const centre = (c: number) => plan.x + (c + 0.5) * plan.unit;
   for (let r = 0; r < plan.height; r++) {
     const y = plan.y + (r + 0.5) * plan.unit;
     const offset = r * plan.width;
-    // A sheet farther above or below than the widest reach leaves this row alone.
-    let near = 0;
+    bests.fill(Infinity);
+    let first = plan.width;
+    let last = -1;
     for (const rect of rects) {
+      // A sheet farther above or below than the widest reach leaves this row alone.
       const dy = Math.max(rect.y - y, 0, y - (rect.y + rect.height));
       if (dy >= ORGANIC_FADE_END) continue;
-      lefts[near] = rect.x;
-      rights[near] = rect.x + rect.width;
-      dys[near] = dy;
-      near++;
-    }
-    if (near === 0) continue;
-    for (let c = 0; c < plan.width; c++) {
-      const x = plan.x + (c + 0.5) * plan.unit;
-      // The distance to the nearest sheet's edge; 0 inside a sheet.
-      let best = Infinity;
-      let bestX = 0;
-      let bestY = 0;
-      for (let i = 0; i < near; i++) {
-        const left = lefts[i]! - x;
-        const right = x - rights[i]!;
-        const dx = left > 0 ? left : right > 0 ? right : 0;
-        const dy = dys[i]!;
+      const left = rect.x;
+      const right = rect.x + rect.width;
+      // Columns farther than the widest reach to either side are left alone too: the nearest
+      // sheet of any pixel the fade reaches lies within it, so the result is unchanged.
+      const c0 = Math.max(
+        0,
+        Math.floor((left - ORGANIC_FADE_END - plan.x) / plan.unit) - 1,
+      );
+      const c1 = Math.min(
+        plan.width,
+        Math.ceil((right + ORGANIC_FADE_END - plan.x) / plan.unit) + 1,
+      );
+      if (c0 < first) first = c0;
+      if (c1 - 1 > last) last = c1 - 1;
+      for (let c = c0; c < c1; c++) {
+        const x = centre(c);
+        const toLeft = left - x;
+        const toRight = x - right;
+        const dx = toLeft > 0 ? toLeft : toRight > 0 ? toRight : 0;
         const square = dx * dx + dy * dy;
-        if (square < best) {
-          best = square;
-          bestX = dx;
-          bestY = dy;
-          if (square === 0) break;
+        // The first sheet at the least distance wins, as the sheets come in order.
+        if (square < bests[c]!) {
+          bests[c] = square;
+          bestXs[c] = dx;
+          bestYs[c] = dy;
         }
       }
+    }
+    for (let c = first; c <= last; c++) {
+      const best = bests[c]!;
+      if (best === Infinity) continue;
       if (best === 0) {
         alpha[offset + c] = 255;
         continue;
       }
-      const d = Math.hypot(bestX, bestY);
+      const d = Math.hypot(bestXs[c]!, bestYs[c]!);
       // Past the widest reach no noise brings the dots back.
       if (d >= ORGANIC_FADE_END) continue;
+      const x = centre(c);
       let noise: number;
       if (noiseAt) {
         const [nx, ny] = noiseAt(x, y);

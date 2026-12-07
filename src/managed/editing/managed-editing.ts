@@ -48,6 +48,11 @@ import {
   parsePresentation,
   presentationIdsOf,
 } from "../../../server/managed/story-source.mjs";
+import {
+  createReturnLedger,
+  noteThings,
+  thingsOf,
+} from "../../whiteboard/returned-things";
 import type { KeptEdit } from "./kept-edits";
 
 export { moveHeadingIdsToEnd } from "../../../server/managed/document-heading-ids.mjs";
@@ -216,6 +221,21 @@ export const PRODUCT_EDITING_LABELS = {
   forbidden: "You can no longer edit this product.",
 } as const;
 
+/**
+ * DG-534: the same messages for a whiteboard. `unexpected` is the failure banner's reason line
+ * and `forbidden` the editing-stopped body, both as the item words them.
+ */
+export const WHITEBOARD_EDITING_LABELS = {
+  ...EDITING_LABELS,
+  tooLarge: "This whiteboard is larger than 2 MB, so it cannot be saved.",
+  refused:
+    "A whiteboard is saved only while it has no problems. Fix them and it saves again.",
+  gone: "This whiteboard was moved to Trash, or you no longer have access to it.",
+  forbidden: "You no longer have edit access to this whiteboard.",
+  unexpected:
+    "This whiteboard could not be saved. Your changes are still here.",
+} as const;
+
 export type EditingLabels = {
   readonly [K in keyof typeof EDITING_LABELS]: string;
 };
@@ -228,6 +248,7 @@ export function editingLabels(kind: DocumentKind): EditingLabels {
     return DESIGN_EDITING_LABELS;
   if (kind === "story") return STORY_EDITING_LABELS;
   if (kind === "chart") return CHART_EDITING_LABELS;
+  if (kind === "whiteboard") return WHITEBOARD_EDITING_LABELS;
   const format = sourceFormat(kind);
   if (format === "descriptor") return IMAGE_EDITING_LABELS;
   return format === "markdown" ? DOCUMENT_EDITING_LABELS : EDITING_LABELS;
@@ -330,7 +351,31 @@ export interface ManagedEditingOptions {
     take(documentId: string): KeptEdit | null;
     clear(documentId: string): void;
   };
+  /**
+   * DG-534: a new retry key (a canonical UUID) for a save request. Defaults to
+   * `crypto.randomUUID`; tests pass a counter.
+   */
+  retryKey?: () => string;
+  /**
+   * DG-534 (E9): the signed-in person's subject ID, as a revision's `actorId` names them, or null
+   * when unknown. Without it no newer head counts as this editor's own save.
+   */
+  person?: () => string | null;
 }
+
+/**
+ * DG-534: the back-off before a whiteboard's next automatic save after `failures` consecutive
+ * transient failures: 1 s, 2 s, 4 s, ... at most 30 s.
+ */
+export function retryDelayMs(failures: number): number {
+  return Math.min(1000 * 2 ** Math.max(0, failures - 1), 30_000);
+}
+
+/** DG-534: after this many consecutive failures a whiteboard's save shows the failure banner. */
+export const FAILURES_BEFORE_BANNER = 3;
+
+/** DG-534 (E9): how many unanswered saves the editor remembers (see `unanswered`). */
+const UNANSWERED_KEPT = 8;
 
 /** Edits of one document that could not be saved before another document was asked for. */
 export interface UnsavedElsewhere {
@@ -594,6 +639,24 @@ function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/**
+ * DG-534: a failure that may pass by itself (the network, the server busy or down), so a
+ * whiteboard's save tries again with back-off. A refusal (access, size, validity, a stale
+ * save, the sign-in) never does, nor does any error that is not the client's: the client
+ * turns a failed fetch (its TypeError) into status 0 `network`, so anything else is a fault in
+ * the page, shown at once.
+ */
+function isTransient(error: unknown): boolean {
+  if (!isManagedApiError(error)) return false;
+  return (
+    error.status === 0 ||
+    error.code === "network" ||
+    error.status === 408 ||
+    error.status === 429 ||
+    error.status >= 500
+  );
+}
+
 function isConflict(error: unknown): boolean {
   return (
     isManagedApiError(error) &&
@@ -605,8 +668,8 @@ function isConflict(error: unknown): boolean {
 }
 
 /**
- * What the server says is wrong with a refused story (`storyRefusalMessage` on the server:
- * "Content failed validation: ..."), or null when its answer names nothing.
+ * What the server says is wrong with a refused story or whiteboard (`storyRefusalMessage` on the
+ * server: "Content failed validation: ..."), or null when its answer names nothing.
  */
 export function refusedStoryReason(message: string): string | null {
   const reason = /^Content failed validation: (.+)$/s
@@ -630,7 +693,7 @@ function failure(
     return {
       kind: "invalid",
       message:
-        (labels === STORY_EDITING_LABELS
+        (labels === STORY_EDITING_LABELS || labels === WHITEBOARD_EDITING_LABELS
           ? refusedStoryReason(error.message)
           : null) ?? labels.refused,
       ...(error.problems.length ? { problems: error.problems } : {}),
@@ -738,6 +801,8 @@ export function createManagedEditing({
   delayMs,
   addedPins,
   kept,
+  retryKey = () => globalThis.crypto.randomUUID(),
+  person = () => null,
   timers = {
     set: (callback, ms) => setTimeout(callback, ms),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -768,6 +833,56 @@ export function createManagedEditing({
     waiting = null;
     dropped?.go(false);
   }
+  /**
+   * DG-534 (P10): the retry key of the last save request, bound to exactly what it sent (the
+   * document and the whole body). A retry of that same request (Try again, an automatic retry,
+   * a retry after a lost answer) sends the same key, so the server answers a save that already
+   * landed with its first revision instead of a stale-save conflict; any other request (new
+   * text, "Keep mine" on top of their revision) takes a new key.
+   */
+  let keyed: { request: string; key: string } | null = null;
+  /** DG-534: consecutive transient failures of a whiteboard's save (the back-off and banner). */
+  let failures = 0;
+  /**
+   * DG-534 (E9): the texts sent on top of the head held whose answer never came (the network, a
+   * server error), so any of them may be stored. `ownSave` recognizes one that was. At most
+   * `UNANSWERED_KEPT`, the first among them (the likeliest to have landed); a forgotten one
+   * shows the ordinary conflict. Empty again once the editor takes a newer head, or a read for
+   * this purpose finds the head unchanged (`reconcile`).
+   */
+  let unanswered: string[] = [];
+  /**
+   * The server may hold something other than `savedText`, so the text being `savedText` again
+   * (an undo) is not saved yet: `save` reads the document first.
+   */
+  const unconfirmed = () => unanswered.length > 0;
+  /** The editor holds a newer head: nothing sent before it is open any more. */
+  function headTaken() {
+    unanswered = [];
+    keyed = null;
+    failures = 0;
+  }
+  /**
+   * Whether `head` is this editor's own unanswered save on top of `base`: what the person did
+   * since goes on top of it and is no conflict. The same text is not enough (another person, or a
+   * restore, can store it too): it is also this person's ordinary save, made directly on `base`.
+   */
+  function ownSave(head: ManagedRevision, base: ManagedRevision): boolean {
+    return (
+      unanswered.includes(head.yaml) &&
+      head.parentRevisionId === base.id &&
+      head.actorId === person() &&
+      head.restoredFromRevisionId === null &&
+      head.summary === EDITING_LABELS.summary
+    );
+  }
+  /** DG-534: what each head of the whiteboard held declared (`returnedFromRevisionIds`). */
+  const returns = createReturnLedger();
+  const unsubscribeReturns = store.subscribe(() => {
+    const { loaded } = store.get();
+    if (loaded?.document.kind === "whiteboard")
+      returns.head(loaded.head.id, loaded.head.yaml);
+  });
   /** DG-136: the text store of the document held (`markdown` for a `doc`). */
   let held: EditedText = text;
   const textFor = (kind: DocumentKind): EditedText =>
@@ -809,13 +924,14 @@ export function createManagedEditing({
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
   }
-  function schedule(ms = delayMs) {
+  /** `quiet` (DG-534, a whiteboard's automatic retry): the status line keeps its words. */
+  function schedule(ms = delayMs, quiet = false) {
     cancel();
     timer = timers.set(() => {
       timer = undefined;
       // DG-139: held (the reference picker is open); the last release schedules the save.
       if (holds.size > 0) return;
-      void saveNow();
+      void save(quiet);
     }, ms);
   }
   const paused = (status: SaveStatus) =>
@@ -823,6 +939,7 @@ export function createManagedEditing({
 
   function onTextChange() {
     if (!active()) return;
+    returns.catchUp();
     const { status, savedText } = store.get();
     if (paused(status)) return;
     // DG-151: the waiting explicit save sends the text as it is at the release.
@@ -834,7 +951,7 @@ export function createManagedEditing({
       again ??= "debounced";
       return;
     }
-    if (asSent(held.get().text) === savedText) {
+    if (!unconfirmed() && asSent(held.get().text) === savedText) {
       cancel();
       if (status.kind !== "saved") setStatus(SETTLED);
       return;
@@ -910,11 +1027,15 @@ export function createManagedEditing({
       : undefined;
   }
 
-  /** The server says someone else saved: adopt their head, or retry a metadata-only change. */
+  /**
+   * Reads the document again and acts on what the server has: the server says someone else saved,
+   * or (`yaml` is the text of the head held) an earlier save may have landed unseen.
+   */
   async function reconcile(yaml: string, retried: boolean): Promise<void> {
-    const before = store.get().loaded;
+    const { loaded: before, savedText } = store.get();
     if (!before) return;
     const id = before.document.id;
+    const confirming = yaml === savedText;
     const fresh = await client().getDocument(id);
     if (store.get().documentId !== id) return;
     if (fresh.value.headRevisionId === before.head.id) {
@@ -922,12 +1043,31 @@ export function createManagedEditing({
       store.set({
         loaded: { document: fresh.value, etag: fresh.etag, head: before.head },
       });
+      if (confirming) {
+        // None of the unanswered saves landed.
+        unanswered = [];
+        failures = 0;
+        if (active() && asSent(held.get().text) === yaml)
+          held.markPersisted(held.get().text);
+        setStatus(SETTLED);
+        return;
+      }
       if (!retried) return send(yaml, true);
       setStatus({ kind: "failed", message: managedErrorMessage(null) });
       return;
     }
     const theirs = await client().getRevision(id, fresh.value.headRevisionId);
     if (store.get().documentId !== id) return;
+    const own = ownSave(theirs, before.head);
+    // Nothing of this editor's was stored, and it holds nothing the old head lacks. What was
+    // typed during the reads may not be reported yet, so the editor commits it first.
+    const untouched =
+      confirming &&
+      theirs.parentRevisionId === before.head.id &&
+      active() &&
+      held.flush() &&
+      asSent(held.get().text) === yaml;
+    headTaken();
     store.set({
       loaded: { document: fresh.value, etag: fresh.etag, head: theirs },
       savedText: theirs.yaml,
@@ -935,19 +1075,31 @@ export function createManagedEditing({
     if (active() && asSent(held.get().text) === theirs.yaml) {
       held.markPersisted(shownFor(theirs.yaml));
       setStatus(SETTLED);
+    } else if (own) {
+      // This editor's own save, whose answer was lost: the newer text goes on top of it. When
+      // the text just sent is the stored one, `save` sends what was typed since.
+      if (yaml !== theirs.yaml) return send(yaml, retried);
+      setStatus(SETTLED);
+    } else if (untouched) {
+      held.replace(theirs.yaml);
+      sentFor = null;
+      setStatus(SETTLED);
     } else setStatus({ kind: "conflict", theirs });
   }
 
   /**
    * `yaml` is the text to store: `codec.prepare` of the typed text, already taken by the
-   * editor (DG-137), so a retry or a conflict retry sends the same ids.
+   * editor (DG-137), so a retry or a conflict retry sends the same ids. The text of the head held
+   * stores nothing: the document is read instead (`unconfirmed`).
    */
   async function send(yaml: string, retried = false): Promise<void> {
     const loaded = store.get().loaded;
     if (!loaded) return;
     const { document, etag, head } = loaded;
     const rules = saveCodec(document.kind);
+    let requested = false;
     try {
+      if (yaml === store.get().savedText) return await reconcile(yaml, retried);
       const added = rules.pins ? ((await addedPins?.(yaml, loaded)) ?? []) : [];
       if (store.get().documentId !== document.id) return;
       const target = publicTarget(document);
@@ -956,24 +1108,44 @@ export function createManagedEditing({
         if (store.get().documentId !== document.id) return;
       }
       const base = reviewBase(document);
+      const board = document.kind === "whiteboard";
+      const returned = board ? returns.returnedFrom(yaml) : [];
+      const things = board ? thingsOf(yaml) : null;
+      const input = {
+        expectedRevisionId: head.id,
+        yaml,
+        schemaVersion: rules.schemaVersion(yaml, head),
+        summary: EDITING_LABELS.summary,
+        ...(base !== undefined ? { reviewBasePublicationId: base } : {}),
+        ...(added.length > 0 ? { addedDependencySelections: added } : {}),
+        ...(returned.length > 0 ? { returnedFromRevisionIds: returned } : {}),
+      };
+      // DG-534: the same request again keeps its key; another request takes a new one.
+      const request = JSON.stringify([document.id, input]);
+      if (keyed?.request !== request) keyed = { request, key: retryKey() };
+      requested = true;
       const saved = await client().saveRevision(
         document.id,
-        {
-          expectedRevisionId: head.id,
-          yaml,
-          schemaVersion: rules.schemaVersion(yaml, head),
-          summary: EDITING_LABELS.summary,
-          ...(base !== undefined ? { reviewBasePublicationId: base } : {}),
-          ...(added.length > 0 ? { addedDependencySelections: added } : {}),
-        },
+        input,
         etag,
+        keyed.key,
       );
       if (store.get().documentId !== document.id) return;
+      headTaken();
+      // DG-534: the new head is the text sent, however much was drawn meanwhile.
+      if (things) noteThings(yaml, things);
       store.set({
         loaded: {
           document: { ...document, headRevisionId: saved.value.id },
           etag: saved.etag,
-          head: saved.value,
+          // DG-534: a save answers the whiteboard's highest retired IDs; without them the head's
+          // stay.
+          head: {
+            ...(head.highestRetiredIds
+              ? { highestRetiredIds: head.highestRetiredIds }
+              : {}),
+            ...saved.value,
+          },
         },
         savedText: yaml,
         status: SETTLED,
@@ -985,6 +1157,10 @@ export function createManagedEditing({
       if (active()) held.markPersisted(shownFor(yaml));
     } catch (error) {
       if (store.get().documentId !== document.id) return;
+      if (requested && isTransient(error)) {
+        if (!unanswered.includes(yaml)) unanswered.push(yaml);
+        if (unanswered.length > UNANSWERED_KEPT) unanswered.splice(1, 1);
+      }
       // DG-204: another person holds the draft; the lock banner names them.
       if (isManagedApiError(error) && error.code === "locked") {
         reportLockedSave(document.id, error.message);
@@ -1003,6 +1179,45 @@ export function createManagedEditing({
           if (store.get().documentId === document.id)
             setStatus(failure(reread, editingLabels(document.kind)));
         }
+        return;
+      }
+      // DG-534: a whiteboard's save tries again by itself while the failure may pass, with
+      // back-off; the status says "Unsaved changes" until the third failure in a row shows the
+      // banner. Every retry sends the same request, so it keeps its key.
+      if (document.kind === "whiteboard" && isTransient(error)) {
+        failures += 1;
+        setStatus(
+          failures >= FAILURES_BEFORE_BANNER
+            ? { kind: "failed", message: WHITEBOARD_EDITING_LABELS.unexpected }
+            : { kind: "pending" },
+        );
+        schedule(retryDelayMs(failures), true);
+        return;
+      }
+      failures = 0;
+      // DG-534 E10: the server answers a save it refuses for access with a sanitized 404, the
+      // same answer as a board moved to Trash. A whiteboard reads itself once more: still
+      // readable means its edit right was withdrawn, so editing stops with that reason.
+      if (
+        document.kind === "whiteboard" &&
+        isManagedApiError(error) &&
+        (error.status === 404 || error.code === "not-found")
+      ) {
+        const readable = await client()
+          .getDocument(document.id)
+          .then(
+            () => true,
+            () => false,
+          );
+        if (store.get().documentId !== document.id) return;
+        setStatus(
+          readable
+            ? {
+                kind: "read-only",
+                message: WHITEBOARD_EDITING_LABELS.forbidden,
+              }
+            : failure(error, WHITEBOARD_EDITING_LABELS),
+        );
         return;
       }
       setStatus(failure(error, editingLabels(document.kind)));
@@ -1024,6 +1239,14 @@ export function createManagedEditing({
   }
 
   function saveNow(): Promise<void> {
+    return save(false);
+  }
+
+  /**
+   * `quiet`: an automatic retry of a whiteboard's failed save, which leaves the status as it is
+   * ("Unsaved changes", or the failure banner after the third failure) while it is sent.
+   */
+  function save(quiet: boolean): Promise<void> {
     cancel();
     if (saveHolds.size > 0) return waitForRelease();
     if (inFlight) {
@@ -1034,7 +1257,7 @@ export function createManagedEditing({
     if (!loaded || !active() || paused(status)) return Promise.resolve();
     if (!held.flush()) return Promise.resolve();
     const yaml = held.get().text;
-    if (asSent(yaml) === savedText) {
+    if (!unconfirmed() && asSent(yaml) === savedText) {
       if (yaml !== savedText) held.markPersisted(yaml);
       if (status.kind !== "saved") setStatus(SETTLED);
       return Promise.resolve();
@@ -1042,7 +1265,8 @@ export function createManagedEditing({
     const rules = codec();
     // DG-122 B: the server already has this text once converted (an undo of the conversion):
     // nothing to store, and the editor keeps the undone text, so undo can go on past it.
-    if (rules.stored(yaml) === savedText) {
+    const converted = rules.stored(yaml) === savedText;
+    if (!unconfirmed() && converted) {
       held.markPersisted(yaml);
       setStatus(SETTLED);
       return Promise.resolve();
@@ -1052,21 +1276,25 @@ export function createManagedEditing({
     const sent =
       sentFor !== null && sentFor.shown === yaml
         ? sentFor.sent
-        : rules.prepare(yaml, savedText);
+        : converted || yaml === savedText
+          ? savedText
+          : rules.prepare(yaml, savedText);
     // DG-122 B again: the head's ids went back to the same steps or headings (an undo of the id
     // edit), so the server already has this text: nothing to store, and the editor keeps the
     // undone text so undo can go on past it. The next save gives the same ids back.
-    if (sent === savedText) {
+    if (!unconfirmed() && sent === savedText) {
       held.markPersisted(yaml);
       setStatus(SETTLED);
       return Promise.resolve();
     }
-    if (utf8Bytes(sent) > maxSourceBytes(loaded.document.kind)) {
+    // `unconfirmed` and the head's text again: `send` only reads, so no check of the text applies.
+    const confirming = sent === savedText;
+    if (!confirming && utf8Bytes(sent) > maxSourceBytes(loaded.document.kind)) {
       setStatus({ kind: "failed", message: labels().tooLarge });
       return Promise.resolve();
     }
     const refusal =
-      loaded.document.visibility === "shared"
+      !confirming && loaded.document.visibility === "shared"
         ? rules.sharedRefusal(sent)
         : null;
     if (refusal !== null) {
@@ -1087,14 +1315,17 @@ export function createManagedEditing({
         cancel();
       }
     }
-    setStatus({ kind: "saving" });
+    const { status: before } = store.get();
+    if (!(quiet && (before.kind === "pending" || before.kind === "failed")))
+      setStatus({ kind: "saving" });
     inFlight = send(sent).finally(() => {
       inFlight = null;
       const next = again;
       again = null;
       // Typing went on during the save: save the newer text too.
       if (!active() || paused(store.get().status)) return;
-      if (asSent(held.get().text) === store.get().savedText) return;
+      if (!unconfirmed() && asSent(held.get().text) === store.get().savedText)
+        return;
       const { status: after } = store.get();
       if (after.kind === "saved") setStatus({ kind: "pending" });
       if (next === "now") void saveNow();
@@ -1108,7 +1339,8 @@ export function createManagedEditing({
     const current = held.get().text;
     const { savedText } = store.get();
     return (
-      asSent(current) !== savedText && !unedited(codec(), current, savedText)
+      unconfirmed() ||
+      (asSent(current) !== savedText && !unedited(codec(), current, savedText))
     );
   }
 
@@ -1121,7 +1353,8 @@ export function createManagedEditing({
       if (!holds.delete(hold) || holds.size > 0) return;
       // A save in flight schedules the newer text itself when it settles.
       if (!active() || inFlight || paused(store.get().status)) return;
-      if (asSent(held.get().text) !== store.get().savedText) schedule();
+      if (unconfirmed() || asSent(held.get().text) !== store.get().savedText)
+        schedule();
     };
   }
 
@@ -1147,6 +1380,8 @@ export function createManagedEditing({
     cancel();
     again = null;
     sentFor = null;
+    headTaken();
+    returns.reset();
     dropHolds();
     store.set({
       documentId: null,
@@ -1178,12 +1413,30 @@ export function createManagedEditing({
       store.set({ loaded });
       return true;
     }
-    // A newer head from elsewhere (a restore, another person).
+    const base = state.loaded?.head;
+    const own = base !== undefined && ownSave(loaded.head, base);
+    // Another save lies between the two heads, and it may be this editor's: an undo since is then
+    // a change of the person's, not the old text.
+    const between = unconfirmed() && loaded.head.parentRevisionId !== base?.id;
+    headTaken();
+    // A newer head from elsewhere (a restore, another person), or an own save whose answer was
+    // lost.
     store.set({ loaded, savedText: loaded.head.yaml });
-    if (
+    if (own && asSent(current) === loaded.head.yaml) {
+      // Stored as shown. After an undo the editor keeps its text without the ids (`sentFor`).
+      cancel();
+      held.markPersisted(current);
+      if (state.status.kind !== "read-only") setStatus(SETTLED);
+    } else if (own) {
+      // What the person did since (an undo too) stays, and is saved on top of it.
+      if (state.status.kind === "read-only") return true;
+      setStatus({ kind: "pending" });
+      schedule();
+    } else if (
       current === loaded.head.yaml ||
-      asSent(current) === state.savedText ||
-      unedited(saveCodec(loaded.document.kind), current, state.savedText)
+      (!between &&
+        (asSent(current) === state.savedText ||
+          unedited(saveCodec(loaded.document.kind), current, state.savedText)))
     ) {
       cancel();
       held.replace(loaded.head.yaml);
@@ -1208,6 +1461,7 @@ export function createManagedEditing({
       cancel();
       again = null;
       sentFor = null;
+      headTaken();
       dropHolds();
       held = textFor(loaded.document.kind);
       // DG-278: the text kept when the session ended comes back as unsaved changes. A head that
@@ -1226,6 +1480,14 @@ export function createManagedEditing({
       const moved =
         restored !== null &&
         (restored.conflict || restored.baseRevisionId !== loaded.head.id);
+      returns.reset(
+        restored !== null && keptText !== null
+          ? [
+              ...(restored.returnedFromRevisionIds ?? []),
+              restored.baseRevisionId,
+            ]
+          : [],
+      );
       store.set({
         documentId: id,
         loaded,
@@ -1270,6 +1532,9 @@ export function createManagedEditing({
     },
     async keepMine() {
       if (store.get().status.kind !== "conflict") return;
+      // DG-534 (P10): "Keep mine" is a new request on top of their revision: a new key.
+      // This states the intent; the new expectedRevisionId alone already forces a new key.
+      keyed = null;
       setStatus({ kind: "pending" });
       await saveNow();
     },
@@ -1289,11 +1554,17 @@ export function createManagedEditing({
       if (!active()) return undefined;
       held.flush();
       if (!dirty()) return null;
+      const current = held.get().text;
+      const returned =
+        loaded.document.kind === "whiteboard"
+          ? returns.returnedFrom(current)
+          : [];
       return {
         documentId,
         baseRevisionId: loaded.head.id,
         conflict: status.kind === "conflict",
-        text: held.get().text,
+        text: current,
+        ...(returned.length > 0 ? { returnedFromRevisionIds: returned } : {}),
       };
     },
     heldText: () => held,
@@ -1309,6 +1580,7 @@ export function createManagedEditing({
     dispose() {
       cancel();
       for (const unsubscribe of unsubscribers) unsubscribe();
+      unsubscribeReturns();
       dropHolds();
     },
     holdAutosave,

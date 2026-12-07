@@ -162,11 +162,183 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
   { id: "undo", keys: ["Mod", "Z"], label: "Undo (edit mode)" },
   { id: "redo", keys: ["Mod", "Shift", "Z"], label: "Redo (edit mode)" },
+  // DG-534: the whiteboard editor's keys, bound by its canvas (`editor-controller.ts`) while
+  // the canvas has focus (`whiteboard-outline-add` by an entry of its Outline panel,
+  // `whiteboard-outline.tsx`), not by this listener. docs/keyboard.md ("Whiteboard editor") lists
+  // the same, and Settings shows them in its Whiteboard group
+  // (`scripts/tests/whiteboard-keyboard-docs.test.mjs` keeps the three in step).
+  {
+    id: "whiteboard-select",
+    keys: ["V"],
+    label: "Whiteboard: the Select tool",
+  },
+  {
+    id: "whiteboard-hand",
+    keys: ["H"],
+    label: "Whiteboard: the Hand tool, to pan",
+  },
+  {
+    id: "whiteboard-sticky",
+    keys: ["N"],
+    label:
+      "Whiteboard: the Sticky tool (a click places a note, a drag draws it)",
+  },
+  {
+    id: "whiteboard-text",
+    keys: ["T"],
+    label: "Whiteboard: the Text tool",
+  },
+  {
+    id: "whiteboard-shape",
+    keys: ["R"],
+    label: "Whiteboard: the Shape tool, with the shape picked last",
+  },
+  {
+    id: "whiteboard-connector",
+    keys: ["C"],
+    label:
+      "Whiteboard: the Connector tool (drawn from or to a shape, it binds to it)",
+  },
+  {
+    id: "whiteboard-frame",
+    keys: ["F"],
+    label:
+      "Whiteboard: the Frame tool (drawn around objects, it takes them in)",
+  },
+  {
+    id: "whiteboard-pan",
+    keys: ["Space"],
+    label: "Whiteboard: hold for the Hand while another tool is on",
+  },
+  {
+    id: "whiteboard-place",
+    keys: ["Enter"],
+    label:
+      "Whiteboard: with a creation tool on, place its object (a frame around the selection, a connector between the two selected objects)",
+  },
+  {
+    id: "whiteboard-edit-text",
+    keys: ["Enter"],
+    alt: ["F2"],
+    label:
+      "Whiteboard: with the Select tool, type the selected object's text (a double-click does too; Esc leaves it)",
+  },
+  {
+    id: "whiteboard-move",
+    keys: ["←", "→", "↑", "↓"],
+    label: "Whiteboard: move the selection 8 units (with Shift, 1)",
+  },
+  {
+    id: "whiteboard-resize",
+    keys: ["Mod", "←", "→", "↑", "↓"],
+    label:
+      "Whiteboard: resize the selection from its bottom-right corner by 8 units (with Shift, 1)",
+  },
+  {
+    id: "whiteboard-select-all",
+    keys: ["Mod", "A"],
+    label: "Whiteboard: select everything that is not locked",
+  },
+  {
+    id: "whiteboard-step",
+    keys: ["Tab"],
+    alt: ["Shift", "Tab"],
+    label: "Whiteboard: select the next or the previous object",
+  },
+  {
+    id: "whiteboard-outline-add",
+    keys: ["Shift", "Enter"],
+    label:
+      "Whiteboard: on an Outline entry, add the object to the selection or take it out (Shift+click does too)",
+  },
+  {
+    id: "whiteboard-escape",
+    keys: ["Esc"],
+    label:
+      "Whiteboard: cancel a drag, then go back to the Select tool, then clear the selection",
+  },
+  {
+    id: "whiteboard-duplicate",
+    keys: ["Mod", "D"],
+    label: "Whiteboard: duplicate the selection, 16 units to the side",
+  },
+  {
+    id: "whiteboard-delete",
+    keys: ["Delete"],
+    alt: ["Backspace"],
+    label: "Whiteboard: delete the selection",
+  },
+  {
+    id: "whiteboard-group",
+    keys: ["Mod", "G"],
+    label: "Whiteboard: group the selection",
+  },
+  {
+    id: "whiteboard-ungroup",
+    keys: ["Mod", "Shift", "G"],
+    label: "Whiteboard: ungroup the selected groups",
+  },
+  {
+    id: "whiteboard-forward",
+    keys: ["]"],
+    label: "Whiteboard: bring the selection forward",
+  },
+  {
+    id: "whiteboard-backward",
+    keys: ["["],
+    label: "Whiteboard: send the selection backward",
+  },
+  {
+    id: "whiteboard-front",
+    keys: ["Mod", "]"],
+    label: "Whiteboard: bring the selection to the front",
+  },
+  {
+    id: "whiteboard-back",
+    keys: ["Mod", "["],
+    label: "Whiteboard: send the selection to the back",
+  },
+  {
+    id: "whiteboard-fit",
+    keys: ["Mod", "0"],
+    label: "Whiteboard: zoom to fit the board",
+  },
+  {
+    id: "whiteboard-actual",
+    keys: ["Mod", "1"],
+    label: "Whiteboard: zoom to 100 %",
+  },
+  {
+    id: "whiteboard-zoom-in",
+    keys: ["Mod", "+"],
+    label: "Whiteboard: zoom in",
+  },
+  {
+    id: "whiteboard-zoom-out",
+    keys: ["Mod", "-"],
+    label: "Whiteboard: zoom out",
+  },
+  {
+    id: "whiteboard-menu",
+    keys: ["Shift", "F10"],
+    alt: ["Menu"],
+    label: "Whiteboard: open the menu of the selection, else of the board",
+  },
 ];
 
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/.test(navigator.platform || "");
+/**
+ * Whether this is an Apple platform (Mod is Command, Control+click is the context click). Read
+ * when called, so a test can stand in a platform; the one check the shell and the whiteboard
+ * editor share (DG-534).
+ */
+export function isMacPlatform(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform || "")
+  );
+}
+
+const IS_MAC = isMacPlatform();
 
 const KEY_GLYPH: Record<string, string> = IS_MAC
   ? { Mod: "⌘", Alt: "⌥", Shift: "⇧" }
@@ -255,9 +427,13 @@ export function openPalette(query = ""): void {
 
 const OVERLAY =
   "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
-/** A Markdown document's editing surfaces: Escape there is the editor's, never "Done". */
+/**
+ * A Markdown document's editing surfaces, and the whiteboard editor (its canvas and Outline):
+ * Escape there is the editor's, never "Done". On a board Escape puts down the tool, the gesture
+ * and the selection; one press too many would end editing, and later than the keys after it.
+ */
 const DOCUMENT_EDITOR =
-  '[data-slot="markdown-document-workspace"][data-mode="edit"]';
+  '[data-slot="markdown-document-workspace"][data-mode="edit"], [data-slot="whiteboard-editor-pane"]';
 /** The sidebar's own mobile sheet (`data-mobile="true"`, `packages/ui` `Sidebar`) — "/" reaches
  * the search box from inside it exactly as it does from the desktop's persistent sidebar; every
  * OTHER `role=dialog` (rename, trash-confirm, the palette) still blocks it. */

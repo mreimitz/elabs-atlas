@@ -8,10 +8,13 @@
  * with the inline sentence and focus on the button. The board opens empty in its editor shell,
  * is the same after a reload, and search lists it by its title with the whiteboard icon. The
  * reference picker is not opened: a whiteboard is not pickable in DG-533 (DG-540 owns that).
+ * DG-534: on the desktop the author's bar offers Edit; Edit opens the board's editor with its
+ * empty-board hint, and Done returns to the view.
  *
  * K15: a reader opens the `wb-small` board's link on a 390 by 844 touch phone. The board draws
- * read only with no edit control; a one-finger drag pans and a two-finger pinch zooms, each
- * changing the camera's transform.
+ * read only with no edit control and the quiet "View only" plate; a one-finger drag pans and a
+ * two-finger pinch zooms, each changing the camera's transform. DG-534 E11: the author, on the
+ * same phone, gets "View only" too, its reason the phone's ("edited on a larger screen").
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -22,6 +25,10 @@ const SMALL = readFileSync(
   "utf8",
 );
 const EMPTY = "This whiteboard is empty.";
+/** The editor's hint on an empty board (`WHITEBOARD_EMPTY_HINT`). */
+const EMPTY_HINT = "Double-click to add a note, or pick a tool.";
+/** Why a phone shows a whiteboard read only (`WHITEBOARD_LABELS.phoneViewOnly`). */
+const PHONE_VIEW_ONLY = "Whiteboards are edited on a larger screen.";
 const CREATE_FAILED = "The whiteboard was not created. Try again.";
 const SUBMIT = "Create whiteboard and open";
 /** The whiteboard icon (lucide Shapes) as the toggle and the search row draw it. */
@@ -263,12 +270,41 @@ export async function runWhiteboardCreateWalk(
             await expect(
               author.locator('[data-slot="diagram-toolbar"]').first(),
             ).toBeVisible();
+            // DG-534: the author edits a whiteboard on the desktop.
             await expect(
               author.locator('[data-slot="managed-document-edit"]'),
-            ).toHaveCount(0);
+            ).toHaveAccessibleName("Edit");
           },
         );
       await opensEmpty("after Create");
+      const edit = author.locator('[data-slot="managed-document-edit"]');
+      if (round.by === "pointer") await edit.click();
+      else {
+        await edit.focus();
+        await author.keyboard.press("Enter");
+      }
+      const editor = author.locator('[data-slot="whiteboard-editor"]');
+      await verify(
+        `${tag}: Edit opens the board's editor with its empty-board hint`,
+        async () => {
+          await expect(editor).toBeVisible({ timeout: 30000 });
+          await expect(
+            editor.locator('[data-slot="whiteboard-empty"]'),
+          ).toHaveText(EMPTY_HINT);
+          await expect(edit).toHaveAccessibleName("Done");
+        },
+      );
+      if (round.by === "pointer") await edit.click();
+      else {
+        await edit.focus();
+        await author.keyboard.press("Enter");
+      }
+      await verify(`${tag}: Done returns to the board's view`, async () => {
+        await expect(editor).toHaveCount(0, { timeout: 30000 });
+        await expect(
+          author.locator('[data-slot="whiteboard-view"]'),
+        ).toHaveAttribute("data-state", "empty");
+      });
       if (round.theme === light)
         await verify(
           `${tag}: the board's bar offers no Web or Pages switch`,
@@ -379,6 +415,11 @@ export async function runWhiteboardCreateWalk(
         await expect(touch.getByRole("button", { name: /^Edit$/ })).toHaveCount(
           0,
         );
+        // DG-534 E11: no editor, so no tool row and no handles; the quiet View only plate.
+        await expect(
+          touch.locator('[data-slot="whiteboard-editor"]'),
+        ).toHaveCount(0);
+        await expect(touch.locator('[data-slot="view-only"]')).toBeVisible();
       },
     );
     await verify(`${tag}: the board's bar offers no Web or Pages switch`, () =>
@@ -446,5 +487,40 @@ export async function runWhiteboardCreateWalk(
     check(`${tag}: no page error`, errors.length === 0, errors.join(" | "));
   } finally {
     await context.close();
+  }
+
+  // DG-534 E11: the author on the same phone reads too; the plate gives the phone's reason.
+  const authorPhone = await author
+    .context()
+    .browser()
+    .newContext({
+      viewport: phone,
+      hasTouch: true,
+      isMobile: true,
+      storageState: await author.context().storageState(),
+    });
+  const own = await authorPhone.newPage();
+  try {
+    await own.goto(`${origin}/#m/doc/${board.body.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const tag = `${who} (${phone.width}px, touch)`;
+    await verify(
+      `${tag}: the author's phone reads the board, "View only" for the phone's reason`,
+      async () => {
+        await expect(
+          own.locator('[data-slot="whiteboard-view"]'),
+        ).toHaveAttribute("data-state", "ready", { timeout: 60000 });
+        await expect(
+          own.locator('[data-slot="whiteboard-editor"]'),
+        ).toHaveCount(0);
+        const plate = own.locator('[data-slot="view-only"]');
+        await expect(plate).toBeVisible();
+        await expect(plate).toHaveAccessibleDescription(PHONE_VIEW_ONLY);
+      },
+    );
+    await shot(own, "whiteboard-author-phone");
+  } finally {
+    await authorPhone.close();
   }
 }

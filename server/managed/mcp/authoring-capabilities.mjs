@@ -34,7 +34,9 @@ import { inputObject } from "./schemas.mjs";
 // 4.38.0: DG-554 (::chart-asset places a saved chart in a Markdown document).
 // 4.39.0: DG-554 (::chart-asset places a saved chart on a story's slide).
 // 4.40.0: DG-561, DG-562 (combined charts, more frame texts, a description, two starters).
-export const MCP_CONTRACT_VERSION = "4.40.0";
+// 4.41.0: DG-534 (whiteboard write's typed operations and refs, read's select, and
+// returnedFromRevisionIds on write and validate).
+export const MCP_CONTRACT_VERSION = "4.41.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

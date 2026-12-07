@@ -16,9 +16,9 @@ import {
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import {
-  everSeenWhiteboardIds,
   retiredWhiteboardIds,
   reusedWhiteboardIdProblems,
+  whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
@@ -114,13 +114,21 @@ export function contentRepositories(tx) {
    * ending at `revisionId` retired (that revision's stored ever-seen set less the IDs its own
    * text declares), as a save refuses it: `invalid-content` with the dialect's `reused-id`
    * words. One revision row is read (`chain`, when given, is that row already read); a
-   * revision without a stored set retires nothing.
+   * revision without a stored set retires nothing. `returned` (DG-534): the retired IDs the
+   * save has proved it brings back for the same thing (content-services.mjs).
    */
-  async function refuseRetiredWhiteboardIds(revisionId, text, chain = null) {
+  async function refuseRetiredWhiteboardIds(
+    revisionId,
+    text,
+    chain = null,
+    returned = [],
+  ) {
     const end = chain ?? (await whiteboardChain(revisionId));
     const problems = reusedWhiteboardIdProblems(
       text,
-      retiredWhiteboardIds(end.ids, end.text),
+      retiredWhiteboardIds(end.ids, end.text).filter(
+        (id) => !returned.includes(id),
+      ),
     );
     if (problems.length) {
       const error = new StoreError("invalid-content");
@@ -144,6 +152,16 @@ export function contentRepositories(tx) {
       text: Buffer.from(row.sourceBytes).toString("utf8"),
     };
   }
+  async function storedWhiteboardIds(revisionId) {
+    requireUuid(revisionId);
+    const result = await tx.query(
+      "SELECT whiteboard_ids FROM revisions WHERE id=$1",
+      [revisionId],
+    );
+    return requireRow(result.rows[0]).whiteboardIds ?? null;
+  }
+  /** DG-534: what each whiteboard revision this transaction wrote leaves retired. */
+  const writtenRetiredIds = new Map();
   async function insertRevision(
     doc,
     input,
@@ -247,10 +265,14 @@ export function contentRepositories(tx) {
         parentRevisionId,
         bytes.toString("utf8"),
         chain,
+        // DG-534: proved by the save's inspection; trusted callers only.
+        input.returnedWhiteboardIds ?? [],
       );
-    const whiteboardIds = board
-      ? everSeenWhiteboardIds(chain?.ids ?? null, bytes.toString("utf8"))
+    const boardIds = board
+      ? whiteboardIdSets(chain?.ids ?? null, bytes.toString("utf8"))
       : null;
+    const whiteboardIds = boardIds?.everSeen ?? null;
+    if (boardIds) writtenRetiredIds.set(id, boardIds.retired);
     await tx.query(
       kindColumn
         ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[]" : ""})`
@@ -692,13 +714,29 @@ export function contentRepositories(tx) {
        * DG-533: a whiteboard revision's ever-seen IDs (`revisions.whiteboard_ids`, migration
        * 130; whiteboard-ids.mjs), one row read; null for another kind's revision.
        */
-      async whiteboardIds(revisionId) {
-        requireUuid(revisionId);
-        const result = await tx.query(
-          "SELECT whiteboard_ids FROM revisions WHERE id=$1",
-          [revisionId],
+      whiteboardIds: storedWhiteboardIds,
+      /**
+       * DG-534: the IDs whiteboard revision `revisionId` (its text is `text`) no longer declares,
+       * for `highestRetiredIds`: as this transaction wrote them, else from the stored set.
+       */
+      async retiredWhiteboardIds(revisionId, text) {
+        return (
+          writtenRetiredIds.get(revisionId) ??
+          retiredWhiteboardIds(await storedWhiteboardIds(revisionId), text)
         );
-        return requireRow(result.rows[0]).whiteboardIds ?? null;
+      },
+      /**
+       * DG-534: whether every one of `revisionIds` is a revision of document `documentId`. One
+       * answer for an unknown revision and another document's; no text is read.
+       */
+      async allOf(documentId, revisionIds) {
+        requireUuid(documentId);
+        revisionIds.forEach((id) => requireUuid(id));
+        const { rows } = await tx.query(
+          "SELECT id FROM revisions WHERE document_id=$1 AND id=ANY($2::uuid[])",
+          [documentId, revisionIds],
+        );
+        return rows.length === new Set(revisionIds).size;
       },
       refuseRetiredWhiteboardIds: (revisionId, text) =>
         refuseRetiredWhiteboardIds(revisionId, text),

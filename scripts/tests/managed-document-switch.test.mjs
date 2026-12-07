@@ -419,6 +419,13 @@ test("labels name the kind: documents say document, diagrams keep their wording"
   assert.equal(DOCUMENT_LABELS.loading, "Opening the diagram…");
   assert.equal(DOCUMENT_LABELS.failed, "This diagram could not be opened");
   // A document names itself, in every state of the page.
+  // DG-534: a whiteboard's page never calls it a diagram.
+  for (const text of Object.values(documentLabels("whiteboard")))
+    assert.doesNotMatch(
+      typeof text === "function" ? text("Not saved.") : text,
+      /diagram/i,
+    );
+  assert.match(documentLabels("whiteboard").loading, /whiteboard/);
   const doc = documentLabels("doc");
   assert.equal(doc, MARKDOWN_DOCUMENT_LABELS);
   assert.equal(doc.loading, "Opening the document…");

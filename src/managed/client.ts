@@ -743,6 +743,11 @@ export interface SaveRevisionInput {
    * is already pinned. Sent only when present.
    */
   addedDependencySelections?: DiagramDependencySelection[];
+  /**
+   * DG-534: earlier revisions of this whiteboard (at most 8) that declare what the save brings
+   * back after a saved delete. Sent only when present.
+   */
+  returnedFromRevisionIds?: string[];
 }
 
 export interface UploadOptions {
@@ -998,11 +1003,17 @@ export interface ManagedClient {
     input: RestoreInput,
     etag: string,
   ): Promise<Tagged<ManagedRevision>>;
-  /** A new head revision under the document If-Match; 201 with the document's new ETag. */
+  /**
+   * A new head revision under the document If-Match; 201 with the document's new ETag.
+   * `idempotencyKey` (DG-534, optional): one canonical UUID bound to this exact request; a
+   * repeat with the same key and body answers the first revision again (a retry after a lost
+   * answer), the same key with another body is 409 idempotency-conflict.
+   */
   saveRevision(
     documentId: string,
     input: SaveRevisionInput,
     etag: string,
+    idempotencyKey?: string,
   ): Promise<Tagged<ManagedRevision>>;
   deleteDocument(documentId: string, etag: string): Promise<void>;
   /**
@@ -2592,7 +2603,9 @@ export function createManagedClient(
       const next = etagOf(response);
       return { value: await json(response, parseRevision), etag: next };
     },
-    saveRevision: async (documentId, input, etag) => {
+    saveRevision: async (documentId, input, etag, idempotencyKey) => {
+      // Exactly one canonical UUID when given; anything else is never sent.
+      const key = idempotencyKey === undefined ? undefined : id(idempotencyKey);
       const response = await command(
         "POST",
         `${V1}/documents/${id(documentId)}/revisions`,
@@ -2615,8 +2628,15 @@ export function createManagedClient(
               : {
                   addedDependencySelections: input.addedDependencySelections,
                 }),
+            ...(input.returnedFromRevisionIds === undefined
+              ? {}
+              : {
+                  returnedFromRevisionIds:
+                    input.returnedFromRevisionIds.map(id),
+                }),
           },
           etag,
+          ...(key === undefined ? {} : { extra: { "Idempotency-Key": key } }),
         },
       );
       const next = etagOf(response);

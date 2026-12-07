@@ -284,6 +284,14 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
   // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/whiteboard-starters.mjs",
+  // DG-534: the browser editor's edit commands and selection rules, which the MCP whiteboard
+  // facade's typed operations and `select` run (SHARED_SPEC_RUNTIME; they import the whiteboard
+  // source above and the runtime dependency yaml only).
+  "src/spec/whiteboard-edit.mjs",
+  "src/spec/whiteboard-geometry.mjs",
+  // DG-534: a board text's IDs and its highest retired ones, which server/managed/whiteboard-ids.mjs
+  // shares with the browser (SHARED_SPEC_RUNTIME; imports the two whiteboard modules above only).
+  "src/spec/whiteboard-ids.mjs",
   // DG-554: the chart source format server/managed/content-compatibility.mjs checks every chart
   // save with, its constants, and the starters the hosted MCP chart facade's verb create offers
   // (SHARED_SPEC_RUNTIME; the source imports the constants and the runtime dependency yaml only).
@@ -1124,6 +1132,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-schema.mjs",
   // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
   "src/spec/whiteboard-starters.mjs",
+  // DG-534: the browser editor's edit commands and selection rules the MCP whiteboard facade runs;
+  // they import the whiteboard source above and the runtime dependency yaml only.
+  "src/spec/whiteboard-edit.mjs",
+  "src/spec/whiteboard-geometry.mjs",
+  // DG-534: a board text's IDs, shared by the server and the browser's save loop.
+  "src/spec/whiteboard-ids.mjs",
   // DG-554: the chart source format every chart save is checked with, its constants (the
   // source imports them and the runtime dependency yaml only), and the starters the MCP chart
   // facade's verb create offers. DG-562: the key-figure card reader, constants and starters
@@ -1490,6 +1504,10 @@ export function opsImportAllowed(file) {
       // the design splice it imports; both import the runtime dependency yaml only.
       "src/spec/whiteboard-source.mjs",
       "src/spec/design-splice.mjs",
+      // DG-534: a board text's IDs, which server/managed/whiteboard-ids.mjs reads, and the edit
+      // commands, whose ID prefixes they use.
+      "src/spec/whiteboard-ids.mjs",
+      "src/spec/whiteboard-edit.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

@@ -39,6 +39,9 @@ const cursorKeys = `it:${Buffer.alloc(32, 5).toString("base64url")}`;
 const opaque = () => randomBytes(32).toString("base64url");
 const sha = (value) => createHash("sha256").update(value).digest("hex");
 
+/** What the server logged, one JSON line per entry. */
+const logged = [];
+
 async function serve(t, dependencies) {
   const dir = await mkdtemp(join(tmpdir(), "atlas-managed-write-db-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -51,7 +54,7 @@ async function serve(t, dependencies) {
   const server = await createManagedServer({
     config: { ...loadManagedConfig({}), distDir: join(dir, "dist"), port: 0 },
     dependencies,
-    logger: () => {},
+    logger: (entry) => logged.push(JSON.stringify(entry)),
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
@@ -734,13 +737,15 @@ test("mounted write routes run CSRF, policy and transactions on PostgreSQL", asy
         412,
         "precondition-failed",
       );
+      // DG-534: a new key on this already-saved body is not a replay: the
+      // ordinary conflict (its expected revision is no longer the head).
       assertError(
         await send("POST", revisionsPath, author, saveBody, {
           "If-Match": saved.headers.etag,
           "Idempotency-Key": randomUUID(),
         }),
-        400,
-        "invalid-request",
+        409,
+        "conflict",
       );
       assert.equal(await count("revisions"), revisions);
       // Exact bytes are preserved in history.
@@ -773,6 +778,42 @@ test("mounted write routes run CSRF, policy and transactions on PostgreSQL", asy
       }
       assert.equal(await count("documents"), documentsBefore);
       assert.equal(await count("revisions"), revisionsBefore);
+      // DG-534 (a save whose answer was lost): the repeat with the same key
+      // and body replays the first revision as 201, though its If-Match is
+      // now stale, and appends nothing; the key with another body is 409.
+      const key = randomUUID(),
+        keyedBody = {
+          ...saveBody,
+          expectedRevisionId: saved.json.id,
+          yaml: `${yaml}# keyed\n`,
+          summary: "Keyed",
+        };
+      const keyedSave = await send("POST", revisionsPath, author, keyedBody, {
+        "If-Match": saved.headers.etag,
+        "Idempotency-Key": key,
+      });
+      assert.equal(keyedSave.status, 201, keyedSave.body);
+      assert.equal(await count("revisions"), revisionsBefore + 1);
+      const replay = await send("POST", revisionsPath, author, keyedBody, {
+        "If-Match": saved.headers.etag,
+        "Idempotency-Key": key,
+      });
+      assert.equal(replay.status, 201, replay.body);
+      validateManagedModel("Revision", replay.json);
+      assert.equal(replay.json.id, keyedSave.json.id);
+      assert.equal(replay.headers.etag, keyedSave.headers.etag);
+      assertError(
+        await send(
+          "POST",
+          revisionsPath,
+          author,
+          { ...keyedBody, summary: "Other" },
+          { "If-Match": keyedSave.headers.etag, "Idempotency-Key": key },
+        ),
+        409,
+        "idempotency-conflict",
+      );
+      assert.equal(await count("revisions"), revisionsBefore + 1);
     },
   );
 
@@ -884,6 +925,169 @@ test("mounted write routes run CSRF, policy and transactions on PostgreSQL", asy
         404,
         "not-found",
       );
+    },
+  );
+
+  await t.test(
+    "DG-534 D, E, F: a whiteboard save names the revision an object comes back from; its retry is stored once, and a refusal names the object",
+    async () => {
+      const text = (...ids) =>
+        `title: Route board\nwhiteboard: 1\nobjects:\n${ids
+          .map(
+            (id, i) =>
+              `  - { id: ${id}, type: sticky, box: { x: ${i * 200}, y: 0, w: 99, h: 99 } }\n`,
+          )
+          .join("")}`;
+      const made = await send("POST", "/api/v1/documents", author, {
+        ...documentInput(shared.id),
+        title: "Route board",
+        kind: "whiteboard",
+        yaml: text("n1", "n2"),
+      });
+      assert.equal(made.status, 201, made.body);
+      const path = `/api/v1/documents/${made.json.id}`;
+      const first = made.json.headRevisionId;
+      const write = async (yamlText, extra = {}, key = randomUUID()) => {
+        const { json, headers: h } = await get(path, author);
+        const body = {
+          expectedRevisionId: json.headRevisionId,
+          yaml: yamlText,
+          schemaVersion: "1",
+          summary: "",
+          ...extra,
+        };
+        const again = () =>
+          send("POST", `${path}/revisions`, author, body, {
+            "If-Match": h.etag,
+            "Idempotency-Key": key,
+          });
+        return { answer: await again(), again };
+      };
+      const removed = (await write(text("n1"))).answer;
+      assert.equal(removed.status, 201, removed.body);
+      validateManagedModel("Revision", removed.json);
+      assert.deepEqual(removed.json.highestRetiredIds, ["n2"]);
+      const before = await count("revisions");
+      const refusal = (await write(text("n1", "n2"))).answer;
+      assert.equal(refusal.status, 422, refusal.body);
+      assert.deepEqual(Object.keys(refusal.json), [
+        "error",
+        "code",
+        "requestId",
+        "problems",
+      ]);
+      assert.equal(refusal.json.code, "validation-failed");
+      assert.match(
+        refusal.json.error,
+        /^Content failed validation: objects\[1\]\.id: The ID "n2" belonged to something deleted earlier/,
+      );
+      assert.equal(refusal.json.problems[0].code, "reused-id");
+      const invalid = [];
+      for (const named of [
+        [randomUUID()],
+        [first, first],
+        Array.from({ length: 9 }, () => randomUUID()),
+        "n2",
+        null,
+      ]) {
+        const { answer } = await write(text("n1", "n2"), {
+          returnedFromRevisionIds: named,
+        });
+        assertError(answer, 400, "invalid-request");
+        invalid.push({ ...answer.json, requestId: 0 });
+      }
+      for (const answer of invalid) assert.deepEqual(answer, invalid[0]);
+      assert.equal(await count("revisions"), before);
+      const { answer, again } = await write(text("n1", "n2"), {
+        returnedFromRevisionIds: [first],
+      });
+      assert.equal(answer.status, 201, answer.body);
+      assert.deepEqual(answer.json.highestRetiredIds, []);
+      const replay = await again();
+      assert.equal(replay.status, 201, replay.body);
+      assert.deepEqual(replay.json, answer.json);
+      assert.equal(replay.headers.etag, answer.headers.etag);
+      assert.equal(await count("revisions"), before + 1);
+    },
+  );
+
+  await t.test(
+    "DG-534 E10, E11, E12, E17: a whiteboard save by a person who lost edit, a reader or an outsider is answered not-found and writes nothing, and no board text reaches an answer or the log",
+    async (t) => {
+      const printed = [];
+      for (const level of ["log", "info", "warn", "error"])
+        t.mock.method(console, level, (...args) =>
+          printed.push(args.map(String).join(" ")),
+        );
+      const from = logged.length;
+      const place = await folder("Boards", [
+        [owner, "folder-owner"],
+        [author, "contributor"],
+        [reader, "reader"],
+      ]);
+      const board = (text) =>
+        `title: Zephyr plan\nwhiteboard: 1\nobjects:\n  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 99, h: 99 }, text: ${text} }\n`;
+      const secrets = ["Zephyr", "Quokka", "Marmot"];
+      const made = await send("POST", "/api/v1/documents", author, {
+        ...documentInput(place.id),
+        title: "Zephyr plan",
+        kind: "whiteboard",
+        yaml: board("Quokka budget"),
+      });
+      assert.equal(made.status, 201, made.body);
+      const path = `/api/v1/documents/${made.json.id}`;
+      const { etag } = (await get(path, author)).headers;
+      const before = [await count("revisions"), await count("documents")];
+      // The forced save knows the current revision and etag: only access can refuse it.
+      const force = async (who) => {
+        const answer = await send(
+          "POST",
+          `${path}/revisions`,
+          who,
+          {
+            expectedRevisionId: made.json.headRevisionId,
+            yaml: board("Marmot budget"),
+            schemaVersion: "1",
+            summary: "",
+          },
+          { "If-Match": etag, "Idempotency-Key": randomUUID() },
+        );
+        assertError(answer, 404, "not-found");
+        for (const secret of secrets)
+          assert.equal(answer.body.includes(secret), false, answer.body);
+      };
+      // E12: the outsider's read and save.
+      const read = await get(path, stranger);
+      assertError(read, 404, "not-found");
+      for (const secret of secrets)
+        assert.equal(read.body.includes(secret), false, read.body);
+      await force(stranger);
+      // E11: the reader's save.
+      await force(reader);
+      // E10: the author's right goes down to reading before the save arrives.
+      await db.query(
+        "UPDATE folder_grants SET role='reader' WHERE folder_id=$1 AND object_id=$2",
+        [place.id, author.actor.objectId],
+      );
+      await force(author);
+      assert.deepEqual(
+        [await count("revisions"), await count("documents")],
+        before,
+      );
+      const head = await get(path, owner);
+      assert.equal(head.json.headRevisionId, made.json.headRevisionId);
+      // E17: the requests were logged, and nothing of the board with them.
+      const lines = [...logged.slice(from), ...printed];
+      for (const status of [201, 404])
+        assert.ok(
+          lines.some((line) => line.includes(`"status":${status}`)),
+          `no line for a ${status}`,
+        );
+      for (const secret of secrets)
+        assert.deepEqual(
+          lines.filter((line) => line.includes(secret)),
+          [],
+        );
     },
   );
 

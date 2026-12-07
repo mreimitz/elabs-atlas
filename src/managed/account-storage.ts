@@ -45,6 +45,11 @@ export function currentStorageAccount(): string | null {
   return account;
 }
 
+/** The signed-in person's subject ID, as a revision's `actorId` names them, or null. */
+export function currentSubjectId(): string | null {
+  return account === null ? null : account.slice(account.indexOf(":") + 1);
+}
+
 /** Called when the account changes (a reader reloads its state). */
 export function onStorageAccount(listener: () => void): () => void {
   listeners.add(listener);

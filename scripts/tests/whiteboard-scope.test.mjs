@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import {
+  objectBox,
   readScopeInput,
   resolveWhiteboardScope,
 } from "../../server/managed/whiteboard-scope.mjs";
@@ -216,6 +217,17 @@ test("ink and free connector ends reach step boxes and the board bounds", () => 
     y: -300.25,
     w: 2200.5,
     h: 3680.25,
+  });
+});
+
+test("a stroke of 200,000 points has its box", () => {
+  const points = Array.from({ length: 200_000 }, (_, i) => [i / 100, i % 7]);
+  const stroke = { id: "i1", type: "ink", at: { x: 10, y: 20 }, points };
+  assert.deepEqual(objectBox({ objects: [stroke] }, stroke), {
+    x: 10,
+    y: 20,
+    w: 1999.99,
+    h: 6,
   });
 });
 

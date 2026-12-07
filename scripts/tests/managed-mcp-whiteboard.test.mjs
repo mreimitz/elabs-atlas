@@ -44,6 +44,12 @@ async function whiteboardWorld() {
     await import("../../src/spec/whiteboard-source.mjs");
   const { answerPins } =
     await import("../../server/managed/mcp-retry-binding.mjs");
+  const {
+    highestRetiredIds,
+    proveReturnedThings,
+    returnedWhiteboardThings,
+    reusedWhiteboardIdProblems,
+  } = await import("../../server/managed/whiteboard-ids.mjs");
   const author = actorFor(ID(100));
   const board = ID(600);
   const hidden = ID(601);
@@ -51,6 +57,9 @@ async function whiteboardWorld() {
   const docs = new Map();
   const revisions = new Map();
   const saves = [];
+  // DG-534: a revision's whole retired set. getRevision answers the highest of each prefix, as
+  // the history service does; a save refuses any of them, as the content service does.
+  const retired = new Map();
   const tag = (revisionId) => `"wb-${revisionId.slice(-4)}"`;
   const append = (documentId, yaml, title = "Release board") => {
     next += 1;
@@ -77,7 +86,14 @@ async function whiteboardWorld() {
     getRevision: async ({ actor, documentId, revisionId }) => {
       if (!readable(actor, documentId) || !revisions.has(revisionId))
         throw notFound();
-      return { id: revisionId, documentId, yaml: revisions.get(revisionId) };
+      return {
+        id: revisionId,
+        documentId,
+        yaml: revisions.get(revisionId),
+        ...(retired.has(revisionId)
+          ? { highestRetiredIds: highestRetiredIds(retired.get(revisionId)) }
+          : {}),
+      };
     },
   };
   const writes = {
@@ -93,6 +109,22 @@ async function whiteboardWorld() {
           code,
           message,
         }));
+        throw error;
+      }
+      const gone = retired.get(head) ?? [];
+      const open = returnedWhiteboardThings(input.yaml, gone);
+      const back = [...open.keys()];
+      for (const id of input.returnedFromRevisionIds ?? []) {
+        if (!revisions.has(id)) throw new StoreError("invalid-input");
+        proveReturnedThings(open, revisions.get(id));
+      }
+      const reused = reusedWhiteboardIdProblems(
+        input.yaml,
+        gone.filter((id) => !back.includes(id) || open.has(id)),
+      );
+      if (reused.length) {
+        const error = new StoreError("invalid-content");
+        error.storyProblems = reused;
         throw error;
       }
       if (dryRun) return { dryRun: true, valid: true };
@@ -176,7 +208,18 @@ async function whiteboardWorld() {
   ];
   const text = `title: Release board\nwhiteboard: 1\nobjects:\n${objects.join("\n")}\n`;
   const first = append(board, text);
-  return { call, board, first, saves, docs, tag, logged, author };
+  return {
+    call,
+    board,
+    first,
+    saves,
+    docs,
+    tag,
+    logged,
+    author,
+    append,
+    retired,
+  };
 }
 
 test("DG-533 K12: whiteboard read answers the overview, then the objects page by page; a placement the reader may not read is restricted", async () => {
@@ -408,4 +451,261 @@ test("DG-533 K12: a whiteboard write naming a revision the board does not hold i
   assert.equal(answer.value.currentEtag, tag(first));
   assert.match(answer.value.hint, new RegExp(`${first}.*Read it again`));
   assert.equal(saves.length, 0);
+});
+
+// DG-534: a board with a group, a locked sticky and a frame, for select.
+const SELECT_BOARD = `title: Select
+whiteboard: 1
+objects:
+  - { id: f1, type: frame, title: Plan, box: { x: 0, y: 0, w: 300, h: 200 }, members: [a] }
+  - { id: a, type: sticky, box: { x: 20, y: 20, w: 80, h: 80 } }
+  - { id: b, type: sticky, box: { x: 400, y: 20, w: 80, h: 80 } }
+  - { id: c, type: sticky, box: { x: 520, y: 20, w: 80, h: 80 } }
+  - { id: g1, type: group, members: [b, c] }
+  - { id: d, type: sticky, box: { x: 400, y: 160, w: 80, h: 80 }, locked: true }
+`;
+
+test("DG-534: whiteboard read select answers the browser's membership: units for IDs, the marquee for a rectangle", async () => {
+  const { call, append } = await whiteboardWorld();
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { selectIds, selectRect } =
+    await import("../../src/spec/whiteboard-geometry.mjs");
+  const documentId = ID(610);
+  append(documentId, SELECT_BOARD, "Select");
+  const { board } = loadWhiteboard(SELECT_BOARD);
+  const read = async (select) => {
+    const answer = await call({ verb: "read", documentId, select });
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    return answer.value.selection;
+  };
+  // IDs: a grouped sticky selects its group; a locked one is excluded; unknown IDs are missing.
+  const byIds = await read({ ids: ["b", "d", "zz"] });
+  assert.deepEqual(byIds, {
+    ids: ["g1"],
+    excluded: [{ id: "d", reason: "locked" }],
+    missing: ["zz"],
+  });
+  assert.deepEqual(
+    { ids: byIds.ids, excluded: byIds.excluded },
+    selectIds(board, ["b", "d", "zz"]),
+  );
+  // Touching: the frame only when enclosed, so a rectangle over its member takes the member.
+  const rect = { x: 10, y: 10, w: 400, h: 100 };
+  const touching = await read({ rect, mode: "touching" });
+  assert.deepEqual(touching, {
+    mode: "touching",
+    ...selectRect(board, rect, "touching"),
+  });
+  assert.deepEqual(touching.ids, ["a", "g1"]);
+  // Enclosing is the default; the locked sticky is reported, not selected.
+  const all = { x: -10, y: -10, w: 700, h: 300 };
+  const enclosing = await read({ rect: all });
+  assert.deepEqual(enclosing, {
+    mode: "enclosing",
+    ...selectRect(board, all, "enclosing"),
+  });
+  assert.deepEqual(enclosing.ids, ["f1", "a", "g1"]);
+  assert.deepEqual(enclosing.excluded, [{ id: "d", reason: "locked" }]);
+  // Without select the overview answers no selection; select needs the whole board.
+  const plain = await call({ verb: "read", documentId });
+  assert.equal(plain.value.selection, undefined);
+  for (const args of [
+    { select: { ids: ["a"], rect } },
+    { select: { rect, mode: "inside" } },
+    { select: { rect: { x: 0, y: 0 } } },
+    { select: { ids: ["a"] }, scope: { type: "frame", id: "f1" } },
+  ]) {
+    const refused = await call({ verb: "read", documentId, ...args });
+    assert.equal(refused.ok, false, JSON.stringify(args));
+  }
+});
+
+test("DG-534: a deleted ID the caller writes itself is refused by validate and write alike, as reused-id", async () => {
+  const { call, board, first, saves, tag, retired } = await whiteboardWorld();
+  // getRevision answers n151 only; the save knows all three.
+  retired.set(first, ["n150", "n151", "project-heron"]);
+  const box = { x: 0, y: 300, w: 100, h: 100 };
+  for (const id of ["n150", "project-heron"]) {
+    const operations = [
+      { op: "add", list: "objects", item: { id, type: "sticky", box } },
+      // A typed operation after it does not hide the refusal or answer it as its own.
+      { op: "arrange", ids: ["n3"], to: "front" },
+    ];
+    const reused = (diagnostics) =>
+      diagnostics.filter((d) => d.code === "reused-id").map((d) => d.message);
+    const checked = await call({
+      verb: "validate",
+      documentId: board,
+      operations,
+    });
+    assert.equal(checked.ok, true, JSON.stringify(checked.value));
+    assert.equal(checked.value.valid, false);
+    assert.equal(checked.value.checked, "save");
+    assert.equal(reused(checked.value.diagnostics).length, 1);
+    assert.match(
+      reused(checked.value.diagnostics)[0],
+      new RegExp(`"${id}" belonged to something deleted earlier`),
+    );
+    const written = await call({
+      verb: "write",
+      documentId: board,
+      etag: tag(first),
+      expectedRevisionId: first,
+      operations,
+    });
+    assert.equal(written.ok, false, JSON.stringify(written.value));
+    assert.equal(written.value.code, "validation-failed");
+    assert.deepEqual(
+      reused(written.value.diagnostics),
+      reused(checked.value.diagnostics),
+    );
+  }
+  assert.equal(saves.length, 0);
+});
+
+test("DG-534 G: write brings a deleted object back when it names the revision that had it, and validate answers the same", async () => {
+  const { call, board, first, saves, retired, tag } = await whiteboardWorld();
+  const { value: removed } = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [{ op: "remove", id: "n5" }],
+  });
+  const head = removed.revision.id;
+  retired.set(head, ["n5"]);
+  const add = (type) => [
+    {
+      op: "add",
+      list: "objects",
+      item: {
+        id: "n5",
+        type,
+        box: { x: 0, y: 300, w: 100, h: 100 },
+        ...(type === "shape" ? { shape: "rect" } : {}),
+      },
+    },
+  ];
+  const both = async (operations, returnedFromRevisionIds) => {
+    const proof = returnedFromRevisionIds ? { returnedFromRevisionIds } : {};
+    const checked = await call({
+      verb: "validate",
+      documentId: board,
+      operations,
+      ...proof,
+    });
+    const written = await call({
+      verb: "write",
+      documentId: board,
+      etag: tag(head),
+      expectedRevisionId: head,
+      operations,
+      ...proof,
+    });
+    return [checked, written];
+  };
+  for (const [operations, named, why] of [
+    [add("sticky"), undefined, "nothing named"],
+    [add("sticky"), [head], "the named revision does not declare it"],
+    [add("shape"), [first], "another type"],
+  ]) {
+    const [checked, written] = await both(operations, named);
+    assert.equal(checked.value.valid, false, why);
+    assert.deepEqual(
+      checked.value.diagnostics.map((d) => d.code),
+      ["reused-id"],
+      why,
+    );
+    assert.equal(written.value.code, "validation-failed", why);
+  }
+  // The argument's own form, refused before any save.
+  for (const named of [
+    [first, first],
+    Array.from({ length: 9 }, (_, i) => ID(9000 + i)),
+    ["n5"],
+  ]) {
+    const [checked, written] = await both(add("sticky"), named);
+    assert.equal(checked.ok, false, JSON.stringify(named));
+    assert.equal(written.ok, false, JSON.stringify(named));
+  }
+  const alone = await call({
+    verb: "validate",
+    text: "title: T\nwhiteboard: 1\nobjects: []\n",
+    returnedFromRevisionIds: [first],
+  });
+  assert.equal(alone.ok, false, "a text alone has no earlier revisions");
+  assert.equal(saves.length, 1, "nothing was saved");
+  const [checked, written] = await both(add("sticky"), [first]);
+  assert.equal(checked.value.valid, true, JSON.stringify(checked.value));
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.equal(saves.length, 2);
+  assert.match(JSON.stringify(saves[1]), /id: n5\b/);
+});
+
+test("DG-534: whiteboard write's typed operations answer refs, and a new ID is never one getRevision retired", async () => {
+  const { call, board, first, saves, docs, tag, retired } =
+    await whiteboardWorld();
+  // The board holds n0 to n149; n150 and n151 were deleted earlier.
+  retired.set(first, ["n150", "n151"]);
+  const written = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      {
+        op: "insert",
+        type: "sticky",
+        box: { x: 0, y: 300, w: 100, h: 100 },
+        text: "New",
+        ref: "fresh",
+      },
+      { op: "connect", from: "n0", to: "fresh", ref: "link" },
+      { op: "group", ids: ["n1", "fresh"] },
+    ],
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.deepEqual(written.value.refs, { fresh: "n152", link: "c1" });
+  assert.equal(saves.length, 1);
+  assert.match(saves[0], /id: n152\b/);
+  assert.doesNotMatch(saves[0], /id: n15[01]\b/);
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const saved = loadWhiteboard(saves[0]).board.objects;
+  assert.deepEqual(saved.find((o) => o.type === "group")?.members, [
+    "n1",
+    "n152",
+  ]);
+  const live = docs.get(board).headRevisionId;
+  // A dry run answers the refs too and saves nothing.
+  const dry = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(live),
+    expectedRevisionId: live,
+    dryRun: true,
+    operations: [
+      {
+        op: "insert",
+        type: "text",
+        box: { x: 0, y: 0, w: 50, h: 20 },
+        text: "T",
+        ref: "t",
+      },
+    ],
+  });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.deepEqual(dry.value.refs, { t: "t1" });
+  assert.equal(saves.length, 1);
+  // A typed refusal names the operation; nothing is saved.
+  const refused = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(live),
+    expectedRevisionId: live,
+    operations: [{ op: "arrange", ids: ["n0"], to: "top" }],
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(saves.length, 1);
 });

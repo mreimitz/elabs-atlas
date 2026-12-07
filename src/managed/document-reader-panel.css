@@ -1,5 +1,7 @@
-/* Document reading chrome. Other inspectors and comment surfaces retain their own treatment. */
-[data-slot="document-contents"] {
+/* Document reading chrome, and the whiteboard's Outline panel (DG-534), which wears it. Other
+   inspectors and comment surfaces retain their own treatment. */
+[data-slot="document-contents"],
+[data-slot="whiteboard-outline"] {
   --reader-panel-surface: color-mix(
     in oklab,
     var(--card) 75%,

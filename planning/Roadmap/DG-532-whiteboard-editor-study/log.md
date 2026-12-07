@@ -1,5 +1,9 @@
 # Whiteboard editor study and foundation decision Update Log
 
+## 2026-12-07
+
+* **Product call: desktop thresholds (elabs-atlas-4b, the session that sets the repository order)**: Feedback p95 at most 50 ms, frame interval p95 at most 20 ms, and cold open p95 at most 2 s on a production build, on the representative board and the owner's Mac. These are the starting targets unchanged. The tablet thresholds and the stress board stay open here and in DG-544.
+
 ## 2026-12-06
 
 * **Landed**: the study build (fixtures in the final shape loading through the whiteboard kind, the timing harness with held previews, hosted save and recovery for S6, and the S4, S6 and S7 browser scripts), reviewed PASS after three S6 rounds. Checks on the rebased head: whiteboard unit tests 184/184, typecheck, organization words. The desktop baseline, the foundation finding (S10) and the retirement follow in a planning commit.

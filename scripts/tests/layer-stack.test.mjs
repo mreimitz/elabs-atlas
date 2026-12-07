@@ -252,6 +252,29 @@ test("Escape in edit mode without changes leaves directly", async () => {
   window.location.hash = "#home";
 });
 
+test("Escape on a whiteboard's canvas or Outline never ends edit mode; elsewhere on the page it does", async () => {
+  const path = openManaged(
+    "00000000-0000-4000-8000-0000000000b1",
+    'whiteboard: "1"\nobjects: []\n',
+  );
+  const clear = overlay(
+    '<div data-slot="whiteboard-editor-pane"><div data-slot="whiteboard-editor" tabindex="0"></div><aside><button id="entry"></button></aside></div>',
+  );
+  for (const inside of ['[data-slot="whiteboard-editor"]', "#entry"]) {
+    const event = escape(body.querySelector(inside));
+    api.onShellKeyDown(event);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.equal(api.modeStore.get().modes[path], "edit", inside);
+    assert.equal(api.modeStore.get().pendingEscape, null, inside);
+  }
+  api.onShellKeyDown(escape(body));
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  assert.equal(api.modeStore.get().modes[path], "view", "outside the board");
+  clear();
+  api.setManagedRoutes(false);
+  window.location.hash = "#home";
+});
+
 test("a pending save is not unsaved: Escape asks nothing, sends it, and leaves once it is stored", async () => {
   const saved = 'diagram: "1"\nnodes: []\n';
   const path = openManaged("00000000-0000-4000-8000-0000000000a4", saved);

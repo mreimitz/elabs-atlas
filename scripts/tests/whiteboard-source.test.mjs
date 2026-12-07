@@ -172,6 +172,7 @@ test("normalize fills every default and keeps list order", () => {
     box: { x: -120, y: 40, w: 160, h: 160 },
     text: "",
     color: "note-1",
+    locked: false,
   });
   assert.equal(byId.s1.line, "sketch", "an object's own line wins");
   assert.equal(byId.s1.pattern, "dotted", "the board default fills the rest");
@@ -499,4 +500,47 @@ test("the schema accepts the valid fixtures and refuses every shape fixture", ()
         `${file} passes the schema: ${JSON.stringify(check.errors)}`,
       );
   }
+});
+
+test("DG-534: every object type may be locked; a lock is true or false and normalizes to false", () => {
+  const { value } = parseWhiteboard(
+    read(new URL("wb-every-type.yaml", FIXTURES)),
+  );
+  for (const object of value.objects) object.locked = true;
+  assert.deepEqual(validateWhiteboard(value), []);
+  assert.ok(
+    normalizeWhiteboard(value).objects.every((object) => object.locked),
+  );
+  value.objects[2].locked = "yes";
+  const diagnostics = validateWhiteboard(value);
+  assert.deepEqual(
+    diagnostics.map(({ code, path }) => [code, path]),
+    [["wrong-type", "objects[2].locked"]],
+  );
+  const { board } = loadWhiteboard(small());
+  assert.ok(board.objects.every((object) => object.locked === false));
+});
+
+test("DG-534: rounded, triangle and cylinder are shapes; an unknown shape is not-in-enum", () => {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const check = ajv.compile(whiteboardSchema);
+  const board = (shape, extra = "") =>
+    `whiteboard: 1\ntitle: Shapes\nobjects:\n  - { id: s1, type: shape, shape: ${shape}, box: { x: 0, y: 0, w: 10, h: 10 }${extra} }\n`;
+  for (const shape of ["rounded", "triangle", "cylinder"]) {
+    const text = board(shape, ", locked: true");
+    assert.deepEqual(loadWhiteboard(text).diagnostics, [], shape);
+    assert.equal(
+      check(parseWhiteboard(text).value),
+      true,
+      `${shape}: ${JSON.stringify(check.errors)}`,
+    );
+  }
+  assert.deepEqual(
+    loadWhiteboard(board("hexagon")).diagnostics.map(({ code }) => code),
+    ["not-in-enum"],
+  );
+  assert.equal(
+    check(parseWhiteboard(board("rect", ", locked: 1")).value),
+    false,
+  );
 });

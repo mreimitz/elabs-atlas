@@ -104,6 +104,7 @@ export const SETTINGS_SHEET_LABELS = {
     navigate: "Navigate",
     diagram: "Diagram",
     edit: "Editing",
+    whiteboard: "Whiteboard",
   },
 } as const;
 
@@ -145,6 +146,38 @@ export const SHORTCUT_GROUPS: Record<
   diagram: ["present", "lens", "story", "escape"],
   // DG-94 P4c: the process step nudge and Esc while dragging it.
   edit: ["edit", "undo", "redo", "process-nudge", "process-drag-cancel"],
+  // DG-534: the whiteboard editor's keys, bound by its canvas while it has focus.
+  whiteboard: [
+    "whiteboard-select",
+    "whiteboard-hand",
+    "whiteboard-sticky",
+    "whiteboard-text",
+    "whiteboard-shape",
+    "whiteboard-connector",
+    "whiteboard-frame",
+    "whiteboard-pan",
+    "whiteboard-place",
+    "whiteboard-edit-text",
+    "whiteboard-move",
+    "whiteboard-resize",
+    "whiteboard-select-all",
+    "whiteboard-step",
+    "whiteboard-outline-add",
+    "whiteboard-escape",
+    "whiteboard-duplicate",
+    "whiteboard-delete",
+    "whiteboard-group",
+    "whiteboard-ungroup",
+    "whiteboard-forward",
+    "whiteboard-backward",
+    "whiteboard-front",
+    "whiteboard-back",
+    "whiteboard-fit",
+    "whiteboard-actual",
+    "whiteboard-zoom-in",
+    "whiteboard-zoom-out",
+    "whiteboard-menu",
+  ],
 };
 
 function ShortcutsSection() {

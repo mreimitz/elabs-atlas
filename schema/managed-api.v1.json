@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.71.0",
+    "version": "1.73.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7527,6 +7527,9 @@
           },
           {
             "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
           }
         ],
         "responses": {
@@ -25906,7 +25909,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail) and on five creates (createCommentThread, replyToCommentThread, createDocument, createStory, createFolder). A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. On a create, the same key with the same request answers the first created item again, read as the caller now (404 or 403 as a fresh read would be when it was since deleted or became unreadable), with no second item; the same key with another request is 409 idempotency-conflict; the answer is stored with the created item in one transaction, ids only. Since DG-504 milestone 3 (MCP contract 4.21.0) the hosted MCP tools folder_create, comment_create, comment_reply and story verbs create and from-document pass their idempotencyKey argument as this key, so one key spans HTTP and MCP. On the email writes: Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back.",
+        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail) and on five creates (createCommentThread, replyToCommentThread, createDocument, createStory, createFolder). Since DG-534 (1.72.0) also optional on saveRevision: the same key with the same document and body answers the first revision again with the document's current ETag, looked up before the If-Match check, so a retry after a lost answer is never a stale save, and writes nothing; the replay is read through history read (it reports a past outcome); the same key with another body is 409 idempotency-conflict. A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. On a create, the same key with the same request answers the first created item again, read as the caller now (404 or 403 as a fresh read would be when it was since deleted or became unreadable), with no second item; the same key with another request is 409 idempotency-conflict; the answer is stored with the created item in one transaction, ids only. Since DG-504 milestone 3 (MCP contract 4.21.0) the hosted MCP tools folder_create, comment_create, comment_reply and story verbs create and from-document pass their idempotencyKey argument as this key, so one key spans HTTP and MCP. On the email writes: Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back.",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -32765,6 +32768,18 @@
             },
             "maxItems": 500,
             "minItems": 0
+          },
+          "returnedFromRevisionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            },
+            "uniqueItems": true,
+            "maxItems": 8,
+            "minItems": 0,
+            "description": "DG-534 (1.73.0): a whiteboard save that brings deleted things back (an undo, or keeping one's own version over another person's delete) names the earlier revisions of this board that declare them. A deleted ID is accepted when one of the named revisions declares it for the same kind of thing: an object of the same type, or likewise a layout cell, an area or a step. Any other deleted ID is still refused (422 validation-failed, problem code reused-id). Naming a revision takes the right to read it in the document's history. A revision of another document and one that does not exist are the same 400 invalid-request, as is the argument on a document of any other kind; nothing is saved. The named texts are read only when the board uses a deleted ID."
           }
         },
         "required": ["expectedRevisionId", "yaml", "schemaVersion", "summary"],
@@ -33053,6 +33068,16 @@
           "author": {
             "$ref": "#/components/schemas/SubjectDisplay",
             "description": "Display of the revision's author (actorId). Present on listRevisions and getRevision, after each revision is authorized for history.read; absent on command responses."
+          },
+          "highestRetiredIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{1,2}[1-9][0-9]{0,15}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 16,
+            "description": "DG-534 (1.73.0): how far a whiteboard's deleted IDs were numbered, sorted: for each prefix the editor makes IDs with (n for a sticky, s for a shape, ...) the highest-numbered ID its board's revision chain ever declared and this revision's text no longer declares, counting only IDs of exactly the generated form (the prefix and a safe integer without leading zeros; a deleted layout cell l3c1 counts as l3). New IDs are numbered above them. The deleted IDs themselves are never answered; a save checks the whole stored set and refuses a board that brings one back (reused-id) unless SaveRevision.returnedFromRevisionIds proves it is the same thing. A copy continues its source's numbering, so here a copy's reader can learn how high the source's numbering went, drafts included, and nothing else of them. Present on getRevision of a whiteboard and on the revision its saveRevision and restoreRevision answer; absent for every other kind and on listRevisions."
           }
         },
         "required": [
@@ -51915,7 +51940,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.40.0"
+      "version": "4.41.0"
     },
     "limits": {
       "bodyBytes": 4259840,

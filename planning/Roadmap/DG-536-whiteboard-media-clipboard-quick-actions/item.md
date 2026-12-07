@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-05T00:27:52Z"
+timestamp: "2026-12-07T08:10:00Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -132,7 +132,7 @@ Tokens, components, save states and the base keyboard map are those of [DG-534](
 - "The image could not be fetched. Try again."
 - "Too many imports. Wait a minute and try again."
 
-**Tablet:** the bottom dock carries Image and Paste; drag and drop from another app works where the system allows it and is not required.
+**Tablet:** the tool row in the bar carries Image and Paste, with 44 px targets (DG-534 built no bottom dock); drag and drop from another app works where the system allows it and is not required.
 
 ## Visual states
 

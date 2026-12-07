@@ -105,13 +105,19 @@ export function readScopeInput(scope) {
 
 const copyRect = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
 
-/** The smallest rect holding every rect of `rects`, or null for none. */
+/**
+ * The smallest rect holding every rect of `rects`, or null for none. A loop, not
+ * `Math.min(...list)`: an ink stroke may have more points than a call takes arguments.
+ */
 function union(rects) {
   if (rects.length === 0) return null;
-  const x = Math.min(...rects.map((r) => r.x)),
-    y = Math.min(...rects.map((r) => r.y)),
-    right = Math.max(...rects.map((r) => r.x + r.w)),
-    bottom = Math.max(...rects.map((r) => r.y + r.h));
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const r of rects) {
+    x = Math.min(x, r.x);
+    y = Math.min(y, r.y);
+    right = Math.max(right, r.x + r.w);
+    bottom = Math.max(bottom, r.y + r.h);
+  }
   return { x, y, w: right - x, h: bottom - y };
 }
 
@@ -119,16 +125,10 @@ function union(rects) {
 function pointsBox(points) {
   // Board units have at most two decimals: drop the float noise of a sum.
   const cents = (v) => Math.round(v * 100) / 100;
-  const xs = points.map((p) => cents(p[0])),
-    ys = points.map((p) => cents(p[1]));
-  const x = Math.min(...xs),
-    y = Math.min(...ys);
-  return {
-    x,
-    y,
-    w: cents(Math.max(...xs) - x),
-    h: cents(Math.max(...ys) - y),
-  };
+  const box = union(
+    points.map((p) => ({ x: cents(p[0]), y: cents(p[1]), w: 0, h: 0 })),
+  );
+  return { ...box, w: cents(box.w), h: cents(box.h) };
 }
 
 /**

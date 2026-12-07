@@ -13,6 +13,8 @@ export interface ViewTransform {
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
+/** One step of the zoom keys and of the zoom control, in the editor and the view alike. */
+export const ZOOM_STEP = 1.25;
 /** Screen pixels kept free around a fitted board. */
 export const FIT_PADDING = 32;
 
@@ -94,4 +96,51 @@ export function pinchTransform(
 export function transformAttribute(t: ViewTransform): string {
   const r = (n: number) => Math.round(n * 1000) / 1000;
   return `translate(${r(t.x)} ${r(t.y)}) scale(${r(t.k)})`;
+}
+
+/**
+ * DG-534 (D2c-2): the camera that brings `rect` into view for the outline's pick. Unchanged when
+ * the rectangle is already wholly in view (inside the padding); otherwise centred at the same
+ * zoom, or fitted when it is larger than the viewport at this zoom.
+ */
+export function revealTransform(
+  t: ViewTransform,
+  rect: Rect,
+  width: number,
+  height: number,
+  padding = FIT_PADDING,
+): ViewTransform {
+  const left = t.x + rect.x * t.k;
+  const top = t.y + rect.y * t.k;
+  const right = left + rect.w * t.k;
+  const bottom = top + rect.h * t.k;
+  if (
+    left >= padding &&
+    top >= padding &&
+    right <= width - padding &&
+    bottom <= height - padding
+  )
+    return t;
+  if (rect.w * t.k > width - 2 * padding || rect.h * t.k > height - 2 * padding)
+    return fitTransform(rect, width, height, padding);
+  return {
+    x: width / 2 - (rect.x + rect.w / 2) * t.k,
+    y: height / 2 - (rect.y + rect.h / 2) * t.k,
+    k: t.k,
+  };
+}
+
+/** A camera glide's frame at `t` (0 to 1), eased with `--ease-standard`'s shape. */
+export function glideAt(
+  from: ViewTransform,
+  to: ViewTransform,
+  t: number,
+): ViewTransform {
+  if (t >= 1) return to;
+  const e = 1 - (1 - t) ** 3;
+  return {
+    x: from.x + (to.x - from.x) * e,
+    y: from.y + (to.y - from.y) * e,
+    k: from.k + (to.k - from.k) * e,
+  };
 }

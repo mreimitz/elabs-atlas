@@ -3,6 +3,7 @@
 export {
   SETTINGS_DIALOG_CLASS,
   SETTINGS_SHEET_LABELS,
+  SHORTCUT_GROUPS,
   SettingsSheet,
 } from "../../../src/settings/settings-sheet";
 export {

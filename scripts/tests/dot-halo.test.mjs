@@ -96,3 +96,26 @@ test("the outer shape survives: corners round off and the gap between far boxes 
   assert.equal(alphaAt(plan, alpha, 500, 100), 0, "empty between the boxes");
   assert.equal(alphaAt(plan, alpha, 900, 100), 255, "second box carries dots");
 });
+
+test("a whiteboard hugs every shown node, frame members outside their frame too (DG-534 G1)", () => {
+  const nodes = [
+    placed("frame", 0, 0, 400, 300),
+    // A member the author left outside its frame's box: absolute place, not relative.
+    placed("member", 900, 40, 120, 80, { parentId: "frame" }),
+    placed("inside", 40, 40, 100, 60, { parentId: "frame" }),
+    // A connector's free end: a one-unit point node.
+    placed("connector:to", -300, 500, 1, 1),
+    placed("hidden", 900, 900, 100, 60, { hidden: true }),
+  ];
+  assert.deepEqual(haloRects(nodes, { nested: true }), [
+    { x: 0, y: 0, width: 400, height: 300 },
+    { x: 900, y: 40, width: 120, height: 80 },
+    { x: 40, y: 40, width: 100, height: 60 },
+    { x: -300, y: 500, width: 1, height: 1 },
+  ]);
+  // Diagrams keep top-level boxes only.
+  assert.deepEqual(haloRects(nodes), [
+    { x: 0, y: 0, width: 400, height: 300 },
+    { x: -300, y: 500, width: 1, height: 1 },
+  ]);
+});

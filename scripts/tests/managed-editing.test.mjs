@@ -18,6 +18,7 @@ import {
   uuid,
 } from "./helpers/managed-ui-fixtures.mjs";
 import { publishedBody } from "./helpers/managed-ui-collab-fixtures.mjs";
+import { whiteboardIdChain } from "./helpers/whiteboard-id-chain.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -122,9 +123,12 @@ function setup({
   publicationId = null,
   lineage = null,
   published = null,
+  kind = "diagram",
+  person = undefined,
 } = {}) {
   const head = revision({ yaml: V1 });
   const document = documentBody({
+    kind,
     visibility,
     publicationId,
     lineage,
@@ -184,6 +188,10 @@ function setup({
       summary: body.summary,
       reviewBasePublicationId: body.reviewBasePublicationId ?? null,
     });
+    if (server.ids) {
+      server.ids.store(saved.id, saved.yaml, saved.parentRevisionId);
+      saved.highestRetiredIds = server.ids.highest(saved.id);
+    }
     server.head = saved;
     server.document = { ...server.document, headRevisionId: saved.id };
     server.etag = `"doc-${saves.length + 1}"`;
@@ -209,6 +217,7 @@ function setup({
     text,
     delayMs: DELAY,
     timers,
+    ...(person === undefined ? {} : { person }),
   });
   editing.open({ document, etag: server.etag, head });
   return {
@@ -267,6 +276,103 @@ test("a change autosaves after the delay as a contract-valid revision under If-M
   assert.equal(state.loaded.document.headRevisionId, server.head.id);
   assert.deepEqual(text.log.at(-1), ["persisted", V2]);
   assert.equal(editing.dirty(), false);
+});
+
+test("DG-534: a save keeps the opened whiteboard head's highest retired IDs when the save answers none", async () => {
+  const { editing, text, timers, server, document } = setup();
+  editing.open({
+    document,
+    etag: server.etag,
+    head: { ...server.head, highestRetiredIds: ["n2", "s7"] },
+  });
+  text.type(V2);
+  timers.fire();
+  await flush(editing);
+  const state = editing.store.get();
+  assert.deepEqual(state.status, { kind: "saved" });
+  assert.equal(state.loaded.head.id, server.head.id);
+  assert.equal(Object.hasOwn(server.head, "highestRetiredIds"), false);
+  assert.deepEqual(state.loaded.head.highestRetiredIds, ["n2", "s7"]);
+});
+
+test("DG-534: each way a whiteboard's own save becomes the head takes the highest retired IDs the server answers", async () => {
+  const board = (...ids) =>
+    `title: B\nwhiteboard: 1\nobjects:\n${ids
+      .map(
+        (id) =>
+          `  - id: ${id}\n    type: sticky\n    box: { x: 0, y: 0, w: 9, h: 9 }\n    text: a\n`,
+      )
+      .join("")}`;
+  const open = (yaml, highestRetiredIds) => {
+    const page = setup({
+      kind: "whiteboard",
+      person: () => page.server.head.actorId,
+    });
+    page.server.head = { ...page.server.head, yaml };
+    page.server.ids = whiteboardIdChain(highestRetiredIds);
+    page.server.ids.store(page.server.head.id, yaml);
+    page.editing.open({
+      document: page.document,
+      etag: page.server.etag,
+      head: { ...page.server.head, highestRetiredIds },
+    });
+    return page;
+  };
+  const highest = ({ editing }) =>
+    editing.store.get().loaded.head.highestRetiredIds;
+
+  // Two ordinary saves: each raises what the one before left; a word is no allocated ID.
+  const plain = open(board("n1", "n2", "n9", "s4", "word"), ["n3", "s7"]);
+  plain.text.type(board("n1", "n2"));
+  await plain.editing.saveNow();
+  assert.deepEqual(highest(plain), ["n9", "s7"]);
+  plain.text.type(board("n1", "n2", "n12"));
+  await plain.editing.saveNow();
+  assert.deepEqual(highest(plain), ["n9", "s7"]);
+  plain.text.type(board("n1"));
+  await plain.editing.saveNow();
+  assert.deepEqual(highest(plain), ["n12", "s7"]);
+
+  // A lost answer, then more typing: the stored save is read, the newer text goes on top of it.
+  const lost = open(board("n1", "n2", "n3"), []);
+  lost.answers.push(
+    (body) => {
+      lost.accept(body);
+      assert.deepEqual(lost.server.head.highestRetiredIds, ["n3"]);
+      throw new TypeError("Failed to fetch");
+    },
+    () => respond(412, errorBody("precondition-failed")),
+  );
+  lost.text.type(board("n1", "n2", "n7"));
+  await lost.editing.saveNow();
+  lost.text.type(board("n1"));
+  await lost.editing.saveNow();
+  assert.deepEqual(lost.editing.store.get().status, { kind: "saved" });
+  assert.equal(lost.server.head.yaml, board("n1"));
+  assert.deepEqual(highest(lost), ["n7"]);
+
+  // Keep mine: their objects the kept text leaves out are retired by that save.
+  const conflict = open(board("n1"), []);
+  const theirs = conflict.theirSave(board("n1", "n5"));
+  conflict.server.ids = whiteboardIdChain(["n4"]);
+  conflict.server.ids.store(theirs.id, theirs.yaml);
+  conflict.server.head = { ...conflict.server.head, highestRetiredIds: ["n4"] };
+  conflict.answers.push(() => respond(412, errorBody("precondition-failed")));
+  conflict.text.type(board("n1", "n2"));
+  await conflict.editing.saveNow();
+  assert.equal(conflict.editing.store.get().status.kind, "conflict");
+  await conflict.editing.keepMine();
+  assert.deepEqual(conflict.editing.store.get().status, { kind: "saved" });
+  assert.deepEqual(highest(conflict), ["n5"]);
+
+  // Another kind gets none.
+  const diagram = setup();
+  diagram.text.type(V2);
+  await diagram.editing.saveNow();
+  assert.equal(
+    Object.hasOwn(diagram.editing.store.get().loaded.head, "highestRetiredIds"),
+    false,
+  );
 });
 
 test("typing back to the saved text cancels the save", () => {

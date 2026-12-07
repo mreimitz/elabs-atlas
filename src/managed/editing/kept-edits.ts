@@ -18,6 +18,11 @@ export interface KeptEdit {
   /** The editor already showed a conflict when the session ended. */
   conflict: boolean;
   text: string;
+  /**
+   * DG-534: the earlier revisions a save of this whiteboard text names for what it brings back
+   * (`returnedFromRevisionIds`), which only the ended session knew. Absent when there are none.
+   */
+  returnedFromRevisionIds?: string[];
 }
 
 interface StoredEdit extends KeptEdit {
@@ -41,7 +46,10 @@ function parse(raw: string | null): StoredEdit | null {
       typeof value.documentId === "string" &&
       typeof value.baseRevisionId === "string" &&
       typeof value.conflict === "boolean" &&
-      typeof value.text === "string"
+      typeof value.text === "string" &&
+      (value.returnedFromRevisionIds === undefined ||
+        (Array.isArray(value.returnedFromRevisionIds) &&
+          value.returnedFromRevisionIds.every((id) => typeof id === "string")))
     )
       return value as StoredEdit;
   } catch {
@@ -62,6 +70,9 @@ export function keepEdit(
     baseRevisionId: edit.baseRevisionId,
     conflict: edit.conflict,
     text: edit.text,
+    ...(edit.returnedFromRevisionIds
+      ? { returnedFromRevisionIds: edit.returnedFromRevisionIds }
+      : {}),
   };
   try {
     storage.setItem(keyOf(edit.documentId), JSON.stringify(stored));
@@ -87,8 +98,8 @@ export function takeKeptEdit(
     const stored = parse(raw);
     if (!stored || account === null || stored.account !== account) return null;
     if (stored.documentId !== documentId) return null;
-    const { documentId: id, baseRevisionId, conflict, text } = stored;
-    return { documentId: id, baseRevisionId, conflict, text };
+    const { account: _account, ...edit } = stored;
+    return edit;
   } catch {
     return null;
   }

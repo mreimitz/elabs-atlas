@@ -183,7 +183,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
   }),
   // DG-533: a whiteboard, one YAML board of objects, frames, layouts and steps (RS-40). The
   // server stores and checks it; the Create dialog makes one from a starter and the page shows it
-  // read only (`src/whiteboard/`) until its editor (DG-534).
+  // and edits it (`src/whiteboard/`, DG-534).
   whiteboard: Object.freeze({
     id: "whiteboard",
     label: "Whiteboard",

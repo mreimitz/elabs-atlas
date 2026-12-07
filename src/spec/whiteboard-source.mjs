@@ -14,7 +14,8 @@
  *   objects:                      # required; list order is the z-order (first is bottom)
  *     - { id, type: sticky, box, text?, color? }
  *     - { id, type: text, box, text, color? }
- *     - { id, type: shape, shape: rect|ellipse|diamond, box, label?, color?, line?, pattern? }
+ *     - { id, type: shape, shape: rect|rounded|ellipse|diamond|triangle|cylinder, box, label?,
+ *         color?, line?, pattern? }      # rounded is a rounded rectangle
  *     - { id, type: connector, from: <end>, to: <end>, label?, color?, line?, pattern?,
  *         arrow?: none|start|end|both }
  *         # <end> is { object: <id>, anchor: top|right|bottom|left|center } or
@@ -27,6 +28,8 @@
  *     - { id, type: group, members: [<object id>, …] }
  *     - { id, type: layout, layout: grid|bento|card|card-grid, box, title?,
  *         cells: [{ id, box, members: [<object id>, …] }, …] }  # cell box relative to layout box
+ *     # every object type also takes `locked?: true|false` (default false): a locked object
+ *     # stays put; edits refuse to move, resize, remove or change it until it is unlocked
  *   areas:                        # named areas; optional
  *     - { id, name, rect: { x, y, w, h } }   # `name` unique in the board
  *   steps:                        # ordered walkthrough; optional
@@ -135,7 +138,14 @@ export const OBJECT_TYPES = Object.freeze([
 ]);
 export const LINE_STYLES = Object.freeze(["clean", "sketch"]);
 export const PATTERNS = Object.freeze(["solid", "dashed", "dotted"]);
-export const SHAPES = Object.freeze(["rect", "ellipse", "diamond"]);
+export const SHAPES = Object.freeze([
+  "rect",
+  "rounded",
+  "ellipse",
+  "diamond",
+  "triangle",
+  "cylinder",
+]);
 export const ANCHORS = Object.freeze([
   "top",
   "right",
@@ -822,9 +832,23 @@ export function validateWhiteboard(value, options = {}) {
     });
     if (!fields) return;
     const [required, optional] = fields;
-    checkKeys(report, object, at, ["id", "type", ...required, ...optional], {
-      derived: type === "placement",
-    });
+    checkKeys(
+      report,
+      object,
+      at,
+      ["id", "type", ...required, ...optional, "locked"],
+      { derived: type === "placement" },
+    );
+    if (
+      object.locked !== undefined &&
+      object.locked !== null &&
+      typeof object.locked !== "boolean"
+    )
+      report.add(
+        "wrong-type",
+        [...at, "locked"],
+        `Expected true or false, got ${describe(object.locked)}.`,
+      );
     requireKeys(report, object, at, required);
     if (type === "placement") placements += 1;
     for (const key of [...required, ...optional]) {
@@ -1230,6 +1254,7 @@ export function normalizeWhiteboard(value) {
           ? (defaults[key] ?? null)
           : clone(field);
     }
+    out.locked = object.locked === true;
     return out;
   });
   return {

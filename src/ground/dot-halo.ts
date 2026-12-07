@@ -43,13 +43,20 @@ const HALO_PAD = HALO_MID + 3 * HALO_SIGMA;
 const BASE_UNIT = 4;
 const MAX_SIDE = 1024;
 
-/** Top-level, shown, measured nodes: children already sit inside their zone's box. */
-export function haloRects(nodes: Iterable<PlacedNode>): HaloRect[] {
+/**
+ * Top-level, shown, measured nodes: children already sit inside their zone's box. `nested`
+ * takes children too, at their absolute place: a whiteboard frame's members may lie outside it.
+ */
+export function haloRects(
+  nodes: Iterable<PlacedNode>,
+  { nested = false }: { nested?: boolean } = {},
+): HaloRect[] {
   const rects: HaloRect[] = [];
   for (const node of nodes) {
     const width = node.measured?.width;
     const height = node.measured?.height;
-    if (node.parentId || node.hidden || !width || !height) continue;
+    if ((node.parentId && !nested) || node.hidden || !width || !height)
+      continue;
     const { x, y } = node.internals.positionAbsolute;
     rects.push({ x, y, width, height });
   }

@@ -24,7 +24,7 @@ export type DocumentKind =
   // DG-320: the theme and the document design (Design area, RS-27).
   | "theme"
   | "document-design"
-  // DG-533: the whiteboard (RS-40): created from the Create dialog, shown read only.
+  // DG-533: the whiteboard (RS-40): created from the Create dialog, edited on its page (DG-534).
   | "whiteboard"
   // DG-554: the chart (RS-42): created from the Create dialog, shown read only.
   | "chart";
@@ -271,6 +271,11 @@ export interface ManagedRevision {
   reviewBasePublicationId: string | null;
   /** Optional (DG-77 seam): the revision author's `SubjectDisplay`. Never required. */
   author?: SubjectDisplay;
+  /**
+   * DG-534: a whiteboard's highest deleted ID per generated prefix (getRevision, saveRevision and
+   * restoreRevision); new IDs are numbered above them.
+   */
+  highestRetiredIds?: string[];
 }
 
 export interface CompareChange {
@@ -669,7 +674,7 @@ export const PLANNED_OPTIONAL = {
     "tags", // DG-508: the sharing summary, for whoever may change its sharing.
     "sharing",
   ],
-  Revision: ["author"],
+  Revision: ["author", "highestRetiredIds"],
   DeletedDocumentItem: ["updatedAt"],
   PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
   SearchHit: [
@@ -1216,6 +1221,13 @@ export function parseRevision(
   };
   if ("author" in v)
     revision.author = parseSubjectDisplay(v.author, `${where}.author`);
+  if ("highestRetiredIds" in v)
+    revision.highestRetiredIds = array(
+      v.highestRetiredIds,
+      `${where}.highestRetiredIds`,
+      16,
+      (id, at) => string(id, at, { min: 1, max: 64 }),
+    );
   return revision;
 }
 

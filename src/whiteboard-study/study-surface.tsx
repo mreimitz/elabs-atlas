@@ -58,7 +58,6 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import {
-  Background,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -66,6 +65,7 @@ import {
   type EdgeChange,
   type NodeChange,
 } from "../compat/flow";
+import { BoardGround } from "../ground/dot-ground";
 import { AssetBar } from "../shell/asset-bar";
 import { WithTooltip } from "../shell/with-tooltip";
 import { prefersReducedMotion } from "../motion";
@@ -1868,15 +1868,8 @@ function StudyEditor({
                   maxZoom={4}
                   proOptions={{ hideAttribution: true }}
                 >
-                  <Background
-                    // P4: the flow package does not re-export `BackgroundVariant`.
-                    variant={"dots" as never}
-                    gap={BOARD_GRID_UNITS}
-                    size={1.25}
-                    // The diagram ground's ink (index.css `.dot-ground`), which is scoped to that
-                    // class; the class itself would also hide the dots until a mask lands.
-                    color="color-mix(in oklab, var(--foreground) 28%, transparent)"
-                  />
+                  {/* DG-534: the diagrams' paper, a halo of steady dots around the objects. */}
+                  <BoardGround />
                   <ZoomControl zoom={zoom} onFit={fit} disabled={!ready} />
                   {tool === "select" && !editingId && !stickyPreview ? (
                     <SelectionBar

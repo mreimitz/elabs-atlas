@@ -1,10 +1,13 @@
 import { ShellToolbarLocation, ShellToolbarActions } from "./shell-toolbar";
 import { isSavePending } from "./save-pending";
 import { AssetBar } from "./asset-bar";
+import { AssetBarSlot } from "./asset-bar-slot";
 import { TreeBranchControls } from "../interaction/tree-branch-controls";
 import { HostedComponentPublication } from "../managed/component-publication";
 import { useShownManagedDocument } from "../managed/document-store";
+import { allDocuments } from "../managed/library-collections";
 import { useDesignDraftPage } from "../managed/profile/design-draft-place";
+import { useManagedNav } from "../managed/store";
 import { useEditKeyOff } from "./keymap";
 import { barControls, documentExports } from "./bar-controls";
 import { FlowAnimationControl } from "../particles/animation-control";
@@ -545,7 +548,19 @@ export function TopBar() {
   // The external-documents entry is set before the path flips; the shown document only after
   // the ready render, so it alone would leave diagram controls up for a frame.
   const externalKind = useExternalDocuments()[managedPath ?? ""]?.kind;
-  const documentKind = externalKind ?? shownDocument?.document.kind;
+  // DG-534: a whiteboard still loading is known from the library listing, as its page knows it
+  // (`document-view.tsx`): without it the bar showed a diagram's controls until the board came.
+  const loadingBoard = useManagedNav(
+    (s) =>
+      managedPath !== null &&
+      allDocuments(s.documents).find(
+        (d) => d.id === managedDocumentId(managedPath),
+      )?.kind === "whiteboard",
+  );
+  const documentKind =
+    externalKind ??
+    shownDocument?.document.kind ??
+    (loadingBoard ? "whiteboard" : undefined);
   // DG-327: a theme or story design draft's page draws the Design area's editor as its Form.
   const designDraft = useDesignDraftPage(managedPath);
   // DG-327 (critic round 1): a phone reads a design draft only (its editors draw no control and
@@ -620,6 +635,9 @@ export function TopBar() {
   // `chart-editor-bar.ts`).
   const chartBar = documentKind === "chart" && managedPath !== null;
   const chartEditorOpen = useChartEditorOpen(managedPath) && chartBar;
+  // DG-534 (Whiteboards product call 2026-12-06): a whiteboard shows its save state the whole
+  // Edit through as well, beside its badges ("Saving…", "All changes saved", "Not saved").
+  const saveStateAlways = storyBar || chartBar || documentKind === "whiteboard";
   // DG-412 (RS-32 v2 README "Reading" 1, target-20): while the story's reader shows a scene, this
   // bar is the reader's one bar: back to the story, the title, the route and the position, the
   // badge; then Presenter view, Edit this scene and More (no Edit story, no Export).
@@ -771,8 +789,9 @@ export function TopBar() {
             {managedPath !== null && !drilling ? (
               <ManagedDocumentBadges path={managedPath} />
             ) : null}
-            {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through. */}
-            {(storyBar || chartBar) && managedPath !== null && !drilling ? (
+            {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through;
+            DG-555, DG-534: a chart's and a whiteboard's too. */}
+            {saveStateAlways && managedPath !== null && !drilling ? (
               <ManagedSaveState path={managedPath} always={edit} />
             ) : null}
             {/* DG-411 (fix round 1): a story page opened at a named version (`&view=`) says which
@@ -907,6 +926,10 @@ export function TopBar() {
                 folds={foldsAvailable}
               />
             ) : null}
+            {/* DG-534 (D2c-2): a whiteboard's editor puts its tool row here (`AssetBarSlot`). */}
+            {onDoc && documentKind === "whiteboard" ? (
+              <AssetBarSlot name="views" />
+            ) : null}
             {onDoc && bar.canvasView && !compact && edit && !lensDisabled ? (
               <Gated state={controls.layout}>
                 <LayoutControls
@@ -948,11 +971,15 @@ export function TopBar() {
             {edit && bar.sidePanels && !compact ? (
               <InspectorToggle open={inspectorOpen} />
             ) : null}
+            {/* DG-534 (D2c-2): a whiteboard's Outline toggle, where a diagram's panel toggle sits. */}
+            {onDoc && documentKind === "whiteboard" ? (
+              <AssetBarSlot name="actions" />
+            ) : null}
             {/* DG-110 step 3: one control; a hosted document reads the managed server. */}
             {managedPath !== null ? (
               <HostedComponentPublication path={managedPath} />
             ) : null}
-            {storyBar || chartBar || managedPath === null ? null : (
+            {saveStateAlways || managedPath === null ? null : (
               <ManagedSaveState path={managedPath} />
             )}
             {readerBar ? (

@@ -243,7 +243,9 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.63.0 (DG-514) find's timeline counted before the range, per kind.
   // 1.64.0 (DG-494) the Home featured publications and announcement.
   // 1.65.0 (DG-486) comment hits carry the ladder's stage, marked ranges, part, thread link and folder.
-  assert.equal(contract.info.version, "1.71.0");
+  // 1.72.0 (DG-534) the save's optional Idempotency-Key.
+  // 1.73.0 (DG-534) a whiteboard revision's highestRetiredIds.
+  assert.equal(contract.info.version, "1.73.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

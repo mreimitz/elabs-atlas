@@ -85,6 +85,21 @@ export const CHART_DOCUMENT_LABELS = {
     "Your latest changes are not saved: a chart is saved only while it has no problems. If you leave editing now they will be lost. Keep editing to fix the problems and save them.",
 } as const;
 
+/** DG-534: the strings that name a whiteboard, where they differ. */
+export const WHITEBOARD_DOCUMENT_LABELS = {
+  ...DOCUMENT_LABELS,
+  loading: "Opening the whiteboard…",
+  failed: "This whiteboard could not be opened",
+  missing: "This whiteboard is not available",
+  denied: "You no longer have access to this whiteboard",
+  blockedDetail: (status: string) =>
+    `${status} Go back to keep working on them, or discard them and open this whiteboard.`,
+  conflict:
+    "Someone else saved this whiteboard meanwhile. Keep your version or take theirs first.",
+  leaveDescription:
+    "Your latest changes are not saved: a whiteboard is saved only while it has no problems. If you leave editing now they will be lost. Keep editing to fix the problems and save them.",
+} as const;
+
 /** DG-145: the strings that name what an Image asset is, where they differ. */
 export const IMAGE_DOCUMENT_LABELS = {
   ...DOCUMENT_LABELS,
@@ -179,6 +194,7 @@ export function documentLabels(
   if (kind === "product") return PRODUCT_DOCUMENT_LABELS;
   if (kind === "story") return STORY_DOCUMENT_LABELS;
   if (kind === "chart") return CHART_DOCUMENT_LABELS;
+  if (kind === "whiteboard") return WHITEBOARD_DOCUMENT_LABELS;
   return kind && workspaceFor(kind) === "markdown"
     ? MARKDOWN_DOCUMENT_LABELS
     : DOCUMENT_LABELS;

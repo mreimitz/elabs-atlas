@@ -21,18 +21,63 @@ import {
   type PointerEvent,
 } from "react";
 import type { Point, Rect } from "../spec/whiteboard-source.mjs";
+import { unitBounds } from "../spec/whiteboard-geometry.mjs";
+import { BOARD_INK, glideMs } from "./board-style";
+import {
+  BODY,
+  cutLine,
+  LABEL,
+  labelBaseline,
+  LINE_HEIGHT,
+  ellipsisShift,
+  linesIn,
+  textTop,
+  oneLine,
+  TITLE,
+  titleTop,
+  titleWidth,
+  useFontsVersion,
+  textPad,
+  TEXT_RENDERING,
+  wrapLines,
+} from "./board-text";
+import {
+  OutlineToggleSlot,
+  WhiteboardOutline,
+  visibleCanvas,
+} from "./whiteboard-outline";
+import { DotPaper } from "../ground/dot-paper";
+import {
+  EMPTY_BOARD_AREA,
+  BOARD_MASK_UNIT,
+  BOARD_REPAINT_MS,
+  paintGround,
+  type GroundPainter,
+} from "../ground/ground-painter";
 import { WHITEBOARD_LABELS } from "./labels";
-import { sceneOfText, type Scene, type SceneItem } from "./scene";
+import { recallCamera, rememberCamera } from "./camera-memory";
+import { sceneHaloRects } from "./scene-halo";
+import {
+  cylinderPaths,
+  roundedRadius,
+  sceneOfText,
+  type Scene,
+  type SceneItem,
+} from "./scene";
 import {
   fitTransform,
+  glideAt,
   IDENTITY,
   panBy,
+  revealTransform,
   pinchTransform,
   transformAttribute,
   wheelFactor,
   zoomAt,
+  ZOOM_STEP,
   type ViewTransform,
 } from "./view-transform";
+import { ZoomControl, zoomPercent } from "./zoom-control";
 
 export type WhiteboardViewState =
   | { readonly status: "loading" }
@@ -43,13 +88,23 @@ export interface WhiteboardViewProps {
   readonly state: WhiteboardViewState;
   /** Reads the board again after a failure. */
   readonly onRetry?: () => void;
+  /**
+   * DG-534: the board's key (its document path) in the session's camera memory: the view opens
+   * where this board's view or editor last left the camera, and keeps it across text changes.
+   */
+  readonly cameraKey?: string;
 }
 
-const GRID = 24;
 const KEY_PAN = 48;
-const KEY_ZOOM = 1.2;
 
-export function WhiteboardView({ state, onRetry }: WhiteboardViewProps) {
+// DG-534: the board's selection and focus ink, shared with the editor and the Outline panel.
+export { BOARD_INK };
+
+export function WhiteboardView({
+  state,
+  onRetry,
+  cameraKey,
+}: WhiteboardViewProps) {
   const text = state.status === "ready" ? state.text : null;
   const result = useMemo(
     () => (text === null ? null : sceneOfText(text)),
@@ -59,7 +114,7 @@ export function WhiteboardView({ state, onRetry }: WhiteboardViewProps) {
   if (state.status === "failed" || (result && !result.ok))
     return <WhiteboardFailure onRetry={onRetry} />;
   if (!result?.ok) return <WhiteboardSkeleton />;
-  return <WhiteboardCanvas scene={result.scene} />;
+  return <WhiteboardCanvas scene={result.scene} cameraKey={cameraKey} />;
 }
 
 function WhiteboardSkeleton() {
@@ -69,7 +124,6 @@ function WhiteboardSkeleton() {
       data-state="loading"
       aria-busy="true"
       className="relative size-full overflow-hidden bg-canvas"
-      style={canvasBackground(IDENTITY)}
     >
       <div
         data-slot="whiteboard-skeleton"
@@ -79,7 +133,7 @@ function WhiteboardSkeleton() {
         {[0, 1, 2].map((n) => (
           <div
             key={n}
-            className="h-40 w-1/4 max-w-56 rounded-lg bg-surface-muted motion-safe:animate-pulse"
+            className="h-40 w-1/4 max-w-56 rounded-lg bg-foreground/10 motion-safe:animate-pulse"
           />
         ))}
       </div>
@@ -109,22 +163,31 @@ function WhiteboardFailure({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-/** The dotted canvas behind the board; its dots move and scale with the camera. */
-function canvasBackground(t: ViewTransform) {
-  const size = Math.max(GRID * t.k, 6);
-  return {
-    backgroundImage:
-      "radial-gradient(circle, var(--canvas-grid) 1px, transparent 1.5px)",
-    backgroundSize: `${size}px ${size}px`,
-    backgroundPosition: `${t.x}px ${t.y}px`,
-    touchAction: "none" as const,
-  };
-}
-
-function WhiteboardCanvas({ scene }: { scene: Scene }) {
+function WhiteboardCanvas({
+  scene,
+  cameraKey,
+}: {
+  scene: Scene;
+  cameraKey?: string;
+}) {
   const host = useRef<HTMLDivElement | null>(null);
-  const [transform, setTransform] = useState<ViewTransform>(IDENTITY);
+  const [transform, setTransform] = useState<ViewTransform>(
+    () => recallCamera(cameraKey) ?? IDENTITY,
+  );
   const fitted = useRef(false);
+  // Carry-over a (DG-534): whether a person moved the camera (pointer, wheel, keys). Only such a
+  // camera is remembered; the automatic fit is not, so a board seen empty and filled later fits.
+  const moved = useRef(false);
+  // D2c-2: the outline's glide; a person's own camera move stops it.
+  const glide = useRef(0);
+  const move = useCallback(
+    (next: ViewTransform | ((t: ViewTransform) => ViewTransform)) => {
+      glide.current += 1;
+      moved.current = true;
+      setTransform(next);
+    },
+    [],
+  );
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{
     start: ViewTransform;
@@ -135,16 +198,17 @@ function WhiteboardCanvas({ scene }: { scene: Scene }) {
   const fit = useCallback(() => {
     const element = host.current;
     if (!element) return;
-    const { width, height } = element.getBoundingClientRect();
+    const { width, height } = visibleCanvas(element);
     if (width <= 0 || height <= 0) return;
     fitted.current = true;
     setTransform(fitTransform(scene.home, width, height));
   }, [scene]);
 
-  // Fit the board once its place has a size (and again when the board text changes).
+  // Fit the board once its place has a size (and again when the board text changes), unless the
+  // session remembers where this board's camera was (DG-534).
   useEffect(() => {
-    fitted.current = false;
-    fit();
+    fitted.current = recallCamera(cameraKey) !== null;
+    if (!fitted.current) fit();
     const element = host.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
@@ -152,7 +216,86 @@ function WhiteboardCanvas({ scene }: { scene: Scene }) {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [fit]);
+  }, [fit, cameraKey]);
+  useEffect(() => {
+    if (cameraKey !== undefined && moved.current)
+      rememberCamera(cameraKey, transform);
+  }, [cameraKey, transform]);
+
+  // The paper (DG-534): the diagrams' steady dots and halo around the objects, driven from the
+  // camera imperatively; the view renders per camera change anyway, the painter adds no render.
+  const paper = useRef<SVGSVGElement | null>(null);
+  const painter = useRef<GroundPainter | null>(null);
+  const camera = useRef(transform);
+  camera.current = transform;
+
+  // D2c-2: select to read. The outline's pick selects an object, glides the camera to it (instant
+  // under reduced motion) and focuses the board; Escape on the board clears the selection. The
+  // view edits nothing: the selection is drawn only, with the board ink.
+  const [selected, setSelected] = useState<string | null>(null);
+  const selection = useMemo(() => (selected ? [selected] : []), [selected]);
+  const selectedBox = useMemo(
+    () => (selected && scene.board ? unitBounds(scene.board, selected) : null),
+    [selected, scene],
+  );
+  const reveal = useCallback(
+    (id: string) => {
+      setSelected(id);
+      const element = host.current;
+      const bounds = scene.board ? unitBounds(scene.board, id) : null;
+      if (element && bounds) {
+        const { width, height } = visibleCanvas(element);
+        const from = camera.current;
+        const target =
+          width > 0 && height > 0
+            ? revealTransform(from, bounds, width, height)
+            : from;
+        const ms = glideMs();
+        if (target === from) {
+          // Already in view: no move.
+        } else if (ms <= 0 || typeof requestAnimationFrame !== "function")
+          move(target);
+        else {
+          const run = (glide.current += 1);
+          moved.current = true;
+          let start: number | null = null;
+          const step = (now: number) => {
+            if (run !== glide.current) return;
+            start ??= now;
+            const t = Math.min(1, (now - start) / ms);
+            setTransform(glideAt(from, target, t));
+            if (t < 1) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }
+      }
+      element?.focus({ preventScroll: true });
+    },
+    [scene, move],
+  );
+  const focusBoard = useCallback(
+    () => host.current?.focus({ preventScroll: true }),
+    [],
+  );
+  useEffect(() => {
+    const svg = paper.current;
+    if (!svg) return;
+    const made = paintGround(svg, {
+      empty: EMPTY_BOARD_AREA,
+      every: BOARD_REPAINT_MS,
+      unit: BOARD_MASK_UNIT,
+    });
+    painter.current = made;
+    made.camera(camera.current.x, camera.current.y, camera.current.k);
+    made.boxes(sceneHaloRects(scene));
+    return () => {
+      painter.current = null;
+      made.dispose();
+    };
+  }, [scene]);
+  useEffect(() => {
+    painter.current?.camera(transform.x, transform.y, transform.k);
+  }, [transform]);
 
   // The wheel zooms at the pointer. A native listener: React's wheel listener is passive.
   useEffect(() => {
@@ -161,11 +304,11 @@ function WhiteboardCanvas({ scene }: { scene: Scene }) {
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const at = local(element, event.clientX, event.clientY);
-      setTransform((t) => zoomAt(t, at, wheelFactor(event.deltaY)));
+      move((t) => zoomAt(t, at, wheelFactor(event.deltaY)));
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [move]);
 
   const twoFingers = () => {
     const [a, b] = [...pointers.current.values()];
@@ -193,9 +336,10 @@ function WhiteboardCanvas({ scene }: { scene: Scene }) {
     const pair = twoFingers();
     if (pair && gesture.current) {
       const { start, a, b } = gesture.current;
-      setTransform(pinchTransform(start, a, b, pair.a, pair.b));
+      move(pinchTransform(start, a, b, pair.a, pair.b));
     } else if (pointers.current.size === 1) {
-      setTransform((t) => panBy(t, now.x - previous.x, now.y - previous.y));
+      if (now.x === previous.x && now.y === previous.y) return;
+      move((t) => panBy(t, now.x - previous.x, now.y - previous.y));
     }
   };
 
@@ -208,112 +352,154 @@ function WhiteboardCanvas({ scene }: { scene: Scene }) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const element = host.current;
     if (!element) return;
-    const { width, height } = element.getBoundingClientRect();
+    const { width, height } = visibleCanvas(element);
     const centre = { x: width / 2, y: height / 2 };
     const step: Record<string, () => ViewTransform> = {
       ArrowLeft: () => panBy(transform, KEY_PAN, 0),
       ArrowRight: () => panBy(transform, -KEY_PAN, 0),
       ArrowUp: () => panBy(transform, 0, KEY_PAN),
       ArrowDown: () => panBy(transform, 0, -KEY_PAN),
-      "+": () => zoomAt(transform, centre, KEY_ZOOM),
-      "=": () => zoomAt(transform, centre, KEY_ZOOM),
-      "-": () => zoomAt(transform, centre, 1 / KEY_ZOOM),
+      "+": () => zoomAt(transform, centre, ZOOM_STEP),
+      "=": () => zoomAt(transform, centre, ZOOM_STEP),
+      "-": () => zoomAt(transform, centre, 1 / ZOOM_STEP),
       "0": () => fitTransform(scene.home, width, height),
     };
+    if (event.key === "Escape" && selected !== null) {
+      event.preventDefault();
+      setSelected(null);
+      return;
+    }
     const next = step[event.key];
     if (!next || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
-    setTransform(next());
+    move(next());
   };
+
+  // The zoom control's moves are a person's, as the keys' are: the camera is remembered. Stable, so
+  // a pan, which renders this view per frame, does not render the control.
+  const onFit = useCallback(() => {
+    const element = host.current;
+    if (!element) return;
+    const { width, height } = visibleCanvas(element);
+    move(fitTransform(scene.home, width, height));
+  }, [scene, move]);
+  const onZoom = useCallback(
+    (factor: number | "actual") => {
+      const element = host.current;
+      if (!element) return;
+      const { width, height } = visibleCanvas(element);
+      const centre = { x: width / 2, y: height / 2 };
+      move((t) => zoomAt(t, centre, factor === "actual" ? 1 / t.k : factor));
+    },
+    [move],
+  );
 
   const empty = scene.items.length === 0;
   return (
     <div
-      ref={host}
-      data-slot="whiteboard-view"
-      data-state={empty ? "empty" : "ready"}
-      role="group"
-      aria-roledescription="whiteboard"
-      aria-label={scene.title || WHITEBOARD_LABELS.canvas}
-      tabIndex={0}
-      className="relative size-full touch-none select-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      style={canvasBackground(transform)}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
-      onKeyDown={onKeyDown}
+      data-slot="whiteboard-view-pane"
+      className="relative flex size-full min-h-0 flex-row"
     >
-      {empty ? (
-        <p
-          data-slot="whiteboard-empty"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground"
-        >
-          {WHITEBOARD_LABELS.empty}
-        </p>
-      ) : null}
-      <svg
-        data-slot="whiteboard-canvas"
-        className="absolute inset-0 size-full"
-        aria-hidden="true"
+      <div
+        ref={host}
+        data-slot="whiteboard-view"
+        data-state={empty ? "empty" : "ready"}
+        role="group"
+        aria-roledescription="whiteboard"
+        aria-label={scene.title || WHITEBOARD_LABELS.canvas}
+        tabIndex={0}
+        data-selected={selected ?? undefined}
+        className="relative isolate h-full min-w-0 flex-1 touch-none select-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-(--wb-selection) focus-visible:ring-inset"
+        style={{ ...BOARD_INK, touchAction: "none" }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onKeyDown={onKeyDown}
       >
-        <g
-          data-slot="whiteboard-camera"
-          data-transform={transformAttribute(transform)}
-          transform={transformAttribute(transform)}
+        <DotPaper ref={paper} gap={16} size={1.25} />
+        {empty ? (
+          <p
+            data-slot="whiteboard-empty"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground"
+          >
+            {WHITEBOARD_LABELS.empty}
+          </p>
+        ) : null}
+        <svg
+          data-slot="whiteboard-canvas"
+          className="absolute inset-0 size-full"
+          aria-hidden="true"
         >
-          {scene.items.map((item) => (
-            <SceneShape key={item.id} item={item} />
-          ))}
-        </g>
-      </svg>
+          <g
+            data-slot="whiteboard-camera"
+            data-transform={transformAttribute(transform)}
+            transform={transformAttribute(transform)}
+          >
+            {scene.items.map((item) => (
+              <SceneShape key={item.id} item={item} />
+            ))}
+          </g>
+        </svg>
+        {selectedBox ? (
+          <div
+            data-slot="whiteboard-view-selection"
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded-sm border-2 border-(--wb-selection)"
+            style={{
+              left: transform.x + selectedBox.x * transform.k - SELECTION_GAP,
+              top: transform.y + selectedBox.y * transform.k - SELECTION_GAP,
+              width: selectedBox.w * transform.k + 2 * SELECTION_GAP,
+              height: selectedBox.h * transform.k + 2 * SELECTION_GAP,
+            }}
+          />
+        ) : null}
+      </div>
+      <WhiteboardOutline
+        board={scene.board ?? null}
+        selection={selection}
+        boardKey={cameraKey}
+        onPick={reveal}
+        onLeave={focusBoard}
+      />
+      <ZoomControl
+        percent={zoomPercent(transform.k)}
+        onFit={onFit}
+        onZoom={onZoom}
+        focusBoard={focusBoard}
+        keys={VIEW_ZOOM_KEYS}
+      />
+      <OutlineToggleSlot />
     </div>
   );
 }
+
+/** The view's own zoom keys (`onKeyDown`); it has none for 100%. */
+const VIEW_ZOOM_KEYS = { fit: "0", out: "-", in: "+" } as const;
+
+/** Screen pixels between an object and the view's selection outline. */
+const SELECTION_GAP = 4;
 
 function local(element: HTMLElement, clientX: number, clientY: number): Point {
   const rect = element.getBoundingClientRect();
   return { x: clientX - rect.left, y: clientY - rect.top };
 }
 
-const FONT = 16;
-
 /**
- * `text` broken into lines that fit `width` board units at `size` (an estimate by character
- * count: the view draws plain SVG text), at most `max` lines, the last cut with an ellipsis.
+ * Words are drawn as their field sets them: spaces kept, and letters as wide at every zoom (type
+ * set for the zoomed size has other widths, emoji most of all).
  */
-export function wrapLines(
-  text: string,
-  width: number,
-  size = FONT,
-  max = 8,
-): string[] {
-  const perLine = Math.max(Math.floor(width / (size * 0.55)), 1);
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const next = line ? `${line} ${word}` : word;
-      if (next.length <= perLine || !line) line = next;
-      else {
-        lines.push(line);
-        line = word;
-      }
-    }
-    lines.push(line);
-  }
-  if (lines.length <= max) return lines;
-  const kept = lines.slice(0, max);
-  kept[max - 1] = `${kept[max - 1]}…`;
-  return kept;
-}
+const AS_TYPED = {
+  whiteSpace: "pre",
+  textRendering: TEXT_RENDERING,
+} as const;
 
 function Lines({
   box,
   text,
   color,
   centred,
-  size = FONT,
+  size = BODY.size,
 }: {
   box: Rect;
   text: string;
@@ -321,25 +507,61 @@ function Lines({
   centred: boolean;
   size?: number;
 }) {
+  const fonts = useFontsVersion();
+  const pad = textPad(box);
+  const width = box.w - pad * 2;
+  const max = linesIn(box, size);
+  // A drag changes neither the words nor the width: its frames keep the lines.
+  const { lines, shift } = useMemo(
+    () => ({
+      lines: wrapLines(text, width, size, max),
+      shift: centred ? ellipsisShift(text, width, size, max) : 0,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fonts`: the widths it measures by
+    [text, width, size, max, centred, fonts],
+  );
   if (!text) return null;
-  const pad = 12;
-  const lines = wrapLines(text, box.w - pad * 2, size);
-  const height = lines.length * size * 1.3;
-  const top = centred ? box.y + (box.h - height) / 2 : box.y + pad;
+  const top = textTop(box, lines.length, size, centred);
+  const x = centred ? box.x + box.w / 2 : box.x + pad;
   return (
     <text
-      style={{ fill: color, fontSize: size }}
+      style={{ ...AS_TYPED, fill: color, fontSize: size }}
       textAnchor={centred ? "middle" : "start"}
     >
       {lines.map((line, i) => (
         <tspan
           key={i}
-          x={centred ? box.x + box.w / 2 : box.x + pad}
-          y={top + size + i * size * 1.3}
+          x={i === max - 1 ? x + shift : x}
+          y={top + size + i * size * LINE_HEIGHT}
         >
           {line}
         </tspan>
       ))}
+    </text>
+  );
+}
+
+/** A frame's title in its title band, cut where the frame ends. */
+function FrameTitle({ box, title }: { box: Rect; title: string }) {
+  const fonts = useFontsVersion();
+  const width = titleWidth(box);
+  const line = useMemo(
+    () => cutLine(oneLine(title), width, TITLE.size, TITLE.weight),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fonts`: the widths it measures by
+    [title, width, fonts],
+  );
+  return (
+    <text
+      x={box.x + TITLE.pad}
+      y={titleTop(box) + TITLE.size}
+      style={{
+        ...AS_TYPED,
+        fill: "var(--muted-foreground)",
+        fontSize: TITLE.size,
+        fontWeight: TITLE.weight,
+      }}
+    >
+      {line}
     </text>
   );
 }
@@ -353,7 +575,8 @@ function arrowHead(tip: Point, from: Point, size = 12): string {
   return `${tip.x},${tip.y} ${at(left)} ${at(right)}`;
 }
 
-function SceneShape({ item }: { item: SceneItem }) {
+/** One scene item as SVG by role tokens; the editor draws with it too (DG-534). */
+export function SceneShape({ item }: { item: SceneItem }) {
   switch (item.kind) {
     case "frame":
       return (
@@ -366,19 +589,7 @@ function SceneShape({ item }: { item: SceneItem }) {
             rx={12}
             style={{ fill: item.fill, stroke: item.stroke, strokeWidth: 1.5 }}
           />
-          {item.title ? (
-            <text
-              x={item.box.x + 4}
-              y={item.box.y - 10}
-              style={{
-                fill: "var(--muted-foreground)",
-                fontSize: 14,
-                fontWeight: 600,
-              }}
-            >
-              {item.title}
-            </text>
-          ) : null}
+          {item.title ? <FrameTitle box={item.box} title={item.title} /> : null}
         </g>
       );
     case "layout":
@@ -462,6 +673,28 @@ function SceneShape({ item }: { item: SceneItem }) {
               points={`${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`}
               style={style}
             />
+          ) : item.shape === "triangle" ? (
+            <polygon
+              points={`${x + w / 2},${y} ${x + w},${y + h} ${x},${y + h}`}
+              style={style}
+            />
+          ) : item.shape === "cylinder" ? (
+            <>
+              <path d={cylinderPaths(item.box).body} style={style} />
+              <path
+                d={cylinderPaths(item.box).rim}
+                style={{ ...style, fill: "none" }}
+              />
+            </>
+          ) : item.shape === "rounded" ? (
+            <rect
+              x={x}
+              y={y}
+              width={w}
+              height={h}
+              rx={roundedRadius(item.box)}
+              style={style}
+            />
           ) : (
             <rect x={x} y={y} width={w} height={h} rx={8} style={style} />
           )}
@@ -507,17 +740,18 @@ function SceneShape({ item }: { item: SceneItem }) {
           {item.label ? (
             <text
               x={mid.x}
-              y={mid.y - 8}
+              y={labelBaseline(mid.y)}
               textAnchor="middle"
               style={{
+                ...AS_TYPED,
                 fill: "var(--foreground-2)",
-                fontSize: 14,
+                fontSize: LABEL.size,
                 paintOrder: "stroke",
                 stroke: "var(--canvas)",
                 strokeWidth: 4,
               }}
             >
-              {item.label}
+              {oneLine(item.label)}
             </text>
           ) : null}
         </g>

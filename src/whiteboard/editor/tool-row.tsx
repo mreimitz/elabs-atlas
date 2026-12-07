@@ -1,0 +1,274 @@
+/**
+ * DG-534: the whiteboard editor's tool row (Select, Hand, Sticky, Text, Shape, Connector,
+ * Frame), in the board's own bar. D2c-2: the bar (`src/shell/top-bar.tsx`, drawn by `AssetBar`)
+ * offers a whiteboard an empty target in its views slot (`src/shell/asset-bar-slot.tsx`), and the
+ * editor renders this row into it with a portal, so the board has one bar and no strip under it.
+ * The read-only view renders no row. It is a named group, not a toolbar: Tab visits the buttons
+ * left to right, and no arrow keys are promised.
+ *
+ * Bare icon buttons (`.claude/rules/ui-controls.md`): the name and the letter in the tooltip,
+ * the pressed tool on the muted plate. The row reads only the store's tool channel, so a tool
+ * change renders the row and nothing else; a click hands focus back to the canvas, where the
+ * keys act. The Shape button opens the six shapes; R picks the last one again.
+ *
+ * Touch (item "Pointer, touch and stylus"): on a touch screen a finger's drag on empty canvas
+ * pans, so the row adds one toggle, "Drag to select", after the tools: while it is pressed that
+ * drag draws the marquee instead. It replaces no control (a mouse has the marquee without it) and
+ * shows only on a touch screen. There every button is 44 px.
+ *
+ * Undo and Redo end the row (item design, DG-532 study): the same history Mod+Z and Shift+Mod+Z
+ * step. They replace no control; undo had keys only, which a touch screen does not have.
+ */
+import { memo, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Circle,
+  Cylinder,
+  Diamond,
+  Frame,
+  Hand,
+  MousePointer2,
+  Redo2,
+  Spline,
+  Square,
+  SquareDashedMousePointer,
+  SquareRoundCorner,
+  StickyNote,
+  Triangle,
+  Type,
+  Undo2,
+} from "lucide-react";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  TooltipProvider,
+  cn,
+} from "@elabs-ai/components-ui";
+import type { ShapeKind } from "../../spec/whiteboard-source.mjs";
+import { WithTooltip } from "../../shell/with-tooltip";
+import type { EditorController } from "./editor-controller";
+import { EDITOR_LABELS, menuShortcut } from "./editor-labels";
+import { leave } from "../zoom-control";
+import { SHAPE_KINDS, TOOLS, type EditorTool } from "./editor-tools";
+import { editorRenderProbe } from "./render-probe";
+
+const TOOL_ICONS: Record<Exclude<EditorTool, "shape">, ReactNode> = {
+  select: <MousePointer2 />,
+  hand: <Hand />,
+  sticky: <StickyNote />,
+  text: <Type />,
+  connector: <Spline />,
+  frame: <Frame />,
+};
+
+export const SHAPE_ICONS: Record<ShapeKind, ReactNode> = {
+  rect: <Square />,
+  rounded: <SquareRoundCorner />,
+  ellipse: <Circle />,
+  diamond: <Diamond />,
+  triangle: <Triangle />,
+  cylinder: <Cylinder />,
+};
+
+/**
+ * The library toggle's pressed look, as the Outline button beside Done wears it. The gray plate
+ * (`bg-muted`) is 1.02:1 on the bar in Dark: which tool was on could not be seen.
+ */
+const PRESSED =
+  "border border-primary bg-accent text-accent-foreground hover:bg-accent";
+
+export const ToolRow = memo(function ToolRow({
+  controller,
+  focusCanvas,
+}: {
+  controller: EditorController;
+  focusCanvas: () => void;
+}) {
+  const { store } = controller;
+  const { tool, shape, touch, touchMarquee } = useSyncExternalStore(
+    store.subscribeTool,
+    store.getTool,
+  );
+  editorRenderProbe.on?.("tools");
+  const pick = (next: EditorTool, kind?: ShapeKind) => {
+    controller.setTool(next, kind);
+    focusCanvas();
+  };
+  const button = (
+    entry: EditorTool,
+    key: string,
+    icon: ReactNode,
+    onClick?: () => void,
+  ) => {
+    const pressed = entry === tool;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        data-tool={entry}
+        aria-pressed={pressed}
+        aria-keyshortcuts={key}
+        onClick={onClick}
+        className={cn("pointer-coarse:size-11", pressed && PRESSED)}
+      >
+        {icon}
+      </Button>
+    );
+  };
+  return (
+    <TooltipProvider>
+      <div
+        role="group"
+        aria-label={EDITOR_LABELS.toolbar}
+        data-slot="whiteboard-tools"
+        className="flex shrink-0 items-center gap-0.5"
+      >
+        {TOOLS.map(({ tool: entry, key }) =>
+          entry === "shape" ? (
+            <DropdownMenu key={entry}>
+              <WithTooltip label={EDITOR_LABELS.tools.shape} shortcut={key}>
+                <DropdownMenuTrigger asChild>
+                  {button(entry, key, SHAPE_ICONS[shape])}
+                </DropdownMenuTrigger>
+              </WithTooltip>
+              <DropdownMenuContent
+                align="start"
+                aria-label={EDITOR_LABELS.shapeMenu}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  focusCanvas();
+                }}
+              >
+                <DropdownMenuRadioGroup
+                  value={tool === "shape" ? shape : ""}
+                  onValueChange={(value) => pick("shape", value as ShapeKind)}
+                >
+                  {SHAPE_KINDS.map((kind) => (
+                    <DropdownMenuRadioItem
+                      key={kind}
+                      value={kind}
+                      data-shape={kind}
+                    >
+                      <span className="[&>svg]:size-4" aria-hidden="true">
+                        {SHAPE_ICONS[kind]}
+                      </span>
+                      {EDITOR_LABELS.shapes[kind]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <WithTooltip
+              key={entry}
+              label={EDITOR_LABELS.tools[entry]}
+              shortcut={key}
+            >
+              {button(entry, key, TOOL_ICONS[entry], () => pick(entry))}
+            </WithTooltip>
+          ),
+        )}
+        {touch ? (
+          <WithTooltip label={EDITOR_LABELS.touchMarquee}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-slot="whiteboard-touch-marquee"
+              aria-pressed={touchMarquee}
+              onClick={() => {
+                controller.setTouchMarquee(!touchMarquee);
+                focusCanvas();
+              }}
+              className={cn(
+                "ml-2 pointer-coarse:size-11",
+                touchMarquee && PRESSED,
+              )}
+            >
+              <SquareDashedMousePointer />
+            </Button>
+          </WithTooltip>
+        ) : null}
+        <HistoryButtons controller={controller} focusCanvas={focusCanvas} />
+      </div>
+    </TooltipProvider>
+  );
+});
+
+/**
+ * Undo and Redo. They read the board channel (every history step changes the board), so a tool
+ * change or a drag frame renders nothing here. `aria-disabled`, not `disabled`: the last undo would
+ * drop the focus to <body>. The click reads the history itself: the press that leads to it ends an
+ * open text, and that text is then the step to undo.
+ */
+const HistoryButtons = memo(function HistoryButtons({
+  controller,
+  focusCanvas,
+}: {
+  controller: EditorController;
+  focusCanvas: () => void;
+}) {
+  const { history, store } = controller;
+  const canUndo = useSyncExternalStore(
+    store.subscribeBoard,
+    () => history.canUndo,
+  );
+  const canRedo = useSyncExternalStore(
+    store.subscribeBoard,
+    () => history.canRedo,
+  );
+  editorRenderProbe.on?.("history");
+  const button = (
+    which: "undo" | "redo",
+    can: boolean,
+    icon: ReactNode,
+    keys: readonly string[],
+    ariaKeys: string,
+    className?: string,
+  ) => (
+    <WithTooltip label={EDITOR_LABELS[which]} shortcut={menuShortcut(keys)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        data-slot={`whiteboard-${which}`}
+        aria-disabled={!can}
+        aria-keyshortcuts={ariaKeys}
+        className={cn(
+          "aria-disabled:opacity-50 pointer-coarse:size-11",
+          className,
+        )}
+        onClick={(event) => {
+          if (which === "undo" ? history.canUndo : history.canRedo)
+            controller[which]();
+          leave(event, focusCanvas);
+        }}
+      >
+        {icon}
+      </Button>
+    </WithTooltip>
+  );
+  return (
+    <>
+      {button(
+        "undo",
+        canUndo,
+        <Undo2 />,
+        ["Mod", "Z"],
+        "Control+Z Meta+Z",
+        "ml-2",
+      )}
+      {button(
+        "redo",
+        canRedo,
+        <Redo2 />,
+        ["Shift", "Mod", "Z"],
+        "Control+Shift+Z Meta+Shift+Z",
+      )}
+    </>
+  );
+});

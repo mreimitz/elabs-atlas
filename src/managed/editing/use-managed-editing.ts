@@ -45,7 +45,7 @@ import {
   heldAsPlainText,
 } from "./managed-editing";
 import { undoneInEditor, writeBack } from "./editor-write-back";
-import { currentStorageAccount } from "../account-storage";
+import { currentStorageAccount, currentSubjectId } from "../account-storage";
 import { registerSessionEndKeeper } from "../session-end";
 import {
   clearKeptEdit,
@@ -363,6 +363,7 @@ export function managedEditing(): ManagedEditing {
             ? currentComponentFiles()
             : new Map(),
       }),
+    person: currentSubjectId,
     // DG-278: the text kept in this tab when the session ended, for this account only.
     kept: {
       take: (documentId) => {

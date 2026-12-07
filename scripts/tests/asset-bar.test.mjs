@@ -415,3 +415,54 @@ test("only the asset bar draws the bar: no view renders its own", () => {
   assert.doesNotMatch(topBar, /<header\b/, "the top bar draws no header");
   assert.match(topBar, /<AssetBar\b/, "the top bar renders the asset bar");
 });
+
+test("DG-534: a whiteboard that is still loading shows a whiteboard's bar, not a diagram's", () => {
+  const id = uuid(next++);
+  const path = ui.managedPath(id);
+  const nav = ui.managedNavStore.get();
+  const loading = (kind) => {
+    ui.managedNavStore.set({
+      ...nav,
+      documents: {
+        [examples.id]: {
+          status: "ready",
+          error: null,
+          cursor: null,
+          items: [{ id, kind, title: "Plan", folderId: examples.id }],
+        },
+      },
+    });
+    // The page has the path; the document itself has not come yet.
+    ui.diagramStore.set({ path, text: "", loadedText: "" });
+    ui.markdownTextStore.set({ text: "", path: null, loadCount: 0 });
+    window.location.hash = ui.toHash({ kind: "doc", path });
+    ui.modeActions.setMode("view", { confirmed: true });
+    return barOf(
+      renderToStaticMarkup(
+        h(
+          ui.GateSessionProvider,
+          { value: SESSION },
+          h(
+            ui.ThemeProvider,
+            {
+              themes: ui.appThemes,
+              defaultTheme: ui.LIGHT_THEME,
+              storageKey: "t",
+            },
+            h(ui.SidebarProvider, null, h(ui.TopBar)),
+          ),
+        ),
+      ),
+    );
+  };
+  try {
+    const board = loading("whiteboard");
+    assert.match(board, /data-slot="asset-bar-slot-views"/);
+    assert.match(board, /data-slot="asset-bar-slot-actions"/);
+    assert.ok(!actions(board).includes("Present (P)"), "no diagram control");
+    // Another kind's loading bar stays as it was.
+    assert.doesNotMatch(loading("diagram"), /data-slot="asset-bar-slot-/);
+  } finally {
+    ui.managedNavStore.set(nav);
+  }
+});

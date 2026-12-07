@@ -25,14 +25,21 @@ const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const text = { type: "string" };
 const name = { type: "string", pattern: "\\S" };
 
-/** One object type: `id`, `type` and its own keys, nothing else. */
+/** Every object type takes `locked` (default false): a locked object stays put. */
+const locked = {
+  description:
+    "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
+  type: "boolean",
+};
+
+/** One object type: `id`, `type`, its own keys and `locked`, nothing else. */
 function objectType(type, required, properties, description) {
   return {
     description,
     type: "object",
     required: ["id", "type", ...required],
     additionalProperties: false,
-    properties: { id: ref("id"), type: { const: type }, ...properties },
+    properties: { id: ref("id"), type: { const: type }, ...properties, locked },
   };
 }
 
@@ -194,7 +201,7 @@ const schema = {
           "shape",
           ["shape", "box"],
           { shape: { enum: SHAPES }, box: ref("rect"), label: text, ...drawn },
-          "A shape with an optional label.",
+          "A shape with an optional label; `rounded` is a rounded rectangle.",
         ),
         objectType(
           "connector",

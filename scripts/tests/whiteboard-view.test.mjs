@@ -45,6 +45,7 @@ const camera = await load("src/whiteboard/view-transform.ts");
 const refusal = await load("src/whiteboard/approval-refusal.ts");
 const labels = await load("src/whiteboard/labels.ts");
 const view = await load("src/whiteboard/whiteboard-view.tsx");
+const words = await load("src/whiteboard/board-text.ts");
 const client = await load("src/managed/client.ts");
 const guards = await load("src/managed/guards.ts");
 
@@ -195,7 +196,8 @@ const EDIT_CONTROL =
 test("the view shows three grey frames while loading, and no spinner", () => {
   const html = render({ state: { status: "loading" } });
   assert.match(html, /data-slot="whiteboard-skeleton"/);
-  assert.equal(html.match(/rounded-lg bg-surface-muted/g)?.length, 3);
+  // A share of the ink, not the muted surface: that one is the canvas's own tone.
+  assert.equal(html.match(/rounded-lg bg-foreground\/10/g)?.length, 3);
   assert.match(html, /aria-busy="true"/);
   assert.doesNotMatch(html, /spinner|animate-spin/);
 });
@@ -219,7 +221,10 @@ test("an empty board shows the read-only sentence on the dotted canvas, no edit 
   assert.match(html, /data-state="empty"/);
   assert.ok(html.includes("This whiteboard is empty."));
   assert.ok(!html.includes(labels.WHITEBOARD_EMPTY_HINT));
-  assert.match(html, /radial-gradient\(circle, var\(--canvas-grid\)/);
+  // DG-534: the shared dot paper, not the old zoom-scaled CSS dots.
+  assert.match(html, /class="react-flow__background dot-ground"/);
+  assert.match(html, /data-gap="16" data-size="1.25"/);
+  assert.doesNotMatch(html, /radial-gradient/);
   assert.match(html, /touch-action:none/);
   assert.doesNotMatch(html, EDIT_CONTROL);
   assert.equal(
@@ -248,11 +253,11 @@ test("a board draws each object as SVG, keyboard reachable, with no edit control
 });
 
 test("text wraps by width and cuts an overlong note with an ellipsis", () => {
-  assert.deepEqual(view.wrapLines("one two three four", 90, 16), [
+  assert.deepEqual(words.wrapLines("one two three four", 90, 16), [
     "one two",
     "three four",
   ]);
-  const long = view.wrapLines(Array(80).fill("word").join(" "), 100, 16, 3);
+  const long = words.wrapLines(Array(80).fill("word").join(" "), 100, 16, 3);
   assert.equal(long.length, 3);
   assert.match(long[2], /…$/);
 });
@@ -394,7 +399,7 @@ test("both approval paths ask the whiteboard refusal first, before the generic m
   }
 });
 
-test("the document page draws a whiteboard with the board view, locked to view", () => {
+test("the document page draws a whiteboard with the board view, and the editor only for a writer in edit mode", () => {
   const source = readFileSync(`${root}src/managed/document-view.tsx`, "utf8");
   const branch = source.indexOf('=== "whiteboard" ? (');
   assert.ok(branch > 0, "a whiteboard branch picks the view by kind");
@@ -405,5 +410,70 @@ test("the document page draws a whiteboard with the board view, locked to view",
       ),
     "the whiteboard branch comes before the plain-text workspace",
   );
-  assert.match(source, /reason: WHITEBOARD_LABELS\.viewOnly/);
+  // DG-534: the view lock is gone on larger screens; the editor mounts only in edit mode on a
+  // writable draft, never on a phone, and a phone holds the board in view mode with its reason.
+  assert.doesNotMatch(source, /WHITEBOARD_LABELS\.viewOnly/);
+  assert.match(
+    source,
+    /<ManagedWhiteboard[\s\S]*?editing=\{\s*mode === "edit" &&\s*Boolean\(permissions\?\.edit\) &&\s*readOnlyReason === null &&\s*!published &&\s*!phone\s*\}/,
+  );
+  assert.match(
+    source,
+    /else if \(document\?\.kind === "whiteboard" && phone\)\s*modeActions\.lockMode\(path, \{\s*mode: "view",\s*reason: WHITEBOARD_LABELS\.phoneViewOnly,\s*\}\)/,
+  );
+  const lock = source.indexOf('document?.kind === "whiteboard" && phone');
+  const phone = source.indexOf("const phone = useIsMobile()");
+  assert.ok(
+    phone > 0 && phone < lock,
+    "the phone is known before the lock effect",
+  );
+  assert.match(
+    source.slice(lock, source.indexOf("useEffect(", lock)),
+    /\bphone,\s*\]\);/,
+    "the lock follows a change of screen",
+  );
+});
+
+test("DG-534: rounded, triangle and cylinder shapes draw as SVG by role tokens only", () => {
+  const text = [
+    "whiteboard: 1",
+    "title: Shapes",
+    "objects:",
+    "  - { id: s-r, type: shape, shape: rounded, box: { x: 0, y: 0, w: 200, h: 80 }, color: accent-2 }",
+    "  - { id: s-t, type: shape, shape: triangle, box: { x: 300, y: 0, w: 100, h: 80 } }",
+    "  - { id: s-c, type: shape, shape: cylinder, box: { x: 500, y: 0, w: 120, h: 180 }, locked: true }",
+    "",
+  ].join("\n");
+  const result = scene.sceneOfText(text);
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    result.scene.items.map((i) => [i.id, i.kind, i.shape]),
+    [
+      ["s-r", "shape", "rounded"],
+      ["s-t", "shape", "triangle"],
+      ["s-c", "shape", "cylinder"],
+    ],
+  );
+  // A quarter of the shorter side; the cylinder's ellipse is a sixth of its height.
+  assert.equal(scene.roundedRadius({ x: 0, y: 0, w: 200, h: 80 }), 20);
+  assert.deepEqual(scene.cylinderPaths({ x: 500, y: 0, w: 120, h: 180 }), {
+    body: "M 500 30 L 500 150 A 60 30 0 0 0 620 150 L 620 30 A 60 30 0 0 0 500 30 Z",
+    rim: "M 500 30 A 60 30 0 0 0 620 30",
+  });
+  // A narrow cylinder keeps its ellipse at most a quarter of its width.
+  assert.equal(
+    scene.cylinderPaths({ x: 0, y: 0, w: 40, h: 600 }).rim,
+    "M 0 10 A 20 10 0 0 0 40 10",
+  );
+  const html = render({ state: { status: "ready", text } });
+  assert.match(html, /<rect[^>]*rx="20"/);
+  assert.match(html, /<polygon points="350,0 400,80 300,80"/);
+  assert.ok(html.includes('d="M 500 30 A 60 30 0 0 0 620 30"'));
+  assert.match(html, /d="M 500 30 A 60 30 0 0 0 620 30" style="[^"]*fill:none/);
+  assert.doesNotMatch(
+    JSON.stringify(result.scene.items),
+    /#[0-9a-f]{3,8}\b|rgb\(|hsl\(|oklch\(/i,
+  );
+  assert.doesNotMatch(html, /fill:#|stroke:#/i);
+  assert.doesNotMatch(html, EDIT_CONTROL);
 });

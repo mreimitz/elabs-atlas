@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard canvas editing: objects, selection, undo and saves"
 description: "Authors on desktop and tablet edit a board in the hosted editor: text, stickies, shapes, connectors, groups and named frames; universal resize; click, marquee and keyboard selection; undo and redo; and saves that survive failure, a stale revision, a lost acknowledgement and revoked access without losing or duplicating an edit. Precision, line styles and arrange commands follow in DG-545."
 tags: ["roadmap", "DG-534"]
-timestamp: "2026-12-06T08:38:12Z"
-status: "planned"
+timestamp: "2026-12-07T10:07:04Z"
+status: "active"
 depends_on: ["DG-532", "DG-533"]
 mcp: "in-item"
 ---
@@ -21,12 +21,13 @@ This is the core of the first-release editor. The launch criteria make speed, pl
 
 ## Milestones
 
-- [ ] Objects: text, stickies, basic shapes, connectors with bindings, groups and named frames; universal resize with lock and aspect handling; z-order; outline for find and focus
-- [ ] Selection: click, marquee and keyboard agree on membership; locked and out-of-scope objects stay put with an explanation
-- [ ] Undo and redo: one step per command, exact coordinates and bindings restored, history kept through a failed save
-- [ ] Saves: local feedback during gestures; every browser save carries a retry key; failed, stale and lost-acknowledgement saves and access revoked mid-save each end with zero lost or duplicated edits
-- [ ] MCP: object write operations and selection by IDs or rectangle through whiteboard write, sharing the membership and geometry code with the browser
-- [ ] Craft review: a named reviewer checks the editor shell, selection, resize and save states against the mocks and the written states in Light and Dark, on desktop and tablet, before READY
+- [x] Objects: text, stickies, basic shapes, connectors with bindings, groups and named frames; universal resize with lock and aspect handling; z-order; outline for find and focus
+- [x] Selection: click, marquee and keyboard agree on membership; locked and out-of-scope objects stay put with an explanation
+- [x] Undo and redo: one step per command, exact coordinates and bindings restored, history kept through a failed save
+- [x] Saves: local feedback during gestures; every browser save carries a retry key; failed, stale and lost-acknowledgement saves and access revoked mid-save each end with zero lost or duplicated edits
+- [x] MCP: object write operations and selection by IDs or rectangle through whiteboard write, sharing the membership and geometry code with the browser
+- [x] Craft review: a named reviewer checks the editor shell, selection, resize and save states against the mocks and the written states in Light and Dark, on desktop and tablet, before READY
+- [ ] Speed: E15 meets its thresholds on the owner's Mac, measured on a quiet machine
 
 ## Scope
 
@@ -108,11 +109,11 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | E8 ◆ | `wb-small` | Author in two pages | Page 2 saves; page 1 edits and saves | Page 1 shows the conflict banner; "Keep mine" writes one revision on top of page 2's; "Use theirs" shows page 2's board; history holds both | Walk `whiteboardRecoveryWalk` |
 | E9 ◆ | `wb-small` | Author | Edit; the save reaches the server (`route.fetch`) and the response is aborted; the client retries | No conflict banner; status returns to saved; exactly one new revision; object count equals the edited count | Walk `whiteboardRecoveryWalk`; DB assertion on the revision count |
 | E10 ◆ | `wb-small` | Author; Admin | The save POST is held; Admin removes Author's edit right; the POST is released | Server refuses; the editor shows "Editing stopped." with "Download a copy"; no revision; the downloaded file holds the edits | Walk `whiteboardRecoveryWalk` |
-| E11 | `wb-small` | Reader | Open the board; then force a save with the API | No tool row, no handles, no edit menu entries; the forced save is refused and writes nothing | Walk and DB suite `managed-whiteboard` |
+| E11 | `wb-small` | Reader | Open the board; then force a save with the API | No tool row, no handles, no edit menu entries; the forced save is refused and writes nothing | Walk and DB suite `managed-write-routes` |
 | E12 | `wb-small` | Outsider | Force a save and a read with the API | Not-found on both; nothing written | DB suite |
 | E13 | `wb-small` | Author's key; Reader's key | `whiteboard write` with `add`, `update`, `remove`, `reorder`, `group`, `select` by rectangle | Author: the stored geometry equals E2's unit expectations; Reader: refused, nothing stored | `managed-mcp.test.mjs`, DB suite `managed-mcp` |
 | E14 ◆ | `wb-small` | Author's key | `write` with an old etag; `write` repeated after a dropped response with the same retry key | Conflict naming the live revision; one revision after the repeat | DB suite |
-| E15 | `wb-representative` | Author | Scripted select, type, drag and marquee | Feedback and frame-interval thresholds fixed by DG-532 are met | `scripts/tests/whiteboard-timing.mjs` |
+| E15 | `wb-representative` | Author | Scripted select, type, drag and marquee | Feedback p95 at most 50 ms and frame interval p95 at most 20 ms on the owner's Mac (thresholds fixed 2026-12-07, see DG-532) | `scripts/tests/whiteboard-timing.mjs` |
 | E16 | `wb-small` | Author, reduced motion | Create, delete, open menus | No transition longer than 1 ms is observed on the board's own elements | Walk (`emulateMedia`) |
 | E17 | server log of E10 to E12 | n/a | Search the log for the sticky texts and the title | Neither appears | DB suite assertion |
 
@@ -142,9 +143,9 @@ Tokens: durations `--t-fast` (120 ms), `--t-base` (160 ms), `--t-slow` (200 ms) 
 | Partial | Objects render before previews; an unresolved preview is a tile with the asset's icon and title on the surface color, never a blank box |
 | Saving | Status line "Saving…" then "All changes saved"; no spinner on the canvas; gestures never wait for a save |
 | Save failed | Banner above the canvas: "Not saved." with the reason line, "Try again" and "Download a copy"; the board stays editable |
-| Offline or retrying | Status line "Unsaved changes"; the loop retries with back-off; after the third failure the banner appears |
+| Offline or retrying | The bar keeps "Saving…", as it does for a story, while the loop retries with back-off; after the third failure, about 3 seconds plus the requests themselves, the "Not saved." banner appears |
 | Stale | Banner title "Someone else saved this whiteboard while you were editing", body "Your changes are still here and are not saved. Compare the two versions, then keep yours or take theirs. Both stay in the history.", actions "Compare…", "Keep mine", "Use theirs" |
-| Read-only | No tool row; a quiet "View only" chip beside the title; pan, zoom, outline and select-to-read stay |
+| Read-only | No tool row; the shared "View only" plate among the bar's actions, as on every other asset; pan, zoom, outline and select-to-read stay |
 | Editing stopped | Banner "Editing stopped." with "You no longer have edit access to this whiteboard." and "Download a copy"; the canvas becomes read-only in place, nothing is discarded |
 | Restricted placeholder | Defined in [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md); this item renders any object it cannot draw as a neutral box with its ID in the outline, never drops it |
 
@@ -156,7 +157,9 @@ Tokens: durations `--t-fast` (120 ms), `--t-base` (160 ms), `--t-slow` (200 ms) 
 | --- | --- |
 | V, H | Select tool, Hand tool |
 | N, T, R, C, F | Sticky, Text, Shape (last used), Connector, Frame |
-| Enter or F2 | Edit text of the selected object; Escape leaves text and keeps the selection |
+| Enter with a creation tool on | Place the object at the view's centre at its default size. Frame: around the selection, if there is one. Connector: between the two selected objects, or from the one selected object |
+| Enter or F2 with the Select tool | Edit text of the selected object; Escape leaves text and keeps the selection |
+| Shift+Enter on an Outline entry | Add the object to the selection or take it out; focus stays in the Outline |
 | Tab, Shift+Tab | Next and previous object in outline order |
 | Arrows; Shift+arrows | Move by 8 units; by 1 unit |
 | Mod+arrows | Resize from the bottom-right handle by 8 units; with Shift by 1 |

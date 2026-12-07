@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T12:44:40Z"
+timestamp: "2026-12-07T13:52:48Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -147,3 +147,9 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - The data is left out while the rest of the text is edited, and put back byte for byte. No operation changes the data. Each edit also stops copying the rows it leaves alone.
   - Known limit: a chart written in braces (JSON) has no data block to leave out. 700 KB of it take 1.5 s for one operation, three times one reading.
   - Proof: new tests in `chart-text` and `chart-operations`, which fail without the change and do not measure time: a data block that cannot be read comes through an edit untouched. 348 edits of all starters give the same text with and without the shortcut. The chart and MCP chart unit tests (578) and the DB suite `managed-chart` (11) pass. No walk ran for this change.
+- 2026-12-07: The value over a threshold card's track stands clear of its marker, which closes the known limit named above. The MCP contract is 4.42.0 for the chart operations; the number becomes final at landing.
+  - Proof: `chartStoryWalk` has a new check for the marker. With the old spacing it was the only one of 17 checks to fail. `chartCreateWalk`, `chartPlaceWalk`, `chartEditWalk` and `chartStoryWalk` passed together on the hosted server (165 checks) at 378f5375a, before the move onto the highlight colour fix (c751b3323).
+  - After the move the code differs from 378f5375a by that fix only, and the type check passes. Looked at in Chromium at a phone's width in the light and the dark theme: the highlighted series stands out in the key, the figure and both charts.
+  - The DB suite `managed-chart` was red at 378f5375a (9 of 11) and is green on this branch (11 of 11). Two expectations in its MCP part were written before the chart operations and did not count the revision they store; the server was right. The chart, contract and MCP unit tests pass on this branch (1,100).
+  - Known fault: at a phone's width the last two date labels of a line chart can nearly touch ("Oct 26" and "Dec 26" in the two-charts starter). The fix is built and follows as a change of its own.
+  - Not run: `pnpm image:managed` and `pnpm smoke:managed`, because the local image tag is shared with the release work. Not checked: touch, a real screen reader and print from the editor.

@@ -257,7 +257,7 @@
           }
         },
         "text": {
-          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
+          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), the data download and the logo (shown when `show: true`), and the description for screen readers.",
           "type": "object",
           "required": [],
           "additionalProperties": false,
@@ -349,6 +349,18 @@
               "properties": {
                 "show": {
                   "type": "boolean"
+                }
+              }
+            },
+            "description": {
+              "description": "What the chart shows and means, in one or two sentences, read out by a screen reader before the numbers; never drawn, so it has no `show`. Takes the value placeholders a headline takes.",
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
                 }
               }
             }
@@ -780,7 +792,7 @@
           "description": "The options of the form; which ones exist depends on the form (docs/chart-format.md)."
         },
         "text": {
-          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
+          "description": "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), the data download and the logo (shown when `show: true`), and the description for screen readers.",
           "type": "object",
           "required": [],
           "additionalProperties": false,
@@ -872,6 +884,18 @@
               "properties": {
                 "show": {
                   "type": "boolean"
+                }
+              }
+            },
+            "description": {
+              "description": "What the chart shows and means, in one or two sentences, read out by a screen reader before the numbers; never drawn, so it has no `show`. Takes the value placeholders a headline takes.",
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
                 }
               }
             }

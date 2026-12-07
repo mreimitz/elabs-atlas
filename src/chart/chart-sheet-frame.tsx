@@ -1,7 +1,8 @@
 /**
  * DG-562: the frame of a chart sheet, shared by the chart sheet (`chart-sheet.tsx`) and the
  * card sheet (`chart-card-sheet.tsx`): the footer (source line, byline, data download, logo),
- * and, while the chart is edited, one quiet line naming the frame texts that are switched off.
+ * the description for screen readers (DG-561), and, while the chart is edited, one quiet line
+ * naming the frame texts that are switched off.
  *
  * Frame texts switch on and off in one place, their settings entry (lead review, one entry per
  * action): selecting a text on the chart opens its entry, and so does its name in the "Hidden:"
@@ -29,6 +30,21 @@ import { SheetThing, SHEET_FOCUS } from "./chart-sheet-thing";
 export interface SheetSelect {
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
+}
+
+/**
+ * DG-561: the authored description, for a screen reader only. It is read once, where it stands:
+ * after the headline and the subheader, before the parts, whose generated texts give the numbers.
+ */
+export function SheetDescription({ text }: { text: string | undefined }) {
+  if (!text) return null;
+  return (
+    <div className="relative">
+      <p data-part="chart-description" className="sr-only">
+        {text}
+      </p>
+    </div>
+  );
 }
 
 /**

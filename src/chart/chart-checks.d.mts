@@ -20,7 +20,7 @@ export type ChartCheckId =
   | "phone-long-labels";
 
 /** A section of the chart editor's inspector a route can open. */
-export type ChartCheckSection = "form" | "panels";
+export type ChartCheckSection = "form" | "panels" | "screen-readers";
 
 /**
  * Where the fix is, as data: the editor's view, and in the Chart view one thing to select
@@ -31,8 +31,8 @@ export type ChartCheckRoute =
   | {
       view: "chart";
       select: {
-        kind: "headline" | "subheader" | "source" | "series" | "axis";
-        /** The series' key, or the axis. */
+        kind: "headline" | "subheader" | "source" | "series" | "axis" | "part";
+        /** The series' key, the axis, or the part's ID. */
         id?: string | DesignAxis;
       };
     }
@@ -71,6 +71,8 @@ export interface ChartCheckResult {
     label?: string;
     column?: string;
     setting?: string;
+    /** The chart part the finding is about, when the chart's other parts do not share it. */
+    part?: string;
   };
 }
 

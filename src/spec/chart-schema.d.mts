@@ -77,7 +77,10 @@ export interface FrameTextSlot {
   show: boolean;
 }
 export type FrameTexts = Record<TextSlot, FrameTextSlot> &
-  Record<FrameSwitch, { show: boolean }>;
+  Record<FrameSwitch, { show: boolean }> & {
+    /** For screen readers only, never drawn (DG-561); "" when the chart has none. */
+    description: { text: string };
+  };
 export type FigureValue =
   | "below-count"
   | "lowest-last"
@@ -129,7 +132,7 @@ export declare function partRows<T>(parts: readonly T[]): T[][];
 export declare function normalFrameText(text: unknown): FrameTexts;
 export declare function frameTextSource(
   text: FrameTexts,
-): Partial<Record<FrameText, Partial<FrameTextSlot>>>;
+): Partial<Record<FrameText | "description", Partial<FrameTextSlot>>>;
 export declare const FIGURE_VALUES: readonly FigureValue[];
 export declare const CHART_PLACEHOLDERS: readonly ChartPlaceholder[];
 export declare const PLACEHOLDER_PATTERN: RegExp;

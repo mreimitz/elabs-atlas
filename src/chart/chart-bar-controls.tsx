@@ -20,6 +20,7 @@ import { Redo2, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { shortcutLabel } from "../document-editor/toolbar/tools";
 import { WithTooltip } from "../shell/with-tooltip";
+import { ChartChecksMenuItem } from "./chart-checks-button";
 import {
   CHART_VIEWS,
   chartEditorBarActions,
@@ -152,6 +153,7 @@ export function ChartEditorMenuItems() {
         <Redo2 aria-hidden="true" />
         {CHART_BAR_LABELS.redo}
       </DropdownMenuItem>
+      <ChartChecksMenuItem />
       <DropdownMenuSeparator />
     </>
   );

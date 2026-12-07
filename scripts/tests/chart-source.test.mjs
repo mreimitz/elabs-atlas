@@ -561,6 +561,7 @@ test("normalize fills every default", () => {
       byline: { text: "", show: true },
       download: { show: false },
       logo: { show: false },
+      description: { text: "" },
     },
     parts: [{ id: "chart", kind: "chart", width: "full" }],
     steps: [],

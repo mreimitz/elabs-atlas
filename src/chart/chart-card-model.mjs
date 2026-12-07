@@ -1094,6 +1094,7 @@ export function chartCardSheetModel(chart, options = {}) {
   const headline = heading ? filledHeadline : null;
   const subheader = heading ? slot("subheader") : null;
   const note = slot("note");
+  const description = slot("description");
   const period = [
     view.period.label,
     view.period.asOfText
@@ -1117,13 +1118,14 @@ export function chartCardSheetModel(chart, options = {}) {
     note,
     source: slot("source"),
     byline: slot("byline"),
+    description,
     // DG-562: the data download and the logo, when switched on.
     download: chart.text.download?.show === true,
     logo: chart.text.logo?.show === true,
     period,
     unresolved: [
       ...new Set(
-        [headline, subheader, note, ...parts]
+        [headline, subheader, note, description, ...parts]
           .filter(Boolean)
           .flatMap((item) => item.unresolved ?? item.card?.unresolved ?? []),
       ),

@@ -172,6 +172,8 @@ export interface ChartSheetModel {
   source: SheetText | null;
   /** DG-562: the byline after the source line, as written. */
   byline: SheetText | null;
+  /** DG-561: the authored description for screen readers, filled; never drawn. */
+  description: SheetText | null;
   /** DG-562: the data download is switched on. */
   download: boolean;
   /** DG-562: the logo is switched on. */

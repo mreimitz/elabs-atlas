@@ -205,7 +205,7 @@ export function setForm(chart, form) {
   return finish({ ...clone(chart), form: String(form) });
 }
 
-/** The text of a written frame text: headline, subheader, note, source line or byline. */
+/** A written text of the frame: headline, subheader, note, source line, byline, description. */
 export function setTextSlot(chart, slot, text) {
   if (!Object.hasOwn(chart.text, slot))
     return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
@@ -224,6 +224,12 @@ export function setTextSlot(chart, slot, text) {
 export function setTextShown(chart, slot, show) {
   if (!Object.hasOwn(chart.text, slot))
     return refuse(`text.${slot}`, `A chart has no text named ${slot}.`);
+  if (slot === "description")
+    return refuse(
+      "text.description",
+      "The description is for screen readers and never drawn, so it is not switched on or off; an empty one is left out.",
+      "unknown-prop",
+    );
   const next = clone(chart);
   next.text[slot].show = Boolean(show);
   return finish(next);

@@ -202,7 +202,11 @@ export function DesignSection({
       names={["Drawing", ...options.map((option) => option.label)]}
     >
       {common.map(field)}
-      {rare.length > 0 ? <More>{rare.map(field)}</More> : null}
+      {rare.length > 0 ? (
+        <More holds={rare.map((option) => option.label)}>
+          {rare.map(field)}
+        </More>
+      ) : null}
     </Section>
   );
 }

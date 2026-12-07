@@ -225,7 +225,10 @@ export interface CardChartView {
   measures: Record<string, CardMeasureView>;
   /** Every value a chart-level text can name: `period.<name>`, `<measure>.<name>`. */
   values: Record<string, string>;
-  text: Record<TextSlot, { text: string; unresolved: string[]; show: boolean }>;
+  text: Record<
+    TextSlot,
+    { text: string; unresolved: string[]; show: boolean }
+  > & { description: { text: string; unresolved: string[] } };
   parts: (
     | { id: string; kind: "card"; card: CardView }
     | { id: string; kind: "text"; text: string; unresolved: string[] }

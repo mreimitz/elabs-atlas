@@ -163,15 +163,23 @@ The frame around the parts. Five are written, each `{ text?, show? }` with `show
 `true`: `headline`, `subheader`, `note` (under the parts), `source` and `byline` (after the
 source line). Two have nothing to write, each `{ show? }` with `show` defaulting to `false`:
 `download` (a link that downloads the chart's data as CSV, left out on paper) and `logo` (the
-organization's logo in the footer). A headline, a subheader and a note may hold
+organization's logo in the footer). A headline, a subheader, a note and the description may hold
 [value placeholders](#computed-values); a source line and a byline are written as they read. A
 `text` on `download` or `logo` is `unknown-prop`.
+
+`description`, `{ text? }`, is written for screen readers: what the chart shows and means, in one
+or two sentences. It is never drawn, so it has no `show` (`unknown-prop`). A screen reader meets it
+once, after the headline and the subheader and before the parts. It adds to the text alternatives
+the sheet generates from the data and replaces none of them, and the headline (or the title) stays
+the chart's name. Every form takes it, key-figure cards included. The settings list edits it under
+Screen readers.
 
 The chart's own page switches each of the seven on and off in one settings list. While the chart
 is edited, selecting a text on the chart opens its settings entry with its switch, and a
 "Hidden:" line under the chart names the texts that are off; selecting a name there opens that
 entry too. `serializeChart` always writes the headline, subheader and source; it writes the note and
-the byline only when they hold a text or are switched off, and the two switches only when on, so
+the byline only when they hold a text or are switched off, the two switches only when on, and the
+description only when it holds a text, so
 a chart written before these existed is written back unchanged.
 
 ### parts
@@ -266,8 +274,8 @@ last value is under that line, the series with the lowest and the highest last v
 the last values, the series with the largest gain (last minus first), and the emphasised series.
 A series' last value is its last point in row order that is not a gap.
 
-A headline, a subheader and a text part may hold placeholders, written in braces. Only a dotted
-lower-case name in braces is a placeholder; any other brace is plain text.
+A headline, a subheader, a note, the description and a text part may hold placeholders, written in
+braces. Only a dotted lower-case name in braces is a placeholder; any other brace is plain text.
 
 | Placeholder                         | Replaced by                                              |
 | ----------------------------------- | -------------------------------------------------------- |
@@ -297,22 +305,22 @@ and panels of one step.
 
 ## Limits
 
-| Limit (`CHART_LIMITS`) | Value     | Counts                                                    |
-| ---------------------- | --------- | --------------------------------------------------------- |
-| `bytes`                | 1,000,000 | UTF-8 bytes of the source; over it nothing is parsed      |
-| `rows`                 | 5,000     | rows                                                      |
-| `columns`              | 50        | columns                                                   |
-| `cell`                 | 200       | characters of one text or date cell                       |
-| `series`               | 50        | series drawn                                              |
-| `marks`                | 30        | marks                                                     |
-| `parts`                | 6         | parts                                                     |
-| `partRows`             | 3         | rows the parts fill (`partRows`)                          |
-| `steps`                | 30        | steps                                                     |
-| `label`                | 200       | characters of a title, label, unit or picked series name  |
-| `text`                 | 600       | characters of a headline, subheader, source, note or text |
-| `narration`            | 2,000     | characters of a step's narration                          |
-| `design`               | 16,000    | bytes of `design` as JSON                                 |
-| `designDepth`          | 8         | levels of nesting in `design`                             |
+| Limit (`CHART_LIMITS`) | Value     | Counts                                                   |
+| ---------------------- | --------- | -------------------------------------------------------- |
+| `bytes`                | 1,000,000 | UTF-8 bytes of the source; over it nothing is parsed     |
+| `rows`                 | 5,000     | rows                                                     |
+| `columns`              | 50        | columns                                                  |
+| `cell`                 | 200       | characters of one text or date cell                      |
+| `series`               | 50        | series drawn                                             |
+| `marks`                | 30        | marks                                                    |
+| `parts`                | 6         | parts                                                    |
+| `partRows`             | 3         | rows the parts fill (`partRows`)                         |
+| `steps`                | 30        | steps                                                    |
+| `label`                | 200       | characters of a title, label, unit or picked series name |
+| `text`                 | 600       | characters of a frame text, description, note or text    |
+| `narration`            | 2,000     | characters of a step's narration                         |
+| `design`               | 16,000    | bytes of `design` as JSON                                |
+| `designDepth`          | 8         | levels of nesting in `design`                            |
 
 One over a limit gives `capacity-exceeded` with `limit` naming the row of this table.
 
@@ -368,8 +376,9 @@ line when it can be found. At most 200 are reported. The functions never throw o
 A valid chart can still mislead or lose a reader: a pie with a negative slice, a waterfall whose
 axis no longer starts at zero, no source line, colours a colour-blind reader cannot tell apart.
 The chart checks (`src/chart/chart-checks.mjs`, DG-561) read a normalized chart and list what to
-fix, each with a severity and a route to the place where it is fixed. A check never refuses a
-chart. Every check, its threshold and its route: [Chart checks](chart-checks.md).
+fix, each with a severity and a route to the place where it is fixed. The chart editor runs them
+as the chart is edited and lists what they find. A check never refuses a chart. Every check, its
+threshold and its route: [Chart checks](chart-checks.md).
 
 ## Starters
 
@@ -552,7 +561,7 @@ values as placeholders:
   `{target.verdict}` ("better", "worse" or "level", honouring the direction).
 - `{period.label}`, `{period.as-of}`, `{period.day}`, `{period.days}`.
 
-The chart's headline, subheader, source and text parts name a value of any measure as
+The chart's headline, subheader, source, description and text parts name a value of any measure as
 `{<measure id>.<value>}`, for example `{orders.target.delta}`, and the period values as above.
 A name the card or the chart cannot fill is refused (`unknown-card-placeholder`). When a
 default sentence has several variants, the first one whose values all exist is used, so a card

@@ -43,7 +43,11 @@ import {
   HIDE_COMPACT,
 } from "./chart-card-parts";
 import type { SheetWidth } from "./chart-sheet-model.mjs";
-import { HiddenTexts, SheetFooter } from "./chart-sheet-frame";
+import {
+  HiddenTexts,
+  SheetDescription,
+  SheetFooter,
+} from "./chart-sheet-frame";
 import {
   isSheetSelected,
   SHEET_INK,
@@ -366,6 +370,7 @@ export function ChartCardSheet({
           </SheetThing>
         </p>
       ) : null}
+      <SheetDescription text={model.description?.text} />
       <div
         data-part="chart-parts"
         className="grid"

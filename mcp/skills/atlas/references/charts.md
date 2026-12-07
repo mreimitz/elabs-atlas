@@ -154,6 +154,9 @@ Rules worth knowing:
   `{below.count}`, `{lowest.name}`, `{highest.value}`, `{gain.name}` and `{emphasis.name}` (the
   full list is `contract`'s `placeholders`) keep the text right when the numbers change; prefer
   them to typed numbers. Always give a `source` line.
+- `text.description`: `{text}`, one or two sentences for readers who use a screen reader: what the
+  chart shows and means. It is read out before the numbers and never drawn, so it has no `show`.
+  It takes the same placeholders. Write one whenever the chart has no headline.
 - `parts`: at most six in at most three rows, in reading order, with at least one `chart` part.
   Parts fill rows of twelve columns (quarter 3, third 4, half 6, two-thirds 8, full 12); one that
   does not fit starts the next row. A `chart` part takes `width: quarter|third|half|two-thirds|full`
@@ -290,8 +293,8 @@ steps:
 
 `contract`'s `limits` and `cards.limits` are the source. In short: 1,000,000 bytes of text,
 5,000 rows, 50 columns, 200 characters per cell, 50 series, 30 marks, 6 parts (16 cards and texts
-in a card chart), 30 steps, 600 characters for a headline, subheader, source, note or text part,
-2,000 for a narration, 12 measures. One past a limit is `capacity-exceeded` naming the limit.
+in a card chart), 30 steps, 600 characters for a headline, subheader, source,
+description, note or text part, 2,000 for a narration, 12 measures. One past a limit is `capacity-exceeded` naming the limit.
 Keep a chart far below them: a reader takes in a handful of series, not fifty.
 
 ## Diagnostics and their fixes

@@ -177,7 +177,8 @@ export function partRows(parts) {
 
 /**
  * The frame texts with defaults filled in, from `text` as authored (a missing slot is shown,
- * empty; a missing switch is off).
+ * empty; a missing switch is off). The description for screen readers (DG-561) is a text of the
+ * frame that is never drawn, so it has no `show`.
  */
 export function normalFrameText(text) {
   const out = {};
@@ -188,13 +189,15 @@ export function normalFrameText(text) {
     };
   for (const name of FRAME_SWITCHES)
     out[name] = { show: text?.[name]?.show ?? false };
+  out.description = { text: text?.description?.text ?? "" };
   return out;
 }
 
 /**
  * The frame texts as written back: the headline, the subheader and the source line always (as
  * before DG-562); the note and the byline when they hold a text or are switched off; the data
- * download and the logo when switched on. Loading the result gives the same frame texts.
+ * download and the logo when switched on; the description when it holds a text. Loading the
+ * result gives the same frame texts.
  */
 export function frameTextSource(text) {
   const out = {};
@@ -205,6 +208,8 @@ export function frameTextSource(text) {
   }
   for (const name of FRAME_SWITCHES)
     if (text[name].show) out[name] = { show: true };
+  if (text.description.text !== "")
+    out.description = { text: text.description.text };
   return out;
 }
 

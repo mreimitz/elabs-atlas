@@ -18,6 +18,11 @@
  *   of `loadChart`). `palette` is the theme's categorical chart colours in drawing order
  *   (`--chart-1`, `--chart-2`, ...), resolved to colour values; without it the two colour checks
  *   are listed in `notRun` instead of guessed.
+ *
+ * A combined chart (DG-562) may draw several charts: a part in a form of its own, a part of one
+ * series, a small part without panels. The checks read each chart as its part draws it
+ * (`partChart`), never a chart no part draws. A finding about a part's own form or series leads to
+ * that part; one about the chart's form, data or texts leads to the chart's settings, once.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
 import { chartSeries } from "../spec/chart-values.mjs";
@@ -27,6 +32,7 @@ import {
   designValue,
 } from "./chart-design-options.mjs";
 import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
+import { partChart } from "./chart-sheet-model.mjs";
 
 /** The severities, the most severe first. */
 export const CHART_CHECK_SEVERITIES = Object.freeze([
@@ -109,7 +115,7 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Number of series",
       applies:
-        "Line, area, stream, bar, radar and scatter forms without panels.",
+        "Line, area, stream, bar, radar and scatter forms; not a line chart in panels.",
     },
     {
       id: "pie-too-many-slices",
@@ -246,8 +252,14 @@ function readsAsSequence(values) {
   );
 }
 
+/** The route to a chart part, whose settings hold its own form and its one series. */
+const partRoute = (part) => ({
+  view: "chart",
+  select: { kind: "part", id: part.id },
+});
+
 /** The things the drawing tells apart by colour, in palette order, and the route to each. */
-function colouredThings(chart, draws) {
+function colouredThings(chart, draws, part) {
   const spec = designSpec(chart);
   const colourBy = DESIGN_OPTIONS.find((option) => option.id === "colour-by");
   const byKey = designValue(chart, colourBy);
@@ -273,12 +285,24 @@ function colouredThings(chart, draws) {
       fix: "group the small slices as Other, or draw bars",
       route: sliceRoute(draws),
     }));
-  if (SERIES_COLOURED.has(draws))
+  if (SERIES_COLOURED.has(draws)) {
+    // Taking a series off the chart would take it off every part: a part picks its own. A
+    // series named by a column leaves the chart with its rows, so its fix is in the data.
+    const named = chart.encoding.series;
     return chartSeries(chart).map((series) => ({
       name: String(series.name),
-      fix: "show fewer series, or split them into one small chart each",
-      route: { view: "chart", select: { kind: "series", id: series.key } },
+      fix: part
+        ? "let this part draw one series"
+        : named
+          ? "keep fewer series in the data"
+          : "show fewer series",
+      route: part
+        ? partRoute(part)
+        : named
+          ? { view: "data", column: named }
+          : { view: "chart", select: { kind: "series", id: series.key } },
     }));
+  }
   return [];
 }
 
@@ -324,9 +348,33 @@ function result(id, message, route, detail = {}) {
   };
 }
 
-/** The checks of a drawn form (not a key-figure card form). */
-function drawnChecks(chart, form, options, results, notRun) {
+/**
+ * The charts a drawn chart draws: one for the parts that draw the chart as it is, then one for
+ * each part that draws it differently. `part` is set when the part has a form of its own, so its
+ * findings are fixed in that part; `small` when it draws the chart's form without its panels.
+ */
+function drawings(chart) {
+  const out = [];
+  for (const part of chart.parts.filter((item) => item.kind === "chart")) {
+    const drawn = partChart(chart, part);
+    if (drawn === chart) {
+      if (out[0]?.chart !== chart)
+        out.unshift({ chart, part: null, small: null });
+    } else {
+      const own = drawn.form !== chart.form;
+      out.push({ chart: drawn, part: own ? part : null, small: part });
+    }
+  }
+  return out.length > 0 ? out : [{ chart, part: null, small: null }];
+}
+
+/** The checks of one chart as it is drawn (not a key-figure card form). */
+function drawnChecks({ chart, part, small }, options, results, notRun) {
+  const form = chartForm(chart.form);
   const draws = form?.draws ?? null;
+  const partName = part
+    ? `The part drawn as ${(form?.label ?? chart.form).toLowerCase()}`
+    : "A small chart of this sheet";
   const x = column(chart, chart.encoding.x).column;
   const categories = x?.type === "text" ? xValues(chart) : [];
   const series = chartSeries(chart);
@@ -367,19 +415,8 @@ function drawnChecks(chart, form, options, results, notRun) {
       );
   }
 
-  if (!shown(chart.text.source)) results.push(sourceResult());
-
-  if (!shown(chart.text.headline))
-    results.push(
-      result(
-        "screen-reader-description",
-        "A screen reader announces this chart by its headline, and it has none, so a reader who cannot see it hears only its title: write a headline that says what the reader should take away.",
-        { view: "chart", select: { kind: "headline" } },
-      ),
-    );
-
   const palette = Array.isArray(options.palette) ? options.palette : null;
-  const things = colouredThings(chart, draws);
+  const things = colouredThings(chart, draws, part);
   if (things.length >= 2) {
     if (!palette || palette.length === 0) {
       notRun.push({ id: "colours-distinct", reason: "no-palette" });
@@ -391,7 +428,7 @@ function drawnChecks(chart, form, options, results, notRun) {
         notRun.push({ id: "colours-colour-blind", reason: "palette-unread" });
       } else {
         if (normal.distance < LIMITS.colourDistance)
-          results.push(colourResult("colours-distinct", things, normal));
+          results.push(colourResult("colours-distinct", things, normal, part));
         // Only pairs a reader with normal vision tells apart: the others are reported above.
         const apart = (a, b) =>
           (colourDistance(a, b, "normal") ?? 0) >= LIMITS.colourDistance;
@@ -401,24 +438,42 @@ function drawnChecks(chart, form, options, results, notRun) {
           .filter(Boolean)
           .sort((a, b) => a.distance - b.distance)[0];
         if (blind && blind.distance < LIMITS.colourDistance)
-          results.push(colourResult("colours-colour-blind", things, blind));
+          results.push(
+            colourResult("colours-colour-blind", things, blind, part),
+          );
       }
     }
   }
 
-  if (SERIES_READ.has(draws) && chart.panels === null) {
+  // Only a line chart draws its panels: on another form they split nothing.
+  if (SERIES_READ.has(draws) && !(draws === "line" && chart.panels !== null)) {
     const limit =
       draws === "line" && chart.emphasis.mode !== "off"
         ? LIMITS.seriesWithEmphasis
         : LIMITS.series;
+    const many = `draws ${series.length} series, more than a reader can match to their names (${limit} at most)`;
     if (series.length > limit)
       results.push(
-        result(
-          "too-many-series",
-          `This chart draws ${series.length} series, more than a reader can match to their names (${limit} at most): split it into one small chart per series, or keep only the ones the story is about.`,
-          { view: "chart", section: "panels" },
-          { series: series.length, limit },
-        ),
+        small
+          ? result(
+              "too-many-series",
+              `${partName} ${many}: let it draw the one series the story is about.`,
+              partRoute(small),
+              { series: series.length, limit, part: small.id },
+            )
+          : draws === "line"
+            ? result(
+                "too-many-series",
+                `This chart ${many}: split it into one small chart per series, or keep only the ones the story is about.`,
+                { view: "chart", section: "panels" },
+                { series: series.length, limit },
+              )
+            : result(
+                "too-many-series",
+                `This chart ${many}: keep only the ones the story is about, or draw lines, which can be split into one small chart per series.`,
+                { view: "chart", section: "form" },
+                { series: series.length, limit },
+              ),
       );
   }
 
@@ -430,9 +485,11 @@ function drawnChecks(chart, form, options, results, notRun) {
     results.push(
       result(
         "line-unordered-categories",
-        `A line joins its points in order, but ${listed(categories.map(String))} have no order of their own, so the line suggests a trend that is not there: draw bars, or put a date or number column across.`,
-        { view: "chart", section: "form" },
-        { column: x.key },
+        part
+          ? `${partName} joins its points in order, but ${listed(categories.map(String))} have no order of their own, so the line suggests a trend that is not there: draw this part as bars.`
+          : `A line joins its points in order, but ${listed(categories.map(String))} have no order of their own, so the line suggests a trend that is not there: draw bars, or put a date or number column across.`,
+        part ? partRoute(part) : { view: "chart", section: "form" },
+        { column: x.key, ...(part ? { part: part.id } : {}) },
       ),
     );
 
@@ -467,7 +524,7 @@ function drawnChecks(chart, form, options, results, notRun) {
     );
 }
 
-function colourResult(id, things, pair) {
+function colourResult(id, things, pair, part) {
   const a = things[pair.i].name;
   const b = things[pair.j].name;
   const who =
@@ -483,6 +540,7 @@ function colourResult(id, things, pair) {
       vision: pair.vision,
       distance: Math.round(pair.distance * 10) / 10,
       limit: LIMITS.colourDistance,
+      ...(part ? { part: part.id } : {}),
     },
   );
 }
@@ -492,6 +550,17 @@ const sourceResult = () =>
     "source-missing",
     "The chart shows no source line, so a reader cannot tell where the numbers come from or whether to trust them: name the source under the chart.",
     { view: "chart", select: { kind: "source" } },
+  );
+
+/**
+ * A chart with a headline passes: the headline is the name a screen reader says, and the sheet
+ * reads out the numbers itself. Without one, the authored description says what the chart shows.
+ */
+const descriptionResult = () =>
+  result(
+    "screen-reader-description",
+    "This chart has no headline and no description, so a reader who cannot see it hears its title but not what it shows: describe it for screen readers, or write a headline.",
+    { view: "chart", section: "screen-readers" },
   );
 
 const rank = (severity) => CHART_CHECK_SEVERITIES.indexOf(severity);
@@ -505,10 +574,26 @@ const order = new Map(CHART_CHECKS.map((check, index) => [check.id, index]));
 export function checkChart(chart, options = {}) {
   const results = [];
   const notRun = [];
-  const form = chartForm(chart.form);
-  if (form?.card) {
-    if (!shown(chart.text.source)) results.push(sourceResult());
-  } else drawnChecks(chart, form, options, results, notRun);
+  if (!shown(chart.text.source)) results.push(sourceResult());
+  if (!chartForm(chart.form)?.card) {
+    if (
+      !shown(chart.text.headline) &&
+      chart.text.description.text.trim() === ""
+    )
+      results.push(descriptionResult());
+    const found = [];
+    const skipped = [];
+    for (const drawing of drawings(chart))
+      drawnChecks(drawing, options, found, skipped);
+    // Two parts that meet the same problem, fixed in the same place, say it once.
+    const said = new Set();
+    const once = (item) => {
+      const key = JSON.stringify([item.id, item.route]);
+      return said.has(key) ? false : Boolean(said.add(key));
+    };
+    results.push(...found.filter(once));
+    notRun.push(...skipped.filter(once));
+  }
   results.sort(
     (a, b) =>
       rank(a.severity) - rank(b.severity) ||

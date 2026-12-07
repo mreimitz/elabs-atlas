@@ -36,7 +36,8 @@
  *       limit: { value: 48, label: the 48 h promise }
  *       normal: { low: 92, high: 97, label: the normal range }
  *   options: { target: target }     # per form (`CARD_OPTIONS`), and `statusLabels`
- *   text: { headline, subheader, note, source, byline, download, logo }   # the frame texts
+ *   text: { headline, subheader, note, source, byline, download, logo, description }
+ *                                   # the frame texts, and the description for screen readers
  *   parts:                          # required; at least one card
  *     - { id: on-time-card, kind: card, measure: on-time, title?, sentence?, width?, phone? }
  *     - { id: note, kind: text, text: "…", width?, phone? }
@@ -623,7 +624,7 @@ const baselineIds = (measure) =>
 
 function checkTextSlots(report, t, form, text, known) {
   if (!t.checkRecord(report, text, ["text"], "`text`")) return;
-  t.checkKeys(report, text, ["text"], FRAME_TEXTS);
+  t.checkKeys(report, text, ["text"], [...FRAME_TEXTS, "description"]);
   for (const slot of FRAME_TEXTS) {
     const value = text[slot];
     if (isMissing(value)) continue;
@@ -641,6 +642,17 @@ function checkTextSlots(report, t, form, text, known) {
     if (!isMissing(value.show))
       t.checkBoolean(report, value.show, [...at, "show"]);
   }
+  // DG-561: never drawn, so there is nothing to switch off.
+  const { description } = text;
+  const at = ["text", "description"];
+  if (isMissing(description)) return;
+  if (!t.checkRecord(report, description, at, "`description`")) return;
+  t.checkKeys(report, description, at, ["text"]);
+  if (
+    !isMissing(description.text) &&
+    t.checkText(report, description.text, [...at, "text"], { empty: true })
+  )
+    checkChartText(report, t, form, description.text, [...at, "text"], known);
 }
 
 /** Checks `parts`. Returns the card parts that name a known measure, with their index. */

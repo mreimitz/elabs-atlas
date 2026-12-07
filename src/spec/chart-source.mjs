@@ -37,6 +37,7 @@
  *   text:                         # the frame texts (DG-562 adds note, byline, download, logo)
  *     headline: { text, show?: true|false }     # also subheader, note, source and byline
  *     download: { show?: true|false }           # a link to the data; also logo; off by default
+ *     description: { text }                     # read out by a screen reader, never drawn
  *   parts:                        # required; in reading order; at least one `chart`; at most 6,
  *                                 # filling at most 3 rows of 12 columns (`partRows`)
  *     - { id, kind: figure, value: <FIGURE_VALUES>, width?: quarter|third|half, phone?: show|hide }
@@ -52,8 +53,9 @@
  * cell is `YYYY`, `YYYY-MM` or `YYYY-MM-DD` (a bare year may be written as a number). A series is
  * a value of the `series` column, or (with no `series` column) a `y` column; `emphasis.pick` and
  * a note's `at.series` name it by that value or that column key. Marks, parts and steps share
- * one ID space (`ID_PATTERN`). A headline, a subheader and a text part may hold value
- * placeholders (`CHART_PLACEHOLDERS`, written `{below.count}`); an unknown one is refused.
+ * one ID space (`ID_PATTERN`). A headline, a subheader, a note, the description and a text part
+ * may hold value placeholders (`CHART_PLACEHOLDERS`, written `{below.count}`); an unknown one is
+ * refused.
  * `state.marks` lists the marks a step shows (absent: all of them). `design` is passed through
  * as written and never interpreted here: mappings, lists, text, numbers and booleans only, at
  * most `CHART_LIMITS.designDepth` deep and `CHART_LIMITS.design` bytes as JSON, no markup, no
@@ -855,7 +857,7 @@ const FILLED_SLOTS = new Set(["headline", "subheader", "note"]);
 
 function checkTextSlots(report, text) {
   if (!checkRecord(report, text, ["text"], "`text`")) return;
-  checkKeys(report, text, ["text"], FRAME_TEXTS);
+  checkKeys(report, text, ["text"], [...FRAME_TEXTS, "description"]);
   for (const slot of FRAME_TEXTS) {
     const value = text[slot];
     if (isMissing(value)) continue;
@@ -873,6 +875,15 @@ function checkTextSlots(report, text) {
     if (!isMissing(value.show))
       checkBoolean(report, value.show, [...at, "show"]);
   }
+  // DG-561: never drawn, so there is nothing to switch off.
+  const { description } = text;
+  const at = ["text", "description"];
+  if (isMissing(description)) return;
+  if (!checkRecord(report, description, at, "`description`")) return;
+  checkKeys(report, description, at, ["text"]);
+  if (isMissing(description.text)) return;
+  if (checkText(report, description.text, [...at, "text"], { empty: true }))
+    checkPlaceholders(report, description.text, [...at, "text"]);
 }
 
 /** Why a chart stops at six parts in three rows (RS-42, "Combined charts"). */

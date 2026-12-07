@@ -1,10 +1,10 @@
 /**
  * DG-555: the hosted chart editor's share of the page's one bar. On a chart page the shared top
  * bar (`shell/top-bar.tsx`) draws the editor's views (Chart, Data, Source) in its centre and its
- * Undo and Redo left of Done; the editor itself (`chart-editor.tsx`, `host`) draws no bar of its
- * own. This store is the meeting point: the bar sets the view, the editor reports whether it can
- * undo or redo and registers the two steps. Small and React free apart from the one hook, so the
- * bar never loads the editor.
+ * Undo, Redo and the checks left of Done; the editor itself (`chart-editor.tsx`, `host`) draws
+ * no bar of its own. This store is the meeting point: the bar sets the view, the editor reports
+ * whether it can undo or redo and what its checks found (DG-561), and registers the steps. Small
+ * and React free apart from the one hook, so the bar never loads the editor.
  */
 import { useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";
@@ -17,6 +17,10 @@ export interface ChartEditorBarState {
   readonly view: ChartEditorView;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  /** DG-561: how many things the checks found; null while the source cannot be checked. */
+  readonly checks: number | null;
+  /** The list of them is shown. */
+  readonly checksOpen: boolean;
 }
 
 export const CHART_VIEWS: readonly (readonly [ChartEditorView, string])[] = [
@@ -30,6 +34,8 @@ const CLOSED: ChartEditorBarState = {
   view: "chart",
   canUndo: false,
   canRedo: false,
+  checks: null,
+  checksOpen: false,
 };
 
 export const chartEditorBarStore = createStore<ChartEditorBarState>(CLOSED);
@@ -39,6 +45,8 @@ interface Steps {
   redo: () => void;
   /** Called before the view changes (the editor seals its history there). */
   leaveView: () => void;
+  /** Opens the list of checks, from any view, or closes it. */
+  toggleChecks: () => void;
 }
 let steps: Steps | null = null;
 
@@ -60,6 +68,16 @@ export const chartEditorBarActions = {
       return;
     chartEditorBarStore.set(history);
   },
+  reportChecks(
+    path: string,
+    next: Pick<ChartEditorBarState, "checks" | "checksOpen">,
+  ): void {
+    const now = chartEditorBarStore.get();
+    if (now.path !== path) return;
+    if (now.checks === next.checks && now.checksOpen === next.checksOpen)
+      return;
+    chartEditorBarStore.set(next);
+  },
   /** The editor of `path` closes: the bar shows none of its controls. */
   detach(path: string): void {
     if (chartEditorBarStore.get().path !== path) return;
@@ -76,6 +94,9 @@ export const chartEditorBarActions = {
   },
   redo(): void {
     if (chartEditorBarStore.get().canRedo) steps?.redo();
+  },
+  toggleChecks(): void {
+    if (chartEditorBarStore.get().checks !== null) steps?.toggleChecks();
   },
 };
 

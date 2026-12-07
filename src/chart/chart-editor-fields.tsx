@@ -91,10 +91,23 @@ export function Section({
   );
 }
 
+/** The name of the setting a chart check leads to (DG-561), when it opens the inspector. */
+export const RevealContext = createContext<string | null>(null);
+
 /** Rarely used options of a section; open while a search is on. */
-export function More({ children }: { children: ReactNode }) {
+export function More({
+  holds,
+  children,
+}: {
+  /** The settings in it a chart check can lead to: it starts open for one of them. */
+  holds?: readonly string[];
+  children: ReactNode;
+}) {
   const query = useContext(SearchContext);
-  const [open, setOpen] = useState(false);
+  const reveal = useContext(RevealContext);
+  const [open, setOpen] = useState(
+    () => reveal !== null && Boolean(holds?.includes(reveal)),
+  );
   const shown = open || query !== "";
   return (
     <Collapsible open={shown} onOpenChange={setOpen}>

@@ -322,6 +322,8 @@ export interface ChartCardSheetModel {
   source: CardSheetText | null;
   /** DG-562: the byline after the source line. */
   byline: CardSheetText | null;
+  /** DG-561: the authored description for screen readers, filled; never drawn. */
+  description: CardSheetText | null;
   /** DG-562: the data download and the logo are switched on. */
   download: boolean;
   logo: boolean;

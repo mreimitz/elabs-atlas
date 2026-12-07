@@ -74,7 +74,7 @@ export declare function setTitle(chart: Chart, title: string): ChartEditResult;
 export declare function setForm(chart: Chart, form: string): ChartEditResult;
 export declare function setTextSlot(
   chart: Chart,
-  slot: TextSlot,
+  slot: TextSlot | "description",
   text: string,
 ): ChartEditResult;
 export declare function setTextShown(

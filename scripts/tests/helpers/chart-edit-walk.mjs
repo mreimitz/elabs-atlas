@@ -28,6 +28,14 @@
  * The settings list switches the data download on, and the sheet draws the download link. Done
  * saves one revision with the source line off and the download on; after a reload the page
  * draws neither the source line nor the editor's line.
+ *
+ * Checks (DG-561 milestone 2): on a chart of the author's own without a headline and a source
+ * line, the bar's entry counts two things to fix. Opened from the keyboard, the list has the focus
+ * on its first result; Escape closes it, gives the focus back and stays in the editor. Choosing the
+ * source check, from the Data view too, leads to the source line's field, and writing it takes one
+ * off the count; the other check leads to the description for screen readers. Done saves one
+ * revision that holds both texts and the author's comment. The reader's page has the description
+ * for a screen reader, draws none of it, and has no entry to the checks.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -313,6 +321,17 @@ export async function runChartEditWalk(
   await runFrameTexts(origin, {
     author,
     who,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+  });
+  await runChecks(origin, {
+    author,
+    who,
+    reader,
+    readerWho,
     api,
     check,
     verify,
@@ -818,6 +837,192 @@ async function runFrameTexts(
       await expect(
         view.locator('[data-part="chart-hidden-texts"]'),
       ).toHaveCount(0);
+    },
+  );
+}
+
+const CHECKS_COMMENT = "# Kept by the chart checks walk.";
+const CHECKS_DESCRIPTION = "Cedar costs the most, twice as much as Alder.";
+const CHECKS_SOURCE = "Sample data of the chart checks walk";
+/** Valid, one series, few short names: only its missing texts are found. */
+const CHECKS_CHART = `${CHECKS_COMMENT}
+chart: 1
+title: Costs by tree
+form: bars
+data:
+  columns:
+    - { key: name, label: Name, type: text }
+    - { key: cost, label: Cost, type: number }
+  rows:
+    - [Alder, 3]
+    - [Birch, 4]
+    - [Cedar, 6]
+encoding:
+  x: name
+  y: cost
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+
+/**
+ * DG-561 milestone 2: the checks counted in the bar, listed in the inspector's place, each result
+ * followed to its fix; nothing of them on the reader's page.
+ */
+async function runChecks(
+  origin,
+  { author, who, reader, readerWho, api, check, verify, shot, folder },
+) {
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart checks ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: CHECKS_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart without a headline and a source line`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const entry = author.locator('button[data-slot="chart-checks"]');
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await verify(
+    `${who}: the chart's page has no checks before Edit`,
+    async () => {
+      await expect(toggle).toBeVisible({ timeout: 60000 });
+      await expect(entry).toHaveCount(0);
+    },
+  );
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const list = editor.locator('[data-part="chart-checks"]');
+  const results = list.locator("[data-check]");
+  await verify(`${who}: the bar names the number of things to fix`, () =>
+    expect(entry).toHaveAccessibleName("Checks: 2 to fix", { timeout: 60000 }),
+  );
+
+  // The keyboard opens the list, and Escape closes it without ending Edit.
+  await entry.focus();
+  await author.keyboard.press("Enter");
+  await verify(
+    `${who}: the list names the source line and the screen-reader text, the focus on the first`,
+    async () => {
+      await expect(results).toHaveCount(2);
+      await expect(results.nth(0)).toHaveAttribute(
+        "data-check",
+        "source-missing",
+      );
+      await expect(results.nth(1)).toHaveAttribute(
+        "data-check",
+        "screen-reader-description",
+      );
+      await expect(results.nth(0)).toBeFocused();
+    },
+  );
+  await shot(author, "chart-checks-list");
+  await author.keyboard.press("Escape");
+  await verify(
+    `${who}: Escape closes the list, gives the focus back and stays in the editor`,
+    async () => {
+      await expect(list).toHaveCount(0);
+      await expect(entry).toBeFocused();
+      await expect(editor).toBeVisible();
+    },
+  );
+
+  // From the Data view the entry opens the list on the Chart view.
+  await author.locator('[data-chart-view="data"]').click();
+  await expect(editor).toHaveAttribute("data-view", "data");
+  await entry.click();
+  await expect(editor).toHaveAttribute("data-view", "chart");
+  await list.locator('[data-check="source-missing"]').click();
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+  const sourceField = inspector.locator(
+    '[data-setting="Source line"] textarea',
+  );
+  await verify(
+    `${who}: choosing the source check leads to the source line's field`,
+    async () => {
+      await expect(inspector).toHaveAttribute("data-selection", "source");
+      await expect(sourceField).toBeFocused();
+    },
+  );
+  await sourceField.fill(CHECKS_SOURCE);
+  await verify(`${who}: with a source line one thing is left to fix`, () =>
+    expect(entry).toHaveAccessibleName("Checks: 1 to fix"),
+  );
+
+  await entry.click();
+  await list.locator('[data-check="screen-reader-description"]').click();
+  const description = inspector.locator(
+    '[data-section="Screen readers"] textarea',
+  );
+  await verify(
+    `${who}: choosing the other leads to the description for screen readers`,
+    () => expect(description).toBeFocused(),
+  );
+  await description.fill(CHECKS_DESCRIPTION);
+  await verify(
+    `${who}: with a description nothing is left to fix`,
+    async () => {
+      await expect(entry).toHaveAccessibleName("Checks: nothing to fix");
+      await entry.click();
+      await expect(list.locator("[data-checks-clear]")).toBeVisible();
+    },
+  );
+
+  await toggle.click();
+  await verify(
+    `${who}: the head revision holds both texts and the comment`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            const saved = String(revision.body?.yaml ?? "");
+            const { chart } = loadChart(saved);
+            return (
+              chart?.text?.description?.text === CHECKS_DESCRIPTION &&
+              chart?.text?.source?.text === CHECKS_SOURCE &&
+              saved.startsWith(CHECKS_COMMENT)
+            );
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+    },
+  );
+
+  await reader.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await verify(
+    `${readerWho}: the page has the description for a screen reader only, and no checks`,
+    async () => {
+      const text = reader.locator('[data-part="chart-description"]');
+      await expect(text).toHaveText(CHECKS_DESCRIPTION, { timeout: 60000 });
+      const box = await text.boundingBox();
+      expect(box === null || box.width <= 1).toBe(true);
+      await expect(reader.locator('[data-slot="chart-checks"]')).toHaveCount(0);
+      await expect(reader.locator('[data-part="chart-checks"]')).toHaveCount(0);
     },
   );
 }

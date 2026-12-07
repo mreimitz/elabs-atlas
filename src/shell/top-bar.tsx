@@ -167,6 +167,7 @@ import {
   ChartViewControls,
   useChartEditorOpen,
 } from "../chart/chart-bar-controls"; // DG-555
+import { ChartChecksControl } from "../chart/chart-checks-button"; // DG-561
 import { shortcutLabel } from "../document-editor/toolbar/tools";
 import { usePageDrawsTitle } from "./page-title-store"; // DG-375: the Web masthead's h1
 import {
@@ -614,8 +615,9 @@ export function TopBar() {
   // no Export in Edit. Every other kind keeps its bar as it was.
   const storyBar = presentStoryId !== null;
   // DG-555 (RS-42, Atlas-fit round): a chart's bar, as a story's: the save state beside the
-  // badges; in Edit, Chart / Data / Source, then Undo, Redo, Done and More. The editor's
-  // controls show while its editor is open (it registers in `chart-editor-bar.ts`).
+  // badges; in Edit, Chart / Data / Source, then Undo, Redo, the checks (DG-561), Done and
+  // More. The editor's controls show while its editor is open (it registers in
+  // `chart-editor-bar.ts`).
   const chartBar = documentKind === "chart" && managedPath !== null;
   const chartEditorOpen = useChartEditorOpen(managedPath) && chartBar;
   // DG-412 (RS-32 v2 README "Reading" 1, target-20): while the story's reader shows a scene, this
@@ -983,9 +985,13 @@ export function TopBar() {
                 storyView === "page" ? (
                   <StoryHistoryButtons path={managedPath} />
                 ) : null}
-                {/* DG-555: the chart editor's Undo and Redo, in every view of it. */}
+                {/* DG-555: the chart editor's Undo and Redo, in every view of it; DG-561: its
+                  checks. */}
                 {edit && chartEditorOpen && !compact ? (
-                  <ChartHistoryButtons />
+                  <>
+                    <ChartHistoryButtons />
+                    <ChartChecksControl />
+                  </>
                 ) : null}
                 <EditToggle
                   edit={edit}

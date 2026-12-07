@@ -226,13 +226,25 @@ test("source-missing reads key-figure cards too, and they get no other check", (
   assert.deepEqual(ids(bare), ["source-missing"]);
 });
 
-test("screen-reader-description: a chart without a headline is flagged; with one it passes", () => {
+test("screen-reader-description: a chart with neither a headline nor a description is flagged", () => {
   const found = find(build({ headline: "" }), "screen-reader-description");
   assert.equal(found?.severity, "warning");
   assert.deepEqual(found.route, {
     view: "chart",
-    select: { kind: "headline" },
+    section: "screen-readers",
   });
+  const described = (description) =>
+    ids(
+      build({
+        text: {
+          headline: { text: "" },
+          source: { text: "Source: sample data." },
+          description: { text: description },
+        },
+      }),
+    );
+  assert.deepEqual(described("Beta is two ahead of Alpha."), []);
+  assert.deepEqual(described("  "), ["screen-reader-description"]);
   assert.ok(
     ids(build({ headline: { text: "Beta leads", show: false } })).includes(
       "screen-reader-description",
@@ -250,10 +262,24 @@ test("colours-distinct: two series in near-equal colours are flagged; clear colo
   assert.deepEqual(found.detail.things, ["North", "South"]);
   assert.equal(found.detail.vision, "normal");
   assert.ok(found.detail.distance < CHART_CHECK_LIMITS.colourDistance);
-  assert.deepEqual(found.route, {
-    view: "chart",
-    select: { kind: "series", id: "South" },
+  // A series named by a column leaves the chart with its rows.
+  assert.deepEqual(found.route, { view: "data", column: "region" });
+  const wide = build({
+    columns: [
+      { key: "k", label: "Name", type: "text" },
+      { key: "old", label: "Old", type: "number" },
+      { key: "new", label: "New", type: "number" },
+    ],
+    rows: [
+      ["Alpha", 3, 4],
+      ["Beta", 5, 6],
+    ],
+    encoding: { x: "k", y: ["old", "new"] },
   });
+  assert.deepEqual(
+    find(wide, "colours-distinct", { palette: ["#3366aa", "#3467ab"] })?.route,
+    { view: "chart", select: { kind: "series", id: "new" } },
+  );
   assert.ok(!ids(chart).includes("colours-distinct"));
 });
 
@@ -327,22 +353,110 @@ test("colour checks read slices and colour-by columns, and are listed as not run
   assert.deepEqual(checkChart(build()).notRun, []);
 });
 
-test("too-many-series: seven series are flagged; six, or seven in small charts, pass", () => {
-  const found = find(seriesChart(names(7)), "too-many-series");
+test("too-many-series: seven series are flagged; six, or seven lines in small charts, pass", () => {
+  const line = { form: "line", emphasis: { mode: "off" } };
+  const found = find(seriesChart(names(7), line), "too-many-series");
   assert.equal(found?.severity, "warning");
   assert.deepEqual(found.detail, {
     series: 7,
     limit: CHART_CHECK_LIMITS.series,
   });
   assert.deepEqual(found.route, { view: "chart", section: "panels" });
-  assert.ok(!ids(seriesChart(names(6))).includes("too-many-series"));
+  assert.ok(!ids(seriesChart(names(6), line)).includes("too-many-series"));
+  const panels = { by: "region", order: "data", sharedScale: true };
   assert.ok(
-    !ids(
-      seriesChart(names(7), {
-        panels: { by: "region", order: "data", sharedScale: true },
-      }),
-    ).includes("too-many-series"),
+    !ids(seriesChart(names(7), { ...line, panels })).includes(
+      "too-many-series",
+    ),
   );
+  // Only a line chart draws its panels; on bars they split nothing.
+  assert.deepEqual(
+    find(seriesChart(names(7), { panels }), "too-many-series")?.route,
+    { view: "chart", section: "form" },
+  );
+});
+
+// Combined charts (DG-562): a part draws its own form, one series, or the chart small ----------
+
+const part = (id, extra = {}) => ({
+  id,
+  kind: "chart",
+  width: "half",
+  ...extra,
+});
+
+test("a part with its own form is checked as it is drawn, and its findings lead to the part", () => {
+  const shops = [
+    ["North", 1],
+    ["East", 2],
+    ["South", 3],
+  ];
+  const chart = build({
+    rows: shops,
+    parts: [part("chart"), part("trend", { form: "line" })],
+  });
+  const found = find(chart, "line-unordered-categories");
+  assert.deepEqual(found?.route, {
+    view: "chart",
+    select: { kind: "part", id: "trend" },
+  });
+  assert.equal(found.detail.part, "trend");
+  // The chart's own form is checked only where a part draws it.
+  const onlyBars = build({
+    form: "line",
+    rows: shops,
+    parts: [part("chart", { form: "bars" })],
+  });
+  assert.ok(!ids(onlyBars).includes("line-unordered-categories"));
+});
+
+test("a part that draws one series is checked as one series", () => {
+  const one = seriesChart(names(8), {
+    parts: [part("chart", { series: "Region 1" })],
+  });
+  assert.ok(!ids(one).includes("too-many-series"));
+  assert.deepEqual(checkChart(one).notRun, [], "one colour: nothing to tell");
+  const colours = { palette: ["#3366aa", "#3467ab"] };
+  assert.ok(!ids(one, colours).includes("colours-distinct"));
+});
+
+test("a small part draws every series together, even when the chart is split into panels", () => {
+  const chart = seriesChart(names(7), {
+    form: "line",
+    emphasis: { mode: "off" },
+    panels: { by: "region", order: "data", sharedScale: true },
+    parts: [part("chart"), part("small", { width: "third" })],
+  });
+  const found = checkChart(chart).results.filter(
+    (item) => item.id === "too-many-series",
+  );
+  assert.deepEqual(
+    found.map((item) => item.route),
+    [{ view: "chart", select: { kind: "part", id: "small" } }],
+  );
+});
+
+test("two parts that meet the same problem with one fix say it once", () => {
+  const chart = build({
+    rows: categories(13),
+    parts: [part("chart"), part("again", { form: "columns" })],
+  });
+  assert.deepEqual(ids(chart), ["phone-categories"]);
+});
+
+test("the colours of a part with its own form are fixed in that part", () => {
+  const chart = seriesChart(["North", "South"], {
+    form: "line",
+    parts: [part("chart"), part("bars", { form: "columns" })],
+  });
+  const found = find(chart, "colours-distinct", {
+    palette: ["#3366aa", "#3467ab"],
+  });
+  assert.deepEqual(found?.route, {
+    view: "chart",
+    select: { kind: "part", id: "bars" },
+  });
+  assert.match(found.message, /let this part draw one series/);
 });
 
 test("too-many-series: a line that emphasises one series carries up to twelve", () => {
@@ -468,6 +582,14 @@ test("every result is one sentence with a route the editor can follow, the most 
     }),
     build({ form: "line", rows: categories(14) }),
     seriesChart(names(8), { form: "area" }),
+    seriesChart(names(8), {
+      form: "line",
+      parts: [
+        part("chart"),
+        part("bars", { form: "columns" }),
+        part("small", { width: "quarter" }),
+      ],
+    }),
   ];
   const kinds = new Set([
     "headline",
@@ -531,9 +653,17 @@ test("every result is one sentence with a route the editor can follow, the most 
             chartSeries(chart).some((s) => s.key === route.select.id),
             item.id,
           );
+        if (route.select.kind === "part")
+          assert.ok(
+            chart.parts.some((p) => p.id === route.select.id),
+            item.id,
+          );
       }
       if (route.section)
-        assert.ok(["form", "panels"].includes(route.section), item.id);
+        assert.ok(
+          ["form", "panels", "screen-readers"].includes(route.section),
+          item.id,
+        );
       if (route.setting) assert.ok(settings.has(route.setting), item.id);
     }
   }

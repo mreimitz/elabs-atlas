@@ -36,7 +36,11 @@ import {
   type SheetPart,
   type SheetWidth,
 } from "./chart-sheet-model.mjs";
-import { HiddenTexts, SheetFooter } from "./chart-sheet-frame";
+import {
+  HiddenTexts,
+  SheetDescription,
+  SheetFooter,
+} from "./chart-sheet-frame";
 import {
   isSheetSelected,
   SHEET_INK,
@@ -320,6 +324,7 @@ function DrawnChartSheet({
           )}
         </p>
       ) : null}
+      <SheetDescription text={model.description?.text} />
       <div
         data-part="chart-parts"
         className="grid grid-cols-12"

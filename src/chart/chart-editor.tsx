@@ -16,6 +16,10 @@
  * Hosted (`host`, the chart page in Edit): the editor draws no bar. The page's one bar draws its
  * views, Undo and Redo (`chart-bar-controls.tsx`, through `chart-editor-bar.ts`), its save state
  * and Done; the page saves every text the editor reports as a new revision.
+ *
+ * The checks (DG-561) run on the chart as it is edited. Their entry is in the bar; their list
+ * takes the inspector's place until a result is chosen, something is selected or Escape
+ * (`chart-editor-checks.tsx`).
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -67,7 +71,17 @@ import { chartSeries } from "../spec/chart-values.mjs";
 import { schemeAttributes, type ColourScheme } from "../themes/app-theme";
 import { designAxes } from "./chart-design-options.mjs";
 import * as edits from "./chart-edit.mjs";
+import { ChartChecksButton } from "./chart-checks-button";
+import type { ChartCheckResult, ChartCheckRoute } from "./chart-checks.mjs";
+import {
+  ChartChecksList,
+  focusChecksEntry,
+  goToFix,
+  settingName,
+  useChartChecks,
+} from "./chart-editor-checks";
 import { ChartDataView } from "./chart-editor-data";
+import { RevealContext } from "./chart-editor-fields";
 import {
   ChartInspector,
   inspectorTitle,
@@ -223,6 +237,13 @@ export function ChartEditor(props: ChartEditorProps) {
   const view = host === undefined ? ownView : (hostView ?? "chart");
   const [selection, setSelection] = useState<ChartSheetSelection | null>(null);
   const [stepId, setStepId] = useState<string | null>(null);
+  // DG-561: the list of checks is open, and the last result followed to its fix.
+  const [checksOpen, setChecksOpen] = useState(false);
+  const [fix, setFix] = useState<{ at: number; route: ChartCheckRoute } | null>(
+    null,
+  );
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const paletteRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<SheetWidth>("full");
   const [otherScheme, setOtherScheme] = useState(false);
   const [vision, setVision] = useState<VisionCheck>("off");
@@ -322,16 +343,63 @@ export function ChartEditor(props: ChartEditorProps) {
     if (now.history)
       commit({ ...now, history: sealHistory(now.history) }, false);
   };
-  const setView = (next: ChartEditorView) => {
+  const leaveView = () => {
     seal();
+    setChecksOpen(false);
+  };
+  const setView = (next: ChartEditorView) => {
+    leaveView();
     if (host === undefined) setOwnView(next);
     else chartEditorBarActions.setView(next);
   };
   const undoable = Boolean(state.history && (broken || canUndo(state.history)));
   const redoable = Boolean(state.history && !broken && canRedo(state.history));
 
-  // Hosted: the page's bar draws the views and Undo and Redo; they reach this editor here.
-  const barSteps = { undo, redo, leaveView: seal };
+  const appScheme: ColourScheme =
+    typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-color-scheme") === "dark"
+      ? "dark"
+      : "light";
+  const previewScheme: ColourScheme = otherScheme
+    ? appScheme === "dark"
+      ? "light"
+      : "dark"
+    : appScheme;
+
+  // DG-561: what the checks find in the chart as it is now, in the previewed scheme.
+  const report = useChartChecks(chart, previewScheme, paletteRef);
+  const checks = broken || !report ? null : report.results.length;
+  const checksShown = checksOpen && view === "chart" && checks !== null;
+  const toggleChecks = () => {
+    if (checksShown) {
+      setChecksOpen(false);
+      return;
+    }
+    if (view !== "chart") setView("chart");
+    else seal();
+    setSelection(null);
+    setChecksOpen(true);
+  };
+  const followCheck = ({ route }: ChartCheckResult) => {
+    if (route.view !== view) setView(route.view);
+    setChecksOpen(false);
+    setStepId(null);
+    setSelection("select" in route ? route.select : null);
+    setFix((last) => ({ at: (last?.at ?? 0) + 1, route }));
+  };
+  const closeChecks = () => {
+    setChecksOpen(false);
+    focusChecksEntry();
+  };
+  // The fix is on the page once the view and the selection of its route are drawn.
+  useEffect(() => {
+    const now = stateRef.current.history?.present;
+    if (fix && now && editorRef.current)
+      goToFix(editorRef.current, now, fix.route);
+  }, [fix]);
+
+  // Hosted: the page's bar draws the views, Undo, Redo and the checks; they reach this editor here.
+  const barSteps = { undo, redo, leaveView, toggleChecks };
   const barStepsRef = useRef(barSteps);
   barStepsRef.current = barSteps;
   useEffect(() => {
@@ -340,6 +408,7 @@ export function ChartEditor(props: ChartEditorProps) {
       undo: () => barStepsRef.current.undo(),
       redo: () => barStepsRef.current.redo(),
       leaveView: () => barStepsRef.current.leaveView(),
+      toggleChecks: () => barStepsRef.current.toggleChecks(),
     });
     return () => chartEditorBarActions.detach(host);
   }, [host]);
@@ -350,6 +419,13 @@ export function ChartEditor(props: ChartEditorProps) {
         canRedo: redoable,
       });
   }, [host, undoable, redoable]);
+  useEffect(() => {
+    if (host !== undefined)
+      chartEditorBarActions.reportChecks(host, {
+        checks,
+        checksOpen: checksShown,
+      });
+  }, [host, checks, checksShown]);
 
   // A selection or a step the chart no longer has (undo, an edit of the source) is dropped.
   const liveSelection =
@@ -360,6 +436,7 @@ export function ChartEditor(props: ChartEditorProps) {
       : null;
   const select = (next: ChartSheetSelection | null) => {
     seal();
+    setChecksOpen(false);
     setSelection(next);
   };
 
@@ -368,6 +445,8 @@ export function ChartEditor(props: ChartEditorProps) {
   useLayer(liveSelection !== null && view === "chart", "chart-selection", () =>
     select(null),
   );
+  // The list of checks is one too. Opening it clears the selection, so only one is ever open.
+  useLayer(checksShown, "chart-checks", closeChecks);
 
   // The keyboard of the editor. On the window: a drag or a click on the drawing leaves the
   // focus on the page. The newest handlers are read through a ref.
@@ -379,8 +458,18 @@ export function ChartEditor(props: ChartEditorProps) {
     liveSelection,
     chart,
     view,
+    closeChecks: checksShown ? closeChecks : null,
   });
-  keys.current = { undo, redo, apply, select, liveSelection, chart, view };
+  keys.current = {
+    undo,
+    redo,
+    apply,
+    select,
+    liveSelection,
+    chart,
+    view,
+    closeChecks: checksShown ? closeChecks : null,
+  };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -407,6 +496,10 @@ export function ChartEditor(props: ChartEditorProps) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "Escape" && now.closeChecks) {
+        now.closeChecks();
+        return;
+      }
       const selected = now.liveSelection;
       if (!selected || !now.chart || now.view !== "chart") return;
       if (event.key === "Escape") {
@@ -451,17 +544,6 @@ export function ChartEditor(props: ChartEditorProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  const appScheme: ColourScheme =
-    typeof document !== "undefined" &&
-    document.documentElement.getAttribute("data-color-scheme") === "dark"
-      ? "dark"
-      : "light";
-  const previewScheme: ColourScheme = otherScheme
-    ? appScheme === "dark"
-      ? "light"
-      : "dark"
-    : appScheme;
 
   const sheet = (preview: SheetWidth, editable: boolean) =>
     chart ? (
@@ -529,11 +611,19 @@ export function ChartEditor(props: ChartEditorProps) {
   return (
     <TooltipProvider>
       <div
+        ref={editorRef}
         data-part="chart-editor"
         data-view={view}
         data-hosted={host === undefined ? undefined : ""}
         className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background text-foreground"
       >
+        {/* The theme's colours in the previewed scheme, for the checks in every view. */}
+        <div
+          ref={paletteRef}
+          hidden
+          data-part="chart-palette"
+          {...(otherScheme ? schemeAttributes(previewScheme) : {})}
+        />
         {/* Hosted, the page's one bar holds all of this (DG-454: never a second bar). */}
         {props.host === undefined ? (
           <AssetBar
@@ -624,6 +714,11 @@ export function ChartEditor(props: ChartEditorProps) {
                     <Redo2 aria-hidden="true" />
                   </Button>
                 </WithTooltip>
+                <ChartChecksButton
+                  count={checks}
+                  open={checksShown}
+                  onToggle={toggleChecks}
+                />
                 <Button size="sm" data-action="done" onClick={props.onDone}>
                   Done
                 </Button>
@@ -728,8 +823,7 @@ export function ChartEditor(props: ChartEditorProps) {
                       chart={chart}
                       stepId={liveStep}
                       onStep={(id) => {
-                        seal();
-                        setSelection(null);
+                        select(null);
                         setStepId(id);
                       }}
                       apply={apply}
@@ -746,22 +840,39 @@ export function ChartEditor(props: ChartEditorProps) {
                 <InspectorPanel
                   open
                   hasSelection
-                  selectionKey={`${liveSelection?.kind ?? "chart"}:${liveSelection?.id ?? liveStep ?? ""}`}
+                  selectionKey={
+                    checksShown
+                      ? "checks"
+                      : // A followed check opens the inspector anew: no search left in it.
+                        `${fix?.at ?? 0}:${liveSelection?.kind ?? "chart"}:${liveSelection?.id ?? liveStep ?? ""}`
+                  }
                   title={
                     <PanelTitle
-                      title={inspectorTitle(chart, liveSelection, liveStep)}
+                      title={
+                        checksShown
+                          ? "Checks"
+                          : inspectorTitle(chart, liveSelection, liveStep)
+                      }
                     />
                   }
                   width="100%"
                   className="h-full"
                 >
-                  <ChartInspector
-                    chart={chart}
-                    selection={liveSelection}
-                    stepId={liveStep}
-                    apply={apply}
-                    onSelect={select}
-                  />
+                  {checksShown && report ? (
+                    <ChartChecksList report={report} onFollow={followCheck} />
+                  ) : (
+                    <RevealContext.Provider
+                      value={fix ? settingName(fix.route) : null}
+                    >
+                      <ChartInspector
+                        chart={chart}
+                        selection={liveSelection}
+                        stepId={liveStep}
+                        apply={apply}
+                        onSelect={select}
+                      />
+                    </RevealContext.Provider>
+                  )}
                 </InspectorPanel>
               </div>
             ) : null}

@@ -1247,6 +1247,27 @@ function ChartSettings({
           </Setting>
         ))}
       </Section>
+
+      {/* DG-561: read out, never drawn, so it has no switch and no place on the sheet. */}
+      <Section
+        title="Screen readers"
+        names={["Screen readers", "Description for screen readers"]}
+      >
+        <Setting name="Description for screen readers">
+          <ValueTextField
+            values={textValues(chart)}
+            label="Description"
+            value={chart.text.description.text}
+            placeholder="What a person who cannot see the chart should know"
+            commit={(text) =>
+              apply(
+                (now) => edits.setTextSlot(now, "description", text),
+                "text.description",
+              )
+            }
+          />
+        </Setting>
+      </Section>
     </>
   );
 }

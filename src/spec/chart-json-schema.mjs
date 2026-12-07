@@ -130,8 +130,16 @@ const common = {
         name,
         record([], { show: { type: "boolean" } }),
       ]),
+      [
+        "description",
+        record(
+          [],
+          { text: words },
+          "What the chart shows and means, in one or two sentences, read out by a screen reader before the numbers; never drawn, so it has no `show`. Takes the value placeholders a headline takes.",
+        ),
+      ],
     ]),
-    "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), and the data download and the logo (shown when `show: true`).",
+    "The frame texts: headline, subheader, note, source line and byline (shown unless `show: false`), the data download and the logo (shown when `show: true`), and the description for screen readers.",
   ),
   design: {
     type: "object",

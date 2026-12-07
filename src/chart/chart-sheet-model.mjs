@@ -445,6 +445,12 @@ export function chartSheetModel(chart, options = {}) {
   // A source line and a byline hold no value placeholders (docs/chart-format.md, "text").
   const source = textSlot(chart.text.source, claim, false);
   const byline = textSlot(chart.text.byline, claim, false);
+  // DG-561: for screen readers only, so there is nothing to switch off.
+  const description = textSlot(
+    { ...chart.text.description, show: true },
+    claim,
+    true,
+  );
   const laid = layoutParts(chart, claim, values, width);
 
   const xColumn = chart.data.columns.find(
@@ -534,6 +540,7 @@ export function chartSheetModel(chart, options = {}) {
         headline,
         subheader,
         note,
+        description,
         ...laid.filter((part) => part.kind === "text"),
       ]
         .filter(Boolean)
@@ -601,6 +608,7 @@ export function chartSheetModel(chart, options = {}) {
     note,
     source,
     byline,
+    description,
     // DG-562: the data download and the logo, when switched on.
     download: chart.text.download?.show === true,
     logo: chart.text.logo?.show === true,

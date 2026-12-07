@@ -8,9 +8,30 @@ and a route to the place in the chart editor where it is fixed.
 
 **What exists today.** The checks are one pure module, `src/chart/chart-checks.mjs` (types in
 `chart-checks.d.mts`), with no React, DOM or Node dependency, so the editor, the server and MCP
-can share it. Its tests are `scripts/tests/chart-checks.test.mjs`. Nothing calls it yet: showing
-the results live in the editor, requiring blocking checks before a chart is published, and
-returning them over MCP are later milestones of DG-561.
+can share it. The chart editor runs them while a chart is edited and lists what they find (below).
+Requiring blocking checks before a chart is published and returning the results over MCP are a
+later milestone of DG-561. Tests: `scripts/tests/chart-checks.test.mjs` (the module) and
+`scripts/tests/chart-editor-checks.test.mjs` (the editor).
+
+## In the chart editor
+
+Only a person editing a chart sees the checks; a reader never does.
+
+- **The entry** is one icon in the bar, between Redo and Done, with the number of things to fix.
+  Its name says the number too: "Checks: 3 to fix", "Checks: nothing to fix", or "Checks: the
+  source has a problem" while the source is not a valid chart, which cannot be checked. In a
+  narrow bar it is an item of the options menu.
+- **The list** takes the inspector's place in the Chart view, from whichever view it is opened. It
+  shows the sentence of each result under "Fix before sharing" (blocking), "Worth fixing" (warning)
+  and "Small improvements" (hint), each with its count. With no result it says "Nothing to fix.
+  This chart passes every check."
+- **Choosing a result** closes the list, opens the view its route names and puts the focus on the
+  control that fixes it. The list also closes on Escape (the focus returns to the entry), on
+  selecting something, on choosing a step and on changing the view.
+- **When they run.** Once when the editor opens, then 200 ms after the last change of the chart,
+  of the previewed scheme or of the page's theme, so typing is never held up.
+- **The colours** are the theme's `--chart-1` to `--chart-12` as they compute in the scheme being
+  previewed, light or dark. If they cannot be read, the list says the colours were not checked.
 
 ## Calling the checks
 
@@ -67,30 +88,34 @@ severities, the most severe first.
 
 ### Routes
 
-A route is one of four shapes. The editor follows it with one click.
+A route is one of four shapes. The editor follows it with one click (`goToFix` in
+`src/chart/chart-editor-checks.tsx`).
 
-| Route                                      | Opens                                                                                                                                               |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{ view: "chart", select: { kind, id? } }` | The chart view with that thing selected, as a click on the sheet selects it: `kind` `headline`, `source` or `series` (with the series key as `id`). |
-| `{ view: "chart", section }`               | The chart view with that settings section open: `form` (the form picker) or `panels` (small multiples).                                             |
-| `{ view: "chart", setting }`               | The chart view with that drawing option shown: `setting` is an option id of `DESIGN_OPTIONS` (`src/chart/chart-design-options.mjs`).                |
-| `{ view: "data", column? }`                | The data view, at that column when one is named.                                                                                                    |
+| Route                                      | Opens                                                                                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ view: "chart", select: { kind, id? } }` | The chart view with that thing selected, as a click on the sheet selects it: `kind` `source`, `series` (with the series key as `id`) or `part` (with the part's `id`; the focus goes to the series the part draws). |
+| `{ view: "chart", section }`               | The chart view with that settings section: `form` (the form picker), `panels` (small multiples) or `screen-readers` (the description).                                                                              |
+| `{ view: "chart", setting }`               | The chart view with that drawing option shown, under More too: `setting` is an option id of `DESIGN_OPTIONS` (`src/chart/chart-design-options.mjs`).                                                                |
+| `{ view: "data", column? }`                | The data view, at that column when one is named.                                                                                                                                                                    |
+
+A finding that is fixed in one chart part (its own form, or the series it draws) leads to that part
+and names it in `detail.part`.
 
 ## The checks
 
-| Id                          | Severity | Reads                                                                              | Fires when                                                                                                                   | Route                                                                                                    |
-| --------------------------- | -------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `bars-from-zero`            | blocking | Bar-drawn forms and waterfall                                                      | The value axis of bars does not start at zero: today, a waterfall with Zoom to the changes on                                | setting `waterfall-zoom`                                                                                 |
-| `pie-negative`              | blocking | Pie, donut                                                                         | Any value is below zero                                                                                                      | section `form`                                                                                           |
-| `source-missing`            | warning  | Every chart, key-figure cards included                                             | The source line is empty or hidden                                                                                           | select `source`                                                                                          |
-| `screen-reader-description` | warning  | Every drawn form                                                                   | The headline is empty or hidden, so a screen reader announces the chart by its title only                                    | select `headline`                                                                                        |
-| `colours-distinct`          | warning  | Forms the library colours by series, slice or colour-by value                      | Two of the colours drawn are closer than 5 (Oklab distance times 100), a repeated colour included                            | select the series; for slices setting `slices-kept` (pie) or section `form` (donut); setting `colour-by` |
-| `colours-colour-blind`      | warning  | As above                                                                           | Two colours a reader with normal vision tells apart are closer than 5 under simulated deuteranopia, protanopia or tritanopia | As above                                                                                                 |
-| `too-many-series`           | warning  | Line, area, stream, bar, radar and scatter forms without panels                    | More than 6 series; more than 12 for a line that emphasises one series                                                       | section `panels`                                                                                         |
-| `pie-too-many-slices`       | warning  | Pie, donut                                                                         | More than 6 slices drawn, counting Other once when Slices before Other is set                                                | setting `slices-kept` (pie), section `form` (donut)                                                      |
-| `line-unordered-categories` | warning  | Line, area, stream with a text column across                                       | Three or more categories that do not read as a sequence (every one carries a digit, or all are months, or all are weekdays)  | section `form`                                                                                           |
-| `phone-categories`          | warning  | Bar, two-point rows, waterfall, funnel, radar, heat grid with a text column across | More than 12 categories                                                                                                      | data, the column across                                                                                  |
-| `phone-long-labels`         | hint     | Every drawn form                                                                   | A category, or a series name when there are two or more series, is longer than 20 characters                                 | data, the column that holds the label                                                                    |
+| Id                          | Severity | Reads                                                                              | Fires when                                                                                                                   | Route                                                                                                                                                                                                                           |
+| --------------------------- | -------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bars-from-zero`            | blocking | Bar-drawn forms and waterfall                                                      | The value axis of bars does not start at zero: today, a waterfall with Zoom to the changes on                                | setting `waterfall-zoom`                                                                                                                                                                                                        |
+| `pie-negative`              | blocking | Pie, donut                                                                         | Any value is below zero                                                                                                      | section `form`                                                                                                                                                                                                                  |
+| `source-missing`            | warning  | Every chart, key-figure cards included                                             | The source line is empty or hidden                                                                                           | select `source`                                                                                                                                                                                                                 |
+| `screen-reader-description` | warning  | Every drawn form                                                                   | No headline is shown and `text.description` is empty, so a screen reader says the title but not what the chart shows         | section `screen-readers`                                                                                                                                                                                                        |
+| `colours-distinct`          | warning  | Forms the library colours by series, slice or colour-by value                      | Two of the colours drawn are closer than 5 (Oklab distance times 100), a repeated colour included                            | for series: select the series when each is a value column, or data, the column that names them; for slices setting `slices-kept` (pie) or section `form` (donut); setting `colour-by`; the part, when a part draws its own form |
+| `colours-colour-blind`      | warning  | As above                                                                           | Two colours a reader with normal vision tells apart are closer than 5 under simulated deuteranopia, protanopia or tritanopia | As above                                                                                                                                                                                                                        |
+| `too-many-series`           | warning  | Line, area, stream, bar, radar and scatter forms; not a line chart in panels       | More than 6 series; more than 12 for a line that emphasises one series                                                       | section `panels` for a line, section `form` for another form; the part, when a small part or a part with its own form draws them                                                                                                |
+| `pie-too-many-slices`       | warning  | Pie, donut                                                                         | More than 6 slices drawn, counting Other once when Slices before Other is set                                                | setting `slices-kept` (pie), section `form` (donut)                                                                                                                                                                             |
+| `line-unordered-categories` | warning  | Line, area, stream with a text column across                                       | Three or more categories that do not read as a sequence (every one carries a digit, or all are months, or all are weekdays)  | section `form`; the part, when it draws its own form                                                                                                                                                                            |
+| `phone-categories`          | warning  | Bar, two-point rows, waterfall, funnel, radar, heat grid with a text column across | More than 12 categories                                                                                                      | data, the column across                                                                                                                                                                                                         |
+| `phone-long-labels`         | hint     | Every drawn form                                                                   | A category, or a series name when there are two or more series, is longer than 20 characters                                 | data, the column that holds the label                                                                                                                                                                                           |
 
 ### Why these thresholds
 
@@ -110,29 +135,28 @@ A route is one of four shapes. The editor follows it with one click.
 ### Which charts a check reads
 
 - **Key-figure cards** (the twelve card forms) are checked for their source only. They draw
-  numbers, not colours, axes or categories, and their text alternative is generated from their
-  figures, not from a headline.
+  numbers, not colours, axes or categories. Each card reads out its own sentence and values, so
+  the description, which a card chart can have too, is not asked for.
 - **Forms drawn by the sheet itself.** The form `line` draws every series in one ink, or the
   emphasised series in the accent and the rest in grey, with names at line ends: the colour checks
   do not read it.
 - **Not yet read by the colour checks:** treemap, heat grid, calendar, filled map and unit
   charts (colour scales rather than one colour per series), and the accent-against-grey pair of a
   line with emphasis.
-- **Combined charts.** A chart with figures above it or a note beside it is one chart: its
-  headline, subheader and source are checked once for the whole, and the drawn form is checked
-  as above. Key-figure parts inside a chart are not checked one by one.
+- **Combined charts.** The headline, the description and the source are checked once for the
+  whole. Each chart part is then checked as it is drawn: in its own form, with its one series, and,
+  for a small part, without the panels. A form no part draws is not checked. Two parts with the
+  same problem and the same fix give one result.
 
 ## Known gaps
 
-- **No written screen-reader description.** The format has no field for a description written for
-  screen readers. The sheet names the chart by its headline (or its title when the headline is
-  empty) and adds a generated text alternative of each panel. The check
-  `screen-reader-description` therefore asks for a headline; it is named for the description the
-  format should gain, and will read that field once it exists.
 - **Bars from zero.** The chart library always draws a bar axis from zero, so today the only way
   bars leave zero is the waterfall zoom. A test fails if a drawing option is added that sets the
   value-axis range of bars, so the check grows with it.
-- **The palette.** The caller resolves the theme's colours. The editor can read them from the
-  page; the server and MCP need the organization's theme colours, which a later milestone
-  resolves.
+- **The palette outside the editor.** The editor reads the theme's colours from the page. The
+  server and MCP need the organization's theme colours, which a later milestone resolves.
+- **More than six values of Colour by.** Past six the chart library draws a grey ramp instead of
+  the theme's colours, so the colour checks read the wrong colours there.
+- **Combined charts.** Two parts that draw the same series in different colours are not found, and
+  key-figure parts are not checked one by one.
 - **Typed numbers in a headline** that no longer match the data are not yet a check.

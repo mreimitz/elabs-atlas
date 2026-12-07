@@ -601,9 +601,12 @@ function paddedDates(values: readonly unknown[], share: number) {
   return [from, new Date(to.getTime() + span * share)] as [Date, Date];
 }
 
-/** Furniture as on a wide chart: a narrow panel keeps its value axis; nothing follows the pointer. */
+/** Furniture as on a wide chart: the library leaves the value axis out of a narrow one. */
+const WIDE_FURNITURE = { density: { base: "md", narrow: "md" } } as const;
+
+/** The line chart's: nothing of the library's follows the pointer. */
 const CHART_CONFIG = {
-  density: { base: "md", narrow: "md" },
+  ...WIDE_FURNITURE,
   interactions: { passive: false, active: false, select: false },
 } as const;
 
@@ -893,14 +896,16 @@ function AutoDrawing({
       }
     >
       <p className="sr-only">{panel.description}</p>
-      <AutoChart
-        {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
-        {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
-        // A new encoding draws a new chart: the library keeps an axis across data changes.
-        key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
-        spec={spec}
-        plotHeight={drawnHeight(model)}
-      />
+      <ChartConfigProvider value={WIDE_FURNITURE}>
+        <AutoChart
+          {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
+          {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
+          // A new encoding draws a new chart: the library keeps an axis across data changes.
+          key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
+          spec={spec}
+          plotHeight={drawnHeight(model)}
+        />
+      </ChartConfigProvider>
     </div>
   );
 }

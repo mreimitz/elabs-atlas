@@ -1201,8 +1201,9 @@ function PanelHeader({
 }) {
   const { plot } = model;
   const title = plot.split ? panel.title : plot.title;
-  // With shared colours the series has a colour of its own, and the teal would be another one.
-  const teal =
+  // With shared colours the key and the marks carry the series' colour; the title stays plain ink,
+  // and its weight says which panel is emphasised.
+  const titleInk =
     panel.emphasised && !plot.linked ? SHEET_INK.emphasis : undefined;
   const resting = plot.split || plot.x.type !== "text" ? panel.lastText : null;
   const value = here?.valueText ?? resting;
@@ -1219,7 +1220,7 @@ function PanelHeader({
             : plot.emphasis.key !== null
               ? 500
               : 600,
-          color: teal,
+          color: titleInk,
         }}
       >
         {onSelect ? (
@@ -1245,7 +1246,7 @@ function PanelHeader({
           data-hover={here?.valueText ? "" : undefined}
           className="shrink-0 tabular-nums"
           style={{
-            color: panel.emphasised ? teal : SHEET_INK.muted,
+            color: panel.emphasised ? titleInk : SHEET_INK.muted,
             fontWeight: panel.emphasised ? 600 : 400,
           }}
         >

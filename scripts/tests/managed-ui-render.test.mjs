@@ -408,18 +408,11 @@ test("folder and diagram menus: Share… for owners, Access… for everyone else
   ]);
 });
 
-test("a managed session gets managed navigation and Trash in the rail", () => {
+test("a managed session gets managed navigation and Reviews & Trash in the rail", () => {
   prepare();
   const managed = render(h(ui.RailNav), managedSession());
   assert.match(managed, /data-slot="managed-nav"/);
-  assert.match(managed, /href="#m\/trash"/);
-  const noTrash = render(
-    h(ui.RailNav),
-    managedSession({
-      "document.deleted.read": { allowed: false, reason: "forbidden" },
-    }),
-  );
-  assert.doesNotMatch(noTrash, /href="#m\/trash"/);
+  assert.match(managed, /href="#m\/reviews-and-trash"/);
   assert.doesNotMatch(
     managed,
     /Search the workspace|data-slot="workspace-search"/,
@@ -765,17 +758,24 @@ test("Shared: an owned folder offers New folder… and Delete folder…; a Perso
   );
 });
 
-test("the rail offers Reviews unless the session refuses proposal reads", () => {
+test("the rail offers Reviews & Trash when either capability is available", () => {
   preparePersonal();
-  assert.match(render(h(ui.RailNav), managedSession()), /href="#m\/reviews"/);
+  const refused = { allowed: false, reason: "unavailable" };
+  for (const action of ["proposal.read", "document.deleted.read"]) {
+    assert.match(
+      render(h(ui.RailNav), managedSession({ [action]: refused })),
+      /href="#m\/reviews-and-trash"/,
+    );
+  }
   assert.doesNotMatch(
     render(
       h(ui.RailNav),
       managedSession({
-        "proposal.read": { allowed: false, reason: "unavailable" },
+        "proposal.read": refused,
+        "document.deleted.read": refused,
       }),
     ),
-    /href="#m\/reviews"/,
+    /href="#m\/reviews-and-trash"/,
   );
 });
 
@@ -950,7 +950,7 @@ const folderOrder = (html, folders) =>
     .sort((a, b) => a[1] - b[1])
     .map(([name]) => name);
 
-test("the rail reads Home, search, Personal, Shared, Public, Catalog, then Reviews and Trash last", () => {
+test("the rail reads Home, search, Personal, Shared, Public, Catalog, then one Reviews & Trash entry", () => {
   prepareAreas();
   const html = render(h(ui.RailNav), managedSession());
   const order = [
@@ -960,16 +960,16 @@ test("the rail reads Home, search, Personal, Shared, Public, Catalog, then Revie
     at(html, 'id="managed-area-public"'),
     at(html, 'id="managed-area-catalog"'),
     at(html, 'data-slot="nav-final"'),
-    at(html, 'href="#m/reviews"'),
-    at(html, 'href="#m/trash"'),
+    at(html, 'href="#m/reviews-and-trash"'),
   ];
   assert.deepEqual(
     order,
     [...order].sort((a, b) => a - b),
   );
   assert.ok(at(html, 'data-slot="nav-tree-scroll"') < order[4]);
-  // Reviews and Trash end the rail (the account footer follows it in the shell).
-  assert.equal(html.indexOf("<a", order[7] + 1), -1);
+  // The account footer follows this entry in the shell.
+  assert.equal(html.indexOf("<a", order[6] + 1), -1);
+  assert.doesNotMatch(html, /href="#m\/(reviews|trash)"/);
   // No Recent row (DG-127); Home keeps "Recently opened".
   assert.doesNotMatch(html, />Recent</);
   assert.doesNotMatch(html, /collection=recent/);
@@ -1283,8 +1283,7 @@ test("today's server session (only session.read) still offers per-resource actio
   assert.match(nav, /aria-label="Actions for Landscape"/);
   assert.match(nav, /aria-label="Actions for folder Team Platform"/);
   const rail = render(h(ui.RailNav), session);
-  assert.match(rail, /href="#m\/trash"/);
-  assert.match(rail, /href="#m\/reviews"/);
+  assert.match(rail, /href="#m\/reviews-and-trash"/);
 });
 
 test("the managed editor's save status reads as words, with Retry and Download when not saved", () => {

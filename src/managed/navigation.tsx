@@ -45,7 +45,6 @@ import {
   Image as ImageIcon,
   Lock,
   MoreHorizontal,
-  Trash2,
 } from "lucide-react";
 import {
   Collapsible,
@@ -191,7 +190,6 @@ import {
   offeredOnProfileFolder,
   profilePageOf,
 } from "./profile/profile-folder"; // DG-256, DG-315
-import { useReviews } from "../reviews/reviews-store"; // DG-215
 import {
   bothBeforeOpen,
   documentWatchBeforeOpen,
@@ -368,65 +366,36 @@ function catalogHref(browser: BrowserState, folder = "", vendor = ""): string {
   )}`;
 }
 
-/** A rail link to a managed page; it stays reachable on the collapsed icon rail. */
-function RailLink({
-  view,
-  label,
-  icon,
-}: {
-  view: "trash" | "reviews" | "design";
-  label: string;
-  icon: ReactNode;
-}) {
+/** The workspace page for publication reviews and deleted assets. */
+export function ManagedReviewsAndTrashLink() {
+  const session = useManagedSession();
   const route = useRoute();
   const { isMobile, setOpenMobile } = useSidebar();
-  // DG-215: Reviews is a modal over the page; its entry is current while the modal is open.
-  const reviewsOpen = useReviews((s) => s.open);
+  if (
+    !offered(session, "proposal.read") &&
+    !offered(session, "document.deleted.read")
+  )
+    return null;
   const active =
-    (view === "reviews" && reviewsOpen) ||
-    (route.kind === "managed" &&
-      (route.view === view ||
-        (view === "reviews" &&
-          (route.view === "review" || route.view === "folder-review"))));
+    route.kind === "managed" &&
+    (route.view === "reviews-and-trash" || route.view === "trash");
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={label}>
+      <SidebarMenuButton
+        asChild
+        isActive={active}
+        tooltip={NAV_LABELS.reviewsAndTrash}
+      >
         <a
-          href={toHash({ kind: "managed", view })}
+          href={toHash({ kind: "managed", view: "reviews-and-trash" })}
           aria-current={active ? "page" : undefined}
           onClick={() => isMobile && setOpenMobile(false)}
         >
-          {icon}
-          <span>{label}</span>
+          <ClipboardCheck aria-hidden="true" />
+          <span>{NAV_LABELS.reviewsAndTrash}</span>
         </a>
       </SidebarMenuButton>
     </SidebarMenuItem>
-  );
-}
-
-/** Trash in the fixed rail menu. */
-export function ManagedTrashLink() {
-  const session = useManagedSession();
-  if (!offered(session, "document.deleted.read")) return null;
-  return (
-    <RailLink
-      view="trash"
-      label={NAV_LABELS.trash}
-      icon={<Trash2 aria-hidden="true" />}
-    />
-  );
-}
-
-/** DG-76: Reviews (my proposals, and proposals to review) in the fixed rail menu. */
-export function ManagedReviewsLink() {
-  const session = useManagedSession();
-  if (!offered(session, "proposal.read")) return null;
-  return (
-    <RailLink
-      view="reviews"
-      label={NAV_LABELS.reviews}
-      icon={<ClipboardCheck aria-hidden="true" />}
-    />
   );
 }
 

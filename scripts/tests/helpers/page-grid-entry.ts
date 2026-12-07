@@ -1,5 +1,5 @@
 export { ManagedHome } from "../../../src/managed/managed-home";
-export { ManagedTrashPage } from "../../../src/managed/trash-view";
+export { ManagedReviewsAndTrashPage } from "../../../src/managed/reviews-and-trash-page";
 export { ReviewsRouteRedirect } from "../../../src/reviews/reviews-modal";
 export {
   PageEmptyState,

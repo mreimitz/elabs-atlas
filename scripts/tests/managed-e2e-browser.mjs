@@ -2285,9 +2285,9 @@ async function sidebarAreasWalk(page, origin, who, fullName) {
     };
   });
   check(
-    `${who}: the rail reads Home, search, Personal, Shared with me, Public, then Reviews and Trash directly above the account`,
+    `${who}: the rail reads Home, search, Personal, Shared with me, Public, then one Reviews & Trash entry directly above the account`,
     rail.ordered &&
-      rail.final.join("|") === "Reviews|Trash" &&
+      rail.final.join("|") === "Reviews & Trash" &&
       rail.lastInRail &&
       rail.gap !== null &&
       rail.gap >= 0 &&
@@ -56820,9 +56820,8 @@ async function referenceMentionSourceWalk(origin, { admin, adminName }) {
 }
 
 /**
- * Step 21x3 (DG-200 milestones 1 and 6): Home and Trash share one page grid, so their content
- * column has the same left edge and maximum width at 1456×821. Reviews became a modal over the
- * page on screen (DG-215): its old address opens it over Home, whose grid stays where it was.
+ * Home and Reviews & Trash share one page grid. The workspace link opens Reviews and the two
+ * tabs share a heading, width and left edge. Both tabs work at phone width in Dark.
  * Reviews › Mine lists one group per folder with a publication count (each count equals the
  * rows under it), and shows no "No description" line. The author has sent a folder request in
  * an earlier step.
@@ -56831,9 +56830,10 @@ async function pageGridWalk(origin, { author, authorName }) {
   const who = `${authorName}: the page grid`;
   const errorsBefore = author.errors.length;
   const serverErrorsBefore = author.serverErrors.length;
+  const themeBefore = await keepTheme(author);
+  await preferTheme(author, LIGHT);
   await author.setViewportSize({ width: 1456, height: 821 });
-  const column = async (slot, hash) => {
-    await author.goto(`${origin}/#${hash}`, { waitUntil: "domcontentloaded" });
+  const column = async (slot) => {
     const grid = author.locator(
       `[data-slot="${slot}"] [data-page-grid-column]`,
     );
@@ -56843,32 +56843,61 @@ async function pageGridWalk(origin, { author, authorName }) {
       return { left: Math.round(box.left), width: Math.round(box.width) };
     });
   };
-  const home = await column("managed-home", "home");
-  const trash = await column("managed-trash", "m/trash");
-  // The old Reviews address gives way to the page shown before it, Home, with the modal over it.
   await author.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
-  await expect(
-    author.locator('[data-slot="managed-home"] [data-page-grid-column]'),
-  ).toBeVisible({ timeout: 60000 });
-  await author.goto(`${origin}/#m/reviews`, { waitUntil: "domcontentloaded" });
-  const page = reviewsModal(author);
-  await expect(page).toBeVisible({ timeout: 60000 });
-  const under = await author
-    .locator('[data-slot="managed-home"] [data-page-grid-column]')
-    .evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      return { left: Math.round(box.left), width: Math.round(box.width) };
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await expandSidebar(author);
+  await author
+    .locator('[data-slot="sidebar-wrapper"]')
+    .evaluate(async (shell) => {
+      await Promise.allSettled(
+        shell
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation instanceof CSSTransition)
+          .map((animation) => animation.finished),
+      );
     });
+  const home = await column("managed-home");
+  const sidebarLink = author
+    .locator('[data-slot="nav-final"]')
+    .getByRole("link", { name: "Reviews & Trash", exact: true });
+  const page = author.locator('[data-slot="reviews-and-trash"]');
+  const reviewsTab = page.getByRole("tab", { name: "Reviews", exact: true });
+  const trashTab = page.getByRole("tab", { name: "Trash", exact: true });
+  await verify(
+    `${who}: the one sidebar link opens the workspace page on Reviews`,
+    async () => {
+      await expect(author.locator('[data-slot="nav-final"] a')).toHaveCount(1);
+      await sidebarLink.click();
+      await expect(
+        page.getByRole("heading", { name: "Reviews & Trash" }),
+      ).toBeVisible();
+      await expect(reviewsTab).toHaveAttribute("aria-selected", "true");
+      await expect(sidebarLink).toHaveAttribute("aria-current", "page");
+      await expect(reviewsModal(author)).toHaveCount(0);
+    },
+  );
+  const reviews = await column("reviews-and-trash");
+  await reviewsTab.focus();
+  await author.keyboard.press("ArrowRight");
+  await expect(trashTab).toBeFocused();
+  await author.keyboard.press("Enter");
+  await expect(trashTab).toHaveAttribute("aria-selected", "true");
+  await expect(
+    page.getByRole("search", { name: "Search Trash" }),
+  ).toBeVisible();
+  await expect(sidebarLink).toHaveAttribute("aria-current", "page");
+  const trash = await column("reviews-and-trash");
   check(
-    `${who}: Home and Trash share the content column's left edge and width at 1456 px, and Reviews opens over Home's`,
+    `${who}: Home, Reviews and Trash share the content column's left edge and width at 1456 px`,
     trash.left === home.left &&
       trash.width === home.width &&
-      under.left === home.left &&
-      under.width === home.width &&
-      home.width > 600 &&
-      new URL(author.url()).hash === "#home",
-    JSON.stringify({ home, trash, under, url: author.url() }),
+      reviews.left === home.left &&
+      reviews.width === home.width &&
+      home.width > 600,
+    JSON.stringify({ home, trash, reviews }),
   );
+  await author.goBack({ waitUntil: "domcontentloaded" });
+  await expect(reviewsTab).toHaveAttribute("aria-selected", "true");
 
   await page.getByRole("tab", { name: "Mine" }).click();
   await expect(
@@ -56902,6 +56931,59 @@ async function pageGridWalk(origin, { author, authorName }) {
     expect(page.getByText("No description")).toHaveCount(0),
   );
 
+  await verify(
+    `${who}: opening a review keeps the workspace page visible`,
+    async () => {
+      const row = page
+        .locator("[data-managed-folder-publication], [data-managed-proposal]")
+        .first();
+      await row.click();
+      await expect(page.locator('[data-slot="reviews-entry"]')).toBeVisible({
+        timeout: 60000,
+      });
+      await expect(reviewsTab).toHaveAttribute("aria-selected", "true");
+      await expect(reviewsModal(author)).toHaveCount(0);
+    },
+  );
+  await shot(author, "reviews-and-trash-reviews-light");
+
+  await author.setViewportSize(PHONE);
+  await preferTheme(author, DARK);
+  await verify(
+    `${who}: the review opens at phone width and Back to list restores focus`,
+    async () => {
+      const back = page.getByRole("button", { name: "Back to list" });
+      await expect(back).toBeVisible();
+      await back.click();
+      await expect(
+        page
+          .locator("[data-managed-folder-publication], [data-managed-proposal]")
+          .first(),
+      ).toBeFocused();
+    },
+  );
+  await verify(
+    `${who}: the legacy Trash address opens the same page at phone width in Dark`,
+    async () => {
+      await author.goto(`${origin}/#m/trash`, {
+        waitUntil: "domcontentloaded",
+      });
+      await author.reload({ waitUntil: "domcontentloaded" });
+      await expect(trashTab).toHaveAttribute("aria-selected", "true");
+      await expect(
+        page.getByRole("search", { name: "Search Trash" }),
+      ).toBeVisible();
+      await expect(author.locator("html")).toHaveAttribute("data-theme", DARK);
+      expect(
+        await page.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
+    },
+  );
+  await shot(author, "reviews-and-trash-trash-phone-dark");
+
+  await restoreTheme(author, themeBefore);
   await author.setViewportSize(VIEWPORT);
   check(
     `${who}: no page error and no server error (5xx)`,
@@ -69370,10 +69452,14 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
     modalOf(page).locator('[data-slot="reviews-threads"]');
   const tab = (page, name) =>
     modalOf(page).getByRole("tab", { name: new RegExp(`^${name}`) });
+  const openList = (page) =>
+    page.goto(`${origin}/#m/reviews`, { waitUntil: "domcontentloaded" });
   const home = async (page) => {
     await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.locator('a[href="#m/reviews"]').first()).toBeVisible({
+    await expect(
+      page.locator('a[href="#m/reviews-and-trash"]').first(),
+    ).toBeVisible({
       timeout: 120000,
     });
   };
@@ -69396,10 +69482,10 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
   try {
     await preferTheme(owner, LIGHT);
     await home(owner);
-    // a. The rail's Reviews opens the modal over Home; the address stays.
-    await owner.locator('a[href="#m/reviews"]').first().click();
+    // a. The legacy Reviews address opens the contextual modal over Home.
+    await openList(owner);
     await verify(
-      "Reviews modal: the rail's Reviews opens the modal (xl) over Home, To review first, and the address stays #home",
+      "Reviews modal: the legacy Reviews address opens the modal (xl) over Home, To review first, and returns to #home",
       async () => {
         await expect(modalOf(owner)).toBeVisible({ timeout: 30000 });
         await expect(
@@ -69410,8 +69496,8 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
           "true",
         );
         await expect(
-          owner.locator('a[href="#m/reviews"]').first(),
-        ).toHaveAttribute("aria-current", "page");
+          owner.locator('a[href="#m/reviews-and-trash"]').first(),
+        ).not.toHaveAttribute("aria-current", "page");
         expect(new URL(owner.url()).hash).toBe("#home");
       },
     );
@@ -69693,7 +69779,7 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
 
     // g. The owner sends one back; it reaches Chris's inbox, whose entry opens the modal.
     await home(owner);
-    await owner.locator('a[href="#m/reviews"]').first().click();
+    await openList(owner);
     await searchOf(owner).fill(`${stamp}sendback`);
     await rowOf(owner, sendBack.body?.id).click({ timeout: 60000 });
     await expectReviewShown(owner, "proposal", sendBack.body?.id);
@@ -69854,14 +69940,14 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
       async () => {
         await expect(modalOf(owner)).toHaveCount(0, { timeout: 10000 });
         await expect(
-          owner.locator('a[href="#m/reviews"]').first(),
+          owner.locator('a[href="#m/reviews-and-trash"]').first(),
         ).not.toHaveAttribute("aria-current", "page");
         expect(new URL(owner.url()).hash).toBe("#home");
       },
     );
 
     // i. Done: the decided proposals, found by a search over its three lists.
-    await owner.locator('a[href="#m/reviews"]').first().click();
+    await openList(owner);
     await tab(owner, "Done").click();
     await searchOf(owner).fill(stamp);
     await verify(
@@ -69979,7 +70065,7 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
       `${secondRequest.status} ${secondRequest.body?.code ?? ""}`,
     );
     await home(owner);
-    await owner.locator('a[href="#m/reviews"]').first().click();
+    await openList(owner);
     const folderLink = listOf(owner).locator(
       `[data-managed-folder-publication="${secondRequest.body?.id}"]`,
     );
@@ -102337,7 +102423,7 @@ function walkSteps(origin) {
     admin(catalogUploadWalk),
     // Step 21x2d (DG-160, owner decision): "@" in the source editor opens the Visual editor's @ menu.
     admin(referenceMentionSourceWalk),
-    // Step 21x3 (DG-200): Home and Trash share a page grid; Reviews (a modal, DG-215) groups by folder.
+    // Home and Reviews & Trash share a page grid; Reviews groups by folder.
     step(pageGridWalk, async (w) => {
       await w.pendingProposal("chris");
       return pageGridWalk(origin, await author(w));

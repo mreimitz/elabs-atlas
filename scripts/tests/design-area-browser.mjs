@@ -2028,14 +2028,14 @@ try {
           assert.equal(
             await page
               .locator('[data-slot="nav-final"]')
-              .getByRole("link", { name: "Reviews", exact: true })
+              .getByRole("link", { name: "Reviews & Trash", exact: true })
               .count(),
             1,
           );
           assert.equal(
             await page
               .locator('[data-slot="nav-final"]')
-              .getByRole("link", { name: "Trash", exact: true })
+              .getByRole("link")
               .count(),
             1,
           );

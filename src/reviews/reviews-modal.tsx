@@ -1,6 +1,6 @@
 /**
  * DG-215 — Reviews as one large modal, opened like the Explorer over the page on screen (the
- * navigation's Reviews entry, a review link anywhere, an old `#m/reviews`, `#m/review/<id>` or
+ * review link, an old `#m/reviews`, `#m/review/<id>` or
  * `#m/folder-review/<id>` address). Three columns at desktop width: the list with its filters,
  * the selected review as a release entry with its documents, and the threads with the Decision
  * block. On a phone one column: the list, or the entry with Back to list.
@@ -8,7 +8,7 @@
  * Escape closes the topmost layer only: an open confirmation or menu first, then this modal.
  * A route change (a document opened from a thread or a row) closes it.
  */
-import { useEffect } from "react";
+import { useEffect, type MouseEventHandler, type Ref } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button, Dialog, Text, cn } from "@elabs-ai/components-ui";
 import { useManagedSession } from "../managed/session";
@@ -59,49 +59,64 @@ export function ReviewsRouteRedirect({
   return null;
 }
 
-function ReviewsBody() {
+export function ReviewsBody({
+  selection,
+  onBack,
+  onClick,
+  backRef,
+}: {
+  selection: ReviewSelection | null;
+  onBack: () => void;
+  onClick?: MouseEventHandler<HTMLDivElement>;
+  backRef?: Ref<HTMLButtonElement>;
+}) {
   const session = useManagedSession();
   const subjectId = session?.subject.id ?? null;
-  const selection = useReviews((state) => state.selection);
   const filter = useReviews((state) => state.filter);
   const search = useReviews((state) => state.search);
   const generation = useReviews((state) => state.generation);
   return (
-    <>
-      <ReviewsList
-        key={generation}
-        filter={filter}
-        search={search}
-        selection={selection}
-        subjectId={subjectId}
-        hidden={selection !== null}
-      />
-      {selection ? (
-        <>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="self-start min-[900px]:hidden"
-            onClick={() => reviewsActions.select(null)}
+    <div className="@container/reviews flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto @min-[50rem]/reviews:grid @min-[50rem]/reviews:grid-cols-[16rem_minmax(0,1fr)_minmax(13rem,25%)] @min-[50rem]/reviews:grid-rows-[minmax(0,1fr)] @min-[50rem]/reviews:gap-4 @min-[50rem]/reviews:overflow-hidden"
+        onClick={onClick}
+      >
+        <ReviewsList
+          key={generation}
+          filter={filter}
+          search={search}
+          selection={selection}
+          subjectId={subjectId}
+          hidden={selection !== null}
+        />
+        {selection ? (
+          <>
+            <Button
+              ref={backRef}
+              variant="ghost"
+              size="sm"
+              className="self-start @min-[50rem]/reviews:hidden"
+              onClick={onBack}
+            >
+              <ArrowLeft aria-hidden="true" />
+              {REVIEWS_MODAL_LABELS.back}
+            </Button>
+            <ReviewEntry
+              key={`${selection.kind}:${selection.id}`}
+              selection={selection}
+              subjectId={subjectId}
+            />
+          </>
+        ) : (
+          <div
+            data-slot="reviews-pick"
+            className="hidden items-center justify-center p-6 @min-[50rem]/reviews:col-span-2 @min-[50rem]/reviews:flex"
           >
-            <ArrowLeft aria-hidden="true" />
-            {REVIEWS_MODAL_LABELS.back}
-          </Button>
-          <ReviewEntry
-            key={`${selection.kind}:${selection.id}`}
-            selection={selection}
-            subjectId={subjectId}
-          />
-        </>
-      ) : (
-        <div
-          data-slot="reviews-pick"
-          className="flex items-center justify-center p-6 max-[899px]:hidden min-[900px]:col-span-2"
-        >
-          <Text tone="muted">{REVIEWS_MODAL_LABELS.pick}</Text>
-        </div>
-      )}
-    </>
+            <Text tone="muted">{REVIEWS_MODAL_LABELS.pick}</Text>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -117,6 +132,7 @@ const CLEAR_OF_A_PHONE_TOAST =
 
 /** The Reviews modal, mounted with the hosted shell; `open` shows it. */
 export function ReviewsModal({ open }: { open: boolean }) {
+  const selection = useReviews((state) => state.selection);
   return (
     <Dialog
       open={open}
@@ -131,9 +147,12 @@ export function ReviewsModal({ open }: { open: boolean }) {
         title={REVIEWS_MODAL_LABELS.title}
         description={REVIEWS_MODAL_LABELS.description}
         className={cn(TWO_PANE_HEIGHT_CLASS, CLEAR_OF_A_PHONE_TOAST)}
-        bodyClassName="flex min-h-0 flex-1 flex-col gap-3 max-[899px]:relative max-[899px]:overflow-y-auto min-[900px]:grid min-[900px]:grid-cols-[260px_minmax(0,1fr)_300px] min-[900px]:grid-rows-[minmax(0,1fr)] min-[900px]:gap-4 min-[900px]:overflow-hidden"
+        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <ReviewsBody />
+        <ReviewsBody
+          selection={selection}
+          onBack={() => reviewsActions.select(null)}
+        />
       </DialogShell>
     </Dialog>
   );

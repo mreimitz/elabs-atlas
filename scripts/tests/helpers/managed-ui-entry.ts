@@ -2,7 +2,6 @@
 // the tests prepare.
 export {
   ManagedNavigation,
-  ManagedTrashLink,
   NAV_LABELS,
   documentMenuItems,
   folderMenuItems,

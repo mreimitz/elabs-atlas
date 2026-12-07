@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Route } from "../routes/use-hash";
 import { useManagedSession } from "./session";
-import { ManagedTrashPage } from "./trash-view";
+import { ManagedReviewsAndTrashPage } from "./reviews-and-trash-page";
 import { ReviewsRouteRedirect } from "../reviews/reviews-modal";
 import { ManagedProjectsPage } from "./project/projects-board";
 import { ManagedPublicationPage } from "./publication-view";
@@ -23,8 +23,13 @@ export function ManagedRoute({
   if (!session) return <>{fallback}</>;
   switch (route.view) {
     case "trash":
-      return <ManagedTrashPage />;
-    // DG-215: the review pages became the Reviews modal; their addresses open it.
+    case "reviews-and-trash":
+      return (
+        <ManagedReviewsAndTrashPage
+          tab={route.view === "trash" ? "trash" : "reviews"}
+        />
+      );
+    // DG-215: existing review links open the contextual Reviews modal.
     case "reviews":
       return <ReviewsRouteRedirect selection={null} />;
     case "review":

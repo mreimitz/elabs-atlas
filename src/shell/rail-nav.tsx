@@ -1,8 +1,7 @@
 /**
  * Fixed Home/search above the single scrollable library hierarchy, the hosted sidebar (DG-113
- * removed local mode's workspace tree). The rail ends with Reviews and Trash, directly above the
- * account footer (owner decision 2026-10-10, DG-127). In the explorer (DG-153, owner 2026-10-17) the rail is its tree column: search and the
- * library only, without Home, the Explorer item, Reviews or Trash.
+ * removed local mode's workspace tree). Reviews & Trash sits directly above the account footer.
+ * In the explorer the rail is its tree column, with search and the library.
  */
 import { House } from "lucide-react";
 import {
@@ -17,8 +16,7 @@ import { useRoute } from "../routes/use-hash";
 import { WorkspaceSearch } from "./workspace-search";
 import {
   ManagedNavigation,
-  ManagedReviewsLink,
-  ManagedTrashLink,
+  ManagedReviewsAndTrashLink,
 } from "../managed/navigation"; // DG-56, DG-76
 import { ExplorerRailItem } from "../explorer/explorer-button"; // DG-153
 
@@ -75,8 +73,7 @@ export function RailNav({
             data-slot="nav-final"
             className="shrink-0 border-t border-sidebar-border pt-2"
           >
-            <ManagedReviewsLink />
-            <ManagedTrashLink />
+            <ManagedReviewsAndTrashLink />
           </SidebarMenu>
         ) : null}
       </SidebarGroupContent>

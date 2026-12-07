@@ -25,6 +25,7 @@ export const LINK_LABELS = {
     projects: "Projects",
     design: "Design",
     reviews: "Reviews",
+    "reviews-and-trash": "Reviews & Trash",
     review: "Review",
     "folder-review": "Folder review",
     publication: "Published version",

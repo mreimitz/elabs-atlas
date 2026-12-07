@@ -25,7 +25,7 @@ import {
 import { navigate } from "../routes/use-hash";
 import { isManagedApiError, managedErrorMessage } from "./client";
 import { ASSET_KINDS, kindLabel, kindListIcon } from "./asset-kinds";
-import { PageEmptyState, PageGrid } from "./page-grid";
+import { PageEmptyState } from "./page-grid";
 import { createPager, usePager } from "./pager";
 import type { DeletedDocument, DeletedFolder, Page } from "./guards";
 import { PersonAvatar } from "./person-avatar";
@@ -144,7 +144,7 @@ function KindIcon({ kind }: { kind: DeletedDocument["kind"] }) {
   return <Icon aria-hidden="true" className="size-5 shrink-0" />;
 }
 
-export function ManagedTrashPage() {
+export function TrashContents() {
   const pager = useMemo(
     () =>
       createPager<DeletedDocument>((cursor, signal) =>
@@ -281,11 +281,11 @@ export function ManagedTrashPage() {
   };
 
   return (
-    <PageGrid data-slot="managed-trash" columnClassName="gap-4">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-title">{TRASH_LABELS.title}</h1>
-        <Text tone="muted">{TRASH_LABELS.description}</Text>
-      </header>
+    <div
+      data-slot="managed-trash"
+      className="flex min-w-0 shrink-0 flex-col gap-4"
+    >
+      <Text tone="muted">{TRASH_LABELS.description}</Text>
       <div
         className="flex flex-wrap items-center gap-2"
         role="search"
@@ -590,6 +590,6 @@ export function ManagedTrashPage() {
           {status === "loading" ? TRASH_LABELS.moreLoading : TRASH_LABELS.more}
         </Button>
       ) : null}
-    </PageGrid>
+    </div>
   );
 }

@@ -202,6 +202,7 @@ const STEP_PARAM = "step";
 const MANAGED_DOC_PREFIX = "m/doc/";
 const MANAGED_TRASH = "m/trash";
 const MANAGED_REVIEWS = "m/reviews";
+const MANAGED_REVIEWS_AND_TRASH = "m/reviews-and-trash";
 const MANAGED_PROJECTS = "m/projects";
 const MANAGED_DESIGN = "m/design";
 /** DG-325: the Design area's sections, as `#m/design/<section>[/<id>]` names them. */
@@ -306,6 +307,7 @@ export type Route =
    */
   | { kind: "managed"; view: "document"; id: string }
   | { kind: "managed"; view: "trash" }
+  | { kind: "managed"; view: "reviews-and-trash" }
   /** DG-76: `#m/reviews` (proposals list) and `#m/review/<uuid>` (one proposal's review). */
   | { kind: "managed"; view: "reviews" }
   /** DG-261: `#m/projects`, the Projects board (Public › Projects). */
@@ -492,6 +494,8 @@ export function parseRoute(hash: string): Route {
     return { kind: "managed", view: "trash" };
   if (managedRoutes && head === MANAGED_REVIEWS)
     return { kind: "managed", view: "reviews" };
+  if (managedRoutes && head === MANAGED_REVIEWS_AND_TRASH)
+    return { kind: "managed", view: "reviews-and-trash" };
   if (managedRoutes && head === MANAGED_PROJECTS)
     return { kind: "managed", view: "projects" };
   if (
@@ -753,6 +757,8 @@ export function toHash(route: Route): string {
           return `#${MANAGED_TRASH}`;
         case "reviews":
           return `#${MANAGED_REVIEWS}`;
+        case "reviews-and-trash":
+          return `#${MANAGED_REVIEWS_AND_TRASH}`;
         case "projects":
           return `#${MANAGED_PROJECTS}`;
         case "design":

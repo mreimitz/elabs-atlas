@@ -145,7 +145,7 @@ After a delete, focus moves to the next item (else the previous one); after Rena
 returns to the item.
 
 **Tab order.** The explorer's tab order is its page order: the header's close button (×), the
-tree (Home, the search, the library tree, Reviews and Trash) and its sash, then the toolbar (the
+tree (search and the library tree) and its sash, then the toolbar (the
 path, New, the view and panel switches), then the browser, then the details panel (with its
 divider before it); after the details `Tab` goes back to the close button. On a phone the order is the
 close button, the toolbar (Folders, New, Details, the path), then the browser; the tree and the

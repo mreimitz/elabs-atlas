@@ -253,8 +253,8 @@ export function ReviewsList({
     <div
       data-slot="reviews-list"
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-3 border-border min-[900px]:border-e min-[900px]:pe-3",
-        hidden && "max-[899px]:hidden",
+        "flex min-h-0 min-w-0 flex-col gap-3 border-border @min-[50rem]/reviews:border-e @min-[50rem]/reviews:pe-3",
+        hidden && "@max-[50rem]/reviews:hidden",
       )}
     >
       <Tabs

@@ -24,6 +24,7 @@ export const NAV_LABELS = {
   catalog: "Catalog",
   trash: "Trash",
   reviews: "Reviews",
+  reviewsAndTrash: "Reviews & Trash",
   /** DG-325: the Design area's entry beside Reviews (RS-27 decision H1). */
   design: "Design",
   restricted: "Restricted folder",

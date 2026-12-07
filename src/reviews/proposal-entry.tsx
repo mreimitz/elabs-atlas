@@ -230,14 +230,14 @@ function EntryColumns({
         aria-label={label}
         role="region"
         // A step into the gap at the start, given back as padding: room for a focus ring there.
-        className="-ms-1 flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto ps-1 pe-1 max-[899px]:ms-0 max-[899px]:shrink-0 max-[899px]:overflow-visible max-[899px]:px-0"
+        className="flex min-h-0 min-w-0 shrink-0 flex-col gap-4 @min-[50rem]/reviews:-ms-1 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:px-1"
       >
         {entry}
       </div>
       <aside
         data-slot="reviews-side"
         aria-label={REVIEWS_MODAL_LABELS.decision}
-        className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-border max-[899px]:shrink-0 max-[899px]:overflow-visible max-[899px]:border-t max-[899px]:pt-3 min-[900px]:border-s min-[900px]:ps-4"
+        className="flex min-h-0 min-w-0 shrink-0 flex-col gap-4 border-border @max-[50rem]/reviews:border-t @max-[50rem]/reviews:pt-3 @min-[50rem]/reviews:overflow-y-auto @min-[50rem]/reviews:border-s @min-[50rem]/reviews:ps-4"
       >
         {side}
       </aside>

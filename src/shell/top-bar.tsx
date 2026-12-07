@@ -249,6 +249,7 @@ const TOP_BAR_LABELS = {
   diagram: "Diagram",
   trash: "Trash",
   reviews: "Reviews", // DG-76
+  "reviews-and-trash": "Reviews & Trash",
   projects: "Projects", // DG-261
   design: "Design", // DG-325
   review: "Review",

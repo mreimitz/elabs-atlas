@@ -1,6 +1,6 @@
 /**
- * DG-200 milestones 1 and 6: Home and Trash share one page grid (one left edge, one maximum
- * width; Reviews became a modal in DG-215), the empty state is one component, and the Reviews list groups its rows by
+ * DG-200 milestones 1 and 6: Home and Reviews & Trash share one page grid (one left edge and
+ * maximum width), the empty state is one component, and the Reviews list groups its rows by
  * folder or diagram with a count and shows no "No description" line. Static markup only.
  */
 import assert from "node:assert/strict";
@@ -65,11 +65,11 @@ const ui = (
 ).module;
 ui.configureManaged({});
 
-function render(element) {
+function render(element, session = managedSession()) {
   return renderToStaticMarkup(
     h(
       ui.GateSessionProvider,
-      { value: managedSession() },
+      { value: session },
       h(
         ui.SidebarProvider,
         { open: true, onOpenChange() {} },
@@ -92,22 +92,50 @@ function grid(html) {
   return { outer: cls(outer), column: cls(column) };
 }
 
-test("Home and Trash render the same page grid", () => {
+test("Home and both Reviews & Trash tabs render the same page grid", () => {
   const home = grid(render(h(ui.ManagedHome)));
-  const trash = grid(render(h(ui.ManagedTrashPage)));
-  assert.deepEqual(trash.outer, home.outer);
-  for (const token of ["mx-auto", "w-full", ui.PAGE_GRID_COLUMN])
-    assert.ok(trash.column.includes(token), token);
-  assert.ok(home.column.includes("max-w-7xl"));
-  assert.equal(
-    trash.column.find((c) => c.startsWith("max-w-")),
-    home.column.find((c) => c.startsWith("max-w-")),
-  );
+  for (const tab of ["reviews", "trash"]) {
+    const html = render(h(ui.ManagedReviewsAndTrashPage, { tab }));
+    const views = grid(html);
+    assert.deepEqual(views.outer, home.outer);
+    for (const token of ["mx-auto", "w-full", ui.PAGE_GRID_COLUMN])
+      assert.ok(views.column.includes(token), token);
+    assert.ok(home.column.includes("max-w-7xl"));
+    assert.equal(
+      views.column.find((c) => c.startsWith("max-w-")),
+      home.column.find((c) => c.startsWith("max-w-")),
+    );
+    const selected = tab === "reviews" ? "Reviews" : "Trash";
+    assert.match(
+      html,
+      new RegExp(`aria-selected="true"[^>]*>${selected}</button>`),
+    );
+    assert.match(html, /<h1[^>]*>Reviews &amp; Trash<\/h1>/);
+  }
 });
 
-// DG-215: Reviews is a modal over the page on screen, not a page of its own, so its address
-// draws no page (and no second page grid) under the modal.
-test("the Reviews address draws no page of its own", () => {
+test("the workspace page offers only tabs the session can read", () => {
+  const refused = { allowed: false, reason: "forbidden" };
+  for (const [tab, action, available] of [
+    ["reviews", "proposal.read", "Trash"],
+    ["trash", "document.deleted.read", "Reviews"],
+  ]) {
+    const html = render(
+      h(ui.ManagedReviewsAndTrashPage, { tab }),
+      managedSession({ [action]: refused }),
+    );
+    assert.equal(
+      (html.match(/role="tab"[^>]*>(Reviews|Trash)<\/button>/g) ?? []).length,
+      1,
+    );
+    assert.match(
+      html,
+      new RegExp(`aria-selected="true"[^>]*>${available}</button>`),
+    );
+  }
+});
+
+test("legacy contextual review addresses draw no page underneath the dialog", () => {
   for (const selection of [
     null,
     { kind: "proposal", id: "p1" },

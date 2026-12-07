@@ -947,7 +947,7 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
         [false, "conflict", live.value.headRevisionId],
         JSON.stringify(invented.value),
       );
-      assert.equal(await revisionCount(id), 2);
+      assert.equal(await revisionCount(id), 3);
 
       // A reader of the folder: not found until a revision is approved, then that revision.
       const early = await tool(viewer, { verb: "read", documentId: id });

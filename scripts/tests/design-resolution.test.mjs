@@ -7,9 +7,15 @@ import {
   checkDesignApproval,
   clearDesignResolutionCache,
   effectivePair,
+  followerIndex,
+  impactIndexes,
+  loadDesignEntries,
+  loadVisitedIndex,
   presentResolution,
   recordApprovalDesigns,
   resolvePublications,
+  resolveSubject,
+  subjectData,
 } from "../../server/managed/design-resolution.mjs";
 import {
   approvedTemplateVersion,
@@ -230,6 +236,434 @@ test("500 stories resolve in a fixed number of reads, the design readability onc
     }),
     { code: "invalid-input" },
   );
+});
+
+const recordOf = (row, name, version) => ({
+  documentId: row.documentId,
+  publicationId: row.publicationId,
+  name,
+  version,
+});
+
+/** A theme and a story design that uses it, each released `releases` times (1.0.0, 1.1.0, ...). */
+async function releasedWorld(releases) {
+  clearDesignResolutionCache();
+  const w = world();
+  const themes = [];
+  const designs = [];
+  for (let n = 0; n < releases; n++) {
+    const version = `1.${n}.0`;
+    themes.push(
+      w.publish("theme", themeAt(version), {
+        documentId: themes[0]?.documentId,
+      }),
+    );
+    designs.push(
+      w.publish("story-template", await design(version), {
+        documentId: designs[0]?.documentId,
+        record: { theme: recordOf(themes[n], "corporate", version) },
+      }),
+    );
+  }
+  w.defaults.push(
+    { kind: "theme", documentId: themes[0].documentId },
+    { kind: "story-template", documentId: designs[0].documentId },
+  );
+  const reader = w.publish("story", story(), {
+    record: {
+      template: recordOf(designs[0], "house", "1.0.0"),
+      theme: recordOf(themes[0], "corporate", "1.0.0"),
+    },
+  });
+  return { w, themes, designs, reader };
+}
+
+test("the number of releases adds no permission decisions for a reader or an approval", async () => {
+  const { w, themes, designs, reader } = await releasedWorld(30);
+  const counted = (refused = new Set()) => {
+    const asked = [];
+    return {
+      asked,
+      readable: async ({ publicationId }) => {
+        asked.push(publicationId);
+        return !refused.has(publicationId);
+      },
+    };
+  };
+  const read = async (publicationId, readable) =>
+    (
+      await resolvePublications(w.tx, {
+        publicationIds: [publicationId],
+        readable,
+        tenantId: TENANT,
+      })
+    ).get(publicationId);
+  const newest = [themes[29].publicationId, designs[29].publicationId];
+
+  const story30 = counted();
+  const shown = await read(reader.publicationId, story30.readable);
+  assert.equal(shown.design.version, "1.29.0");
+  assert.equal(shown.theme.version, "1.29.0");
+  assert.deepEqual(story30.asked.sort(), [...newest].sort());
+
+  const design30 = counted();
+  await read(designs[29].publicationId, design30.readable);
+  assert.deepEqual(design30.asked.sort(), [...newest].sort());
+
+  const approval = counted();
+  await recordApprovalDesigns(w.tx, {
+    kind: "story",
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    text: story(),
+    readable: approval.readable,
+    tenantId: TENANT,
+  });
+  assert.equal(w.written.theme.at(-1).version, "1.29.0");
+  assert.deepEqual(approval.asked.sort(), [...newest].sort());
+
+  const release = counted();
+  await effectivePair(w.tx, {
+    kind: "theme",
+    documentId: themes[0].documentId,
+    manifest: YAML.parse(themeAt("1.30.0")),
+    readable: release.readable,
+    tenantId: TENANT,
+  });
+  assert.deepEqual(release.asked.sort(), [...newest].sort());
+
+  const impact = counted();
+  const subject = {
+    kind: "story",
+    data: { template: "house" },
+    records: w.records.get(reader.publicationId),
+    publicationId: reader.publicationId,
+  };
+  const indexes = await impactIndexes(
+    w.tx,
+    await loadDesignEntries(w.tx, TENANT),
+    {
+      kind: "theme",
+      documentId: themes[0].documentId,
+      manifest: YAML.parse(themeAt("1.30.0")),
+      readable: impact.readable,
+      subjects: [subject],
+    },
+  );
+  assert.equal(
+    resolveSubject(subject, indexes.current).theme.version,
+    "1.29.0",
+  );
+  assert.equal(
+    resolveSubject(subject, indexes.proposed).theme.version,
+    "1.30.0",
+  );
+  assert.deepEqual([...new Set(impact.asked)].sort(), [...newest].sort());
+
+  // A version the reader may not read is asked, refused and never used; the next one is.
+  const without = counted(
+    new Set([themes[29].publicationId, themes[28].publicationId]),
+  );
+  const older = await read(reader.publicationId, without.readable);
+  assert.equal(older.theme.version, "1.27.0");
+  assert.equal(older.theme.publicationId, themes[27].publicationId);
+  assert.deepEqual(
+    without.asked.sort(),
+    [...newest, themes[28].publicationId, themes[27].publicationId].sort(),
+  );
+
+  // A reader who may read no version of the theme is asked for each one, once, as before: every
+  // refusal leaves the next version as a candidate.
+  const none = counted(new Set(themes.map((row) => row.publicationId)));
+  const bare = await read(reader.publicationId, none.readable);
+  assert.equal(bare.theme.name, "base");
+  assert.equal(none.asked.length, themes.length + 1);
+});
+
+test("a result is the one over every readable version, in generated worlds", async () => {
+  // mulberry32: the same worlds in every run.
+  let seed = 20261207;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (n) => Math.floor(random() * n);
+  const pick = (list) => list[below(list.length)];
+  const chance = (p) => random() < p;
+  const VERSIONS = ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "2.1.0", "3.0.0"];
+  const seen = {
+    heldBack: 0,
+    problems: 0,
+    refused: 0,
+    pin: 0,
+    parent: 0,
+    indexed: 0,
+    document: 0,
+    documentDefault: 0,
+  };
+  const sample = await sampleDesign();
+  for (let round = 0; round < 24; round++) {
+    clearDesignResolutionCache();
+    const w = world();
+    const rows = { theme: [], "story-template": [], "document-design": [] };
+    const release = (kind, name, documentId, text, version, record) => {
+      const row = w.publish(kind, text, { documentId, record });
+      rows[kind].push({ ...row, name, version });
+    };
+    const recordFor = (kind, names) => {
+      const name = pick(names);
+      const of = rows[kind].filter((row) => row.name === name);
+      const row = of.length && chance(0.7) ? pick(of) : null;
+      return row ? recordOf(row, row.name, row.version) : undefined;
+    };
+    // Themes: "root" extends base, "corporate" extends root or base, "deep" extends corporate.
+    for (const [name, parents] of [
+      ["root", [null]],
+      ["corporate", ["root", "root", null, "missing"]],
+      ["deep", ["corporate"]],
+    ]) {
+      const documents = [randomUUID(), randomUUID()];
+      for (const version of VERSIONS.filter(() => chance(0.7))) {
+        const parent = pick(parents);
+        release(
+          "theme",
+          name,
+          chance(0.85) ? documents[0] : documents[1],
+          YAML.stringify({
+            ...theme,
+            theme: name,
+            version,
+            extends: parent ?? "base",
+            brand: {
+              ...theme.brand,
+              accent: `#${below(0xffffff).toString(16).padStart(6, "0")}`,
+            },
+          }),
+          version,
+          parent ? { theme: recordFor("theme", [parent]) } : undefined,
+        );
+      }
+    }
+    for (const name of ["house", "other"]) {
+      const documentId = randomUUID();
+      for (const version of VERSIONS.filter(() => chance(0.7))) {
+        const link = pick(["corporate", "deep", "root", "missing", null]);
+        const { theme: _theme, ...rest } = sample;
+        release(
+          "story-template",
+          name,
+          documentId,
+          YAML.stringify({
+            ...rest,
+            template: name,
+            version,
+            ...(link ? { theme: link } : {}),
+            ...(link && chance(0.2) ? { "theme-version": pick(VERSIONS) } : {}),
+          }),
+          version,
+          { theme: recordFor("theme", [link ?? "root"]) },
+        );
+      }
+    }
+    for (const name of ["paper", "letter"]) {
+      const documentId = randomUUID();
+      for (const version of VERSIONS.filter(() => chance(0.7))) {
+        // A document design always names its theme.
+        const link = pick(["corporate", "deep", "root", "missing", "base"]);
+        release(
+          "document-design",
+          name,
+          documentId,
+          YAML.stringify({
+            design: name,
+            version,
+            family: "whitepaper",
+            label: name,
+            overrides: {
+              document: {
+                band: `#${below(0xffffff).toString(16).padStart(6, "0")}`,
+              },
+            },
+            theme: link,
+            ...(chance(0.2) ? { "theme-version": pick(VERSIONS) } : {}),
+          }),
+          version,
+          { theme: recordFor("theme", [link]) },
+        );
+      }
+    }
+    const KINDS = Object.keys(rows);
+    for (const kind of KINDS)
+      if (rows[kind].length && chance(0.7))
+        w.defaults.push({ kind, documentId: pick(rows[kind]).documentId });
+    const subjects = [];
+    for (let i = 0; i < 4; i++) {
+      const name = pick(["house", "other", null]);
+      subjects.push(
+        w.publish(
+          "story",
+          story(
+            name
+              ? `template: ${name}\n${chance(0.2) ? `template-version: ${pick(VERSIONS)}\n` : ""}`
+              : "",
+          ),
+          {
+            record: {
+              template: recordFor("story-template", [name ?? "house"]),
+              theme: recordFor("theme", ["corporate", "deep", "root"]),
+            },
+          },
+        ),
+      );
+      const paper = pick(["paper", "letter", null]);
+      subjects.push(
+        w.publish(
+          "doc",
+          `---\ntitle: Note\n${paper ? `design: ${paper}\n` : ""}${paper && chance(0.2) ? `design-version: ${pick(VERSIONS)}\n` : ""}---\n\n# Note\n`,
+          {
+            record: {
+              design: recordFor("document-design", [paper ?? "paper"]),
+              theme: recordFor("theme", ["corporate", "deep", "root"]),
+            },
+          },
+        ),
+      );
+      const link = pick(["corporate", "deep", "root", null]);
+      subjects.push(
+        w.publish("diagram", `${link ? `theme: ${link}\n` : ""}nodes: []\n`, {
+          record: { theme: recordFor("theme", [link ?? "root"]) },
+        }),
+      );
+    }
+    for (const kind of KINDS)
+      if (rows[kind].length) subjects.push(pick(rows[kind]), pick(rows[kind]));
+    const share = pick([0, 0.2, 0.6, 1]);
+    const refused = new Set(
+      Object.values(rows)
+        .flat()
+        .filter(() => chance(share))
+        .map((row) => row.publicationId),
+    );
+    const readable = async ({ publicationId }) => !refused.has(publicationId);
+    for (const view of ["live", "as-approved"]) {
+      const asOne = await resolvePublications(w.tx, {
+        publicationIds: subjects.map((s) => s.publicationId),
+        view,
+        readable,
+        tenantId: TENANT,
+      });
+      const texts = await w.tx.designRecords.revisionTexts(
+        subjects.map((s) => s.revisionId),
+      );
+      for (const s of subjects) {
+        const subject = {
+          kind: s.kind,
+          data: subjectData(s.kind, texts.get(s.revisionId)),
+          records: w.records.get(s.publicationId) ?? null,
+          publicationId: s.publicationId,
+        };
+        assert.ok(subject.data, `a valid ${s.kind}`);
+        // Every version of every name the subject reaches, as before.
+        const all = resolveSubject(
+          subject,
+          await loadVisitedIndex(w.tx, {
+            readable: async (p) => readable(p),
+            tenantId: TENANT,
+            subjects: [subject],
+          }),
+          { view },
+        );
+        const alone = (
+          await resolvePublications(w.tx, {
+            publicationIds: [s.publicationId],
+            view,
+            readable,
+            tenantId: TENANT,
+          })
+        ).get(s.publicationId);
+        assert.deepEqual(alone, all, `round ${round}, ${s.kind}, ${view}`);
+        assert.deepEqual(asOne.get(s.publicationId), all);
+        for (const { publicationId } of refused)
+          assert.ok(
+            publicationId === s.publicationId ||
+              !JSON.stringify(alone.chain).includes(publicationId),
+            "no refused version in a result",
+          );
+        for (const link of all.chain) {
+          if (link.rule !== "own") assert.ok(!refused.has(link.publicationId));
+          if (link.heldBack) seen.heldBack += 1;
+          if (link.rule === "pin") seen.pin += 1;
+          if (link.layer === "parent") seen.parent += 1;
+          if (
+            s.kind === "doc" &&
+            link.kind === "document-design" &&
+            link.publicationId
+          )
+            seen[subject.data.design ? "document" : "documentDefault"] += 1;
+        }
+        if (all.problems.length) seen.problems += 1;
+      }
+    }
+    if (refused.size) seen.refused += 1;
+    // The index itself, which an impact report resolves its followers with, holds none either.
+    const manifests = await w.tx.designRecords.revisionTexts(
+      subjects.map((s) => s.revisionId),
+    );
+    const { index } = await followerIndex(
+      w.tx,
+      await loadDesignEntries(w.tx, TENANT),
+      {
+        readable,
+        subjects: subjects.map((s) => ({
+          kind: s.kind,
+          data: subjectData(s.kind, manifests.get(s.revisionId)),
+          records: w.records.get(s.publicationId) ?? null,
+          publicationId: s.publicationId,
+        })),
+      },
+    );
+    for (const row of Object.values(rows).flat())
+      for (const entry of index.publications(row.kind, row.name)) {
+        assert.ok(!refused.has(entry.publicationId), "no refused version");
+        seen.indexed += 1;
+      }
+  }
+  for (const [what, count] of Object.entries(seen))
+    assert.ok(count >= 10, `the worlds cover ${what} (${count})`);
+});
+
+test("a subject resolves the same alone and after another that uses a tied version", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  w.publish("theme", themeAt("1.0.0"));
+  // Equal in value, spelled differently: which one is followed depends on the order of the list.
+  const first = w.publish("story-template", await design("1.0.0-1"));
+  const second = w.publish("story-template", await design("1.0.0-01"), {
+    documentId: first.documentId,
+  });
+  const pinned = (version) =>
+    w.publish(
+      "story",
+      story(`template: house\ntemplate-version: ${version}\n`),
+    );
+  const pins = [pinned("1.0.0-1"), pinned("1.0.0-01")];
+  const follower = w.publish("story", story());
+  const read = async (...rows) =>
+    (
+      await resolvePublications(w.tx, {
+        publicationIds: rows.map((row) => row.publicationId),
+        view: "live",
+        readable: async () => true,
+        tenantId: TENANT,
+      })
+    ).get(follower.publicationId).design.publicationId;
+  const alone = await read(follower);
+  assert.ok([first.publicationId, second.publicationId].includes(alone));
+  for (const order of [pins, [...pins].reverse(), [pins[0]], [pins[1]]])
+    assert.equal(await read(...order, follower), alone);
 });
 
 test("the as-approved view keeps the recorded theme while the live view follows a minor", async () => {

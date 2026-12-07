@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import YAML from "yaml";
 import { NAME, templateWorld } from "./template-versions-fixture.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import {
   clearDesignResolutionCache,
@@ -20,7 +22,11 @@ import {
  * - Resolving 500 story publications takes a fixed number of queries, whatever the count
  *   (one statement per record kind per batch), and fewer when the facts are cached.
  * - GET /api/v1/story-contract (what the MCP tool story verb contract calls) serves the template's
- *   effective theme, live, and no value of a theme the reader may not read.
+ *   effective theme, live, and no value of a theme the reader may not read: not of a single
+ *   version either, when readable and unreadable versions of one name follow each other, when
+ *   access is withdrawn or when a theme is deleted.
+ * - After 32 releases each of a theme, a story design and a document design, an ordinary reader
+ *   still gets the contract, and a new story and a new document can still be approved.
  * - A story that switches to another template follows that template's latest: the template
  *   version its previous publication recorded applies only to the template it was recorded for.
  *
@@ -40,14 +46,18 @@ const themeText = (version, accent) =>
   YAML.stringify({ ...THEME, version, brand: { ...THEME.brand, accent } });
 const everyone = async () => true;
 
-/** Writes a publication of the document's head revision as an approval leaves it. */
-async function publishStored(tx, actor, documentId) {
+/**
+ * Writes a publication of the head revision of `submittedId` (the document itself, or a private
+ * draft copied from it) as an approval leaves it.
+ */
+async function publishStored(tx, actor, documentId, submittedId = documentId) {
   const audit = () => ({
     actorId: actor.id,
     action: "theme-resolution.fixture",
     requestId: randomUUID(),
   });
   const doc = await tx.documents.get(documentId);
+  const { headRevisionId } = await tx.documents.get(submittedId);
   const number =
     Number(
       (
@@ -60,8 +70,8 @@ async function publishStored(tx, actor, documentId) {
   const proposal = await tx.proposals.insert({
     tenantId,
     targetDocumentId: documentId,
-    submittedDocumentId: documentId,
-    submittedRevisionId: doc.headRevisionId,
+    submittedDocumentId: submittedId,
+    submittedRevisionId: headRevisionId,
     expectedPublicationId: doc.publicationId ?? null,
     authorId: actor.id,
     submittedTitle: doc.title,
@@ -82,8 +92,8 @@ async function publishStored(tx, actor, documentId) {
     tenantId,
     documentId,
     number,
-    revisionDocumentId: documentId,
-    revisionId: doc.headRevisionId,
+    revisionDocumentId: submittedId,
+    revisionId: headRevisionId,
     proposalId: proposal.id,
     authorId: actor.id,
     approverId: actor.id,
@@ -114,14 +124,18 @@ const publishing = (store, actor, documentId) =>
         { cause: error },
       );
     });
-const stored = (tx, actor, folderId, kind, title, text) =>
+const stored = (tx, actor, folderId, kind, title, text, origin = null) =>
   tx.documents.createWithRevision({
     folderId,
     ownerId: actor.id,
     title,
     kind,
-    visibility: "shared",
+    visibility: origin ? "private" : "shared",
+    origin,
     revision: {
+      ...(origin
+        ? { reviewBasePublicationId: origin.sourcePublicationId }
+        : {}),
       sourceBytes: Buffer.from(text),
       actorId: actor.id,
       valid: true,
@@ -332,6 +346,333 @@ test("the story contract serves no value of a theme the reader may not read", as
     read.json.theme.effective.light.roles["brand.accent"],
     "#ABCDEF",
   );
+});
+
+test("versions a reader may not read give nothing, between readable ones, withdrawn or deleted", async (t) => {
+  const w = await templateWorld(t);
+  const { owner, author, stranger, brand, hidden, store, db } = w;
+  // Two documents carry the theme name: the Author and the Owner read the Brand folder's, only
+  // the Stranger the Hidden folder's.
+  const places = {
+    brand: { who: owner, folder: brand },
+    hidden: { who: stranger, folder: hidden },
+  };
+  const released = [];
+  const release = async (place, version, accent) => {
+    const { who, folder } = places[place];
+    const text = themeText(version, accent);
+    if (!places[place].id)
+      places[place].id = (
+        await store.transaction((tx) =>
+          stored(tx, who.actor, folder.id, "theme", "Corporate", text),
+        )
+      ).id;
+    else
+      await store.transaction(async (tx) => {
+        const doc = await tx.documents.get(places[place].id);
+        await tx.documents.append({
+          documentId: doc.id,
+          expectedHeadRevisionId: doc.headRevisionId,
+          expectedVersion: doc.version,
+          revision: {
+            sourceBytes: Buffer.from(text),
+            actorId: who.actor.id,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+            reviewBasePublicationId: doc.publicationId,
+          },
+          audit: {
+            actorId: who.actor.id,
+            action: "theme-resolution.fixture",
+            requestId: randomUUID(),
+          },
+        });
+      });
+    const { id } = await publishing(store, who.actor, places[place].id);
+    released.push({ place, version, accent, id });
+    return id;
+  };
+  /** The Author's contract uses `version`, and holds nothing of any version in `unread`. */
+  const serves = async (version, unread) => {
+    const served = await w.get(
+      author,
+      `/api/v1/story-contract?template=${NAME}`,
+    );
+    assert.equal(served.status, 200, served.body);
+    const { theme } = served.json;
+    const expected = released.find((r) => r.version === version);
+    assert.equal(theme.theme.publicationId, expected?.id ?? null);
+    assert.equal(theme.theme.name, expected ? "corporate" : "base");
+    if (expected) {
+      assert.equal(theme.theme.version, version);
+      assert.equal(
+        theme.effective.light.roles["brand.accent"],
+        expected.accent,
+      );
+    }
+    assert.deepEqual(
+      theme.problems.map((p) => [p.code, p.name]),
+      expected ? [] : [["theme-not-found", "corporate"]],
+    );
+    for (const r of released.filter(unread)) {
+      assert.ok(!served.body.includes(r.id), `no id of ${r.version}`);
+      assert.ok(
+        !served.body.toUpperCase().includes(r.accent),
+        `no value of ${r.version}`,
+      );
+      assert.ok(
+        !JSON.stringify(theme).includes(`"${r.version}"`),
+        `no mention of ${r.version}`,
+      );
+    }
+    return theme;
+  };
+  const ofHidden = (r) => r.place === "hidden";
+  const ofBrand = (r) => r.place === "brand";
+  const policy = (sql, values) =>
+    db
+      .query(sql, values)
+      .then(() => db.query("UPDATE policy_state SET epoch=epoch+1"));
+
+  await release("brand", "1.1.0", "#A10001");
+  const template = await w.createTemplate(
+    author,
+    "House brand",
+    w.manifest("1.0.0", (m) => {
+      m.theme = "corporate";
+    }),
+  );
+  const approvedTemplate = await w.publish(template.id);
+  assert.equal(approvedTemplate.status, 201, approvedTemplate.body);
+
+  // An unreadable version after the readable one, then a readable one after that, and so on.
+  await release("hidden", "1.2.0", "#B20002");
+  await serves("1.1.0", ofHidden);
+  await release("brand", "1.3.0", "#A30003");
+  await serves("1.3.0", ofHidden);
+  await release("hidden", "1.4.0", "#B40004");
+  await release("hidden", "2.2.0", "#B50005");
+  const unread = await serves("1.3.0", ofHidden);
+  // A later major the reader may not read is not reported as held back either.
+  assert.ok(unread.chain.every((link) => !link.heldBack));
+
+  // An approval records what its approver may read.
+  const story = await w.presentation(author, brand.id, "Deck", w.deck("Deck"));
+  const approved = await w.approve(owner, await w.propose(author, story.id));
+  assert.equal(approved.status, 201, approved.body);
+  assert.deepEqual(
+    (
+      await db.query(
+        "SELECT theme_publication_id,theme_version FROM content_theme_publications WHERE publication_id=$1",
+        [(await w.record(story.id)).publicationId],
+      )
+    ).rows,
+    [
+      {
+        theme_publication_id: released.find((r) => r.version === "1.3.0").id,
+        theme_version: "1.3.0",
+      },
+    ],
+  );
+
+  // Granted, the Hidden versions count; withdrawn, they are gone again.
+  await w.grant(hidden, author, "reader");
+  const granted = await serves("1.4.0", () => false);
+  assert.ok(granted.chain.some((link) => link.heldBack));
+  await policy(
+    "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+    [hidden.id, author.actor.objectId],
+  );
+  await serves("1.3.0", ofHidden);
+
+  // A deleted theme's versions are gone for everyone; the other document's follow the same rule.
+  await w.grant(hidden, author, "reader");
+  const trash = (place) =>
+    store.transaction(async (tx) => {
+      const { who, id } = places[place];
+      await tx.query(
+        "UPDATE documents SET deleted_at=clock_timestamp(),version=version+1 WHERE id=$1",
+        [id],
+      );
+      await tx.audit.append({
+        actorId: who.actor.id,
+        action: "theme-resolution.fixture",
+        requestId: randomUUID(),
+        resourceId: id,
+        resourceVersion: (await tx.documents.get(id)).version,
+      });
+    });
+  await trash("hidden");
+  await serves("1.3.0", ofHidden);
+  await trash("brand");
+  await serves(null, (r) => ofHidden(r) || ofBrand(r));
+});
+
+test("designs released 32 times leave their readers and ordinary approvals working", async (t) => {
+  const w = await templateWorld(t);
+  const { owner, author, brand, store } = w;
+  const RELEASES = 32;
+  // The designs live in the Design area, whose administrator releases them.
+  const erin = await w.employee("Erin", [w.adminGroup]);
+  const { children: sections } = await createFolderServices({
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+    directory: w.directory,
+  }).ensureDesignArea({ actor: erin.actor, requestId: randomUUID() });
+  // Without pictures: a save refuses a picture the tenant does not hold.
+  const { artwork: _artwork, logos: _logos, ...plainTheme } = THEME;
+  const designs = [
+    [
+      "theme",
+      "design-themes",
+      "Corporate",
+      (version) => YAML.stringify({ ...plainTheme, version }),
+    ],
+    [
+      "story-template",
+      "design-stories",
+      "House brand",
+      (version) =>
+        w.manifest(version, (m) => {
+          m.theme = "corporate";
+          m.description = `Release ${version}`;
+        }),
+    ],
+    [
+      "document-design",
+      "design-documents",
+      "Whitepaper",
+      (version) =>
+        YAML.stringify({
+          design: "whitepaper",
+          version,
+          theme: "corporate",
+          family: "whitepaper",
+          label: `Whitepaper ${version}`,
+        }),
+    ],
+  ];
+  // Every release is proposed from a private draft copied from the one before it, as the Design
+  // area does, so the newest version's copy history is as long as its number of releases. All
+  // but the last are written directly, for speed.
+  const released = {};
+  for (const [kind, slot, title, text] of designs)
+    await store.transaction(async (tx) => {
+      const folderId = sections[slot].id;
+      const design = await stored(
+        tx,
+        erin.actor,
+        folderId,
+        kind,
+        title,
+        text("1.0.0"),
+      );
+      let publication = await publishStored(tx, erin.actor, design.id);
+      for (let n = 1; n < RELEASES - 1; n++) {
+        const draft = await stored(
+          tx,
+          erin.actor,
+          folderId,
+          kind,
+          `${title} (draft)`,
+          text(`1.${n}.0`),
+          {
+            sourceDocumentId: design.id,
+            sourcePublicationId: publication.id,
+            sourceRevisionId: publication.revisionId,
+          },
+        );
+        publication = await publishStored(tx, erin.actor, design.id, draft.id);
+      }
+      released[kind] = { id: design.id, publicationId: publication.id };
+    });
+
+  // The last release of each is a real one: draft, save, proposal and approval.
+  for (const [kind, , , text] of designs) {
+    const { id, publicationId } = released[kind];
+    const draft = await w.post(erin, "/api/v1/design-drafts", {
+      sourcePublicationId: publicationId,
+    });
+    assert.equal(draft.status, 201, `${kind} draft: ${draft.body}`);
+    const { documentId } = draft.json;
+    const before = await w.record(documentId);
+    await w.content.save({
+      actor: erin.actor,
+      documentId,
+      input: {
+        expectedRevisionId: before.headRevisionId,
+        yaml: text(`1.${RELEASES - 1}.0`),
+        schemaVersion: "1",
+        summary: "Next version",
+      },
+      ifMatch: aggregateEtag({
+        tenantId,
+        kind: "document",
+        id: documentId,
+        version: before.version,
+      }),
+      requestId: randomUUID(),
+    });
+    const proposal = await w.review.submit({
+      actor: erin.actor,
+      input: {
+        targetDocumentId: id,
+        submittedDocumentId: documentId,
+        submittedRevisionId: (await w.record(documentId)).headRevisionId,
+        expectedPublicationId: publicationId,
+        summary: "Next version",
+      },
+      requestId: randomUUID(),
+    });
+    const approved = await w.approve(erin, proposal);
+    assert.equal(approved.status, 201, `${kind} approval: ${approved.body}`);
+    released[kind].publicationId = (await w.record(id)).publicationId;
+    assert.notEqual(released[kind].publicationId, publicationId);
+  }
+
+  const served = await w.get(author, `/api/v1/story-contract?template=${NAME}`);
+  assert.equal(served.status, 200, served.body);
+  assert.equal(
+    served.json.publicationId,
+    released["story-template"].publicationId,
+  );
+  assert.equal(
+    served.json.theme.theme.publicationId,
+    released.theme.publicationId,
+  );
+
+  const story = await w.presentation(author, brand.id, "Deck", w.deck("Deck"));
+  const note = (
+    await w.content.create({
+      actor: author.actor,
+      input: {
+        folderId: brand.id,
+        title: "Note",
+        kind: "doc",
+        yaml: "---\ntitle: Note\ndesign: whitepaper\n---\n\n# Note\n",
+        schemaVersion: "1",
+        dependencySelections: [],
+      },
+      requestId: randomUUID(),
+    })
+  ).value;
+  for (const { id } of [story, note]) {
+    const approved = await w.approve(owner, await w.propose(author, id));
+    assert.equal(approved.status, 201, approved.body);
+    const { publicationId } = await w.record(id);
+    const recorded = await w.db.query(
+      "SELECT theme_publication_id FROM content_theme_publications WHERE publication_id=$1",
+      [publicationId],
+    );
+    assert.deepEqual(recorded.rows, [
+      { theme_publication_id: released.theme.publicationId },
+    ]);
+    const read = await w.get(author, `/api/v1/publications/${publicationId}`);
+    assert.equal(read.status, 200, read.body);
+  }
 });
 
 test("resolving 500 stories takes a fixed number of queries", async (t) => {

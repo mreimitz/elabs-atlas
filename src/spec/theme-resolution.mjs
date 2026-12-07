@@ -507,7 +507,8 @@ const problem = (code, link) => ({
  * a draft resolves as it would publish); `approved` the subject's as-approved record (`{ design,
  * theme }` versions, `{ extends }` for a theme); `overrides` a theme-shaped content layer.
  * Options: `defaultTheme` (the tenant default theme's name), `host` (the host's resolution,
- * for an `embedded` diagram or illustration, H12), `view` (`live` or `as-approved`) and `base`.
+ * for an `embedded` diagram or illustration, H12), `view` (`live` or `as-approved`), `base` and
+ * `chainOnly` (`effective` is null: for a caller that only asks which publications are used).
  *
  * Returns `{ effective, theme, design, chain, problems }`: `effective` the merged theme
  * (`mergeThemeLayers`), `theme` `{ name, version, publicationId }` of the nearest theme (base:
@@ -521,6 +522,7 @@ export function resolveTheme(subject, index, options = {}) {
     host = null,
     view = "live",
     base = SHIPPED_BASE,
+    chainOnly = false,
   } = options;
   const kind = subject?.kind;
   const data = isObject(subject?.data) ? subject.data : {};
@@ -740,7 +742,7 @@ export function resolveTheme(subject, index, options = {}) {
   nearest ??= { name: BASE_THEME, version: base.version, publicationId: null };
 
   return {
-    effective: mergeThemeLayers(layers, base, nearest),
+    effective: chainOnly ? null : mergeThemeLayers(layers, base, nearest),
     theme: nearest,
     design,
     chain,

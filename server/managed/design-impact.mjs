@@ -228,7 +228,7 @@ export async function impactReport(
     documentId,
     manifest,
     readable,
-    subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+    subjects,
   });
   const name = indexes.next.name;
   const target = { kind, name, version: manifest.version };
@@ -387,7 +387,7 @@ export async function publishedFollowers(
   try {
     const loaded = await followerIndex(tx, designs, {
       readable,
-      subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+      subjects,
     });
     for (const subject of subjects) {
       const resolution = resolveSubject(subject, loaded, { view: "live" });

@@ -10,12 +10,13 @@
  * (the three record tables in one statement; texts and records only for publications not yet
  * cached), one read of every design publication, one of their texts and records (uncached
  * only), one read of the tenant defaults, and the reader's `publication.read` decision once
- * per design publication the resolution can visit (`loadVisitedIndex`: the default documents,
- * the publications of the names the subjects reach and their theme parents), never per design
- * publication of the tenant. A publication, its revision and its as-approved records are
- * immutable once its approval commits, so what was read of one is cached by publication id
- * (bounded); only readability and the follow rule are evaluated per call. The one exception is
- * the publication an approval is writing: its records are written in its own transaction after
+ * per default document, per version the follow rules choose or report as held back, and per
+ * version refused on the way there (`chosenIndex`). A reader who may read the chosen versions
+ * is asked nothing more however often a design is released; one who may read no version of it
+ * is asked for each. A publication, its revision and its as-approved records are immutable once
+ * its approval commits, so what was read of one is cached by publication id (bounded); only
+ * readability and the follow rule are evaluated per call. The one exception is the publication
+ * an approval is writing: its records are written in its own transaction after
  * the publication row, so `recordApprovalDesigns` drops whatever that transaction cached of it
  * (`forgetPublication`), and a later read loads it with its records.
  *
@@ -34,8 +35,8 @@
  * - `RESOLVER_KIND` the resolver's subject kind of each stored kind.
  * - `subjectData(kind, text)` the front matter (content) or manifest (design kinds) of a text.
  * - `loadVisitedIndex(tx, { readable, tenantId, subjects })` `{ index, defaults, entries }`,
- *   deciding readability only for what resolving `subjects` can visit (`resolvePublications`).
- * - `resolveSubject(subject, loaded, { view })` one subject against a loaded index.
+ *   deciding readability only for what resolving `subjects` can visit, whatever their records.
+ * - `resolveSubject(subject, loaded, { view, chainOnly })` one subject against a loaded index.
  * - `resolvePublications(tx, { publicationIds, view, readable, tenantId })` a Map from
  *   publication id to `EffectiveTheme` (see `presentResolution`), in one batch.
  * - `presentResolution(resolution)` the contract form (no manifests).
@@ -395,6 +396,83 @@ export async function loadVisitedIndex(tx, { readable, tenantId, subjects }) {
   });
 }
 
+/** The names of the default documents' current publications, each only when `may` reads it. */
+async function readableDefaults({ current, chosen }, may) {
+  const nameOf = async (kind) => {
+    const entry = current.get(chosen[kind]);
+    return entry &&
+      entry.kind === kind &&
+      typeof entry.name === "string" &&
+      (await may(entry.publicationId))
+      ? entry.name
+      : null;
+  };
+  return {
+    theme: await nameOf("theme"),
+    storyDesign: await nameOf("story-template"),
+    documentDesign: await nameOf("document-design"),
+  };
+}
+
+/**
+ * The index exactly `subjects` (`[{ kind, data, records, publicationId, view }]`, as
+ * `resolveSubject` takes them) resolve with, over loaded `designs` (`designEntries`). Each
+ * resolves as over every publication the reader may read, but readability is asked only for the
+ * versions the rules choose, best candidate first (as story-templates.mjs `resolveTemplate`
+ * does), so a design's or theme's number of releases adds no decisions for its readers. A
+ * refused version costs one decision: someone who may read none is asked for each. (Every
+ * decision reads that version's whole copy history: deciding all versions of a theme grew with
+ * the square of its releases, until a reader's request passed its read budget.)
+ *
+ * A round resolves the subject with every version not refused yet and decides what it used: the
+ * chosen version of each link and the version reported as `heldBack`. A refused one is left out
+ * and the subject resolves again. A chosen version that is readable is also the choice among all
+ * readable ones, because the rules take the first that fits in a fixed order. The index returned
+ * holds only publications `readable` accepted, so nothing else reaches a result.
+ */
+async function chosenIndex(tx, designs, { readable, subjects }) {
+  const may = memoised(tx, readable);
+  const defaults = await readableDefaults(designs, may);
+  const candidates = designIndexOf(designs.entries, designs.entries, defaults);
+  const refused = new Set();
+  const lists = new Map();
+  /** The versions of `name` not refused yet, best first. */
+  const publications = (kind, name) => {
+    const key = `${kind}\u0000${name}`;
+    if (!lists.has(key))
+      lists.set(key, candidates.index.publications(kind, name));
+    return lists.get(key).filter((entry) => !refused.has(entry.publicationId));
+  };
+  const open = { ...candidates, index: { publications } };
+  const accepted = new Set();
+  for (const { view = "live", ...subject } of subjects)
+    for (let settled = false; !settled;) {
+      settled = true;
+      const used = resolveSubject(subject, open, { view, chainOnly: true });
+      for (const link of used?.chain ?? []) {
+        if (link.rule === "own" || link.rule === "base") continue;
+        const ids = [link.publicationId];
+        // The same-major rule reports the best version of all when its major is greater.
+        if (link.heldBack !== null)
+          ids.push(publications(link.kind, link.name)[0].publicationId);
+        for (const id of ids)
+          if (await may(id)) accepted.add(id);
+          else {
+            refused.add(id);
+            settled = false;
+          }
+        // A farther link depends on this one: never decide a version only a refused one names.
+        if (!settled) break;
+      }
+    }
+  // In the store's order, not the order of acceptance: one subject never reorders another's ties.
+  return designIndexOf(
+    designs.entries,
+    designs.entries.filter((entry) => accepted.has(entry.publicationId)),
+    defaults,
+  );
+}
+
 /** `loadVisitedIndex` over loaded `designEntries`. */
 async function visitedIndex(
   tx,
@@ -408,20 +486,7 @@ async function visitedIndex(
     if (!byName.has(key)) byName.set(key, []);
     byName.get(key).push(entry);
   }
-  const nameOf = async (kind) => {
-    const entry = current.get(chosen[kind]);
-    return entry &&
-      entry.kind === kind &&
-      typeof entry.name === "string" &&
-      (await may(entry.publicationId))
-      ? entry.name
-      : null;
-  };
-  const defaults = {
-    theme: await nameOf("theme"),
-    storyDesign: await nameOf("story-template"),
-    documentDesign: await nameOf("document-design"),
-  };
+  const defaults = await readableDefaults({ current, chosen }, may);
   const readableEntries = new Map();
   const visited = new Set();
   /** The readable publications of `kind` named `name` (each decided once). */
@@ -479,11 +544,15 @@ async function visitedIndex(
 /**
  * Resolves one subject (`{ kind, data, records, publicationId }`, `kind` a stored kind,
  * `records` its as-approved records, or a previous publication's for an approval) against
- * `loaded` (`loadVisitedIndex`): the resolver's result plus `defaults`, the defaults it used
+ * `loaded` (`chosenIndex`, `loadVisitedIndex`): the resolver's result plus `defaults`, the defaults it used
  * (`story-template`, `document-design`, `theme`). Only the records of the links `data` reaches
- * now apply (`subjectApproved`).
+ * now apply (`subjectApproved`). `chainOnly` leaves `effective` null (`resolveTheme`).
  */
-export function resolveSubject(subject, loaded, { view = "live" } = {}) {
+export function resolveSubject(
+  subject,
+  loaded,
+  { view = "live", chainOnly = false } = {},
+) {
   const kind = RESOLVER_KIND[subject.kind];
   if (!kind) return null;
   const data = isObject(subject.data) ? { ...subject.data } : {};
@@ -518,7 +587,7 @@ export function resolveSubject(subject, loaded, { view = "live" } = {}) {
       publicationId: subject.publicationId ?? null,
     },
     loaded.index,
-    { defaultTheme: loaded.defaults.theme, view },
+    { defaultTheme: loaded.defaults.theme, view, chainOnly },
   );
   const themeLinked =
     contentLinks(kind, data).theme ??
@@ -580,30 +649,22 @@ export async function resolvePublications(
     (row) => row.live && RESOLVER_KIND[row.kind],
   );
   const known = await publicationFacts(tx, rows);
-  const loaded = await loadVisitedIndex(tx, {
-    readable,
-    tenantId,
-    subjects: rows.map((row) => ({
-      kind: row.kind,
-      data: known.get(row.publicationId)?.data ?? null,
-    })),
-  });
-  for (const row of rows) {
+  const subjects = rows.map((row) => {
     const fact = known.get(row.publicationId);
-    out.set(
-      row.publicationId,
-      resolveSubject(
-        {
-          kind: row.kind,
-          data: fact?.data ?? null,
-          records: fact?.records ?? null,
-          publicationId: row.publicationId,
-        },
-        loaded,
-        { view },
-      ),
-    );
-  }
+    return {
+      kind: row.kind,
+      data: fact?.data ?? null,
+      records: fact?.records ?? null,
+      publicationId: row.publicationId,
+      view,
+    };
+  });
+  const loaded = await chosenIndex(tx, await designEntries(tx, tenantId), {
+    readable,
+    subjects,
+  });
+  for (const subject of subjects)
+    out.set(subject.publicationId, resolveSubject(subject, loaded, { view }));
   return out;
 }
 
@@ -631,8 +692,8 @@ export async function previousRecords(tx, documentId, number) {
  * view holds that design's major as a named template's does; `recordStoryTemplate` records a
  * named one), and the theme every theme-resolving kind reaches (content_theme_publications: a
  * theme records its parent). Nothing is recorded for base, for an unreadable or missing link,
- * or for a link to the document itself. Readability is decided only for what the subject's
- * resolution can visit (`loadVisitedIndex`). Returns `{ design, theme }` (and `template` when
+ * or for a link to the document itself. Readability is decided only for the versions the
+ * subject's resolution chooses (`chosenIndex`). Returns `{ design, theme }` (and `template` when
  * a default story design was recorded), each the row written or null.
  *
  * Cache: whatever this transaction cached of `publicationId` is dropped when the call ends
@@ -669,21 +730,12 @@ async function recordDesigns(
   if (!RESOLVER_KIND[kind] || !tx.designRecords) return none;
   const records = await previousRecords(tx, documentId, number);
   const data = subjectData(kind, text);
-  const loaded = await loadVisitedIndex(tx, {
+  const subject = { kind, data, records, publicationId };
+  const loaded = await chosenIndex(tx, await designEntries(tx, tenantId), {
     readable,
-    tenantId,
-    subjects: [{ kind, data }],
+    subjects: [subject],
   });
-  const resolution = resolveSubject(
-    {
-      kind,
-      data,
-      records,
-      publicationId,
-    },
-    loaded,
-    { view: "live" },
-  );
+  const resolution = resolveSubject(subject, loaded, { view: "live" });
   if (!resolution) return none;
   const out = { ...none };
   const designLink = resolution.chain.find(
@@ -755,7 +807,7 @@ async function recordDesigns(
  * resolved as approved (null for a first publication), `next` the submitted `manifest`
  * resolved live under the majors the previous publication recorded (for the links it still
  * names). Both resolve over the approver's readable designs (`readable`, decided only for
- * what the two chains can visit), so a refusal's reasons never draw on a layer the
+ * the versions the two chains choose), so a refusal's reasons never draw on a layer the
  * approver may not read. `entries` are every valid design publication, readable or not (the
  * name check).
  */
@@ -769,31 +821,39 @@ export async function effectivePair(
         (entry) => entry.documentId === documentId && entry.current,
       )
     : null;
-  // Readability only for what the two resolutions can visit (production 2026-11-08).
-  const loaded = await visitedIndex(tx, designs, {
-    readable,
-    subjects: [
-      ...(own ? [{ kind, data: own.manifest }] : []),
-      { kind, data: manifest },
-    ],
-  });
-  const resolve = (data, records, view, publicationId = null) =>
-    effectiveManifest(
-      kind,
-      data,
-      resolveSubject({ kind, data, records, publicationId }, loaded, {
-        view,
-      }).effective,
-    );
+  const previous = own
+    ? {
+        kind,
+        data: own.manifest,
+        records: own.records,
+        publicationId: own.publicationId,
+        view: "as-approved",
+      }
+    : null;
   // `next` resolves under the records of the current publication, each only while the
   // submitted manifest still links what it was recorded for.
+  const next = {
+    kind,
+    data: manifest,
+    records: own?.records ?? null,
+    publicationId: null,
+    view: "live",
+  };
+  const loaded = await chosenIndex(tx, designs, {
+    readable,
+    subjects: previous ? [previous, next] : [next],
+  });
+  const resolve = (subject) =>
+    effectiveManifest(
+      kind,
+      subject.data,
+      resolveSubject(subject, loaded, { view: subject.view }).effective,
+    );
   return {
-    previous: own
-      ? resolve(own.manifest, own.records, "as-approved", own.publicationId)
-      : null,
+    previous: previous ? resolve(previous) : null,
     previousVersion: own?.version ?? null,
     previousName: own?.name ?? null,
-    next: resolve(manifest, own?.records ?? null, "live"),
+    next: resolve(next),
     entries: loaded.entries,
   };
 }
@@ -811,9 +871,12 @@ export function designIdentity(kind, text) {
 /** DG-326: the tenant's design publications, for `impactIndexes` and `followerIndex`. */
 export const loadDesignEntries = designEntries;
 
-/** DG-326: the index `subjects` reach, over already loaded `designs`. */
+/**
+ * DG-326: the index `subjects` (with their `records`) resolve with, live, over already loaded
+ * `designs`.
+ */
 export function followerIndex(tx, designs, { readable, subjects }) {
-  return visitedIndex(tx, designs, { readable, subjects });
+  return chosenIndex(tx, designs, { readable, subjects });
 }
 
 /** The as-approved records' key of a design kind's link. */
@@ -844,7 +907,9 @@ const PROPOSED_PUBLICATION = "proposed";
  *   `effectivePair` resolves it;
  * - `followed`, `proposed` with every design's as-approved record of this design's name left
  *   out, which draws what a follower held back on the old major becomes once it moves.
- * Readability is decided as in any resolution: only for what `subjects` can visit, memoised.
+ * `subjects` carry their `records`; each index is for resolving them live, `followed` without
+ * their record of this design's kind (`withoutRecord`). Readability is decided as in any
+ * resolution: only for the versions chosen (`chosenIndex`), memoised.
  * Also returns the design's current entry, `own` (null before its first publication), and its
  * entry as proposed, `next`.
  */
@@ -910,21 +975,26 @@ export async function impactIndexes(
   // One reader for the three, so each publication's decision is asked once.
   const may = async ({ publicationId }) =>
     publicationId === PROPOSED_PUBLICATION || readable({ publicationId });
-  const allSubjects = [...subjects, { kind, data: manifest }];
+  const proposal = { kind, data: manifest, records: own?.records ?? null };
   return {
     own,
     next,
-    current: await visitedIndex(tx, designs, {
+    current: await chosenIndex(tx, designs, {
       readable: may,
-      subjects: own ? [...subjects, { kind, data: own.manifest }] : subjects,
+      subjects: own
+        ? [...subjects, { ...proposal, data: own.manifest }]
+        : subjects,
     }),
-    proposed: await visitedIndex(tx, proposedDesigns, {
+    proposed: await chosenIndex(tx, proposedDesigns, {
       readable: may,
-      subjects: allSubjects,
+      subjects: [...subjects, proposal],
     }),
-    followed: await visitedIndex(tx, followedDesigns, {
+    followed: await chosenIndex(tx, followedDesigns, {
       readable: may,
-      subjects: allSubjects,
+      subjects: subjects.map((subject) => ({
+        ...subject,
+        records: withoutRecord(subject.records, kind),
+      })),
     }),
   };
 }

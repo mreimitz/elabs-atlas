@@ -312,13 +312,13 @@ test("the contract decides readability for the chain it visits, not for every de
     ],
   );
   assert.equal(found.theme.chain[2].publicationId, parent.publicationId);
-  // The template's own publication (resolveTemplate; resolution takes it as its own layer),
-  // then the theme candidates: corporate (two versions) and parent-brand (one). Each is
+  // The template's own publication (resolveTemplate; resolution takes it as its own layer), then
+  // the versions the chain uses: corporate 1.1.0 (1.0.0 is never asked) and parent-brand. Each is
   // decided once; none of the 400 other design publications is.
-  const candidates = 1 + 2 + 1;
-  assert.ok(decided.length <= found.theme.chain.length + candidates);
-  assert.equal(new Set(decided).size, decided.length, "each decided once");
-  assert.equal(decided.length, candidates);
+  assert.deepEqual(
+    decided,
+    found.theme.chain.slice(0, 3).map((l) => l.publicationId),
+  );
 });
 
 test("theme: false answers the contract alone and reads no design records", async () => {

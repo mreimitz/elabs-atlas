@@ -471,7 +471,11 @@ test("contents panel: on a phone it opens over the page from the corner button a
     assert.ok(show, "the corner button is there");
     await React.act(async () => show.click());
     assert.equal(panel().dataset.state, "open");
+    // Opening focuses the first entry on the next frame, before a reader can see the list and
+    // pick: wait for that frame, or it takes the focus back from the picked heading.
+    await settle();
     await press(link(view.host, "Design"));
+    await settle();
     assert.equal(document.activeElement?.textContent, "Design");
     assert.equal(panel().dataset.state, "closed");
     // Escape shuts it too; neither touches the remembered choice.

@@ -11,11 +11,13 @@
  * names the chart, chooses an empty Personal folder and creates it. The chart opens on its page
  * with the sheet drawn from the pasted data: its headline is the chart's name, and it draws two
  * charts. The server holds a chart of that name in that folder carrying the pasted
- * columns, and the drawn sheet is the same after a reload. Editing the chart is not part of
- * this step; its own item owns it.
+ * columns, and the drawn sheet is the same after a reload. The author then edits that same
+ * chart: Edit opens it in the chart editor, the headline and one pasted figure are changed, Done
+ * saves one revision that holds both, and after another reload the page draws it.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { loadChart } from "../../../src/spec/chart-source.mjs";
 
 const SUBMIT = "Create chart and open";
 /** A small table as a person pastes it from a spreadsheet: a date column and two series. */
@@ -179,9 +181,9 @@ export async function runChartCreateWalk(
     (text.match(/kind: chart\b/g) ?? []).length === 2,
     text.slice(0, 1200),
   );
-  const drawn = (when) =>
+  const drawn = (when, headline = title) =>
     verify(
-      `${who}: ${when} the chart's sheet is drawn with the chart's name as headline`,
+      `${who}: ${when} the chart's sheet is drawn with the headline "${headline}"`,
       async () => {
         const view = author.locator('[data-slot="chart-asset-view"]');
         await expect(view).toHaveAttribute("data-state", "ready", {
@@ -190,7 +192,7 @@ export async function runChartCreateWalk(
         const sheet = view.locator('[data-part="chart-sheet"]');
         await expect(sheet).toBeVisible({ timeout: 60000 });
         await expect(sheet.locator('[data-part="chart-headline"]')).toHaveText(
-          title,
+          headline,
         );
         await expect(sheet.locator('[data-part="chart-plot"]')).toHaveCount(2);
       },
@@ -230,4 +232,60 @@ export async function runChartCreateWalk(
   await shot(author, "chart-create-sheet");
   await author.reload({ waitUntil: "domcontentloaded" });
   await drawn("after a reload");
+
+  // DG-555: the chart just created, edited on its page.
+  const headline = `Orders grew ${stamp}`;
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  await verify(`${who}: Edit opens the created chart in the editor`, () =>
+    expect(editor.locator('[data-part="chart-headline"]')).toContainText(
+      title,
+      { timeout: 60000 },
+    ),
+  );
+  await editor.locator('[data-thing="headline"]').click();
+  await editor
+    .locator('[data-part="chart-inspector"]')
+    .getByLabel("Headline", { exact: true })
+    .fill(headline);
+  await author
+    .locator('[data-slot="chart-view-controls"] [data-chart-view="data"]')
+    .click();
+  const cell = editor.locator('[data-cell="r2c1"]');
+  await verify(`${who}: the Data view shows the pasted figure`, () =>
+    expect(cell).toHaveValue("160", { timeout: 30000 }),
+  );
+  await cell.fill("175");
+  await shot(author, "chart-create-edit");
+  await toggle.click();
+  await verify(
+    `${who}: Done saves the created chart with both changes`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const now = await api(author, "GET", `/api/v1/documents/${id}`);
+            if (now.body?.headRevisionId === stored.body?.headRevisionId)
+              return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${id}/revisions/${now.body?.headRevisionId}`,
+            );
+            const { chart } = loadChart(String(revision.body?.yaml ?? ""));
+            return chart
+              ? [chart.text.headline?.text, chart.data.rows[2][1]]
+              : null;
+          },
+          { timeout: 30000 },
+        )
+        .toEqual([headline, 175]);
+    },
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await drawn("after the edit and a reload", headline);
+  await shot(author, "chart-create-edited");
 }

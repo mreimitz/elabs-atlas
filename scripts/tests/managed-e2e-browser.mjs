@@ -98210,7 +98210,8 @@ async function whiteboardCreateWalk(origin, people) {
  * DG-554, DG-555: an author creates a chart from the Create dialog's chart step (questions, form
  * cards, search, arrangements, pasted data with Fits your data) into an empty folder; it opens
  * on its page with the sheet drawn from the pasted data, its name as headline, and is the same
- * after a reload (scripts/tests/helpers/chart-create-walk.mjs).
+ * after a reload. The same chart is then edited, saved with Done and drawn again after a reload
+ * (scripts/tests/helpers/chart-create-walk.mjs).
  */
 async function chartCreateWalk(origin, people) {
   await runChartCreateWalk(origin, {

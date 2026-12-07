@@ -631,6 +631,43 @@ test("a draft from an earlier version is reviewed against the current one and mu
   assert.equal(rows[0].text, themeText("1.2.0", "#222222"));
 });
 
+test("a design is proposed and approved twelve times in a row, each from a draft of its latest version", async (t) => {
+  const d = await designWorld(t);
+  const { w, theo } = d;
+  const theme = await d.theme();
+  // Each draft copies the version before it, so every round makes the copy history one level
+  // deeper. A request reads that history several times, and the depth limit holds for each read:
+  // summed over the request's reads it refused the proposal after a few rounds (429).
+  for (let round = 1; round <= 12; round++) {
+    const current = await w.record(theme.id);
+    const draft = await d.draftOf(theo, current.publicationId);
+    await d.saveDraft(
+      theo,
+      draft.documentId,
+      themeText(`1.${round}.0`, `#0080${(16 + round).toString(16)}`),
+    );
+    const submitted = await w.post(theo, "/api/v1/proposals", {
+      targetDocumentId: theme.id,
+      submittedDocumentId: draft.documentId,
+      submittedRevisionId: (await w.record(draft.documentId)).headRevisionId,
+      expectedPublicationId: current.publicationId,
+      summary: "Next version",
+    });
+    assert.equal(
+      submitted.status,
+      201,
+      `round ${round}, submit: ${submitted.body}`,
+    );
+    const approved = await w.approve(theo, submitted.json);
+    assert.equal(
+      approved.status,
+      201,
+      `round ${round}, approve: ${approved.body}`,
+    );
+    assert.equal(approved.json.number, round + 1);
+  }
+});
+
 test("DG-328: a draft of a shipped design starts without the build's header, and keeps its author's own comment", async (t) => {
   const d = await designWorld(t);
   const { w, theo, dora } = d;

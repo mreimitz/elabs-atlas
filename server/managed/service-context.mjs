@@ -586,11 +586,15 @@ export function createServiceContext({
         operation,
         ...(assignmentEvidence ? { assignmentEvidence } : {}),
       });
+      // What this load consumed is gone for the request's next one. `depth`
+      // is not consumed: it limits how deep each single load may go, and a
+      // sum refused a design's seventh proposal from a draft, because every
+      // release through a draft makes the copy history one level deeper.
       state.readBudget = {
         ...state.readBudget,
         ...Object.fromEntries(
-          Object.entries(facts.readRemaining).filter(([k]) =>
-            Object.hasOwn(state.readBudget, k),
+          Object.entries(facts.readRemaining).filter(
+            ([k]) => k !== "depth" && Object.hasOwn(state.readBudget, k),
           ),
         ),
       };

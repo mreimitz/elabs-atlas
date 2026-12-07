@@ -490,15 +490,33 @@ function timeX(chart) {
 }
 
 /**
+ * DG-559: the options a column's own format decides instead: the number format and currency
+ * when the first value column has one, the date labels when the x column is written by month
+ * or year. Offering them too would be a second control that does nothing.
+ */
+function decidedByColumn(chart) {
+  const formatOf = (key) =>
+    chart.data?.columns?.find((column) => column.key === key)?.format;
+  const date = formatOf(chart.encoding?.x)?.style;
+  return [
+    ...(formatOf(chart.encoding?.y?.[0]) ? ["value-format", "currency"] : []),
+    ...(date === "month" || date === "year" ? ["date-format"] : []),
+  ];
+}
+
+/**
  * The options the chart's form reads, in catalogue order; none for a card chart. An option
- * that needs another one (`needs`) is read only while that one holds a value.
+ * that needs another one (`needs`) is read only while that one holds a value, and one a
+ * column's format decides is not read.
  */
 export function designOptionsFor(chart) {
   const draws = chartForm(chart.form)?.draws;
   if (!draws) return [];
   const time = timeX(chart);
+  const decided = decidedByColumn(chart);
   return DESIGN_OPTIONS.filter(
     (option) =>
+      !decided.includes(option.id) &&
       option.draws.includes(draws) &&
       !option.except.includes(chart.form) &&
       (!option.time || time) &&

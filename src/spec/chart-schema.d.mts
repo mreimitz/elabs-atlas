@@ -6,6 +6,8 @@ export interface ChartLimits {
   readonly rows: number;
   readonly columns: number;
   readonly cell: number;
+  readonly computed: number;
+  readonly formula: number;
   readonly series: number;
   readonly marks: number;
   readonly parts: number;
@@ -38,6 +40,7 @@ export type ChartDiagnosticCode =
   | "duplicate-column"
   | "bad-row"
   | "bad-cell"
+  | "bad-formula"
   | "unknown-column"
   | "bad-column-type"
   | "bad-encoding"
@@ -53,6 +56,12 @@ export declare const ID_PATTERN: RegExp;
 export declare const COLUMN_KEY_PATTERN: RegExp;
 
 export type ColumnType = "date" | "number" | "text";
+/** DG-559: how a number column is written: 1234, 1,234 or 1.2K. */
+export type NumberFormat = "plain" | "grouped" | "short";
+/** DG-559: how much of a date a date column writes. */
+export type DateFormat = "day" | "month" | "quarter" | "year";
+/** DG-559: the languages a chart can be written in. */
+export type ChartLanguage = "en" | "de" | "fr" | "es" | "it" | "pt" | "nl";
 export type PanelOrder = "data" | "lowest-last-first" | "highest-last-first";
 export type MarkKind = "reference-line" | "range" | "note";
 export type RangeAxis = "x" | "y";
@@ -111,6 +120,10 @@ export type ChartPlaceholder =
   | "emphasis.name";
 
 export declare const COLUMN_TYPES: readonly ColumnType[];
+export declare const NUMBER_FORMATS: readonly NumberFormat[];
+export declare const DATE_FORMATS: readonly DateFormat[];
+export declare const FORMAT_DECIMALS: number;
+export declare const CHART_LANGUAGES: readonly ChartLanguage[];
 export declare const PANEL_ORDERS: readonly PanelOrder[];
 export declare const MARK_KINDS: readonly MarkKind[];
 export declare const RANGE_AXES: readonly RangeAxis[];

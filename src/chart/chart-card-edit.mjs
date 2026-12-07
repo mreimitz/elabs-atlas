@@ -34,7 +34,11 @@ import {
 } from "../spec/chart-card-source.mjs";
 import { computeCardValues } from "../spec/chart-card-values.mjs";
 import { PART_DEFAULT_WIDTH, chartForm } from "../spec/chart-schema.mjs";
-import { normalizeChart, validateChart } from "../spec/chart-source.mjs";
+import {
+  dataSource,
+  normalizeChart,
+  validateChart,
+} from "../spec/chart-source.mjs";
 
 const clone = (value) => structuredClone(value);
 const isMissing = (value) => value === undefined || value === null;
@@ -50,15 +54,7 @@ function refuse(path, message, code = "unknown-reference") {
 
 /** The result of an edit of a card chart: checked as the source it would be written as. */
 export function finishCardChart(next) {
-  const source = cardChartSource(next, {
-    columns: next.data.columns.map((column) => ({
-      key: column.key,
-      label: column.label,
-      type: column.type,
-      ...(column.unit === null ? {} : { unit: column.unit }),
-    })),
-    rows: next.data.rows,
-  });
+  const source = cardChartSource(next, dataSource(next.data));
   const diagnostics = validateChart(source);
   return diagnostics.length > 0
     ? { chart: null, diagnostics }

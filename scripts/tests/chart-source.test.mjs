@@ -115,6 +115,17 @@ const VALUE_FIXTURES = [
   ],
   ["bad-row", "data.rows[1]", change((v) => v.data.rows[1].pop())],
   ["bad-cell", "data.rows[2][2]", change((v) => (v.data.rows[2][2] = "many"))],
+  [
+    "bad-formula",
+    "data.columns[3].formula",
+    change((v) =>
+      v.data.columns.push({
+        key: "twice",
+        type: "number",
+        formula: "orders *",
+      }),
+    ),
+  ],
   ["unknown-column", "encoding.x", change((v) => (v.encoding.x = "week"))],
   ["bad-column-type", "encoding.y", change((v) => (v.encoding.y = "region"))],
   [
@@ -388,6 +399,26 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
         for (let n = 0; n <= CHART_LIMITS.columns; n += 1)
           v.data.columns.push({ key: `extra_${n}`, type: "number" });
       },
+    ],
+    computed: [
+      "data.columns",
+      (v) => {
+        for (let n = 0; n <= CHART_LIMITS.computed; n += 1)
+          v.data.columns.push({
+            key: `twice_${n}`,
+            type: "number",
+            formula: "orders * 2",
+          });
+      },
+    ],
+    formula: [
+      "data.columns[3].formula",
+      (v) =>
+        v.data.columns.push({
+          key: "twice",
+          type: "number",
+          formula: `orders${" + 1".repeat(CHART_LIMITS.formula / 4)}`,
+        }),
     ],
     cell: [
       "data.rows[0][1]",

@@ -139,7 +139,7 @@ test("the four figures of the sample", () => {
       { value: "2", label: "of 6 below Target (90 %)" },
       { value: "84 %", label: "Lowest: South" },
       { value: "91 %", label: "Average at the last point" },
-      { value: "+7 %", label: "Largest gain: West" },
+      { value: "+7 pp", label: "Largest gain: West" },
     ],
   );
   assert.deepEqual(chartFigure(chart, "highest-last"), {

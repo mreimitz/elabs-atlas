@@ -14,6 +14,8 @@ import type {
   StepPeriod,
 } from "./chart-source.mjs";
 
+import type { ChartWriting } from "./chart-language.mjs";
+
 export interface ChartSeriesPoint {
   x: ChartCell;
   y: number;
@@ -59,15 +61,16 @@ export declare function resolveChartState(
   stepId?: string | null,
 ): ChartStateView;
 
-export interface NamedValue {
+export interface NamedValue extends Pick<ChartWriting, "format"> {
   key: string;
   name: string;
   value: number;
 }
-export interface ChartValues {
+/** `format` and `language` (DG-559): the first y column's format and the chart's language. */
+export interface ChartValues extends ChartWriting {
   /** Decimals numbers are written with: the most any y value has, at most 3. */
   decimals: number;
-  /** The unit of the first y column. */
+  /** The unit the y columns share; null when they have none or different ones. */
   unit: string | null;
   series: { count: number; keys: string[] };
   /** The first reference line shown; null when none is. */
@@ -96,9 +99,28 @@ export declare function chartPanels(
 ): string[];
 export declare function formatChartNumber(
   number: number,
-  values: Pick<ChartValues, "decimals">,
+  values: Pick<ChartValues, "decimals"> & ChartWriting,
   options?: { signed?: boolean },
 ): string;
+/** Whether a number reads as zero with the decimals it is written with. */
+export declare function readsAsZero(
+  number: number,
+  values: Pick<ChartValues, "decimals"> & ChartWriting,
+): boolean;
+/** DG-559: the number format of a series: its own column's, else the first value column's. */
+export declare function seriesFormat(
+  chart: Chart,
+  key: string,
+): Pick<ChartWriting, "format">;
+/** DG-559: the unit of a series: its own column's, where each value column is a series. */
+export declare function seriesUnit(chart: Chart, key: string): string | null;
+/** The unit of the difference of two values: percentage points for two percents. */
+export declare function differenceUnit(
+  unit: string | null,
+  language?: string | null,
+): string | null;
+/** DG-559: how the chart's x values are written. */
+export declare function xWriting(chart: Chart): ChartWriting;
 export declare function chartFigure(
   chart: Chart,
   name: FigureValue,
@@ -120,6 +142,7 @@ export declare function figureSeriesKey(
 export declare function formatChartX(
   x: ChartCell | undefined,
   type: ColumnType | undefined,
+  writing?: ChartWriting,
 ): string;
 export declare function fillChartText(
   text: string,

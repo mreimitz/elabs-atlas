@@ -62,7 +62,6 @@
 * [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
 * [Editing on the chart](DG-556-chart-on-chart-editing/) - Browse editing on the chart.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
-* [Chart data: file upload and column roles](DG-559-chart-data-upload/) - Browse chart data: file upload and column roles.
 * [Chart page and downloads](DG-560-chart-page-export/) - Browse chart page and downloads.
 * [Chart checks](DG-561-chart-checks/) - Browse chart checks.
 * [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.

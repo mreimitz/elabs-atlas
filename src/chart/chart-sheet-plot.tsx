@@ -78,16 +78,24 @@ import {
   type ChartSpecAnnotation,
   type ChartType,
 } from "@elabs-ai/components-charts";
+import { LocaleProvider } from "@elabs-ai/components-ui";
+import { chartLocale, chartWords, sayChart } from "../spec/chart-language.mjs";
 import {
   LIBRARY_CONTEXT_VARIABLE,
   LIBRARY_EMPHASIS_VARIABLE,
 } from "./chart-encoding.mjs";
 import {
+  formatSheetX,
   heightScale,
   nearestPointIndex,
-  referenceLabelSide,
+  referenceLabelPlace,
   sheetHover,
+  sheetValueText,
   sheetXIndex,
+  sheetXTexts,
+  sheetXTicks,
+  valueLabelRoom,
+  writesApart,
   xLabelCount,
   type ChartSheetModel,
   type SheetHover,
@@ -108,7 +116,7 @@ import { NO_VALUE_AXIS, withoutValueAxis } from "./chart-value-scale.mjs";
 /** The height of the chart's box, in pixels: a panel, and one chart at each width. */
 const PANEL_HEIGHT = 144;
 const SINGLE_HEIGHT = { full: 360, column: 320, phone: 260 } as const;
-/** A small chart (DG-562: a quarter- or third-wide chart part) is as low as a panel. */
+/** A small chart (DG-562) with no large chart beside it is as low as a panel. */
 const singleHeight = (model: ChartSheetModel) =>
   model.plot.small ? PANEL_HEIGHT : SINGLE_HEIGHT[model.width];
 /** The height of one drawing, at the height of its row (DG-562). */
@@ -342,9 +350,24 @@ function MarksUnder({ panel, xType, still, selected, onSelect }: MarksProps) {
 }
 
 /** The x axis: as many labels as stand beside each other; a panel names the two ends. */
-function XLabels({ split }: { split: boolean }) {
+function XLabels({ plot }: { plot: ChartSheetModel["plot"] }) {
   const { innerWidth } = useChart();
-  return <XAxis tickCount={split ? 2 : xLabelCount(innerWidth)} />;
+  const count = plot.split ? 2 : xLabelCount(innerWidth);
+  // DG-559: a date column with a format writes its own dates, each text once.
+  const ticks = sheetXTicks(plot, count);
+  if (!ticks) return <XAxis tickCount={count} />;
+  const texts = new Map(
+    plot.x.values.map((value) => [
+      dateOf(String(value)).getTime(),
+      formatSheetX(value, plot.x.type, plot.x.writing),
+    ]),
+  );
+  return (
+    <XAxis
+      tickValues={ticks.map(dateOf)}
+      tickFormat={(date) => texts.get(date.getTime()) ?? ""}
+    />
+  );
 }
 
 /** Over the data lines: the reference lines with their labels, and the notes. */
@@ -353,6 +376,17 @@ function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
   const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   const { beginDrag } = useContext(PlotContext);
+  // The data lines in pixels: a reference line's label keeps clear of them.
+  const drawn = panel.series.map((item) =>
+    panel.data.map((row) => {
+      const x = at(row.x);
+      const value = row[item.dataKey];
+      const y = typeof value === "number" ? yScale(value) : undefined;
+      return x === null || y === undefined
+        ? null
+        : ([x + band / 2, y] as const);
+    }),
+  );
   /** Pressing a reference line selects it and starts its drag. */
   const press = (id: string, value: number) =>
     beginDrag
@@ -384,7 +418,12 @@ function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
     <g data-part="chart-marks-over" style={{ fontFamily: "inherit" }}>
       {panel.marks.referenceLines.map((line) => {
         const y = yScale(line.value) ?? 0;
-        const side = referenceLabelSide(line.labelSide, y, innerHeight);
+        const { side, ...label } = referenceLabelPlace(
+          { side: line.labelSide, y, text: line.text },
+          drawn,
+          innerWidth,
+          innerHeight,
+        );
         const on = isSelected(selected, "mark", line.id);
         return (
           <g
@@ -425,9 +464,9 @@ function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
             {line.showLabel && line.text ? (
               <HaloText
                 data-part="chart-reference-label"
-                x={innerWidth}
+                x={label.x}
                 y={side === "below" ? y + 14 : y - 5}
-                textAnchor="end"
+                textAnchor={label.anchor}
                 fontSize={11}
                 fontWeight={600}
                 fill={SHEET_INK.mark}
@@ -652,6 +691,10 @@ const CHART_CONFIG = {
 const endsOf = (plot: ChartSheetModel["plot"]) =>
   `${plot.x.values[0] ?? ""}:${plot.x.values.at(-1) ?? ""}`;
 
+/** How the drawing writes numbers and dates (DG-559): the library keeps an axis' first format. */
+const writingOf = (plot: ChartSheetModel["plot"]) =>
+  JSON.stringify([plot.format, plot.x.writing, plot.language]);
+
 /** One chart: a panel, or the whole chart when it is not split. */
 function PanelChart({
   model,
@@ -687,7 +730,7 @@ function PanelChart({
     <ChartConfigProvider value={CHART_CONFIG}>
       <LineChart
         // A line chart does not follow a changed axis or series: a new state is a new chart.
-        key={`${panel.y.domain.join(":")}|${endsOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
+        key={`${panel.y.domain.join(":")}|${endsOf(plot)}|${writingOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
         data={rows}
         xDataKey="x"
         xDomain={xDomain}
@@ -704,7 +747,7 @@ function PanelChart({
           right: several ? 76 : 22,
           // The x axis sits under the value axis' lowest label, not on it.
           bottom: 32,
-          left: plot.split ? 30 : 48,
+          left: valueLabelRoom(plot, panel.y.ticks, plot.split ? 30 : 48),
         }}
         plotHeight={drawnHeight(model)}
         accessibleLabel={panel.title}
@@ -736,8 +779,13 @@ function PanelChart({
           // A panel names its unit beside its title, with the last value.
           unit={plot.split ? undefined : (plot.unit ?? undefined)}
           unitOn="last"
+          valueFormat={
+            plot.format
+              ? (model.form.design.valueFormat as ChartSpec["valueFormat"])
+              : undefined
+          }
         />
-        <XLabels split={plot.split} />
+        <XLabels plot={plot} />
         <EndDots panel={panel} xType={plot.x.type} />
         <HoverSurface model={model} panel={panel}>
           <MarksOver {...marks} />
@@ -857,21 +905,36 @@ function LyingRange(_props: { domain: [number, number] }) {
 LyingRange.displayName = "YAxis";
 
 /**
+ * Around standing bars, as around the lines beside them: the library's own 40 pixels on every side
+ * leave a low chart almost no height.
+ */
+const STANDING_MARGIN = { top: 16, right: 12, bottom: 32, left: 40 };
+
+/**
  * Bars beside each other, standing or lying, from the same parts and the same spec as the
  * general drawing's bars. Lying, their values run along x and their names along y.
  */
 function Bars({
   spec,
   lying,
+  dates,
   range,
   plotHeight: usualHeight,
+  unit,
+  write,
   selectionStates,
 }: {
   spec: ChartSpec;
   lying: boolean;
+  /** The bars stand over dates. */
+  dates: boolean;
   /** DG-558: the value range that stays at every step; null where the library chooses it. */
   range: [number, number] | null;
   plotHeight: number;
+  /** The values' unit, which the tooltip writes after each. */
+  unit: string | null;
+  /** Given, how each series writes its values: in its own unit and format. */
+  write?: ((value: number) => string)[];
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
 }) {
@@ -917,6 +980,12 @@ function Bars({
         xDataKey={spec.x}
         orientation={lying ? "horizontal" : "vertical"}
         plotHeight={plotHeight}
+        margin={
+          lying
+            ? undefined
+            : // The title of the axis stands under dates in two lines.
+              { ...STANDING_MARGIN, ...(axes?.x?.title ? { bottom: 56 } : {}) }
+        }
         legend={spec.legend ?? series.length > 1}
         accessibleDescription={withAnnotationDescription(
           spec.description,
@@ -953,7 +1022,11 @@ function Bars({
         {lying ? (
           <BarYAxis title={axes?.x?.title} />
         ) : (
-          <BarXAxis title={axes?.x?.title} />
+          <BarXAxis
+            title={axes?.x?.title}
+            // Dates are written upright, in two lines or every second one.
+            fit={dates ? "wrap" : undefined}
+          />
         )}
         {lying ? (
           <BarValueAxis title={axes?.y?.title} valueFormat={valueFormat} />
@@ -968,7 +1041,33 @@ function Bars({
         {annotations?.length ? (
           <ChartAnnotations annotations={annotations as ChartAnnotation[]} />
         ) : null}
-        <ChartTooltip />
+        {/* DG-559: the value pointed at is written out, also where the axis shortens it. */}
+        <ChartTooltip
+          rows={
+            write &&
+            ((point) =>
+              series.flatMap((item, at) => {
+                const value = point[item.key];
+                return typeof value === "number"
+                  ? {
+                      color: item.color ?? palette[at] ?? "currentColor",
+                      label: item.label ?? item.key,
+                      value: write[at]?.(value) ?? value,
+                    }
+                  : [];
+              }))
+          }
+          valueFormat={
+            typeof spec.valueFormat === "object"
+              ? { ...spec.valueFormat, optionalDecimals: false }
+              : undefined
+          }
+          unit={
+            spec.valueFormat === "currency" || spec.valueFormat === "percent"
+              ? undefined
+              : (unit ?? undefined)
+          }
+        />
       </BarChart>
     </div>
   );
@@ -999,11 +1098,20 @@ function AutoDrawing({
       },
     [panel],
   );
+  // DG-559: bars stand over their dates as the chart writes them.
+  const xTexts = useMemo(
+    () => (model.form.draws === "bar" ? sheetXTexts(plot) : null),
+    [model.form.draws, plot],
+  );
   const spec = useMemo<ChartSpec>(() => {
+    const written = <T,>(x: T): T | string =>
+      xTexts?.[sheetXIndex(plot, x)] ?? x;
     const design: Pick<ChartSpec, "axes" | "labels" | "legend"> =
       model.form.design;
     // Lying bars have their values along x and their names along y.
     const across = (axis: "x" | "y") => (axis === "y") !== model.form.lying;
+    const endOf = (axis: "x" | "y", end: string | number) =>
+      axis === "x" ? written(end) : end;
     const annotations: ChartSpecAnnotation[] = [
       ...panel.marks.referenceLines.map((line): ChartSpecAnnotation => ({
         kind: "line",
@@ -1014,8 +1122,14 @@ function AutoDrawing({
       ...panel.marks.ranges.map((range): ChartSpecAnnotation => ({
         kind: "range",
         ...(across(range.axis)
-          ? { y1: range.from, y2: range.to }
-          : { x1: range.from, x2: range.to }),
+          ? {
+              y1: endOf(range.axis, range.from),
+              y2: endOf(range.axis, range.to),
+            }
+          : {
+              x1: endOf(range.axis, range.from),
+              x2: endOf(range.axis, range.to),
+            }),
         label: range.label || undefined,
       })),
     ];
@@ -1025,10 +1139,13 @@ function AutoDrawing({
       // The fields the encoding sets in the library's shape (y2, group, hierarchy, ...).
       ...library.fields,
       type: (model.form.draws ?? undefined) as ChartType | undefined,
-      data: library.data,
+      data: xTexts
+        ? library.data.map((row) => ({ ...row, x: written(row.x) }))
+        : library.data,
       x: "x",
-      xType:
-        model.plot.x.type === "date"
+      xType: xTexts
+        ? "category"
+        : model.plot.x.type === "date"
           ? "time"
           : model.plot.x.type === "number"
             ? "number"
@@ -1061,7 +1178,7 @@ function AutoDrawing({
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
     });
-  }, [model, panel, library]);
+  }, [model, plot, panel, library, xTexts]);
   const draws = model.form.draws ?? "";
   const linksHover = shares && HOVER_LINKED.includes(draws);
   // Bars grouped into blocks have rows of their own between the x values.
@@ -1083,11 +1200,14 @@ function AutoDrawing({
         ? new Date(linkedValue)
         : linkedValue;
   const selectionStates = useCallback(
-    (category: unknown, _series?: string, row?: Record<string, unknown>) =>
-      linkedIndex < 0 || sheetXIndex(plot, row?.x ?? category) === linkedIndex
+    (category: unknown, _series?: string, row?: Record<string, unknown>) => {
+      const x = row?.x ?? category;
+      const index = xTexts ? xTexts.indexOf(String(x)) : sheetXIndex(plot, x);
+      return linkedIndex < 0 || index === linkedIndex
         ? ("associated" as const)
-        : ("excluded" as const),
-    [plot, linkedIndex],
+        : ("excluded" as const);
+    },
+    [plot, linkedIndex, xTexts],
   );
   // Sorted bars do not stand in the order of the x values.
   const readsBars = linksBars && spec.sort === undefined;
@@ -1109,7 +1229,7 @@ function AutoDrawing({
     );
   };
   // A new encoding draws a new chart: the library keeps an axis across data changes.
-  const drawingKey = `${model.form.id}|${model.plot.x.key}|${endsOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
+  const drawingKey = `${model.form.id}|${model.plot.x.key}|${endsOf(plot)}|${writingOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (
@@ -1145,8 +1265,17 @@ function AutoDrawing({
             key={drawingKey}
             spec={spec}
             lying={model.form.lying}
+            dates={xTexts !== null}
             range={panel.range}
             plotHeight={drawnHeight(model)}
+            unit={plot.unit}
+            write={
+              writesApart(panel.series) && typeof spec.valueFormat !== "string"
+                ? panel.series.map(
+                    (item) => (value) => sheetValueText(plot, item, value),
+                  )
+                : undefined
+            }
             selectionStates={linksBars ? selectionStates : undefined}
           />
         ) : (
@@ -1319,7 +1448,10 @@ function Panel(
 ) {
   const { model, panel, selected, onSelect, told, anchor } = props;
   const titleId = useId();
-  const { split } = model.plot;
+  const { split, language } = model.plot;
+  const noValue = sayChart(chartWords(language).hasNoValue, {
+    name: "",
+  }).trim();
   const titled = split || model.plot.title !== null;
   const { hovers, hover, setHover } = useContext(PlotContext);
   const here = told?.panels.find((item) => item.key === panel.key) ?? null;
@@ -1438,7 +1570,7 @@ function Panel(
           {here.rows.map((row) => (
             <div key={row.key} data-part="chart-tooltip-row">
               <span className="font-semibold">{row.name}</span>{" "}
-              <span className="tabular-nums">{row.text ?? "no value"}</span>
+              <span className="tabular-nums">{row.text ?? noValue}</span>
               {row.differences.map((difference) => (
                 <span
                   key={difference.id}
@@ -1666,12 +1798,20 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
     ) : (
       <Panel {...panelProps} panel={only} />
     );
+  // DG-559: the library writes its own numbers and dates in the chart's language.
+  const localised = plot.language ? (
+    <LocaleProvider locale={chartLocale(plot.language)}>
+      {drawing}
+    </LocaleProvider>
+  ) : (
+    drawing
+  );
   return (
     <PlotContext.Provider value={state}>
       {still ? (
-        <StaticChartPreviewProvider>{drawing}</StaticChartPreviewProvider>
+        <StaticChartPreviewProvider>{localised}</StaticChartPreviewProvider>
       ) : (
-        drawing
+        localised
       )}
       {hovers ? (
         <div

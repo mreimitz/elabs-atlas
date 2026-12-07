@@ -10,6 +10,7 @@ import type {
   PartWidth,
   RangeAxis,
 } from "../spec/chart-schema.mjs";
+import type { ChartWriting } from "../spec/chart-language.mjs";
 import type { Chart, ChartCell } from "../spec/chart-source.mjs";
 import type { DesignAxis } from "./chart-design-options.mjs";
 import type { LibraryInput } from "./chart-encoding.mjs";
@@ -23,6 +24,16 @@ export declare const PANEL_MIN_WIDTH: number;
 /** How much taller than medium a row height draws its charts (DG-562). */
 export declare function heightScale(height: PartHeight | undefined): number;
 
+/** A value of a series as the reader reads it: in the series' own format and unit. */
+export function sheetValueText(
+  plot: Pick<ChartSheetModel["plot"], "decimals" | "format" | "language">,
+  series: Pick<SheetSeries, "unit" | "writing">,
+  value: number,
+): string;
+/** Whether the series of a panel are written in more than one unit or number format. */
+export function writesApart(
+  series: Pick<SheetSeries, "unit" | "writing">[],
+): boolean;
 /** `line`: the sheet's own drawing; `auto`: the library's general drawing; `none`: not yet. */
 export type SheetDrawMode = "line" | "auto" | "card" | "none";
 export declare function sheetDrawMode(formId: string): SheetDrawMode;
@@ -30,11 +41,30 @@ export declare function sheetDrawMode(formId: string): SheetDrawMode;
 export type SheetScale = ValueScale;
 export { niceScale } from "./chart-value-scale.mjs";
 export declare function xLabelCount(width: number): number;
+export declare function valueLabelRoom(
+  plot: Pick<
+    ChartSheetModel["plot"],
+    "format" | "language" | "decimals" | "unit" | "split"
+  >,
+  ticks: readonly number[],
+  least: number,
+): number;
 export declare function referenceLabelSide(
   side: "above" | "below",
   y: number,
   height: number,
 ): "above" | "below";
+/** Where a reference line's label stands so that no data line runs through it. */
+export declare function referenceLabelPlace(
+  label: { side: "above" | "below"; y: number; text: string },
+  lines: readonly (readonly (readonly [number, number] | null)[])[],
+  width: number,
+  height: number,
+): {
+  x: number;
+  anchor: "start" | "middle" | "end";
+  side: "above" | "below";
+};
 
 /** A text as shown, and the placeholders in it that have no value now. */
 export interface SheetText {
@@ -69,8 +99,10 @@ export type SheetPart =
       kind: "chart";
       span: number;
       start?: true;
-      /** DG-562: a quarter or a third wide, drawn low as a small chart. */
+      /** DG-562: a quarter or a third wide, drawn as one chart without panels. */
       small: boolean;
+      /** A small chart with no large chart beside it in its row, drawn low. */
+      low: boolean;
       /** The form this part draws: its own, else the chart's. */
       form: string;
       /** The one series it draws; null for every series. */
@@ -100,6 +132,10 @@ export interface SheetSeries {
   count: number;
   first: SheetPoint | null;
   last: SheetPoint | null;
+  /** The unit its values are written with. */
+  unit: string | null;
+  /** DG-559: the number format it is written in, where its column has one. */
+  writing?: Pick<ChartWriting, "format">;
 }
 export interface SheetReferenceLine {
   id: string;
@@ -234,7 +270,7 @@ export interface ChartSheetModel {
     /** Panels in a row. */
     columns: number;
     sharedScale: boolean;
-    /** DG-562: drawn low, as a small chart part. */
+    /** DG-562: drawn low: a small chart part with no large chart beside it. */
     small: boolean;
     /** DG-562: the name of the one series a chart part draws, written above it; else null. */
     title: string | null;
@@ -245,9 +281,15 @@ export interface ChartSheetModel {
       label: string;
       type: ColumnType;
       values: (string | number)[];
+      /** DG-559: how the x values are written, where the chart says so. */
+      writing?: ChartWriting;
     };
+    /** The unit on the value axis: the one every value column has. */
     unit: string | null;
     decimals: number;
+    /** DG-559: the number format of the first value column, and the chart's language. */
+    format?: ChartWriting["format"];
+    language?: ChartWriting["language"];
     emphasis: { mode: EmphasisMode; key: string | null };
     panels: SheetPanel[];
   };
@@ -296,7 +338,17 @@ export declare function nearestPointIndex(
 export declare function formatSheetX(
   x: ChartCell | undefined,
   type: ColumnType,
+  writing?: ChartWriting,
 ): string;
+/** DG-559: the dates of a bar chart as written, or null where they stay as they are. */
+export declare function sheetXTexts(
+  plot: Pick<ChartSheetModel["plot"], "x">,
+): string[] | null;
+/** DG-559: the dates a formatted date axis writes, or null where the library writes them. */
+export declare function sheetXTicks(
+  plot: Pick<ChartSheetModel["plot"], "x" | "split">,
+  count: number,
+): string[] | null;
 /** The number of the x value a library chart names; -1 when the data has none (DG-562). */
 export declare function sheetXIndex(
   plot: Pick<ChartSheetModel["plot"], "x">,
@@ -328,6 +380,7 @@ export declare function referenceDifference(
   value: number,
   line: { id: string; value: number; label: string },
   decimals?: number,
+  writing?: ChartWriting,
 ): SheetDifference;
 export interface SheetHoverRow {
   key: string;

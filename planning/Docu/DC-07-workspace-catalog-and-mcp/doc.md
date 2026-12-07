@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T21:14:35Z"
+timestamp: "2026-12-07T21:43:48Z"
 status: "current"
 ---
 
@@ -738,6 +738,22 @@ Completed 2026-12-07. Roadmap item: [DG-558](/Roadmap/completed/DG-558-chart-wal
 - `src/chart/`
 - `src/managed/figures/`
 - `src/story-player/adapters/chart.tsx`
+
+### DG-559 — Chart data: file upload and column roles
+
+Completed 2026-12-07. Roadmap item: [DG-559](/Roadmap/completed/DG-559-chart-data-upload/item.md).
+
+**Shipped:** Authors bring a chart's data by uploading a CSV or Excel file or by pasting, with a report of what was read and skipped. The Data view shows each column's type and use and sets both, sets number and date formats, the unit and the chart's language (seven languages), and works out a column from a small safe formula. Large tables are shown in pages. The MCP chart tool changes data, columns, roles and language without sending the whole text (MCP 4.50.0). Hosted proof 2026-12-07 at 40451f530e: walk steps chartCreateWalk, chartPlaceWalk and chartEditWalk, 168 of 168 checks; database suites managed-chart, managed-story-references and managed-story-manifest, 20 of 20.
+
+**Planned vs delivered:** Files are read in the browser, without the convert service; old .xls files, OpenDocument sheets and password-protected workbooks are refused (product call 2026-12-06).; Only a computed column's formula is stored, never its results; conditions, text and dates are not in the formula set (product call 2026-12-07).
+
+**Known gaps:** Card charts do not take a language or a column format.; Excel workbooks are proven by unit tests; the hosted walk uploads CSV files only.; The browser's own search finds only the rows on the page shown.; On a column chart the label of a reference line can lie over a bar.; Touch and a real screen reader were not checked.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/spec/`
+- `server/managed/chart-operations.mjs`
 
 ### DG-562 — Combined charts: key figures and charts in one frame
 

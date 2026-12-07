@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-07T21:14:35Z"
+timestamp: "2026-12-07T21:43:48Z"
 status: "review"
 ---
 
@@ -300,6 +300,12 @@ Scope round (charts track, 2026-12-06 and 2026-12-07).
   track builds it (DG-537). There is no chart-specific board item.
 - A story's PDF prints only the caption of what is placed on a slide; drawing it is its own item
   (DG-575) for every kind, not a chart feature.
+- A chart on a board is drawn as its printed sheet, without hover or controls, laid out at 960 px
+  and scaled to fit its place; it has no card or outline of its own. The suggested size of a new
+  placement is 720 by 480. While the fit scale times the zoom is 0.75 or more the chart is read as
+  it is. Below that the drawing stays and its title stands outside it at a constant size. Below
+  about 120 px of width on the screen only the kind's icon and the title remain. These sizes are a
+  proposal to the whiteboard track (DG-537), not yet tried on a board.
 
 Atlas-fit round (owner, 2026-12-05, on the fourth mockup: "looks funny, concept it so its fits to
 atlas"). These calls replace the start screen layout and the device switches above where they
@@ -365,7 +371,7 @@ stories with them, and use the full breadth of the library and the public galler
 3. [DG-556](/Roadmap/DG-556-chart-on-chart-editing/item.md): On-chart editing: select, toolbar, drag, notes, ranges, markers, period bar.
 4. [DG-557](/Roadmap/DG-557-chart-conversion/item.md): One-time conversion of every existing chart, after items 1 and 2.
 5. [DG-558](/Roadmap/completed/DG-558-chart-walkthrough/item.md): Chart walkthrough, story scene and document click-through.
-6. [DG-559](/Roadmap/DG-559-chart-data-upload/item.md): File upload and the deeper data grid (roles, computed column).
+6. [DG-559](/Roadmap/completed/DG-559-chart-data-upload/item.md): File upload and the deeper data grid (roles, computed column).
 7. [DG-560](/Roadmap/DG-560-chart-page-export/item.md): Chart page and downloads.
 8. [DG-561](/Roadmap/DG-561-chart-checks/item.md): Chart checks: phone, colour, screen reader, missing source.
 9. [DG-562](/Roadmap/completed/DG-562-chart-figure-cards/item.md): Combined charts: key figures and charts in one frame, rows with snapping,

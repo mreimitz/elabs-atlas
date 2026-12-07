@@ -25,8 +25,9 @@ drawn forms.
 
 **Editing.** A person who may save a chart edits it on its own page: the chart, its data and its
 source, with settings for the encoding, the drawing and the selected series or axis. The MCP tool
-and the API change the same text; the tool's `operations` apply the editor's own edits to parts,
-rows, texts, narrow sizes and steps (`server/managed/chart-operations.mjs`). The chart block inside a document is a different, older format
+and the API change the same text; the tool's `operations` apply the editor's own edits to data,
+column roles, the language, parts, rows, texts, narrow sizes and steps
+(`server/managed/chart-operations.mjs`). The chart block inside a document is a different, older format
 and keeps its own dialog until it is converted.
 
 **Placing a chart in a document.** A Markdown document places a saved chart with the leaf
@@ -97,26 +98,136 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `sizes`    | no       | What a text column or a phone arranges differently.                        |
 | `steps`    | no       | The walkthrough: each step is a state of this chart.                       |
 | `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)). |
+| `language` | no       | The language numbers, dates and generated words are written in.            |
 
 The source carries no ID of its own: the identity of a stored chart belongs to whatever stores
 it.
 
 ### data
 
-`columns` is a list of at least one `{ key, type, label?, unit? }`.
+`columns` is a list of at least one `{ key, type, label?, unit?, format?, formula? }`.
 
 - `key`: starts with a letter, then letters, digits or `_`, at most 64 characters; unique.
 - `type`: `date`, `number` or `text`.
 - `label`: the name shown; the key when absent.
-- `unit`: number columns only, written after a value (`84 %`).
+- `unit`: number columns only, written after a value (`84 %`). With several `y` columns each value
+  has the unit of its own column; the axis, a reference line and a mean name a unit only when all
+  `y` columns have the same one.
+- `format`: number and date columns only, how the chart writes the column's values
+  ([Formats and language](#formats-and-language)).
+- `formula`: number columns only, the column is worked out from the others
+  ([Computed columns](#computed-columns)).
 
-`rows` is a list of rows; a row is a list with one cell per column, in column order.
+`rows` is a list of rows; a row is a list with one cell per column, in column order. A column with
+a `formula` has no cell in them.
 
 | Column type | A cell is                                                                            |
 | ----------- | ------------------------------------------------------------------------------------ |
 | `number`    | a finite number, or empty (`null`): a gap                                            |
 | `date`      | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, a real calendar date; a bare year may be a number |
 | `text`      | text (a number or date meant as text is quoted)                                      |
+
+### Computed columns
+
+A number column with a `formula` is worked out each time the chart is read. Its results are never
+stored, so they cannot disagree with the data; everywhere else it is a number column like any
+other.
+
+```yaml
+columns:
+  - { key: month, type: date }
+  - { key: revenue, type: number }
+  - { key: cost, type: number }
+  - {
+      key: margin,
+      type: number,
+      unit: "%",
+      formula: (revenue - cost) / revenue * 100,
+    }
+rows:
+  - [2026-01, 120, 90]
+```
+
+A formula holds numbers (`12`, `0.5`), column keys, `+ - * /`, brackets and these functions:
+
+| Function                            | Gives                                                        |
+| ----------------------------------- | ------------------------------------------------------------ |
+| `total(column)`, `average(column)`  | the sum or the mean of the column                            |
+| `running(column)`                   | the sum up to this row                                       |
+| `previous(column)`, `first(column)` | the value one row up; the first filled value                 |
+| `round(value, decimals)`            | the value rounded to 0 to 6 decimals; whole without a second |
+| `abs(value)`                        | the value without its sign                                   |
+| `min(value, …)`, `max(value, …)`    | the smallest or largest of two values or more                |
+
+The five functions of a column take a second column that groups the rows:
+`revenue / total(revenue, month) * 100` is the share of each month. "Up to" and "one row up" follow
+the order of the rows.
+
+- An empty cell gives an empty result. `total`, `average` and `running` skip empty cells.
+- A division by 0 and a result too large for a number leave that cell empty. The editor says why in
+  the cell; the chart stays valid and draws a gap.
+- A formula may use another computed column, never its own result.
+- A formula that cannot be read is `bad-formula`; one that names a column the data does not have is
+  `unknown-column`, and one that calculates with a text or date column `bad-column-type`.
+
+Pasting or uploading new data works the column out again when the columns it uses are there.
+Otherwise the column goes, and the upload's report says so.
+
+### Formats and language
+
+```yaml
+language: de
+data:
+  columns:
+    - { key: day, type: date, format: { style: month } }
+    - {
+        key: cost,
+        type: number,
+        unit: EUR,
+        format: { style: grouped, decimals: 2 },
+      }
+```
+
+| Column   | `style`   | 1234.5 or 2026-06-12 is written                                           |
+| -------- | --------- | ------------------------------------------------------------------------- |
+| `number` | `plain`   | `1234.5`                                                                  |
+| `number` | `grouped` | `1,234.5`                                                                 |
+| `number` | `short`   | `1.2K`                                                                    |
+| `date`   | `day`     | `12 Jun 2026`, as much of the date as the cell holds; as without a format |
+| `date`   | `month`   | `Jun 2026`                                                                |
+| `date`   | `quarter` | `Q2 2026`                                                                 |
+| `date`   | `year`    | `2026`                                                                    |
+
+`style` is required. A number format takes `decimals`, a whole number from 0 to 3; without it the
+data decides. A format on a text column is `bad-column-type`.
+
+`language` is `en` (the default), `de`, `fr`, `es`, `it`, `pt` or `nl`. It sets the decimal mark,
+the separator of a grouped number, the names of months and the words the chart generates (a key
+figure's "Highest", "No data"). It translates nothing an author wrote, and alone it groups no
+number. `short` follows the habit of the language: German writes 1234.5 out and shortens from a
+million on.
+
+- A format changes how a value is written, never the data. The reader's data table and the
+  downloaded CSV hold the exact values; the table follows the language, the CSV neither. A large
+  table is shown a page of rows at a time, to readers and in the editor: 50 to 500 rows, fewer the
+  more columns it has. The CSV always holds every row.
+- The format of the first `y` column wins over a number format or a currency in `design`, and an x
+  column written by month or year over a date format there. The editor does not offer an option
+  that a column decides.
+- Without a format, bars and the date axis of a line chart write months and years as such (`Jan 2026`,
+  `2026`), and bars write days as `5 Jan 2026`.
+- Where two bars would get the same name (bars by month, written by quarter), all bars write the
+  whole date.
+- A number column used across is written in its format in key figures and tooltips; the axis itself
+  writes the plain number.
+- Pointing at a bar writes the value out in full, with the format's grouping and decimals and the
+  unit, also where `short` shortens the axis. In stacked bars and the other drawings the tooltip
+  follows the language only.
+- On the date axis of drawings other than lines, `quarter` is not followed; key figures and
+  tooltips write it.
+
+Both are set in the editor's Data view: the format in a column's head, the language above the
+table.
 
 ### encoding
 
@@ -145,6 +256,10 @@ Each mark has an `id` and a `kind`.
 | `reference-line` | `value`, `label?`, `shade?: off\|below\|above` | A target, limit or average to read against. `shade` tints the side named; default `off`.                                                            |
 | `range`          | `from`, `to`, `axis?: x\|y`, `label?`          | `y`: a band of values, two numbers, `from` below `to`. `x`: a period, two values of the x column. Default axis: `y` for two numbers, otherwise `x`. |
 | `note`           | `at: { x, series? }`, `text`                   | One sentence at a point: `x` is a value of the x column, `series` one of the chart's series.                                                        |
+
+On a line chart the label of a reference line stands at the right end of the line. Where a data line
+runs through it, it moves to the other side or along the line to a free place; without one it stays
+at the end.
 
 ### emphasis
 
@@ -204,8 +319,8 @@ the problem and a save refuses the chart until it is fixed.
 | `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>`, `phone?: show\|hide`, `column?: show\|hide` | `full`            |
 | `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`, `column?: show\|hide`                                                                                                                      | `full`, `show`    |
 
-A `chart` part a quarter or a third wide is a small chart: drawn low, as one chart without
-panels. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
+A `chart` part a quarter or a third wide is a small chart: one chart without panels, drawn low.
+Beside a large chart in the same row it is as tall as that chart. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
 (`bars`) instead of the chart's own form, and its `series` draws that one series only (an
 unknown series is `unknown-reference`). Without either, a chart part draws the whole chart.
 
@@ -229,6 +344,9 @@ series, named by `series` (the first series without it; an unknown one is `unkno
 | `change` | the last value minus the first, with its sign        |
 | `peak`   | the highest value, and when                          |
 | `total`  | the sum of the values, for numbers that can be added |
+
+`change` and `largest-gain` are differences: for a column in percent they are written in percentage
+points (`+7 pp`, in the chart's language).
 
 `series` on any other value is `unknown-prop`. A text part may hold value placeholders.
 `phone: hide` leaves the part out on a phone, `column: hide` in a text column ([sizes](#sizes)).
@@ -393,6 +511,9 @@ mappings, lists, text, finite numbers, booleans and `null` only. It is refused w
 - a key is `__proto__`, `constructor` or `prototype`, or contains markup,
 - it is nested more than 8 levels deep, or larger than 16,000 bytes written as JSON.
 
+A column's `format` wins over the number, currency and date options here
+([Formats and language](#formats-and-language)).
+
 ## Forms
 
 `CHART_FORMS` lists every form with the reader's question it answers. A form is **buildable**
@@ -449,7 +570,7 @@ braces. Only a dotted lower-case name in braces is a placeholder; any other brac
 | `{emphasis.name}`                   | the emphasised series                                    |
 
 Numbers are written with as many decimals as the most precise drawn value has, at most three,
-without a unit. A value exactly on the reference line is not under it.
+unless the column's [format](#formats-and-language) says otherwise, and without a unit. A value exactly on the reference line is not under it.
 
 A placeholder with an unknown name is refused when the source is validated
 (`unknown-placeholder`). A known placeholder can still have no value in a given state (no
@@ -458,7 +579,7 @@ as written and lists it in `unresolved`, so the caller can warn instead of showi
 number.
 
 `chartFigure(chart, name, { step? })` returns the `{ value, label }` of a figure part, the value
-with the unit of the first `y` column; `value` is `null` when it cannot be computed.
+with the unit of the series it is about (a mean: the unit all `y` columns share); `value` is `null` when it cannot be computed.
 `chartPanels` returns the panel names in drawing order, `resolveChartState` the marks, emphasis,
 panels and focus of one step.
 
@@ -469,6 +590,8 @@ panels and focus of one step.
 | `bytes`                | 1,000,000 | UTF-8 bytes of the source; over it nothing is parsed     |
 | `rows`                 | 5,000     | rows                                                     |
 | `columns`              | 50        | columns                                                  |
+| `computed`             | 10        | columns with a `formula`                                 |
+| `formula`              | 200       | characters of one `formula`                              |
 | `cell`                 | 200       | characters of one text or date cell                      |
 | `series`               | 50        | series drawn                                             |
 | `marks`                | 30        | marks                                                    |
@@ -491,34 +614,35 @@ reported; a valid chart has none. A diagnostic is
 (`marks[2].value`, `""` for the whole source), `message` one plain sentence, `line` the 1-based
 line when it can be found. At most 200 are reported. The functions never throw on user input.
 
-| Code                   | Reported when                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `yaml-syntax`          | the text is not readable YAML                                                   |
-| `yaml-duplicate-key`   | a key appears twice in one mapping                                              |
-| `yaml-unsupported`     | the source uses an anchor, an alias, an explicit tag or several documents       |
-| `not-a-chart`          | the source is not text, not a mapping, or has no `chart` key                    |
-| `unsupported-version`  | `chart` is not `1`                                                              |
-| `unknown-prop`         | a key is not part of the format at that place                                   |
-| `missing-prop`         | a required key is absent                                                        |
-| `wrong-type`           | a value has the wrong kind (text where a mapping is expected, and so on)        |
-| `not-in-enum`          | a word is not one of the allowed ones                                           |
-| `out-of-range`         | an empty required text, a number that is not finite, a band with `to` not above |
-| `bad-id`               | an ID or a column key has the wrong shape                                       |
-| `duplicate-id`         | an ID is used twice among marks, parts and steps                                |
-| `unknown-form`         | `form` is not in the catalogue                                                  |
-| `form-not-buildable`   | `form` is in the catalogue and cannot be drawn yet                              |
-| `duplicate-column`     | a column key is used twice                                                      |
-| `bad-row`              | a row is not a list with one cell per column                                    |
-| `bad-cell`             | a cell does not fit its column's type                                           |
-| `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                 |
-| `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number  |
-| `bad-encoding`         | a column used twice, or several `y` columns together with a `series` column     |
-| `bad-parts`            | no `chart` part                                                                 |
-| `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have       |
-| `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line           |
-| `unknown-placeholder`  | a placeholder name the chart cannot fill                                        |
-| `unsafe-design`        | markup, script text or a prototype key in `design`                              |
-| `capacity-exceeded`    | one over a limit                                                                |
+| Code                   | Reported when                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `yaml-syntax`          | the text is not readable YAML                                                                             |
+| `yaml-duplicate-key`   | a key appears twice in one mapping                                                                        |
+| `yaml-unsupported`     | the source uses an anchor, an alias, an explicit tag or several documents                                 |
+| `not-a-chart`          | the source is not text, not a mapping, or has no `chart` key                                              |
+| `unsupported-version`  | `chart` is not `1`                                                                                        |
+| `unknown-prop`         | a key is not part of the format at that place                                                             |
+| `missing-prop`         | a required key is absent                                                                                  |
+| `wrong-type`           | a value has the wrong kind (text where a mapping is expected, and so on)                                  |
+| `not-in-enum`          | a word is not one of the allowed ones                                                                     |
+| `out-of-range`         | an empty required text, a number that is not finite, a band with `to` not above                           |
+| `bad-id`               | an ID or a column key has the wrong shape                                                                 |
+| `duplicate-id`         | an ID is used twice among marks, parts and steps                                                          |
+| `unknown-form`         | `form` is not in the catalogue                                                                            |
+| `form-not-buildable`   | `form` is in the catalogue and cannot be drawn yet                                                        |
+| `duplicate-column`     | a column key is used twice                                                                                |
+| `bad-row`              | a row is not a list with one cell per column without a `formula`                                          |
+| `bad-cell`             | a cell does not fit its column's type                                                                     |
+| `bad-formula`          | a `formula` cannot be read, or uses its own result                                                        |
+| `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                                           |
+| `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number; a format on a text column |
+| `bad-encoding`         | a column used twice, or several `y` columns together with a `series` column                               |
+| `bad-parts`            | no `chart` part                                                                                           |
+| `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have                                 |
+| `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line                                     |
+| `unknown-placeholder`  | a placeholder name the chart cannot fill                                                                  |
+| `unsafe-design`        | markup, script text or a prototype key in `design`                                                        |
+| `capacity-exceeded`    | one over a limit                                                                                          |
 
 ## Reading and writing
 
@@ -641,7 +765,8 @@ The card states: "Orders shipped is 6,300 on day 62 of 92, 68% of Quarter target
 
 `chart`, `title`, `form`, `data`, `text`, `steps` and `design` are as in every chart. A card
 chart has no `encoding`, `panels`, `marks` or `emphasis` (`unknown-prop`), and the
-`state` of a step takes `focus` only. It adds:
+`state` of a step takes `focus` only. It has no `language` (`unknown-prop`), and it does not read a
+column's `format`: its measures say how they are written. It adds:
 
 | Key        | Required | Meaning                                                         |
 | ---------- | -------- | --------------------------------------------------------------- |

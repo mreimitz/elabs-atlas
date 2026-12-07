@@ -2,15 +2,18 @@
 import type { Document } from "yaml";
 import type {
   ChartDiagnosticCode,
+  ChartLanguage,
   ChartLimit,
   ChartPartWidth,
   ColumnType,
+  DateFormat,
   EmphasisMode,
   EmphasisRule,
   FigureValue,
   FigureWidth,
   FrameTexts,
   MarkShade,
+  NumberFormat,
   PanelOrder,
   PartChartForm,
   PartHeight,
@@ -50,6 +53,19 @@ export interface ChartColumn {
   label: string;
   type: ColumnType;
   unit: string | null;
+  /** DG-559: how the column is written; absent: as the data has it. */
+  format?: ColumnFormat;
+  /**
+   * DG-559: the column is worked out from the others (chart-formula.mjs). A loaded chart has its
+   * results in `rows`; the file has no cells for it.
+   */
+  formula?: string;
+}
+export interface ColumnFormat {
+  /** A `NumberFormat` in a number column, a `DateFormat` in a date column. */
+  style: NumberFormat | DateFormat;
+  /** Numbers only. Absent: as many as the data has; one in the short form. */
+  decimals?: number;
 }
 export interface ChartPanels {
   by: string;
@@ -159,6 +175,8 @@ export interface ChartStep {
 export interface Chart {
   chart: 1;
   title: string;
+  /** DG-559: absent: English, written as every chart was before languages. */
+  language?: ChartLanguage;
   form: string;
   data: { columns: ChartColumn[]; rows: ChartCell[][] };
   encoding: { x: string; y: string[]; series: string | null };
@@ -202,5 +220,10 @@ export declare function readChart(
   options?: ParseOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
 export declare function serializeChart(chart: Chart): string;
+/** A normalized chart's table as the source holds it: no computed cells (DG-559). */
+export declare function dataSource(data: Chart["data"]): {
+  columns: Record<string, unknown>[];
+  rows: ChartCell[][];
+};
 /** The plain value `serializeChart` writes. */
 export declare function chartSource(chart: Chart): Record<string, unknown>;

@@ -18,7 +18,11 @@ import {
   CHART_SIZES,
   CHART_VERSION,
   COLUMN_KEY_PATTERN,
+  CHART_LANGUAGES,
   COLUMN_TYPES,
+  DATE_FORMATS,
+  FORMAT_DECIMALS,
+  NUMBER_FORMATS,
   EMPHASIS_MODES,
   EMPHASIS_RULES,
   FIGURE_VALUES,
@@ -120,6 +124,25 @@ const common = {
           label,
           type: { enum: [...COLUMN_TYPES] },
           unit: label,
+          format: record(
+            ["style"],
+            {
+              style: { enum: [...NUMBER_FORMATS, ...DATE_FORMATS] },
+              decimals: {
+                type: "integer",
+                minimum: 0,
+                maximum: FORMAT_DECIMALS,
+              },
+            },
+            "How the column is written. A number: `plain` (1234), `grouped` (1,234) or `short` (1.2K), with `decimals`. A date: `day`, `month`, `quarter` or `year`.",
+          ),
+          formula: {
+            type: "string",
+            minLength: 1,
+            maxLength: CHART_LIMITS.formula,
+            description:
+              "A number column worked out from the others, such as `revenue - cost` or `revenue / total(revenue, month) * 100`. Column keys, numbers, `+ - * /`, brackets; `total`, `average`, `running`, `previous`, `first` (a column, then an optional column to group by); `round`, `abs`, `min`, `max`. The rows have no cell for it.",
+          },
         }),
       },
       rows: {
@@ -132,7 +155,7 @@ const common = {
         },
       },
     },
-    "The table: one cell per column in every row.",
+    "The table: in every row one cell per column, leaving out the columns with a `formula`.",
   ),
   text: record(
     [],
@@ -190,6 +213,11 @@ const drawnChart = {
   properties: {
     chart: common.chart,
     title: common.title,
+    language: {
+      enum: [...CHART_LANGUAGES],
+      description:
+        "The language of separators, month names and the words the chart makes itself. Absent: English.",
+    },
     form: {
       enum: CHART_FORMS.filter((form) => form.buildable && !form.card).map(
         (form) => form.id,

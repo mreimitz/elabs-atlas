@@ -26,6 +26,10 @@ export const CHART_LIMITS = Object.freeze({
   columns: 50,
   /** Characters of one text or date cell. */
   cell: 200,
+  /** Columns worked out from a formula (DG-559). */
+  computed: 10,
+  /** Characters of a formula. */
+  formula: 200,
   /** Series drawn (values of the series column, or number columns on y). */
   series: 50,
   marks: 30,
@@ -64,6 +68,7 @@ export const CHART_DIAGNOSTIC_CODES = Object.freeze([
   "duplicate-column",
   "bad-row",
   "bad-cell",
+  "bad-formula",
   "unknown-column",
   "bad-column-type",
   "bad-encoding",
@@ -81,6 +86,22 @@ export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 export const COLUMN_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 export const COLUMN_TYPES = Object.freeze(["date", "number", "text"]);
+/** How a number column is written (DG-559): `1234`, `1,234` or `1.2K`. */
+export const NUMBER_FORMATS = Object.freeze(["plain", "grouped", "short"]);
+/** How much of a date a date column writes (DG-559). */
+export const DATE_FORMATS = Object.freeze(["day", "month", "quarter", "year"]);
+/** The most decimals a number format can ask for. */
+export const FORMAT_DECIMALS = 3;
+/** The languages a chart can be written in (DG-559; the words: chart-language.mjs). */
+export const CHART_LANGUAGES = Object.freeze([
+  "en",
+  "de",
+  "fr",
+  "es",
+  "it",
+  "pt",
+  "nl",
+]);
 export const PANEL_ORDERS = Object.freeze([
   "data",
   "lowest-last-first",

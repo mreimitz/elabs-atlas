@@ -63,6 +63,7 @@ export interface UploadReport extends Partial<UploadTableReport> {
   encoding?: string | null;
   counts?: Partial<XlsxCounts>;
   notOffered?: number;
+  formulas?: UploadFormulas;
 }
 
 export declare function decodeText(bytes: Uint8Array): {
@@ -104,10 +105,15 @@ export declare function buildTable(
     detectDecimal?: boolean;
   },
 ): { table: UploadTable | null; report: UploadTableReport };
+/** The computed columns (labels) worked out again from the file, and those removed (DG-559). */
+export interface UploadFormulas {
+  kept: string[];
+  dropped: string[];
+}
 export declare function uploadData(
   chart: Chart,
   table: UploadTable,
-): ChartEditResult;
+): ChartEditResult & { formulas?: UploadFormulas };
 export declare function uploadReportLines(report: UploadReport): {
   summary: string;
   details: string[];

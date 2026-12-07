@@ -33,7 +33,10 @@
  *
  * Exports: the edits below and those of chart-card-edit.mjs; `parsePastedTable(text)` (pasted
  * cells to typed columns and rows); `setEncoding(chart, patch)` (which columns are drawn);
- * `setDesign(chart, path, value)` (one drawing option);
+ * `setDesign(chart, path, value)` (one drawing option); `setColumnRole(chart, column, role, on)`
+ * (what one column is used for, DG-559); `setColumnFormat(chart, column, patch)` (how one column
+ * is written, and its unit), `setColumnFormula(chart, column, formula)` (work it out from the
+ * others) and `setLanguage(chart, language)`;
  * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
  * state); `editFailed(result)`.
  */
@@ -50,6 +53,12 @@ import {
 } from "../spec/chart-schema.mjs";
 import { CARD_WIDTHS } from "../spec/chart-card-schema.mjs";
 import {
+  formulaReads,
+  isComputed,
+  recomputed,
+} from "../spec/chart-formula.mjs";
+import {
+  dataSource,
   isCardChart,
   normalizeChart,
   validateChart,
@@ -65,6 +74,8 @@ import {
   finishCardChart,
   setCardForm,
 } from "./chart-card-edit.mjs";
+import { DESIGN_OPTIONS } from "./chart-design-options.mjs";
+import { columnRoles, encodingRoles } from "./chart-encoding.mjs";
 import { LINKED_SERIES_MAX } from "./chart-linked.mjs";
 import { sizeRows } from "./chart-sizes.mjs";
 
@@ -105,10 +116,11 @@ function authoredShape(chart) {
 /** The result of an edit: the valid chart, or the diagnostics that refuse it. */
 function finish(next) {
   if (isCardChart(next)) return finishCardChart(next);
-  const diagnostics = validateChart(authoredShape(next));
+  const source = { ...next, data: dataSource(next.data) };
+  const diagnostics = validateChart(authoredShape(source));
   return diagnostics.length > 0
     ? { chart: null, diagnostics }
-    : { chart: normalizeChart(next), diagnostics: [] };
+    : { chart: normalizeChart(source), diagnostics: [] };
 }
 
 /** A refusal that the format's validator would not word: the thing named does not exist. */
@@ -145,6 +157,7 @@ const needsLine = (emphasis) =>
  * period gone, the step shows all of them again).
  */
 function repair(next) {
+  next.data = recomputed(next.data);
   const ids = new Set(next.marks.map((mark) => mark.id));
   const columns = new Map(next.data.columns.map((item) => [item.key, item]));
   const panelsOk = (panels) =>
@@ -494,6 +507,61 @@ export function setDesign(chart, path, value) {
       delete trail[index][path[index]];
   next.design = Object.keys(design).length > 0 ? design : null;
   return finish(next);
+}
+
+/**
+ * DG-559: gives the data column `column` (its place) the role `role` (`columnRoles`:
+ * `x`, `y`, `series` or the id of a drawing option that names a column), or takes it away. It is
+ * the edit the inspector makes for the same role (`setEncoding`, `setDesign`). A role only one
+ * column plays moves from the column that had it; value columns stay in the data's order, so the
+ * series keep their colours. The x column and the last value column cannot be taken away.
+ */
+export function setColumnRole(chart, column, role, on) {
+  const all = columnRoles(chart);
+  if (!all)
+    return refuse(
+      "encoding",
+      "This form of chart does not set the use of its columns.",
+    );
+  const at = all[column];
+  if (!at)
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const label = chart.data.columns[column].label || at.key;
+  const now = at.roles.find((item) => item.id === role);
+  if (!now)
+    return refuse(
+      "encoding",
+      `${label} cannot be used as ${role} in this chart.`,
+      "bad-encoding",
+    );
+  if (now.on === on) return finish(copied(chart));
+  if (now.fixed)
+    return refuse(
+      role === "x" ? "encoding.x" : "encoding.y",
+      `The chart needs ${now.label}: give another column this use first.`,
+      "bad-encoding",
+    );
+  if (role === "x") return setEncoding(chart, { x: at.key });
+  if (role === "series")
+    return setEncoding(chart, { series: on ? at.key : null });
+  if (role === "y") {
+    const held = all
+      .filter((item) => item.roles.some((one) => one.id === "y" && one.on))
+      .map((item) => item.key);
+    if (!on) return setEncoding(chart, { y: held.filter((k) => k !== at.key) });
+    return setEncoding(chart, {
+      y: encodingRoles(chart).y.many
+        ? all
+            .map((item) => item.key)
+            .filter((key) => key === at.key || held.includes(key))
+        : [at.key],
+    });
+  }
+  const option = DESIGN_OPTIONS.find((item) => item.id === role);
+  return setDesign(chart, option.path, on ? at.key : undefined);
 }
 
 // ---------------------------------------------------------------- parts
@@ -940,10 +1008,41 @@ function at(chart, row, column) {
   return null;
 }
 
+const named = (column) => `“${column.label || column.key}”`;
+
+/**
+ * Refuses to take away a column another one is worked out from (DG-559); `number`: only where
+ * that one calculates with it, not where it groups by it.
+ */
+function usedByFormula(chart, column, number = false) {
+  const { key } = chart.data.columns[column];
+  const user = chart.data.columns.find(
+    (other, index) =>
+      index !== column &&
+      isComputed(other) &&
+      formulaReads(other.formula).some(
+        (read) => read.key === key && (read.number || !number),
+      ),
+  );
+  return user
+    ? refuse(
+        `data.columns[${column}]`,
+        `${named(user)} is worked out from ${named(chart.data.columns[column])}. Change that formula first.`,
+        "bad-formula",
+      )
+    : null;
+}
+
 /** One cell, from what was typed. Text that does not fit the column's type is refused. */
 export function setCell(chart, row, column, raw) {
   const missing = at(chart, row, column);
   if (missing) return missing;
+  if (isComputed(chart.data.columns[column]))
+    return refuse(
+      `data.columns[${column}].formula`,
+      `${named(chart.data.columns[column])} is worked out from its formula. Change the formula, or make it a number column to type values.`,
+      "bad-cell",
+    );
   const next = clone(chart);
   next.data.rows[row][column] = cellOf(chart.data.columns[column].type, raw);
   return finish(next);
@@ -1013,6 +1112,8 @@ export function removeColumn(chart, column) {
       `data.columns[${column}]`,
       `The data has no column ${column + 1}.`,
     );
+  const used = usedByFormula(chart, column);
+  if (used) return used;
   const next = clone(chart);
   next.data.columns.splice(column, 1);
   for (const row of next.data.rows) row.splice(column, 1);
@@ -1031,18 +1132,79 @@ export function renameColumn(chart, column, label) {
   return finish(next);
 }
 
-/** The column's type, with every cell read again as that type. */
+/**
+ * The column's type, with every cell read again as that type. A computed column becomes a plain
+ * one that keeps its results (DG-559), also when the type is the number it had.
+ */
 export function setColumnType(chart, column, type) {
   if (!chart.data.columns[column])
     return refuse(
       `data.columns[${column}]`,
       `The data has no column ${column + 1}.`,
     );
+  const used = type === "number" ? null : usedByFormula(chart, column, true);
+  if (used) return used;
   const next = clone(chart);
+  delete next.data.columns[column].formula;
+  // A format belongs to its type: "grouped" says nothing about a date (DG-559).
+  if (next.data.columns[column].type !== type)
+    delete next.data.columns[column].format;
   next.data.columns[column].type = type;
   if (type !== "number") next.data.columns[column].unit = null;
   for (const row of next.data.rows)
     row[column] = cellOf(type, row[column] === null ? "" : row[column]);
+  return finish(next);
+}
+
+/**
+ * DG-559: how a column is written. `patch.format` is a number column's `{ style, decimals? }`
+ * or a date column's `{ style }`, null for none; `patch.unit` a number column's unit, null or
+ * empty for none. What the patch leaves out stays.
+ */
+export function setColumnFormat(chart, column, patch) {
+  if (!chart.data.columns[column])
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const next = clone(chart);
+  const target = next.data.columns[column];
+  if (patch.format === null) delete target.format;
+  else if (patch.format !== undefined) target.format = { ...patch.format };
+  if (patch.unit !== undefined)
+    target.unit = String(patch.unit ?? "").trim() || null;
+  return finish(next);
+}
+
+/**
+ * DG-559: the column worked out from the others, its own cells replaced by the results. `formula`
+ * names columns by key (chart-formula.mjs; `formulaWithKeys` reads one typed with labels); null
+ * or empty leaves a plain number column with the last results.
+ */
+export function setColumnFormula(chart, column, formula) {
+  if (!chart.data.columns[column])
+    return refuse(
+      `data.columns[${column}]`,
+      `The data has no column ${column + 1}.`,
+    );
+  const text = String(formula ?? "").trim();
+  if (text === "") return setColumnType(chart, column, "number");
+  const next = clone(chart);
+  const target = next.data.columns[column];
+  if (target.type !== "number") {
+    delete target.format;
+    target.unit = null;
+  }
+  target.type = "number";
+  target.formula = text;
+  return finish(repair(next));
+}
+
+/** DG-559: the language the chart is written in; null: as charts are without one, in English. */
+export function setLanguage(chart, language) {
+  const next = clone(chart);
+  if (language === null) delete next.language;
+  else next.language = language;
   return finish(next);
 }
 
@@ -1130,9 +1292,14 @@ export function parsePastedTable(text) {
   return { columns, rows, diagnostics: [] };
 }
 
-/** The encoding the columns suggest: a date or text column across, the numbers as values. */
+/**
+ * The encoding the columns suggest: a date or text column across, the numbers as values. Computed
+ * columns only when there are no other numbers: a share beside its amounts needs its own scale.
+ */
 function inferEncoding(columns) {
-  const numbers = columns.filter((column) => column.type === "number");
+  const all = columns.filter((column) => column.type === "number");
+  const typed = all.filter((column) => !isComputed(column));
+  const numbers = typed.length > 0 ? typed : all;
   const x =
     columns.find((column) => column.type === "date") ??
     columns.find((column) => column.type === "text") ??
@@ -1185,14 +1352,111 @@ export function replaceData(chart, table) {
   return finish(repair(next));
 }
 
-/** The chart on pasted cells: `parsePastedTable`, then `replaceData`. */
+/**
+ * `replaceData` for a table whose columns kept their keys (DG-559: an uploaded file, a client's new
+ * data): the encoding also keeps the parts whose columns remain when others went.
+ */
+export function replaceDataKept(chart, table) {
+  const result = replaceData(chart, table);
+  const old = chart.encoding;
+  if (!result.chart || !old) return result;
+  const byKey = new Map(table.columns.map((column) => [column.key, column]));
+  const y = old.y.filter((key) => byKey.get(key)?.type === "number");
+  const series =
+    old.series !== null && byKey.get(old.series)?.type === "text"
+      ? old.series
+      : null;
+  const now = result.chart.encoding;
+  if (
+    !byKey.has(old.x) ||
+    y.length === 0 ||
+    (now.x === old.x &&
+      now.series === series &&
+      now.y.join("\n") === y.join("\n"))
+  )
+    return result;
+  const kept = setEncoding(result.chart, { x: old.x, y, series });
+  return kept.chart ? kept : result;
+}
+
+/**
+ * The new column with what the old one of the same type said about writing it: its format, and
+ * its unit unless the new cells brought one (DG-559).
+ */
+export function keepWriting(column, was) {
+  if (!was || was.type !== column.type) return column;
+  return {
+    ...column,
+    unit: column.unit ?? was.unit,
+    ...(was.format ? { format: was.format } : {}),
+  };
+}
+
+/**
+ * DG-559: the computed columns of `old` on a new table. One stays, in its old place, when the
+ * columns it is worked out from are there, also when the new table has a column of its key;
+ * otherwise it goes, and such a column of the new table is a plain one. Returns the table, the
+ * labels of the columns worked out again (`kept`) and of those left out (`dropped`).
+ */
+export function keepFormulas(old, table) {
+  const byKey = new Map(table.columns.map((column) => [column.key, column]));
+  const staying = new Map(
+    old.flatMap((column, index) =>
+      isComputed(column) ? [[column.key, { column, index }]] : [],
+    ),
+  );
+  const dropped = [];
+  const fits = ({ key, number }) =>
+    staying.has(key) ||
+    (byKey.has(key) && (!number || byKey.get(key).type === "number"));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [key, { column }] of staying)
+      if (!formulaReads(column.formula).every(fits)) {
+        staying.delete(key);
+        dropped.push(column.label);
+        changed = true;
+      }
+  }
+  if (staying.size === 0) return { table, kept: [], dropped };
+  const own = table.columns.flatMap((column, index) =>
+    staying.has(column.key) ? [] : [index],
+  );
+  const columns = own.map((index) => table.columns[index]);
+  const rows = table.rows.map((row) => own.map((index) => row[index]));
+  for (const { column, index } of staying.values()) {
+    columns.splice(index, 0, { ...column });
+    for (const row of rows) row.splice(index, 0, null);
+  }
+  return {
+    table: { ...table, columns, rows },
+    kept: [...staying.values()].map(({ column }) => column.label),
+    dropped,
+  };
+}
+
+/**
+ * The chart on pasted cells: `parsePastedTable`, then `replaceData`. A column that comes back
+ * with its key and type keeps its unit and format; a computed one is worked out again
+ * (`keepFormulas`).
+ */
 export function replaceDataFromText(chart, text) {
-  return replaceData(chart, parsePastedTable(text));
+  const table = parsePastedTable(text);
+  if (!table.columns) return replaceData(chart, table);
+  const old = new Map(chart.data.columns.map((column) => [column.key, column]));
+  const written = {
+    ...table,
+    columns: table.columns.map((column) =>
+      keepWriting(column, old.get(column.key)),
+    ),
+  };
+  return replaceData(chart, keepFormulas(chart.data.columns, written).table);
 }
 
 /**
  * Rows and columns swapped: the column names become the first column, each row a column named
- * by its first cell. The types are read again from the cells, as for pasted data.
+ * by its first cell. The types are read again from the cells, as for pasted data; the results of
+ * a computed column become plain values, since its columns are rows now.
  */
 export function swapRowsAndColumns(chart) {
   const grid = [
@@ -1212,7 +1476,15 @@ export function swapRowsAndColumns(chart) {
     grid.map((row) => row[column] ?? ""),
   );
   return replaceDataFromText(
-    chart,
+    {
+      ...chart,
+      data: {
+        ...chart.data,
+        columns: chart.data.columns.map(
+          ({ formula: _formula, ...column }) => column,
+        ),
+      },
+    },
     turned
       .map((row) => row.map((cell) => cell.replace(/[\t\n]/g, " ")).join("\t"))
       .join("\n"),

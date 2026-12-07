@@ -666,7 +666,10 @@ const UPLOAD_CHART = SETTINGS_CHART.replace(SETTINGS_COMMENT, UPLOAD_COMMENT);
 const UPLOAD_CSV =
   "\uFEFFCosts by tree\n\nName;Cost;Gain\nElm;6,5;7\nFir;4;2,25\n;;\n";
 
-/** Milestone 1 of DG-559: a CSV file uploaded, then a file dropped, into the Data view. */
+/**
+ * DG-559: a CSV file uploaded, then a file dropped, into the Data view, and the use of each
+ * column, its format, the chart's language and a computed column set there.
+ */
 async function runUpload(
   origin,
   { author, who, api, check, verify, shot, folder },
@@ -773,18 +776,232 @@ async function runUpload(
   await verify(`${who}: one Undo takes the dropped file back`, async () => {
     await undo.click();
     await expect(editor.locator('[data-cell="r0c0"]')).toHaveValue("Elm");
+    // The report goes with the upload it was about.
+    await expect(
+      editor.locator('[data-part="chart-upload-report"]'),
+    ).toHaveCount(0);
   });
+  // DG-559: a large table shows a page of its rows; a new row's page is shown.
+  await editor.locator('[data-part="chart-upload-input"]').setInputFiles({
+    name: "large.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      `Name,Cost\n${Array.from({ length: 600 }, (_, at) => `Site ${at + 1},${(at % 9) + 1}`).join("\n")}\n`,
+      "utf8",
+    ),
+  });
+  await verify(
+    `${who}: a table of 600 rows is shown in pages, and a new row's page is shown`,
+    async () => {
+      const pager = editor.locator('[data-part="chart-row-pager"]');
+      await expect(pager).toContainText("1 to 500", { timeout: 30000 });
+      await expect(pager).toContainText("of 600");
+      await expect(editor.locator('[data-cell="r500c0"]')).toHaveCount(0);
+      await pager.locator('[data-row-go="next"]').click();
+      await expect(editor.locator('[data-cell="r500c0"]')).toHaveValue(
+        "Site 501",
+      );
+      await expect(editor.locator('[data-cell="r0c0"]')).toHaveCount(0);
+      await expect(editor.locator('[data-cell="r500c0"]')).toBeInViewport();
+      // The bar ends where the scrolling box ends: no row shows under it.
+      await expect
+        .poll(() =>
+          pager.evaluate((bar) => {
+            let box = bar.parentElement;
+            while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY))
+              box = box.parentElement;
+            return Math.round(
+              box.getBoundingClientRect().bottom -
+                bar.getBoundingClientRect().bottom,
+            );
+          }),
+        )
+        .toBe(0);
+      await shot(author, "chart-data-pages");
+      await pager.locator('[data-row-go="previous"]').click();
+      await editor.locator('[data-data-action="add-row"]').click();
+      await expect(editor.locator('[data-cell="r600c0"]')).toHaveCount(1);
+      await undo.click();
+      await undo.click();
+      await expect(editor.locator('[data-cell="r0c0"]')).toHaveValue("Elm");
+      await expect(pager).toHaveCount(0);
+    },
+  );
+  // DG-559: what the chart uses each column for, set in the column's head.
+  const role = (at) => editor.locator(`[data-column-role="${at}"]`);
+  const pick = async (at, choice) => {
+    await role(at).click();
+    await author.locator(`[data-role-choice="${choice}"]`).click();
+    // The menu fades out; two menus at once would both answer for a choice.
+    await expect(author.locator("[data-role-choice]")).toHaveCount(0);
+  };
+  await verify(`${who}: each column's head says its use`, async () => {
+    await expect(role(0)).toHaveText("Categories");
+    await expect(role(1)).toHaveText("Values");
+    await expect(role(2)).toHaveText("Values");
+  });
+  await verify(
+    `${who}: a value column is taken out, and the last one cannot be`,
+    async () => {
+      await pick(2, "y");
+      await expect(role(2)).toHaveText("Not drawn");
+      await role(1).click();
+      await expect(author.locator('[data-role-choice="y"]')).toBeDisabled();
+      await shot(author, "chart-column-use");
+      await author.keyboard.press("Escape");
+      await expect(author.locator("[data-role-choice]")).toHaveCount(0);
+    },
+  );
+  await verify(
+    `${who}: the column is drawn again, and the categories also set the colour`,
+    async () => {
+      await pick(2, "y");
+      await expect(role(2)).toHaveText("Values");
+      await pick(0, "colour-by");
+      await expect(role(0)).toHaveText("Categories, Colour");
+    },
+  );
+  // DG-559: how a column is written, set in its head, and the chart's language above the table.
+  const format = editor.locator('[data-column-format="1"]');
+  const choose = async (trigger, choice) => {
+    await trigger.click();
+    await choice.click();
+    await expect(author.locator('[role="listbox"]')).toHaveCount(0);
+  };
+  await verify(
+    `${who}: a column's head shows a value as the chart writes it`,
+    async () => {
+      await expect(format).toHaveText("6.5");
+      await expect(editor.locator('[data-column-format="0"]')).toHaveCount(0);
+    },
+  );
+  await verify(
+    `${who}: a number style, its decimals and a unit are set for the column`,
+    async () => {
+      await format.click();
+      const menu = author.locator('[data-part="chart-column-format"]');
+      await choose(
+        menu.locator("[data-format-style]"),
+        author.locator('[data-format-choice="grouped"]'),
+      );
+      await choose(
+        menu.locator("[data-format-decimals]"),
+        author.getByRole("option", { name: "2", exact: true }),
+      );
+      await menu.getByLabel("Unit").fill("EUR");
+      await menu.getByLabel("Unit").press("Tab");
+      await expect(format).toHaveText("6.50 EUR");
+      await shot(author, "chart-column-format");
+      await author.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+    },
+  );
+  await verify(
+    `${who}: the chart's language changes the decimal mark, not the cells`,
+    async () => {
+      await choose(
+        editor.locator("[data-chart-language]"),
+        author.getByRole("option", { name: "German", exact: true }),
+      );
+      await expect(format).toHaveText("6,50 EUR");
+      await expect(editor.locator('[data-cell="r0c1"]')).toHaveValue("6.5");
+      await shot(author, "chart-language");
+    },
+  );
+  // DG-559: a column worked out from the others, written with their labels.
+  await editor.locator('[data-data-action="add-column"]').click();
+  const formula = author.locator('[data-part="chart-column-formula"]');
+  const formulaField = formula.locator("[data-formula-field]");
+  await verify(
+    `${who}: the type Formula opens the formula, and a wrong one is refused in words`,
+    async () => {
+      await choose(
+        editor.locator('[data-column-type="3"]'),
+        author.getByRole("option", { name: "Formula", exact: true }),
+      );
+      await expect(formulaField).toBeFocused();
+      await formulaField.fill("Profit * 2");
+      await formulaField.press("Enter");
+      await expect(
+        formula.locator('[data-part="chart-formula-problem"]'),
+      ).toHaveText("There is no column “Profit”.");
+      await shot(author, "chart-formula-refused");
+    },
+  );
+  await verify(
+    `${who}: the formula fills its column, and a cell without a result says why`,
+    async () => {
+      await formulaField.fill("Cost / (Gain - 7)");
+      await formulaField.press("Enter");
+      await expect(formula).toHaveCount(0);
+      await expect(editor.locator('[data-column-formula="3"]')).toHaveText(
+        "Cost / (Gain - 7)",
+      );
+      await expect(editor.locator('[data-cell="r0c3"]')).toHaveText(
+        "Division by 0",
+      );
+      await expect(editor.locator('[data-cell="r1c3"]')).toHaveText(
+        "-0.842105263157895",
+      );
+      await expect(editor.locator('input[data-cell="r1c3"]')).toHaveCount(0);
+      await shot(author, "chart-formula");
+    },
+  );
+  await verify(
+    `${who}: the results follow a changed cell, and leaving the formula applies it`,
+    async () => {
+      const cell = editor.locator('[data-cell="r0c2"]');
+      await cell.fill("8");
+      await cell.press("Enter");
+      await expect(editor.locator('[data-cell="r0c3"]')).toHaveText("6.5");
+      await cell.fill("7");
+      await cell.press("Enter");
+      await expect(editor.locator('[data-cell="r0c3"]')).toHaveText(
+        "Division by 0",
+      );
+      await editor.locator('[data-column-formula="3"]').click();
+      await formulaField.fill("Gain - Cost");
+      await editor.locator('[data-cell="r0c0"]').click();
+      await expect(formula).toHaveCount(0);
+      await expect(editor.locator('[data-cell="r0c3"]')).toHaveText("0.5");
+      await expect(editor.locator('[data-cell="r1c3"]')).toHaveText("-1.75");
+    },
+  );
   await views.locator('[data-chart-view="chart"]').click();
   await verify(`${who}: the sheet redraws with the uploaded rows`, async () => {
     const sheet = editor.locator('[data-part="chart-auto"]');
     await expect(sheet).toContainText("Elm", { timeout: 30000 });
     await expect(sheet).not.toContainText("Alder");
   });
+  await verify(
+    `${who}: pointing at a bar writes its value in the column's format and the language`,
+    async () => {
+      const box = await editor
+        .locator('[data-part="chart-auto"] svg')
+        .first()
+        .boundingBox();
+      const tooltip = author.locator('[data-slot="chart-tooltip-box"]');
+      // Elm is the first of two, from the left or from the top.
+      await expect(async () => {
+        await author.mouse.move(box.x + box.width / 3, box.y + box.height / 3);
+        await author.mouse.move(
+          box.x + box.width / 3 + 4,
+          box.y + box.height / 3 + 4,
+        );
+        await expect(tooltip).toContainText("6,50 EUR", { timeout: 1000 });
+      }).toPass({ timeout: 15000 });
+      // Only Cost has the unit; Gain is written without it.
+      await expect(tooltip).toContainText("7,00");
+      await expect(tooltip).not.toContainText("7,00 EUR");
+      await shot(author, "chart-formatted-sheet");
+      await author.mouse.move(2, 2);
+    },
+  );
 
   // Done saves one revision with the uploaded rows and the roles kept.
   await toggle.click();
   await verify(
-    `${who}: the head revision holds the uploaded rows and keeps the roles`,
+    `${who}: the head revision holds the uploaded rows, the roles, the format, the language and the formula`,
     async () => {
       await expect
         .poll(
@@ -806,11 +1023,18 @@ async function runUpload(
             return (
               JSON.stringify(chart?.data?.rows) ===
                 JSON.stringify([
-                  ["Elm", 6.5, 7],
-                  ["Fir", 4, 2.25],
+                  ["Elm", 6.5, 7, 0.5],
+                  ["Fir", 4, 2.25, -1.75],
                 ]) &&
+              chart?.data?.columns?.[3]?.formula === "gain - cost" &&
+              !saved.includes("-1.75") &&
               chart?.encoding?.x === "name" &&
               chart?.encoding?.y?.join() === "cost,gain" &&
+              chart?.design?.colorBy?.key === "name" &&
+              chart?.language === "de" &&
+              JSON.stringify(chart?.data?.columns?.[1]?.format) ===
+                JSON.stringify({ style: "grouped", decimals: 2 }) &&
+              chart?.data?.columns?.[1]?.unit === "EUR" &&
               saved.startsWith(UPLOAD_COMMENT)
             );
           },
@@ -1644,8 +1868,9 @@ async function runLinked(
       "Phone",
     ]);
     const drawn = root.locator('[data-part-id="columns"]');
-    await expect(drawn).toContainText("2026-03");
-    await expect(drawn).not.toContainText("2026-01");
+    // The months may be written in two lines, which read without the space between them.
+    await expect(drawn).toContainText(/Mar\s*2026/);
+    await expect(drawn).not.toContainText(/Jan\s*2026/);
   };
   await inspector.getByRole("switch", { name: "Series: Web" }).click();
   await inspector.locator('[data-step-period="from"]').click();

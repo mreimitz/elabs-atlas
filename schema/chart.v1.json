@@ -19,6 +19,10 @@
           "minLength": 1,
           "description": "The chart's name."
         },
+        "language": {
+          "enum": ["en", "de", "fr", "es", "it", "pt", "nl"],
+          "description": "The language of separators, month names and the words the chart makes itself. Absent: English."
+        },
         "form": {
           "enum": [
             "line",
@@ -54,7 +58,7 @@
           "description": "The form the chart is drawn in."
         },
         "data": {
-          "description": "The table: one cell per column in every row.",
+          "description": "The table: in every row one cell per column, leaving out the columns with a `formula`.",
           "type": "object",
           "required": ["columns", "rows"],
           "additionalProperties": false,
@@ -81,6 +85,36 @@
                   "unit": {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "format": {
+                    "description": "How the column is written. A number: `plain` (1234), `grouped` (1,234) or `short` (1.2K), with `decimals`. A date: `day`, `month`, `quarter` or `year`.",
+                    "type": "object",
+                    "required": ["style"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "style": {
+                        "enum": [
+                          "plain",
+                          "grouped",
+                          "short",
+                          "day",
+                          "month",
+                          "quarter",
+                          "year"
+                        ]
+                      },
+                      "decimals": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3
+                      }
+                    }
+                  },
+                  "formula": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "A number column worked out from the others, such as `revenue - cost` or `revenue / total(revenue, month) * 100`. Column keys, numbers, `+ - * /`, brackets; `total`, `average`, `running`, `previous`, `first` (a column, then an optional column to group by); `round`, `abs`, `min`, `max`. The rows have no cell for it."
                   }
                 }
               }
@@ -703,7 +737,7 @@
           "description": "The key-figure card form."
         },
         "data": {
-          "description": "The table: one cell per column in every row.",
+          "description": "The table: in every row one cell per column, leaving out the columns with a `formula`.",
           "type": "object",
           "required": ["columns", "rows"],
           "additionalProperties": false,
@@ -730,6 +764,36 @@
                   "unit": {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "format": {
+                    "description": "How the column is written. A number: `plain` (1234), `grouped` (1,234) or `short` (1.2K), with `decimals`. A date: `day`, `month`, `quarter` or `year`.",
+                    "type": "object",
+                    "required": ["style"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "style": {
+                        "enum": [
+                          "plain",
+                          "grouped",
+                          "short",
+                          "day",
+                          "month",
+                          "quarter",
+                          "year"
+                        ]
+                      },
+                      "decimals": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3
+                      }
+                    }
+                  },
+                  "formula": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "A number column worked out from the others, such as `revenue - cost` or `revenue / total(revenue, month) * 100`. Column keys, numbers, `+ - * /`, brackets; `total`, `average`, `running`, `previous`, `first` (a column, then an optional column to group by); `round`, `abs`, `min`, `max`. The rows have no cell for it."
                   }
                 }
               }

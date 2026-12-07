@@ -23,11 +23,21 @@
  * The columns the `column` drawing options name (chart-design-options.mjs) are put on every
  * row under `designColumnField(key)`.
  *
- * Exports: `encodingRoles(chart)`, `libraryInput(chart, drawn, data)`,
+ * DG-559: the same roles seen from a column (`columnRoles`): what the data view offers in each
+ * column's head, the columns of the encoding and the `column` drawing options in one list; the
+ * edit is `setColumnRole` in chart-edit.mjs.
+ *
+ * Exports: `encodingRoles(chart)`, `columnRoles(chart)`, `libraryInput(chart, drawn, data)`,
  * `LIBRARY_CONTEXT_VARIABLE`, `LIBRARY_EMPHASIS_VARIABLE`.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
-import { designColumnField, designColumns } from "./chart-design-options.mjs";
+import {
+  designColumnChoices,
+  designColumnField,
+  designColumns,
+  designOptionsFor,
+  designValue,
+} from "./chart-design-options.mjs";
 
 const role = (label, help = null) => ({ label, help });
 
@@ -178,6 +188,57 @@ export function encodingRoles(chart) {
       ),
     },
   };
+}
+
+/** What a column does for a `column` drawing option, as a role of the column. */
+const OPTION_ROLES = Object.freeze({
+  "colour-by": "Colour",
+  "group-by": "Grouping",
+  comparison: "Comparison",
+  "size-by": "Size",
+  "point-labels": "Point labels",
+  "shape-by": "Shape",
+});
+/** The role's name on one column: "Lines from" a column is the column's role "Lines". */
+const roleName = (label) =>
+  label === "Open, high, low, close" ? "Prices" : label.replace(/ from$/, "");
+
+/**
+ * DG-559: per data column, in their order, the roles it can play in the chart's form:
+ * `{ key, roles: [{ id, label, on, fixed }] }`. `id` is `x`, `y`, `series` or the id of a
+ * `column` drawing option; `on` whether the column plays it; `fixed` whether it cannot be taken
+ * away here, because the chart always has an x column and a value column (another column takes
+ * the role over instead). Null for a key figure, a card chart or a form nothing draws.
+ */
+export function columnRoles(chart) {
+  const roles = encodingRoles(chart);
+  if (!roles) return null;
+  const { encoding } = chart;
+  const read = roles.y.many ? encoding.y : encoding.y.slice(0, 1);
+  const options = designOptionsFor(chart)
+    .filter((option) => option.kind === "column")
+    .map((option) => ({
+      id: option.id,
+      label: OPTION_ROLES[option.id] ?? option.label,
+      keys: designColumnChoices(chart, option).map((column) => column.key),
+      value: designValue(chart, option),
+    }));
+  const takes = (item, key) =>
+    item?.columns.some((column) => column.key === key) ?? false;
+  return chart.data.columns.map(({ key }) => {
+    const list = [];
+    const add = (id, label, on, fixed) =>
+      list.push({ id, label: roleName(label), on, fixed: on && fixed });
+    if (takes(roles.x, key)) add("x", roles.x.label, encoding.x === key, true);
+    if (takes(roles.y, key))
+      add("y", roles.y.label, read.includes(key), read.length === 1);
+    if (takes(roles.series, key))
+      add("series", roles.series.label, encoding.series === key, false);
+    for (const option of options)
+      if (option.keys.includes(key))
+        add(option.id, option.label, option.value === key, false);
+    return { key, roles: list };
+  });
 }
 
 /**

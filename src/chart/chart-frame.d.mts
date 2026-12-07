@@ -20,9 +20,26 @@ export interface ChartDataTable {
     /** The rows are named by this column. */
     rowHeader: boolean;
   }[];
-  /** Every cell as a reader reads it; empty for a gap. */
+  /** The cells of the rows asked for, as a reader reads them; empty for a gap. */
   rows: string[][];
 }
 export declare function chartDataTable(
   chart: Pick<Chart, "data" | "encoding">,
+  rows?: { from?: number; to?: number },
 ): ChartDataTable;
+export interface RowPage {
+  /** Rows on a full page. */
+  size: number;
+  /** The page shown, counted from 0. */
+  page: number;
+  pages: number;
+  /** The first row shown, counted from 0, and the row after the last one. */
+  from: number;
+  to: number;
+}
+export declare function rowPage(
+  rows: number,
+  columns: number,
+  cells: number,
+  row?: number,
+): RowPage;

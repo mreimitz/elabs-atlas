@@ -5,7 +5,7 @@ description: "Every chart stored inside a document, in either of today's two for
 tags: ["roadmap", "DG-557"]
 timestamp: "2026-12-07T21:34:14Z"
 status: "planned"
-depends_on: ["DG-554", "DG-555"]
+depends_on: ["DG-554", "DG-555", "DG-574"]
 mcp: "in-item"
 ---
 
@@ -32,6 +32,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 
 - [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md)
 - [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
+- [DG-574](/Roadmap/DG-574-chart-owned-by-parent/item.md)
 
 ## Linked research
 
@@ -41,4 +42,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 ## Log
 
 - 2026-12-07: Product call 2026-12-07 (elabs-atlas-4b): the removal of the old chart dialog and the generic chart form moves from DG-555 to DG-557. The two items waited on each other: the dialog is the only visual editor for a chart written directly in a document, so it can go only after those charts are converted, and the conversion depends on DG-555.
+- 2026-12-07: Two gaps found while preparing the conversion.
+  - A converted chart is kept under its document, which only DG-574 makes possible, so this item now depends on it. The inventory and the dry run do not need it and may land before.
+  - Product call: a chart asset gets shares as a choice of `stacked-area` and `stacked-bars`, not as two new forms, so a percent area and percent bars convert without a loss. Changing between amounts and shares then keeps the data, the marks and the steps. It is built here, after DG-576, on the same calculation as the chart in a document. Until then the dry run reports percent stacking as a setting it cannot carry over.
 - 2026-12-07: Takes over from DG-576 that a percent area keeps its shares of 100 percent when it is converted to a chart asset (call by the release lead, elabs-atlas-cb). Documents draw percent areas since DG-576; the conversion itself is built here, so only this item can prove it.

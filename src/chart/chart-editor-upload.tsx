@@ -4,12 +4,13 @@
  * in the browser (chart-upload.mjs, chart-xlsx.mjs) and replaces the chart's data in one edit,
  * so one Undo takes it back. A report under the toolbar says what was read and what was
  * skipped; it offers the workbook's sheets and whether the first row names the columns, and
- * each choice there replaces the data again as one more edit.
+ * each choice there replaces the data again as one more edit. The report goes when Undo takes
+ * the upload back.
  *
  * A file that cannot be read, and a table the chart refuses, are said in the Data view's one
  * problem line; nothing is changed then.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
 import {
   Button,
@@ -31,6 +32,7 @@ import {
   uploadData,
   uploadReportLines,
   type UploadFile,
+  type UploadFormulas,
   type UploadReport,
 } from "./chart-upload.mjs";
 
@@ -43,6 +45,8 @@ interface UploadState {
   sheet: number;
   header: "auto" | boolean;
   report: UploadReport;
+  /** The data the upload replaced, as text; null when it changed nothing. */
+  before: string | null;
 }
 
 export interface ChartUpload {
@@ -54,13 +58,26 @@ export interface ChartUpload {
   dismiss: () => void;
 }
 
-/** The upload's state: `commit` makes the edit, `refuse` says why nothing changed. */
+/**
+ * The upload's state: `data` is the chart's data now, `commit` makes the edit, `refuse` says why
+ * nothing changed.
+ */
 export function useChartUpload(
+  data: Chart["data"],
   commit: UploadCommit,
   refuse: (message: string) => void,
 ): ChartUpload {
   const [state, setState] = useState<UploadState | null>(null);
   const [reading, setReading] = useState<string | null>(null);
+  // Undone: the data is again what the upload replaced, so the report is about nothing.
+  const shown = useRef(data);
+  useEffect(() => {
+    if (shown.current === data) return;
+    shown.current = data;
+    setState((now) =>
+      now?.before && now.before === JSON.stringify(data) ? null : now,
+    );
+  }, [data]);
   const run = (
     file: UploadFile,
     fileName: string,
@@ -79,7 +96,15 @@ export function useChartUpload(
       setState(null);
       return;
     }
-    const made = commit((now) => uploadData(now, table));
+    let before: string | null = null;
+    let formulas: UploadFormulas | undefined;
+    const made = commit((now) => {
+      const result = uploadData(now, table);
+      formulas = result.formulas;
+      const was = JSON.stringify(now.data);
+      before = was === JSON.stringify(result.chart?.data) ? null : was;
+      return result;
+    });
     setState(
       made
         ? {
@@ -87,6 +112,7 @@ export function useChartUpload(
             fileName,
             sheet,
             header,
+            before,
             report: {
               ...report,
               fileName,
@@ -96,6 +122,7 @@ export function useChartUpload(
               encoding: file.encoding,
               counts: source.counts,
               notOffered: file.notOffered,
+              formulas,
             },
           }
         : null,

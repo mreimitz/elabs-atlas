@@ -5,6 +5,7 @@ import {
   partRows,
 } from "../../src/chart/chart-arrange.mjs";
 import {
+  addColumn,
   addPart,
   addStep,
   editFailed,
@@ -13,10 +14,20 @@ import {
   moveStep,
   newPart,
   partWidths,
+  removeColumn,
   removePart,
+  removeRow,
   removeStep,
+  renameColumn,
   renameStep,
+  replaceDataKept,
   resetSize,
+  setCell,
+  setColumnFormat,
+  setColumnFormula,
+  setColumnRole,
+  setColumnType,
+  setLanguage,
   setPart,
   setParts,
   setSizeRow,
@@ -25,8 +36,20 @@ import {
   setTextShown,
   setTextSlot,
 } from "../../src/chart/chart-edit.mjs";
+import { columnRoles } from "../../src/chart/chart-encoding.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
-import { CHART_SIZES, PART_HEIGHTS } from "../../src/spec/chart-schema.mjs";
+import {
+  filledRows,
+  isComputed,
+  storedRows,
+} from "../../src/spec/chart-formula.mjs";
+import {
+  CHART_LANGUAGES,
+  CHART_LIMITS,
+  CHART_SIZES,
+  COLUMN_TYPES,
+  PART_HEIGHTS,
+} from "../../src/spec/chart-schema.mjs";
 import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
 
 /**
@@ -57,6 +80,23 @@ import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
  *   `emphasis`, `panels`, `focus`, `series` and `period` of a step (null: as the chart has it; no
  *   focus; all of the data). A step of a card chart has `title`, `narration` and `focus`.
  * - `{op: "moveStep", id, index}`, `{op: "removeStep", id}`.
+ *
+ * DG-559, the data table; a column is named by its key, and a row holds one cell per column
+ * without a formula, as in the text. A card chart has no roles, language or column formats: its
+ * measures name the columns and say how their values are written.
+ *
+ * - `{op: "setData", rows, columns?}`: new rows for the columns the chart has, or a new table.
+ *   `columns` are written as the format writes them; one whose key and type the chart has keeps the
+ *   label, unit and format it leaves out (null takes them away), never a formula. What the chart
+ *   draws stays where its columns remain.
+ * - `{op: "addRows", rows, row?}` (before row `row`, last when absent), `{op: "removeRow", row}`,
+ *   `{op: "setCell", row, column, value}`.
+ * - `{op: "addColumn", column, set}`: a number column, last, `column` its new key; `set` as below
+ *   without `type`. `{op: "setColumn", column, set}`: `label`, `type`, `unit`, `format`, `formula`
+ *   (null takes the last three away). `{op: "removeColumn", column}`.
+ * - `{op: "setRole", column, role, on?}`: a use of the column (`columnRoles`: `x`, `y`, `series` or
+ *   a drawing option such as `size-by`), `on` false takes it away.
+ * - `{op: "setLanguage", language}`: null for none.
  */
 
 /** The most operations one write or validate applies. */
@@ -75,6 +115,15 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   setStep: ["id", "set"],
   moveStep: ["id", "index"],
   removeStep: ["id"],
+  setData: ["rows", "columns"],
+  addRows: ["rows", "row"],
+  removeRow: ["row"],
+  setCell: ["row", "column", "value"],
+  addColumn: ["column", "set"],
+  setColumn: ["column", "set"],
+  removeColumn: ["column"],
+  setRole: ["column", "role", "on"],
+  setLanguage: ["language"],
 });
 /** The operation names, in the order the contract lists them. */
 export const CHART_OPERATION_NAMES = Object.freeze(
@@ -95,6 +144,13 @@ const STEP_STATE = Object.freeze([
 ]);
 const STEP_FIELDS = Object.freeze(["title", "narration", ...STEP_STATE]);
 const CARD_STEP_FIELDS = Object.freeze(["title", "narration", "focus"]);
+const COLUMN_FIELDS = Object.freeze([
+  "label",
+  "type",
+  "unit",
+  "format",
+  "formula",
+]);
 
 const isPlainObject = (value) =>
   value !== null &&
@@ -303,6 +359,131 @@ function stepFields(chart, name, value, extra = []) {
   return { set, state };
 }
 
+// ---------------------------------------------------------------- data
+
+const counted = (value) => value.toLocaleString("en-US");
+
+function drawnOnly(chart, message) {
+  if (isCardChart(chart)) refuse("bad-argument", `a card chart ${message}`);
+}
+
+/** The place of the column `key`. */
+function findColumn(chart, key) {
+  const index = chart.data.columns.findIndex((item) => item.key === key);
+  if (index < 0)
+    refuse(
+      "not-found",
+      `the data has no column ${quoted(key)}; it has ${chart.data.columns.map((item) => item.key).join(", ")}.`,
+    );
+  return index;
+}
+
+function withinLimit(length, limit) {
+  if (length > CHART_LIMITS[limit])
+    refuse(
+      "too-large",
+      `the data would have ${counted(length)} ${limit}; a chart holds at most ${counted(CHART_LIMITS[limit])}.`,
+    );
+}
+
+/** The fields of a column, checked as far as the edits need; the format checks the rest. */
+function columnFields(name, value, allowed) {
+  const set = fields(name, value, allowed);
+  if (set.type !== undefined) oneOf(`${name}.type`, set.type, COLUMN_TYPES);
+  if (set.label !== undefined && typeof set.label !== "string")
+    refuse("bad-argument", `${name}.label must be a text.`);
+  for (const key of ["unit", "formula"])
+    if ((set[key] ?? null) !== null && typeof set[key] !== "string")
+      refuse("bad-argument", `${name}.${key} must be a text or null.`);
+  if ((set.format ?? null) !== null && !isPlainObject(set.format))
+    refuse("bad-argument", `${name}.format must be a mapping with a style.`);
+  return set;
+}
+
+/** The rows a caller sent, one cell per column without a formula, checked in shape only. */
+function givenRows(columns, rows) {
+  if (!Array.isArray(rows) || rows.length === 0)
+    refuse("bad-argument", "rows must be a list of at least one row.");
+  withinLimit(rows.length, "rows");
+  const cells = columns.filter((item) => !isComputed(item)).length;
+  const without = cells < columns.length ? " without a formula" : "";
+  for (const [at, row] of rows.entries()) {
+    if (!Array.isArray(row) || row.length !== cells)
+      refuse(
+        "bad-argument",
+        `rows[${at}] must be a list with one cell per column${without} (${cells})${Array.isArray(row) ? `; it has ${row.length}` : ""}.`,
+      );
+    const stray = row.findIndex(
+      (cell) => cell !== null && !["string", "number"].includes(typeof cell),
+    );
+    if (stray >= 0)
+      refuse(
+        "bad-argument",
+        `rows[${at}][${stray}] must be a number, a text or null.`,
+      );
+  }
+  return rows;
+}
+
+/** The columns of a new table; a known key of the same type keeps the writing it leaves out. */
+function givenColumns(chart, columns) {
+  if (!Array.isArray(columns) || columns.length === 0)
+    refuse("bad-argument", "columns must be a list of at least one column.");
+  withinLimit(columns.length, "columns");
+  return columns.map((item, at) => {
+    const name = `columns[${at}]`;
+    const given = columnFields(name, item, ["key", ...COLUMN_FIELDS]);
+    if (typeof given.key !== "string" || given.type === undefined)
+      refuse("bad-argument", `${name} needs a key and a type.`);
+    const was = chart.data.columns.find(
+      (old) => old.key === given.key && old.type === given.type,
+    );
+    const kept = (field) =>
+      given[field] === undefined ? was?.[field] : given[field];
+    const format = kept("format") ?? null;
+    return {
+      key: given.key,
+      label: kept("label") ?? given.key,
+      type: given.type,
+      unit: kept("unit") ?? null,
+      ...(format === null ? {} : { format }),
+      ...((given.formula ?? null) === null ? {} : { formula: given.formula }),
+    };
+  });
+}
+
+/** The chart on `rows` as the text holds them, without the computed cells. */
+const onRows = (chart, columns, rows) =>
+  done(replaceDataKept(chart, { columns, rows: filledRows(columns, rows) }));
+
+/** The fields of the column at `index`, set by the edits of the data view. */
+function withColumnFields(chart, index, set) {
+  if ((set.format ?? null) !== null)
+    drawnOnly(
+      chart,
+      "does not read a column's format; its measures say how their values are written.",
+    );
+  const now = chart.data.columns[index];
+  const type = set.type ?? now.type;
+  if ((set.formula ?? null) !== null && set.type && set.type !== "number")
+    refuse("bad-argument", "only a number column has a formula.");
+  let next = chart;
+  // The same type again is no change: as an edit it would take the formula away.
+  if (type !== now.type) next = done(setColumnType(next, index, type));
+  if (set.formula === null) {
+    if (isComputed(next.data.columns[index]))
+      next = done(setColumnFormula(next, index, null));
+  } else if (set.formula !== undefined)
+    next = done(setColumnFormula(next, index, set.formula));
+  if (set.unit !== undefined || set.format !== undefined)
+    next = done(
+      setColumnFormat(next, index, { unit: set.unit, format: set.format }),
+    );
+  if (set.label !== undefined)
+    next = done(renameColumn(next, index, set.label));
+  return next;
+}
+
 const OPERATIONS = {
   setText(chart, op) {
     oneOf("slot", op.slot, Object.keys(chart.text));
@@ -437,6 +618,113 @@ const OPERATIONS = {
     find(chart, "steps", op.id);
     return done(removeStep(chart, op.id));
   },
+
+  setData(chart, op) {
+    const columns =
+      op.columns === undefined
+        ? chart.data.columns
+        : givenColumns(chart, op.columns);
+    return onRows(chart, columns, givenRows(columns, op.rows));
+  },
+
+  addRows(chart, op) {
+    const { columns } = chart.data;
+    const rows = givenRows(columns, op.rows);
+    const last = chart.data.rows.length;
+    const at = op.row === undefined ? last : wholeNumber("row", op.row, last);
+    withinLimit(last + rows.length, "rows");
+    return onRows(
+      chart,
+      columns,
+      storedRows(columns, chart.data.rows).toSpliced(at, 0, ...rows),
+    );
+  },
+
+  removeRow(chart, op) {
+    wholeNumber("row", op.row, chart.data.rows.length - 1);
+    return done(removeRow(chart, op.row));
+  },
+
+  setCell(chart, op) {
+    const index = findColumn(chart, op.column);
+    wholeNumber("row", op.row, chart.data.rows.length - 1);
+    const { value } = op;
+    const number = chart.data.columns[index].type === "number";
+    if (
+      value !== null &&
+      typeof value !== "number" &&
+      (number || typeof value !== "string")
+    )
+      refuse(
+        "bad-argument",
+        `value must be a number${number ? "" : ", a text"} or null.`,
+      );
+    return done(setCell(chart, op.row, index, value));
+  },
+
+  addColumn(chart, op) {
+    if (typeof op.column !== "string")
+      refuse("bad-argument", "column must be the new column's key.");
+    const set = columnFields(
+      "set",
+      op.set,
+      COLUMN_FIELDS.filter((field) => field !== "type"),
+    );
+    if (chart.data.columns.some((item) => item.key === op.column))
+      refuse(
+        "duplicate-id",
+        `the data already has a column ${quoted(op.column)}.`,
+      );
+    withinLimit(chart.data.columns.length + 1, "columns");
+    const made = done(addColumn(chart, set.label ?? op.column));
+    const index = made.data.columns.length - 1;
+    const columns = made.data.columns.with(index, {
+      ...made.data.columns[index],
+      key: op.column,
+    });
+    return withColumnFields(
+      done(replaceDataKept(made, { columns, rows: made.data.rows })),
+      index,
+      set,
+    );
+  },
+
+  setColumn(chart, op) {
+    const index = findColumn(chart, op.column);
+    return withColumnFields(
+      chart,
+      index,
+      columnFields("set", op.set, COLUMN_FIELDS),
+    );
+  },
+
+  removeColumn(chart, op) {
+    return done(removeColumn(chart, findColumn(chart, op.column)));
+  },
+
+  setRole(chart, op) {
+    drawnOnly(
+      chart,
+      "has no roles for its columns; its measures name the columns they read.",
+    );
+    const index = findColumn(chart, op.column);
+    const on = op.on ?? true;
+    if (typeof on !== "boolean")
+      refuse("bad-argument", "on must be true or false.");
+    const roles = columnRoles(chart)?.[index].roles.map((item) => item.id);
+    if (roles && !roles.includes(op.role))
+      refuse(
+        "bad-argument",
+        `${quoted(op.column)} can be ${roles.join(", ") || "nothing"} in this chart, not ${quoted(op.role)}.`,
+      );
+    return done(setColumnRole(chart, index, op.role, on));
+  },
+
+  setLanguage(chart, op) {
+    drawnOnly(chart, "has no language.");
+    if (op.language !== null) oneOf("language", op.language, CHART_LANGUAGES);
+    return done(setLanguage(chart, op.language));
+  },
 };
 
 const refused = (reason, message) => ({
@@ -450,7 +738,7 @@ const refused = (reason, message) => ({
 /**
  * `operations` applied in order to the chart `text`: `{ok: true, text}`, or `{ok: false, index,
  * op, reason, message, diagnostics?}` for the first that cannot be applied. Reasons: `unknown-op`,
- * `bad-argument`, `not-found`, `duplicate-id`, `no-room`, `invalid` (the format refuses the chart
+ * `bad-argument`, `not-found`, `duplicate-id`, `no-room`, `too-large`, `invalid` (the format refuses the chart
  * it would leave, with its `diagnostics`) and `unreadable` (the text is no valid chart). Never
  * throws on user input.
  */
@@ -501,8 +789,12 @@ export function applyChartOperations(text, operations) {
       };
     }
   }
-  return {
-    ok: true,
-    text: editChartText(text, before, chart, { loaded: true }),
-  };
+  const edited = editChartText(text, before, chart, { loaded: true });
+  const bytes = Buffer.byteLength(edited, "utf8");
+  if (bytes > CHART_LIMITS.bytes)
+    return refused(
+      "too-large",
+      `After these operations the chart would be ${counted(bytes)} bytes; a chart holds at most ${counted(CHART_LIMITS.bytes)}. Send fewer rows or columns, or shorter texts.`,
+    );
+  return { ok: true, text: edited };
 }

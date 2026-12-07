@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chartDataTable } from "../../src/chart/chart-frame.mjs";
+import { chartDataTable, rowPage } from "../../src/chart/chart-frame.mjs";
 import {
   CHART_CARD_STARTERS,
   CHART_STARTERS,
@@ -177,4 +177,154 @@ test("the bar's switch shows the table in place of the drawing, and only while a
     await act(async () => root.unmount());
     host.remove();
   }
+});
+
+test("the pages of a large table cover every row once, whatever its shape", () => {
+  for (const [rows, columns, cells] of [
+    [0, 3, 2500],
+    [1, 3, 2500],
+    [500, 5, 2500],
+    [501, 5, 2500],
+    [5000, 50, 2500],
+    [5000, 50, 10000],
+  ]) {
+    const name = `${rows} x ${columns}`;
+    const { size, pages } = rowPage(rows, columns, cells);
+    assert.ok(size * columns <= Math.max(cells, 50 * columns), name);
+    let next = 0;
+    for (let page = 0; page < pages; page += 1) {
+      const at = rowPage(rows, columns, cells, page * size);
+      assert.equal(at.page, page, name);
+      assert.equal(at.from, next, name);
+      next = at.to;
+    }
+    assert.equal(next, rows, name);
+  }
+  // Rows were removed: the last page that is left.
+  assert.deepEqual(rowPage(501, 5, 2500, 4999), {
+    size: 500,
+    page: 1,
+    pages: 2,
+    from: 500,
+    to: 501,
+  });
+});
+
+/** Text, number and number; row 1 is "r1". Only the last row has decimals. */
+const large = (count) => ({
+  ...SOURCE,
+  form: "bars",
+  data: {
+    columns: [
+      { key: "month", label: "Name", type: "text" },
+      { key: "share", label: "Share", type: "number" },
+    ],
+    rows: Array.from({ length: count }, (_, at) => [
+      `r${at + 1}`,
+      at + 1 === count ? 0.25 : at % 10,
+    ]),
+  },
+});
+
+async function mounted(element, run) {
+  const { act, createElement: h } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { ThemeProvider } = await import("@elabs-ai/components-tokens");
+  const { TooltipProvider } = await import("@elabs-ai/components-ui");
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(h(ThemeProvider, null, h(TooltipProvider, null, element))),
+    );
+    await run({
+      host,
+      press: (selector) =>
+        act(async () => host.querySelector(selector).click()),
+    });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+}
+const pagerText = (host) =>
+  host.querySelector('[data-part="chart-row-pager"]')?.textContent ?? null;
+
+test("a reader's large table shows a page of rows, with the decimals of the whole column", async () => {
+  const { createElement: h } = await import("react");
+  const { ChartDataTable } = await loadSource("src/chart/chart-data-table.tsx");
+  const names = (host) =>
+    [...host.querySelectorAll('tbody th[scope="row"]')].map(
+      (cell) => cell.textContent,
+    );
+  await mounted(
+    h(ChartDataTable, { chart: chartFrom(large(1200)) }),
+    async ({ host, press }) => {
+      assert.equal(names(host).length, 500);
+      assert.equal(host.querySelector("tbody td").textContent, "0.00");
+      assert.match(pagerText(host), /1 to 500.*of 1,200/);
+      assert.ok(host.querySelector('[data-row-go="previous"]').disabled);
+      await press('[data-row-go="next"]');
+      await press('[data-row-go="next"]');
+      assert.equal(names(host)[0], "r1001");
+      assert.equal(names(host).at(-1), "r1200");
+      assert.ok(host.querySelector('[data-row-go="next"]').disabled);
+    },
+  );
+  await mounted(
+    h(ChartDataTable, { chart: chartFrom(large(500)) }),
+    ({ host }) => {
+      assert.equal(names(host).length, 500);
+      assert.equal(pagerText(host), null);
+    },
+  );
+});
+
+test("the editor's grid edits the row it shows, and a new row's page is shown", async () => {
+  const { act, createElement: h, useState } = await import("react");
+  const { ChartDataView } = await loadSource("src/chart/chart-editor-data.tsx");
+  let latest;
+  const Host = () => {
+    const [chart, setChart] = useState(() => chartFrom(large(600)));
+    latest = chart;
+    return h(ChartDataView, {
+      chart,
+      apply: (edit) => {
+        const made = edit(chart);
+        if (!made.chart) return made.diagnostics;
+        setChart(made.chart);
+        return null;
+      },
+    });
+  };
+  await mounted(h(Host), async ({ host, press }) => {
+    const type = (place, text) =>
+      act(async () => {
+        const field = host.querySelector(`[data-cell="${place}"]`);
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        ).set.call(field, text);
+        field.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+    const problem = () =>
+      host.querySelector('[data-part="chart-data-problem"]').textContent;
+    assert.equal(host.querySelectorAll("tbody tr").length, 500);
+    await type("r0c1", "much");
+    assert.match(problem(), /^Not changed/);
+    await press('[data-row-go="next"]');
+    assert.equal(problem(), "");
+    assert.equal(host.querySelectorAll("tbody tr").length, 100);
+    await type("r500c1", "77");
+    assert.deepEqual(latest.data.rows[500], ["r501", 77]);
+    await press('[data-row-remove="501"]');
+    assert.equal(latest.data.rows[501][0], "r503");
+
+    await press('[data-row-go="previous"]');
+    await press('[data-data-action="add-row"]');
+    assert.equal(latest.data.rows.length, 600);
+    assert.ok(host.querySelector('[data-cell="r599c0"]'));
+  });
 });

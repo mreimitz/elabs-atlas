@@ -42,17 +42,22 @@ parts:
   - { id: chart, kind: chart, width: full }
 `;
 
-/** In the page: the dates and target labels of each panel that stand on each other. */
+/**
+ * In the page: the dates and target labels of each panel that stand on each other, and each panel
+ * without two dates to compare.
+ */
 export function labelsThatMeet(panels) {
   return panels.flatMap((panel) => {
     const labels = [
       ...panel.querySelectorAll('span, [data-part="chart-reference-label"]'),
     ]
       .filter((node) =>
-        /^(?:[A-Z][a-z]{2} \d\d|Target .*)$/.test(node.textContent),
+        /^(?:[A-Z][a-z]{2} \d{4}|Target .*)$/.test(node.textContent),
       )
       .map((node) => [node.textContent, node.getBoundingClientRect()])
       .filter(([, box]) => box.width > 1);
+    const dates = labels.filter(([text]) => !text.startsWith("Target"));
+    if (dates.length < 2) return [`${dates.length} dates in a panel`];
     return labels.flatMap(([text, a], index) =>
       labels
         .slice(index + 1)
@@ -378,6 +383,8 @@ export async function runChartPlaceWalk(
   );
   const viewport = author.viewportSize();
   await author.setViewportSize({ width: 390, height: 844 });
+  // Without the lines drawing in, so that the picture shows the finished chart.
+  await author.emulateMedia({ reducedMotion: "reduce" });
   await author.goto(`${origin}/#m/doc/${small.body?.id}`, {
     waitUntil: "domcontentloaded",
   });
@@ -386,12 +393,15 @@ export async function runChartPlaceWalk(
     async () => {
       const panels = page.locator('[data-part="chart-panel"]');
       await expect(panels).toHaveCount(4, { timeout: 60000 });
-      await expect(panels.last().getByText("Dec 26")).toBeVisible();
+      await expect(
+        panels.last().getByText("Jan 2026", { exact: true }),
+      ).toBeVisible();
       await expect
         .poll(() => panels.evaluateAll(labelsThatMeet), { timeout: 15000 })
         .toEqual([]);
     },
   );
   await shot(author, "chart-place-phone-labels");
+  await author.emulateMedia({ reducedMotion: null });
   if (viewport) await author.setViewportSize(viewport);
 }

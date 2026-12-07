@@ -25,8 +25,13 @@ import { CHART_CARD_DIAGNOSTIC_CODES } from "../../src/spec/chart-card-schema.mj
 import {
   CHART_DIAGNOSTIC_CODES,
   CHART_FORMS,
+  CHART_LANGUAGES,
   CHART_LIMITS,
+  DATE_FORMATS,
+  FORMAT_DECIMALS,
+  NUMBER_FORMATS,
 } from "../../src/spec/chart-schema.mjs";
+import { FORMULA_FUNCTIONS } from "../../src/spec/chart-formula.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
@@ -389,13 +394,14 @@ test("DG-554: every YAML example in the charts skill reference is a valid chart;
 });
 
 test("DG-562: the operations example in the charts skill reference applies to the reference's own charts", () => {
-  const [example, ...others] = [
+  const [example, data, ...others] = [
     ...CHARTS_REFERENCE.matchAll(/```json\n([\s\S]*?)```/g),
   ]
     .map((match) => JSON.parse(match[1]))
     .filter((value) => value.operations);
   assert.deepEqual(others, []);
   assert.equal(example.verb, "write");
+  assert.equal(data.verb, "write");
   const drawn = [...CHARTS_REFERENCE.matchAll(/```yaml\n([\s\S]*?)```/g)]
     .map((match) => match[1])
     .filter((text) => loadChart(text).chart.parts[0].kind !== "card");
@@ -408,6 +414,17 @@ test("DG-562: the operations example in the charts skill reference applies to th
     assert.equal(chart.steps.at(-1).state.focus, "why");
     assert.ok(chart.parts.some((part) => part.id === "why"));
   }
+  // DG-559: the data example is written for the first of them, regions by month.
+  const next = applyChartOperations(drawn[0], data.operations);
+  assert.equal(next.ok, true, JSON.stringify(next));
+  const { chart, diagnostics } = loadChart(next.text);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(
+    chart.data.rows.length,
+    loadChart(drawn[0]).chart.data.rows.length + data.operations[0].rows.length,
+  );
+  assert.ok(chart.data.columns.at(-1).formula);
+  assert.deepEqual(chart.encoding.y, [data.operations.at(-1).column]);
 });
 
 test("DG-554: read answers the chart's exact text with its etag and head; another person's chart is not-found", async () => {
@@ -703,5 +720,76 @@ test("DG-562: contract lists the operations with their arguments and the maximum
       .filter((key) => key !== "op")
       .sort(),
     [...named].sort(),
+  );
+});
+
+test("DG-559: write sets data, a computed column, roles and the language; the rows it left alone stay", async () => {
+  const { call, chart, first, saves, tag } = await chartWorld();
+  const { columns, rows } = loadChart(STARTER).chart.data;
+  const number = columns.find((item) => item.type === "number").key;
+  const answer = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      { op: "setCell", row: 0, column: number, value: null },
+      { op: "setCell", row: 1, column: number, value: 12.5 },
+      { op: "setCell", row: 1, column: columns[1].key, value: "North" },
+      { op: "addRows", rows: [["2027-01", "North", 99]] },
+      { op: "addColumn", column: "gap", set: { formula: `${number} - 90` } },
+      { op: "setRole", column: "gap", role: "y", on: true },
+      { op: "setRole", column: number, role: "y", on: false },
+      { op: "setLanguage", language: "de" },
+      { op: "setLanguage", language: null },
+      { op: "setLanguage", language: "fr" },
+    ],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const next = loadChart(saves[0]).chart;
+  assert.equal(next.data.rows.length, rows.length + 1);
+  assert.equal(next.data.rows[0][2], null);
+  assert.equal(next.data.rows.at(-1).at(-1), 9);
+  assert.deepEqual(next.encoding.y, ["gap"]);
+  assert.equal(next.language, "fr");
+});
+
+test("DG-559: data past a limit is refused with the limit in plain words, and nothing is stored", async () => {
+  const { call, chart, first, saves, tag } = await chartWorld();
+  const answer = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      {
+        op: "setData",
+        rows: Array.from({ length: CHART_LIMITS.rows + 1 }, () => [
+          "2026-01",
+          "North",
+          1,
+        ]),
+      },
+    ],
+  });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "invalid-request");
+  assert.equal(answer.value.operation.reason, "too-large");
+  assert.match(answer.value.operation.message, /5,001 rows.*at most 5,000/);
+  assert.equal(saves.length, 0);
+});
+
+test("DG-559: contract answers the languages, the formats and the functions of a formula", async () => {
+  const { call } = await chartWorld();
+  const { value } = await call({ verb: "contract" });
+  assert.deepEqual(value.languages, [...CHART_LANGUAGES]);
+  assert.deepEqual(value.formats, {
+    number: [...NUMBER_FORMATS],
+    date: [...DATE_FORMATS],
+    decimals: FORMAT_DECIMALS,
+  });
+  assert.deepEqual(
+    value.formulaFunctions,
+    FORMULA_FUNCTIONS.map(([, usage, gives]) => ({ usage, gives })),
   );
 });

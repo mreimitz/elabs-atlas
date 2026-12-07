@@ -14,6 +14,7 @@ import {
   formatSheetX,
   nearestPointIndex,
   niceScale,
+  referenceLabelPlace,
   referenceLabelSide,
   xLabelCount,
   PANEL_MIN_WIDTH,
@@ -149,7 +150,7 @@ test("the parts keep their authored order and width on the full sheet", () => {
   );
   assert.deepEqual(
     parts.filter((part) => part.kind === "figure").map((part) => part.value),
-    ["2", "84 %", "91 %", "+7 %"],
+    ["2", "84 %", "91 %", "+7 pp"],
   );
   const lowest = parts[1];
   assert.equal(lowest.seriesKey, "South");
@@ -192,6 +193,7 @@ test("a chart without parts is the chart alone", () => {
       kind: "chart",
       span: 12,
       small: false,
+      low: false,
       form: "line",
       series: null,
       height: "medium",
@@ -546,6 +548,46 @@ test("a reference line's label changes sides where it would leave the drawing", 
   assert.equal(referenceLabelSide("below", 100, 100), "above", "on the axis");
   assert.equal(referenceLabelSide("above", 50, 100), "above");
   assert.equal(referenceLabelSide("above", 0, 100), "below", "at the top");
+});
+
+test("a reference line's label stands where no data line runs through it", () => {
+  // A drawing 450 wide: the value 90 at y 80, one unit is 8 pixels.
+  const line = (...values) =>
+    values.map((value, at) =>
+      value === null
+        ? null
+        : [(at * 450) / (values.length - 1), 80 + (90 - value) * 8],
+    );
+  const place = (side, lines, text = "Target 90 %") =>
+    referenceLabelPlace({ side, y: 80, text }, lines, 450, 320);
+  const far = line(60, 62, 66, 70, 71, 74);
+  assert.deepEqual(place("above", [far]), {
+    x: 450,
+    anchor: "end",
+    side: "above",
+  });
+  // Two lines end just above the target: above it and below it at the end are both taken.
+  const supply = line(64, 70, 77, 83, 88, 92);
+  const marketing = line(80, 82, 85, 87, 90, 91);
+  assert.deepEqual(place("above", [supply, marketing, far]), {
+    x: 0,
+    anchor: "start",
+    side: "above",
+  });
+  // Only the side above is taken.
+  assert.equal(place("above", [line(91, 91, 91)]).side, "below");
+  assert.equal(place("above", [line(91, 91, 91)]).anchor, "end");
+  // Both ends taken, the middle free.
+  const middle = place("above", [line(91, 120, 120, 91), line(89, 60, 60, 89)]);
+  assert.equal(middle.anchor, "middle");
+  // A gap in the data is no line; nowhere free keeps the usual place.
+  assert.equal(place("above", [line(60, null, 120)]).anchor, "end");
+  const full = [line(91, 91), line(89, 89)];
+  assert.deepEqual(place("below", full), {
+    x: 450,
+    anchor: "end",
+    side: "below",
+  });
 });
 
 test("niceScale: both ends on a nice step, at most a handful of steps", () => {

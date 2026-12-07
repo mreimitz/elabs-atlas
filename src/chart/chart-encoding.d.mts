@@ -17,6 +17,20 @@ export interface EncodingRoles {
 }
 export function encodingRoles(chart: Chart): EncodingRoles | null;
 
+/** A role one data column can play (DG-559). */
+export interface ColumnRole {
+  /** `x`, `y`, `series` or the id of a `column` drawing option. */
+  id: string;
+  label: string;
+  on: boolean;
+  /** On, and only another column can take the role over. */
+  fixed: boolean;
+}
+/** Per data column, in their order, its roles in the chart's form; null for a key figure or card chart. */
+export function columnRoles(
+  chart: Chart,
+): { key: string; roles: ColumnRole[] }[] | null;
+
 export interface LibraryInput {
   data: Record<string, unknown>[];
   series: { key: string; label: string; color?: string }[];

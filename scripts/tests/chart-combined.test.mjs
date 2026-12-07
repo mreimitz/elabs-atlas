@@ -275,6 +275,35 @@ test("the sheet model draws each chart part: small ones low, own ones in their f
   assert.equal(second.view.form.id ?? second.view.form, "columns");
 });
 
+test("a small chart beside a large one is as tall as it; on its own it stays low", () => {
+  const chart = ok({
+    diagnostics: [],
+    chart: loadChart(
+      serializeChart({
+        ...sample("two-charts"),
+        parts: [
+          { id: "large", kind: "chart", width: "two-thirds" },
+          { id: "beside", kind: "chart", width: "third", form: "columns" },
+          { id: "low", kind: "chart", width: "third", form: "columns" },
+        ],
+      }),
+    ).chart,
+  });
+  const low = (width) =>
+    chartSheetModel(chart, { width })
+      .parts.filter((part) => part.small)
+      .map((part) => [part.id, part.view.plot.small]);
+  assert.deepEqual(low("full"), [
+    ["beside", false],
+    ["low", true],
+  ]);
+  // In a text column the large chart takes the row, so the small one has a row of its own.
+  assert.deepEqual(low("column"), [
+    ["beside", true],
+    ["low", true],
+  ]);
+});
+
 // ---------------------------------------------------------------- edits
 
 test("addPart adds a second chart beside a full one, and a small chart of one series", () => {

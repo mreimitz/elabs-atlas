@@ -10,6 +10,7 @@ import { partRows } from "../../src/chart/chart-arrange.mjs";
 import { addPart } from "../../src/chart/chart-edit.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
+import { filledRows, storedRows } from "../../src/spec/chart-formula.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 
@@ -400,6 +401,15 @@ test("every operation is in the argument table", () => {
     "setStep",
     "moveStep",
     "removeStep",
+    "setData",
+    "addRows",
+    "removeRow",
+    "setCell",
+    "addColumn",
+    "setColumn",
+    "removeColumn",
+    "setRole",
+    "setLanguage",
   ]);
   for (const name of CHART_OPERATION_NAMES) {
     const result = applyChartOperations(DRAWN, [{ op: name }]);
@@ -423,4 +433,392 @@ test("operations keep the data block byte for byte", () => {
   );
   assert.ok(text.includes(block), text);
   assert.equal(chart.steps.length, 3);
+});
+
+// DG-559 milestone 4: the data, the use of its columns and the language.
+
+const TABLE = `# Kept by every operation
+chart: 1
+title: Revenue
+form: columns
+data:
+  columns:
+    - { key: month, label: Month, type: date, format: { style: month } }
+    - { key: region, label: Region, type: text }
+    # Before tax
+    - { key: revenue, label: Revenue, type: number, unit: EUR, format: { style: grouped } }
+    - { key: cost, label: Cost, type: number, unit: EUR }
+    - { key: gain, label: Gain, type: number, formula: revenue - cost }
+  rows:
+    - [2026-01, North, 10, 4] # first month
+    - [2026-02, North, 12, 5]
+encoding: { x: month, y: [revenue, cost] }
+text:
+  headline: { text: Revenue rose } # agreed
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+const column = (chart, key) =>
+  chart.data.columns.find((item) => item.key === key);
+
+test("the table fixture is a valid chart", () => {
+  const { chart, diagnostics } = loadChart(TABLE);
+  assert.ok(chart, JSON.stringify(diagnostics));
+});
+
+test("setData with rows alone keeps the columns, their formulas and the comments", () => {
+  const { chart, text } = after(TABLE, {
+    op: "setData",
+    rows: [
+      ["2026-01", "North", 10, 4],
+      ["2026-02", "North", 20, 5],
+      ["2026-03", "North", null, 6],
+    ],
+  });
+  assert.deepEqual(chart.data.rows, [
+    ["2026-01", "North", 10, 4, 6],
+    ["2026-02", "North", 20, 5, 15],
+    ["2026-03", "North", null, 6, null],
+  ]);
+  assert.deepEqual(chart.encoding.y, ["revenue", "cost"]);
+  assert.match(text, /^# Kept by every operation$/m);
+  assert.match(text, /^ {4}# Before tax$/m);
+  assert.match(text, / # first month$/m);
+  assert.match(text, /\{ text: Revenue rose \} # agreed$/m);
+});
+
+test("setData with columns keeps what a column of the same key leaves out, and the uses that remain", () => {
+  const { chart } = after(TABLE, {
+    op: "setData",
+    columns: [
+      { key: "month", type: "date" },
+      { key: "revenue", type: "number", unit: "USD" },
+      { key: "staff", type: "number", label: "Staff" },
+      { key: "each", type: "number", formula: "revenue / staff" },
+    ],
+    rows: [
+      ["2026-01", 10, 2],
+      ["2026-02", 12, 3],
+    ],
+  });
+  assert.equal(column(chart, "month").label, "Month");
+  assert.deepEqual(column(chart, "month").format, { style: "month" });
+  assert.equal(column(chart, "revenue").label, "Revenue");
+  assert.equal(column(chart, "revenue").unit, "USD");
+  assert.deepEqual(column(chart, "revenue").format, { style: "grouped" });
+  assert.deepEqual(chart.encoding.y, ["revenue"]);
+  assert.equal(chart.encoding.x, "month");
+  assert.deepEqual(
+    chart.data.rows.map((row) => row[3]),
+    [5, 4],
+  );
+});
+
+test("rows are added at the end or before a row, and removed; cells are set", () => {
+  const added = after(
+    TABLE,
+    { op: "addRows", rows: [["2026-03", "North", 15, 6]] },
+    { op: "addRows", rows: [["2025-12", "North", 9, 4]], row: 0 },
+  );
+  assert.deepEqual(
+    added.chart.data.rows.map((row) => [row[0], row[4]]),
+    [
+      ["2025-12", 5],
+      ["2026-01", 6],
+      ["2026-02", 7],
+      ["2026-03", 9],
+    ],
+  );
+  const { chart, text } = after(
+    TABLE,
+    { op: "setCell", row: 0, column: "revenue", value: 11 },
+    { op: "removeRow", row: 1 },
+  );
+  assert.deepEqual(chart.data.rows, [["2026-01", "North", 11, 4, 7]]);
+  assert.match(text, /\[ ?2026-01, North, 11, 4 ?\] # first month$/m);
+});
+
+test("a column is added, worked out from the others, changed and removed", () => {
+  const { chart } = after(
+    TABLE,
+    {
+      op: "addColumn",
+      column: "margin",
+      set: { label: "Margin", unit: "%", formula: "gain / revenue * 100" },
+    },
+    {
+      op: "setColumn",
+      column: "margin",
+      set: { format: { style: "plain", decimals: 1 } },
+    },
+    { op: "setColumn", column: "cost", set: { label: "Costs", unit: null } },
+  );
+  assert.equal(column(chart, "margin").formula, "gain / revenue * 100");
+  assert.equal(column(chart, "margin").unit, "%");
+  assert.deepEqual(column(chart, "margin").format, {
+    style: "plain",
+    decimals: 1,
+  });
+  assert.equal(chart.data.rows[0][5], 60);
+  assert.equal(column(chart, "cost").label, "Costs");
+  assert.equal(column(chart, "cost").unit, null);
+
+  const plain = after(
+    TABLE,
+    { op: "setColumn", column: "gain", set: { type: "number" } },
+    { op: "setColumn", column: "region", set: { type: "text", label: "Area" } },
+  ).chart;
+  assert.equal(column(plain, "gain").formula, "revenue - cost");
+  assert.equal(column(plain, "region").label, "Area");
+
+  const freed = after(
+    TABLE,
+    { op: "setColumn", column: "gain", set: { formula: null } },
+    { op: "setRole", column: "cost", role: "y", on: false },
+    { op: "removeColumn", column: "cost" },
+  ).chart;
+  assert.equal(column(freed, "cost"), undefined);
+  assert.equal(column(freed, "gain").formula, undefined);
+  assert.deepEqual(freed.data.rows[0], ["2026-01", "North", 10, 6]);
+});
+
+test("setRole gives a column a use and takes it away, as the data view does", () => {
+  const { chart, text } = after(
+    TABLE,
+    { op: "setRole", column: "gain", role: "y" },
+    { op: "setRole", column: "cost", role: "y", on: false },
+  );
+  assert.deepEqual(chart.encoding.y, ["revenue", "gain"]);
+  assert.match(text, /^encoding: \{ x: month, y: \[ ?revenue, gain ?\] \}$/m);
+  const named = after(TABLE, {
+    op: "setRole",
+    column: "region",
+    role: "series",
+  }).chart;
+  assert.equal(named.encoding.series, "region");
+  const refused = refusal(TABLE, {
+    op: "setRole",
+    column: "region",
+    role: "y",
+  });
+  assert.equal(refused.reason, "bad-argument");
+  assert.match(refused.message, /"region" can be x, series/);
+});
+
+test("setLanguage sets the language and takes it back", () => {
+  const german = after(TABLE, { op: "setLanguage", language: "de" });
+  assert.equal(german.chart.language, "de");
+  const none = after(german.text, { op: "setLanguage", language: null });
+  assert.equal(none.chart.language ?? null, null);
+});
+
+test("data operations that cannot be applied are refused with their reason, never thrown", () => {
+  const cases = [
+    ["bad-argument", { op: "setData" }],
+    ["bad-argument", { op: "setData", rows: "2026-01" }],
+    ["bad-argument", { op: "setData", rows: [] }],
+    ["bad-argument", { op: "setData", rows: ["2026-01"] }],
+    ["bad-argument", { op: "setData", rows: [["2026-01", "North", 1]] }],
+    ["bad-argument", { op: "setData", rows: [["2026-01", "N", 1, 2, 3]] }],
+    ["bad-argument", { op: "setData", rows: [["2026-01", {}, 1, 2]] }],
+    ["bad-argument", { op: "setData", columns: [], rows: [[1]] }],
+    ["bad-argument", { op: "setData", columns: [null], rows: [[1]] }],
+    ["bad-argument", { op: "setData", columns: [{ key: "a" }], rows: [[1]] }],
+    [
+      "bad-argument",
+      {
+        op: "setData",
+        columns: [{ key: "a", type: "number", colour: "red" }],
+        rows: [[1]],
+      },
+    ],
+    [
+      "bad-argument",
+      {
+        op: "setData",
+        columns: [{ key: "a", type: "number", formula: 4 }],
+        rows: [[]],
+      },
+    ],
+    ["bad-argument", { op: "addRows", rows: [["2026-03", "N", 1, 2]], row: 9 }],
+    ["bad-argument", { op: "removeRow", row: 2 }],
+    ["bad-argument", { op: "setCell", row: 0, column: "revenue" }],
+    ["bad-argument", { op: "setCell", row: 5, column: "revenue", value: 1 }],
+    [
+      "bad-argument",
+      { op: "setCell", row: 0, column: "revenue", value: "1,250" },
+    ],
+    ["bad-argument", { op: "addColumn", column: "x1" }],
+    ["bad-argument", { op: "addColumn", set: { label: "X" } }],
+    ["bad-argument", { op: "addColumn", column: "x1", set: { type: "text" } }],
+    ["bad-argument", { op: "setColumn", column: "cost", set: {} }],
+    ["bad-argument", { op: "setColumn", column: "cost", set: { label: 4 } }],
+    [
+      "bad-argument",
+      { op: "setColumn", column: "cost", set: { type: "bool" } },
+    ],
+    ["bad-argument", { op: "setColumn", column: "cost", set: { format: "a" } }],
+    [
+      "bad-argument",
+      { op: "setColumn", column: "cost", set: { type: "text", formula: "1" } },
+    ],
+    ["bad-argument", { op: "setRole", column: "cost", role: "size" }],
+    ["bad-argument", { op: "setRole", column: "cost", role: "y", on: "no" }],
+    ["bad-argument", { op: "setLanguage" }],
+    ["bad-argument", { op: "setLanguage", language: "xx" }],
+    ["duplicate-id", { op: "addColumn", column: "cost", set: { label: "X" } }],
+    ["not-found", { op: "setColumn", column: "tax", set: { label: "Tax" } }],
+    ["not-found", { op: "setCell", row: 0, column: "tax", value: 1 }],
+    ["not-found", { op: "removeColumn" }],
+    ["not-found", { op: "setRole", column: "toString", role: "y" }],
+    ["invalid", { op: "setData", rows: [["2026-13", "North", 1, 2]] }],
+    ["invalid", { op: "setData", rows: [["2026-01", "North", "a", 2]] }],
+    ["invalid", { op: "setCell", row: 0, column: "gain", value: 1 }],
+    ["invalid", { op: "addColumn", column: "Not A Key", set: { label: "X" } }],
+    ["invalid", { op: "setColumn", column: "gain", set: { formula: "gain" } }],
+    ["invalid", { op: "setColumn", column: "region", set: { unit: "EUR" } }],
+    [
+      "invalid",
+      { op: "setColumn", column: "cost", set: { format: { style: "month" } } },
+    ],
+    ["invalid", { op: "removeColumn", column: "cost" }],
+    ["invalid", { op: "setRole", column: "month", role: "x", on: false }],
+  ];
+  for (const [reason, operation] of cases) {
+    const result = refusal(TABLE, operation);
+    assert.equal(
+      result.reason,
+      reason,
+      `${JSON.stringify(operation)}: ${result.message}`,
+    );
+    assert.equal(result.index, 0);
+  }
+});
+
+test("a formula over the length limit is refused, however many terms it has", () => {
+  const formula = Array(5000).fill("cost").join("+");
+  for (const operation of [
+    { op: "addColumn", column: "much", set: { formula } },
+    { op: "setColumn", column: "gain", set: { formula } },
+  ]) {
+    const result = refusal(TABLE, operation);
+    assert.equal(result.reason, "invalid");
+    assert.match(result.message, /24,999 characters; the limit is 200/);
+  }
+  // The digest of a stored chart nobody has checked: its cells are empty, the others stay.
+  assert.deepEqual(
+    filledRows(
+      [
+        { key: "cost", type: "number" },
+        { key: "much", type: "number", formula },
+      ],
+      [[4]],
+    ),
+    [[4, null]],
+  );
+});
+
+test("a card chart's data changes like a drawn chart's, for every card starter", () => {
+  for (const [name, text] of Object.entries(CHART_CARD_STARTERS)) {
+    const { columns, rows } = loadChart(text).chart.data;
+    const at = columns.findIndex((item) => item.type === "number");
+    const column = columns[at].key;
+    const stored = storedRows(columns, rows);
+    assert.equal(
+      after(text, { op: "setData", rows: stored }).text,
+      text,
+      `${name}: the same rows leave the text alone`,
+    );
+    const { chart } = after(
+      text,
+      { op: "addRows", rows: [stored.at(-1)] },
+      { op: "removeRow", row: 0 },
+      { op: "setCell", row: 0, column, value: 5 },
+      { op: "addColumn", column: "twice", set: { formula: `${column} * 2` } },
+    );
+    assert.equal(chart.data.rows.length, rows.length, name);
+    assert.equal(chart.data.rows[0][at], 5, name);
+    assert.equal(chart.data.rows[0].at(-1), 10, name);
+    assert.deepEqual(chart.measures, loadChart(text).chart.measures, name);
+  }
+});
+
+test("what a card chart does not have is refused in plain words", () => {
+  const text = CHART_CARD_STARTERS["target-bullet"];
+  for (const [operation, message] of [
+    [{ op: "setRole", column: "revenue", role: "y" }, /measures name/],
+    [{ op: "setLanguage", language: "de" }, /no language/],
+    [
+      {
+        op: "setColumn",
+        column: "revenue",
+        set: { format: { style: "grouped" } },
+      },
+      /does not read a column's format/,
+    ],
+  ]) {
+    const result = refusal(text, operation);
+    assert.equal(result.reason, "bad-argument", operation.op);
+    assert.match(result.message, message);
+  }
+  const used = refusal(text, { op: "removeColumn", column: "revenue" });
+  assert.equal(used.reason, "invalid");
+  assert.match(used.message, /no column `revenue`/);
+});
+
+test("each limit of the data is refused with a plain message", () => {
+  const day = (at) =>
+    new Date(Date.UTC(2000, 0, 1 + at)).toISOString().slice(0, 10);
+  const rows = (count, name = "North") =>
+    Array.from({ length: count }, (_, at) => [day(at), name, at, 1]);
+  assert.equal(
+    after(TABLE, { op: "setData", rows: rows(5000) }).chart.data.rows.length,
+    5000,
+  );
+  const over = refusal(TABLE, { op: "setData", rows: rows(5001) });
+  assert.equal(over.reason, "too-large");
+  assert.match(over.message, /5,001 rows.*at most 5,000/);
+  const added = refusal(
+    TABLE,
+    { op: "setData", rows: rows(4999) },
+    {
+      op: "addRows",
+      rows: [
+        ["2020-01-01", "North", 1, 1],
+        ["2020-01-02", "North", 1, 1],
+      ],
+    },
+  );
+  assert.equal(added.reason, "too-large");
+  assert.equal(added.index, 1);
+  assert.match(added.message, /5,001 rows/);
+  const wide = refusal(TABLE, {
+    op: "setData",
+    columns: Array.from({ length: 51 }, (_, at) => ({
+      key: `c${at}`,
+      type: "number",
+    })),
+    rows: [Array(51).fill(1)],
+  });
+  assert.equal(wide.reason, "too-large");
+  assert.match(wide.message, /51 columns.*at most 50/);
+  // Within the rows and the cells, past the bytes of one chart.
+  const heavy = refusal(TABLE, {
+    op: "setData",
+    rows: rows(5000, "N".repeat(200)),
+  });
+  assert.equal(heavy.reason, "too-large");
+  assert.equal(heavy.index, null);
+  assert.match(
+    heavy.message,
+    /bytes.*at most 1,000,000.*fewer rows or columns/,
+  );
+  const cell = refusal(TABLE, {
+    op: "setCell",
+    row: 0,
+    column: "region",
+    value: "N".repeat(201),
+  });
+  assert.equal(cell.diagnostics[0].code, "capacity-exceeded");
+  assert.match(cell.message, /201 characters; the limit is 200/);
 });

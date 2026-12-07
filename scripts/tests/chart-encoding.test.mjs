@@ -6,7 +6,9 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CHART_FORMS } from "../../src/spec/chart-schema.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
+import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import {
   checkDesignValue,
@@ -18,8 +20,12 @@ import {
   designSpec,
   DESIGN_OPTIONS,
 } from "../../src/chart/chart-design-options.mjs";
-import { setDesign, setEncoding } from "../../src/chart/chart-edit.mjs";
-import { encodingRoles } from "../../src/chart/chart-encoding.mjs";
+import {
+  setColumnRole,
+  setDesign,
+  setEncoding,
+} from "../../src/chart/chart-edit.mjs";
+import { columnRoles, encodingRoles } from "../../src/chart/chart-encoding.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
 import { chartSheetModel } from "../../src/chart/chart-sheet-model.mjs";
 
@@ -415,4 +421,152 @@ test("an axis is selectable where its options are read, and shows only its own",
   assert.deepEqual(designAxes(sample()), []);
   assert.deepEqual(chartSheetModel(bars).form.axes, ["value", "category"]);
   assert.deepEqual(chartSheetModel(sample()).form.axes, []);
+});
+
+// ---------------------------------------------------------------- columnRoles, setColumnRole
+
+/** The roles a column plays, by its key: `{ name: "Categories", cost: "Values" }`. */
+const uses = (chart) =>
+  Object.fromEntries(
+    columnRoles(chart).map(({ key, roles }) => [
+      key,
+      roles
+        .filter((role) => role.on)
+        .map((role) => role.label)
+        .join(", "),
+    ]),
+  );
+const offered = (chart, key) =>
+  columnRoles(chart)
+    .find((column) => column.key === key)
+    .roles.map((role) => role.label);
+const place = (chart, key) =>
+  chart.data.columns.findIndex((column) => column.key === key);
+const give = (chart, key, role, on = true) =>
+  setColumnRole(chart, place(chart, key), role, on);
+
+test("DG-559 columnRoles: each column lists its uses in the form's words", () => {
+  const bars = table("bars");
+  assert.deepEqual(uses(bars), {
+    name: "Categories",
+    team: "",
+    cost: "Values",
+    gain: "Values",
+    size: "",
+  });
+  assert.deepEqual(offered(bars, "team"), [
+    "Categories",
+    "Bars",
+    "Colour",
+    "Grouping",
+  ]);
+  assert.deepEqual(offered(bars, "size"), [
+    "Categories",
+    "Values",
+    "Colour",
+    "Comparison",
+  ]);
+  // The x column does not name the series or hold the values as well.
+  assert.deepEqual(offered(bars, "name"), ["Categories", "Colour", "Grouping"]);
+  const dots = table("scatter");
+  assert.deepEqual(offered(dots, "team"), [
+    "Horizontal",
+    "Groups",
+    "Colour",
+    "Point labels",
+    "Shape",
+  ]);
+  assert.deepEqual(offered(dots, "size"), [
+    "Horizontal",
+    "Vertical",
+    "Colour",
+    "Size",
+  ]);
+});
+
+test("DG-559 columnRoles: every drawn form names its roles without a trailing from, and a key figure or card chart has none", () => {
+  for (const option of DESIGN_OPTIONS.filter((item) => item.kind === "column"))
+    for (const draws of option.draws) {
+      const form = CHART_FORMS.find((item) => item.draws === draws);
+      const chart = table(form.id);
+      const role = columnRoles(chart)
+        .flatMap((column) => column.roles)
+        .find((item) => item.id === option.id);
+      assert.ok(role, `${option.id} in ${form.id}`);
+      assert.notEqual(role.label, option.label, "a short name of its own");
+    }
+  for (const form of CHART_FORMS) {
+    if (!form.draws || form.draws === "card") continue;
+    const columns = columnRoles(table(form.id));
+    // A single key figure reads its value another way.
+    if (form.draws === "kpi") assert.equal(columns, null, form.id);
+    else
+      for (const { roles } of columns)
+        for (const role of roles) assert.doesNotMatch(role.label, / from$/);
+  }
+  for (const text of Object.values(CHART_CARD_STARTERS)) {
+    const card = loadChart(text).chart;
+    assert.ok(card);
+    assert.equal(columnRoles(card), null, card.form);
+    assert.equal(setColumnRole(card, 0, "x", true).chart, null, card.form);
+  }
+});
+
+test("DG-559 setColumnRole: one use moves from its column, several keep the data's order", () => {
+  const chart = table("bars");
+  const x = give(chart, "team", "x").chart;
+  assert.equal(x.encoding.x, "team");
+  assert.deepEqual(
+    x.encoding,
+    setEncoding(chart, { x: "team" }).chart.encoding,
+  );
+  // Taken out and given back, a value column returns to its place.
+  const one = give(chart, "cost", "y", false).chart;
+  assert.deepEqual(one.encoding.y, ["gain"]);
+  assert.deepEqual(give(one, "cost", "y").chart.encoding.y, ["cost", "gain"]);
+  assert.deepEqual(give(chart, "size", "y").chart.encoding.y, [
+    "cost",
+    "gain",
+    "size",
+  ]);
+  // With a column that names the series, one value column is read: another replaces it.
+  const series = give(chart, "team", "series").chart;
+  assert.deepEqual(series.encoding, { x: "name", y: ["cost"], series: "team" });
+  assert.deepEqual(give(series, "size", "y").chart.encoding.y, ["size"]);
+  assert.equal(
+    give(series, "team", "series", false).chart.encoding.series,
+    null,
+  );
+  // A form that reads one value column replaces it too.
+  const pie = give(table("pie"), "size", "y").chart;
+  assert.deepEqual(pie.encoding.y, ["size"]);
+  // The chart given is not changed.
+  assert.deepEqual(chart, table("bars"));
+});
+
+test("DG-559 setColumnRole: a drawing option is a use beside the others", () => {
+  const chart = give(table("bars"), "name", "colour-by").chart;
+  assert.equal(uses(chart).name, "Categories, Colour");
+  assert.deepEqual(chart.design, { colorBy: { key: "name" } });
+  const moved = give(chart, "team", "colour-by").chart;
+  assert.equal(uses(moved).name, "Categories");
+  assert.equal(uses(moved).team, "Colour");
+  assert.equal(give(moved, "team", "colour-by", false).chart.design, null);
+});
+
+test("DG-559 setColumnRole: the x column and the last value column stay, and a use the form does not have is refused", () => {
+  const chart = give(table("bars"), "gain", "y", false).chart;
+  const fixed = columnRoles(chart).flatMap(({ key, roles }) =>
+    roles.filter((role) => role.fixed).map((role) => `${key} ${role.id}`),
+  );
+  assert.deepEqual(fixed, ["name x", "cost y"]);
+  const x = give(chart, "name", "x", false);
+  assert.equal(x.chart, null);
+  assert.match(x.diagnostics[0].message, /needs Categories/);
+  assert.equal(give(chart, "cost", "y", false).chart, null);
+  assert.equal(give(chart, "team", "y").chart, null);
+  assert.equal(give(chart, "team", "size-by").chart, null);
+  assert.equal(setColumnRole(chart, 9, "x", true).chart, null);
+  // What a column already does, or does not do, is no change.
+  assert.deepEqual(give(chart, "cost", "y").chart, chart);
 });

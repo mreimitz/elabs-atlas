@@ -20,12 +20,19 @@
  *   typed as pasted cells are (`parsePastedTable`).
  * - `uploadData(chart, table)`: the chart on the new table, in one edit. A column whose label
  *   matches an old column's (case and spaces aside) keeps that column's key, so what the chart
- *   draws from it stays; the parts of the old encoding whose columns remain are kept.
+ *   draws from it stays; the parts of the old encoding whose columns remain are kept. A computed
+ *   column is worked out again when its columns are there; `formulas` names those that were and
+ *   those that went.
  * - `uploadReportLines(report)`: the report in words.
  */
 import { CHART_LIMITS, COLUMN_KEY_PATTERN } from "../spec/chart-schema.mjs";
 import { serializeChart } from "../spec/chart-source.mjs";
-import { parsePastedTable, replaceData, setEncoding } from "./chart-edit.mjs";
+import {
+  keepFormulas,
+  keepWriting,
+  parsePastedTable,
+  replaceDataKept,
+} from "./chart-edit.mjs";
 import { plainNumber, readXlsx } from "./chart-xlsx.mjs";
 
 /** The largest file the Data view reads. */
@@ -500,14 +507,7 @@ function keysByName(old, columns) {
   const used = new Set(matched.filter(Boolean).map((was) => was.key));
   return columns.map((column, index) => {
     const was = matched[index];
-    if (was)
-      return {
-        ...column,
-        key: was.key,
-        unit:
-          column.unit ??
-          (column.type === "number" && was.type === "number" ? was.unit : null),
-      };
+    if (was) return { ...keepWriting(column, was), key: was.key };
     const key = used.has(column.key) ? freeKey(used, column.label) : column.key;
     used.add(key);
     return { ...column, key };
@@ -522,29 +522,15 @@ const UTF8 = new TextEncoder();
  * edit, when the chart would break the format or grow past `CHART_LIMITS.bytes`.
  */
 export function uploadData(chart, table) {
-  const columns = keysByName(chart.data.columns, table.columns);
-  let result = replaceData(chart, { columns, rows: table.rows });
+  const {
+    table: { columns, rows },
+    ...formulas
+  } = keepFormulas(chart.data.columns, {
+    columns: keysByName(chart.data.columns, table.columns),
+    rows: table.rows,
+  });
+  const result = replaceDataKept(chart, { columns, rows });
   if (!result.chart) return result;
-  const old = chart.encoding;
-  if (old) {
-    const byKey = new Map(columns.map((column) => [column.key, column]));
-    const y = old.y.filter((key) => byKey.get(key)?.type === "number");
-    const series =
-      old.series !== null && byKey.get(old.series)?.type === "text"
-        ? old.series
-        : null;
-    const now = result.chart.encoding;
-    if (
-      byKey.has(old.x) &&
-      y.length > 0 &&
-      (now.x !== old.x ||
-        now.series !== series ||
-        now.y.join("\n") !== y.join("\n"))
-    ) {
-      const kept = setEncoding(result.chart, { x: old.x, y, series });
-      if (kept.chart) result = kept;
-    }
-  }
   const bytes = UTF8.encode(serializeChart(result.chart)).length;
   if (bytes > CHART_LIMITS.bytes)
     return {
@@ -558,7 +544,7 @@ export function uploadData(chart, table) {
         },
       ],
     };
-  return result;
+  return { ...result, formulas };
 }
 
 // ---------------------------------------------------------------- words
@@ -603,6 +589,14 @@ export function uploadReportLines(report) {
   if (report.columns?.length > 0)
     details.push(
       `Columns: ${report.columns.map((column) => `${column.label} (${TYPE_WORDS[column.type] ?? column.type})`).join(", ")}.`,
+    );
+  if (report.formulas?.kept.length > 0)
+    details.push(
+      `Worked out again from the new data: ${report.formulas.kept.join(", ")}.`,
+    );
+  if (report.formulas?.dropped.length > 0)
+    details.push(
+      `Removed, because a column the formula uses is not in the file: ${report.formulas.dropped.join(", ")}.`,
     );
   const skipped = report.skipped ?? {};
   const counts = report.counts ?? {};

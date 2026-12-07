@@ -19,6 +19,8 @@
  *       - { key: month, label: Month, type: date }
  *       - { key: region, label: Region, type: text }
  *       - { key: on_time, label: On-time delivery, type: number, unit: "%" }
+ *         # a number column may have `formula: revenue - cost` (chart-formula.mjs): its values
+ *         # are worked out, and the rows have no cell for it
  *     rows:                       # one list per row, one cell per column, in column order
  *       - [2026-01, North, 91]
  *   encoding:                     # required
@@ -105,20 +107,30 @@ import {
   visit,
 } from "yaml";
 import {
+  computeRows,
+  formulaProblems,
+  isComputed,
+  storedRows,
+} from "./chart-formula.mjs";
+import {
+  CHART_LANGUAGES,
   CHART_LIMITS,
   CHART_SIZES,
   CHART_PLACEHOLDERS,
   CHART_VERSION,
   COLUMN_KEY_PATTERN,
   COLUMN_TYPES,
+  DATE_FORMATS,
   EMPHASIS_MODES,
   EMPHASIS_RULES,
   FIGURE_VALUES,
   SERIES_FIGURE_VALUES,
+  FORMAT_DECIMALS,
   FRAME_TEXTS,
   ID_PATTERN,
   MARK_KINDS,
   MARK_SHADES,
+  NUMBER_FORMATS,
   PANEL_ORDERS,
   PART_CHART_FORMS,
   PART_DEFAULT_WIDTH,
@@ -150,6 +162,7 @@ const UTF8 = new TextEncoder();
 const ROOT_KEYS = [
   "chart",
   "title",
+  "language",
   "form",
   "data",
   "encoding",
@@ -506,9 +519,65 @@ function dateText(value) {
 /** The value an x cell is compared by: a date or text as text, a number as itself. */
 const xKey = (type, cell) => (type === "date" ? dateText(cell) : cell);
 
+/** DG-559: how a column is written: a number `{ style, decimals? }`, a date `{ style }`. */
+function checkFormat(report, format, at, type) {
+  if (!checkRecord(report, format, at, "`format`")) return;
+  if (type === "text") {
+    report.add(
+      "bad-column-type",
+      at,
+      "Only a number or a date column has a format; text is written as it is.",
+    );
+    return;
+  }
+  if (type !== "number" && type !== "date") return;
+  checkKeys(
+    report,
+    format,
+    at,
+    type === "number" ? ["style", "decimals"] : ["style"],
+  );
+  if (requireKeys(report, format, at, ["style"]))
+    checkEnum(
+      report,
+      format.style,
+      [...at, "style"],
+      type === "number" ? NUMBER_FORMATS : DATE_FORMATS,
+    );
+  if (type !== "number" || isMissing(format.decimals)) return;
+  if (
+    !Number.isInteger(format.decimals) ||
+    format.decimals < 0 ||
+    format.decimals > FORMAT_DECIMALS
+  )
+    report.add(
+      "out-of-range",
+      [...at, "decimals"],
+      `The decimals of a format are a whole number from 0 to ${FORMAT_DECIMALS}; found ${describe(format.decimals)}.`,
+    );
+}
+
+/**
+ * DG-559: the formulas of the computed columns, each checked against the other columns. A chart
+ * has at most `CHART_LIMITS.computed` of them.
+ */
+function checkFormulas(report, columns) {
+  const computed = columns.filter(isComputed);
+  if (computed.length === 0) return;
+  overLimit(
+    report,
+    computed.length,
+    ["data", "columns"],
+    "computed",
+    "columns with a formula",
+  );
+  for (const { index, code, message } of formulaProblems(columns))
+    report.add(code, ["data", "columns", index, "formula"], message);
+}
+
 /**
  * Checks `data`. Returns `{ columns: Map<key, { type, index }>, rows }` when the table is sound
- * enough to check references against, otherwise null.
+ * enough to check references against, otherwise null. `rows` has the computed cells too.
  */
 function checkData(report, data) {
   if (!checkRecord(report, data, ["data"], "`data`")) return null;
@@ -537,7 +606,14 @@ function checkData(report, data) {
       const at = ["data", "columns", index];
       types.push(null);
       if (!checkRecord(report, column, at, "A column")) continue;
-      checkKeys(report, column, at, ["key", "label", "type", "unit"]);
+      checkKeys(report, column, at, [
+        "key",
+        "label",
+        "type",
+        "unit",
+        "format",
+        "formula",
+      ]);
       if (!requireKeys(report, column, at, ["key", "type"])) continue;
       if (
         typeof column.key !== "string" ||
@@ -571,24 +647,41 @@ function checkData(report, data) {
             "Only a number column has a unit.",
           );
       }
+      if (!isMissing(column.format))
+        checkFormat(report, column.format, [...at, "format"], column.type);
+      if (
+        isComputed(column) &&
+        checkText(report, column.formula, [...at, "formula"], {
+          limit: "formula",
+        }) &&
+        column.type !== "number"
+      )
+        report.add(
+          "bad-column-type",
+          [...at, "formula"],
+          "Only a number column has a formula.",
+        );
     }
+    if (report.items.length === before) checkFormulas(report, data.columns);
   }
   if (!checkList(report, data.rows, ["data", "rows"], "`rows`")) return null;
   if (overLimit(report, data.rows.length, ["data", "rows"], "rows", "rows"))
     return null;
   if (report.items.length > before) return null;
+  const stored = types.filter((_, index) => !isComputed(data.columns[index]));
+  const without = stored.length < types.length ? " without a formula" : "";
   for (const [index, row] of data.rows.entries()) {
     const at = ["data", "rows", index];
-    if (!Array.isArray(row) || row.length !== types.length) {
+    if (!Array.isArray(row) || row.length !== stored.length) {
       report.add(
         "bad-row",
         at,
-        `A row is a list with one cell per column (${types.length}); found ${Array.isArray(row) ? `${row.length} cells` : describe(row)}.`,
+        `A row is a list with one cell per column${without} (${stored.length}); found ${Array.isArray(row) ? `${row.length} cells` : describe(row)}.`,
       );
       continue;
     }
     for (const [cellIndex, cell] of row.entries()) {
-      const type = types[cellIndex];
+      const type = stored[cellIndex];
       // Named only for a cell that is refused: a chart may have a hundred thousand.
       const cellAt = () => [...at, cellIndex];
       if (typeof cell === "string" && cell.length > CHART_LIMITS.cell) {
@@ -626,7 +719,9 @@ function checkData(report, data) {
         );
     }
   }
-  return report.items.length > before ? null : { columns, rows: data.rows };
+  return report.items.length > before
+    ? null
+    : { columns, rows: computeRows(data.columns, data.rows).rows };
 }
 
 /** A column key at `segments` that names a column of one of `types`. */
@@ -1279,6 +1374,8 @@ export function validateChart(value) {
   );
   if (!isMissing(value.title))
     checkText(report, value.title, ["title"], { limit: "label" });
+  if (!isMissing(value.language))
+    checkEnum(report, value.language, ["language"], CHART_LANGUAGES);
   if (!isMissing(value.form)) {
     const form = chartForm(value.form);
     if (typeof value.form !== "string")
@@ -1362,6 +1459,17 @@ function normalSizes(sizes) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** DG-559: a column's format, only when it has one. */
+const normalFormat = (format) =>
+  isMissing(format)
+    ? {}
+    : {
+        format: {
+          style: format.style,
+          ...(isMissing(format.decimals) ? {} : { decimals: format.decimals }),
+        },
+      };
+
 /** The chart with defaults filled in. Expects a value `validateChart` accepts. */
 export function normalizeChart(value) {
   const columns = value.data.columns.map((column) => ({
@@ -1369,10 +1477,16 @@ export function normalizeChart(value) {
     label: column.label ?? column.key,
     type: column.type,
     unit: column.unit ?? null,
+    ...normalFormat(column.format),
+    ...(isComputed(column) ? { formula: column.formula.trim() } : {}),
   }));
-  const rows = value.data.rows.map((row) =>
-    row.map((cell, index) =>
-      columns[index].type === "date" ? dateText(cell) : cell,
+  const stored = columns.filter((column) => !isComputed(column));
+  const { rows } = computeRows(
+    columns,
+    value.data.rows.map((row) =>
+      row.map((cell, index) =>
+        stored[index].type === "date" ? dateText(cell) : cell,
+      ),
     ),
   );
   if (chartForm(value.form)?.card)
@@ -1461,6 +1575,7 @@ export function normalizeChart(value) {
   return {
     chart: CHART_VERSION,
     title: value.title,
+    ...(isMissing(value.language) ? {} : { language: value.language }),
     form: value.form,
     data: { columns, rows },
     encoding: {
@@ -1564,21 +1679,29 @@ export function serializeChart(chart) {
   return writeChart(chartSource(chart));
 }
 
-/** The plain value `serializeChart` writes: what the YAML of a normalized chart holds. */
-export function chartSource(chart) {
-  const data = {
-    columns: chart.data.columns.map((column) => ({
+/** A normalized chart's table as the source holds it: without the computed cells (DG-559). */
+export function dataSource(data) {
+  return {
+    columns: data.columns.map((column) => ({
       key: column.key,
       label: column.label,
       type: column.type,
-      ...(column.unit === null ? {} : { unit: column.unit }),
+      ...(isMissing(column.unit) ? {} : { unit: column.unit }),
+      ...(column.format ? { format: column.format } : {}),
+      ...(isComputed(column) ? { formula: column.formula } : {}),
     })),
-    rows: chart.data.rows,
+    rows: storedRows(data.columns, data.rows),
   };
+}
+
+/** The plain value `serializeChart` writes: what the YAML of a normalized chart holds. */
+export function chartSource(chart) {
+  const data = dataSource(chart.data);
   if (chartForm(chart.form)?.card) return cardChartSource(chart, data);
   const out = {
     chart: CHART_VERSION,
     title: chart.title,
+    ...(chart.language ? { language: chart.language } : {}),
     form: chart.form,
     data,
     encoding: {

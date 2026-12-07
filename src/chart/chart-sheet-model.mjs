@@ -18,10 +18,12 @@
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
  *   chart library's general drawing) or `none` (not drawable yet).
- * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)` where labels fit in a drawing.
+ * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)`, `valueLabelRoom(plot, ticks,
+ *   least)` where labels fit in a drawing.
  * - `niceScale(low, high)` the value axis that holds a span (chart-value-scale.mjs).
  * - Hover, for the tooltip and the markers the panels share: `nearestPointIndex(positions, at)`
- *   the point a pointer snaps to, `formatSheetX(x, type)` an x value as a reader reads it,
+ *   the point a pointer snaps to, `formatSheetX(x, type, writing?)` an x value as a reader reads
+ *   it, `sheetXTexts(plot)` and `sheetXTicks(plot, count)` the dates of bars and of an axis (DG-559),
  *   `referenceDifference(value, line, decimals)` a value against a reference line, and
  *   `sheetHover(model, index, panelKey?)` every panel's values at one x and the sentence that
  *   says the tooltip. Shared by the parts (DG-562): `sheetFiguresAt(chart, model, x)` every key
@@ -63,10 +65,15 @@ import {
   formatChartNumber,
   formatChartX,
   periodXValues,
+  readsAsZero,
   resolveChartState,
+  seriesFormat,
+  seriesUnit,
   stepShowsData,
   xRank,
+  xWriting,
 } from "../spec/chart-values.mjs";
+import { chartWords, hasWriting, sayChart } from "../spec/chart-language.mjs";
 
 export { niceScale };
 
@@ -129,6 +136,38 @@ export function sheetDrawMode(formId) {
 export const xLabelCount = (width) =>
   Math.max(2, Math.min(6, Math.floor(width / 60) || 0));
 
+/** A value of a series as the reader reads it: in the series' own format and unit. */
+export const sheetValueText = (plot, series, value) =>
+  withUnit(
+    formatChartNumber(value, { ...plot, ...series.writing }),
+    series.unit,
+  );
+
+/** Whether the series of a panel are written in more than one unit or number format. */
+export const writesApart = (series) =>
+  new Set(
+    series.map((item) => JSON.stringify([item.unit, item.writing?.format])),
+  ).size > 1;
+
+/**
+ * The room left of a drawing for its value axis' labels, in pixels: `least`, or what the longest
+ * label takes, the last one with the unit (DG-559: a format can write every digit of a million).
+ * Estimated from the number of characters; at most 132, so a phone keeps its drawing.
+ */
+export function valueLabelRoom(plot, ticks, least) {
+  const longest = ticks.reduce((most, tick, index) => {
+    const text = formatChartNumber(tick, {
+      // Without a format the library shortens the numbers of an axis itself.
+      format: { style: plot.format?.style ?? "short" },
+      ...(plot.language ? { language: plot.language } : {}),
+      decimals: plot.decimals && !Number.isInteger(tick) ? plot.decimals : 0,
+    });
+    const last = index === ticks.length - 1 && !plot.split;
+    return Math.max(most, withUnit(text, last ? plot.unit : null).length);
+  }, 0);
+  return Math.min(132, Math.max(least, Math.ceil(longest * 7) + 14));
+}
+
 /**
  * The side of a reference line its label stands on, `y` from the top of a drawing `height` high:
  * the side the model chose, or the other one where the label would leave the drawing.
@@ -138,6 +177,66 @@ export function referenceLabelSide(side, y, height) {
   if (side === "below" && y + room > height) return "above";
   if (side === "above" && y < room) return "below";
   return side;
+}
+
+/** Whether a data line, as points in pixels (null: a gap), runs through a box. */
+function runsThrough(points, box) {
+  const within = (low, high) => high >= box.top && low <= box.bottom;
+  return points.some((to, at) => {
+    if (!to) return false;
+    const from = points[at - 1] ?? to;
+    const [left, right] = from[0] <= to[0] ? [from, to] : [to, from];
+    if (right[0] < box.left || left[0] > box.right) return false;
+    const yAt = (x) =>
+      right[0] === left[0]
+        ? left[1]
+        : left[1] +
+          ((x - left[0]) / (right[0] - left[0])) * (right[1] - left[1]);
+    const ends = [
+      yAt(Math.max(left[0], box.left)),
+      yAt(Math.min(right[0], box.right)),
+    ];
+    return within(Math.min(...ends), Math.max(...ends));
+  });
+}
+
+/**
+ * Where a reference line's label stands: at the end of the line, else at its start, else along
+ * it, on the side the model chose or the other one: the first place no data line runs through.
+ * With none free it stands at the end. `lines` are the data lines as points in pixels.
+ */
+export function referenceLabelPlace(label, lines, width, height) {
+  const { y, text } = label;
+  // Estimated from the number of characters, as the value axis' room is.
+  const wide = text.length * 6.5;
+  const first = referenceLabelSide(label.side, y, height);
+  const other = referenceLabelSide(
+    first === "above" ? "below" : "above",
+    y,
+    height,
+  );
+  const sides = [...new Set([first, other])];
+  const spots = [
+    { x: width, anchor: "end", left: width - wide },
+    { x: 0, anchor: "start", left: 0 },
+    ...[0.75, 0.5, 0.25].map((share) => ({
+      x: width * share,
+      anchor: "middle",
+      left: width * share - wide / 2,
+    })),
+  ];
+  for (const { x, anchor, left } of spots)
+    for (const side of sides) {
+      const box = {
+        left,
+        right: left + wide,
+        top: side === "above" ? y - 16 : y + 3,
+        bottom: side === "above" ? y - 3 : y + 17,
+      };
+      if (!lines.some((points) => runsThrough(points, box)))
+        return { x, anchor, side };
+    }
+  return { x: width, anchor: "end", side: first };
 }
 
 /** A shown text slot, filled; null when it is switched off, empty or not there. */
@@ -163,6 +262,30 @@ function figureInk(linked, emphasisKey, seriesKey) {
   };
 }
 
+const isSmallChart = (part) =>
+  part.kind === "chart" && SMALL_CHART_WIDTHS.includes(part.width);
+
+/** The small charts drawn low: those with no large chart beside them in the row as laid out. */
+function lowCharts(arranged) {
+  const rows = [];
+  let used = 12;
+  for (const { part, span, start } of arranged) {
+    if (start || used + span > 12) {
+      rows.push([]);
+      used = 0;
+    }
+    rows.at(-1).push(part);
+    used += span;
+  }
+  return new Set(
+    rows
+      .filter((row) =>
+        row.every((part) => part.kind !== "chart" || isSmallChart(part)),
+      )
+      .flatMap((row) => row.filter(isSmallChart)),
+  );
+}
+
 /**
  * The parts as laid out at a width (chart-sizes.mjs): which are drawn, in which order, how many
  * columns each takes, and (`start`) which begin a row that could run into the one before. Figures
@@ -182,9 +305,9 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
   );
   const parts = [];
   const arranged = sizeLayout({ ...chart, parts: authored }, width);
+  const low = lowCharts(arranged);
   for (const { part, span, start } of arranged) {
-    const small =
-      part.kind === "chart" && SMALL_CHART_WIDTHS.includes(part.width);
+    const small = isSmallChart(part);
     const row = start ? { start } : {};
     if (part.kind === "figure") {
       const about = { values: claim, series: part.series };
@@ -218,6 +341,7 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
         span,
         ...row,
         small,
+        low: low.has(part),
         form: part.form ?? chart.form,
         series: part.series ?? null,
         height: heights.get(part.id),
@@ -289,23 +413,39 @@ const relationOf = (last, value) =>
   last < value ? "below" : last > value ? "above" : "on";
 
 /** One sentence per series: its name, first and last value, and where it ends against the line. */
-function describeSeries(series, values, lines) {
-  const number = (value) =>
-    withUnit(formatChartNumber(value, values), values.unit);
+function describeSeries(series, values, lines, writeX) {
+  const words = chartWords(values.language);
+  const ends = {
+    on: words.endsOn,
+    below: words.endsBelow,
+    above: words.endsAbove,
+  };
   return series.map((item) => {
-    if (item.first === null) return `${item.name}: no values.`;
+    if (item.first === null)
+      return sayChart(words.noValues, { name: item.name });
+    const number = (value) =>
+      withUnit(
+        formatChartNumber(value, { ...values, ...item.writing }),
+        item.unit,
+      );
     const span =
       item.count > 1
-        ? `from ${number(item.first.y)} (${item.first.x}) to ${number(item.last.y)} (${item.last.x})`
-        : `${number(item.last.y)} (${item.last.x})`;
+        ? sayChart(words.fromTo, {
+            from: number(item.first.y),
+            start: writeX(item.first.x),
+            to: number(item.last.y),
+            end: writeX(item.last.x),
+          })
+        : `${number(item.last.y)} (${writeX(item.last.x)})`;
     const against = lines
-      .map((line) => {
-        const name = line.label || "the reference line";
-        const relation = relationOf(item.last.y, line.value);
-        return `ends ${relation === "on" ? "on" : relation} ${name} (${number(line.value)})`;
-      })
+      .map((line) =>
+        sayChart(ends[relationOf(item.last.y, line.value)], {
+          line: line.label || words.referenceLine,
+          value: number(line.value),
+        }),
+      )
       .join(", ");
-    return `${item.name}: ${span}${against ? `, ${against}` : ""}${item.emphasised ? "; emphasised" : ""}.`;
+    return `${item.name}: ${span}${against ? `, ${against}` : ""}${item.emphasised ? `; ${words.emphasised}` : ""}.`;
   });
 }
 
@@ -440,6 +580,11 @@ function buildPanel({
       count: points.length,
       first: points[0] ?? null,
       last: points.at(-1) ?? null,
+      unit: seriesUnit(chart, item.key),
+      // DG-559: the number format of its own column, else the first value column's.
+      ...(seriesFormat(chart, item.key).format
+        ? { writing: seriesFormat(chart, item.key) }
+        : {}),
       points,
     };
   });
@@ -510,7 +655,14 @@ function buildPanel({
   }
 
   const single = drawn.length === 1 ? drawn[0] : null;
-  const sentences = describeSeries(drawn, values, lines);
+  // DG-559: a chart that says how it writes dates is read out that way too.
+  const writing = xWriting(chart);
+  const xType = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  )?.type;
+  const writeX = (x) =>
+    hasWriting(writing) ? formatChartX(x, xType, writing) : x;
+  const sentences = describeSeries(drawn, values, lines, writeX);
   // A step that hides a mark moves the axis, unless the chart is one that holds it still.
   const onAxis = (held ? chart.marks : state.marks).flatMap((mark) =>
     mark.kind === "reference-line"
@@ -522,7 +674,12 @@ function buildPanel({
   return {
     key,
     title,
-    lastText: single?.last ? number(single.last.y) : null,
+    lastText: single?.last
+      ? withUnit(
+          formatChartNumber(single.last.y, { ...values, ...single.writing }),
+          single.unit,
+        )
+      : null,
     emphasised: drawn.some((item) => item.emphasised),
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
@@ -532,7 +689,12 @@ function buildPanel({
     marks: { referenceLines, ranges, notes },
     description: [
       ...sentences,
-      ...notes.map((note) => `Note at ${note.x}: ${note.text}`),
+      ...notes.map((note) =>
+        sayChart(chartWords(chart.language).noteAt, {
+          x: writeX(note.x),
+          text: note.text,
+        }),
+      ),
     ].join(" "),
     values: [
       ...series.flatMap((item) => item.points.map((point) => point.y)),
@@ -748,7 +910,8 @@ export function chartSheetModel(chart, options = {}) {
       // `bars` lie, every other bar form stands (docs/chart-format.md).
       lying: chart.form === "bars",
       // The drawing options of `design` the form reads (chart-design-options.mjs).
-      design: designSpec(chart),
+      // DG-559: a format of the value column wins over the chart-wide number format.
+      design: { ...designSpec(chart), ...columnFormats(chart) },
       // The axes with options of their own, which a selection can name (library drawings only).
       axes: mode === "auto" ? designAxes(chart) : [],
     },
@@ -756,7 +919,7 @@ export function chartSheetModel(chart, options = {}) {
       split,
       columns,
       sharedScale: shared,
-      // DG-562: a small chart part is drawn low (`partChart`).
+      // DG-562: a small chart part with no large chart beside it is drawn low.
       small: false,
       // DG-562: the one series a chart part draws, written above it.
       title,
@@ -767,9 +930,12 @@ export function chartSheetModel(chart, options = {}) {
         label: xColumn.label,
         type: xColumn.type,
         values: xValues,
+        ...(hasWriting(xWriting(chart)) ? { writing: xWriting(chart) } : {}),
       },
       unit: values.unit,
       decimals: values.decimals,
+      ...(values.format ? { format: values.format } : {}),
+      ...(values.language ? { language: values.language } : {}),
       emphasis: { mode: values.emphasis.mode, key: emphasisKey },
       panels,
     },
@@ -801,7 +967,7 @@ export function chartSheetModel(chart, options = {}) {
     });
     return {
       ...part,
-      view: { form: sub.form, plot: { ...sub.plot, small: part.small } },
+      view: { form: sub.form, plot: { ...sub.plot, small: part.low } },
     };
   });
 
@@ -870,7 +1036,73 @@ export function nearestPointIndex(positions, at) {
 }
 
 /** An x value as a reader reads it: `2026-06` is "Jun 2026", `2026-06-12` is "12 Jun 2026". */
-export const formatSheetX = (x, type) => formatChartX(x, type);
+export const formatSheetX = (x, type, writing) =>
+  formatChartX(x, type, writing);
+
+/**
+ * DG-559: the categories of a bar chart with dates, as its dates are written; null where they
+ * stay as they are: without dates. Two dates that would read the same
+ * (bars by day, written by month) would be drawn as one bar, so all are then written whole.
+ */
+export function sheetXTexts(plot) {
+  const { type, values, writing } = plot.x;
+  if (type !== "date") return null;
+  for (const way of [writing, { language: writing?.language }]) {
+    const texts = values.map((x) => formatChartX(x, type, way));
+    if (new Set(texts).size === values.length) return texts;
+  }
+  return null;
+}
+
+/**
+ * DG-559: the dates a formatted date axis writes: at most `count`, each the first of its text
+ * ("Q1 2026" once), evenly spread from the first. Also for months and years without a format, which
+ * the library writes as days ("Jan 1"). A small panel of a split chart names the first and the last:
+ * two closer ones would run into each other. Null for other dates without a format.
+ */
+export function sheetXTicks(plot, count) {
+  const { type, values, writing } = plot.x;
+  if (type !== "date") return null;
+  if (!writing?.format && values.some((x) => String(x).split("-").length > 2))
+    return null;
+  const firsts = new Map();
+  for (const x of [...values].sort()) {
+    const text = formatChartX(x, type, writing);
+    if (!firsts.has(text)) firsts.set(text, x);
+  }
+  const all = [...firsts.values()];
+  if (plot.split) return all.length > 1 ? [all[0], all.at(-1)] : all;
+  const every = Math.max(1, Math.ceil(all.length / Math.max(1, count)));
+  return all.filter((_, index) => index % every === 0);
+}
+
+/** DG-559: the library's number and date settings for the formats of the drawn columns. */
+function columnFormats(chart) {
+  const formatOf = (key) =>
+    chart.data.columns.find((column) => column.key === key)?.format;
+  const number = formatOf(chart.encoding.y[0]);
+  const date = formatOf(chart.encoding.x);
+  return {
+    ...(number
+      ? {
+          currency: undefined,
+          valueFormat: {
+            style: "number",
+            ...(number.style === "short"
+              ? { abbreviate: true }
+              : { abbreviate: false, grouping: number.style === "grouped" }),
+            ...(number.decimals === undefined
+              ? {}
+              : { decimals: number.decimals }),
+          },
+        }
+      : {}),
+    // The library's own steps; it has none for quarters.
+    ...(date?.style === "year" || date?.style === "month"
+      ? { dateFormat: date.style }
+      : {}),
+  };
+}
 
 /**
  * The number of the x value a library chart names as `category`: the value itself, its text, or
@@ -921,18 +1153,27 @@ export function sheetFiguresAt(chart, model, x) {
  * ("2 below Target", "On Target"). The distance is compared as it is written, so a value that
  * reads the same as the line is on it.
  */
-export function referenceDifference(value, line, decimals = 0) {
-  const name = line.label || "the reference line";
-  const distance = formatChartNumber(Math.abs(value - line.value), {
-    decimals,
-  });
-  const relation =
-    Number(distance) === 0 ? "on" : value < line.value ? "below" : "above";
+export function referenceDifference(value, line, decimals = 0, writing = {}) {
+  const words = chartWords(writing.language);
+  const name = line.label || words.referenceLine;
+  const written = { ...writing, decimals };
+  const away = Math.abs(value - line.value);
+  const distance = formatChartNumber(away, written);
+  const relation = readsAsZero(away, written)
+    ? "on"
+    : value < line.value
+      ? "below"
+      : "above";
+  const said = {
+    on: words.onLine,
+    below: words.belowLine,
+    above: words.aboveLine,
+  };
   return {
     id: line.id,
     relation,
     delta: value - line.value,
-    text: relation === "on" ? `On ${name}` : `${distance} ${relation} ${name}`,
+    text: sayChart(said[relation], { line: name, distance }),
   };
 }
 
@@ -947,22 +1188,26 @@ export function sheetHover(model, index, panelKey = null) {
   if (!Number.isInteger(index) || index < 0 || index >= plot.x.values.length)
     return null;
   const x = plot.x.values[index];
-  const xText = formatSheetX(x, plot.x.type);
-  const number = (value) => withUnit(formatChartNumber(value, plot), plot.unit);
+  const xText = formatSheetX(x, plot.x.type, plot.x.writing);
+  const words = chartWords(plot.language);
   const panels = plot.panels.map((panel) => {
     const row = panel.data[index] ?? {};
     const rows = panel.series.map((series) => {
       const value = row[series.dataKey];
       const has = typeof value === "number";
+      const written = { ...plot, ...series.writing };
       return {
         key: series.key,
         name: series.name,
         tone: series.tone,
         value: has ? value : null,
-        text: has ? number(value) : null,
+        text: has ? sheetValueText(plot, series, value) : null,
         differences: has
           ? panel.marks.referenceLines.map((line) =>
-              referenceDifference(value, line, plot.decimals),
+              referenceDifference(value, line, plot.decimals, {
+                format: written.format,
+                language: written.language,
+              }),
             )
           : [],
       };
@@ -973,14 +1218,14 @@ export function sheetHover(model, index, panelKey = null) {
       title: panel.title,
       rows,
       // What a small panel writes in place of its last value while the hover lasts.
-      valueText: single ? (single.text ?? "No value") : null,
+      valueText: single ? (single.text ?? words.noValue) : null,
     };
   });
   const about =
     panels.find((panel) => panel.key === panelKey) ?? panels[0] ?? null;
   const said = (about?.rows ?? []).map((row) =>
     row.text === null
-      ? `${row.name} no value`
+      ? sayChart(words.hasNoValue, { name: row.name })
       : [`${row.name} ${row.text}`, ...row.differences.map((d) => d.text)].join(
           ", ",
         ),

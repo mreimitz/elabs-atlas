@@ -3,6 +3,7 @@
  * each frame text is called, which are hidden, and the chart's data as a CSV file for the data
  * download and as the reader's table (DG-554). React free.
  */
+import { chartDecimalMark } from "../spec/chart-language.mjs";
 import { FRAME_TEXTS } from "../spec/chart-schema.mjs";
 import { formatChartX } from "../spec/chart-values.mjs";
 
@@ -61,9 +62,14 @@ const decimalsOf = (digits) =>
  * chart writes it. A number keeps every digit it has (a figure on the chart may round, the table
  * is where it is looked up); zeros fill a column up to its longest, so the decimals line up. An
  * empty cell is a gap and stays empty. `rowHeader` is the column the rows are named by.
+ * The chart's language writes the months and the decimal mark; a column's format, which may
+ * round or shorten, is for the drawing and not read here (DG-559).
+ * With `from` and `to` only those rows are written; the decimals line up across all rows.
  */
-export function chartDataTable(chart) {
+export function chartDataTable(chart, { from = 0, to } = {}) {
   const { columns, rows } = chart.data;
+  const writing = chart.language ? { language: chart.language } : undefined;
+  const mark = chartDecimalMark(chart.language);
   const longest = columns.map((column, at) =>
     column.type === "number"
       ? rows.reduce(
@@ -77,14 +83,16 @@ export function chartDataTable(chart) {
   );
   const cell = (value, at) => {
     if (value === null || value === undefined) return "";
-    if (typeof value !== "number") return formatChartX(value, columns[at].type);
+    if (typeof value !== "number")
+      return formatChartX(value, columns[at].type, writing);
     const digits = digitsOf(value);
     const missing = digits.includes("e") ? 0 : longest[at] - decimalsOf(digits);
     const filled =
       missing > 0
         ? `${digits}${digits.includes(".") ? "" : "."}${"0".repeat(missing)}`
         : digits;
-    return value < 0 ? `\u2212${filled}` : filled;
+    const written = filled.replace(".", mark);
+    return value < 0 ? `\u2212${written}` : written;
   };
   return {
     columns: columns.map((column) => ({
@@ -94,9 +102,29 @@ export function chartDataTable(chart) {
       oneLine: column.type !== "text",
       rowHeader: column.key === chart.encoding.x,
     })),
-    rows: rows.map((row) => columns.map((_, at) => cell(row[at], at))),
+    rows: rows
+      .slice(from, to)
+      .map((row) => columns.map((_, at) => cell(row[at], at))),
   };
 }
+
+/**
+ * The rows a table shows at once. A chart holds up to 5,000 rows of 50 columns; all of them in the
+ * page stall the browser. `cells` is what the table can draw without a wait. `row` is a row that
+ * has to be in view, counted from 0; it may lie past the end after rows were removed.
+ */
+export function rowPage(rows, columns, cells, row = 0) {
+  const size = ROWS_AT_ONCE.find((count) => count * columns <= cells) ?? 50;
+  const page = Math.floor(Math.max(0, Math.min(row, rows - 1)) / size);
+  return {
+    size,
+    page,
+    pages: Math.max(1, Math.ceil(rows / size)),
+    from: page * size,
+    to: Math.min(rows, (page + 1) * size),
+  };
+}
+const ROWS_AT_ONCE = [500, 200, 100];
 
 /** The name of the downloaded file: the chart's name in plain letters, then `.csv`. */
 export function chartDataFileName(chart) {

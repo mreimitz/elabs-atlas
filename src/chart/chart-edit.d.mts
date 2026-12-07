@@ -1,5 +1,6 @@
 /** Types of chart-edit.mjs: the edits the chart editor makes (DG-555). */
 import type {
+  ChartLanguage,
   ChartSize,
   ColumnType,
   FigureValue,
@@ -16,6 +17,7 @@ import type {
   ChartEmphasis,
   ChartPanels,
   ChartPart,
+  ColumnFormat,
   StepPeriod,
 } from "../spec/chart-source.mjs";
 
@@ -120,6 +122,13 @@ export declare function setPanels(
 export declare function setEncoding(
   chart: Chart,
   patch: { x?: string; y?: readonly string[]; series?: string | null },
+): ChartEditResult;
+/** Gives the data column at `column` a role of `columnRoles`, or takes it away (DG-559). */
+export declare function setColumnRole(
+  chart: Chart,
+  column: number,
+  role: string,
+  on: boolean,
 ): ChartEditResult;
 /** One drawing option in `design`; `value` undefined leaves it out. */
 export declare function setDesign(
@@ -242,10 +251,41 @@ export declare function setColumnType(
   column: number,
   type: ColumnType,
 ): ChartEditResult;
+/** How the column at `column` is written, and its unit; null takes either away (DG-559). */
+export declare function setColumnFormat(
+  chart: Chart,
+  column: number,
+  patch: { format?: ColumnFormat | null; unit?: string | null },
+): ChartEditResult;
+/** The column worked out from the others, by a formula of column keys; null for none (DG-559). */
+export declare function setColumnFormula(
+  chart: Chart,
+  column: number,
+  formula: string | null,
+): ChartEditResult;
+/** The language the chart is written in; null for none (DG-559). */
+export declare function setLanguage(
+  chart: Chart,
+  language: ChartLanguage | null,
+): ChartEditResult;
+export declare function keepWriting(
+  column: ChartColumn,
+  was: ChartColumn | undefined,
+): ChartColumn;
+export declare function keepFormulas<
+  Table extends { columns: ChartColumn[]; rows: ChartCell[][] },
+>(
+  old: readonly ChartColumn[],
+  table: Table,
+): { table: Table; kept: string[]; dropped: string[] };
 export declare function parsePastedTable(text: string): PastedTable;
 export declare function replaceData(
   chart: Chart,
   table: PastedTable | Pick<PastedTable, "columns" | "rows">,
+): ChartEditResult;
+export declare function replaceDataKept(
+  chart: Chart,
+  table: Pick<PastedTable, "columns" | "rows">,
 ): ChartEditResult;
 export declare function replaceDataFromText(
   chart: Chart,

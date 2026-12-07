@@ -47,7 +47,8 @@ import { inputObject } from "./schemas.mjs";
 // reviewBasePublicationId on write and validate).
 // 4.48.0: DG-537 (whiteboard write's `resolution`: on `place`, and checked on `update`).
 // 4.49.0: DG-558 (a chart step's series and period; the story scene type chart).
-export const MCP_CONTRACT_VERSION = "4.49.0";
+// 4.50.0: DG-559 (chart write's data operations; a column's unit, format and formula).
+export const MCP_CONTRACT_VERSION = "4.50.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

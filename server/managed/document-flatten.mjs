@@ -9,6 +9,7 @@ import {
 import { INCLUDE_NOTES, expandIncludes } from "./document-includes.mjs";
 import { parsePresentation, walkSlide } from "./story-source.mjs";
 import { compileStory } from "./story-envelope.mjs";
+import { filledRows } from "../../src/spec/chart-formula.mjs";
 
 /**
  * DG-144 steps 4 and 5: a Markdown document flattened into one Markdown
@@ -323,7 +324,8 @@ export function digestProduct(text) {
  * the server checked the chart when it was saved, and a text that does not
  * read as a mapping is `{ ok: false, chart: true }`. `chart: true` marks
  * every chart digest. Computed headline values (`{below.count}`) are not
- * evaluated here, so the headline is left out; the table carries the data.
+ * evaluated here, so the headline is left out; the table carries the data,
+ * with the cells of its computed columns (DG-559).
  */
 export function digestChart(text) {
   let parsed;
@@ -336,11 +338,17 @@ export function digestChart(text) {
   if (!parsed.ok || !isRecord(parsed.value)) return { ok: false, chart: true };
   const value = parsed.value;
   const data = isRecord(value.data) ? value.data : {};
-  const columns = (Array.isArray(data.columns) ? data.columns : [])
-    .filter(isRecord)
-    .map((c) => (isText(c.label) ? c.label : isText(c.key) ? c.key : ""));
-  const rows = (Array.isArray(data.rows) ? data.rows : []).filter((row) =>
-    Array.isArray(row),
+  const specs = (Array.isArray(data.columns) ? data.columns : []).filter(
+    isRecord,
+  );
+  const columns = specs.map((c) =>
+    isText(c.label) ? c.label : isText(c.key) ? c.key : "",
+  );
+  const rows = filledRows(
+    specs,
+    (Array.isArray(data.rows) ? data.rows : []).filter((row) =>
+      Array.isArray(row),
+    ),
   );
   const source = isRecord(value.text) ? value.text.source : undefined;
   return {

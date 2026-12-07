@@ -70,7 +70,7 @@ forms are drawn as cards.
    `editLive: true` (Public is live at once; see [the skill](../SKILL.md)).
 6. `read` the chart for its `etag` and `headRevisionId`, then `write` with `etag`,
    `expectedRevisionId` (the `headRevisionId` of that read), a short `summary` and either
-   `operations` (parts, rows, texts, narrow sizes and steps; see "Change a saved chart") or the
+   `operations` (data, parts, rows, texts, narrow sizes and steps; see "Change a saved chart") or the
    whole changed `text` (anything else; `validate` it first). `dryRun: true` checks the save
    without writing. A `precondition-failed` or
    `conflict` names the current revision: read again, apply the change to that text, write again.
@@ -143,9 +143,19 @@ steps:
 
 Rules worth knowing:
 
-- `data.columns` are `{key, type, label?, unit?}`; `type` is `date` (`YYYY`, `YYYY-MM`,
-  `YYYY-MM-DD`), `number` or `text`. A row is a list with one cell per column, in column order;
-  `null` is a gap in a number column.
+- `data.columns` are `{key, type, label?, unit?, format?, formula?}`; `type` is `date` (`YYYY`,
+  `YYYY-MM`, `YYYY-MM-DD`), `number` or `text`. A row is a list with one cell per column, in column
+  order; `null` is a gap in a number column.
+- `formula` works a number column out from the others: numbers, column keys, `+ - * /`, brackets
+  and `contract`'s `formulaFunctions`. `(revenue - cost) / revenue * 100` is a margin;
+  `revenue / total(revenue, month) * 100` the share of each month. Such a column has no cell in
+  the rows. Prefer it to numbers you worked out yourself: it stays right when the data changes.
+- `format`: `{style, decimals?}`, `style` one of `contract`'s `formats`: `grouped` writes `1,234`,
+  `short` `1.2K`; a date column takes `day`, `month`, `quarter` or `year`. It changes how a value is
+  written, never the data.
+- `language` (beside `title`): `en`, `de`, `fr`, `es`, `it`, `pt` or `nl` for the decimal mark, the
+  names of months and the generated words. Your own texts stay as you wrote them. A card chart has
+  no `language` and does not read a column's `format`.
 - `encoding`: `x` any column; `y` one number column, or a list of number columns when there is
   no `series`; `series` a text column whose values become the series.
 - `marks`: `reference-line` (`value`, `label?`, `shade?: off|below|above`), `range` (`from`,
@@ -166,13 +176,14 @@ Rules worth knowing:
   Rows are not written: widths fill twelve columns (quarter 3, third 4, half 6, two-thirds 8,
   three-quarters 9, full 12) and a part that does not fit starts the next row. A `chart` part takes
   `width: quarter|third|half|two-thirds|three-quarters|full` (a quarter or a third is a small chart
-  without panels), `height: short|medium|tall` (a row is as tall as its tallest chart; leave it out
+  without panels, drawn low unless a large chart stands beside it), `height: short|medium|tall` (a row is as tall as its tallest chart; leave it out
   for medium), `form: line|columns|bars` to draw it differently from the chart's own form, and
   `series: <series>` to draw that one series only;
   `figure` parts show a computed value (`width: quarter|third|half`): `latest`, `change`, `peak` or
   `total` of one series (`series: <series>`, the first without it; `total` only for numbers that
   can be added), or `below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`
-  across the series (no `series`); `text` parts hold a short authored
+  across the series (no `series`); `change` and `largest-gain` of percents are written in percentage
+  points; `text` parts hold a short authored
   note (`width: third|half|full`). `phone: hide` leaves a part out on a phone, `column: hide` in a
   text column; one chart part must stay.
 - `sizes`: leave it out unless the automatic layout reads badly. A chart follows the width of its
@@ -315,9 +326,9 @@ A step's `state` in a card chart takes `focus` only: the ID of the card or text 
 
 ## Change a saved chart
 
-`write` with `operations` changes parts, texts and steps by ID, in order, as the chart editor does.
-Comments and the lines you did not touch stay. Use it instead of sending the whole text when the
-data stays the same:
+`write` with `operations` changes parts, texts and steps by ID and data by column and row, in order,
+as the chart editor does. Comments and the lines you did not touch stay. Use it instead of sending
+the whole text:
 
 ```json
 {
@@ -364,14 +375,60 @@ data stays the same:
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.
 
+New numbers go into the saved chart the same way. This adds a month, works out the distance to the
+target and draws that instead:
+
+```json
+{
+  "verb": "write",
+  "documentId": "<chart id>",
+  "etag": "<etag of your read>",
+  "expectedRevisionId": "<headRevisionId of your read>",
+  "summary": "Add January and show the distance to the target",
+  "operations": [
+    {
+      "op": "addRows",
+      "rows": [
+        ["2027-01", "North", 97],
+        ["2027-01", "South", 83]
+      ]
+    },
+    {
+      "op": "addColumn",
+      "column": "gap",
+      "set": { "label": "Distance to the target", "formula": "on_time - 90" }
+    },
+    { "op": "setRole", "column": "gap", "role": "y" }
+  ]
+}
+```
+
+- A column is named by its `key`. Rows count from 0, and a row holds one cell per column without a
+  `formula`.
+- `setData {rows, columns?}`: all rows anew. Without `columns` they fill the columns the chart has.
+  With `columns` (as the format writes them) the table is a new one: a column whose key and type
+  the chart had keeps the label, unit and format you leave out, not its `formula`. What the chart
+  draws stays where its columns remain.
+- `addRows {rows, row?}` (before `row`; last without it), `removeRow {row}`,
+  `setCell {row, column, value}`. A number column takes a number or `null`, never `"1,250"`.
+- `addColumn {column, set}`: a new number column with that key; `set` takes `label`, `unit`,
+  `format` and `formula`. `setColumn {column, set}` also takes `type`; `null` takes `unit`, `format`
+  or `formula` away. `removeColumn {column}`.
+- `setRole {column, role, on?}`: what the chart uses the column for: `x`, `y` or `series`; a refusal
+  lists what the column can be. `on: false` takes the role away. `setLanguage {language}`; `null`
+  for none.
+- A card chart takes the data operations too, but no `setRole`, `setLanguage` or column `format`:
+  its measures name the columns. A column a measure reads cannot be removed.
+
 At most 32 operations. The first that cannot be applied refuses the call with `invalid-request`
 and `operation {index, op, reason, message, diagnostics?}`; nothing is saved. `index` counts from 0.
-The title, data, encoding, marks, the chart's own emphasis and measures change with `text`.
+Data past a limit is refused with `reason: too-large` and the limit.
+The title, form, marks, the chart's own emphasis and measures change with `text`.
 
 ## Limits
 
 `contract`'s `limits` and `cards.limits` are the source. In short: 1,000,000 bytes of text,
-5,000 rows, 50 columns, 200 characters per cell, 50 series, 30 marks, 6 parts (16 cards and texts
+5,000 rows, 50 columns (10 with a `formula` of at most 200 characters), 200 characters per cell, 50 series, 30 marks, 6 parts (16 cards and texts
 in a card chart), 30 steps, 600 characters for a headline, subheader, source,
 description, note or text part, 2,000 for a narration, 12 measures. One past a limit is `capacity-exceeded` naming the limit.
 Keep a chart far below them: a reader takes in a handful of series, not fifty.
@@ -393,6 +450,7 @@ validate again before saving.
 | `bad-row`, `bad-cell`      | A row with the wrong number of cells, or a cell that does not fit its column (`"84%"` in a number column, `2026-13`).                               |
 | `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                                                     |
 | `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.                               |
+| `bad-formula`              | A `formula` that cannot be read, or that uses its own result: the message says where.                                                               |
 | `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                                                 |
 | `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                                    |
 | `unknown-reference`        | `emphasis.pick`, a note's `at` or a step's `marks`, `focus`, `series` or `period` names a series, x value, mark or part ID the chart does not have. |

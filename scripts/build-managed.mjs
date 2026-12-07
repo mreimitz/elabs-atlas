@@ -300,6 +300,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-562: the key-figure card forms the source and the starters reach in turn: their reader,
   // their constants and their starters (they import each other and yaml only).
   "src/spec/chart-source.mjs",
+  // DG-559: the computed column; the source imports it, and it imports the constants.
+  "src/spec/chart-formula.mjs",
   "src/spec/chart-schema.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
@@ -311,9 +313,12 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
   // above and yaml only). No other module of src/chart/ ships.
+  "src/spec/chart-language.mjs",
   "src/spec/chart-values.mjs",
   "src/spec/chart-card-values.mjs",
   "src/chart/chart-edit.mjs",
+  // DG-559: what each column is used for; the edits and the operations read it.
+  "src/chart/chart-encoding.mjs",
   "src/chart/chart-card-edit.mjs",
   "src/chart/chart-arrange.mjs",
   "src/chart/chart-linked.mjs",
@@ -1157,6 +1162,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // facade's verb create offers. DG-562: the key-figure card reader, constants and starters
   // they import in turn (each other and yaml only).
   "src/spec/chart-source.mjs",
+  // DG-559: the computed column; the source imports it, and it imports the constants.
+  "src/spec/chart-formula.mjs",
   "src/spec/chart-schema.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
@@ -1167,9 +1174,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/chart-json-schema.mjs",
   // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
   // resolved values they read (each other, the chart modules above and yaml only).
+  "src/spec/chart-language.mjs",
   "src/spec/chart-values.mjs",
   "src/spec/chart-card-values.mjs",
   "src/chart/chart-edit.mjs",
+  // DG-559: what each column is used for; the edits and the operations read it.
+  "src/chart/chart-encoding.mjs",
   "src/chart/chart-card-edit.mjs",
   "src/chart/chart-arrange.mjs",
   "src/chart/chart-linked.mjs",
@@ -1537,11 +1547,15 @@ export function opsImportAllowed(file) {
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).
       "src/spec/chart-source.mjs",
+      // DG-559: the computed column; the source imports it, and it imports the constants.
+      "src/spec/chart-formula.mjs",
       "src/spec/chart-schema.mjs",
       "src/spec/chart-card-source.mjs",
       "src/spec/chart-card-schema.mjs",
       // DG-558: the resolved values a chart's steps are read with.
       "src/spec/chart-values.mjs",
+      // DG-559: the languages a chart's numbers and dates can be written in.
+      "src/spec/chart-language.mjs",
     ].includes(file)
   );
 }

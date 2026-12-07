@@ -49,6 +49,13 @@ import {
  * grant is not consulted for them; everything else carrying a grant is refused with the
  * ordinary error body. The grant text is never logged; the log names the job and the person.
  *
+ * Placed assets (DG-575): the scope also holds the charts and diagrams the drawn slides place,
+ * resolved as the requester before minting (story-placed-assets.mjs), each as its one
+ * publication or document revision, and marks the stories (`references`) whose live references
+ * the page may read to learn what stands on their slides. Each mark is one of the scope's own
+ * publications or revisions. An asset that did not resolve for this person is in no grant, and
+ * every read of one that did is authorized again by its route.
+ *
  * A revision grant (DG-226, owner decision 2026-11-07: thumbnails of the draft and of older
  * revisions) also seals `rev`, the story revision the job draws, which must be the root of the
  * manifest it was minted from and so in its scope. Its only story manifest read is the print
@@ -76,7 +83,11 @@ export const RENDER_GRANT_TTL_MS = 90_000;
 export const MAX_RENDER_GRANT_TTL_MS = 120_000;
 /** Issue times up to this far in the future (another web replica's clock) are accepted. */
 const CLOCK_SKEW_MS = 5_000;
-/** At most this many publications and revisions in one grant's scope. */
+/**
+ * At most this many publications, revisions and design pictures in one grant's scope, a placed
+ * chart or diagram counted once however many slides place it. Past it the job is refused
+ * (`render-scope-too-large`), never drawn in part.
+ */
 export const MAX_RENDER_GRANT_READS = 96;
 /**
  * Longest sealed grant: the render service refuses longer ones (protocol v1), and it stays far
@@ -141,6 +152,8 @@ export const GRANT_DEPENDENCIES = Object.freeze([
   "history",
   "catalog",
   "themeArtwork",
+  // DG-575: what the job's slides place (`/references?view=live`).
+  "references",
 ]);
 /** An uploaded catalog image file (catalog-services.mjs `IMAGE_FILE`), no query, no further slash. */
 const CATALOG_IMAGE = /^\/icons\/custom\/[a-z0-9][a-z0-9-]{0,63}\.(?:svg|png)$/;
@@ -157,8 +170,12 @@ function expandId(text) {
   const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   return UUID.test(id) && compactId(id) === text ? id : null;
 }
-/** The scope in the claims: `{ s, p: [pub], r: [doc + rev] }`, ids compact. */
+/**
+ * The scope in the claims: `{ s, p: [pub], r: [doc + rev], a?: [hash], f?: [index] }`, ids
+ * compact. `f` names the `references` by their position in `p` followed by `r`.
+ */
 function compactScope(scope) {
+  const reads = [...scope.publications, ...scope.revisions];
   return {
     s: compactId(scope.story),
     p: scope.publications.map(compactId),
@@ -170,13 +187,18 @@ function compactScope(scope) {
           ),
         }
       : {}),
+    ...(scope.references?.length
+      ? { f: scope.references.map((root) => reads.indexOf(root)) }
+      : {}),
   };
 }
 /** The claims' scope as `renderReadScope` returns it, or null. */
 function expandScope(value) {
   if (
     !isPlain(value) ||
-    !exactKeys(value, ["s", "p", "r"], ["a"]) ||
+    !exactKeys(value, ["s", "p", "r"], ["a", "f"]) ||
+    (value.f !== undefined &&
+      (!Array.isArray(value.f) || !value.f.every(Number.isSafeInteger))) ||
     (value.a !== undefined &&
       (!Array.isArray(value.a) ||
         !value.a.every(
@@ -207,16 +229,22 @@ function expandScope(value) {
     halves.some(([doc, rev]) => !doc || !rev)
   )
     return null;
+  const revisions = halves.map(([doc, rev]) => `${doc}/${rev}`);
+  const reads = [...publications, ...revisions];
   const scope = {
     story,
     publications,
-    revisions: halves.map(([doc, rev]) => `${doc}/${rev}`),
+    revisions,
     ...(value.a?.length
       ? {
           artwork: value.a.map((hash) =>
             Buffer.from(hash, "base64url").toString("hex"),
           ),
         }
+      : {}),
+    // An index outside the scope is no read of its own: `validScope` refuses it.
+    ...(value.f?.length
+      ? { references: value.f.map((index) => reads[index]) }
       : {}),
   };
   return validScope(scope) ? scope : null;
@@ -346,7 +374,11 @@ function validActor(actor, tenantId) {
 function validScope(scope) {
   return (
     isPlain(scope) &&
-    exactKeys(scope, ["story", "publications", "revisions"], ["artwork"]) &&
+    exactKeys(
+      scope,
+      ["story", "publications", "revisions"],
+      ["artwork", "references"],
+    ) &&
     (scope.artwork === undefined ||
       stringList(
         scope.artwork,
@@ -367,7 +399,15 @@ function validScope(scope) {
     scope.publications.length +
       scope.revisions.length +
       (scope.artwork?.length ?? 0) <=
-      MAX_RENDER_GRANT_READS
+      MAX_RENDER_GRANT_READS &&
+    // DG-575: only a story of this scope may have its references read.
+    (scope.references === undefined ||
+      stringList(
+        scope.references,
+        (root) =>
+          scope.publications.includes(root) || scope.revisions.includes(root),
+        MAX_RENDER_GRANT_READS,
+      ))
   );
 }
 

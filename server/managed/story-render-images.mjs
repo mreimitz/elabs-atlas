@@ -12,7 +12,8 @@ import { createStoryRenderImageSeal } from "./token-seal.mjs";
  *   story-exports.mjs `renderImages`, the PNG route render of the story's head
  *   (`revision-live`) through the same kept renders and shared PNG job as thumbnails, linked
  *   apart from them for 5 minutes from this call (DG-465), then one link per slide the render
- *   drew as a slide. A render too large to keep gives no links (null).
+ *   drew as a slide. A render too large to keep, or
+ *   whose placed charts or diagrams changed while drawing (DG-575), gives no links (null).
  * - `serve({ actor, storyId, token })` → `{ png, width, height }` for
  *   `GET /api/v1/stories/{documentId}/render-image?token=` (routes/story-exports.mjs).
  *

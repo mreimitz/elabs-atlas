@@ -715,6 +715,71 @@ title: Hosted charts
   }
 });
 
+// DG-575: a diagram the reader may not see gets the card a chart gets, with nothing of the diagram.
+// The renderer's own placeholder never said why, and without a caption it showed the raw reference.
+test("a placed diagram the reader may not see is the neutral card, alone or beside a readable one", async () => {
+  const f = fixture();
+  const { DOCUMENT_EMBED_LABELS } = await load(
+    "src/managed/figures/embed-placeholder.tsx",
+  );
+  const slides = compilePresentation(
+    `---
+kind: customer-pitch
+template: corporate
+title: Withheld diagrams
+---
+
+--- {#s-diagram layout=title-content}
+# Diagram
+::diagram{ref=ws/secret caption="How orders travel"}
+
+--- {#s-live layout=title-content}
+# Live
+::story{ref=ws/secret mode=live}
+
+--- {#s-open layout=title-content}
+# Open
+::diagram{ref=ws/diagram}
+
+--- {#s-unsaved layout=title-content}
+# Unsaved
+::diagram{ref=ws/unsaved}
+`,
+    contract,
+  ).tree.slides;
+  const nodes = slides
+    .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+    .filter((node) => node.type === "embed");
+  const secret = {
+    reference: "ws/secret",
+    name: "diagram",
+    status: "restricted",
+    target: { ...part, title: "Secret title" },
+  };
+  for (const embeds of [[secret], [secret, refs.embeds[0]]]) {
+    const drawn = await drawResolvedSlideEmbeds(
+      slides,
+      { ...refs, embeds },
+      undefined,
+      null,
+      f.renderer,
+    );
+    const [figure, live, open, unsaved] = nodes.map((node) =>
+      drawn.embed(node),
+    );
+    for (const markup of [figure, live]) {
+      assert.match(markup ?? "", /class="story-placeholder"/);
+      assert.ok(markup.includes(DOCUMENT_EMBED_LABELS.restricted));
+      assert.doesNotMatch(markup, /Secret title|<img|data-embed-mode="live"/);
+    }
+    assert.match(figure, /<figcaption[^>]*>How orders travel<\/figcaption>/);
+    assert.equal(/<img/.test(open ?? ""), embeds.length === 2);
+    assert.equal(unsaved, null, "a reference not resolved yet is not refused");
+    drawn.release();
+  }
+  assert.equal(f.held(), 0);
+});
+
 // DG-562: `heading=false` on a slide's ::chart-asset draws the chart without its headline and
 // subheader on that slide only; the same chart placed without it keeps them.
 test("a placed chart with heading=false is drawn without its headline and subheader", async () => {
@@ -888,4 +953,14 @@ title: Hosted charts
   } finally {
     replacePartReader(previous);
   }
+});
+
+test("the texts around a placed part keep the ink of the slide's own surface", async () => {
+  const { slideEmbedCss } = await load(
+    "src/story-player/slide/slide-embeds.ts",
+  );
+  // The sample design says it itself: its muted grey may not stand on the dark surface, which most
+  // slides have. Only a surface's own ink is readable on every surface.
+  const fixed = slideEmbedCss().match(/[{;]\s*color:[^;}]+/g) ?? [];
+  assert.deepEqual(fixed, []);
 });

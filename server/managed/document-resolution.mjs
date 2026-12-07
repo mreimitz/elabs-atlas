@@ -1,4 +1,7 @@
-import { storyInlineReferenceText } from "./story-embeds.mjs";
+import {
+  storyDirectiveSlides,
+  storyInlineReferenceText,
+} from "./story-embeds.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
@@ -1155,57 +1158,61 @@ export function createDocumentResolution(config) {
       ? revisionBlockViews(tx, { revisionId: r.id, text: r.yaml })
       : null;
 
-  return Object.freeze({
-    /** GET /api/v1/documents/{documentId}/revisions/{revisionId}/references. */
-    revisionReferences({ actor, documentId, revisionId, view = "live" }) {
-      requireUuid(documentId);
-      requireUuid(revisionId);
-      if (!VIEWS.revision.includes(view)) throw new StoreError("invalid-input");
-      return guard(() =>
-        c.store.read(async (tx) => {
-          const state = await c.authenticate(tx, actor),
-            resource = { kind: "document", id: documentId, revisionId },
-            facts = await c.load(tx, actor, state, "history.read", resource, {
-              render: true,
-              partial: true,
-            });
-          // Authorized exactly as the revision snapshot, which (DG-301) a
-          // part the reader cannot read does not fail; its embed resolves
-          // as not available through the quiet probes below.
-          c.decide(facts, actor, state.now, "history.read", resource, {
+  /** The references of one revision; `answer(model, document, revision)` shapes the result. */
+  function readRevision(
+    { actor, documentId, revisionId, view = "live" },
+    answer = respond,
+  ) {
+    requireUuid(documentId);
+    requireUuid(revisionId);
+    if (!VIEWS.revision.includes(view)) throw new StoreError("invalid-input");
+    return guard(() =>
+      c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          resource = { kind: "document", id: documentId, revisionId },
+          facts = await c.load(tx, actor, state, "history.read", resource, {
             render: true,
             partial: true,
           });
-          const d = facts.documents[documentId],
-            r = facts.revisions[revisionId];
-          if (!d || !r || r.documentId !== documentId)
-            throw new StoreError("not-found");
-          requireFollows(d.kind);
-          const probe = probes(tx, actor, state);
-          const resolved = await resolveEmbeds({
-            text:
-              d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
-            pins: r.dependencies ?? [],
-            path: [documentId],
-            lookup: probe(`revision-${view}`),
-            revisionId,
-            override: overrides(tx, actor, state),
-            image: imageDescriber(tx),
-            storyPart: await probe.storyPart(`revision-${view}`),
-            story: d.kind === "story",
-            blockViews: await blockViewsOf(tx, d, r),
-          });
-          // DG-469: a Markdown document's stale pins, for a person who may save it only.
-          // DG-554 (1.71.0): a story's too (its envelope's and its slides' pins).
-          const stalePins =
-            (d.kind === "doc" || d.kind === "story") &&
-            (await mayWrite(tx, actor, state, documentId))
-              ? await staleRows(tx, actor, state, {
-                  pins: r.dependencies ?? [],
-                  excludePrivate: d.visibility !== "private",
-                })
-              : null;
-          return respond({
+        // Authorized exactly as the revision snapshot, which (DG-301) a
+        // part the reader cannot read does not fail; its embed resolves
+        // as not available through the quiet probes below.
+        c.decide(facts, actor, state.now, "history.read", resource, {
+          render: true,
+          partial: true,
+        });
+        const d = facts.documents[documentId],
+          r = facts.revisions[revisionId];
+        if (!d || !r || r.documentId !== documentId)
+          throw new StoreError("not-found");
+        requireFollows(d.kind);
+        const probe = probes(tx, actor, state);
+        const resolved = await resolveEmbeds({
+          text: d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
+          pins: r.dependencies ?? [],
+          path: [documentId],
+          lookup: probe(`revision-${view}`),
+          revisionId,
+          override: overrides(tx, actor, state),
+          image: imageDescriber(tx),
+          storyPart: await probe.storyPart(`revision-${view}`),
+          story: d.kind === "story",
+          blockViews: await blockViewsOf(tx, d, r),
+        });
+        // DG-469: a Markdown document's stale pins, for a person who may save it only.
+        // DG-554 (1.71.0): a story's too (its envelope's and its slides' pins).
+        // A render job's read (`onSlides`) answers embeds only: none are computed for it.
+        const stalePins =
+          answer !== onSlides &&
+          (d.kind === "doc" || d.kind === "story") &&
+          (await mayWrite(tx, actor, state, documentId))
+            ? await staleRows(tx, actor, state, {
+                pins: r.dependencies ?? [],
+                excludePrivate: d.visibility !== "private",
+              })
+            : null;
+        return answer(
+          {
             view,
             documentId,
             revisionId,
@@ -1214,53 +1221,54 @@ export function createDocumentResolution(config) {
             embeds: resolved.embeds,
             images: resolved.images,
             ...(stalePins ? { stalePins } : {}),
-          });
-        }),
-      );
-    },
-    /** GET /api/v1/publications/{publicationId}/references. */
-    publicationReferences({ actor, publicationId, view = "live" }) {
-      requireUuid(publicationId);
-      if (!VIEWS.publication.includes(view))
-        throw new StoreError("invalid-input");
-      return guard(() =>
-        c.store.read(async (tx) => {
-          const state = await c.authenticate(tx, actor),
-            resource = { kind: "publication", id: publicationId },
-            facts = await c.load(
-              tx,
-              actor,
-              state,
-              "publication.read",
-              resource,
-              { render: true },
-            );
-          // Authorized exactly as the publication snapshot.
-          c.decide(facts, actor, state.now, "publication.read", resource, {
+          },
+          d,
+          r,
+        );
+      }),
+    );
+  }
+  /** The references of one publication; `answer` as in `readRevision`. */
+  function readPublication(
+    { actor, publicationId, view = "live" },
+    answer = respond,
+  ) {
+    requireUuid(publicationId);
+    if (!VIEWS.publication.includes(view))
+      throw new StoreError("invalid-input");
+    return guard(() =>
+      c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          resource = { kind: "publication", id: publicationId },
+          facts = await c.load(tx, actor, state, "publication.read", resource, {
             render: true,
           });
-          const p = facts.publications[publicationId],
-            r = p && facts.revisions[p.revisionId],
-            d = p && facts.documents[p.documentId];
-          if (!p || !r || !d) throw new StoreError("not-found");
-          requireFollows(d.kind);
-          // The sealed pins: approval copies the published revision's pins
-          // unchanged into publication_dependencies (repositories/platform.mjs).
-          const probe = probes(tx, actor, state);
-          const resolved = await resolveEmbeds({
-            text:
-              d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
-            pins: r.dependencies ?? [],
-            path: [...new Set([p.documentId, p.revisionDocumentId])],
-            lookup: probe(`publication-${view}`),
-            revisionId: p.revisionId,
-            override: overrides(tx, actor, state),
-            image: imageDescriber(tx),
-            storyPart: await probe.storyPart(`publication-${view}`),
-            story: d.kind === "story",
-            blockViews: await blockViewsOf(tx, d, r),
-          });
-          return respond({
+        // Authorized exactly as the publication snapshot.
+        c.decide(facts, actor, state.now, "publication.read", resource, {
+          render: true,
+        });
+        const p = facts.publications[publicationId],
+          r = p && facts.revisions[p.revisionId],
+          d = p && facts.documents[p.documentId];
+        if (!p || !r || !d) throw new StoreError("not-found");
+        requireFollows(d.kind);
+        // The sealed pins: approval copies the published revision's pins
+        // unchanged into publication_dependencies (repositories/platform.mjs).
+        const probe = probes(tx, actor, state);
+        const resolved = await resolveEmbeds({
+          text: d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
+          pins: r.dependencies ?? [],
+          path: [...new Set([p.documentId, p.revisionDocumentId])],
+          lookup: probe(`publication-${view}`),
+          revisionId: p.revisionId,
+          override: overrides(tx, actor, state),
+          image: imageDescriber(tx),
+          storyPart: await probe.storyPart(`publication-${view}`),
+          story: d.kind === "story",
+          blockViews: await blockViewsOf(tx, d, r),
+        });
+        return answer(
+          {
             view,
             documentId: p.documentId,
             revisionId: p.revisionId,
@@ -1268,10 +1276,43 @@ export function createDocumentResolution(config) {
             changedSinceApproval: resolved.changedSinceApproval,
             embeds: resolved.embeds,
             images: resolved.images,
-          });
-        }),
+          },
+          d,
+          r,
+        );
+      }),
+    );
+  }
+  /** A story's embeds with the slide each stands on; any other kind is not-found. */
+  function onSlides(model, d, r) {
+    respond(model);
+    if (d.kind !== "story") throw new StoreError("not-found");
+    const text = storyInlineReferenceText(r.yaml),
+      slides = storyDirectiveSlides(
+        r.yaml,
+        parseDocumentBody(text, documentBodyStart(text)).directives,
       );
-    },
+    return model.embeds.map((embed) => ({
+      slide: slides[embed.directive] ?? null,
+      embed,
+    }));
+  }
+
+  return Object.freeze({
+    /** GET /api/v1/documents/{documentId}/revisions/{revisionId}/references. */
+    revisionReferences: (input) => readRevision(input),
+    /** GET /api/v1/publications/{publicationId}/references. */
+    publicationReferences: (input) => readPublication(input),
+    /**
+     * DG-575: what a story's slides place, as `actor` reads it: the `live` answer of exactly the
+     * two reads above (same authorization, same statuses), each root embed with the id of its
+     * slide, `[{ slide, embed }]`. With a publication never a draft. For the render grant
+     * (story-placed-assets.mjs); no route answers it.
+     */
+    slideReferences: ({ actor, publicationId, documentId, revisionId }) =>
+      publicationId
+        ? readPublication({ actor, publicationId }, onSlides)
+        : readRevision({ actor, documentId, revisionId }, onSlides),
     /**
      * DG-469: the pins of a Markdown document proposal's submitted revision that are older than
      * their head as the caller (the proposal's reader: its author or a reviewer) reads it, so the

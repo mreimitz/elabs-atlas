@@ -78,6 +78,13 @@ import {
  *   kind and width, so a repeated call is a hit and concurrent misses share one job; an MCP
  *   call answered `timed-out` leaves its job running, and the next call joins it or hits.
  *
+ * DG-575: the charts and diagrams placed on the drawn slides are resolved as the requester before
+ * every job and every lookup (`manifest.placedAssets`, story-placed-assets.mjs over `references`),
+ * so the grant holds exactly those this person may read, and each kept render's key holds what
+ * each of them resolved to, "restricted" included. They are resolved again once drawn: a PDF
+ * whose placed assets changed while drawing is `export-parts-changed`; a thumbnail, image or
+ * measure render is answered once but neither kept nor linked.
+ *
  * Without render grants or the service client every call is 503 `render-unavailable`, reason
  * `not-configured`, not retryable (DG-382).
  * Errors are `RenderJobError`; the routes (routes/story-exports.mjs) map them.
@@ -186,6 +193,8 @@ const drawnParts = (manifest, plan) =>
       page.entry?.revisionId ?? null,
       page.entry?.publicationId ?? null,
     ]),
+    // DG-575: what the slides place, each asset's resolved ids and state.
+    manifest?.placedAssets?.fingerprint ?? null,
   ]);
 
 /** The service's page kind for a planned page. */
@@ -210,6 +219,7 @@ export function storyPdfFilename(title) {
 
 export function createStoryExports({
   manifests,
+  references,
   presentationContracts,
   renderGrants,
   renderService,
@@ -400,6 +410,39 @@ export function createStoryExports({
     };
   }
 
+  /**
+   * DG-575: `manifest` with what the slides of `plan` place, resolved as the requester
+   * (`placedAssets`), or as it is when they place nothing.
+   */
+  async function withPlacedAssets(actor, manifest, plan) {
+    const reader = createRequesterReader({
+      requester: actor,
+      manifests,
+      references,
+    });
+    let placedAssets;
+    try {
+      placedAssets = await reader.placedAssets(plan);
+    } catch (error) {
+      throw renderReadError(error);
+    }
+    return placedAssets ? { ...manifest, placedAssets } : manifest;
+  }
+
+  /**
+   * Whether the placed assets still resolve for the requester as they did before the job, so its
+   * render may be kept under a key that names them. A failed read is a no.
+   */
+  async function samePlacedAssets(actor, manifest, plan) {
+    if (!manifest.placedAssets) return true;
+    try {
+      const now = await withPlacedAssets(actor, manifest, plan);
+      return now.placedAssets.fingerprint === manifest.placedAssets.fingerprint;
+    } catch {
+      return false;
+    }
+  }
+
   /** One service job for `manifest`, under its own grant, ended when the answer is in. */
   async function runJob({
     actor,
@@ -541,7 +584,8 @@ export function createStoryExports({
   /**
    * A route's PNG pages at `width` from the kept renders, or from one PNG job that every
    * concurrent miss shares (one caller going away does not cut it). With `scene` the job's
-   * print page draws that one scene only (an off-route thumbnail). `{ pages, hit }`.
+   * print page draws that one scene only (an off-route thumbnail). `{ pages, hit, current }`:
+   * not `current` when a placed asset changed while drawing (DG-575), and then not kept.
    */
   async function routePages({
     actor,
@@ -556,7 +600,7 @@ export function createStoryExports({
     const entry = lookup(key);
     if (entry) {
       stats.hits += 1;
-      return { pages: entry.pages, hit: true };
+      return { pages: entry.pages, hit: true, current: true };
     }
     stats.misses += 1;
     let pending = running.get(key);
@@ -570,15 +614,16 @@ export function createStoryExports({
         revisionId,
         scene,
       })
-        .then((result) => {
-          const checked = checkedPages(result, plan);
-          keep(key, checked);
-          return checked;
+        .then(async (result) => {
+          const pages = checkedPages(result, plan);
+          const current = await samePlacedAssets(actor, manifest, plan);
+          if (current) keep(key, pages);
+          return { pages, current };
         })
         .finally(() => running.delete(key));
       running.set(key, pending);
     }
-    return { pages: await pending, hit: false };
+    return { ...(await pending), hit: false };
   }
 
   /** verb render's PNG route render: checked arguments, the plan read as the requester. */
@@ -590,12 +635,13 @@ export function createStoryExports({
       width > MAX_PNG_WIDTH
     )
       throw new RenderJobError("invalid-request", 400);
-    const { manifest, plan } = await readPlan(actor, storyId, {
+    const { manifest: read, plan } = await readPlan(actor, storyId, {
       view,
       apiKey: true,
     });
     if (plan.length > MAX_RENDER_PAGES)
       throw new RenderJobError("too-many-pages", 422);
+    const manifest = await withPlacedAssets(actor, read, plan);
     // The print view's renders are the thumbnails' own; another view keys apart.
     const extra = view === STORY_PRINT_VIEW ? [] : ["png", view];
     return {
@@ -622,6 +668,7 @@ export function createStoryExports({
           manifest.publicationId ?? null,
           renderReadScope(manifest),
           manifest.themeArtworkFingerprint ?? null,
+          manifest.placedAssets?.fingerprint ?? null,
           plan.map((page) => [
             page.key,
             page.page,
@@ -671,12 +718,13 @@ export function createStoryExports({
           revisionId === undefined ? STORY_PRINT_VIEW : STORY_REVISION_VIEW;
         // A draft is the head read (`revision-live`), which must still be `revisionId`; the job
         // then runs under a grant sealing that revision, so the page draws exactly it.
-        const { manifest, plan } = await readPlan(actor, storyId, {
+        const { manifest: read, plan } = await readPlan(actor, storyId, {
           view,
           route,
           head: revisionId,
         });
         pages = plan.length;
+        const manifest = await withPlacedAssets(actor, read, plan);
         const routeId =
           route ?? manifest.routes.find((entry) => entry.default === true).id;
         const result = await runJob({
@@ -702,7 +750,8 @@ export function createStoryExports({
           route,
           ...(revisionId === undefined ? {} : { revisionId }),
         });
-        if (drawnParts(now.manifest, now.plan) !== drawnParts(manifest, plan))
+        const again = await withPlacedAssets(actor, now.manifest, now.plan);
+        if (drawnParts(again, now.plan) !== drawnParts(manifest, plan))
           throw new StoreError("export-parts-changed");
         const record = await records.recordStoryPdf({
           actor,
@@ -754,12 +803,13 @@ export function createStoryExports({
           width > MAX_PNG_WIDTH
         )
           throw new RenderJobError("invalid-request", 400);
-        const { manifest, plan } = await readPlan(actor, storyId, {
+        const { manifest: read, plan } = await readPlan(actor, storyId, {
           view,
           apiKey: true,
         });
         if (plan.length > MAX_RENDER_PAGES)
           throw new RenderJobError("too-many-pages", 422);
+        const manifest = await withPlacedAssets(actor, read, plan);
         slides = plan.filter((page) => page.page === "slide").length;
         const key = thumbnailKey(actor, manifest, plan, width, [
           "measure",
@@ -791,8 +841,10 @@ export function createStoryExports({
                   }).then((result) => checkedDiagnostics(result?.diagnostics));
             // Shared by every concurrent miss: one caller going away does not cut it.
             pending = job
-              .then((list) => {
+              .then(async (list) => {
                 const frozen = Object.freeze(list);
+                if (!(await samePlacedAssets(actor, manifest, plan)))
+                  return frozen;
                 measured.set(key, {
                   diagnostics: frozen,
                   expiresAt: clock() + cacheTtlMs,
@@ -835,7 +887,8 @@ export function createStoryExports({
      * route). `{ manifest, plan, pages, expiresAt }`: the render is linked (DG-465) for
      * `cacheTtlMs` from this call, a kept render's hit as much as a fresh draw, and
      * `expiresAt` is when that link ends; `pages` and `expiresAt` are null when the render was
-     * too large to keep or link, since an image link is answered from the linked render only.
+     * too large to keep or link, or a placed asset changed while drawing (DG-575), since an image
+     * link is answered from the linked render only.
      */
     async renderImages({
       actor,
@@ -863,7 +916,9 @@ export function createStoryExports({
           view,
         });
         hit = route.hit;
-        const entry = link(key, actor.id, route.pages);
+        const entry = route.current
+          ? link(key, actor.id, route.pages)
+          : undefined;
         outcome = "ok";
         return Object.freeze({
           manifest,
@@ -953,11 +1008,11 @@ export function createStoryExports({
         const revision = revisionId?.toLowerCase();
         const view =
           revision === undefined ? STORY_PRINT_VIEW : STORY_REVISION_VIEW;
-        const { manifest, plan: routePlan } = await readPlan(actor, storyId, {
-          view,
-          revisionId: revision,
-          routeOptional: true,
-        });
+        const { manifest: read, plan: routePlan } = await readPlan(
+          actor,
+          storyId,
+          { view, revisionId: revision, routeOptional: true },
+        );
         let plan = routePlan;
         let index = plan.findIndex((page) => page.key === scene);
         // A scene off the default route (another route's, a detail scene reached by a link, a
@@ -970,15 +1025,16 @@ export function createStoryExports({
           if (
             typeof scene !== "string" ||
             !SCENE_KEY.test(scene) ||
-            !manifest.scenes.some((entry) => entry?.id === scene)
+            !read.scenes.some((entry) => entry?.id === scene)
           )
             throw notFound();
           only = scene;
-          plan = planRenderPages(manifest, { scenes: [scene] });
+          plan = planRenderPages(read, { scenes: [scene] });
           index = 0;
         }
         if (plan.length > MAX_RENDER_PAGES)
           throw new RenderJobError("too-many-pages", 422);
+        const manifest = await withPlacedAssets(actor, read, plan);
         // A revision's pages key apart from the publication's and from verb render's head; an
         // off-route scene's page keys apart from every route render and does not depend on the
         // route's order.

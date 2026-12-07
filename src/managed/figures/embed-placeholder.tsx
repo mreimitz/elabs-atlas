@@ -90,6 +90,20 @@ export function statusLine(entry: EmbedEntry): string {
   }
 }
 
+/** The wording for a part placed on a slide that this reader may not see. */
+export function refusalText(status: string): string {
+  switch (status) {
+    case "cycle":
+      return L.cycle;
+    case "too-deep":
+      return L.tooDeep;
+    case "over-budget":
+      return L.overBudget;
+    default:
+      return L.restricted;
+  }
+}
+
 /** An embed's accessible name: its kind, title, status and changed flag, as far as known. */
 export function embedLabel(entry: EmbedEntry): string {
   return [

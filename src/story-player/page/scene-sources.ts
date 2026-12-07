@@ -55,7 +55,12 @@ import {
   type PresentationSourceSlide,
 } from "../../../server/managed/story-source.mjs";
 import { deckSlides } from "../slide/slide-deck";
-import { slideBeats } from "../slide/slide-steps";
+import {
+  isDrawnEmbed,
+  PlacedReadError,
+  type EmbedNode,
+} from "../slide/slide-embeds";
+import { slideBeats, slideNodes } from "../slide/slide-steps";
 
 /** The reads the sources need: a subset of the managed client (`src/managed/client.ts`). */
 export interface SceneSourceClient {
@@ -152,6 +157,12 @@ export interface HostedSourceOptions {
   readonly drawEmbeds?: DrawSlideEmbeds;
   /** The successful manifest read: live follows current parts, pinned/approved use saved pins. */
   readonly view?: ManifestView;
+  /**
+   * DG-575: the sources of a printed page. References are read only for a slide that places
+   * something (a render grant names only those stories), and a failed read of them rejects the
+   * slide. A 403 or 404 still prints placeholders: the person may read the slide, not its parts.
+   */
+  readonly print?: boolean;
   /** Defaults to the page's `fetch` (the contract route and icon files). */
   readonly fetch?: typeof fetch;
 }
@@ -273,7 +284,12 @@ export function createHostedSceneSources(
               ),
         )
         .then((answer) => answer ?? null)
-        .catch(() => null); // A failed reference read keeps embeds neutral, never fails the slide.
+        .catch((error: unknown) => {
+          const status = (error as { status?: unknown } | null)?.status;
+          if (options.print && status !== 403 && status !== 404)
+            throw new PlacedReadError(error);
+          return null; // On screen a failed reference read keeps embeds neutral, never fails the slide.
+        });
       references.set(key, read);
     }
     return signal ? raceAbort(read, signal) : read;
@@ -444,9 +460,11 @@ export function createHostedSceneSources(
         owners.set(`${owner.documentId}@${owner.revisionId}`, owner);
       }
       await Promise.all([
-        ...[...slideOwners.values()].map((owner) =>
-          embedReferences(owner, signal),
-        ),
+        ...(options.print
+          ? []
+          : [...slideOwners.values()].map((owner) =>
+              embedReferences(owner, signal),
+            )),
         ...[...owners.values()].map(async (owner) => {
           try {
             const { story } = compileStory(await text(owner, signal), []);
@@ -641,11 +659,14 @@ export function createHostedSceneSources(
         }),
       );
       const contentTheme = body.theme?.effective ?? null;
+      const places =
+        !options.print ||
+        slideNodes(slide.slide).some((node) => isDrawnEmbed(node as EmbedNode));
       const embeds = options.drawEmbeds
         ? await options.drawEmbeds([slide.slide], signal, contentTheme, {
             ...scene,
             view,
-            references: await embedReferences(scene, signal),
+            references: places ? await embedReferences(scene, signal) : null,
           })
         : null;
       if (signal?.aborted) {

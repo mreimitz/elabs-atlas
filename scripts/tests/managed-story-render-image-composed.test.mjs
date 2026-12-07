@@ -242,6 +242,17 @@ async function world(t, { mcpEnabled = true, mcpRateLimit } = {}) {
           };
         },
       }),
+      // DG-575: a render asks what the story's slides place. Nothing here, for who may read it.
+      createDocumentResolution: () =>
+        service(
+          ["revisionReferences", "publicationReferences", "proposalStalePins"],
+          {
+            slideReferences: async ({ actor }) => {
+              if (!readable(actor)) throw new StoreError("not-found");
+              return [];
+            },
+          },
+        ),
       createPresentationContractServices: () => ({
         contract: async () => {
           throw new StoreError("not-found");

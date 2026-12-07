@@ -1458,11 +1458,41 @@ story:
   );
   assert.ok(authorized.includes("history.read"));
   assert.ok(authorized.includes("publication.read"));
-  root.kind = "diagram";
+  // DG-575: the render grant's read is the same live answer, each embed with its slide, under
+  // the same authorization; a publication admits no draft.
+  authorized.length = 0;
+  assert.deepEqual(
+    await resolution.slideReferences(args),
+    live.embeds.map((embed) => ({ slide: "s-inline", embed })),
+  );
+  assert.ok(authorized.includes("history.read"));
+  // It answers no stale pins, so it does not ask whether the person may save the story.
+  assert.equal(authorized.includes("document.write"), false);
+  authorized.length = 0;
+  const published = await resolution.slideReferences({
+    actor: {},
+    publicationId: publication,
+  });
+  assert.deepEqual(
+    published.map(({ slide, embed }) => [slide, embed.status]),
+    [
+      ["s-inline", "restricted"],
+      ["s-inline", "restricted"],
+    ],
+  );
+  assert.ok(authorized.includes("publication.read"));
+  // A Markdown document has references but no slides.
+  root.kind = "doc";
   await assert.rejects(
-    resolution.revisionReferences(args),
+    resolution.slideReferences({ actor: {}, publicationId: publication }),
     (e) => e.code === "not-found",
   );
+  root.kind = "diagram";
+  for (const read of [
+    resolution.revisionReferences,
+    resolution.slideReferences,
+  ])
+    await assert.rejects(read(args), (e) => e.code === "not-found");
 });
 
 // DG-165: diagram view blocks ------------------------------------------------

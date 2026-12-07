@@ -108,7 +108,7 @@ const RENDER_MESSAGES = Object.freeze({
   "render-scope-too-large": [
     413,
     "render-scope-too-large",
-    "The story reads too many parts to render in one job.",
+    "This story places too many charts, diagrams and pictures to draw at once. Split it into smaller stories, or export a shorter route as a PDF.",
   ],
   "too-many-pages": [
     422,

@@ -69,9 +69,12 @@ function manifestService({
 
 function fakeGrants() {
   const minted = [];
+  // DG-575: the placed assets of each minted manifest.
+  const placed = [];
   const ended = [];
   return {
     minted,
+    placed,
     ended,
     grants: {
       origin: ORIGIN,
@@ -82,6 +85,7 @@ function fakeGrants() {
           story: manifest.story,
           deadlineMs,
         });
+        placed.push(manifest.placedAssets ?? null);
         return { grant: `grant-${jobId}`, expiresAt: Date.now() + 60_000 };
       },
       end: (jobId) => ended.push(jobId),
@@ -2574,3 +2578,214 @@ for (const method of ["thumbnail", "renderImages"]) {
     );
   });
 }
+
+// DG-575: charts and diagrams placed on a slide. The fixture's s-open is a slide of a published
+// story; `chartOf(actor)` is its chart's target for that person, a refusing status, or null for
+// restricted.
+const OPEN_PUB = fixture.manifest.scenes.find(
+  (scene) => scene.id === "s-open",
+).publicationId;
+const chartVersion = () => ({
+  documentId: CHART_DOC,
+  revisionId: randomUUID(),
+  publicationId: randomUUID(),
+  kind: "chart",
+  title: "Placed chart",
+});
+const CHART_DOC = randomUUID();
+
+function placedSetup(chartOf, options = {}) {
+  const asked = [];
+  const t = setup({
+    ...options,
+    exportOptions: {
+      references: {
+        slideReferences: async (input) => {
+          asked.push(input);
+          if (input.publicationId !== OPEN_PUB) return [];
+          const target = chartOf(input.actor);
+          return ["s-open", "s-hidden"].map((slide) => ({
+            slide,
+            embed: {
+              directive: 0,
+              name: "chart-asset",
+              reference: `ws/${CHART_DOC}`,
+              ...(target?.documentId
+                ? { status: "published", target }
+                : { status: target ?? "restricted" }),
+            },
+          }));
+        },
+      },
+    },
+  });
+  return { ...t, asked };
+}
+
+test("DG-575 pdf: the placed chart is resolved as the person, granted and recorded under its page", async () => {
+  const chart = chartVersion();
+  const t = placedSetup(() => chart);
+  const actor = person();
+  await t.exports.pdf({ actor, storyId: STORY, requestId: "r1" });
+  assert.ok(t.asked.length > 0);
+  assert.ok(t.asked.every((input) => input.actor === actor));
+  assert.deepEqual(t.grants.placed[0].publications, [chart.publicationId]);
+  const [{ plan, manifest }] = t.records.calls;
+  const parts = storyPdfParts(plan, manifest.placedAssets);
+  const charts = parts.filter((part) => part.name === "chart-asset");
+  // Once: s-hidden, which the route skips, places it too.
+  assert.equal(charts.length, 1);
+  assert.equal(charts[0].publicationId, chart.publicationId);
+  assert.equal(
+    parts.indexOf(charts[0]),
+    plan.findIndex((page) => page.key === "s-open") + 1,
+  );
+});
+
+test("DG-575 pdf: a chart the person may not read is in no grant and named by no record", async () => {
+  const t = placedSetup(() => null);
+  await t.exports.pdf({ actor: person(), storyId: STORY, requestId: "r1" });
+  assert.deepEqual(
+    [t.grants.placed[0].publications, t.grants.placed[0].revisions],
+    [[], []],
+  );
+  const [{ plan, manifest }] = t.records.calls;
+  const parts = storyPdfParts(plan, manifest.placedAssets);
+  assert.equal(
+    parts.find((part) => part.name === "chart-asset").status,
+    "restricted",
+  );
+  assert.equal(JSON.stringify(parts).includes(CHART_DOC), false);
+});
+
+test("DG-575 pdf: a placed chart that changes or is refused while drawing is 409, no file, no record", async () => {
+  const before = chartVersion();
+  for (const after of [null, chartVersion()]) {
+    let jobs = null;
+    const t = placedSetup(() => (jobs?.length ? after : before));
+    jobs = t.service.jobs;
+    const error = await t.exports
+      .pdf({ actor: person(), storyId: STORY, requestId: "r1" })
+      .then(
+        () => assert.fail("no PDF is answered"),
+        (caught) => caught,
+      );
+    assert.equal(error.code, "export-parts-changed");
+    assert.equal(t.service.jobs.length, 1, "it was drawn");
+    assert.deepEqual(t.records.calls, []);
+  }
+});
+
+test("DG-575 pdf: a failed read of what the slides place fails the job before any grant", async () => {
+  const t = setup({
+    exportOptions: {
+      references: {
+        slideReferences: async () => {
+          throw new StoreError("unavailable");
+        },
+      },
+    },
+  });
+  await assert.rejects(t.exports.pdf({ actor: person(), storyId: STORY }));
+  assert.equal(t.grants.minted.length, 0);
+  assert.equal(t.service.jobs.length, 0);
+});
+
+test("DG-575 thumbnail: a kept picture is never answered once its placed chart's access changed", async () => {
+  let chart = chartVersion();
+  const t = placedSetup(() => chart);
+  const actor = person();
+  const draw = () =>
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open" });
+  await draw();
+  await draw();
+  assert.equal(t.service.jobs.length, 1, "the same chart is a hit");
+  const first = chart;
+  chart = null;
+  await draw();
+  assert.equal(t.service.jobs.length, 2, "refused: drawn again");
+  assert.deepEqual(t.grants.placed[1].publications, []);
+  // Another refusal reads the same (nothing) but prints another sentence.
+  chart = "withdrawn";
+  await draw();
+  assert.equal(t.service.jobs.length, 3, "another state: drawn again");
+  chart = chartVersion();
+  await draw();
+  assert.equal(t.service.jobs.length, 4, "a new version: drawn again");
+  chart = first;
+  await draw();
+  assert.equal(t.service.jobs.length, 4, "readable again as before: a hit");
+});
+
+test("DG-575 thumbnail: a picture whose placed chart changed while drawing is not kept", async () => {
+  const versions = [chartVersion(), chartVersion()];
+  let jobs = null;
+  // The chart moves while the first job draws, and is back for the next request.
+  let moved = false;
+  const t = placedSetup(() => {
+    if (jobs?.length === 1 && !moved) {
+      moved = true;
+      return versions[1];
+    }
+    return versions[0];
+  });
+  jobs = t.service.jobs;
+  const actor = person();
+  const draw = () =>
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open" });
+  assert.ok((await draw()).png.length > 0, "answered once");
+  await draw();
+  assert.equal(t.service.jobs.length, 2, "not kept");
+  await draw();
+  assert.equal(t.service.jobs.length, 2, "the second one is");
+});
+
+test("DG-575 render images: a chart that changed while drawing gives no link, and an old link ends", async () => {
+  const versions = [chartVersion(), chartVersion()];
+  let chart = versions[0];
+  let jobs = null;
+  let moves = true;
+  const t = placedSetup(() =>
+    moves && jobs?.length === 1 ? versions[1] : chart,
+  );
+  jobs = t.service.jobs;
+  const actor = person();
+  const draw = () => t.exports.renderImages({ actor, storyId: STORY });
+  const first = await draw();
+  assert.equal(first.pages, null);
+  assert.equal(first.expiresAt, null);
+  moves = false;
+  const second = await draw();
+  assert.equal(t.service.jobs.length, 2, "not kept: drawn again");
+  assert.ok(second.pages.length > 0);
+  const image = () =>
+    t.exports.keptImage({
+      actor,
+      storyId: STORY,
+      revisionId: second.manifest.revisionId,
+      slideId: "s-open",
+    });
+  assert.ok((await image()).png.length > 0);
+  for (const after of [versions[1], null]) {
+    chart = after;
+    await assert.rejects(image(), (error) => error.code === "not-found");
+  }
+  assert.equal(t.service.jobs.length, 2, "an image link draws nothing");
+});
+
+test("DG-575 measure: what was measured while a chart changed is not kept", async () => {
+  const versions = [chartVersion(), chartVersion()];
+  let jobs = null;
+  let moves = true;
+  const t = placedSetup(() => versions[moves && jobs?.length === 1 ? 1 : 0], {
+    answer: () => ({ diagnostics: [] }),
+  });
+  jobs = t.service.jobs;
+  const actor = person();
+  const measure = () => t.exports.measure({ actor, storyId: STORY });
+  assert.equal((await measure()).cache, "miss");
+  moves = false;
+  assert.equal((await measure()).cache, "miss", "not kept");
+  assert.equal((await measure()).cache, "hit");
+  assert.equal(t.service.jobs.length, 2);
+});

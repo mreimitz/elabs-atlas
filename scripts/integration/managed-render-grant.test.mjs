@@ -20,6 +20,7 @@ import { createCatalogCompatibility } from "../../server/managed/catalog-compati
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { createStoryResolution } from "../../server/managed/story-resolution.mjs";
+import { createDocumentResolution } from "../../server/managed/document-resolution.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import {
@@ -772,8 +773,15 @@ story:
   });
   await new Promise((resolve) => service.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => service.close(resolve)));
+  // DG-575: what a story's slides place is resolved as the requester before every job.
+  const references = createDocumentResolution({
+    ...settings,
+    administratorEvidence,
+    ...compatibility,
+  });
   const storyExports = createStoryExports({
     manifests,
+    references,
     renderGrants: grants,
     renderService: createRenderServiceClient({
       config: renderServiceConfigFrom({
@@ -1194,6 +1202,15 @@ story:
       const job = lastJob(carol, "png");
       assert.match(job.body.pageUrl, /&draft$/);
       assert.equal(job.actor.credential, API_KEY_CREDENTIAL);
+      // DG-575: the key's person may ask what the slides place (here nothing).
+      assert.deepEqual(
+        await references.slideReferences({
+          actor: keyActor,
+          documentId: storyId,
+          revisionId: job.manifest.revisionId,
+        }),
+        [],
+      );
       const rendered = jobs.length;
 
       const open = (credential) =>

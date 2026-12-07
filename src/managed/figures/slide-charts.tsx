@@ -1,11 +1,11 @@
 /**
  * DG-554: a saved chart placed on a story slide (`::chart-asset{ref=ws/<id>}`), drawn static at
- * the revision the story's save pinned, with the chart page's own drawing (`ChartFigureSheet`,
- * the sheet a document's placed chart uses). Loaded only when a slide places a chart
+ * the revision the story's references answer for this reader and view, with the chart page's own
+ * drawing (`ChartFigureSheet`, the sheet a document's placed chart uses). Loaded only when a slide places a chart
  * (`hosted-slide-embeds.ts` imports it lazily), so the chart code never weighs on other stories.
  *
- * - `drawSlideCharts` reads each placed chart's pinned text through the authorized snapshot read
- *   every card uses (`readPart`), loads its drawing code, and answers the slide renderer's
+ * - `drawSlideCharts` reads each placed chart's text at that revision through the authorized
+ *   snapshot read every card uses (`readPart`), loads its drawing code, and answers the slide renderer's
  *   `embed(node)` markup (`chartEmbedMarkup`). A chart this reader may not see (restricted, a
  *   cycle, over budget) is the placeholder card with the documents' wording and nothing of the
  *   chart; a chart that cannot be read is the card with the documents' note. A reference the
@@ -18,8 +18,8 @@
  * - The sheet is laid out at a reading width and scaled to fit the region whole, so its text
  *   reads at slide size and nothing is cut off. It is drawn for paper: nothing animates and
  *   nothing follows the pointer (walkthrough steps on slides are DG-558).
- * - The element carries `data-render-pending` until its sheet is drawn, so a reader (a test, a
- *   later print path) can tell a drawn chart from one still loading.
+ * - The element carries `data-render-pending` until its sheet is drawn, so a reader (a test, the
+ *   print page before it says ready, DG-575) can tell a drawn chart from one still loading.
  */
 import { createRoot, type Root } from "react-dom/client";
 import { lazy, Suspense } from "react";
@@ -31,13 +31,15 @@ import { slideNodes } from "../../story-player/slide/slide-steps";
 import {
   chartEmbedMarkup,
   isChartEmbed,
+  isFailedRead,
+  PlacedReadError,
   SLIDE_CHART_ELEMENT,
   type DrawnChart,
   type EmbedNode,
 } from "../../story-player/slide/slide-embeds";
 import type { PresentationTreeNode } from "../../../server/managed/story-compile.mjs";
 import { CHART_FIGURE_LABELS } from "./chart-figure";
-import { DOCUMENT_EMBED_LABELS } from "./embed-placeholder";
+import { DOCUMENT_EMBED_LABELS, refusalText } from "./embed-placeholder";
 import type { FigureTheme } from "./figure-renderer";
 import { readPart } from "./part-content";
 
@@ -50,22 +52,6 @@ let keys = 0;
 
 /** The width the sheet is laid out at before it is scaled into its region. */
 const READING_WIDTH = { min: 480, max: 960 } as const;
-
-/** The placeholder wording of a status the reader may not see a chart in. */
-function statusText(status: string): string {
-  switch (status) {
-    case "restricted":
-      return DOCUMENT_EMBED_LABELS.restricted;
-    case "cycle":
-      return DOCUMENT_EMBED_LABELS.cycle;
-    case "too-deep":
-      return DOCUMENT_EMBED_LABELS.tooDeep;
-    case "over-budget":
-      return DOCUMENT_EMBED_LABELS.overBudget;
-    default:
-      return DOCUMENT_EMBED_LABELS.restricted;
-  }
-}
 
 const NAME = DOCUMENT_EMBED_LABELS.names["chart-asset"];
 const READABLE = new Set(["published", "draft", "withdrawn"]);
@@ -80,12 +66,16 @@ export interface SlideCharts {
   release(): void;
 }
 
-/** Reads and registers every chart `slides` place; resolves when all are read or refused. */
+/**
+ * Reads and registers every chart `slides` place; resolves when all are read or refused. With
+ * `strict` (print, DG-575) a failed read rejects instead of leaving a placeholder.
+ */
 export async function drawSlideCharts(
   slides: readonly PresentationTreeNode[],
   embeds: readonly ResolvedEmbed[],
   signal?: AbortSignal,
   theme?: FigureTheme,
+  strict = false,
 ): Promise<SlideCharts> {
   defineSlideChartElement();
   const drawn = new Map<string, DrawnChart>();
@@ -107,7 +97,7 @@ export async function drawSlideCharts(
       drawn.set(ref, {
         kind: "placeholder",
         status: entry.status,
-        card: placeholderCard(NAME, statusText(entry.status)),
+        card: placeholderCard(NAME, refusalText(entry.status)),
       });
       continue;
     }
@@ -130,6 +120,10 @@ export async function drawSlideCharts(
       if (signal?.aborted) {
         release();
         throw error;
+      }
+      if (strict && isFailedRead(error)) {
+        release();
+        throw new PlacedReadError(error);
       }
       drawn.set(ref, {
         kind: "placeholder",

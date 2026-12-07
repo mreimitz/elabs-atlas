@@ -12,9 +12,10 @@ import { inflateSync } from "node:zlib";
  * through the current transformation matrix (`q`, `Q`, `cm`). A page whose sheet has a
  * background therefore measures that background's box. `strokes` counts the page's stroked paths
  * that hold a line or a curve: a drawing's lines, so a check can tell a drawn chart from a page of
- * text or a placeholder. Only what Chromium's PDF writer emits is
- * read: FlateDecode or plain content streams, direct or indirect `/Length`; text, images and
- * forms are not measured.
+ * text or a placeholder. The lines of a form object count for the page that draws it, as often as
+ * it does: Chromium writes a group with an opacity or a blend of its own as one. Only what
+ * Chromium's PDF writer emits is read: FlateDecode or plain content streams, direct or indirect
+ * `/Length`; the extent leaves out text, images and forms.
  */
 export function pdfPageExtents(buffer) {
   const text = buffer.toString("latin1");
@@ -50,6 +51,24 @@ export function pdfPageExtents(buffer) {
       return inflateSync(raw).toString("latin1");
     return raw.toString("latin1");
   };
+  /** The lines of the form objects that `content` draws, whose names `owner` (an object) explains. */
+  const formStrokes = (owner, drawn, within = []) => {
+    let count = 0;
+    for (const name of drawn) {
+      const id = owner.match(
+        new RegExp(`/${name.slice(1)}\\s+(\\d+)\\s+\\d+\\s+R`),
+      )?.[1];
+      const found = id && !within.includes(id) ? objectAt(id) : null;
+      if (!found) continue;
+      const form = text
+        .slice(found.at, found.end)
+        .split(/>>\s*stream[\r\n]/)[0];
+      if (!/\/Subtype\s*\/Form\b/.test(form)) continue;
+      const inner = measure(streamOf(id));
+      count += inner.strokes + formStrokes(form, inner.drawn, [...within, id]);
+    }
+    return count;
+  };
 
   const pages = [];
   for (const match of text.matchAll(
@@ -67,13 +86,17 @@ export function pdfPageExtents(buffer) {
         .match(/\/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)/)?.[1]
         ?.matchAll(/(\d+)\s+\d+\s+R/g) ?? []),
     ].map((ref) => ref[1]);
-    const { box: extent, strokes } = measure(contents.map(streamOf).join("\n"));
+    const {
+      box: extent,
+      strokes,
+      drawn,
+    } = measure(contents.map(streamOf).join("\n"));
     pages.push({
       width: box ? box[2] - box[0] : NaN,
       height: box ? box[3] - box[1] : NaN,
       drawnWidth: extent ? extent.maxX - extent.minX : 0,
       drawnHeight: extent ? extent.maxY - extent.minY : 0,
-      strokes,
+      strokes: strokes + formStrokes(body, drawn),
     });
   }
   return pages;
@@ -90,7 +113,8 @@ const STROKE = new Set(["B", "B*", "b", "b*", "S", "s"]);
 
 /**
  * `box`: the union of the content's painted `re` rectangles in page space, or null when it has
- * none. `strokes`: how many stroked paths hold a line or a curve.
+ * none. `strokes`: how many stroked paths hold a line or a curve. `drawn`: the names of the objects
+ * (images and forms) it draws, in order.
  */
 function measure(content) {
   let ctm = [1, 0, 0, 1, 0, 0];
@@ -98,8 +122,10 @@ function measure(content) {
   const operands = [];
   let path = [];
   let box = null;
-  let drawn = false;
+  let hasLine = false;
   let strokes = 0;
+  let name = null;
+  const drawn = [];
   const point = (x, y) => [
     ctm[0] * x + ctm[2] * y + ctm[4],
     ctm[1] * x + ctm[3] * y + ctm[5],
@@ -131,10 +157,11 @@ function measure(content) {
         point(x, y + h),
         point(x + w, y + h),
       );
-    } else if (["l", "c", "v", "y"].includes(token)) drawn = true;
+    } else if (["l", "c", "v", "y"].includes(token)) hasLine = true;
+    else if (token === "Do" && name) drawn.push(name);
     else if (PAINT.has(token)) {
-      if (drawn && STROKE.has(token)) strokes += 1;
-      drawn = false;
+      if (hasLine && STROKE.has(token)) strokes += 1;
+      hasLine = false;
       for (const [px, py] of path) {
         box ??= { minX: px, maxX: px, minY: py, maxY: py };
         box.minX = Math.min(box.minX, px);
@@ -145,9 +172,10 @@ function measure(content) {
       path = [];
     } else if (token === "n") {
       path = [];
-      drawn = false;
+      hasLine = false;
     }
+    name = token.startsWith("/") ? token : null;
     operands.length = 0;
   }
-  return { box, strokes };
+  return { box, strokes, drawn };
 }

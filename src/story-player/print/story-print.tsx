@@ -7,7 +7,8 @@
  * - Every sheet is `[data-render-page="<index>"]` with `data-scene` and `data-render-kind`
  *   (`slide` | `static-fallback` | `placeholder`), the service protocol's page markers.
  * - Slides are drawn by `SlideView` in render mode (no motion) at their last beat, so every
- *   fragment shows. Native scenes show their adapter's `staticFallback()` (DG-290: text and an
+ *   fragment shows, with the charts, diagrams and scenes placed on them (DG-575, the player's own
+ *   drawer, in light). Native scenes show their adapter's `staticFallback()` (DG-290: text and an
  *   optional picture), read after the adapter's own `load`; an adapter that gave none shows its
  *   `accessibleDescription()`. A chart scene's one sheet holds the chart at every step of its
  *   walkthrough (DG-558, `print-chart.tsx`). Unreadable scenes show the shared placeholder card
@@ -24,9 +25,10 @@
  *   screen a sheet narrower window scales the sheets down (a transform, so the slide's own scale,
  *   read from its layout width, is the printed one).
  * - Paper is light whatever the app's theme (the DG-141 document print does the same).
- * - Ready (`render-signal.ts`): after every sheet's content loaded, every chart drew, every picture settled, the
- *   slide fonts loaded and `document.fonts.ready`. A slide that cannot be read fails the page
- *   (`failed`): a handout never silently loses a readable slide. A slide of a linked story whose
+ * - Ready (`render-signal.ts`): after every sheet's content loaded, every chart drew (also one
+ *   placed on a slide, inside its shadow root), every picture settled, the slide fonts loaded and
+ *   `document.fonts.ready`. A slide that cannot be read fails the page (`failed`): a handout never
+ *   silently loses a readable slide. A slide of a linked story whose
  *   read is refused with 403 or 404 (the reader lost access after the manifest was read) prints
  *   the restricted placeholder instead, untitled and with nothing of that story (`lostSlide`);
  *   the same refusal on a slide of the printed story itself means the reader can no longer open
@@ -193,14 +195,21 @@ const frames = () =>
 /** How long the page waits for a chart to draw before it prints what is there. */
 const DRAWING_LIMIT_MS = 15_000;
 
-/** Every chart of `root` drawn: no part of one is still loading, or the limit passed. */
-async function settleDrawings(root: HTMLElement): Promise<void> {
+/** What a drawing carries while it is not drawn: a loading part, or a placed chart's own mark. */
+const PENDING = '[data-part$="-loading"], [data-render-pending]';
+
+/** Whether a drawing of `root` (light DOM and slide shadow roots) is still to come. */
+export function drawingPending(root: ParentNode): boolean {
+  if (root.querySelector(PENDING)) return true;
+  for (const host of root.querySelectorAll("section"))
+    if (host.shadowRoot?.querySelector(PENDING)) return true;
+  return false;
+}
+
+/** Every chart of `root` drawn: none is still loading, or the limit passed. */
+async function settleDrawings(root: ParentNode): Promise<void> {
   const limit = performance.now() + DRAWING_LIMIT_MS;
-  while (
-    root.querySelector('[data-part$="-loading"]') &&
-    performance.now() < limit
-  )
-    await frames();
+  while (drawingPending(root) && performance.now() < limit) await frames();
 }
 
 /**
@@ -390,6 +399,8 @@ function SlideSheet({
           for (let b = 0; b < count; b++) {
             flushSync(() => setBeat(b));
             await frames();
+            // Nothing placed on the slide may still be drawing when it is measured.
+            if (host.current) await settleDrawings(host.current);
             await document.fonts?.ready;
             const slide = host.current
               ?.querySelector("section")
@@ -402,6 +413,7 @@ function SlideSheet({
         } finally {
           flushSync(() => setBeat(last));
           await frames();
+          if (host.current) await settleDrawings(host.current);
         }
         return mergeMeasured(runs);
       },
@@ -659,6 +671,11 @@ export function StoryPrint({
     const abort = new AbortController();
     // The figures the sheets show, let go when the sheets are read again or leave.
     const releases: (() => void)[] = [];
+    // One that arrives after the sheets left is let go at once.
+    const keep = (release: () => void) => {
+      if (abort.signal.aborted) release();
+      else releases.push(release);
+    };
     setRenderState("loading");
     void (async () => {
       try {
@@ -666,10 +683,9 @@ export function StoryPrint({
           pages.map(async (page): Promise<Content> => {
             if (page.kind === "slide")
               try {
-                return {
-                  kind: "slide",
-                  loaded: await sources.slide(page.scene, abort.signal),
-                };
+                const loaded = await sources.slide(page.scene, abort.signal);
+                if (loaded.release) keep(loaded.release);
+                return { kind: "slide", loaded };
               } catch (error) {
                 if (abort.signal.aborted) throw error;
                 // Access lost since the manifest was read: a slide of the story itself means the
@@ -694,7 +710,7 @@ export function StoryPrint({
                 sources.figure
                   ? () => sources.figure!(page.scene, abort.signal)
                   : undefined,
-                (release) => releases.push(release),
+                keep,
                 sources.drawing
                   ? () => sources.drawing!(page.scene, abort.signal)
                   : undefined,

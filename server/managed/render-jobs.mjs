@@ -4,6 +4,7 @@ import {
   RENDER_SETUP_REASONS,
   RENDER_UNAVAILABLE_REASONS,
 } from "./render-reasons.mjs";
+import { storyPlacedAssets } from "./story-placed-assets.mjs";
 
 /**
  * DG-226 milestones 1 and 2: the render job contract and its runner, transport- and
@@ -22,11 +23,13 @@ import {
  *   never drawn, cached, looked up or logged.
  * - Whatever the renderer's page fetches must pass `renderReadAllowlist(manifest)`: GET only,
  *   only the reader routes for the documents, revisions and publications that manifest names
- *   as readable, the template contract, and their asset content. The server authorizes each
+ *   as readable, the template contract, and their asset content, and (DG-575) the charts and
+ *   diagrams the drawn slides place, resolved as the requester first (story-placed-assets.mjs),
+ *   with the references of exactly the stories whose slides place them. The server authorizes each
  *   read again as the requester; the allowlist only narrows it (no write, no view recording,
  *   no other document, no other origin).
- * - The render cache is keyed by content (scene source revision, template version, renderer,
- *   options), so a hit serves only bytes of a revision the requester's own manifest has just
+ * - The render cache is keyed by content (scene source revision, what the slide places and how
+ *   each of those resolved, template version, renderer, options), so a hit serves only bytes of a revision the requester's own manifest has just
  *   granted. The cache is consulted after the manifest read, never before.
  *
  * Errors are `RenderJobError` with a public `code`, an HTTP `status` and `retryable`; the job
@@ -153,8 +156,14 @@ export function parseRenderJobRequest(input) {
  * service the manifest route calls (`storyManifestAdapter`, `resolution.manifest`); every read
  * passes `requester` as the actor and nothing a caller passes can change it. A requester must be
  * an authenticated person (an Entra object id), never a service identity or nobody.
+ * `placedAssets(plan)` (DG-575) resolves what the plan's slides place as that same person, over
+ * `references` (document-resolution.mjs `slideReferences`); without it nothing is placed.
  */
-export function createRequesterReader({ requester, manifests } = {}) {
+export function createRequesterReader({
+  requester,
+  manifests,
+  references,
+} = {}) {
   if (
     !requester ||
     typeof requester !== "object" ||
@@ -172,6 +181,8 @@ export function createRequesterReader({ requester, manifests } = {}) {
         view,
         ...(revisionId === undefined ? {} : { revisionId }),
       }),
+    placedAssets: (plan) =>
+      storyPlacedAssets({ actor: requester, plan, references }),
   });
 }
 
@@ -275,8 +286,11 @@ export function stepBeats(beats, step) {
 /**
  * Content-addressed cache key of one drawn slide: its source document and immutable revision,
  * its element id (the last segment of the runtime key, so a shared section's slide reused by
- * another story hits), the template and renderer versions, and the drawing options. No person,
- * story or instance path is part of it; authorization happens before any lookup.
+ * another story hits), the template and renderer versions, and the drawing options. `placed`
+ * (DG-575) is the fingerprint of what the slide places: each asset's resolved ids and state, so
+ * a person who may not read a placed chart never shares the picture of one who may, nor the
+ * other way round. No person, story or instance path is part of it; authorization happens
+ * before any lookup.
  */
 export function renderCacheKey({
   scene,
@@ -285,6 +299,7 @@ export function renderCacheKey({
   kind,
   beats,
   width = null,
+  placed = null,
 }) {
   const canonical = JSON.stringify([
     RENDER_JOB_CONTRACT_VERSION,
@@ -296,6 +311,7 @@ export function renderCacheKey({
     scene.id.split("/").at(-1),
     beats,
     width,
+    placed,
   ]);
   return createHash("sha256").update(canonical).digest("hex");
 }
@@ -382,7 +398,9 @@ function checkedImages(beats, wanted, kind) {
  *   `{ id, documentId, revisionId, publicationId, beats }` only, and `diagnostics` the measured
  *   stage's output for that scene merged over the drawn beats (`measureSlide`, `mergeMeasured`).
  *
- * `cache` is optional `{ get(key), set(key, value) }` (sync or async). Returns the job result:
+ * `cache` is optional `{ get(key), set(key, value) }` (sync or async). DG-575: placed assets are
+ * resolved once, before drawing. A caller that keeps a picture in a cache of its own resolves them
+ * again after drawing, as story-exports.mjs does (`samePlacedAssets`). Returns the job result:
  * `{ contractVersion, kind, storyId, view, route, revisionId, publicationId, resolvedAt, pages,
  * diagnostics, valid, cache: { hits, misses } }`. Native scenes are `static-fallback` pages,
  * measured by their fallback's fit with milestone 3, not by slide rules (S23).
@@ -419,6 +437,15 @@ export async function runRenderJob({
     const slidePages = plan.filter((p) => p.page === "slide").length;
     if (slidePages > MAX_RENDER_PAGES)
       throw new RenderJobError("too-many-pages", 400);
+    if (typeof reader.placedAssets === "function")
+      try {
+        manifest = {
+          ...manifest,
+          placedAssets: await reader.placedAssets(plan),
+        };
+      } catch (error) {
+        throw renderReadError(error);
+      }
     const allowlist = renderReadAllowlist(manifest);
     const versions =
       slidePages > 0
@@ -468,6 +495,7 @@ export async function runRenderJob({
         kind: request.kind,
         beats,
         width: request.width ?? null,
+        placed: manifest.placedAssets?.pages.get(page.key)?.fingerprint ?? null,
       });
       let drawn = cache ? await cache.get(key) : undefined;
       if (drawn) stats.hits += 1;
@@ -558,6 +586,9 @@ export async function runRenderJob({
  * template contract (`/api/v1/story-contract`) and the one template publication the manifest
  * names (`template.publicationId`, with its assets); a revision-pinned or live asset's content;
  * the theme's pictures by hash (`manifest.themeArtwork`), at both addresses that serve them.
+ * With `manifest.placedAssets` (DG-575) also each placed chart or diagram's own publication or
+ * revision, as a scene's, and the live references (`/references?view=live`, no other view) of
+ * exactly the stories `placedAssets.references` names, never of a placed asset.
  * Everything else, including view recording (`/visit`, `/views`), sessions and `/mcp`, is denied.
  */
 export function renderReadAllowlist(manifest, { origin = null } = {}) {
@@ -566,8 +597,9 @@ export function renderReadAllowlist(manifest, { origin = null } = {}) {
 
 /**
  * The inputs of `renderReadAllowlist` (DG-226 render grant, render-grant.mjs carries them in
- * the grant): `{ story, publications, revisions }`, sorted, where `revisions` are
- * `<documentId>/<revisionId>` pairs.
+ * the grant): `{ story, publications, revisions, artwork?, references? }`, sorted, where
+ * `revisions` are `<documentId>/<revisionId>` pairs and `references` the publications or pairs
+ * among them whose references may be read (DG-575).
  */
 export function renderReadScope(manifest) {
   const publications = new Set();
@@ -586,12 +618,20 @@ export function renderReadScope(manifest) {
     else if (entry.documentId && entry.revisionId)
       revisions.add(`${entry.documentId}/${entry.revisionId}`);
   }
+  // DG-575: what the drawn slides place, each asset once.
+  const placed = manifest.placedAssets;
+  for (const publication of placed?.publications ?? [])
+    publications.add(publication);
+  for (const revision of placed?.revisions ?? []) revisions.add(revision);
   return Object.freeze({
     story: manifest.story,
     publications: Object.freeze([...publications].sort()),
     revisions: Object.freeze([...revisions].sort()),
     ...(manifest.themeArtwork?.length
       ? { artwork: Object.freeze([...new Set(manifest.themeArtwork)].sort()) }
+      : {}),
+    ...(placed?.references.length
+      ? { references: Object.freeze([...new Set(placed.references)].sort()) }
       : {}),
   });
 }
@@ -601,6 +641,7 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
   const publications = new Set(scope.publications);
   const revisions = new Set(scope.revisions);
   const artwork = new Set(scope.artwork ?? []);
+  const references = new Set(scope.references ?? []);
   const revisionIds = new Set(
     scope.revisions.map((pair) => pair.split("/")[1]),
   );
@@ -634,6 +675,17 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
       // Images and diagram parts frozen with a scene's revision.
       new RegExp(`^/api/v1/documents/${id}/revisions/${id}/snapshot$`),
       ([doc, rev]) => revisions.has(`${doc}/${rev}`),
+    ],
+    [
+      // DG-575: what the slides of one of the job's own stories place.
+      new RegExp(
+        `^/api/v1/documents/${id}/revisions/${id}/references\\?view=live$`,
+      ),
+      ([doc, rev]) => references.has(`${doc}/${rev}`),
+    ],
+    [
+      new RegExp(`^/api/v1/publications/${id}/references\\?view=live$`),
+      ([pub]) => references.has(pub),
     ],
     [
       new RegExp(`^/api/v1/publications/${id}$`),

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design pictures resolve through their own theme"
 description: "A design/<slug> picture in a story, a document zone or a decoration resolves through the theme of the design that names it first, then the tenant default theme, then the release, so changing the default theme never blanks another design's pictures."
 tags: ["roadmap", "DG-569"]
-timestamp: "2026-12-07T13:10:34Z"
+timestamp: "2026-12-07T22:10:48Z"
 status: "active"
 mcp: "n/a: fixes how existing design pictures resolve; no new hosted capability"
 ---
@@ -21,7 +21,7 @@ Found on rc.4 production by the partner edition (2026-12-06): pictures resolve o
 ## Milestones
 
 - [x] Failing test: a story and a document on a non-default design lose their pictures when the default theme changes
-- [x] Resolution order own theme chain, then default theme, then release, in the browser, the PDF and the hosted published view of a document and a story. The PDF part covers everything the PDF draws today; diagrams placed on slides are [DG-575](/Roadmap/DG-575-story-pdf-slide-embeds/item.md)'s
+- [x] Resolution order own theme chain, then default theme, then release, in the browser, the PDF and the hosted published view of a document and a story. The PDF part covers everything the PDF draws today; diagrams placed on slides are [DG-575](/Roadmap/completed/DG-575-story-pdf-slide-embeds/item.md)'s
 - [ ] The Web reader hero picture and the MCP document check follow the same order, after DG-568 and DG-546 land (their files)
 
 ## Scope

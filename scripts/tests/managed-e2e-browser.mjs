@@ -86250,7 +86250,7 @@ async function ownThemeArtworkChecks(
     await restorePreviewViews(admin, viewsBefore);
   }
 
-  // The published story: the diagram as a scene and on a slide, then the scene on the print page.
+  // The published story: the diagram as a scene and on a slide, then both on the print page.
   await open(`#story/${story.id}/sc-mark`, NODE, "light");
   await paints(
     "a diagram scene of a published story",
@@ -86271,6 +86271,11 @@ async function ownThemeArtworkChecks(
       '[data-render-page][data-scene="sc-mark"] [data-slot="story-print-fallback-image"]',
     ),
     "story-print-scene",
+  );
+  await paints(
+    "a diagram on a slide of the story's print page (DG-575)",
+    admin.locator(`[data-render-page][data-scene="s-embed"] ${EMBED}`).first(),
+    "story-print-slide",
   );
 
   if (!RENDER_SERVICE_CONFIGURED) {
@@ -86316,18 +86321,24 @@ async function ownThemeArtworkChecks(
       },
       { path, body },
     );
-  const picture = await fetched(
-    `/api/v1/stories/${story.id}/thumbnail?scene=sc-mark&width=960`,
-  );
-  const png = Buffer.from(picture.base64, "base64");
-  const isPng = picture.status === 200 && picture.type.startsWith("image/png");
-  const inPicture = isPng ? await magentaPixels(admin, png) : 0;
-  if (isPng) writeFileSync(join(out, "own-theme-picture-thumbnail.png"), png);
-  record(
-    `${who}: the server's picture of the diagram scene draws the story theme's picture (DG-569)`,
-    inPicture > ENOUGH,
-    `${picture.status} ${picture.type}, ${inPicture} pixels`,
-  );
+  for (const [scene, what, item, name] of [
+    ["sc-mark", "the diagram scene", "DG-569", "thumbnail"],
+    ["s-embed", "the slide with the diagram", "DG-575", "thumbnail-slide"],
+  ]) {
+    const picture = await fetched(
+      `/api/v1/stories/${story.id}/thumbnail?scene=${scene}&width=960`,
+    );
+    const png = Buffer.from(picture.base64, "base64");
+    const isPng =
+      picture.status === 200 && picture.type.startsWith("image/png");
+    const inPicture = isPng ? await magentaPixels(admin, png) : 0;
+    if (isPng) writeFileSync(join(out, `own-theme-picture-${name}.png`), png);
+    record(
+      `${who}: the server's picture of ${what} draws the story theme's picture (${item})`,
+      inPicture > ENOUGH,
+      `${picture.status} ${picture.type}, ${inPicture} pixels`,
+    );
+  }
   const answer = await fetched(`/api/v1/stories/${story.id}/pdf`, {
     acknowledgeUngoverned: true,
   });
@@ -98932,9 +98943,10 @@ async function chartEditWalk(origin, people) {
 }
 
 /**
- * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player (the
- * print page shows its caption only: it draws no slide embed yet); a newer chart revision shows
- * the stale-pin notice on the story, and Update pins pins the new one. On a slide the labels under
+ * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player and on
+ * the print page; a newer chart revision shows the stale-pin notice on the story, and Update pins
+ * pins the new one. DG-575: a story's PDF draws the chart and the diagram on its slides, and for a
+ * colleague who may read neither it holds their captions only. On a slide the labels under
  * a key-figure card's track stand at their zones. DG-555: a stream has no value axis on its
  * page, on a slide, in a document and on paper. DG-558: the chart added as a scene of its own
  * plays its steps as beats, prints every step on one sheet and is drawn in the story's PDF
@@ -98948,6 +98960,8 @@ async function chartStoryWalk(origin, people) {
     verify,
     shot,
     personalRootId,
+    ownPrincipal,
+    folderPrincipal,
     openStoryMap,
     storyHead,
     saveSettles,
@@ -101967,10 +101981,11 @@ function walkSteps(origin) {
       return fn(origin, await w.admin());
     });
   /** The same, with Chris, who holds no administrator role, as the reader. */
-  const adminAndReader = (fn) =>
-    step(fn, async (w) =>
-      fn(origin, { ...(await w.admin()), ...(await chris(w)) }),
-    );
+  const adminAndReader = (fn, before) =>
+    step(fn, async (w) => {
+      await before?.(w);
+      return fn(origin, { ...(await w.admin()), ...(await chris(w)) });
+    });
   /** An author (Chris) and an administrator: `fn(origin, { author, authorName, admin, adminName })`. */
   const authorAndAdmin = (fn, before) =>
     step(fn, async (w) => {
@@ -103201,7 +103216,7 @@ function walkSteps(origin) {
     admin(chartPlaceWalk),
     adminAndReader(chartEditWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
-    admin(chartStoryWalk, starter),
+    adminAndReader(chartStoryWalk, starter),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
     admin(securityHeadersWalk),
     // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.

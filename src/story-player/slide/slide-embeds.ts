@@ -208,6 +208,32 @@ export function slideEmbedMarkup(
   return `<figure ${head}${stepAttr}><div data-part="frames">${img(picture, alt, "", "frame")}</div>${figcaption}</figure>`;
 }
 
+/**
+ * DG-575: the trusted markup of a diagram embed this reader may not see: the neutral card and the
+ * slide's own caption, with nothing of the diagram. Always a figure: nothing to step or to pan.
+ */
+export function refusedEmbedMarkup(
+  node: EmbedNode,
+  card: PlaceholderNode,
+): string | null {
+  if (!embedMode(node)) return null;
+  const a = attributesOf(node);
+  const caption = a.caption?.trim() ?? "";
+  const id = typeof node.id === "string" ? ` data-id="${escape(node.id)}"` : "";
+  const build =
+    node.build && typeof node.build === "object"
+      ? (node.build as Record<string, unknown>)
+      : {};
+  const builds = ["reveal", "only", "animate"]
+    .filter((key) => typeof build[key] === "string")
+    .map((key) => ` data-${key}="${escape(build[key])}"`)
+    .join("");
+  const figcaption = caption
+    ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
+    : "";
+  return `<figure data-embed="${escape(node.name)}" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}${linkAttributes(node)}>${placeholderMarkup(card)}${figcaption}</figure>`;
+}
+
 /** Whether `node` is a `::scene` embed (one scene of another story, S23). */
 export function isSceneEmbed(node: EmbedNode): boolean {
   return node?.type === "embed" && node.name === "scene";
@@ -297,6 +323,35 @@ export function isChartEmbed(node: EmbedNode): boolean {
   return node?.type === "embed" && node.name === "chart-asset";
 }
 
+/** Whether `node` is an embed the hosted figures draw (and so needs the resolved references). */
+export function isDrawnEmbed(node: EmbedNode): boolean {
+  return (
+    embedMode(node) !== null ||
+    isSceneEmbed(node) ||
+    isSlideEmbed(node) ||
+    isChartEmbed(node)
+  );
+}
+
+/**
+ * DG-575: something a slide places could not be read for print. It carries no HTTP status of its
+ * own: to the print page a slide's 403 or 404 means the story itself can no longer be read.
+ */
+export class PlacedReadError extends Error {
+  constructor(cause: unknown) {
+    super("Something placed on the slide could not be read.", { cause });
+    this.name = "PlacedReadError";
+  }
+}
+
+/**
+ * Whether `error` is a read that failed (an API refusal, which carries its status, or a file the
+ * browser could not load), not a part that was read and cannot be drawn.
+ */
+export const isFailedRead = (error: unknown): boolean =>
+  typeof (error as { status?: unknown } | null)?.status === "number" ||
+  error instanceof TypeError;
+
 /**
  * DG-554: the element a placed chart is drawn in. The hosted figures define it
  * (`managed/figures/slide-charts.tsx`); the slide only writes it, with the key of the chart text
@@ -356,11 +411,13 @@ export function chartEmbedMarkup(
  * `[data-embed]` rule centres an embed's children (`align-items: center`) and wins over this
  * layer, so the picture box stretches itself (`align-self`, `width`): a live viewport holds only
  * an absolutely placed picture and would otherwise collapse to no width.
+ * Its texts keep the ink of the surface the slide stands on, the one colour a design promises to be
+ * readable there: a role such as `muted` is made for the light surface only.
  */
 export function slideEmbedCss(): string {
   return `
 [data-embed-mode] { border: none !important; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 12px; margin: 0; width: 100%; height: 100%; min-height: 0; }
-[data-embed-mode] > figcaption { flex: none; text-align: center; color: var(--pr-muted); font-size: 22px; line-height: 1.3; }
+[data-embed-mode] > figcaption { flex: none; text-align: center; font-size: 22px; line-height: 1.3; }
 [data-embed-mode] [data-part="frames"], [data-embed-mode] [data-part="viewport"] { position: relative; flex: 1 1 auto; align-self: stretch; width: 100%; min-height: 0; display: grid; }
 [data-embed-mode] [data-part="frames"] > img { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 [data-story-role="frame"][data-sv-story] { visibility: hidden !important; opacity: 0 !important; }
@@ -371,14 +428,14 @@ export function slideEmbedCss(): string {
 [data-embed-live] [data-part="picture"] { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; }
 [data-embed-live] [data-part="viewport"][data-live-canvas="ready"] [data-part="picture"] { visibility: hidden; }
 :is([data-embed="scene"], [data-embed="slide"]) [data-part="tile"] { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-sizing: border-box; padding: 32px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 16px; overflow: hidden; }
-:is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-label"] { align-self: flex-start; padding: 4px 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; color: var(--pr-muted); font-size: 20px; line-height: 1.3; }
+:is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-label"] { align-self: flex-start; padding: 4px 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; font-size: 20px; line-height: 1.3; }
 :is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-title"] { font-size: 36px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
-:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
-:is([data-embed="scene"], [data-embed="slide"], [data-embed="chart-asset"]) .story-placeholder-text { margin: 0; max-width: 40em; color: var(--pr-muted); font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+[data-embed-mode] .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
+[data-embed-mode] .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
+[data-embed-mode] .story-placeholder-text { margin: 0; max-width: 40em; font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 [data-embed="chart-asset"] [data-part="chart-heading"] { flex: none; display: flex; flex-direction: column; gap: 4px; }
 [data-embed="chart-asset"] [data-part="chart-title"] { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.25; }
-[data-embed="chart-asset"] [data-part="chart-description"] { margin: 0; color: var(--pr-muted); font-size: 22px; line-height: 1.35; }
+[data-embed="chart-asset"] [data-part="chart-description"] { margin: 0; font-size: 22px; line-height: 1.35; }
 [data-embed="chart-asset"] ${SLIDE_CHART_ELEMENT} { grid-area: 1 / 1; position: relative; display: block; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
 @media print {
   [data-embed-live] [data-part="viewport"] { cursor: auto; }

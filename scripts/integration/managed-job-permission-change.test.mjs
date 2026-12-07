@@ -23,6 +23,9 @@ import {
 } from "../../server/managed/notification-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { createStoryResolution } from "../../server/managed/story-resolution.mjs";
+import { createDocumentResolution } from "../../server/managed/document-resolution.mjs";
+import { createDeletionServices } from "../../server/managed/deletion-services.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -48,6 +51,10 @@ import { findStarterContent } from "./helpers/active-pack.mjs";
  *   person (the real grant verify and the real manifest read the print page makes) and pauses
  *   after it drew. Losing the story's folder, the folder of a part the PDF drew, or being
  *   suspended leaves no export record and no file; a control keeps access and gets both.
+ * - Story PDF with placed charts (DG-575, story-placed-assets.mjs): the fake also makes the print
+ *   page's reads of what the slides place, under the job's own grant. A published story draws the
+ *   published chart only; a person who may not read the chart gets neither it nor its ids; a
+ *   chart's folder lost while drawing, or between the reread and the record, leaves no file.
  * - Markdown import (markdown-import-services.mjs `apply`): paused after the document's create
  *   was prepared, before its write transaction. Losing the folder grant fails the item and
  *   writes no document and no receipt; suspension refuses the import; a control creates it.
@@ -452,8 +459,13 @@ story:
       ...settings,
       ...compatibility,
     });
+    const placedReferences = createDocumentResolution({
+      ...settings,
+      ...compatibility,
+    });
     const storyExports = createStoryExports({
       manifests,
+      references: placedReferences,
       renderGrants: grants,
       renderService,
       records: exportRecordsAdapter({ records: exportRecords }),
@@ -464,6 +476,7 @@ story:
     let beforeRecord = null;
     const windowExports = createStoryExports({
       manifests,
+      references: placedReferences,
       renderGrants: grants,
       renderService,
       records: exportRecordsAdapter({
@@ -726,6 +739,364 @@ story:
         );
       },
     );
+
+    await t.test("DG-575: charts placed on a slide", async (t) => {
+      // Cora keeps access; Nils never reads the charts; Lena loses them while the PDF is drawn,
+      // Rosa between the reread and the record.
+      const cora = await employee("Cora"),
+        nils = await employee("Nils"),
+        lena = await employee("Lena"),
+        rosa = await employee("Rosa");
+      const asReader = (who) => [who, "reader"];
+      const placing = await folderWith(
+          "Placing",
+          [cora, nils, lena, rosa].map(asReader),
+        ),
+        charts = await folderWith("Charts", [cora, lena, rosa].map(asReader));
+      const chart = async (title) =>
+        (
+          await content.create({
+            actor: pat,
+            input: {
+              folderId: charts.id,
+              title,
+              kind: "chart",
+              yaml: CHART_STARTERS["chart-only"],
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value.id;
+      /** The next revision through the save path, which pins what the text places. */
+      const save = async (documentId, yaml) => {
+        const d = await record(documentId);
+        await content.save({
+          actor: pat,
+          documentId,
+          input: {
+            expectedRevisionId: d.headRevisionId,
+            yaml,
+            schemaVersion: "1",
+            summary: "Next version",
+            reviewBasePublicationId: d.publicationId ?? null,
+          },
+          ifMatch: aggregateEtag({
+            tenantId,
+            kind: "document",
+            id: d.id,
+            version: d.version,
+          }),
+          requestId: randomUUID(),
+        });
+        return record(documentId);
+      };
+      const placingText = (drawn, offRoute) => `---
+kind: customer-pitch
+template: corporate
+customer: Fixture
+title: Placed charts
+story:
+  routes:
+    - title: Main
+      id: rt-main
+      default: true
+      stops: [s-open, s-chart]
+    - title: Other
+      id: rt-other
+      stops: [s-open, s-off]
+---
+
+--- {#s-open layout=cover}
+# Placed charts
+
+--- {#s-chart layout=title-content}
+# Delivery this year
+::chart-asset{ref=ws/${drawn} caption="Delivery"}
+
+--- {#s-off layout=title-content}
+# Another route
+::chart-asset{ref=ws/${offRoute} caption="Elsewhere"}
+`;
+      const placedStory = async (drawn, offRoute) => {
+        const text = placingText(drawn, offRoute);
+        const id = await story(placing.id, "Placed charts", text);
+        await save(id, text);
+        return id;
+      };
+
+      const drawnChart = await chart("Delivery"),
+        otherChart = await chart("Elsewhere");
+      const published = await publish(drawnChart),
+        otherPublished = await publish(otherChart);
+      const placedId = await placedStory(drawnChart, otherChart);
+      const placedPublication = await publish(placedId);
+      // Pat, who may edit the chart, has saved a newer draft of it.
+      const newer = await save(
+        drawnChart,
+        CHART_STARTERS["chart-only"].replace(
+          "Share of orders delivered on time",
+          "Revised share of orders on time",
+        ),
+      );
+      assert.notEqual(newer.headRevisionId, published.headRevisionId);
+      assert.equal(newer.publicationId, published.publicationId);
+
+      const admitted = (grant, target) =>
+        grants.verify({ grant, method: "GET", target, host: HOST }).then(
+          ({ actor }) => actor,
+          () => null,
+        );
+      const publicationPath = (id) => `/api/v1/publications/${id}`;
+      /** What the last placed PDF's page could read; `change` runs once it has drawn. */
+      let placedJob = null,
+        afterPlaced = null;
+      const placedService = {
+        async run(job) {
+          const draft = job.pageUrl.endsWith("&render&draft");
+          const root = draft
+            ? `/api/v1/documents/${draftStory.id}/revisions/${draftStory.headRevisionId}`
+            : publicationPath(placedPublication.publicationId);
+          const actor = await admitted(
+            job.grant,
+            `${root}/references?view=live`,
+          );
+          assert.ok(actor, "the page reads what the story's slides place");
+          const { embeds } = draft
+            ? await placedReferences.revisionReferences({
+                actor,
+                documentId: draftStory.id,
+                revisionId: draftStory.headRevisionId,
+              })
+            : await placedReferences.publicationReferences({
+                actor,
+                publicationId: placedPublication.publicationId,
+              });
+          placedJob = { grant: job.grant, actor, embeds, reads: {} };
+          for (const [name, target] of Object.entries(probes))
+            placedJob.reads[name] = Boolean(await admitted(job.grant, target));
+          const hook = afterPlaced;
+          afterPlaced = null;
+          if (hook) await hook();
+          return { pdf: PDF, pageCount: 2 };
+        },
+      };
+      let draftStory = null;
+      const chartRevision = (d) =>
+        `/api/v1/documents/${drawnChart}/revisions/${d.headRevisionId}`;
+      const probes = {
+        chart: `${publicationPath(published.publicationId)}/snapshot`,
+        chartReferences: `${publicationPath(published.publicationId)}/references?view=live`,
+        approvedView: `${publicationPath(placedPublication.publicationId)}/references?view=approved`,
+        newerDraft: chartRevision(newer),
+        publishedRevision: chartRevision(published),
+        otherRoute: `${publicationPath(otherPublished.publicationId)}/snapshot`,
+      };
+      const nothing = Object.fromEntries(
+        Object.keys(probes).map((name) => [name, false]),
+      );
+      const placedExports = (recordStoryPdf) =>
+        createStoryExports({
+          manifests,
+          references: placedReferences,
+          renderGrants: grants,
+          renderService: placedService,
+          records: exportRecordsAdapter({
+            records: {
+              record: (input) => exportRecords.record(input),
+              recordStoryPdf,
+            },
+          }),
+        });
+      const exporter = placedExports((input) =>
+        exportRecords.recordStoryPdf(input),
+      );
+      const placedPdf = (actor, extra = {}) =>
+        exporter.pdf({
+          actor,
+          storyId: placedId,
+          requestId: randomUUID(),
+          ...extra,
+        });
+      const partsOf = async (exportId) =>
+        (
+          await db.query(
+            `SELECT depth, name, status, document_id, revision_id, publication_id
+               FROM export_parts WHERE export_id=$1 ORDER BY ordinal`,
+            [exportId],
+          )
+        ).rows;
+      const chartPart = {
+        depth: 1,
+        name: "chart-asset",
+        status: "published",
+        document_id: drawnChart,
+        revision_id: published.headRevisionId,
+        publication_id: published.publicationId,
+      };
+      const withheld = {
+        depth: 1,
+        name: "chart-asset",
+        status: "restricted",
+        document_id: null,
+        revision_id: null,
+        publication_id: null,
+      };
+      const refusedAsChanged = async ({ value, error }, person) => {
+        assert.equal(value, undefined, "no PDF with the chart is delivered");
+        const answer = publicError(storyExportError(error));
+        assert.equal(answer.status, 409, String(error?.stack));
+        assert.equal(answer.code, "export-parts-changed");
+        assert.deepEqual(await exportsOf(person), []);
+        assert.deepEqual(await exportAuditOf(person), []);
+      };
+      const settled = (promise) =>
+        promise.then(
+          (value) => ({ value }),
+          (error) => ({ error }),
+        );
+
+      for (const [who, person] of [
+        ["a reader", cora],
+        ["a person who could edit the chart's newer draft", pat],
+      ])
+        await t.test(
+          `${who}: the published story draws and records the published chart, and reads nothing else`,
+          async () => {
+            const result = await placedPdf(person);
+            assert.deepEqual(placedJob.reads, { ...nothing, chart: true });
+            assert.equal(placedJob.actor.id, person.id);
+            assert.deepEqual(
+              placedJob.embeds.map((e) => [e.status, e.target?.revisionId]),
+              [
+                ["published", published.headRevisionId],
+                ["published", otherPublished.headRevisionId],
+              ],
+            );
+            const parts = await partsOf(result.record.id);
+            assert.deepEqual(
+              parts.map((p) => p.depth),
+              [0, 0, 1],
+              "the slide that is not drawn records nothing",
+            );
+            assert.deepEqual(parts[2], chartPart);
+            assert.equal(
+              await admitted(placedJob.grant, probes.chart),
+              null,
+              "the grant ended with its job",
+            );
+          },
+        );
+
+      await t.test(
+        "a person who may not read the chart: the PDF is made without it, and neither grant nor record names it",
+        async () => {
+          const result = await placedPdf(nils);
+          assert.deepEqual(placedJob.reads, nothing);
+          assert.deepEqual(
+            placedJob.embeds.map((e) => [e.status, e.target]),
+            [
+              ["restricted", undefined],
+              ["restricted", undefined],
+            ],
+          );
+          assert.deepEqual((await partsOf(result.record.id))[2], withheld);
+        },
+      );
+
+      await t.test(
+        "the chart's folder grant removed while drawing: no file, no record",
+        async () => {
+          let ran = false;
+          afterPlaced = async () => {
+            await withdraw(charts, lena);
+            ran = true;
+          };
+          const outcome = await settled(placedPdf(lena));
+          assert.equal(ran, true);
+          assert.equal(placedJob.reads.chart, true, "readable when drawn");
+          await refusedAsChanged(outcome, lena);
+          // Asked again, the chart is withheld and the PDF is made.
+          const again = await placedPdf(lena);
+          assert.deepEqual((await partsOf(again.record.id))[2], withheld);
+        },
+      );
+
+      await t.test(
+        "the chart's folder grant removed after the reread: the record's transaction refuses",
+        async () => {
+          let ran = false;
+          const late = placedExports(async (input) => {
+            await withdraw(charts, rosa);
+            ran = true;
+            return exportRecords.recordStoryPdf(input);
+          });
+          const outcome = await settled(
+            late.pdf({
+              actor: rosa,
+              storyId: placedId,
+              requestId: randomUUID(),
+            }),
+          );
+          assert.equal(ran, true, "the reread passed");
+          await refusedAsChanged(outcome, rosa);
+        },
+      );
+
+      await t.test(
+        "a draft story's PDF draws a chart that was never published, as its one draft revision",
+        async () => {
+          const draftChart = await chart("Not published");
+          const draftHead = await record(draftChart);
+          draftStory = await record(await placedStory(draftChart, otherChart));
+          const draftPath = `/api/v1/documents/${draftChart}/revisions/${draftHead.headRevisionId}`;
+          probes.draftChart = draftPath;
+          probes.draftChartReferences = `${draftPath}/references?view=live`;
+          const result = await exporter.pdf({
+            actor: pat,
+            storyId: draftStory.id,
+            revisionId: draftStory.headRevisionId,
+            requestId: randomUUID(),
+          });
+          assert.deepEqual(placedJob.reads, {
+            ...nothing,
+            draftChart: true,
+            draftChartReferences: false,
+          });
+          assert.deepEqual((await partsOf(result.record.id))[2], {
+            depth: 1,
+            name: "chart-asset",
+            status: "draft",
+            document_id: draftChart,
+            revision_id: draftHead.headRevisionId,
+            publication_id: null,
+          });
+          delete probes.draftChart;
+          delete probes.draftChartReferences;
+        },
+      );
+
+      await t.test(
+        "a chart in the Trash is in no PDF, also for a person who could read it",
+        async () => {
+          const d = await record(drawnChart);
+          await createDeletionServices(settings).deleteDocument({
+            actor: pat,
+            documentId: drawnChart,
+            ifMatch: aggregateEtag({
+              tenantId,
+              kind: "document",
+              id: d.id,
+              version: d.version,
+            }),
+            requestId: randomUUID(),
+          });
+          const result = await placedPdf(cora);
+          assert.deepEqual(placedJob.reads, nothing);
+          assert.deepEqual((await partsOf(result.record.id))[2], withheld);
+        },
+      );
+    });
   });
 
   await t.test("Markdown import", async (t) => {

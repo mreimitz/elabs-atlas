@@ -3,11 +3,12 @@ import type { PresentationTreeNode } from "../../server/managed/story-compile.mj
 import type { ContentThemeInput } from "../themes/content-root.mjs";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { slideNodes } from "../story-player/slide/slide-steps";
+import { placeholderCard } from "../story-player/placeholder-adapter";
 import {
   embedMode,
   isChartEmbed,
-  isSceneEmbed,
-  isSlideEmbed,
+  isDrawnEmbed,
+  refusedEmbedMarkup,
   type EmbedNode,
 } from "../story-player/slide/slide-embeds";
 import { drawSlideEmbeds } from "../story-player/slide/slide-embed-figures";
@@ -76,10 +77,55 @@ export function slideOfReferences(
   };
 }
 
+const REFUSED = new Set(["restricted", "cycle", "too-deep", "over-budget"]);
+
+/**
+ * DG-575: the card of each diagram the references refuse this reader, with the wording a placed
+ * chart has. A reference they do not list (not saved yet) is not refused.
+ */
+async function refusedDiagrams(
+  slides: readonly PresentationTreeNode[],
+  embeds: readonly ResolvedEmbed[],
+  readable: ReadonlyMap<string, unknown>,
+): Promise<(node: EmbedNode) => string | null> {
+  const refOf = (node: EmbedNode) =>
+    (node.attributes as Record<string, string> | undefined)?.ref ?? "";
+  const refused = new Map(
+    embeds
+      .filter(
+        (entry) => REFUSED.has(entry.status) && !readable.has(entry.reference),
+      )
+      .map((entry) => [entry.reference, entry.status] as const),
+  );
+  const isRefused = (node: EmbedNode) =>
+    embedMode(node) !== null && refused.has(refOf(node));
+  if (
+    !slides.some((slide) =>
+      slideNodes(slide).some((node) => isRefused(node as EmbedNode)),
+    )
+  )
+    return () => null;
+  const { DOCUMENT_EMBED_LABELS, refusalText } =
+    await import("./figures/embed-placeholder");
+  return (node) =>
+    isRefused(node)
+      ? refusedEmbedMarkup(
+          node,
+          placeholderCard(
+            DOCUMENT_EMBED_LABELS.names[
+              node.name === "story" ? "story" : "diagram"
+            ],
+            refusalText(refused.get(refOf(node))!),
+          ),
+        )
+      : null;
+}
+
 /**
  * No reference fallback: restricted, missing and stale entries must keep their placeholders.
  * DG-554: a slide's `::chart-asset` is drawn by the chart figures (`figures/slide-charts.tsx`,
  * loaded only when a slide places a chart); every other embed by the diagram figures.
+ * DG-575: with `strict` (print) a failed read of a part rejects instead of drawing a placeholder.
  */
 export async function drawResolvedSlideEmbeds(
   slides: readonly PresentationTreeNode[],
@@ -88,6 +134,7 @@ export async function drawResolvedSlideEmbeds(
   contentTheme?: ContentThemeInput | null,
   renderer?: FigureRenderer,
   theme?: FigureTheme,
+  strict = false,
 ) {
   signal?.throwIfAborted();
   const parts = new Map(
@@ -99,6 +146,11 @@ export async function drawResolvedSlideEmbeds(
       )
       .map((entry) => [entry.reference, entry.target!] as const),
   );
+  const refused = await refusedDiagrams(
+    slides,
+    references?.embeds ?? [],
+    parts,
+  );
   const hasScenes = (references?.embeds ?? []).some(
     (entry) => entry.name === "scene" || entry.name === "slide",
   );
@@ -109,7 +161,7 @@ export async function drawResolvedSlideEmbeds(
     );
   if (parts.size === 0 && !hasScenes && !hasCharts)
     return {
-      embed: () => null,
+      embed: refused,
       storySteps: () => 0,
       liveSource: () => null,
       release: () => undefined,
@@ -117,11 +169,11 @@ export async function drawResolvedSlideEmbeds(
   const charts = hasCharts
     ? await (
         await import("./figures/slide-charts")
-      ).drawSlideCharts(slides, references?.embeds ?? [], signal, theme)
+      ).drawSlideCharts(slides, references?.embeds ?? [], signal, theme, strict)
     : null;
   if (parts.size === 0 && !hasScenes)
     return {
-      embed: (node: EmbedNode) => charts?.embed(node) ?? null,
+      embed: (node: EmbedNode) => charts?.embed(node) ?? refused(node),
       storySteps: () => 0,
       liveSource: () => null,
       release: () => charts?.release(),
@@ -138,42 +190,51 @@ export async function drawResolvedSlideEmbeds(
       signal,
       contentTheme,
       theme,
+      strict,
     });
   } catch (error) {
     charts?.release();
     throw error;
   }
-  if (!charts) return figures;
   return {
     ...figures,
     embed: (node: EmbedNode) =>
-      isChartEmbed(node) ? charts.embed(node) : figures.embed(node),
+      charts && isChartEmbed(node)
+        ? charts.embed(node)
+        : (figures.embed(node) ?? refused(node)),
     release: () => {
       figures.release();
-      charts.release();
+      charts?.release();
     },
   };
 }
 
-/** Draw the reference identities resolved for this session in its successful manifest view. */
-export const drawHostedSlideEmbeds: DrawSlideEmbeds = async (
-  slides,
-  signal,
-  contentTheme,
-  source,
-) => {
-  if (
-    !slides.some((slide) =>
-      slideNodes(slide).some(
-        (node) =>
-          embedMode(node) ||
-          isSceneEmbed(node) ||
-          isSlideEmbed(node) ||
-          isChartEmbed(node),
-      ),
+const hostedSlideEmbeds =
+  (theme?: FigureTheme, strict = false): DrawSlideEmbeds =>
+  async (slides, signal, contentTheme, source) => {
+    if (
+      !slides.some((slide) =>
+        slideNodes(slide).some((node) => isDrawnEmbed(node as EmbedNode)),
+      )
     )
-  )
-    return { embed: () => null, release: () => undefined };
-  const references = source?.references ?? null;
-  return drawResolvedSlideEmbeds(slides, references, signal, contentTheme);
-};
+      return { embed: () => null, release: () => undefined };
+    const references = source?.references ?? null;
+    return drawResolvedSlideEmbeds(
+      slides,
+      references,
+      signal,
+      contentTheme,
+      undefined,
+      theme,
+      strict,
+    );
+  };
+
+/** Draw the reference identities resolved for this session in its successful manifest view. */
+export const drawHostedSlideEmbeds = hostedSlideEmbeds();
+
+/**
+ * The same on paper (DG-575), which is light whatever the app's theme. A file cannot be read again
+ * later, so a part whose read fails is an error here, not a placeholder.
+ */
+export const drawPrintedSlideEmbeds = hostedSlideEmbeds("light", true);

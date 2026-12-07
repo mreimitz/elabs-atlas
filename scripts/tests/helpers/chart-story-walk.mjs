@@ -3,12 +3,16 @@
  *
  * An author saves a chart (the default starter, `chart-only`) and a story whose second slide
  * places it with a caption. The story player draws the chart's sheet, headline included, inside
- * the slide's figure with the caption below. The story's print page (the PDF's source) draws no
- * slide embed yet, a placed chart included: it gets ready and keeps the chart's caption in its
- * place, and this step pins that until the print page draws embeds. The author then saves a new
- * chart revision (a new subheader). The story's pinned view still names the first chart
- * revision, and the story's bar shows the stale-pin notice with Update pins; Update pins saves
- * the story again, the notice is gone and the new story revision pins the chart's new revision.
+ * the slide's figure with the caption below, and so does the story's print page (the PDF's
+ * source, DG-575). The author then saves a new chart revision (a new subheader). The story's
+ * pinned view still names the first chart revision, and the story's bar shows the stale-pin notice
+ * with Update pins; Update pins saves the story again, the notice is gone and the new story
+ * revision pins the chart's new revision.
+ *
+ * DG-575: the PDF of a story whose slides place a chart and a diagram. Its author gets both drawn,
+ * with their captions. A colleague who may edit the story and may read neither part gets the PDF
+ * too: the captions, which are the story's own words, and nothing of the parts, neither on a page
+ * nor in the file's title and alternative texts.
  *
  * A key-figure card with a threshold track on a slide: the slide scales the whole card, and
  * each label under the track still stands at its own zone.
@@ -33,6 +37,7 @@ import { pdfPageCount } from "../../../services/render/service.mjs";
 import { CHART_CARD_STARTERS } from "../../../src/spec/chart-card-starters.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 import { pdfPageExtents } from "./pdf-page-extent.mjs";
+import { pdfSays, pdfText } from "./pdf-text.mjs";
 
 /** The headline the default starter (`chart-only`) draws. */
 const HEADLINE = "2 of 6 regions ended the year below the 90 % target";
@@ -45,11 +50,15 @@ export async function runChartStoryWalk(
   {
     admin: author,
     adminName: authorName,
+    reader: colleague,
+    readerName: colleagueName,
     api,
     check,
     verify,
     shot,
     personalRootId,
+    ownPrincipal,
+    folderPrincipal,
     openStoryMap,
     storyHead,
     saveSettles,
@@ -146,13 +155,12 @@ export async function runChartStoryWalk(
   await drawn("in the story player", SUBHEADER);
   await shot(author, "chart-story-player");
 
-  // The print page (the story's PDF) draws no slide embed yet (its scene sources get no
-  // embed drawer, print-route.tsx): it gets ready and keeps the caption in the chart's place.
+  // The print page (the story's PDF) says ready only when the placed chart is drawn (DG-575).
   await author.goto(`${origin}/#story/${storyId}&print-pdf&draft`, {
     waitUntil: "domcontentloaded",
   });
   await verify(
-    `${who}: the story's print page gets ready and keeps the placed chart's caption (it draws no slide embed yet)`,
+    `${who}: the story's print page draws the placed chart's sheet, headline and caption`,
     async () => {
       await expect(
         author.locator('[data-slot="story-print"][data-state="ready"]'),
@@ -162,9 +170,17 @@ export async function runChartStoryWalk(
       );
       await expect(printed).toHaveCount(1);
       await expect(printed.locator("figcaption")).toHaveText(caption);
-      await expect(
-        author.locator('[data-slot="story-print"] [data-part="chart-sheet"]'),
-      ).toHaveCount(0);
+      const paper = author.locator(
+        '[data-slot="story-print"] [data-slot="slide-chart"] [data-part="chart-sheet"]',
+      );
+      await expect(paper).toHaveCount(1);
+      await expect(paper.locator('[data-part="chart-headline"]')).toHaveText(
+        HEADLINE,
+      );
+      await expect(paper.locator('[data-part="chart-subheader"]')).toHaveText(
+        SUBHEADER,
+      );
+      await expect(paper.locator("svg").first()).toBeVisible();
     },
   );
   await shot(author, "chart-story-print");
@@ -256,6 +272,27 @@ export async function runChartStoryWalk(
   await play();
   await drawn("after Update pins, the player:", NEW_SUBHEADER);
 
+  await placedPdf(origin, {
+    author,
+    who,
+    colleague,
+    colleagueName,
+    api,
+    check,
+    verify,
+    shot,
+    ownPrincipal,
+    folderPrincipal,
+    storyHead,
+    renderService,
+    evidence,
+    skip,
+    rootId,
+    folderId: folder.body?.id,
+    chartId: chart.body?.id,
+    chartTitle: `Slide chart ${stamp}`,
+    stamp,
+  });
   await chartScene(origin, {
     author,
     who,
@@ -846,11 +883,10 @@ async function chartScene(origin, walk) {
   await chartScenePdf(id, walk);
 }
 
-/** The PDF the render service makes of the story's draft, as its author downloads it. */
-async function chartScenePdf(id, walk) {
-  const { author, who, check } = walk;
-  const { revisionId } = await walk.storyHead(author, id);
-  const answer = await author.evaluate(
+/** `page`'s person asks for the PDF of story `id`'s draft: `{ status, type, pdf }`. */
+async function draftPdf(page, id, storyHead) {
+  const { revisionId } = await storyHead(page, id);
+  const answer = await page.evaluate(
     async ({ path, body }) => {
       const csrf = (
         await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
@@ -877,6 +913,226 @@ async function chartScenePdf(id, walk) {
     },
   );
   const pdf = Buffer.from(answer.base64, "base64");
+  return {
+    ...answer,
+    pdf,
+    isPdf:
+      answer.status === 200 &&
+      answer.type.startsWith("application/pdf") &&
+      pdf.subarray(0, 4).toString("latin1") === "%PDF",
+  };
+}
+
+/** DG-575: what a story's slides place, in the PDF of its author and of a colleague without it. */
+async function placedPdf(origin, walk) {
+  const { author, who, colleague, api, check, verify, shot, stamp } = walk;
+  const other = walk.colleagueName.split(" ")[0];
+  const self = await walk.ownPrincipal(author, walk.rootId);
+  const second = await walk.folderPrincipal(
+    author,
+    walk.rootId,
+    walk.colleagueName,
+  );
+  const shared = await api(author, "POST", "/api/v1/folders", {
+    parentId: walk.rootId,
+    name: `Shared story ${stamp}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: second, role: "contributor" },
+    ],
+  });
+  // The parts stay in the author's own folder, which the colleague may not read.
+  const diagramTitle = `Order landscape ${stamp}`;
+  const node = `Dispatch desk ${stamp}`;
+  const diagram = await api(author, "POST", "/api/v1/documents", {
+    folderId: walk.folderId,
+    title: diagramTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${diagramTitle}\nnodes:\n  - { id: shop, title: Shop }\n  - { id: desk, title: ${node} }\nedges:\n  - { from: shop, to: desk }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const title = `Placed parts ${stamp}`;
+  const captions = [`Deliveries so far ${stamp}`, `How orders travel ${stamp}`];
+  const story = await api(author, "POST", "/api/v1/stories", {
+    folderId: shared.body?.id,
+    title,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${title}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-chart, s-diagram]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${title}`,
+      "",
+      "--- {#s-chart layout=title-content}",
+      "# The year",
+      `::chart-asset{ref=ws/${walk.chartId} caption="${captions[0]}"}`,
+      "",
+      "--- {#s-diagram layout=title-content}",
+      "# The way",
+      `::diagram{ref=ws/${diagram.body?.id} caption="${captions[1]}"}`,
+      "",
+    ].join("\n"),
+  });
+  const id = story.body?.id;
+  const denied = [];
+  for (const part of [walk.chartId, diagram.body?.id])
+    denied.push(
+      (await api(colleague, "GET", `/api/v1/documents/${part}`)).status,
+    );
+  const open = await api(colleague, "GET", `/api/v1/documents/${id}`);
+  check(
+    `Setup: ${who} shares a story with ${other} and keeps the chart and the diagram on its slides private`,
+    shared.status === 201 &&
+      diagram.status === 201 &&
+      story.status === 201 &&
+      open.status === 200 &&
+      denied.every((status) => status === 404),
+    `${shared.status} ${diagram.status} ${story.status} ${open.status} ${denied} ${JSON.stringify(story.body ?? "").slice(0, 400)}`,
+  );
+
+  // What each person's print page shows: the PDF's source, with or without a render service.
+  const paper = async (page) => {
+    await page.goto(`${origin}/#story/${id}&print-pdf&draft`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const print = page.locator('[data-slot="story-print"]');
+    await expect(print).toHaveAttribute("data-state", "ready", {
+      timeout: 60000,
+    });
+    for (const [index, name] of ["chart-asset", "diagram"].entries())
+      await expect(
+        print.locator(`figure[data-embed="${name}"] figcaption`),
+      ).toHaveText(captions[index]);
+    return print;
+  };
+  await verify(
+    `${who}: the print page draws the chart and the diagram placed on its slides`,
+    async () => {
+      const print = await paper(author);
+      await expect(
+        print.locator('[data-slot="slide-chart"] [data-part="chart-headline"]'),
+      ).toHaveText(HEADLINE);
+      const picture = print.locator('figure[data-embed="diagram"] img');
+      await expect(picture).toHaveCount(1);
+      expect(
+        await picture.evaluate((img) => img.complete && img.naturalWidth > 0),
+      ).toBe(true);
+    },
+  );
+  await shot(author, "chart-story-placed-print");
+  await verify(
+    `${other}: the same print page keeps the captions and draws neither part`,
+    async () => {
+      const print = await paper(colleague);
+      await expect(print.locator('[data-slot="slide-chart"]')).toHaveCount(0);
+      await expect(
+        print.locator('figure[data-embed="diagram"] img'),
+      ).toHaveCount(0);
+      for (const name of ["chart-asset", "diagram"])
+        await expect(
+          print.locator(`figure[data-embed="${name}"] .story-placeholder-text`),
+        ).toHaveText("This part is restricted.");
+    },
+  );
+  await shot(colleague, "chart-story-placed-print-withheld");
+
+  if (!walk.renderService) {
+    const { status, pdf } = await draftPdf(colleague, id, walk.storyHead);
+    const text = pdf.toString("utf8");
+    check(
+      `${other}: without a render service the PDF of a story with placed parts answers 503 render-unavailable (documented)`,
+      status === 503 && text.includes('"render-unavailable"'),
+      `${status} ${text.slice(0, 200)}`,
+    );
+    walk.skip(
+      "PDF of a story with a placed chart and diagram: the walk's server has no render service (ATLAS_RENDER_SERVICE_URL and ATLAS_RENDER_SERVICE_TOKEN unset), so only the documented 503 render-unavailable was proven",
+    );
+    return;
+  }
+  const read = async (page, name, file) => {
+    const { status, type, pdf, isPdf } = await draftPdf(
+      page,
+      id,
+      walk.storyHead,
+    );
+    check(
+      `${name}: downloads the story with the placed chart and diagram as a PDF of three pages`,
+      isPdf && pdfPageCount(pdf) === 3,
+      `${status} ${type} ${isPdf ? pdfPageCount(pdf) : pdf.toString("utf8").slice(0, 300)}`,
+    );
+    if (!isPdf) return null;
+    writeFileSync(join(walk.evidence, file), pdf);
+    return { ...pdfText(pdf), extents: pdfPageExtents(pdf) };
+  };
+  const full = await read(author, who, "chart-story-placed.pdf");
+  const bare = await read(colleague, other, "chart-story-placed-withheld.pdf");
+  if (!full || !bare) return;
+  const shows = (text, words) => words.map((word) => pdfSays(text, word));
+  const chartPage = [captions[0], HEADLINE, NEW_SUBHEADER];
+  const diagramPage = [captions[1], node];
+  check(
+    `${who}: the PDF's pages hold the chart with its lines, the diagram, and both captions`,
+    shows(full.pages[1], chartPage).every(Boolean) &&
+      shows(full.pages[2], diagramPage).every(Boolean) &&
+      // Six regions, so six lines at least.
+      full.extents[1].strokes >= 6,
+    JSON.stringify({
+      chart: full.pages[1].slice(0, 400),
+      diagram: full.pages[2].slice(0, 400),
+      strokes: full.extents.map((page) => page.strokes),
+    }),
+  );
+  // The whole file: every page, its title, the alternative texts and the addresses in it.
+  const everything = (file) => [...file.pages, file.rest].join("\n");
+  const secrets = [
+    HEADLINE,
+    NEW_SUBHEADER,
+    "sample data",
+    "Islands",
+    node,
+    walk.chartTitle,
+    diagramTitle,
+    walk.chartId,
+    diagram.body.id,
+  ];
+  const found = secrets.filter((word) => pdfSays(everything(bare), word));
+  check(
+    `${other}: the PDF keeps both captions and holds nothing of the chart or the diagram, on a page or in its properties`,
+    pdfSays(bare.pages[1], captions[0]) &&
+      pdfSays(bare.pages[2], captions[1]) &&
+      found.length === 0 &&
+      // The reading finds what is there, and can read every letter of this file.
+      shows(everything(full), secrets.slice(0, 5)).every(Boolean) &&
+      !everything(bare).includes("\ufffd") &&
+      bare.extents[1].strokes < 6,
+    JSON.stringify({
+      found,
+      chart: bare.pages[1],
+      diagram: bare.pages[2],
+      rest: bare.rest.slice(0, 600),
+      strokes: bare.extents.map((page) => page.strokes),
+    }),
+  );
+}
+
+/** The PDF the render service makes of the story's draft, as its author downloads it. */
+async function chartScenePdf(id, walk) {
+  const { author, who, check } = walk;
+  const { pdf, isPdf, ...answer } = await draftPdf(author, id, walk.storyHead);
   if (!walk.renderService) {
     const text = pdf.toString("utf8");
     check(
@@ -889,10 +1145,6 @@ async function chartScenePdf(id, walk) {
     );
     return;
   }
-  const isPdf =
-    answer.status === 200 &&
-    answer.type.startsWith("application/pdf") &&
-    pdf.subarray(0, 4).toString("latin1") === "%PDF";
   check(
     `${who}: the author downloads the draft with the chart scene as a PDF`,
     isPdf,

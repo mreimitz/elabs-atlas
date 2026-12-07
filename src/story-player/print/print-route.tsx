@@ -13,6 +13,7 @@ import { createElement, useEffect, useMemo, useState } from "react";
 import { Button, StatePanel } from "@elabs-ai/components-ui";
 import type { Route } from "../../routes/use-hash";
 import { managedClient } from "../../managed/store";
+import { drawPrintedSlideEmbeds } from "../../managed/hosted-slide-embeds";
 import type { StoryManifest } from "../manifest";
 import { createAdapterRegistry } from "../page/adapter-registry";
 import { fetchStoryManifest } from "../page/manifest-client";
@@ -104,7 +105,13 @@ export function StoryPrintRoute({ route }: StoryPrintRouteProps) {
           signal: abort.signal,
           ...(route.draft ? { view: "revision-live" as const } : {}),
         });
-        const sources = createHostedSceneSources({ client: managedClient() });
+        // DG-575: what is placed on a slide prints as the player shows it, read in the same view.
+        const sources = createHostedSceneSources({
+          client: managedClient(),
+          drawEmbeds: drawPrintedSlideEmbeds,
+          print: true,
+          ...(route.draft ? { view: "revision-live" as const } : {}),
+        });
         await sources.prepare(manifest, abort.signal);
         if (!abort.signal.aborted)
           setLoad({ kind: "ready", manifest, sources });

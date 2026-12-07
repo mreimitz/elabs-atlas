@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T21:43:48Z"
+timestamp: "2026-12-07T22:10:48Z"
 status: "current"
 ---
 
@@ -770,6 +770,23 @@ Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-fig
 - `src/chart/`
 - `src/spec/`
 - `server/managed/chart-operations.mjs`
+
+### DG-575 — Story PDF draws what is placed on a slide
+
+Completed 2026-12-07. Roadmap item: [DG-575](/Roadmap/completed/DG-575-story-pdf-slide-embeds/item.md).
+
+**Shipped:** A story's PDF and its slide images draw the charts and diagrams placed on its slides, in the version the player shows the person who asked. A placed chart or diagram that person may not read prints as a neutral card that says it is restricted, with nothing of its title or data; on screen a restricted placed diagram now shows the same card. The PDF is ready only after every placed part is drawn. The MCP story tool's render verb uses the same page.
+
+**Planned vs delivered:** The PDF follows the placed asset's current version, as the player does, instead of the revision the story saved. If a placed part changes or its read fails while the PDF is drawn, the export is refused and has to be started again; it never delivers a partial file.
+
+**Known gaps:** A job reads at most 96 parts; a story above that is refused with a sentence that says what to do. The new database cases have no run against a server with the change undone; the unit tests of the same protections have.
+
+**Where the code lives:**
+
+- `server/managed/story-placed-assets.mjs`
+- `server/managed/render-grant.mjs`
+- `src/story-player/print/`
+- `src/managed/hosted-slide-embeds.ts`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

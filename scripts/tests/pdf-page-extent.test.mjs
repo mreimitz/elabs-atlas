@@ -71,3 +71,19 @@ test("the lines of a drawing are counted, text and filled boxes are not", async 
     [3, 0],
   );
 });
+
+test("the lines of a drawing inside a see-through group are counted too", async () => {
+  // Chromium writes such a group as a form object, and a group within it as a form of that form.
+  const lines = (count) =>
+    `<svg width="400" height="100" fill="none" stroke="#fff">${'<path d="M0 10 L100 40 L200 20" />'.repeat(count)}</svg>`;
+  const pages = pdfPageExtents(
+    await print(
+      `<div class="sheet">${lines(1)}<div style="opacity:.5">${lines(2)}<div style="opacity:.5">${lines(3)}</div></div></div>
+      <div class="sheet"><div style="opacity:.5"><h1 style="color:#fff">Words only</h1></div></div>`,
+    ),
+  );
+  assert.deepEqual(
+    pages.map((page) => page.strokes),
+    [6, 0],
+  );
+});

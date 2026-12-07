@@ -60,6 +60,8 @@ import {
   sceneEmbedMarkup,
   slideEmbedMarkup,
   type DrawnScene,
+  isFailedRead,
+  PlacedReadError,
   steppingStepCount,
   type DrawnEmbed,
   type DrawnPicture,
@@ -109,6 +111,8 @@ export interface SlideEmbedFigureOptions {
   /** DG-324 (owner decision H12): the story's theme; an embedded figure is drawn under it. */
   contentTheme?: ContentThemeInput | null;
   signal?: AbortSignal;
+  /** DG-575, print: a failed read rejects (`PlacedReadError`) instead of keeping the placeholder. */
+  strict?: boolean;
   /** The part's source as the reader may read it, for a live embed's canvas; absent: none. */
   source?(part: FigurePart, signal?: AbortSignal): Promise<FigureSource>;
   /**
@@ -207,6 +211,11 @@ export async function drawSlideEmbeds(
   const release = () => {
     for (const off of holds.splice(0)) off();
   };
+  const refuseFailedRead = (error: unknown) => {
+    if (!options.strict || !isFailedRead(error)) return;
+    release();
+    throw new PlacedReadError(error);
+  };
   const keep = (figure: Figure): DrawnPicture => {
     holds.push(renderer.hold(figure));
     return { url: figure.url, width: figure.width, height: figure.height };
@@ -301,6 +310,7 @@ export async function drawSlideEmbeds(
         release();
         throw error;
       }
+      refuseFailedRead(error);
       // A part that fails to draw keeps the placeholder.
     }
   }
@@ -357,6 +367,7 @@ export async function drawSlideEmbeds(
         release();
         throw error;
       }
+      refuseFailedRead(error);
       // A scene that fails to draw keeps the placeholder.
     }
   }

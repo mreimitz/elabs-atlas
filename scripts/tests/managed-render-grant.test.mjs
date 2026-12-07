@@ -334,6 +334,169 @@ test("a grant over the read limit is never minted, and every grant within it fit
   );
 });
 
+/** The test manifest with a placed published chart and a placed draft diagram (DG-575). */
+const CHART_PUB = randomUUID();
+const placedManifest = (extra = {}) => ({
+  ...manifest,
+  placedAssets: {
+    references: [PUB],
+    publications: [CHART_PUB],
+    revisions: [`${OTHER_DOC}/${OTHER_REV}`],
+    pages: new Map(),
+    fingerprint: "f",
+    ...extra,
+  },
+});
+
+test("DG-575: a grant admits the placed assets and their story's live references, nothing near them", async () => {
+  const actor = person();
+  const { grants, state } = grantsFor(actor);
+  const jobId = randomUUID();
+  const { grant } = grants.mint({ jobId, actor, manifest: placedManifest() });
+  const read = (path, extra) =>
+    grants.verify(verifyInput(grant, { target: path, ...extra }));
+  const live = `/api/v1/publications/${PUB}/references?view=live`;
+  const chart = `/api/v1/publications/${CHART_PUB}/snapshot`;
+  const { claims } = await read(live);
+  assert.deepEqual(claims.scope.references, [PUB]);
+  await read(chart);
+  await read(`${target(OTHER_DOC, OTHER_REV)}/snapshot`);
+  for (const path of [
+    // An asset this story does not place, whoever may read it.
+    `/api/v1/publications/${randomUUID()}/snapshot`,
+    // Another revision of a placed asset, and its document without one.
+    `${target(OTHER_DOC, randomUUID())}/snapshot`,
+    `/api/v1/documents/${OTHER_DOC}`,
+    // The references of a placed asset, of a scene, and of another story.
+    `/api/v1/publications/${CHART_PUB}/references?view=live`,
+    `${target(OTHER_DOC, OTHER_REV)}/references?view=live`,
+    `${target()}/references?view=live`,
+    `/api/v1/publications/${randomUUID()}/references?view=live`,
+    // Another view of this story's references.
+    `/api/v1/publications/${PUB}/references`,
+    `/api/v1/publications/${PUB}/references?view=approved`,
+  ])
+    await assert.rejects(read(path), (error) => error.status === 403, path);
+  await assert.rejects(read(chart, { method: "POST" }));
+  // The grant of a story that places nothing admits none of it.
+  const plain = grants.mint({ jobId: randomUUID(), actor, manifest }).grant;
+  for (const path of [live, chart])
+    await assert.rejects(
+      grants.verify(verifyInput(plain, { target: path })),
+      (error) => error.status === 403,
+      path,
+    );
+  // Nothing is readable once the person is signed out or the job has ended.
+  const { session } = state;
+  state.session = null;
+  await assert.rejects(read(chart));
+  state.session = session;
+  await read(chart);
+  grants.end(jobId);
+  await assert.rejects(read(chart));
+  await assert.rejects(read(live));
+});
+
+test("DG-575: an expired grant reads no placed asset", async () => {
+  const actor = person();
+  let now = Date.now();
+  const { grants } = grantsFor(actor, { clock: () => now });
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: placedManifest(),
+  });
+  const input = verifyInput(grant, {
+    target: `/api/v1/publications/${CHART_PUB}/snapshot`,
+  });
+  await grants.verify(input);
+  now += RENDER_GRANT_TTL_MS + 1;
+  await assert.rejects(grants.verify(input));
+});
+
+test("DG-575: a grant marks only its own reads as stories whose references may be read", () => {
+  const actor = person();
+  const { grants } = grantsFor(actor);
+  assert.throws(() =>
+    grants.mint({
+      jobId: randomUUID(),
+      actor,
+      manifest: placedManifest({ references: [randomUUID()] }),
+    }),
+  );
+});
+
+test("DG-575: a grant whose story marks name no read of its scope is refused", async () => {
+  const actor = person();
+  const { grants, state } = grantsFor(actor);
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: placedManifest(),
+  });
+  const seal = createRenderGrantSeal(keys);
+  const claims = JSON.parse(
+    seal.open({ tenantId, origin: ORIGIN, sealed: grant }),
+  );
+  const marked = (f) =>
+    verifyInput(
+      seal.seal({
+        tenantId,
+        origin: ORIGIN,
+        claims: JSON.stringify({ ...claims, scope: { ...claims.scope, f } }),
+      }),
+      { target: `/api/v1/publications/${PUB}/references?view=live` },
+    );
+  await grants.verify(marked(claims.scope.f));
+  const before = state.reads;
+  const reads = claims.scope.p.length + claims.scope.r.length;
+  for (const f of [[reads], [-1], [0.5], ["0"], [null], 0, {}])
+    await assert.rejects(
+      grants.verify(marked(f)),
+      refusedWith("unreadable", 401),
+      JSON.stringify(f),
+    );
+  assert.equal(state.reads, before, "no refused grant reached the store");
+});
+
+test("DG-575: the read limit counts a placed asset once, and the largest grant still fits", () => {
+  const actor = person();
+  const { grants } = grantsFor(actor);
+  const pairs = (count) =>
+    Array.from({ length: count }, () => `${randomUUID()}/${randomUUID()}`);
+  // A draft story of one scene; every other read is a placed draft, the longest kind, and every
+  // one of the reads is also marked, more marks than a real story has.
+  const mint = (revisions) =>
+    grants.mint({
+      jobId: randomUUID(),
+      actor,
+      manifest: {
+        story: STORY,
+        scenes: [{ key: "a", status: "ok", documentId: DOC, revisionId: REV }],
+        sections: [],
+        placedAssets: {
+          references: [`${DOC}/${REV}`, ...revisions],
+          publications: [],
+          revisions,
+          pages: new Map(),
+          fingerprint: "f",
+        },
+      },
+    }).grant;
+  const most = pairs(MAX_RENDER_GRANT_READS - 1);
+  const grant = mint(most);
+  assert.ok(
+    grant.length <= MAX_RENDER_GRANT_CHARS,
+    `${grant.length} characters at ${MAX_RENDER_GRANT_READS} reads`,
+  );
+  // Placed again on other slides: the same reads, so still within the limit.
+  mint([...most, ...most.slice(0, 20)]);
+  assert.throws(
+    () => mint([...most, ...pairs(1)]),
+    (error) => error.code === "render-scope-too-large" && error.status === 413,
+  );
+});
+
 test("a person in hundreds of groups gets a grant that reads with all their groups", async () => {
   // Transitive Entra memberships put staff in hundreds of groups (290 for one production
   // account, 2026-11-25). Before claims version 2 a grant carried at most 64, so every PDF and slide

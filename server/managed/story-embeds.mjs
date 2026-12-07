@@ -43,6 +43,23 @@ export function embedDocumentId(ref) {
 }
 
 /**
+ * The slide id of each directive of `storyInlineReferenceText(text)`, by the directive's index
+ * in `directives` (the parsed directives of that projected text, whose positions are the
+ * source's). A directive on no named slide is null.
+ */
+export function storyDirectiveSlides(text, directives) {
+  const slides = new Map(
+    presentationReferences(text).map((entry) => [entry.line, entry.slide]),
+  );
+  let line = 1,
+    at = 0;
+  return directives.map((directive) => {
+    for (; at < directive.range[0]; at++) if (text[at] === "\n") line++;
+    return slides.get(line) ?? null;
+  });
+}
+
+/**
  * A position-preserving view of actual slide embed directives for the document part resolver.
  * The presentation parser owns notes, fences, front matter and region syntax. Everything but
  * its reference-bearing directive lines is blanked, so save diagnostics retain source ranges

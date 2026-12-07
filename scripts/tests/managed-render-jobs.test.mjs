@@ -224,7 +224,86 @@ test("the reader is bound to an authenticated person and nobody else", async () 
   await reader.manifest({ storyId: STORY, view: "revision-live", actor: BOB });
   assert.equal(service.calls.length, 1);
   assert.equal(service.calls[0].actor, ALICE);
-  assert.deepEqual(Object.keys(reader), ["manifest"]);
+  assert.deepEqual(Object.keys(reader), ["manifest", "placedAssets"]);
+  // DG-575: what the slides place is resolved as the same person, whoever the caller names.
+  const asked = [];
+  const placing = createRequesterReader({
+    requester: ALICE,
+    manifests: service,
+    references: {
+      slideReferences: async (input) => (asked.push(input), []),
+    },
+  });
+  await placing.placedAssets(
+    Object.assign(
+      [{ key: "s-open", page: "slide", entry: slide("s-open"), actor: BOB }],
+      { actor: BOB },
+    ),
+  );
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].actor, ALICE);
+  assert.deepEqual(
+    [asked[0].documentId, asked[0].revisionId],
+    [STORY, STORY_REV],
+  );
+});
+
+test("DG-575: the shared cache never crosses a person who may read a placed chart and one who may not", async () => {
+  const chart = { documentId: LINKED_DOC, revisionId: SECRET_REV };
+  const chartRead = `/api/v1/documents/${LINKED_DOC}/revisions/${SECRET_REV}/snapshot`;
+  // Bob may read the chart on s-open, Alice may not.
+  const references = {
+    slideReferences: async ({ actor }) => [
+      {
+        slide: "s-open",
+        embed: {
+          directive: 0,
+          name: "chart-asset",
+          reference: `ws/${LINKED_DOC}`,
+          ...(actor === BOB
+            ? {
+                status: "draft",
+                target: { ...chart, publicationId: null, kind: "chart" },
+              }
+            : { status: "restricted" }),
+        },
+      },
+    ],
+  };
+  const request = parseRenderJobRequest({
+    kind: "png",
+    storyId: STORY,
+    scenes: ["s-open", "s-end"],
+  });
+  for (const order of [
+    [BOB, ALICE],
+    [ALICE, BOB],
+  ]) {
+    const cache = createMemoryRenderCache();
+    const service = manifestService();
+    for (const [turn, requester] of order.entries()) {
+      const renderer = stubRenderer();
+      await runRenderJob({
+        request,
+        reader: createRequesterReader({
+          requester,
+          manifests: service,
+          references,
+        }),
+        renderer,
+        cache,
+      });
+      // The slide with the chart is drawn for each of them; the slide without one is shared.
+      assert.deepEqual(
+        renderer.drawn.map((d) => d.scene.id),
+        turn === 0 ? ["s-open", "s-end"] : ["s-open"],
+      );
+      assert.equal(
+        renderer.prepared[0].allowlist.allows("GET", chartRead),
+        requester === BOB,
+      );
+    }
+  }
 });
 
 test("the worker cannot read what the requester cannot", async () => {

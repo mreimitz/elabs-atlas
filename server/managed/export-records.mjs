@@ -13,6 +13,7 @@ import { STORY_ID } from "./story-envelope.mjs";
 import { storyStamp } from "./story-stamp.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import {
+  MAX_EXPORT_PARTS,
   exportPartList,
   exportPartSet,
   samePartSet,
@@ -201,46 +202,57 @@ const KEPT_PLACEHOLDER_STATUSES = new Set(["cycle", "too-deep", "over-budget"]);
  * `planRenderPages`), depth 0, named `story`. A drawn scene is `published` with the publication
  * it was read through, or `draft` with its revision when it was read without one; a placeholder
  * page carries only its status (`restricted`, or `cycle`, `too-deep`, `over-budget` as the
- * resolution named it), never an id.
+ * resolution named it), never an id. DG-575: what a slide places (`placed`, the manifest's
+ * `placedAssets`, story-placed-assets.mjs) follows its page at depth 1, and the diagram a placed
+ * scene of another story shows at depth 2. A placed asset the person may not read carries only its
+ * status (`restricted` for a trashed one); a refused scene inside a placed story has no part.
  */
-export function storyPdfParts(plan) {
-  if (!Array.isArray(plan) || plan.length > 2000) throw invalidInput();
-  return plan.map((page) => {
-    if (page.page === "placeholder")
-      return {
-        depth: 0,
-        name: "story",
-        status: KEPT_PLACEHOLDER_STATUSES.has(page.status)
-          ? page.status
-          : "restricted",
-        documentId: null,
-        revisionId: null,
-        publicationId: null,
-      };
-    const entry = page.entry ?? {};
-    let documentId, revisionId;
-    try {
-      documentId = requireUuid(entry.documentId).toLowerCase();
-      revisionId = requireUuid(entry.revisionId).toLowerCase();
-    } catch {
-      throw invalidInput();
-    }
-    let publicationId = null;
-    if (entry.publicationId != null)
-      try {
-        publicationId = requireUuid(entry.publicationId).toLowerCase();
-      } catch {
-        throw invalidInput();
-      }
+export function storyPdfParts(plan, placed = null) {
+  if (!Array.isArray(plan) || plan.length > MAX_EXPORT_PARTS)
+    throw invalidInput();
+  const parts = plan.flatMap((page) => [
+    pagePart(page),
+    ...(placed?.pages.get(page.key)?.parts ?? []),
+  ]);
+  if (parts.length > MAX_EXPORT_PARTS) throw invalidInput();
+  return parts;
+}
+
+function pagePart(page) {
+  if (page.page === "placeholder")
     return {
       depth: 0,
       name: "story",
-      status: publicationId ? "published" : "draft",
-      documentId,
-      revisionId,
-      publicationId,
+      status: KEPT_PLACEHOLDER_STATUSES.has(page.status)
+        ? page.status
+        : "restricted",
+      documentId: null,
+      revisionId: null,
+      publicationId: null,
     };
-  });
+  const entry = page.entry ?? {};
+  let documentId, revisionId;
+  try {
+    documentId = requireUuid(entry.documentId).toLowerCase();
+    revisionId = requireUuid(entry.revisionId).toLowerCase();
+  } catch {
+    throw invalidInput();
+  }
+  let publicationId = null;
+  if (entry.publicationId != null)
+    try {
+      publicationId = requireUuid(entry.publicationId).toLowerCase();
+    } catch {
+      throw invalidInput();
+    }
+  return {
+    depth: 0,
+    name: "story",
+    status: publicationId ? "published" : "draft",
+    documentId,
+    revisionId,
+    publicationId,
+  };
 }
 
 export function createExportRecords(config) {
@@ -512,7 +524,7 @@ export function createExportRecords(config) {
      * a revision, the manifest must be rooted at it, and the record is view `revision` with no
      * publication. Either way in one write transaction with the session rechecked, acknowledged
      * as ungoverned; the audience and customer come from the story revision's front matter; the
-     * record is `pdf`, parts view `live`, and its parts are `storyPdfParts(plan)`. DG-440: in
+     * record is `pdf`, parts view `live`, and its parts are `storyPdfParts(plan, manifest.placedAssets)`. DG-440: in
      * the same transaction the person's read access to every drawn part is decided again
      * (`requireDrawnParts`): a refused part of the story is `not-found`, any other
      * `export-parts-changed`, and nothing is written.
@@ -551,7 +563,7 @@ export function createExportRecords(config) {
       )
         throw new StoreError("not-found");
       const view = draftRevisionId === undefined ? "publication" : "revision";
-      const parts = storyPdfParts(plan);
+      const parts = storyPdfParts(plan, manifest.placedAssets);
       const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
       return c.store.transaction(async (tx) => {
         const state = await c.authenticate(tx, actor);

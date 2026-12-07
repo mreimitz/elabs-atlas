@@ -993,6 +993,8 @@ function composeWith({
   // DG-129: administrator catalog writes publish Public/Catalog documents
   // through the policy-checked content and review services, built below.
   let catalogPublisher = null;
+  // DG-575: the resolution the render jobs ask what a story's slides place.
+  let storySlideReferences = null;
   // The private content engine loader shared by the catalog and the MCP authoring tools.
   const loadEngine =
     seams.loadEngine ?? (() => import("../../.managed/content-engine.mjs"));
@@ -1432,6 +1434,7 @@ function composeWith({
       dependencies.references = referencesAdapter({
         resolution: documentResolution,
       });
+      storySlideReferences = documentResolution;
       // DG-288 story session manifest: a story resolved for the reader over
       // the same policy-checked source selection, nothing stored.
       dependencies.storyManifests = storyManifestAdapter({
@@ -2364,6 +2367,7 @@ function composeWith({
       if (dependencies.storyManifests)
         dependencies.storyExports = createStoryExports({
           manifests: dependencies.storyManifests,
+          references: storySlideReferences,
           presentationContracts: dependencies.presentationContracts,
           renderGrants: dependencies.renderGrants,
           renderService: dependencies.renderService,

@@ -5,9 +5,14 @@
 // Adapted from a sibling project's guard-secrets hook.
 // It also blocks proof runs started without the test supervisor's mark (lib/proof-runs.mjs):
 // this is the one Bash hook every running session already has loaded, so the rule reached
-// all of them at once (2026-11-01).
+// all of them at once (2026-11-01). For the same reason it blocks starting a cached browser build
+// the installed Playwright does not expect (lib/browser-builds.mjs, 2026-12-07).
 // exit 2 = block, with the reason on stderr for the agent to read.
 import fs from "node:fs";
+import {
+  browserBuildRefusal,
+  mismatchedBrowserBuild,
+} from "./lib/browser-builds.mjs";
 import { proofRunRefusal, unmarkedProofRun } from "./lib/proof-runs.mjs";
 
 let data;
@@ -23,6 +28,15 @@ if (typeof cmd !== "string" || !cmd) process.exit(0);
 const proofRun = unmarkedProofRun(cmd);
 if (proofRun) {
   process.stderr.write(proofRunRefusal(proofRun));
+  process.exit(2);
+}
+
+const browserBuild = mismatchedBrowserBuild(cmd, {
+  cwd: data.cwd ?? process.cwd(),
+  projectDir: process.env.CLAUDE_PROJECT_DIR ?? process.cwd(),
+});
+if (browserBuild) {
+  process.stderr.write(browserBuildRefusal(browserBuild));
   process.exit(2);
 }
 

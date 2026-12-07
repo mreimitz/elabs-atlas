@@ -35,7 +35,8 @@ import {
   singularNoun,
 } from "../spec/chart-card-values.mjs";
 import { chartForm } from "../spec/chart-schema.mjs";
-import { PART_SPANS, SHEET_WIDTHS } from "./chart-sheet-model.mjs";
+import { resolveChartState } from "../spec/chart-values.mjs";
+import { PART_SPANS, SHEET_WIDTHS, sheetFocus } from "./chart-sheet-model.mjs";
 
 /** A card narrower than this, in pixels, takes its compact arrangement. */
 export const CARD_COMPACT_BELOW = 304;
@@ -1041,7 +1042,8 @@ export function cardModel(card, measure, view, chart = { options: {} }) {
 /**
  * The sheet of a card chart at a width. A phone stacks every part and leaves out the parts
  * hidden on a phone; a text column puts the narrow cards two to a row and gives every other
- * part the whole row; the full width honours each part's own width.
+ * part the whole row; the full width honours each part's own width. A step (`options.step`)
+ * changes only which part is in focus.
  */
 export function chartCardSheetModel(chart, options = {}) {
   const width = Object.hasOwn(SHEET_WIDTHS, options.width ?? "")
@@ -1131,5 +1133,6 @@ export function chartCardSheetModel(chart, options = {}) {
       ),
     ],
     parts,
+    focus: sheetFocus(resolveChartState(chart, options.step).focus, parts),
   };
 }

@@ -163,14 +163,22 @@ const common = {
   },
 };
 
-const step = (properties) => ({
+/** The steps; `state` holds what a drawn chart's step changes besides the part in focus. */
+const steps = (state) => ({
   type: "array",
   maxItems: CHART_LIMITS.steps,
   items: record(["id"], {
     id: ref("id"),
     title: label,
     narration: { type: "string", maxLength: CHART_LIMITS.narration },
-    ...properties,
+    state: record([], {
+      ...state,
+      focus: {
+        ...ref("id"),
+        description:
+          "The ID of the part that stands out at this step; the other parts are dimmed.",
+      },
+    }),
   }),
 });
 
@@ -290,12 +298,10 @@ const drawnChart = {
       ),
       "What differs from the automatic arrangement in a text column (`column`) and on a `phone`. The lists hold part IDs, and a part stands for its whole row: `order` the order of the rows, `beside` the rows kept side by side, `stacked` the rows put one under the other.",
     ),
-    steps: step({
-      state: record([], {
-        marks: { type: "array", items: ref("id") },
-        emphasis,
-        panels: { anyOf: [{ const: "off" }, panels] },
-      }),
+    steps: steps({
+      marks: { type: "array", items: ref("id") },
+      emphasis,
+      panels: { anyOf: [{ const: "off" }, panels] },
     }),
     design: common.design,
   },
@@ -402,7 +408,7 @@ const cardChart = {
         ],
       },
     },
-    steps: step({}),
+    steps: steps({}),
     design: common.design,
   },
 };

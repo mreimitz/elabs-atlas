@@ -41,10 +41,11 @@
  *   parts:                          # required; at least one card
  *     - { id: on-time-card, kind: card, measure: on-time, title?, sentence?, width?, phone? }
  *     - { id: note, kind: text, text: "…", width?, phone? }
- *   steps: [{ id, title?, narration? }]
+ *   steps: [{ id, title?, narration?, state?: { focus?: <part id> } }]
  *   design: {}
  *
- * A card form has no `encoding`, `panels`, `marks` or `emphasis`, and a step has no `state`.
+ * A card form has no `encoding`, `panels`, `marks` or `emphasis`, and a step's `state` holds only
+ * `focus`, the part that stands out while the others are dimmed.
  * The normalized chart still carries them empty (`encoding.y` is `[]`), so code written for a
  * drawn form finds no series instead of failing.
  *
@@ -758,7 +759,7 @@ function checkParts(report, t, form, parts, ids, known) {
   return cards;
 }
 
-function checkSteps(report, t, steps, ids) {
+function checkSteps(report, t, steps, ids, parts) {
   if (!t.checkList(report, steps, ["steps"], "`steps`")) return;
   if (steps.length > CHART_LIMITS.steps)
     report.add(
@@ -770,12 +771,6 @@ function checkSteps(report, t, steps, ids) {
   for (const [index, step] of steps.slice(0, CHART_LIMITS.steps).entries()) {
     const at = ["steps", index];
     if (!t.checkRecord(report, step, at, "A step")) continue;
-    if (Object.hasOwn(step, "state"))
-      report.add(
-        "unknown-prop",
-        [...at, "state"],
-        "A step of a card form has no `state`: there are no marks, emphasis or panels to change.",
-      );
     t.checkKeys(report, step, at, ["id", "title", "narration", "state"]);
     if (t.requireKeys(report, step, at, ["id"]))
       t.claimId(report, ids, step.id, [...at, "id"], "a step");
@@ -785,6 +780,12 @@ function checkSteps(report, t, steps, ids) {
       t.checkText(report, step.narration, [...at, "narration"], {
         limit: "narration",
       });
+    const { state } = step;
+    const stateAt = [...at, "state"];
+    if (isMissing(state) || !t.checkRecord(report, state, stateAt, "`state`"))
+      continue;
+    t.checkKeys(report, state, stateAt, ["focus"]);
+    t.checkFocus(report, state.focus, [...stateAt, "focus"], parts);
   }
 }
 
@@ -1051,7 +1052,8 @@ export function checkCardChart(report, value, t) {
   const cards = isMissing(value.parts)
     ? []
     : checkParts(report, t, form, value.parts, ids, known);
-  if (!isMissing(value.steps)) checkSteps(report, t, value.steps, ids);
+  if (!isMissing(value.steps))
+    checkSteps(report, t, value.steps, ids, value.parts);
   if (!isMissing(value.design)) t.checkDesign(report, value.design);
 
   // Roles are checked on sound parts only: a broken measure has its own diagnostics.
@@ -1169,7 +1171,12 @@ export function normalizeCardChart(value, base) {
     id: step.id,
     title: step.title ?? "",
     narration: step.narration ?? "",
-    state: { marks: null, emphasis: null, panels: null },
+    state: {
+      marks: null,
+      emphasis: null,
+      panels: null,
+      focus: step.state?.focus ?? null,
+    },
   }));
   return {
     chart: CHART_VERSION,
@@ -1249,6 +1256,7 @@ export function cardChartSource(chart, data) {
       id: step.id,
       ...(step.title ? { title: step.title } : {}),
       ...(step.narration ? { narration: step.narration } : {}),
+      ...(step.state.focus ? { state: { focus: step.state.focus } } : {}),
     }));
   if (chart.design !== null) out.design = chart.design;
   return out;

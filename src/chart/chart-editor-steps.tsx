@@ -1,12 +1,10 @@
 /**
  * DG-555: the walkthrough of a chart, as a numbered line of steps under the sheet. Choosing a
  * step shows the chart in that step's state; "add" makes a step from what the sheet shows now.
- * The chosen step is renamed in the inspector; here it is moved and removed. A key-figure card
- * chart has nothing a step could change, so the line says its steps are words only.
+ * The chosen step is renamed in the inspector; here it is moved and removed.
  */
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
-import { isCardChart } from "../spec/chart-card-source.mjs";
 import type { Chart } from "../spec/chart-source.mjs";
 import * as edits from "./chart-edit.mjs";
 import type { ApplyEdit } from "./chart-editor-inspector";
@@ -38,8 +36,6 @@ export function ChartStepLine({
     });
     if (!refused && added) onStep(added);
   };
-  // A card chart has no marks or emphasis for a step to change: its steps are words only.
-  const cards = isCardChart(chart);
   return (
     <nav
       aria-label="Walkthrough"
@@ -77,20 +73,13 @@ export function ChartStepLine({
         ))}
       </ol>
       <IconButton
-        label={
-          cards ? "Add a step" : "Add a step from the chart as it looks now"
-        }
+        label="Add a step from the chart as it looks now"
         icon={<Plus aria-hidden="true" />}
         variant="ghost"
         size="icon-sm"
         data-step-add=""
         onClick={add}
       />
-      {cards ? (
-        <span data-step-cards="" className="text-xs text-muted-foreground">
-          A step adds a title and a narration. The cards stay the same.
-        </span>
-      ) : null}
       {index >= 0 && stepId ? (
         <span className="ms-auto flex items-center gap-1">
           <IconButton

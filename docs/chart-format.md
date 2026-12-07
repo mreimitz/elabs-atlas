@@ -25,7 +25,8 @@ drawn forms.
 
 **Editing.** A person who may save a chart edits it on its own page: the chart, its data and its
 source, with settings for the encoding, the drawing and the selected series or axis. The MCP tool
-and the API change the same text. The chart block inside a document is a different, older format
+and the API change the same text; the tool's `operations` apply the editor's own edits to parts,
+rows, texts, narrow sizes and steps (`server/managed/chart-operations.mjs`). The chart block inside a document is a different, older format
 and keeps its own dialog until it is converted.
 
 **Placing a chart in a document.** A Markdown document places a saved chart with the leaf
@@ -337,6 +338,9 @@ Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that s
 - `marks`: the list of mark IDs shown. Absent: all marks. `[]`: none.
 - `emphasis`: an emphasis mapping as above.
 - `panels`: a panels mapping as above, or `off` for one chart.
+- `focus`: the ID of the one part the step is about. The sheet dims the other parts and marks this
+  one as current. Nothing is dimmed when the part is hidden at the size shown or is the only one.
+  An ID that is not a part is `unknown-reference` at `steps[n].state.focus`.
 
 A step may keep the rule `furthest-below-reference` while hiding the reference line; nothing is
 emphasised in that step.
@@ -422,8 +426,8 @@ number.
 
 `chartFigure(chart, name, { step? })` returns the `{ value, label }` of a figure part, the value
 with the unit of the first `y` column; `value` is `null` when it cannot be computed.
-`chartPanels` returns the panel names in drawing order, `resolveChartState` the marks, emphasis
-and panels of one step.
+`chartPanels` returns the panel names in drawing order, `resolveChartState` the marks, emphasis,
+panels and focus of one step.
 
 ## Limits
 
@@ -477,7 +481,7 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number  |
 | `bad-encoding`         | a column used twice, or several `y` columns together with a `series` column     |
 | `bad-parts`            | no `chart` part                                                                 |
-| `unknown-reference`    | a series, an x value or a mark ID that the chart does not have                  |
+| `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have       |
 | `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line           |
 | `unknown-placeholder`  | a placeholder name the chart cannot fill                                        |
 | `unsafe-design`        | markup, script text or a prototype key in `design`                              |
@@ -538,7 +542,7 @@ what the chart's form reads. Edited as text, in the Data tab or the source: the 
 measure reads (`series`, `labels`, `records`, the `series` of a baseline), `accumulates`,
 `bands`, `normal`, the options that name a baseline or measures (`target`, `compare`,
 `reference`, `satellites`), `statusLabels`, and adding or removing a measure. A step of a card
-chart is its title and narration; it changes nothing on the cards.
+chart is its title, its narration and the card or text in focus.
 
 The modules are `src/spec/chart-card-schema.mjs` (constants, options and values of each form,
 the default sentences), `src/spec/chart-card-source.mjs` (validate, normalize, write; reached
@@ -603,8 +607,8 @@ The card states: "Orders shipped is 6,300 on day 62 of 92, 68% of Quarter target
 ### Fields of a card chart
 
 `chart`, `title`, `form`, `data`, `text`, `steps` and `design` are as in every chart. A card
-chart has no `encoding`, `panels`, `marks` or `emphasis` (`unknown-prop`), and a step has a
-`title` and a `narration` but no `state`. It adds:
+chart has no `encoding`, `panels`, `marks` or `emphasis` (`unknown-prop`), and the
+`state` of a step takes `focus` only. It adds:
 
 | Key        | Required | Meaning                                                         |
 | ---------- | -------- | --------------------------------------------------------------- |

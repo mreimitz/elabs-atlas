@@ -194,12 +194,13 @@ test("a placeholder with no value stays as written and is reported once", () => 
   );
 });
 
-test("a step is a state of the chart: marks, emphasis and panels", () => {
+test("a step is a state of the chart: marks, emphasis, panels and focus", () => {
   const chart = sample();
   assert.deepEqual(resolveChartState(chart), {
     marks: chart.marks,
     emphasis: chart.emphasis,
     panels: chart.panels,
+    focus: null,
   });
   assert.deepEqual(
     resolveChartState(chart, "no-such-step"),

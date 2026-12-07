@@ -48,6 +48,8 @@ import {
 } from "./chart-sheet-frame";
 import { SheetColourKey, SheetFigure } from "./chart-sheet-linked";
 import {
+  DIMMABLE,
+  focusMark,
   isSheetSelected,
   SHEET_INK,
   SHEET_SELECTED_RING,
@@ -186,6 +188,7 @@ export function ChartSheet(props: ChartSheetProps) {
     >
       <ChartCardSheet
         chart={chart}
+        stepId={props.stepId}
         width={props.width}
         selected={props.selected}
         onSelect={props.onSelect}
@@ -417,7 +420,8 @@ function DrawnChartSheet({
               data-part="chart-figure"
               data-part-id={part.id}
               data-emphasised={part.emphasised ? "" : undefined}
-              className="min-w-0"
+              {...focusMark(model.focus, part.id)}
+              className={`min-w-0 ${DIMMABLE}`}
               style={spanOf(part)}
             >
               <SheetFigure
@@ -433,7 +437,8 @@ function DrawnChartSheet({
               key={part.id}
               data-part="chart-text"
               data-part-id={part.id}
-              className="min-w-0 text-sm leading-[21px]"
+              {...focusMark(model.focus, part.id)}
+              className={`min-w-0 text-sm leading-[21px] ${DIMMABLE}`}
               style={spanOf(part)}
             >
               {editing("part", part.id) ? (
@@ -462,7 +467,8 @@ function DrawnChartSheet({
               data-small={part.small ? "" : undefined}
               data-series={part.series ?? undefined}
               data-selected={chartOn(part.id) ? "" : undefined}
-              className="min-w-0 rounded-sm"
+              {...focusMark(model.focus, part.id)}
+              className={`min-w-0 rounded-sm ${DIMMABLE}`}
               style={{
                 ...spanOf(part),
                 boxShadow: chartOn(part.id) ? SHEET_SELECTED_RING : undefined,

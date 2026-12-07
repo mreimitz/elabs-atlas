@@ -49,6 +49,8 @@ import {
   SheetFooter,
 } from "./chart-sheet-frame";
 import {
+  DIMMABLE,
+  focusMark,
   isSheetSelected,
   SHEET_INK,
   SHEET_SELECTED_RING,
@@ -59,6 +61,8 @@ import { useSheetWidth } from "./use-sheet-width";
 
 export interface ChartCardSheetProps {
   chart: CardChart;
+  /** The step of the walkthrough drawn; null or absent for the chart as authored. */
+  stepId?: string | null;
   width?: SheetWidth;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
@@ -319,6 +323,7 @@ function Card({
 
 export function ChartCardSheet({
   chart,
+  stepId = null,
   width,
   selected,
   onSelect,
@@ -328,8 +333,13 @@ export function ChartCardSheet({
 }: ChartCardSheetProps) {
   const [sheetRef, size] = useSheetWidth(width);
   const model = useMemo(
-    () => chartCardSheetModel(chart, { width: size, heading: !hideHeading }),
-    [chart, size, hideHeading],
+    () =>
+      chartCardSheetModel(chart, {
+        width: size,
+        heading: !hideHeading,
+        step: stepId,
+      }),
+    [chart, size, hideHeading, stepId],
   );
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
@@ -392,7 +402,8 @@ export function ChartCardSheet({
             <div
               key={part.id}
               data-part-id={part.id}
-              className="min-w-0"
+              {...focusMark(model.focus, part.id)}
+              className={`min-w-0 ${DIMMABLE}`}
               style={span(part.span)}
             >
               <Card
@@ -412,7 +423,8 @@ export function ChartCardSheet({
               key={part.id}
               data-part="chart-text"
               data-part-id={part.id}
-              className="min-w-0 text-sm leading-[21px]"
+              {...focusMark(model.focus, part.id)}
+              className={`min-w-0 text-sm leading-[21px] ${DIMMABLE}`}
               style={span(part.span)}
             >
               <SheetThing kind="part" id={part.id} block {...select}>

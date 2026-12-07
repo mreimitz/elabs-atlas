@@ -57,7 +57,7 @@
  *         # the stacked ones
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
- *         panels?: <panels> | off } }
+ *         panels?: <panels> | off, focus?: <part id> } }
  *   design: { … }                 # plain data handed to the drawing library; see below
  *
  * Cells: a number cell is a finite number or empty (null, a gap); a text cell is text; a date
@@ -67,7 +67,8 @@
  * one ID space (`ID_PATTERN`). A headline, a subheader, a note, the description and a text part
  * may hold value placeholders (`CHART_PLACEHOLDERS`, written `{below.count}`); an unknown one is
  * refused.
- * `state.marks` lists the marks a step shows (absent: all of them). `design` is passed through
+ * `state.marks` lists the marks a step shows (absent: all of them); `state.focus` names the one
+ * part that stands out while the others are dimmed (absent: none). `design` is passed through
  * as written and never interpreted here: mappings, lists, text, numbers and booleans only, at
  * most `CHART_LIMITS.designDepth` deep and `CHART_LIMITS.design` bytes as JSON, no markup, no
  * script text and no prototype keys. Anchors, aliases, explicit tags and several documents are
@@ -1026,7 +1027,22 @@ function checkSizes(report, sizes, parts) {
   }
 }
 
-function checkSteps(report, steps, ids, table, drawn, markKinds) {
+/** DG-562: the part a step puts in focus, in a drawn and in a card chart. */
+function checkFocus(report, focus, at, parts) {
+  if (isMissing(focus)) return;
+  if (typeof focus !== "string")
+    report.add(
+      "wrong-type",
+      at,
+      `A part ID is expected here; found ${describe(focus)}.`,
+    );
+  else if (
+    !(Array.isArray(parts) ? parts : []).some((part) => part?.id === focus)
+  )
+    report.add("unknown-reference", at, `The chart has no part \`${focus}\`.`);
+}
+
+function checkSteps(report, steps, ids, table, drawn, markKinds, parts) {
   if (!checkList(report, steps, ["steps"], "`steps`")) return;
   overLimit(report, steps.length, ["steps"], "steps", "steps");
   for (const [index, step] of steps.slice(0, CHART_LIMITS.steps).entries()) {
@@ -1045,7 +1061,8 @@ function checkSteps(report, steps, ids, table, drawn, markKinds) {
     const stateAt = [...at, "state"];
     if (!checkRecord(report, step.state, stateAt, "`state`")) continue;
     const state = step.state;
-    checkKeys(report, state, stateAt, ["marks", "emphasis", "panels"]);
+    checkKeys(report, state, stateAt, ["marks", "emphasis", "panels", "focus"]);
+    checkFocus(report, state.focus, [...stateAt, "focus"], parts);
     if (
       !isMissing(state.marks) &&
       checkList(report, state.marks, [...stateAt, "marks"], "`marks`")
@@ -1161,6 +1178,7 @@ const CARD_TOOLS = {
   checkKeys,
   requireKeys,
   checkRecord,
+  checkFocus,
   checkList,
   checkText,
   checkEnum,
@@ -1251,7 +1269,7 @@ export function validateChart(value) {
   if (!isMissing(value.parts)) checkParts(report, value.parts, ids, drawn);
   if (!isMissing(value.sizes)) checkSizes(report, value.sizes, value.parts);
   if (!isMissing(value.steps))
-    checkSteps(report, value.steps, ids, table, drawn, markKinds);
+    checkSteps(report, value.steps, ids, table, drawn, markKinds, value.parts);
   if (!isMissing(value.design)) checkDesign(report, value.design);
   return report.items;
 }
@@ -1376,6 +1394,7 @@ export function normalizeChart(value) {
           : state.panels === "off"
             ? "off"
             : normalPanels(state.panels),
+        focus: state.focus ?? null,
       },
     };
   });
@@ -1548,6 +1567,7 @@ export function serializeChart(chart) {
       if (step.state.emphasis !== null)
         state.emphasis = plainEmphasis(step.state.emphasis);
       if (step.state.panels !== null) state.panels = step.state.panels;
+      if (step.state.focus !== null) state.focus = step.state.focus;
       return {
         id: step.id,
         ...(step.title ? { title: step.title } : {}),

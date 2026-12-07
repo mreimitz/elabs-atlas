@@ -869,6 +869,55 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
       ).rows[0].kind;
       assert.equal(kind, "mcp", "an MCP save is marked as one");
 
+      // DG-562: operations change parts and steps by ID and leave the other lines as they were.
+      const before = await tool(author, { verb: "read", documentId: id });
+      const change = {
+        verb: "write",
+        documentId: id,
+        etag: before.value.etag,
+        expectedRevisionId: before.value.headRevisionId,
+      };
+      const operations = [
+        {
+          op: "addPart",
+          part: { kind: "text", id: "why", text: "A strike closed the port." },
+          row: 1,
+        },
+        {
+          op: "addStep",
+          step: { id: "step-why", title: "Why it fell", focus: "why" },
+        },
+      ];
+      const missing = await tool(author, {
+        ...change,
+        operations: [...operations, { op: "removePart", id: "nowhere" }],
+      });
+      assert.equal(missing.ok, false, JSON.stringify(missing.value));
+      assert.equal(
+        await revisionCount(id),
+        2,
+        "one refused operation stores none of them",
+      );
+      const trial = await tool(author, { ...change, operations, dryRun: true });
+      assert.equal(trial.ok, true, JSON.stringify(trial.value));
+      assert.equal(await revisionCount(id), 2, "a dry run stores nothing");
+      const changed = await tool(author, { ...change, operations });
+      assert.equal(changed.ok, true, JSON.stringify(changed.value));
+      assert.equal(await revisionCount(id), 3);
+      const stored = await headText(id);
+      const { chart } = loadChart(stored);
+      assert.ok(chart.parts.some((part) => part.id === "why"));
+      assert.equal(
+        chart.steps.find((step) => step.id === "step-why").state.focus,
+        "why",
+      );
+      const lines = new Set(stored.split("\n"));
+      assert.deepEqual(
+        next.split("\n").filter((line) => !lines.has(line)),
+        [],
+        "every line of the chart before is still there",
+      );
+
       // A stale write names nothing new and stores nothing.
       const stale = await tool(author, {
         verb: "write",
@@ -882,7 +931,7 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
         ["precondition-failed", "conflict"].includes(stale.value.code),
         JSON.stringify(stale.value),
       );
-      assert.equal(await revisionCount(id), 2);
+      assert.equal(await revisionCount(id), 3);
 
       // A revision the chart does not hold is the same conflict, naming the live one.
       const live = await tool(author, { verb: "read", documentId: id });

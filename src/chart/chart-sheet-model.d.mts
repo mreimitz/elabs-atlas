@@ -197,6 +197,8 @@ export interface ChartSheetModel {
   /** Every placeholder shown that has no value in the chart as authored. */
   unresolved: string[];
   parts: SheetPart[];
+  /** DG-562: the part the step puts in focus, while it is shown beside others; else null. */
+  focus: string | null;
   /** DG-562: the series that keep one colour in every part; null when colours are not linked. */
   linked: {
     series: (LinkedSeries & { tone: SheetTone })[];
@@ -254,6 +256,10 @@ export declare function partChart(
   chart: Chart,
   part: { id: string; width: string; form?: string; series?: string },
 ): Chart;
+export declare function sheetFocus(
+  focus: string | null,
+  parts: readonly { id: string }[],
+): string | null;
 export declare function chartSheetModel(
   chart: Chart,
   options?: ChartSheetOptions,

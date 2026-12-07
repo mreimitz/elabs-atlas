@@ -446,6 +446,13 @@ function buildPanel({
   };
 }
 
+/**
+ * DG-562: the part a step puts in focus, or null when nothing is to be dimmed: the part is hidden
+ * at this size, or it is the only one shown.
+ */
+export const sheetFocus = (focus, parts) =>
+  parts.length > 1 && parts.some((part) => part.id === focus) ? focus : null;
+
 /** The model of a chart sheet: everything the component draws, at one step and one width. */
 export function chartSheetModel(chart, options = {}) {
   const width = Object.hasOwn(SHEET_WIDTHS, options.width ?? "")
@@ -681,6 +688,7 @@ export function chartSheetModel(chart, options = {}) {
     logo: chart.text.logo?.show === true,
     unresolved,
     parts,
+    focus: sheetFocus(state.focus, parts),
     linked:
       linked === null
         ? null

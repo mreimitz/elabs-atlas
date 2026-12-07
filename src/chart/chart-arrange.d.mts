@@ -5,6 +5,9 @@ import type { NewPartKind } from "./chart-edit.mjs";
 
 export { partRows, rowHeight } from "../spec/chart-schema.mjs";
 export declare const NEW_PART_KINDS: readonly NewPartKind[];
+export declare const NEW_PART_WIDTHS: Readonly<
+  Record<NewPartKind, { row: PartWidth; beside: PartWidth }>
+>;
 
 /** A row of its own above row `row`, or in row `row` before its part number `at`. */
 export type PartPlace =

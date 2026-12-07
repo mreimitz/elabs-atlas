@@ -331,9 +331,11 @@ export interface ChartCardSheetModel {
   period: string;
   unresolved: string[];
   parts: CardSheetPart[];
+  /** The part the step puts in focus, while it is shown beside others; else null. */
+  focus: string | null;
 }
 export declare function chartCardSheetModel(
   chart: CardChart,
   /** `heading: false` leaves the headline and the subheader out (a placement hides them). */
-  options?: { width?: SheetWidth; heading?: boolean },
+  options?: { width?: SheetWidth; heading?: boolean; step?: string | null },
 ): ChartCardSheetModel;

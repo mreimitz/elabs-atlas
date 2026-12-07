@@ -537,7 +537,7 @@ export function smallChartSeries(chart) {
 
 /** The chart with this list of parts (chart-arrange.mjs works it out). */
 export const setParts = (chart, parts) =>
-  finish(tidySizes({ ...clone(chart), parts: clone(parts) }));
+  finish(tidyParts({ ...clone(chart), parts: clone(parts) }));
 
 /**
  * A new part. A figure (`newPart` picks its value) goes before the chart; a
@@ -589,7 +589,7 @@ export function removePart(chart, id) {
   const charts = next.parts.filter((part) => part.kind === "chart");
   if (!next.parts.some((part) => part.kind === "text") && charts.length === 1)
     charts[0].width = "full";
-  return finish(tidySizes(next));
+  return finish(tidyParts(next));
 }
 
 /** The part moved `by` places in reading order (-1 earlier, 1 later), kept inside the list. */
@@ -662,12 +662,14 @@ function putSizeList(next, size, name, ids) {
 }
 
 /**
- * After parts were removed or arranged, in a copy: no list names a part that is gone, and the
- * charts are shown again at a size where every one of them would be hidden.
+ * After parts were removed or arranged, in a copy: no list and no step names a part that is
+ * gone, and the charts are shown again at a size where every one of them would be hidden.
  */
-function tidySizes(next) {
-  if (isCardChart(next)) return next;
+function tidyParts(next) {
   const ids = new Set(next.parts.map((part) => part.id));
+  for (const { state } of next.steps)
+    if (!ids.has(state.focus)) state.focus = null;
+  if (isCardChart(next)) return next;
   const charts = next.parts.filter((part) => part.kind === "chart");
   for (const size of CHART_SIZES) {
     for (const [name, list] of Object.entries(next.sizes?.[size] ?? {}))
@@ -754,8 +756,8 @@ export function resetSize(chart, size) {
 // ---------------------------------------------------------------- steps
 
 /**
- * What shows now, as a step's state: the marks, the emphasis and the panels of a step, or of
- * the chart as authored when `stepId` names none.
+ * What shows now, as a step's state: the marks, the emphasis, the panels and the part in focus of
+ * a step, or of the chart as authored when `stepId` names none.
  */
 export function shownState(chart, stepId = null) {
   const state = resolveChartState(chart, stepId);
@@ -763,6 +765,7 @@ export function shownState(chart, stepId = null) {
     marks: state.marks.map((mark) => mark.id),
     emphasis: clone(state.emphasis),
     panels: state.panels === null ? "off" : clone(state.panels),
+    focus: state.focus,
   };
 }
 
@@ -787,18 +790,19 @@ function storedState(chart, state) {
       (panels === "off" ? chart.panels === null : same(panels, chart.panels))
         ? null
         : panels,
+    focus: state.focus ?? null,
   };
 }
 
 /**
  * A new step that shows `state` (from `shownState`: what shows now), after the step `after`, or
- * last. `title` names it; without one it is "Step n".
+ * last. `title` names it; without one it is "Step n". `id` is its ID; without one it is a free one.
  */
 export function addStep(chart, state, options = {}) {
   const next = clone(chart);
   const at = chart.steps.findIndex((step) => step.id === options.after);
   const step = {
-    id: freeId(chart, "step"),
+    id: options.id ?? freeId(chart, "step"),
     title: options.title ?? `Step ${chart.steps.length + 1}`,
     narration: options.narration ?? "",
     state: storedState(chart, state),
@@ -827,7 +831,7 @@ export const setStepNarration = (chart, id, narration) =>
     step.narration = String(narration);
   });
 
-/** The step shows `state` (from `shownState`, or any of `marks`, `emphasis`, `panels`). */
+/** The step shows `state` (from `shownState`, or any of `marks`, `emphasis`, `panels`, `focus`). */
 export const setStepState = (chart, id, state) =>
   withStep(chart, id, (step) => {
     const shown = shownState(chart, id);

@@ -40,7 +40,7 @@ export const NEW_PART_KINDS = Object.freeze([
   "small-chart",
 ]);
 /** The width a new part starts with: in a row of its own, and beside another part. */
-const NEW_WIDTHS = Object.freeze({
+export const NEW_PART_WIDTHS = Object.freeze({
   figure: { row: "quarter", beside: "quarter" },
   text: { row: "full", beside: "third" },
   chart: { row: "full", beside: "half" },
@@ -264,7 +264,7 @@ export function addPlaces(chart) {
 
 /** The parts with a new one of `kind` at `place`, and its ID; null when it cannot land there. */
 export function addedParts(chart, place, kind) {
-  const part = newPart(chart, kind, NEW_WIDTHS[kind][place.kind]);
+  const part = newPart(chart, kind, NEW_PART_WIDTHS[kind][place.kind]);
   const parts = landPart(chart.parts, place, part);
   return parts && { parts, id: part.id };
 }

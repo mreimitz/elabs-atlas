@@ -81,3 +81,17 @@ export const SHEET_FOOTER_STYLE = {
 
 /** The ring of a selected thing. */
 export const SHEET_SELECTED_RING = "0 0 0 2px var(--foreground)";
+
+/**
+ * DG-562: what the element of a part says when a step puts one part in focus: the others are
+ * dimmed as a series outside a highlight is. Without a focus, nothing.
+ */
+export const focusMark = (focus: string | null, id: string) =>
+  focus === null
+    ? {}
+    : focus === id
+      ? { "data-focus": "on", "aria-current": true }
+      : { "data-focus": "dimmed" };
+/** The class of a part that a step can dim. */
+export const DIMMABLE =
+  "transition-opacity duration-300 motion-reduce:transition-none data-[focus=dimmed]:opacity-30";

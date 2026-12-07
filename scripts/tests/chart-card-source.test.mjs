@@ -218,7 +218,7 @@ test("a card chart keeps the envelope of a chart", () => {
   assert.equal(chart.options.atRiskDays, 5);
 });
 
-test("steps of a card chart carry a title and narration, no state", () => {
+test("steps of a card chart carry a title and narration, and no marks", () => {
   const source = parse(CHART_CARD_STARTERS.pace);
   source.steps = [
     { id: "first", title: "Where we are", narration: "Two of three on pace." },
@@ -231,10 +231,10 @@ test("steps of a card chart carry a title and narration, no state", () => {
   refuses(
     "pace",
     (s) => {
-      s.steps = [{ id: "first", title: "One", state: { focus: [] } }];
+      s.steps = [{ id: "first", title: "One", state: { marks: [] } }];
     },
     "unknown-prop",
-    "steps[0].state",
+    "steps[0].state.marks",
   );
 });
 

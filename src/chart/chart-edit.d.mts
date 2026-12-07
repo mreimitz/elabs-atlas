@@ -68,6 +68,8 @@ export interface StepShown {
   marks: string[];
   emphasis: ChartEmphasis;
   panels: ChartPanels | "off";
+  /** DG-562: the part in focus; null for none. */
+  focus: string | null;
 }
 export interface PastedTable {
   columns: ChartColumn[] | null;
@@ -181,7 +183,12 @@ export declare function shownState(
 export declare function addStep(
   chart: Chart,
   state: Partial<StepShown>,
-  options?: { after?: string | null; title?: string; narration?: string },
+  options?: {
+    after?: string | null;
+    title?: string;
+    narration?: string;
+    id?: string;
+  },
 ): ChartEditResult;
 export declare function renameStep(
   chart: Chart,

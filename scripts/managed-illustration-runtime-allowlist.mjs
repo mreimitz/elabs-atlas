@@ -3,7 +3,8 @@
  * illustrationFiles comes from the repository's reviewed native import closure;
  * sharedFiles (DG-447) is the shared spec set the build stages for the managed
  * server (sharedSpecRuntimeFiles): src/spec/ and src/themes/ modules, in folders
- * too, the toolkit's palette data and (DG-476) the figure display grammar. The tree holds exactly their union: any other
+ * too, the toolkit's palette data, (DG-476) the figure display grammar and (DG-562) the chart
+ * editor's pure edits in src/chart/. The tree holds exactly their union: any other
  * file or directory under src/ is refused.
  */
 export function assertIllustrationRuntimeTree(
@@ -26,7 +27,7 @@ export function assertIllustrationRuntimeTree(
   for (const file of sharedFiles)
     assert.match(
       file,
-      /^src\/(?:(?:spec|themes)(?:\/[a-z0-9-]+)*|illustration\/(?:kit|figure))\/[a-z0-9-]+\.mjs$/,
+      /^src\/(?:(?:spec|themes)(?:\/[a-z0-9-]+)*|chart|illustration\/(?:kit|figure))\/[a-z0-9-]+\.mjs$/,
     );
   const expectedFiles = [...new Set([...illustrationFiles, ...sharedFiles])];
   const expectedDirectories = new Set(["src"]);

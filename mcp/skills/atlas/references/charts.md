@@ -68,9 +68,11 @@ forms are drawn as cards.
    person chose; the default is the top of their Personal area. A create in a Public folder lands
    in Personal, and a write to a Public chart saves a Personal copy, unless the person confirmed
    `editLive: true` (Public is live at once; see [the skill](../SKILL.md)).
-6. `read` the chart for its `etag` and `headRevisionId`, change the whole text, `validate`, then
-   `write` with `etag`, `expectedRevisionId` (the `headRevisionId` of that read) and a short
-   `summary`. `dryRun: true` checks the save without writing. A `precondition-failed` or
+6. `read` the chart for its `etag` and `headRevisionId`, then `write` with `etag`,
+   `expectedRevisionId` (the `headRevisionId` of that read), a short `summary` and either
+   `operations` (parts, rows, texts, narrow sizes and steps; see "Change a saved chart") or the
+   whole changed `text` (anything else; `validate` it first). `dryRun: true` checks the save
+   without writing. A `precondition-failed` or
    `conflict` names the current revision: read again, apply the change to that text, write again.
 7. To show the chart inside a Markdown document, place it there with
    `::chart-asset{ref=ws/<chart id>}` ([documents](documents.md)); the document pins the
@@ -179,8 +181,8 @@ Rules worth knowing:
   a figure of one series, share one colour per series and one colour key, and a reader can point
   at a date or highlight a series in all of them at once. Do not set colours or a legend for this.
 - `steps`: at most 30, each `{id, title?, narration?, state?}`; `state` sets the `marks` shown
-  (absent: all, `[]`: none), the `emphasis` and the `panels` (or `off`) for that step only. Three
-  to five steps are usually enough: the overview, the yardstick, the answer.
+  (absent: all, `[]`: none), the `emphasis` and the `panels` (or `off`) for that step only, and
+  `focus`, the ID of the one part the step is about (the other parts are dimmed). Three to five steps are usually enough: the overview, the yardstick, the answer.
 - `panels: {by, order?, sharedScale?}` draws one small chart per value of a text column, which
   helps when many series overlap. Marks, parts and steps share one set of IDs.
 - `design` takes plain option values for the drawing library; it refuses markup and script text.
@@ -302,6 +304,62 @@ steps:
     narration: At day 62 the quarter's even pace asks for 6,200 orders; 6,300 have shipped.
 ```
 
+A step's `state` in a card chart takes `focus` only: the ID of the card or text the step is about.
+
+## Change a saved chart
+
+`write` with `operations` changes parts, texts and steps by ID, in order, as the chart editor does.
+Comments and the lines you did not touch stay. Use it instead of sending the whole text when the
+data stays the same:
+
+```json
+{
+  "verb": "write",
+  "documentId": "<chart id>",
+  "etag": "<etag of your read>",
+  "expectedRevisionId": "<headRevisionId of your read>",
+  "summary": "Explain the dip and focus on it",
+  "operations": [
+    {
+      "op": "addPart",
+      "part": {
+        "kind": "text",
+        "id": "why",
+        "text": "A strike closed the port."
+      },
+      "row": 1
+    },
+    { "op": "setPart", "id": "why", "set": { "phone": "hide" } },
+    {
+      "op": "addStep",
+      "step": { "id": "step-why", "title": "Why it fell", "focus": "why" }
+    }
+  ]
+}
+```
+
+- `setText {slot, text?, show?}`: `headline`, `subheader`, `note`, `source`, `byline`,
+  `description`, and whether each shows; `download` and `logo` take `show` only.
+- `addPart {part, row?, at?}`: `part` as the format writes it (`kind`, then `id`, `width`, `value`,
+  `series`, `form`, `text` and so on). Rows count from 0 from the top. `row` alone makes a row of
+  its own there (the number of rows: below the last); `row` with `at` puts it into that row, and
+  the row's widths make room. Without `row` it goes where the editor adds it.
+- `setPart {id, set}`: fields of a part. `null` takes `series` or `form` back; `height` (`short`,
+  `medium`, `tall`) is the height of the whole row; `phone` or `column` `hide` hides it there.
+- `movePart {id, row, at?}` and `removePart {id}`. A removed part also leaves the steps' focus.
+- `setSizeRow {size, id, fit}`: at `column` or `phone`, the part's row `beside`, `stacked` or
+  `auto`. `moveSizeRow {size, id, by}` moves that row up (`-1`) or down (`1`) at that size only;
+  `resetSize {size}` gives the automatic arrangement back and shows every part.
+- `addStep {step, index?}`, `setStep {id, set}`: `title`, `narration`, `marks`, `emphasis`,
+  `panels` and `focus` directly, without `state`; `null` gives the chart's own setting back.
+  `moveStep {id, index}`, `removeStep {id}`.
+- In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
+  and `at`, and a step takes `title`, `narration` and `focus`.
+
+At most 32 operations. The first that cannot be applied refuses the call with `invalid-request`
+and `operation {index, op, reason, message, diagnostics?}`; nothing is saved. `index` counts from 0.
+The title, data, encoding, marks, the chart's own emphasis and measures change with `text`.
+
 ## Limits
 
 `contract`'s `limits` and `cards.limits` are the source. In short: 1,000,000 bytes of text,
@@ -316,27 +374,27 @@ Keep a chart far below them: a reader takes in a handful of series, not fifty.
 `{code, severity, path, message, line?}`, at most 50 with `diagnosticCount`. Fix by `path` and
 validate again before saving.
 
-| Code                       | Usual cause and fix                                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `yaml-syntax`              | Unreadable YAML: quote a text holding `: ` or starting with `{`, and every headline with placeholders.                  |
-| `yaml-unsupported`         | An anchor, alias or tag: write the value out each time.                                                                 |
-| `unknown-prop`             | A key the format does not have there; on a card form also `encoding`, `marks`, `emphasis` or a step's `state`.          |
-| `missing-prop`             | A required key: `chart`, `title`, `form`, `data`, `encoding` (drawn) or `measures` (card), `parts`.                     |
-| `not-in-enum`              | A word outside the list: compare with `contract` (`markKinds`, `emphasisRules`, `figureValues`, widths).                |
-| `form-not-buildable`       | The form cannot be drawn yet: pick a `buildable` form from `contract` that answers the same question.                   |
-| `bad-row`, `bad-cell`      | A row with the wrong number of cells, or a cell that does not fit its column (`"84%"` in a number column, `2026-13`).   |
-| `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                         |
-| `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.   |
-| `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                     |
-| `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                        |
-| `unknown-reference`        | `emphasis.pick`, a note's `at` or a step's `marks` names a series, x value or mark ID the chart does not have.          |
-| `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                |
-| `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                  |
-| `missing-role`             | The card form needs something the measure lacks (a target baseline, a series, thresholds): add it or pick another form. |
-| `bad-unit`                 | `unit: currency` without `currency`, `unit: duration` without `duration`.                                               |
-| `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's `direction`.                                                  |
-| `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.       |
-| `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                 |
+| Code                       | Usual cause and fix                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `yaml-syntax`              | Unreadable YAML: quote a text holding `: ` or starting with `{`, and every headline with placeholders.                                 |
+| `yaml-unsupported`         | An anchor, alias or tag: write the value out each time.                                                                                |
+| `unknown-prop`             | A key the format does not have there; on a card form also `encoding`, `marks`, `emphasis`, or more than `focus` in a step's `state`.   |
+| `missing-prop`             | A required key: `chart`, `title`, `form`, `data`, `encoding` (drawn) or `measures` (card), `parts`.                                    |
+| `not-in-enum`              | A word outside the list: compare with `contract` (`markKinds`, `emphasisRules`, `figureValues`, widths).                               |
+| `form-not-buildable`       | The form cannot be drawn yet: pick a `buildable` form from `contract` that answers the same question.                                  |
+| `bad-row`, `bad-cell`      | A row with the wrong number of cells, or a cell that does not fit its column (`"84%"` in a number column, `2026-13`).                  |
+| `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                                        |
+| `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.                  |
+| `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                                    |
+| `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                       |
+| `unknown-reference`        | `emphasis.pick`, a note's `at`, a step's `marks` or a step's `focus` names a series, x value, mark or part ID the chart does not have. |
+| `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                               |
+| `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                                 |
+| `missing-role`             | The card form needs something the measure lacks (a target baseline, a series, thresholds): add it or pick another form.                |
+| `bad-unit`                 | `unit: currency` without `currency`, `unit: duration` without `duration`.                                                              |
+| `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's `direction`.                                                                 |
+| `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.                      |
+| `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                                |
 
 ## Not possible yet
 

@@ -306,6 +306,18 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers (part
   // schema; SHARED_SPEC_RUNTIME; imports the two constant modules above only).
   "src/spec/chart-json-schema.mjs",
+  // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
+  // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
+  // above and yaml only). No other module of src/chart/ ships.
+  "src/spec/chart-values.mjs",
+  "src/spec/chart-card-values.mjs",
+  "src/chart/chart-edit.mjs",
+  "src/chart/chart-card-edit.mjs",
+  "src/chart/chart-arrange.mjs",
+  "src/chart/chart-linked.mjs",
+  "src/chart/chart-sizes.mjs",
+  "src/chart/chart-text.mjs",
+  "src/chart/chart-design-options.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1151,6 +1163,17 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers
   // (imports the chart and card constants only).
   "src/spec/chart-json-schema.mjs",
+  // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
+  // resolved values they read (each other, the chart modules above and yaml only).
+  "src/spec/chart-values.mjs",
+  "src/spec/chart-card-values.mjs",
+  "src/chart/chart-edit.mjs",
+  "src/chart/chart-card-edit.mjs",
+  "src/chart/chart-arrange.mjs",
+  "src/chart/chart-linked.mjs",
+  "src/chart/chart-sizes.mjs",
+  "src/chart/chart-text.mjs",
+  "src/chart/chart-design-options.mjs",
 ]);
 
 /**

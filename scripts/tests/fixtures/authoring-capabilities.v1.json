@@ -1194,7 +1194,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "e44e1e93ca98e3af6a8da58d2be32e70d8293a0fcf979ecac1d4ac9446da0d4d"
+      "inputSchemaHash": "46db74c57c8c54890ea879f7439402f65cb55f7ac53b34c0c69a8217d804c4af"
     },
     {
       "name": "comment",

@@ -629,6 +629,10 @@
                         }
                       }
                     ]
+                  },
+                  "focus": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the part that stands out at this step; the other parts are dimmed."
                   }
                 }
               }
@@ -1082,6 +1086,17 @@
               "narration": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "state": {
+                "type": "object",
+                "required": [],
+                "additionalProperties": false,
+                "properties": {
+                  "focus": {
+                    "$ref": "#/$defs/id",
+                    "description": "The ID of the part that stands out at this step; the other parts are dimmed."
+                  }
+                }
               }
             }
           }

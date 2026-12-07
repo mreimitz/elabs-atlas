@@ -32,6 +32,8 @@ export interface ChartStateView {
   marks: ChartMark[];
   emphasis: ChartEmphasis;
   panels: ChartPanels | null;
+  /** DG-562: the part in focus; null as authored and at a step without one. */
+  focus: string | null;
 }
 export declare function resolveChartState(
   chart: Chart,

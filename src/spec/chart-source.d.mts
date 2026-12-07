@@ -139,6 +139,8 @@ export interface ChartStep {
     marks: string[] | null;
     emphasis: ChartEmphasis | null;
     panels: ChartPanels | "off" | null;
+    /** DG-562: the part in focus, the others dimmed; null for none. */
+    focus: string | null;
   };
 }
 /**

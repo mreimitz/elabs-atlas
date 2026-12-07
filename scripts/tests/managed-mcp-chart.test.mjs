@@ -7,6 +7,11 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import {
+  CHART_OPERATIONS_MAX,
+  CHART_OPERATION_ARGUMENTS,
+  applyChartOperations,
+} from "../../server/managed/chart-operations.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import {
@@ -383,6 +388,28 @@ test("DG-554: every YAML example in the charts skill reference is a valid chart;
   for (const code of named) assert.ok(codes.has(code), code);
 });
 
+test("DG-562: the operations example in the charts skill reference applies to the reference's own charts", () => {
+  const [example, ...others] = [
+    ...CHARTS_REFERENCE.matchAll(/```json\n([\s\S]*?)```/g),
+  ]
+    .map((match) => JSON.parse(match[1]))
+    .filter((value) => value.operations);
+  assert.deepEqual(others, []);
+  assert.equal(example.verb, "write");
+  const drawn = [...CHARTS_REFERENCE.matchAll(/```yaml\n([\s\S]*?)```/g)]
+    .map((match) => match[1])
+    .filter((text) => loadChart(text).chart.parts[0].kind !== "card");
+  assert.ok(drawn.length >= 2, `${drawn.length} drawn examples`);
+  for (const text of drawn) {
+    const answer = applyChartOperations(text, example.operations);
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+    const { chart, diagnostics } = loadChart(answer.text);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(chart.steps.at(-1).state.focus, "why");
+    assert.ok(chart.parts.some((part) => part.id === "why"));
+  }
+});
+
 test("DG-554: read answers the chart's exact text with its etag and head; another person's chart is not-found", async () => {
   const { call, chart, first, tag, stranger } = await chartWorld();
   const answer = await call({ verb: "read", documentId: chart });
@@ -589,4 +616,92 @@ test("DG-554: the diagram and Markdown tools refuse a chart, naming the chart to
     assert.doesNotThrow(() => refuseChartKind(kind), String(kind));
   assert.match(CHART_HINT, /The chart tool/);
   assert.match(CHART_HINT, /charts/);
+});
+
+test("DG-562: write takes operations on the replaced revision; a dry run stores nothing, comments stay", async () => {
+  const { call, chart, first, saves, docs, tag } = await chartWorld();
+  const base = {
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      { op: "addPart", part: { kind: "text", id: "why", text: "So" }, row: 1 },
+      { op: "addStep", step: { id: "look", title: "Look", focus: "why" } },
+      { op: "setText", slot: "subheader", show: false },
+      { op: "setPart", id: "why", set: { phone: "hide" } },
+    ],
+  };
+  const dry = await call({ ...base, dryRun: true });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(dry.value.dryRun, true);
+  assert.equal(dry.value.valid, true);
+  assert.equal(docs.get(chart).headRevisionId, first);
+  const written = await call(base);
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.equal(saves.length, 1);
+  const yaml = saves[0];
+  const { chart: next } = loadChart(yaml);
+  assert.deepEqual(
+    next.parts.map((part) => part.id),
+    ["chart", "why"],
+  );
+  assert.equal(next.parts[1].phone, "hide");
+  assert.equal(next.steps.at(-1).state.focus, "why");
+  assert.equal(next.text.subheader.show, false);
+  assert.ok(yaml.includes("    - [2026-01, North, 91]\n"));
+});
+
+test("DG-562: an operation that cannot be applied is invalid-request naming it, and nothing is stored", async () => {
+  const { call, chart, first, saves, tag } = await chartWorld();
+  const base = {
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+  };
+  const refused = await call({
+    ...base,
+    operations: [
+      { op: "setText", slot: "note", text: "x" },
+      { op: "removePart", id: "chart" },
+    ],
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.value.code, "invalid-request");
+  assert.equal(refused.value.operation.index, 1);
+  assert.equal(refused.value.operation.op, "removePart");
+  assert.equal(refused.value.operation.reason, "invalid");
+  assert.equal(refused.value.operation.diagnostics[0].code, "bad-parts");
+  for (const extra of [
+    {},
+    { text: STARTER, operations: [{ op: "removeStep", id: "step-target" }] },
+  ]) {
+    const answer = await call({ ...base, ...extra });
+    assert.equal(answer.ok, false);
+    assert.equal(answer.value.code, "invalid-request");
+    assert.match(
+      JSON.stringify(answer.value),
+      /exactly one of text or operations/,
+    );
+  }
+  assert.equal(saves.length, 0);
+});
+
+test("DG-562: contract lists the operations with their arguments and the maximum, within the answer budget", async () => {
+  const { call, tools } = await chartWorld();
+  const { value } = await call({ verb: "contract" });
+  assert.deepEqual(value.operations, CHART_OPERATION_ARGUMENTS);
+  assert.equal(value.limits.operations, CHART_OPERATIONS_MAX);
+  assert.ok(answerBytes(value) <= MCP_BUDGETS.guideSectionBytes);
+  // Every argument an operation takes is in the tool's input schema.
+  const { items } = tools.find((tool) => tool.name === "chart").inputSchema
+    .properties.operations;
+  const named = new Set(Object.values(CHART_OPERATION_ARGUMENTS).flat());
+  assert.deepEqual(
+    Object.keys(items.properties)
+      .filter((key) => key !== "op")
+      .sort(),
+    [...named].sort(),
+  );
 });

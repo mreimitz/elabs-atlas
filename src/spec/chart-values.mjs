@@ -11,8 +11,8 @@
  *
  * Exports
  * - `chartSeries(chart)` `[{ key, name, points: [{ x, y }] }]` in data order.
- * - `resolveChartState(chart, stepId?)` `{ marks, emphasis, panels }` as shown at one step of the
- *   walkthrough (no step, or an unknown one: the chart as authored).
+ * - `resolveChartState(chart, stepId?)` `{ marks, emphasis, panels, focus }` as shown at one step of
+ *   the walkthrough (no step, or an unknown one: the chart as authored).
  * - `computeChartValues(chart, { step? })` the computed values (see `ChartValues`).
  * - `chartPanels(chart, { step? })` the panel names in the order the panels are drawn.
  * - `chartFigure(chart, name, { step?, series?, at? })` `{ value, label }` of one figure, `value`
@@ -66,7 +66,7 @@ export function chartSeries(chart, rows = chart.data.rows) {
   return [...series.values()];
 }
 
-/** The marks, emphasis and panels shown at a step; without a step, as authored. */
+/** The marks, emphasis, panels and part in focus at a step; without a step, as authored. */
 export function resolveChartState(chart, stepId) {
   const step = chart.steps.find((item) => item.id === stepId);
   const state = step?.state;
@@ -82,6 +82,7 @@ export function resolveChartState(chart, stepId) {
         : state.panels === "off"
           ? null
           : state.panels,
+    focus: state?.focus ?? null,
   };
 }
 

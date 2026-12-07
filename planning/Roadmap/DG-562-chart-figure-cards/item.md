@@ -26,7 +26,7 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
 - [x] Arranging on the chart: add a part by plus, drag a part with a drop line, dividers snap to quarters, thirds and halves, row height short, medium or tall; every action is also reachable by keyboard
 - [x] Linked parts: one colour per series and one colour key across parts, shared hover and highlight, key figures computed from the data (latest, change, peak, total)
 - [x] Narrow places: arrangement follows the container width (wide, medium, narrow) by fixed readable-width rules; per-size overrides for row order, hidden parts and side by side or stacked, marked and reversible with one action
-- [ ] A walkthrough step can focus one part; MCP can create and change parts, rows, text switches and per-size overrides
+- [x] A walkthrough step can focus one part; MCP can create and change parts, rows, text switches and per-size overrides
 
 ## Dependencies
 
@@ -129,3 +129,16 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - Known limit: a slide scales a chart to fit, so a chart with many rows is small there.
   - Proof: `chart-lying-bars` holds the new tests; three of them failed before the change. The chart unit tests pass (547). `chartPlaceWalk` passed on the hosted server with a new check that a document shows all 30 names. Looked at in Chrome at 632 and 342 px with one and three series.
   - Not checked: touch, print, and anything on top of the current main.
+- 2026-12-07: Milestone 6 built and ticked, stacked on 719c1f5a5. All milestones are now met; the item is retired once the stack has landed and the gate is green on main.
+  - A step of the walkthrough can put one part in focus ("In focus" in the step's settings): the other parts are dimmed. It works in drawn charts and in card charts. The format gains `state.focus` on a step, a part ID.
+  - The MCP tool `chart` takes `operations` on `write`, instead of the whole text: texts and their switches, parts, rows, the arrangement at a narrow size, and steps with their focus, by ID and in order. One that cannot be applied refuses the whole call and is named with its reason; nothing is stored. Contracts: `docs/chart-format.md`, `docs/managed-mcp.md`, `schema/chart.v1.json` and the charts reference of the MCP skill ("Change a saved chart"). No migration; the MCP version is assigned at landing.
+  - Product call (chart track), how operations are applied: compared a module of its own that edits the YAML, as the whiteboard has, with calling the chart editor's own edits. Chosen: the editor's edits, so a part lands, widens and is refused the same way in both, and comments and untouched lines stay. The price is that the server image now holds seven modules of `src/chart/` and two more of `src/spec/`; all are pure, and the lists that guard the image name each one.
+  - Product call (chart track), scope: the title, the data, the encoding, the marks, the chart's own emphasis and the measures are still changed by sending the whole text.
+  - Product call (chart track), trying out: `write` with `dryRun` checks operations; `validate` stays with whole texts.
+  - Product call (chart track), limit: 32 operations per call. On a chart of 5,000 rows, 32 operations took 0.5 s and one took 0.3 s.
+  - Product call (chart track), focus: nothing is dimmed when the part in focus is hidden at that size or is the only one shown. Removing the part ends the focus. The headline, the colour key and the footer are never dimmed.
+  - Found on the way: lists in the editor named a series by its column key and did not tell two chart parts of one width apart. They now show the series' name and the part's own form.
+  - Known limit: readers do not play the steps yet (DG-558), so a focus is seen in the editor only.
+  - Proof: `chart-focus` and `chart-operations` (new), plus new tests in `managed-mcp-chart`, one of which applies the skill's own example. Ten single changes to the new code: eight made a test fail, one does so since a case was added, and one took out an early argument check that the tool repeats later and that has no test of its own. The chart, MCP chart, staging and packaging unit tests pass (634). The database suite `managed-chart` passed (11 tests) with operations stored, refused and tried out over MCP. `chartEditWalk`, with a step focus set, saved and reloaded, `chartCreateWalk` and `chartPlaceWalk` passed together on the hosted server (134 checks).
+  - Server image: `pnpm build:managed` and the image's staging step ran; the staged server applied operations, and its files passed the smoke test's file check. `pnpm image:managed` and `pnpm smoke:managed` did not run, because the local image tag is shared with the release work.
+  - Not checked: touch, a real screen reader, print, and anything on top of the current main.

@@ -56,6 +56,10 @@
  * editor a new key figure shows the latest value of the next series; its value and series are
  * changed in the inspector. Done saves both, and after a reload the page draws the figure.
  *
+ * Step focus (DG-562 milestone 6): on the same chart a step added in the editor puts the new figure
+ * in focus, which dims the other parts; "Whole chart" dims none, and the step brings the focus back.
+ * Done saves the focus with the step, and the page, which shows the whole chart, dims nothing.
+ *
  * Unfinished source: on a chart of the author's own, a line the chart format refuses is typed in
  * the Source view. The page holds it as unsaved: reloading would ask, Done asks before it is
  * dropped, and Keep editing keeps it. Nothing is saved until the line is put right; Done then
@@ -1591,9 +1595,41 @@ async function runLinked(
     },
   );
   await shot(author, "chart-linked-edit");
+
+  // A step that puts the new figure in focus.
+  const focusOf = (id) => editor.locator(`[data-part-id="${id}"][data-focus]`);
+  const steps = editor.locator('[data-part="chart-step-line"]');
+  await steps.locator("[data-step-add]").click();
+  await inspector.locator("[data-step-focus]").click();
+  await author
+    .getByRole("option", {
+      name: "Key figure · Highest value · Phone",
+      exact: true,
+    })
+    .click();
+  const focused = async () => {
+    await expect(focusOf("figure")).toHaveAttribute("data-focus", "on");
+    for (const id of ["web-now", "lines", "columns"]) {
+      await expect(focusOf(id)).toHaveAttribute("data-focus", "dimmed");
+      await expect(focusOf(id)).toHaveCSS("opacity", "0.3");
+    }
+    await expect(focusOf("figure")).toHaveCSS("opacity", "1");
+  };
+  await verify(
+    `${who}: a step with the figure in focus dims the other parts`,
+    focused,
+  );
+  await shot(author, "chart-step-focus");
+  await steps.locator('[data-step=""]').click();
+  await verify(`${who}: the whole chart dims no part`, () =>
+    expect(editor.locator("[data-focus]")).toHaveCount(0),
+  );
+  await steps.locator('[data-step]:not([data-step=""])').click();
+  await verify(`${who}: choosing the step brings its focus back`, focused);
+
   await toggle.click();
   await verify(
-    `${who}: the head revision holds the figure's value and series`,
+    `${who}: the head revision holds the figure's value and series and the step's focus`,
     async () => {
       await expect
         .poll(
@@ -1609,22 +1645,27 @@ async function runLinked(
               "GET",
               `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
             );
-            const part = loadChart(
-              String(revision.body?.yaml ?? ""),
-            ).chart?.parts.find((item) => item.id === "figure");
-            return part ? [part.value, part.series] : null;
+            const chart = loadChart(String(revision.body?.yaml ?? "")).chart;
+            const part = chart?.parts.find((item) => item.id === "figure");
+            return part
+              ? [part.value, part.series, chart.steps[0]?.state.focus]
+              : null;
           },
           { timeout: 30000 },
         )
-        .toEqual(["peak", "phone"]);
+        .toEqual(["peak", "phone", "figure"]);
     },
   );
   await author.reload({ waitUntil: "domcontentloaded" });
-  await verify(`${who}: after a reload the page draws the figure`, () =>
-    expect(view.locator('[data-part-id="figure"]')).toContainText(
-      "Phone, peak (May 2026)",
-      { timeout: 60000 },
-    ),
+  await verify(
+    `${who}: after a reload the page draws the figure and dims no part`,
+    async () => {
+      await expect(view.locator('[data-part-id="figure"]')).toContainText(
+        "Phone, peak (May 2026)",
+        { timeout: 60000 },
+      );
+      await expect(view.locator("[data-focus]")).toHaveCount(0);
+    },
   );
   if (viewport) await author.setViewportSize(viewport);
 }

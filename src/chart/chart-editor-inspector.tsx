@@ -150,9 +150,20 @@ export const FIGURE_LABELS: Record<FigureValue, string> = {
   peak: "Highest value",
   total: "Total",
 };
+/** The name a series of a part is drawn under: a column's label, or the value itself. */
+export const partSeriesName = (chart: Chart, key: string | undefined) =>
+  (!isCardChart(chart) &&
+    chart.encoding.series === null &&
+    chart.data.columns.find((column) => column.key === key)?.label) ||
+  (key ?? "");
 /** What a key figure shows, with the series it names. */
-export const figureDetail = (part: Extract<ChartPart, { kind: "figure" }>) =>
-  [FIGURE_LABELS[part.value], part.series ?? ""].filter(Boolean).join(" · ");
+export const figureDetail = (
+  chart: Chart,
+  part: Extract<ChartPart, { kind: "figure" }>,
+) =>
+  [FIGURE_LABELS[part.value], partSeriesName(chart, part.series)]
+    .filter(Boolean)
+    .join(" · ");
 const RULE_LABELS: Record<EmphasisRule, string> = {
   "furthest-below-reference": "Furthest below the reference line",
   "highest-last": "Highest last value",
@@ -881,6 +892,34 @@ function ChartPartFields({
   );
 }
 
+/** What tells a part from the others of its kind: its value, text, title, width, form or series. */
+const partDetail = (chart: Chart, part: AnyPart, width = true) =>
+  part.kind === "figure"
+    ? figureDetail(chart, part)
+    : part.kind === "text"
+      ? part.text
+      : part.kind === "card"
+        ? part.title ||
+          (isCardChart(chart) &&
+            chart.measures.find((item) => item.id === part.measure)?.label) ||
+          part.measure
+        : [
+            width ? WIDTH_LABELS[part.width] : "",
+            part.form ? CHART_PART_FORM_LABELS[part.form] : "",
+            partSeriesName(chart, part.series),
+          ]
+            .filter(Boolean)
+            .join(" · ");
+/** A part in a list to choose from: its kind and what tells it apart, a long text cut. */
+const partName = (chart: Chart, part: AnyPart) => {
+  const detail = partDetail(chart, part);
+  return `${PART_LABELS[part.kind]} · ${
+    detail.length > 40 ? `${detail.slice(0, 39).trimEnd()}…` : detail
+  }`;
+};
+/** The choice of no part; a part ID starts with a letter. */
+const NO_FOCUS = "__none__";
+
 /** What a step of the walkthrough says and shows. */
 function StepInspector({
   chart,
@@ -890,6 +929,7 @@ function StepInspector({
   const step = chart.steps.find((item) => item.id === stepId);
   if (!step) return null;
   const cards = isCardChart(chart);
+  const parts: AnyPart[] = partsOf(chart);
   const shown = edits.shownState(chart, stepId);
   const unit = computeChartValues(chart).unit;
   return (
@@ -919,17 +959,47 @@ function StepInspector({
           }
         />
       </Setting>
-      {cards ? (
-        <p data-step-cards="" className="m-0 text-xs text-muted-foreground">
-          The cards look the same at every step. A step of a card chart is its
-          title and its narration.
-        </p>
-      ) : null}
-      {chart.marks.length > 0 ? (
+      {chart.marks.length > 0 || parts.length > 1 ? (
         <Section
           title="This step shows"
-          names={chart.marks.map((mark) => markSummary(mark, unit))}
+          names={[
+            ...(parts.length > 1 ? ["In focus"] : []),
+            ...chart.marks.map((m) => markSummary(m, unit)),
+          ]}
         >
+          {parts.length > 1 ? (
+            <Setting name="In focus">
+              <FieldRow
+                label="In focus"
+                description={
+                  shown.focus ? "The other parts are dimmed." : undefined
+                }
+              >
+                <Select
+                  value={shown.focus ?? NO_FOCUS}
+                  onValueChange={(id) =>
+                    apply((now) =>
+                      edits.setStepState(now, stepId, {
+                        focus: id === NO_FOCUS ? null : id,
+                      }),
+                    )
+                  }
+                >
+                  <SelectTrigger data-step-focus="">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_FOCUS}>The whole chart</SelectItem>
+                    {parts.map((part) => (
+                      <SelectItem key={part.id} value={part.id}>
+                        {partName(chart, part)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldRow>
+            </Setting>
+          ) : null}
           {chart.marks.map((mark) => (
             <Setting key={mark.id} name={markSummary(mark, unit)}>
               <SwitchRow
@@ -1026,22 +1096,12 @@ function ChartSettings({
   const drawnSeries = cards ? [] : chartSeries(chart);
   const chartAxes = cards ? [] : designAxes(chart);
   const [formRefusal, setFormRefusal] = useState<string | null>(null);
-  const partDetail = (part: AnyPart) =>
-    part.kind === "figure"
-      ? figureDetail(part)
-      : part.kind === "text"
-        ? part.text
-        : part.kind === "card"
-          ? part.title ||
-            (cards?.measures.find((item) => item.id === part.measure)?.label ??
-              part.measure)
-          : [narrow ? "" : WIDTH_LABELS[part.width], part.series ?? ""]
-              .filter(Boolean)
-              .join(" · ");
-  const rowDetail = (part: AnyPart) =>
-    narrow && hiddenAt(part, narrow)
-      ? ["Hidden", partDetail(part)].filter(Boolean).join(" · ")
-      : partDetail(part);
+  const rowDetail = (part: AnyPart) => {
+    const detail = partDetail(chart, part, !narrow);
+    return narrow && hiddenAt(part, narrow)
+      ? ["Hidden", detail].filter(Boolean).join(" · ")
+      : detail;
+  };
   /** Makes an edit that adds a thing, and selects the thing it added. */
   const addAndSelect = (
     edit: (chart: Chart) => ChartEditResult,

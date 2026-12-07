@@ -66,6 +66,7 @@ import type { NewPartKind } from "./chart-edit.mjs";
 import {
   ADD_PARTS,
   figureDetail,
+  partSeriesName,
   HEIGHT_LABELS,
   PART_LABELS,
   WIDTH_LABELS,
@@ -94,25 +95,29 @@ type Step =
   { kind: "split"; split: PartSplit } | { kind: "height"; height: PartHeight };
 
 /** What a part is called in the names of its controls. */
-const partName = (part: ChartPart) =>
+const partName = (chart: Chart, part: ChartPart) =>
   part.kind === "figure"
-    ? `${PART_LABELS.figure}: ${figureDetail(part)}`
+    ? `${PART_LABELS.figure}: ${figureDetail(chart, part)}`
     : part.kind === "chart" && part.series
-      ? `${PART_LABELS.chart}: ${part.series}`
+      ? `${PART_LABELS.chart}: ${partSeriesName(chart, part.series)}`
       : PART_LABELS[part.kind];
 
 const placeKey = (place: PartPlace) =>
   place.kind === "row" ? `row-${place.row}` : `beside-${place.row}-${place.at}`;
 
 /** Where a place is, in words. */
-function placeName(place: PartPlace, rows: readonly (readonly ChartPart[])[]) {
+function placeName(
+  chart: Chart,
+  place: PartPlace,
+  rows: readonly (readonly ChartPart[])[],
+) {
   if (place.kind === "row")
     return place.row < rows.length
       ? `above row ${place.row + 1}`
       : "below the last row";
   const before = rows[place.row]?.[place.at];
   return before
-    ? `in row ${place.row + 1}, before ${partName(before)}`
+    ? `in row ${place.row + 1}, before ${partName(chart, before)}`
     : `at the end of row ${place.row + 1}`;
 }
 
@@ -224,7 +229,7 @@ export function ChartArrange({
     setSaid(
       refused
         ? (refused[0]?.message ?? "The part cannot go there.")
-        : `Moved ${placeName(place, partRows(parts))}.`,
+        : `Moved ${placeName(chart, place, partRows(parts))}.`,
     );
     focusNext.current = id;
   };
@@ -351,7 +356,7 @@ export function ChartArrange({
       if (place) {
         setLifted({ id: part.id, place });
         setSaid(
-          `${placeName(place, partRows(chart.parts))}. Enter moves it there, Escape leaves it.`,
+          `${placeName(chart, place, partRows(chart.parts))}. Enter moves it there, Escape leaves it.`,
         );
       } else setSaid("There is no other place that way.");
     } else if (event.key === "Enter" || event.key === " ") {
@@ -364,7 +369,7 @@ export function ChartArrange({
       } else if (movePlaces(chart.parts, part.id).length > 0) {
         setLifted({ id: part.id, place: null });
         setSaid(
-          `${partName(part)} taken. The arrow keys choose a place, Escape leaves it.`,
+          `${partName(chart, part)} taken. The arrow keys choose a place, Escape leaves it.`,
         );
       } else setSaid("This part has no other place to go to.");
     } else if (event.key === "Delete" || event.key === "Backspace") {
@@ -376,7 +381,7 @@ export function ChartArrange({
       setSaid(
         refused
           ? (refused[0]?.message ?? "This part cannot be removed.")
-          : `${partName(part)} removed.`,
+          : `${partName(chart, part)} removed.`,
       );
       if (!refused && next) focusNext.current = next.id;
     }
@@ -425,7 +430,7 @@ export function ChartArrange({
     return (
       <AddPart
         key={placeKey(place)}
-        name={`Add a part ${placeName(place, rows)}`}
+        name={`Add a part ${placeName(chart, place, rows)}`}
         place={placeKey(place)}
         kinds={kinds}
         className={`absolute z-20 size-6 text-muted-foreground ${position} ${SHOWN}`}
@@ -506,7 +511,7 @@ export function ChartArrange({
         out.push(
           <WithTooltip
             key={`move-${part.id}`}
-            label={`Move ${partName(part)}`}
+            label={`Move ${partName(chart, part)}`}
             side="top"
           >
             <Button
@@ -555,7 +560,7 @@ export function ChartArrange({
           role="separator"
           tabIndex={0}
           aria-orientation="vertical"
-          aria-label={`Widths of ${partName(part)} and ${partName(next)}`}
+          aria-label={`Widths of ${partName(chart, part)} and ${partName(chart, next)}`}
           aria-valuemin={share(offered[0]!)}
           aria-valuemax={share(offered.at(-1)!)}
           aria-valuenow={share({ left: part.width, right: next.width })}

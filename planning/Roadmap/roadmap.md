@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T14:42:13Z"
 status: "active"
 ---
 
@@ -88,7 +88,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `planned`
-* [DG-546-design-mcp-every-draft](DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `active`
 * [DG-547-theme-package](DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `planned`
 * [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `planned`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
@@ -108,7 +107,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-569-design-pictures-resolve-through](DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
-* [DG-571-document-design-print-roles](DG-571-document-design-print-roles/item.md) — Document design print roles · `active`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `planned`
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
 * [DG-574-chart-owned-by-parent](DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `planned`
@@ -559,6 +557,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
+* [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`
 * [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`
@@ -566,6 +565,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-562-chart-figure-cards](completed/DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
+* [DG-571-document-design-print-roles](completed/DG-571-document-design-print-roles/item.md) — Document design print roles · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`

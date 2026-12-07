@@ -54,7 +54,6 @@
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
-* [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
 * [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.
 * [Start a design empty or as a copy of the published one](DG-548-design-start-empty-or-copy/) - Browse start a design empty or as a copy of the published one.
 * [Fonts as files in the theme](DG-549-theme-fonts/) - Browse fonts as files in the theme.
@@ -74,7 +73,6 @@
 * [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.
 * [Design pictures resolve through their own theme](DG-569-design-pictures-resolve-through/) - Browse design pictures resolve through their own theme.
 * [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
-* [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [A design can be released any number of times](DG-573-design-releases-without-limit/) - Browse a design can be released any number of times.
 * [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.

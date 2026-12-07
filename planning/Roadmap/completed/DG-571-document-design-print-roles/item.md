@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document design print roles"
 description: "A document design can set the print roles the released basic whitepaper family lacks: descriptor and contents-row font weight and colour, a light aside drawn as a border, a fixed cover text line, and a cover title offset and maximum width."
 tags: ["roadmap", "DG-571"]
-timestamp: "2026-12-07T13:53:51Z"
-status: "active"
+timestamp: "2026-12-07T14:42:13Z"
+status: "done"
 mcp: "in-item"
 ---
 

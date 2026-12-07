@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design MCP works on every draft"
 description: "A design owner's AI session can create, write, add artwork to and propose any design over MCP, including a brand-new theme, story design or document design, with the same permissions as the browser and without a client reconnect."
 tags: ["roadmap", "DG-546"]
-timestamp: "2026-12-07T13:53:32Z"
-status: "active"
+timestamp: "2026-12-07T14:42:10Z"
+status: "done"
 mcp: "in-item"
 ---
 

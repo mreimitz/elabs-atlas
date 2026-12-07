@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T13:52:58Z"
+timestamp: "2026-12-07T14:42:10Z"
 status: "current"
 ---
 
@@ -690,6 +690,22 @@ Completed 2026-12-02. Roadmap item: [DG-515](/Roadmap/completed/DG-515-search-re
 - `server/managed/read-services.mjs`
 - `server/managed/routes/proposals.mjs`
 - `server/managed/mcp/document-tools.mjs`
+
+### DG-546 — Design MCP works on every draft
+
+Completed 2026-12-07. Roadmap item: [DG-546](/Roadmap/completed/DG-546-design-mcp-every-draft/item.md).
+
+**Shipped:** A design owner's AI client creates, reads, writes, adds artwork to and proposes a theme, a story design or a document design over MCP, a brand-new draft included, with one design write verb and a dry run; find lists the design kinds (MCP 4.43.0). Approving a design proposal over MCP is refused, for new designs too: people approve in the browser.
+
+**Planned vs delivered:** New drafts stay shared in Personal; the MCP accepts any draft its caller owns instead, because a private new draft could not be proposed into a section.; The design tool is listed only after tools_enable names documents (owner decision 2026-12-06); a call by name works without it.
+
+**Known gaps:** Folder publishing over MCP has no rule per kind, so a story design in a folder can be published that way (read in the code, not tried). DG-547 looks at it again.
+
+**Where the code lives:**
+
+- `server/managed/mcp/design-tools.mjs`
+- `server/managed/mcp/design-area-tools.mjs`
+- `server/managed/mcp/documents.mjs`
 
 ### DG-554 — Chart asset kind
 

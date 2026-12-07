@@ -3,6 +3,7 @@
 ## 2026-12-07
 
 * **Increment**: Recorded DG-568 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-571 delivery in [doc.md](doc.md).
 
 ## 2026-12-02
 

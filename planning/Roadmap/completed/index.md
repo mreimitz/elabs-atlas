@@ -440,6 +440,7 @@
 * [Try Atlas on Docker Desktop from published images](DG-528-try-atlas-on-docker-desktop/) - Browse try atlas on docker desktop from published images.
 * [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
 * [Whiteboard canvas editing: objects, selection, undo and saves](DG-534-whiteboard-canvas-editing/) - Browse whiteboard canvas editing: objects, selection, undo and saves.
+* [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.
@@ -447,6 +448,7 @@
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
+* [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.
 * [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.

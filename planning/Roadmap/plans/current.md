@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-06T19:29:03Z"
+timestamp: "2026-12-07T14:42:10Z"
 status: "active"
 ---
 
@@ -227,7 +227,7 @@ The owner decided on 2026-12-05 (RS-41) that one theme package in the Design are
 
 | Step | Items | Exit |
 | --- | --- | --- |
-| 1 | [DG-546](../DG-546-design-mcp-every-draft/item.md) | Every draft writable over MCP by design owners; can start now |
+| 1 | [DG-546](../completed/DG-546-design-mcp-every-draft/item.md) | Every draft writable over MCP by design owners; can start now |
 | 2 | [DG-547](../DG-547-theme-package/item.md) | Theme package: one version for a theme and its templates |
 | 3 | [DG-548](../DG-548-design-start-empty-or-copy/item.md), [DG-549](../DG-549-theme-fonts/item.md), [DG-550](../DG-550-theme-diagram-look/item.md), [DG-551](../DG-551-design-bulk-upload-bundle/item.md) | Start empty or copy; fonts and diagram look in the theme; theme image library, bulk upload and bundles (DG-550 also after DG-324) |
 | 4 | [DG-552](../DG-552-design-draft-preview/item.md) | Draft preview; then the 2027 bundle replay reaches a proposal with no browser step |

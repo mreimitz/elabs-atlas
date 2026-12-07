@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Theme package: one version for a theme and its templates"
 description: "A theme and its story designs and document designs form one package with one version number, one draft, one proposal, one impact report, one approval and one publication; content follows the package version."
 tags: ["roadmap", "DG-547"]
-timestamp: "2026-12-06T19:29:03Z"
+timestamp: "2026-12-07T14:42:10Z"
 status: "planned"
 depends_on: ["DG-546"]
 mcp: "in-item"
@@ -37,7 +37,7 @@ Owner 2026-12-05: a rebrand is one change, not several separately versioned and 
 
 ## Dependencies
 
-- [DG-546](/Roadmap/DG-546-design-mcp-every-draft/item.md): the generic design write verb this item extends to packages.
+- [DG-546](/Roadmap/completed/DG-546-design-mcp-every-draft/item.md): the generic design write verb this item extends to packages.
 - Coordination, not dependency: [DG-326](/Roadmap/DG-326-design-review-impact/item.md) (review and impact), [DG-329](/Roadmap/completed/DG-329-design-picker-defaults/item.md) (picker and defaults) and [DG-340](/Roadmap/completed/DG-340-slides-follow-design-contract/item.md) are active and version designs one by one. Before this item is built, their remaining milestones are checked against the package model and reworded where they would build per-design versioning twice; the owner confirms each rewording.
 
 ## Affected interfaces

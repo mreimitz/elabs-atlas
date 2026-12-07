@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-12-07T09:37:02Z"
+timestamp: "2026-12-07T14:42:13Z"
 status: "current"
 ---
 
@@ -384,6 +384,21 @@ Completed 2026-12-07. Roadmap item: [DG-568](/Roadmap/completed/DG-568-document-
 
 - `src/managed/document-web/role-tracks.ts`
 - `src/managed/document-web/web-grid.css`
+
+### DG-571 — Document design print roles
+
+Completed 2026-12-07. Roadmap item: [DG-571](/Roadmap/completed/DG-571-document-design-print-roles/item.md).
+
+**Shipped:** A Basic document design can set the weight and colour of the descriptor and the contents rows, draw a light aside as a border, print one fixed line at the bottom left of the cover, and place the cover title with its own offset and maximum width. The paged view, print and the exported PDF show them, and the design editor and the MCP design tools write them (MCP 4.44.0).
+
+**Planned vs delivered:** The acceptance text named a server PDF; a document's PDF is made by the reader's browser from the same print pages, so the exported PDF was checked.
+
+**Known gaps:** The comparison of designs without the new roles was made before the approval fix and the rebase: 16 of 16 PDF pages and 38 of 40 screenshots identical, the other two different by 2 and 3 pixels in the zoom toolbar.
+
+**Where the code lives:**
+
+- `src/managed/document-export/designs/basic-roles.ts`
+- `server/managed/document-design-schema.mjs`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

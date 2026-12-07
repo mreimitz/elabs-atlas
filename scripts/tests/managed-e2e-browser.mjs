@@ -51,8 +51,8 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * 1. Bea signs in through the development sign-in page. The sidebar shows Personal,
  *    "Shared with me" and Public with the example folders; no local workspace or catalog API
  *    is called.
- * 1b. The sidebar (DG-127): Home, search, Personal, Shared with me and Public, then Reviews and
- *    Trash directly above the account; no Recent row, and an old Recent link opens Home.
+ * 1b. The sidebar (DG-127): Home, search, Personal, Shared with me and Public, then How to build,
+ *    Reviews and Trash directly above the account; an old Recent link opens Home.
  *    Personal lists its fixed Diagrams, Documents and Components folders first (Documents since
  *    DG-180). On a fresh deployment no
  *    administrator has visited yet, so the Public area does not exist (only an administrator
@@ -1648,11 +1648,28 @@ async function rowAction(page, dialog, name, item) {
 }
 
 /**
- * Signs in through the development sign-in page. Returns the callback response; unless a
- * refusal is expected, waits for the managed Home of that person.
+ * Loads Home from the server. The bare address may answer with the guide on a person's first
+ * visit, so Home is opened by its hash; from another page of this app that alone is a move inside
+ * the open page (`goto` answers null), and then the page is loaded again.
  */
-async function signIn(page, origin, name, { refused = false } = {}) {
-  await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+async function loadHome(page, origin, options = {}) {
+  const load = { waitUntil: "domcontentloaded", ...options };
+  if (!(await page.goto(`${origin}/#home`, load))) await page.reload(load);
+}
+
+/**
+ * Signs in through the development sign-in page. Returns the callback response; unless a
+ * refusal is expected, waits for the requested landing page.
+ */
+async function signIn(
+  page,
+  origin,
+  name,
+  { refused = false, landing = "#home" } = {},
+) {
+  if (landing === "#home") await loadHome(page, origin);
+  else
+    await page.goto(`${origin}/${landing}`, { waitUntil: "domcontentloaded" });
   await page
     .getByRole("button", { name: /sign in/i })
     .click({ timeout: 120000 });
@@ -1666,7 +1683,10 @@ async function signIn(page, origin, name, { refused = false } = {}) {
   await page.waitForURL((url) => !url.pathname.startsWith("/api/"), {
     timeout: 30000,
   });
-  await expect(page.getByText(`Welcome, ${name}`)).toBeVisible({
+  const destination = landing
+    ? page.getByText(`Welcome, ${name}`)
+    : page.getByRole("heading", { name: "Build something worth showing" });
+  await expect(destination).toBeVisible({
     timeout: 120000,
   });
   await answerPublicEditLive(page);
@@ -2243,8 +2263,8 @@ async function onPhoneScreen(locators) {
 
 /**
  * Step 1b (DG-127): the sidebar of a person without the administrator role. The rail reads
- * Home, search, Personal, Shared with me and Public, then a final section with Reviews and
- * Trash directly above the account; there is no Recent row, and an old Recent link opens Home.
+ * Home, search, Personal, Shared with me and Public, then a final section with How to build
+ * and Reviews & Trash directly above the account; an old Recent link opens Home.
  * Personal lists the person's own folders (none fixed, DG-297); Public is still empty on a
  * fresh deployment (`publicReaderWalk` checks it once an administrator has created it).
  */
@@ -2277,8 +2297,8 @@ async function sidebarAreasWalk(page, origin, who, fullName) {
     return {
       missing: Object.keys(parts).filter((key) => !parts[key]),
       ordered,
-      final: [...(parts.final?.querySelectorAll("a") ?? [])].map((a) =>
-        a.textContent.trim(),
+      final: [...(parts.final?.querySelectorAll("a, button") ?? [])].map(
+        (item) => item.textContent.trim(),
       ),
       lastInRail: parts.final?.nextElementSibling === null,
       gap:
@@ -2288,9 +2308,9 @@ async function sidebarAreasWalk(page, origin, who, fullName) {
     };
   });
   check(
-    `${who}: the rail reads Home, search, Personal, Shared with me, Public, then one Reviews & Trash entry directly above the account`,
+    `${who}: the rail reads Home, search, Personal, Shared with me, Public, then How to build and Reviews & Trash directly above the account`,
     rail.ordered &&
-      rail.final.join("|") === "Reviews & Trash" &&
+      rail.final.join("|") === "How to build|Reviews & Trash" &&
       rail.lastInRail &&
       rail.gap !== null &&
       rail.gap >= 0 &&
@@ -2342,10 +2362,142 @@ async function sidebarAreasWalk(page, origin, who, fullName) {
   await openSidebar(page);
 }
 
+async function howToBuildWalk(browser, origin) {
+  const { page } = await person(browser, "how-to-build");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin,
+  });
+  await signIn(page, origin, PEOPLE.dana, { landing: "" });
+  await expect(page).toHaveURL(/#m\/how-to-build$/);
+  const prompt = page.getByRole("textbox", { name: "Prompt for your agent" });
+  await expect(prompt).toHaveValue(/Create a four-scene Atlas Story/);
+  const promptText = await prompt.inputValue();
+  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(promptText);
+  await shot(page, "how-to-build-first-visit");
+  await page.getByRole("button", { name: "Evidence", exact: true }).click();
+  await expect(page.getByAltText(/Three corridors verified/)).toBeVisible();
+  await page.getByRole("button", { name: "Explore Story" }).click();
+  const story = page.getByRole("dialog", { name: "The 06:00 decision" });
+  await story.getByRole("button", { name: "Next", exact: true }).click();
+  await story.getByRole("button", { name: "See corridor checklist" }).click();
+  await expect(story.getByRole("status")).toHaveText("Corridor checklist");
+  await shot(page, "how-to-build-story-detour");
+  await story.getByRole("button", { name: "Return to Evidence" }).click();
+  await expect(story.getByRole("status")).toHaveText("Evidence · 2 of 4");
+  await page.keyboard.press("Escape");
+  await expect(story).toBeHidden();
+
+  await page.goto(`${origin}/`);
+  await expect(page.getByText(`Welcome, ${PEOPLE.dana}`)).toBeVisible();
+  const opener = page.getByRole("button", {
+    name: "How to build",
+    exact: true,
+  });
+  await opener.click();
+  const dialog = page.getByRole("dialog", {
+    name: "How to build",
+    exact: true,
+  });
+  await expect(dialog).toBeVisible();
+  const viewport = page.viewportSize();
+  await verify(
+    "How to build: the dialog uses 80% of the desktop viewport",
+    () =>
+      expect
+        .poll(async () => {
+          const box = await dialog.boundingBox();
+          return box && [box.width, box.height];
+        })
+        .toEqual([0.8 * viewport.width, 0.8 * viewport.height]),
+  );
+  await dialog.getByRole("button", { name: "Explain a system" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Visual lens" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "Technical lens" }).click();
+  await expect(dialog.getByAltText(/calibration step/)).toBeVisible();
+  await dialog.getByRole("button", { name: "All asset types" }).click();
+  const assetIndex = dialog.getByRole("region", { name: "All asset types" });
+  const chartRecipes = assetIndex.getByRole("button", { name: /^Chart / });
+  await expect(assetIndex.getByRole("button")).toHaveCount(22);
+  await expect(chartRecipes).toHaveCount(3);
+  await assetIndex
+    .getByRole("button", { name: /Illustration.*A device built to come apart/ })
+    .click();
+  const teardown = dialog.getByAltText(/An exploded handheld/);
+  await expect(teardown).toBeVisible();
+  await teardown.evaluate((image) => image.decode());
+  await dialog.getByRole("button", { name: "Dark surface" }).click();
+  await expect(
+    dialog.getByAltText(/The same repairable handheld/),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "All asset types" }).click();
+  await assetIndex
+    .getByRole("button", {
+      name: /Sequence.*The last chunk gets a second chance/,
+    })
+    .click();
+  await expect(
+    dialog.getByRole("heading", {
+      name: "The last chunk gets a second chance",
+    }),
+  ).toBeVisible();
+  await shot(page, "how-to-build-dialog");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await dialog.getByRole("button", { name: "Connect agent" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[data-slot="hosted-mcp"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-slot="hosted-mcp"]')).toBeHidden();
+
+  await preferTheme(page, DARK);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${origin}/#m/how-to-build/orbit-tree`);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Make a science image trustworthy" }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", DARK);
+  await expect(prompt).toHaveValue(/Create a radial tree diagram/);
+  check(
+    "How to build: the direct recipe fits the phone without horizontal scrolling",
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth === window.innerWidth &&
+        document.querySelector("main")?.scrollWidth ===
+          document.querySelector("main")?.clientWidth,
+    ),
+  );
+  await shot(page, "how-to-build-phone");
+  const phoneMenu = page.getByRole("button", { name: "Menu", exact: true });
+  await phoneMenu.click();
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await verify("How to build: the dialog fills a phone viewport", () =>
+    expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box && [box.width, box.height];
+      })
+      .toEqual([390, 844]),
+  );
+  await shot(page, "how-to-build-phone-dialog");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(phoneMenu).toBeFocused();
+}
+
 async function beaWalk(browser, origin) {
   const { page } = await person(browser, "bea");
   // The run's first page: Vite transforms the app cold, which takes over 30 s on a busy machine.
-  await page.goto(`${origin}/`, {
+  await page.goto(`${origin}/#home`, {
     waitUntil: "domcontentloaded",
     timeout: 120000,
   });
@@ -42386,7 +42538,7 @@ async function honestLoadingWalk(origin, { admin, adminName }) {
   };
   await admin.route(reads, delay);
   // Every frame while it waits: did the page show a false empty state or a failure?
-  await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await loadHome(admin, origin);
   await admin.getByText(/Welcome, /).waitFor({ timeout: 60_000 });
   await admin.evaluate(() => {
     window.__atlasFalseStates = [];
@@ -43040,7 +43192,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   // a. A17: three failures told apart.
   const failure = admin.locator('[data-slot="open-failure"]');
   const tryAgain = admin.getByRole("button", { name: "Try again" });
-  await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await loadHome(admin, origin);
   await admin.getByText(/Welcome, /).waitFor({ timeout: 60_000 });
   await admin.evaluate(
     (hash) => (location.hash = hash),
@@ -43096,7 +43248,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   await admin.unroute(reads, denied);
   const broken = refuse(500, "internal-error");
   await admin.route(reads, broken);
-  await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await loadHome(admin, origin);
   await admin.getByText(/Welcome, /).waitFor({ timeout: 60_000 });
   await admin.evaluate((hash) => (location.hash = hash), `#m/doc/${diagramId}`);
   await verify(
@@ -64078,7 +64230,7 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     `${refusedBefore.status()} ${refusedBefore.headers().location}`,
   );
 
-  await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await loadHome(admin, origin);
   await openSidebar(admin);
   const settings = await openSettings(admin, adminName);
   await settings.getByRole("tab", { name: "Users", exact: true }).click();
@@ -102043,6 +102195,7 @@ function walkSteps(origin) {
   const starter = (w) => w.ensureStarterContent();
   const publicArea = (w) => w.ensurePublic();
   return [
+    step(howToBuildWalk, () => howToBuildWalk(browser, origin)),
     step(beaWalk, async (w) => w.set("bea", await beaWalk(browser, origin))),
     step(editWalk, async (w) => editWalk(browser, origin, await w.page("bea"))),
     step(keysWalk, async (w) => keysWalk(await w.page("bea"), origin)),

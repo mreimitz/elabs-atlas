@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import type { Route } from "../routes/use-hash";
 import { useManagedSession } from "./session";
 import { ManagedReviewsAndTrashPage } from "./reviews-and-trash-page";
@@ -7,6 +7,12 @@ import { ManagedProjectsPage } from "./project/projects-board";
 import { ManagedPublicationPage } from "./publication-view";
 import { DesignAreaPage } from "../design/design-area-page";
 import { DocumentBlockPage } from "./block-page";
+
+const HowToBuildPage = lazy(() =>
+  import("../how-to-build/guide").then(({ HowToBuildPage }) => ({
+    default: HowToBuildPage,
+  })),
+);
 
 /**
  * A managed page for a managed session; anything else renders `fallback` unchanged. A managed
@@ -22,6 +28,12 @@ export function ManagedRoute({
   const session = useManagedSession();
   if (!session) return <>{fallback}</>;
   switch (route.view) {
+    case "how-to-build":
+      return (
+        <Suspense fallback={null}>
+          <HowToBuildPage exampleId={route.example} />
+        </Suspense>
+      );
     case "trash":
     case "reviews-and-trash":
       return (

@@ -200,6 +200,8 @@ const DOC_PREFIX = "d/";
 const DEV_PREFIX = "dev/";
 const STEP_PARAM = "step";
 const MANAGED_DOC_PREFIX = "m/doc/";
+const MANAGED_GUIDE = "m/how-to-build";
+const GUIDE_EXAMPLE = /^[a-z][a-z0-9-]{0,47}$/;
 const MANAGED_TRASH = "m/trash";
 const MANAGED_REVIEWS = "m/reviews";
 const MANAGED_REVIEWS_AND_TRASH = "m/reviews-and-trash";
@@ -306,6 +308,7 @@ export type Route =
    * shorthand that `toHash`/`navigate` accept; `parseRoute` never returns it.
    */
   | { kind: "managed"; view: "document"; id: string }
+  | { kind: "managed"; view: "how-to-build"; example?: string }
   | { kind: "managed"; view: "trash" }
   | { kind: "managed"; view: "reviews-and-trash" }
   /** DG-76: `#m/reviews` (proposals list) and `#m/review/<uuid>` (one proposal's review). */
@@ -523,6 +526,17 @@ export function parseRoute(hash: string): Route {
     };
   }
   if (head === "workspace") return { kind: "empty" };
+  if (
+    managedRoutes &&
+    (head === MANAGED_GUIDE || head.startsWith(`${MANAGED_GUIDE}/`))
+  ) {
+    const example = head.slice(MANAGED_GUIDE.length + 1);
+    return {
+      kind: "managed",
+      view: "how-to-build",
+      ...(GUIDE_EXAMPLE.test(example) ? { example } : {}),
+    };
+  }
   if (managedRoutes && head === MANAGED_TRASH)
     return { kind: "managed", view: "trash" };
   if (managedRoutes && head === MANAGED_REVIEWS)
@@ -792,6 +806,8 @@ export function toHash(route: Route): string {
       return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}${storyFind(route.find)}`;
     case "managed":
       switch (route.view) {
+        case "how-to-build":
+          return `#${MANAGED_GUIDE}${route.example && GUIDE_EXAMPLE.test(route.example) ? `/${route.example}` : ""}`;
         case "trash":
           return `#${MANAGED_TRASH}`;
         case "reviews":

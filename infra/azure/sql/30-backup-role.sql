@@ -66,6 +66,8 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- publications; after a restore every reader's next visit starts again as a
 -- first visit. The backup does not read them.
 
+-- public.how_to_build_visits (DG-579): no access. This flag controls only
+-- the guide shown on a first browser visit.
 -- public.home_visits (schema 114, DG-488): no access. A Home visit mark is
 -- per-person state; after a restore each person's next Home read starts
 -- again from 7 days back. The backup does not read it.

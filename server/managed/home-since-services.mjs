@@ -400,6 +400,20 @@ export function createHomeSince(config) {
         .catch(capacity);
     },
 
+    /** POST /api/v1/me/how-to-build/visit: exactly one browser claims the first visit. */
+    claimGuideVisit({ actor }) {
+      homeActor(actor, false);
+      return c.store.transaction(async (tx) => {
+        await c.authenticate(tx, actor);
+        const { rows } = await tx.query(
+          `INSERT INTO public.how_to_build_visits (subject_id)
+           VALUES ($1) ON CONFLICT (subject_id) DO NOTHING RETURNING subject_id`,
+          [actor.id],
+        );
+        return { firstVisit: rows.length === 1 };
+      });
+    },
+
     /** POST /api/v1/me/home/seen: the caller's mark moves to now. */
     markSeen({ actor }) {
       homeActor(actor, false);

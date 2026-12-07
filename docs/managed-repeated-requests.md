@@ -185,6 +185,8 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `betterAuthPasskeyRegistrationOptions`: issues a new challenge; nothing is stored.
 - `markAllInboxRead`: the entries stay read.
 - `markInboxEntryRead`: an entry already read stays read.
+- `claimHowToBuildVisit`: further claims return `firstVisit: false`. If the browser loses
+  the first answer, it continues to Home and the guide stays available from the sidebar.
 - `markHomeSeen`: moves the mark to the repeat's own time, never backwards.
 - `setDocumentWatch`: sets the same choice.
 - `setNotificationSettings`: sets the same settings.
@@ -248,6 +250,7 @@ Emails a person receives twice:
 
 Records others see:
 
+- `makeLocalCopy`: creates another independent chart in the parent on each request.
 - `uploadCommentPicture`: a second picture.
 - `createProject`: a second project below the caller's Personal root; a Public slug is refused
   (409 `project-slug-taken`).

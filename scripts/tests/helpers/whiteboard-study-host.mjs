@@ -48,7 +48,7 @@ export async function launchBrowser() {
 /** Signs `name` in on a fresh page of `context` and returns the page. */
 export async function signIn(context, origin, name) {
   const page = await context.newPage();
-  await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
   await page
     .getByRole("button", { name: /sign in/i })
     .click({ timeout: 120000 });

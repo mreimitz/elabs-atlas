@@ -186,8 +186,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // whiteboards tool group on API keys); 132, 133 and 134 are DG-554's (the
   // chart kind, the charts tool group on API keys, chart pins); 135 is
   // DG-537's (whiteboard placements in the reference index); 136 is DG-574's
-  // (a chart's parent document).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 136);
+  // (a chart's parent document); 137 records
+  // the first workspace visit (DG-579).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 137);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -265,6 +266,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "setup_state",
     "deployment_settings",
     "home_visits",
+    "how_to_build_visits",
     "email_request_keys",
     "home_pins",
     "trash_purges",

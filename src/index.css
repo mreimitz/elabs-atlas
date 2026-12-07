@@ -261,6 +261,7 @@ body {
   --vscode-editorSuggestWidget-focusHighlightForeground: var(--primary-text);
 }
 @source "../node_modules/@elabs-ai/components-ui/dist";
+@source "../node_modules/@elabs-ai/components-ai/dist";
 @source "../node_modules/@elabs-ai/components-icons/dist";
 @source "../node_modules/@elabs-ai/components-flow/dist";
 @source "../node_modules/@elabs-ai/components-editor/dist";

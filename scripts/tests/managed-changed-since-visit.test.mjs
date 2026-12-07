@@ -202,7 +202,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
   // 1.78.0 (DG-560) that link opens with a personal API key too.
   // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
-  assert.equal(managedContract.info.version, "1.79.0");
+  // 1.80.0 (DG-579) the browser's first workspace visit.
+  assert.equal(managedContract.info.version, "1.80.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

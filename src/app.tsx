@@ -126,6 +126,7 @@ const APP_LABELS = {
   settings: "Settings",
   diagram: "Diagram",
   trash: "Trash",
+  "how-to-build": "How to build",
   reviews: "Reviews", // DG-76
   "reviews-and-trash": "Reviews & Trash",
   projects: "Projects", // DG-261

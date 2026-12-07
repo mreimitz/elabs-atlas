@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.79.0",
+    "version": "1.80.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -23474,6 +23474,84 @@
           }
         },
         "description": "What changed around the caller after their Home mark (docs/managed-platform-contract.md, \"Changed since your last visit (DG-488)\"), newest first, at most limit rows; total counts every row (at most 100); since is the mark the answer was cut at (7 days before the read without a mark). With nothing newer the answer is {items: [], since, total: 0}. Every row is checked at read against the caller's current access; a row that fails is neither listed nor counted. Only limit is accepted (400 invalid-request otherwise); If-Match and Idempotency-Key refused (400). The read never moves the mark. Browser session only; the hosted MCP inbox verb since is the same read for a personal API key's person and never moves the mark either. Reads only: no CSRF, ETag or audit."
+      }
+    },
+    "/api/v1/me/how-to-build/visit": {
+      "post": {
+        "operationId": "claimHowToBuildVisit",
+        "summary": "Claim the first workspace visit",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-579",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether this browser request claimed the first visit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["firstVisit"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "firstVisit": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Browser session only. Claims the first workspace visit once for the signed-in account. Existing users are marked at upgrade. No body, query, If-Match or Idempotency-Key."
       }
     },
     "/api/v1/me/home/seen": {
@@ -54017,6 +54095,13 @@
             "putSetupMail",
             "completeSetup"
           ]
+        },
+        {
+          "family": "how-to-build-visit",
+          "reason": "The first-visit mark controls browser onboarding and must only be claimed by the person opening their workspace.",
+          "decided": "2026-12-07",
+          "decision": "Approved How to build guide: open the first visit in the browser only.",
+          "operations": ["claimHowToBuildVisit"]
         },
         {
           "family": "home-mark",

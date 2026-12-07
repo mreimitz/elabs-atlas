@@ -463,7 +463,7 @@ async function main(options) {
             times.push(marks["wb-study:select-ready"]);
           } else {
             const query = new URL(urlFor(fixture)).search;
-            await page.goto(`${origin}/${query}`, {
+            await page.goto(`${origin}/${query}#home`, {
               waitUntil: "domcontentloaded",
             });
             await page

@@ -71,6 +71,7 @@
     "@better-auth/passkey": "1.7.29",
     "@better-auth/scim": "1.7.29",
     "@better-auth/sso": "1.7.29",
+    "@elabs-ai/components-ai": "6.0.0",
     "@elabs-ai/components-charts": "6.0.0",
     "@elabs-ai/components-data": "6.0.0",
     "@elabs-ai/components-editor": "6.0.0",

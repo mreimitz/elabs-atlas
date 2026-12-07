@@ -67,6 +67,7 @@ GRANT SELECT, INSERT, UPDATE ON public.email_invitations TO atlas_runtime;
 -- upsert of seen_at only); never deleted.
 GRANT SELECT, INSERT ON public.home_visits TO atlas_runtime;
 GRANT UPDATE (seen_at) ON public.home_visits TO atlas_runtime;
+GRANT SELECT, INSERT ON public.how_to_build_visits TO atlas_runtime;
 
 -- Home pins (DG-493, the home-pins migration): one row per person, inserted
 -- on their first PUT /api/v1/me/pins and replaced in place by every later

@@ -30,6 +30,7 @@ export type AtlasTarget =
   | { kind: "page"; page: AtlasPage; name?: string };
 
 export type AtlasPage =
+  | "how-to-build"
   | "home"
   | "settings"
   | "catalog"

@@ -712,6 +712,43 @@ test("Home reads: what needs you and what changed since your last visit", async 
     assert.equal(anonymous.status, 401);
   });
 
+  await t.test(
+    "How to build: one first visit per browser account",
+    async () => {
+      const newcomer = await w.employee("Guide newcomer");
+      const other = await w.employee("Another guide newcomer");
+      const path = "/api/v1/me/how-to-build/visit";
+      const { "X-CSRF-Token": _csrf, ...noCsrf } = w.headers(newcomer);
+      const forged = await call(w.port, path, {
+        method: "POST",
+        headers: noCsrf,
+      });
+      assert.equal(forged.status, 403, forged.body);
+      const anonymous = await call(w.port, path, { method: "POST" });
+      assert.equal(anonymous.status, 401, anonymous.body);
+      const badBody = await w.post(newcomer, path, {
+        subjectId: other.actor.id,
+      });
+      assert.equal(badBody.status, 400, badBody.body);
+
+      const race = await Promise.all([
+        w.post(newcomer, path),
+        w.post(newcomer, path),
+      ]);
+      for (const result of race) {
+        assert.equal(result.status, 200, result.body);
+        assert.equal(result.headers["cache-control"], "no-store");
+      }
+      assert.deepEqual(race.map((result) => result.json.firstVisit).sort(), [
+        false,
+        true,
+      ]);
+      assert.equal((await w.post(other, path)).json.firstVisit, true);
+      assert.equal((await w.post(newcomer, path)).json.firstVisit, false);
+      assert.equal(await markOf(newcomer), null);
+    },
+  );
+
   // A reader of Brand: sees its publications, never its drafts.
   const watcher = await w.employee("Watcher");
   await w.grant(brand, watcher, "reader");

@@ -1,0 +1,466 @@
+[
+  {
+    "id": "rail",
+    "group": "decision",
+    "kind": "story",
+    "kindLabel": "Story",
+    "title": "The 06:00 decision",
+    "description": "Three corridors are ready. One is pending. Turn the evidence into a briefing the city can act on.",
+    "prompt": "Create a four-scene Atlas Story in Personal titled “The 06:00 decision”: cover, evidence, options, decision. In this fictional briefing, three of four rail corridors are cleared for the morning announcement. East is still pending. Its planned shuttle interval is 12 minutes.\n\nCompare waiting for all four with announcing three now. End with the recommended announcement and a 06:15 follow-up. Add an optional evidence detour with the corridor-by-corridor check. Use a supplied station image if available, add brief speaker notes, and return the Story link.",
+    "previews": [
+      {
+        "file": "story-cover.jpg",
+        "name": "Cover",
+        "alt": "An Atlas Story cover over a train waiting in a quiet station before dawn.",
+        "reference": false
+      },
+      {
+        "file": "story-evidence.jpg",
+        "name": "Evidence",
+        "alt": "Three corridors verified, one pending, and a 12-minute estimated shuttle interval.",
+        "reference": false
+      },
+      {
+        "file": "story-options.jpg",
+        "name": "Options",
+        "alt": "Two briefing options are compared side by side.",
+        "reference": false
+      },
+      {
+        "file": "story-decision.jpg",
+        "name": "Decision",
+        "alt": "The announcement for three corridors and a separate East follow-up.",
+        "reference": false
+      }
+    ],
+    "detour": {
+      "file": "story-checklist.jpg",
+      "name": "Corridor checklist",
+      "alt": "North, West and Central were verified between 05:10 and 05:40. East is still pending at 05:50 and will be reviewed at 06:15.",
+      "reference": false
+    }
+  },
+  {
+    "id": "rail-chart",
+    "group": "decision",
+    "kind": "chart",
+    "kindLabel": "Chart",
+    "title": "Three corridors cleared. East stopped at six.",
+    "description": "Compare four corridors on the same scale, then look closer at the one that missed the release cutoff.",
+    "prompt": "Create a native Atlas line chart in Personal for the fictional 06:00 rail briefing. Use ten checkpoints at five-minute intervals from 05:05 through 05:50. Enter checks cleared out of eight at each checkpoint.\n\nNorth [6,8,8,8,8,8,8,8,8,8]\nWest [2,3,4,6,8,8,8,8,8,8]\nCentral [2,3,4,4,5,6,7,8,8,8]\nEast [2,3,4,4,5,6,6,6,6,6]\n\nUse four corridor panels on a shared scale, an eight-check release line, and an emphasis rule that highlights the corridor furthest below it. Add a focused East plot with a note at 05:50 and a computed latest value. Explain the decision to announce three corridors and review East at 06:15. Add three walkthrough steps, identify the data as fictional, enable CSV download, validate the chart and return its link.",
+    "previews": [
+      {
+        "file": "rail-readiness.jpg",
+        "name": "Readiness panels",
+        "alt": "Four rail corridors use a shared eight-check threshold. East alone is below the line and has two checks open at the 05:50 cutoff.",
+        "reference": false
+      },
+      {
+        "file": "rail-readiness-dark.jpg",
+        "name": "Dark view",
+        "alt": "The same corridor readiness chart in dark mode, with East’s six cleared checks and the 06:15 follow-up.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "rail-board",
+    "group": "decision",
+    "kind": "whiteboard",
+    "kindLabel": "Whiteboard",
+    "title": "Make the 06:00 call",
+    "description": "Compare three verified corridors with the unresolved East decision, then record who will make the next call.",
+    "prompt": "Create a whiteboard in Personal for the fictional 06:00 rail briefing. Use three frames named Known at 05:50, Options, and Announcement. Show North, West and Central verified, East pending, and a 12-minute estimated shuttle interval. Bring in the readiness chart if I can access it. Otherwise use a short fact table. Use sticky notes for unknowns, connectors for dependencies, and a decision box for what is announced now and what gets reviewed at 06:15. Send me the board link.",
+    "previews": [
+      {
+        "file": "rail-board.jpg",
+        "name": "Decision board",
+        "alt": "Three whiteboard frames show the latest evidence, two options and the announcement with its 06:15 follow-up.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "rail-document",
+    "group": "decision",
+    "kind": "doc",
+    "kindLabel": "Document",
+    "title": "The decision people can audit tomorrow",
+    "description": "Document the decision with the four recorded corridor states, both options, and the follow-up at 06:15.",
+    "prompt": "Write a Markdown document in my Personal Atlas area titled “The 06:00 announcement decision.” Write a one-page fictional memo with the decision, evidence as of 05:50, both options, known uncertainties and the next review at 06:15. Reuse the accessible readiness chart as a referenced figure if available. Otherwise include the four recorded corridor states. Mark the shuttle interval as a planning estimate. End with responsibilities for the announcement and the follow-up. Return the document link.",
+    "previews": [
+      {
+        "file": "rail-document.jpg",
+        "name": "Decision memo",
+        "alt": "A decision, four corridor states as of 05:50, both options, and the 06:15 follow-up in a short Atlas document.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "rail-image",
+    "group": "decision",
+    "kind": "image",
+    "kindLabel": "Image",
+    "title": "The station before the city wakes",
+    "description": "The image asset shows its image, caption and descriptive alt text. A companion view shows the same image used in the Story cover artwork with attribution in the description of the example.",
+    "prompt": "I’ll attach a station image I’m allowed to use. Register that supplied image in my Personal Atlas area as “Station before sunrise.” Add alt text describing the train, platform and light visible in the picture, and keep my supplied credit. Ask me for the image if it is missing. Return the image link and show me how to reference it from another Atlas asset.",
+    "previews": [
+      {
+        "file": "rail-cover-art.jpg",
+        "name": "Station image",
+        "alt": "A silver train at a dark station with warm reflections on the platform.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "rail-design",
+    "group": "decision",
+    "kind": "story-template",
+    "kindLabel": "Story design",
+    "title": "An overnight briefing in three moods",
+    "description": "One design preview shows a photographic cover, a dark evidence slide and a light comparison. The spotlight is on how the same story stays consistent across very different scenes.",
+    "prompt": "Review the existing corporate Story design and prepare a fictional briefing variant. Specify a full-bleed dark photo cover with readable type, a dark metrics slide and a light comparison slide. Use existing type and colour roles. If I can draft Story designs, adapt an accessible design in a private draft and return its link. Otherwise give me a brief a design owner can apply. Leave the published design as it is.",
+    "previews": [
+      {
+        "file": "story-cover.jpg",
+        "name": "Cover",
+        "alt": "An Atlas Story cover over a train waiting in a quiet station before dawn.",
+        "reference": false
+      },
+      {
+        "file": "story-evidence.jpg",
+        "name": "Evidence",
+        "alt": "Three corridors verified, one pending, and a 12-minute estimated shuttle interval.",
+        "reference": false
+      },
+      {
+        "file": "story-options.jpg",
+        "name": "Options",
+        "alt": "Two briefing options are compared side by side.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-architecture",
+    "group": "system",
+    "kind": "diagram",
+    "kindLabel": "Architecture",
+    "title": "From orbit to first light",
+    "description": "Trace one image through four boundaries. Switch lenses to see the handoffs or inspect the services, storage and review branch.",
+    "prompt": "Build an Atlas Architecture diagram in my Personal area for the fictional First Light imaging mission. Trace frame FL-024 from the imaging payload to the contact buffer, ground reassembly, raw frame vault, calibration and the quality gate. At the gate, make the difference between the approved science catalogue path and the exception review path clear.\n\nGive engineers four named operating boundaries, short labels for material handoffs and the precise approval condition. Give sponsors a Visual lens with the same four stages, grouped around outcomes. Use a dark canvas and highlight the quality gate and the approved path. Add a short walkthrough and return the validated diagram link.",
+    "previews": [
+      {
+        "file": "orbit-visual.jpg",
+        "name": "Visual lens",
+        "alt": "Four mission stages connect capture, a verified original, quality assessment and publication, with a separate exception review route.",
+        "reference": false
+      },
+      {
+        "file": "orbit-architecture.jpg",
+        "name": "Technical lens",
+        "alt": "Eight services and stores in four boundaries trace the frame bytes through the calibration step to the highlighted quality gate and its two exits.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-chart",
+    "group": "system",
+    "kind": "chart",
+    "kindLabel": "Chart",
+    "title": "A 2-second exposure passed at every temperature",
+    "description": "Read 30 camera runs at a glance. The heat grid reveals which setting passed at both thermal extremes.",
+    "prompt": "Create a native Atlas heat-grid chart in Personal for the fictional First Light camera qualification. Use exposures of 0.5, 1, 2, 4, 8 and 12 seconds as columns and sensor temperatures as rows. Each cell is a separate 120-frame run. Enter these usable-frame counts in exposure order.\n\n−15 °C [101,109,118,118,107,98]\n−5 °C [105,112,119,119,110,97]\n5 °C [108,113,120,117,108,95]\n15 °C [103,110,119,111,102,93]\n25 °C [98,104,116,104,98,90]\n\nName the pass mark of 114 usable frames. Show why 2 s is the only setting to pass at every temperature and why 4 s was rejected. Keep the quantitative legend, add a plain-language alternative to the color pattern, source the data as fictional, enable CSV download, validate the chart and return its link.",
+    "previews": [
+      {
+        "file": "orbit-thermal-grid.jpg",
+        "name": "Thermal grid",
+        "alt": "Thirty camera qualification runs in a five-by-six heat grid. Only the two-second exposure column reaches the pass threshold in every temperature row.",
+        "reference": false
+      },
+      {
+        "file": "orbit-thermal-grid-dark.jpg",
+        "name": "Dark view",
+        "alt": "The same thermal grid in dark mode. Four-second exposures pass at the three coolest temperatures and miss the mark at 15 and 25 degrees Celsius.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-sequence",
+    "group": "system",
+    "kind": "diagram",
+    "kindLabel": "Sequence",
+    "title": "The last chunk gets a second chance",
+    "description": "Read what happens when a chunk is missing, then follow the frame to the verified archive.",
+    "prompt": "Create an Atlas Sequence diagram in Personal for the fictional FL-024 transfer. Use the spacecraft, ground receiver, frame assembler, raw frame vault and calibration queue. Start by staging received chunks. Add an alternative fragment for all twelve chunks present versus chunk 12 missing. On the missing path, ask for that chunk, receive it, and merge it by frame and chunk ID. Both branches join before checksum verification and the immutable archive write. Send the frame to calibration only after the original is committed. Label the calls and acknowledgements, validate the sequence, and return a link.",
+    "previews": [
+      {
+        "file": "orbit-sequence.jpg",
+        "name": "Transfer sequence",
+        "alt": "Five participants transfer image FL-024. An optional branch requests and resends missing chunk 12 before the complete frame is acknowledged.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-data",
+    "group": "system",
+    "kind": "diagram",
+    "kindLabel": "Data model",
+    "title": "Every published image has a past",
+    "description": "Start at a publication and trace it back to the archived bytes, calibration and decision that cleared it.",
+    "prompt": "Build an Atlas data model in Personal for a fictional Earth-observation archive. Use Observations, Raw Captures, Calibration Sets, Processing Runs, Processed Images, Quality Reviews and Publications. Show primary and foreign keys and crow’s-foot cardinalities. Link each publication to a review verdict and each reviewed image to its exact run. Give each run an input capture and a versioned calibration set, so the same original can be processed again without overwriting a release. Group acquisition, processing and science records. Check the model in both full-column and key views and return the validated link.",
+    "previews": [
+      {
+        "file": "orbit-data.jpg",
+        "name": "Lineage model",
+        "alt": "Seven linked tables trace a publication through its quality review and processed image to a run, its calibration set and the original observation.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-tree",
+    "group": "system",
+    "kind": "diagram",
+    "kindLabel": "Tree",
+    "title": "Make a science image trustworthy",
+    "description": "An evidence map for a trustworthy image, with the release visibly dependent on its review.",
+    "prompt": "Create a radial tree diagram in Personal rooted at “A trustworthy image” for the fictional First Light mission. Branch it into Capture, Preserve, Validate and Publish. Give each branch two observable checks in parallel language. Include confirming every chunk, verifying the original hash, pinning a calibration version and linking the release to its review. Use a dashed cross-link from the review verdict to the release gate. Add a two-stop walkthrough that groups source evidence and release checks, then return the diagram link.",
+    "previews": [
+      {
+        "file": "orbit-tree.jpg",
+        "name": "Capability tree",
+        "alt": "Four branches show how to capture, preserve, validate and publish a trustworthy science image.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-payload",
+    "group": "system",
+    "kind": "diagram",
+    "kindLabel": "Illustration",
+    "title": "Inside the imaging payload",
+    "description": "Look through the exposed lens barrel to the detector, then follow the frame to the processor and ports.",
+    "prompt": "Create a native Atlas isometric technical illustration in Personal titled “Inside the imaging payload.” Design a fictional optical instrument. Give it an open-section baffle, an inset lens, a detector carrier with a visible pixel grid and edge contacts, a finned frame processor and open downlink sockets on a rail-mounted chassis. Preserve a common optical axis as you separate the assemblies.\n\nHighlight only the detector. Use mounted solids, distinct face tones and four short numbered leaders. Add semantic parts with descriptions and a four-stop walkthrough from lens to downlink. Keep the labels readable in both themes, validate the figure and return its link.",
+    "previews": [
+      {
+        "file": "imaging-payload.jpg",
+        "name": "Cutaway",
+        "alt": "An exploded optical assembly with a cutaway baffle and lens, highlighted pixel grid, finned processor, open ports and chassis rails.",
+        "reference": false
+      },
+      {
+        "file": "imaging-payload-light.jpg",
+        "name": "Light surface",
+        "alt": "The same exploded optical assembly on a light canvas, with leaders to the lens, detector, processor and downlink.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-component",
+    "group": "system",
+    "kind": "component",
+    "kindLabel": "Component",
+    "title": "The image quality gate, reused twice",
+    "description": "The same pinned quality gate handles new frames and reprocessing, while each pipeline owns its release.",
+    "prompt": "Create a reusable Atlas component in Personal named “Image Quality Gate.” Describe how it accepts a frame with calibration metadata, emits a pass or a review request, and writes the policy version and verdict to one record. Then create an architecture diagram showing two consumers side by side: a newly received image and an archived frame replayed with a new calibration. Use the exact same component revision by reference in both branches. Give each consumer its own output. Validate the component and both placements, and return links.",
+    "previews": [
+      {
+        "file": "orbit-component.jpg",
+        "name": "Reusable quality gate",
+        "alt": "A shared quality gate accepts new and replayed images and branches to a catalogue-ready image or human review, keeping one review record.",
+        "reference": false
+      },
+      {
+        "file": "orbit-reuse.jpg",
+        "name": "Pinned reuse",
+        "alt": "The first-processing and reprocessing lanes each contain an instance of the same pinned quality-gate component.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "orbit-catalog",
+    "group": "system",
+    "kind": "catalog-entry",
+    "kindLabel": "Catalog entry",
+    "title": "A ground receiver people can find again",
+    "description": "Find an existing ground station part with clear provenance, then reuse it in a diagram.",
+    "prompt": "Find an Atlas catalog entry suitable for a generic ground receiver and use it in a small Personal diagram. If none is suitable, draft a proposed entry named “Ground Receiver” with a short description, intended uses and an honest source note. Ask me for the catalog owner or source when needed. Give me the diagram link or the proposed entry text for review.",
+    "previews": [
+      {
+        "file": "orbit-catalog.jpg",
+        "name": "Catalog entry",
+        "alt": "The Atlas catalog details for an existing ground station service show its purpose and underlying entry.",
+        "reference": true
+      }
+    ]
+  },
+  {
+    "id": "repair-teardown",
+    "group": "project",
+    "kind": "diagram",
+    "kindLabel": "Illustration",
+    "title": "A device built to come apart",
+    "description": "See what makes a fictional handheld serviceable through its separate battery, display and charging board.",
+    "prompt": "Make a native Atlas exploded technical illustration in Personal of a fictional handheld for the Second Life Repair Service. Give it a screw-fastened frame, a separate display, a replaceable battery and charging module, and a logic board left in place. Lay the pieces along their mounting axes with real thickness, visible connector detail and enough separation to read the assembly.\n\nUse one accent on the battery, short callouts, and semantic parts with explanations of what can be replaced independently. Add inspection steps for the display, battery and charging module. Keep it conceptual and readable in both themes, validate it, then return a link.",
+    "previews": [
+      {
+        "file": "repair-teardown.jpg",
+        "name": "Exploded assembly",
+        "alt": "An exploded handheld shows a raised display, highlighted battery, separate charging module, logic board and screw-fastened tray.",
+        "reference": false
+      },
+      {
+        "file": "repair-teardown-dark.jpg",
+        "name": "Dark surface",
+        "alt": "The same repairable handheld in dark mode, with the independently replaceable modules labelled.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-flow",
+    "group": "project",
+    "kind": "diagram",
+    "kindLabel": "Process",
+    "title": "One returned device, three possible endings",
+    "description": "See who owns each handoff, what happens after a failed bench test, and how every device leaves the pilot.",
+    "prompt": "Build an Atlas Process diagram in Personal for the fictional repair pilot. Use swimlanes for Intake, Diagnostics and Repair, and Dispatch. Lay the work out in three phases: Receive and Assess, Restore and Verify, and Close the Loop. Record intake and branch on safety. Give one failed bench test a rework and retest. If the device remains unsafe or fails the retest, record the reason and route it to an approved recycler. Working devices go back to their owner or into reuse stock. Label each branch, add a short walkthrough of the decisions, validate, and return the diagram link.",
+    "previews": [
+      {
+        "file": "repair-flow.jpg",
+        "name": "Intake workflow",
+        "alt": "Three phased swimlanes trace the three repair outcomes through intake, a safety decision, one rework and retest, and dispatch.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-capabilities",
+    "group": "project",
+    "kind": "diagram",
+    "kindLabel": "Marketecture",
+    "title": "What makes repair work at scale?",
+    "description": "Explain the service in three columns a partner can present, with the pilot’s promise visible at a glance.",
+    "prompt": "Create an Atlas Marketecture in Personal for the fictional Second Life Repair Service. Make a 16:9 presentation canvas with three pillars: Collect, Restore and Return. Use two readable customer-facing cards in each pillar. Use the prominent card to explain how every completed repair is verified, and the final band to show 30 days, the first 80 devices and a recorded outcome for every return. Use the accessible repair process and pilot plan as links where available. Validate the diagram and return its link.",
+    "previews": [
+      {
+        "file": "repair-capabilities.jpg",
+        "name": "Service capabilities",
+        "alt": "Three columns of customer capabilities for collecting, restoring and returning devices, above a band with the 30-day and 80-device commitments.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-project",
+    "group": "project",
+    "kind": "project",
+    "kindLabel": "Project",
+    "title": "Run the first 30 days",
+    "description": "Turn a one-month repair pilot into a project your team can pick up and run.",
+    "prompt": "Create a Personal Atlas project named “30-day repair pilot” for a fictional electronics service. Add its goal, scope, first decision and a draft release note. Link the accessible intake process and pilot brief. If those assets are missing, create a small process diagram and a one-page brief in Personal.\n\nAdd a native composition chart for the first 80 devices. Show two linked questions in separate cards: the whole intake (60 ready for reuse, 11 awaiting assessment and 9 recycled) and the split inside the 60 ready devices (42 repaired and 18 refurbished). Give each card its own denominator and keep the pending devices out of the ready total. Label these figures as fictional. Validate the chart, link it to the project and return both links.",
+    "previews": [
+      {
+        "file": "repair-project.jpg",
+        "name": "Project profile",
+        "alt": "The 30-day repair pilot project defines the first decision, the pilot plan and the review stage.",
+        "reference": false
+      },
+      {
+        "file": "repair-pilot.jpg",
+        "name": "Intake scorecard",
+        "alt": "Two composition cards show 60 ready devices out of 80 in the intake, then split the 60 ready devices into 42 repaired and 18 refurbished.",
+        "reference": true
+      },
+      {
+        "file": "repair-pilot-dark.jpg",
+        "name": "Scorecard dark",
+        "alt": "The same intake and ready-for-reuse composition cards in dark mode.",
+        "reference": true
+      }
+    ]
+  },
+  {
+    "id": "repair-chart",
+    "group": "project",
+    "kind": "chart",
+    "kindLabel": "Chart",
+    "title": "A modular charging port drove the 18-minute saving",
+    "description": "A signed waterfall traces the 48-to-30-minute repair and shows how much time the added retest costs.",
+    "prompt": "Create a native Atlas waterfall chart in Personal for a fictional timed repair pilot. Use minutes per device. Start with a 48-minute baseline total. In this order, show guided intake −6, pre-kitted tools −3, modular charging port −13, and a new verification retest +4. Finish with a 30-minute pilot total. Keep the two totals anchored to zero and show signed labels on the intervening changes.\n\nExplain that the port redesign saved the most time and the retest adds four minutes back. Show the net 18-minute saving and the 37.5% reduction from baseline. Add walkthrough steps for the baseline, the drivers and the retest. Label the data as fictional, enable CSV download, validate the chart and return its link.",
+    "previews": [
+      {
+        "file": "repair-time-bridge.jpg",
+        "name": "Repair time bridge",
+        "alt": "A repair waterfall starts at 48 minutes. Intake, tool preparation and a modular port save 22 minutes, a retest adds four, and the pilot total is 30 minutes.",
+        "reference": false
+      },
+      {
+        "file": "repair-time-bridge-dark.jpg",
+        "name": "Dark view",
+        "alt": "The same repair waterfall in dark mode, with a 13-minute reduction from the modular charging port and four minutes added for the retest.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-product",
+    "group": "project",
+    "kind": "product",
+    "kindLabel": "Product",
+    "title": "The repair service, in one page",
+    "description": "A product profile that explains who it serves, what the service does, and where to inspect the workflow and pilot. It reads as a briefing page for a new partner.",
+    "prompt": "Create a Personal Atlas product profile for the fictional “Second Life Repair Service.” Explain who it serves, the three customer-facing capabilities, and clear limits of the pilot. Link an accessible capability map, repair process and pilot project if available. If they are missing, use labelled summaries and list what should be created next. Leave real contacts and claims for me to provide. Return the Product link.",
+    "previews": [
+      {
+        "file": "repair-product.jpg",
+        "name": "Product profile",
+        "alt": "The Second Life Repair Service explains who it serves, its capabilities and pilot limits.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-theme",
+    "group": "project",
+    "kind": "theme",
+    "kindLabel": "Theme",
+    "title": "One identity across a pilot pack",
+    "description": "Define a muted green accent once and see how it looks on a document, a slide, a diagram and an illustration.",
+    "prompt": "Prepare a private theme draft for the fictional repair pilot if I have Design access. Use documentary paper surfaces, dark readable ink and a single muted green for decisions or actions. Explain how the same roles carry into a diagram, document and story, and check readability in light and dark. Use existing theme roles. If I lack Design access, return a design brief with the intended roles and preview examples for the design owner.",
+    "previews": [
+      {
+        "file": "repair-theme.jpg",
+        "name": "Theme preview",
+        "alt": "The repair pilot accent is previewed across a Story slide, document, diagram and illustration with contrast ratios alongside.",
+        "reference": false
+      }
+    ]
+  },
+  {
+    "id": "repair-design",
+    "group": "project",
+    "kind": "document-design",
+    "kindLabel": "Document design",
+    "title": "The proposal that reads well on a screen and on paper",
+    "description": "Give the pilot proposal a readable web layout and a print design with a deliberate cover, contents page and chapter opener.",
+    "prompt": "Show how the fictional repair pilot brief should read in web and A4 print. Use one document with an opening decision, scope, process figure, measures and next steps. If I have permission, make a private document design draft using existing type and colour roles. Otherwise make a Personal document using an accessible design and return a brief for the design owner. Return links to anything you create.",
+    "previews": [
+      {
+        "file": "repair-design.jpg",
+        "name": "A4 layout preview",
+        "alt": "Atlas previews the whitepaper design with a cover, contents page and chapter opener.",
+        "reference": false
+      }
+    ]
+  }
+]

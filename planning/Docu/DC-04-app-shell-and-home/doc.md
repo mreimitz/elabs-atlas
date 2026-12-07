@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-06T19:28:56Z"
+timestamp: "2026-12-07T23:46:41Z"
 status: "current"
 ---
 
@@ -865,6 +865,21 @@ Completed 2026-12-02. Roadmap item: [DG-524](/Roadmap/completed/DG-524-search-lo
 
 - `src/managed/reference-picker/`
 - `src/interaction/element-edit-modal.tsx`
+
+### DG-579 — How to build with Atlas
+
+Completed 2026-12-07. Roadmap item: [DG-579](/Roadmap/completed/DG-579-how-to-build-with/item.md).
+
+**Shipped:** Every Atlas install carries the How to build guide: a newcomer sees it once on the first workspace visit, anyone reopens it from the sidebar above Reviews, and each asset kind and diagram format has an example with a copyable prompt for a connected agent. Evidence: walk steps howToBuildWalk, craftProofWalk, inviteWalk and honestLoadingWalk green on 2026-12-08, and the database suites managed-how-to-build-upgrade, managed-home-needs-since and managed-better-auth green.
+
+**Planned vs delivered:** The last milestone asked for the release itself. It now names what this item proves (the guide is in the application build, and the database upgrade from the previous release keeps Home for returning people); publishing belongs to the release run.
+
+**Known gaps:** The upgrade of the packaged image from 0.1.0-rc.4 runs with the release, not here. The chart examples are a first version, accepted by the owner as good enough for now.
+
+**Where the code lives:**
+
+- `src/how-to-build/`
+- `server/managed/home-since-services.mjs`
 
 ### DG-68 — Shell polish
 

@@ -1,6 +1,8 @@
 import { wording } from "../pack/wording";
 import { ShellToolbarProvider } from "./shell-toolbar";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -61,6 +63,7 @@ import { WithTooltip } from "./with-tooltip";
 import { FindLayer } from "./find-marks/find-bar"; // DG-484
 import { DialogShell } from "./dialog-shell";
 import { SettingsDialog } from "./settings-dialog";
+import type { SettingsTabId } from "../settings/settings-tabs";
 import { useGateSession } from "./sign-in-screen";
 import { TopBar } from "./top-bar";
 import { SearchSidebarBridge } from "./workspace-search";
@@ -115,6 +118,12 @@ export function DiagramShell({ children }: DiagramShellProps) {
   );
 }
 
+const HowToBuildDialog = lazy(() =>
+  import("../how-to-build/guide").then(({ HowToBuildDialog }) => ({
+    default: HowToBuildDialog,
+  })),
+);
+
 function DiagramShellFrame({ children }: DiagramShellProps) {
   useShellKeymap();
   const route = useRoute();
@@ -125,8 +134,11 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const gateSession = useGateSession();
   const settingsReturnTo = useRef<HTMLElement | null>(null);
-  const openSettings = (returnTo?: HTMLElement | null) => {
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId | null>(null);
+  const [guideTrigger, setGuideTrigger] = useState<HTMLElement | null>(null);
+  const openSettings = (returnTo?: HTMLElement | null, tab?: SettingsTabId) => {
     settingsReturnTo.current = returnTo ?? workspaceElement();
+    setSettingsTab(tab ?? null);
     setSettingsOpen(true);
   };
   // One rail and one persisted open state across collection browsing and documents.
@@ -258,7 +270,9 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
           >
             {/* DG-422: a phone's open tabs, which its one bar no longer shows. */}
             {sidebarCovered ? null : <PhoneOpenTabs />}
-            {sidebarCovered ? null : <RailNav />}
+            {sidebarCovered ? null : (
+              <RailNav onHowToBuild={managed ? setGuideTrigger : undefined} />
+            )}
           </SidebarContent>
           <SidebarFooter
             inert={sidebarCovered || undefined}
@@ -323,13 +337,33 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
       {/* Mounted while hosted, so the dialog's closing animation plays. */}
       {managed ? <Explorer open={explorerOpen} /> : null}
       {managed ? <ReviewsModal open={reviewsOpen} /> : null}
+      {managed && guideTrigger && (
+        <Suspense fallback={null}>
+          <HowToBuildDialog
+            close={() => {
+              setGuideTrigger(null);
+              focusSoon(() =>
+                guideTrigger.getClientRects().length
+                  ? guideTrigger
+                  : (document.querySelector<HTMLElement>(
+                      '[data-slot="phone-menu"]',
+                    ) ?? workspaceElement()),
+              );
+            }}
+            connect={() => {
+              setGuideTrigger(null);
+              openSettings(guideTrigger, "mcp");
+            }}
+          />
+        </Suspense>
+      )}
       <SearchModal onOpenSettings={() => openSettings()} />
       <SettingsDialog
         open={settingsOpen || route.kind === "settings"}
         focusRelease={
           route.kind === "settings" ? (route.release ?? null) : null
         }
-        focusTab={route.kind === "settings" ? (route.tab ?? null) : null}
+        focusTab={route.kind === "settings" ? (route.tab ?? null) : settingsTab}
         onOpenChange={(next) => {
           if (!next && route.kind === "settings")
             navigate({ kind: "home" }, { replace: true });

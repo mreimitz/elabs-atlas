@@ -128,7 +128,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(`${origin}/#home`);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.getByRole("button", { name: /Alex Admin/ }).click();
   await expect(page.getByText("Welcome, Alex Admin")).toBeVisible({

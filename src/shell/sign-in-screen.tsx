@@ -23,7 +23,7 @@ import {
   loginUrl,
 } from "../managed/session-api";
 import type { AtlasSession } from "../managed/session-api";
-import { setManagedRoutes } from "../routes/use-hash";
+import { setManagedRoutes, toHash } from "../routes/use-hash";
 import { setCatalogLive, setCatalogSession } from "../catalog/catalog-source";
 import {
   currentStorageAccount,
@@ -397,7 +397,48 @@ export function SessionGate({
         armSessionEnd();
       }
       if (dropNotice) clearSignInNotice();
-      setState(next);
+      // A bookmark or invitation has its own destination and does not consume onboarding.
+      if (
+        next.kind === "app" &&
+        next.session &&
+        window.location.pathname === "/" &&
+        !window.location.hash
+      ) {
+        const deadline = AbortSignal.timeout(2500);
+        const finish = (firstVisit: boolean) => {
+          if (controller.signal.aborted) return;
+          if (
+            firstVisit &&
+            window.location.pathname === "/" &&
+            !window.location.hash
+          ) {
+            window.history.replaceState(
+              window.history.state,
+              "",
+              toHash({ kind: "managed", view: "how-to-build" }),
+            );
+          }
+          setState(next);
+        };
+        const fallBack = () => finish(false);
+        deadline.addEventListener("abort", fallBack, {
+          once: true,
+          signal: controller.signal,
+        });
+        void import("../managed/store")
+          .then(({ managedClient }) =>
+            controller.signal.aborted || deadline.aborted
+              ? false
+              : managedClient().claimGuideVisit(
+                  AbortSignal.any([controller.signal, deadline]),
+                ),
+          )
+          .catch(() => false)
+          .then((firstVisit) => {
+            deadline.removeEventListener("abort", fallBack);
+            if (!deadline.aborted) finish(firstVisit);
+          });
+      } else setState(next);
     };
     probe(controller.signal).then(
       (session) => settle({ session }),

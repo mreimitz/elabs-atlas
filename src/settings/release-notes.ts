@@ -58,6 +58,10 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
     changes: [
       {
         type: "new",
+        text: "How to build opens on a new account’s first workspace visit. Browse finished Atlas examples and copy the prompts into a connected AI agent. Open the guide any time from the sidebar above Reviews & Trash.",
+      },
+      {
+        type: "new",
         text: "Create a whiteboard, blank or from a starter, and edit it in the browser: sticky notes, text, shapes, connectors and named frames, with undo and redo. Changes save by themselves. On a phone, whiteboards are read-only.",
       },
       {

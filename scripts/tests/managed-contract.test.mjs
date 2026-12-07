@@ -738,6 +738,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/home/announcement/{announcementId}/dismiss",
     "POST /api/v1/me/api-keys",
     "POST /api/v1/me/home/seen",
+    "POST /api/v1/me/how-to-build/visit",
     "POST /api/v1/me/inbox/read-all",
     "POST /api/v1/me/inbox/{entryId}/read",
     "POST /api/v1/proposals",
@@ -3441,6 +3442,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-488 (contract 1.44.0): only Home in the browser moves the Home mark (owner
       // decision 2026-11-30).
       "home-mark": "2026-11-30",
+      "how-to-build-visit": "2026-12-07",
       // DG-495 (contract 1.61.0): Home's published-work list only aggregates, for the Home
       // tile, figures MCP clients already read (owner decision 2026-12-01, "Home only for now").
       "home-published": "2026-12-01",
@@ -5541,7 +5543,8 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
   // 1.78.0 (DG-560) that link opens with a personal API key too.
   // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
-  assert.equal(contract.info.version, "1.79.0");
+  // 1.80.0 (DG-579) the browser's first workspace visit.
+  assert.equal(contract.info.version, "1.80.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

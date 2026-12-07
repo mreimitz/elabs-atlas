@@ -112,6 +112,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-move-lockout.test.mjs",
   "scripts/integration/managed-inbox.test.mjs",
   "scripts/integration/managed-home-needs-since.test.mjs",
+  "scripts/integration/managed-how-to-build-upgrade.test.mjs",
   "scripts/integration/managed-home-pins.test.mjs",
   "scripts/integration/managed-home-published.test.mjs",
   "scripts/integration/managed-home-featured.test.mjs",

@@ -64,7 +64,7 @@ async function api(page, method, path, body) {
 const browser = await chromium.launch();
 try {
   const page = await (await browser.newContext()).newPage();
-  await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
   await page
     .getByRole("button", { name: /sign in/i })
     .click({ timeout: 120000 });

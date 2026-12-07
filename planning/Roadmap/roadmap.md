@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T23:32:03Z"
+timestamp: "2026-12-07T23:46:41Z"
 status: "active"
 ---
 
@@ -566,6 +566,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-574-chart-owned-by-parent](completed/DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `done`
 * [DG-575-story-pdf-slide-embeds](completed/DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `done`
 * [DG-576-percent-area-charts](completed/DG-576-percent-area-charts/item.md) — Percent area charts in documents · `done`
+* [DG-579-how-to-build-with](completed/DG-579-how-to-build-with/item.md) — How to build with Atlas · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`

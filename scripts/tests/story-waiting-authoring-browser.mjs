@@ -200,7 +200,10 @@ try {
   activePage = page;
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.goto(`${origin}/#home`, {
+    waitUntil: "domcontentloaded",
+    timeout: 120000,
+  });
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.getByRole("button", { name: /Alex Admin/ }).click();
   await expect(page.getByText("Welcome, Alex Admin")).toBeVisible({

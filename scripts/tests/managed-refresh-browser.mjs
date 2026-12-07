@@ -45,7 +45,7 @@ try {
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(`${origin}/#home`);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.getByRole("button", { name: /Bea Author/ }).click();
   await expect(page.getByText("Welcome, Bea Author")).toBeVisible({

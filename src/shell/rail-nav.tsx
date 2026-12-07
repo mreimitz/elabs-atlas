@@ -3,7 +3,7 @@
  * removed local mode's workspace tree). Reviews & Trash sits directly above the account footer.
  * In the explorer the rail is its tree column, with search and the library.
  */
-import { House } from "lucide-react";
+import { BookOpenText, House } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -28,8 +28,10 @@ const LABELS = {
 
 export function RailNav({
   variant = "sidebar",
+  onHowToBuild,
 }: {
   variant?: "sidebar" | "explorer";
+  onHowToBuild?: (trigger: HTMLElement) => void;
 }) {
   const route = useRoute();
   const sidebar = variant === "sidebar";
@@ -73,6 +75,24 @@ export function RailNav({
             data-slot="nav-final"
             className="shrink-0 border-t border-sidebar-border pt-2"
           >
+            {onHowToBuild && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip="How to build"
+                  isActive={
+                    route.kind === "managed" && route.view === "how-to-build"
+                  }
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    onHowToBuild(event.currentTarget);
+                    if (isMobile) setOpenMobile(false);
+                  }}
+                >
+                  <BookOpenText aria-hidden="true" />
+                  <span>How to build</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <ManagedReviewsAndTrashLink />
           </SidebarMenu>
         ) : null}

@@ -904,6 +904,7 @@ export interface ManagedClient {
   }): Promise<PublishedWorkList>;
   /** `POST /me/home/seen` (DG-488, 204): moves the caller's mark to now. */
   markHomeSeen(): Promise<void>;
+  claimGuideVisit(signal?: AbortSignal): Promise<boolean>;
   /** `GET /me/pins` (DG-493): the caller's pinned folders and documents, in their order. */
   getMyPins(signal?: AbortSignal): Promise<PinList>;
   /**
@@ -2454,6 +2455,18 @@ export function createManagedClient(
       ),
     markHomeSeen: async () => {
       await command("POST", `${V1}/me/home/seen`);
+    },
+    claimGuideVisit: async (signal) => {
+      const response = await command("POST", `${V1}/me/how-to-build/visit`, {
+        signal,
+      });
+      const payload: unknown = await response.json();
+      return (
+        typeof payload === "object" &&
+        payload !== null &&
+        "firstVisit" in payload &&
+        payload.firstVisit === true
+      );
     },
     getMyPins: async (signal) => get(`${V1}/me/pins`, parsePinList, signal),
     setMyPins: async (pins, signal) =>

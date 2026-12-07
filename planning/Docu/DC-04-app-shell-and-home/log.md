@@ -1,5 +1,9 @@
 # DC-04 log
 
+## 2026-12-07
+
+* **Increment**: Recorded DG-579 delivery in [doc.md](doc.md).
+
 ## 2026-12-06
 
 * **Increment**: Recorded DG-113 delivery in [doc.md](doc.md).

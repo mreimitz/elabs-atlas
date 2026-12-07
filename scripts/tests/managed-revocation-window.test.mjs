@@ -1161,7 +1161,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // administrator(tx), which calls c.authenticate(tx) first.
     "home-featured-services.mjs": 1,
     "home-pins-services.mjs": 1,
-    "home-since-services.mjs": 1,
+    "home-since-services.mjs": 2,
     "profile-services.mjs": 4,
     // DG-261: the stage move, its prepared save (gated by the content
     // service's execute) and, in Public, the self-approved publish (gates

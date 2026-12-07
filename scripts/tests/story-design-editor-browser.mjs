@@ -391,7 +391,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(`${origin}/#home`);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.getByRole("button", { name: /Alex Admin/ }).click();
   await expect(page.getByText("Welcome, Alex Admin")).toBeVisible({
@@ -1019,7 +1019,7 @@ try {
     });
     const reader = await readerContext.newPage();
     reader.on("pageerror", (error) => errors.push(`reader: ${error.message}`));
-    await reader.goto(origin);
+    await reader.goto(`${origin}/#home`);
     await reader.getByRole("button", { name: /sign in/i }).click();
     await reader.getByRole("button", { name: /Chris Colleague/ }).click();
     await expect(reader.getByText("Welcome, Chris")).toBeVisible({

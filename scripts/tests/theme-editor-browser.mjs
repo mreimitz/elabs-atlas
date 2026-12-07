@@ -1089,7 +1089,7 @@ async function newThemeChecks(page, browser, context, origin) {
     viewport: { width: 1280, height: 900 },
   });
   const bea = await other.newPage();
-  await bea.goto(origin);
+  await bea.goto(`${origin}/#home`);
   await bea.getByRole("button", { name: /sign in/i }).click();
   await bea.getByRole("button", { name: /Bea Author/ }).click();
   await expect(bea.getByText("Welcome, Bea Author")).toBeVisible({
@@ -1174,7 +1174,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(origin);
+  await page.goto(`${origin}/#home`);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.getByRole("button", { name: /Alex Admin/ }).click();
   await expect(page.getByText("Welcome, Alex Admin")).toBeVisible({

@@ -248,6 +248,7 @@ const TOP_BAR_LABELS = {
   // DG-56: managed pages (the document's own title shows in its page header).
   diagram: "Diagram",
   trash: "Trash",
+  "how-to-build": "How to build",
   reviews: "Reviews", // DG-76
   "reviews-and-trash": "Reviews & Trash",
   projects: "Projects", // DG-261

@@ -386,6 +386,7 @@ export function homeAdapter({ needs, since } = {}) {
     needs: ({ actor }) => needs.needs({ actor }),
     since: ({ actor, limit }) => since.since({ actor, limit }),
     markSeen: ({ actor }) => since.markSeen({ actor }),
+    claimGuideVisit: ({ actor }) => since.claimGuideVisit({ actor }),
   });
 }
 
@@ -435,7 +436,7 @@ const listSince = withHome(
 );
 
 /** POST /api/v1/me/home/seen (markHomeSeen) → 204; the inbox mark rules. */
-async function markHomeSeen({ req, res, dependencies }) {
+async function homeWrite({ req, res, dependencies }, operation) {
   const cookies = managedCookies(req);
   if (!cookies.session) throw anonymous();
   const identity = dependencies?.identity,
@@ -443,7 +444,8 @@ async function markHomeSeen({ req, res, dependencies }) {
   if (
     typeof identity?.authenticate !== "function" ||
     typeof identity?.authenticateUnsafe !== "function" ||
-    !usableHome(home)
+    !usableHome(home) ||
+    typeof home[operation] !== "function"
   )
     throw unavailable();
   try {
@@ -455,9 +457,13 @@ async function markHomeSeen({ req, res, dependencies }) {
     parseQuery(req.url);
     if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
     if (singleHeader(req, "if-match") !== undefined) throw invalid();
-    await home.markSeen({ actor });
-    res.writeHead(204);
-    res.end();
+    const result = await home[operation]({ actor });
+    if (operation === "claimGuideVisit") {
+      json(req, res, 200, result);
+    } else {
+      res.writeHead(204);
+      res.end();
+    }
   } catch (error) {
     const mapped = writeError(error);
     if (publicError(mapped).status === 401)
@@ -510,7 +516,13 @@ export const inboxRoutes = defineRoutes([
     name: "me-home-seen",
     method: "POST",
     path: "/api/v1/me/home/seen",
-    handler: markHomeSeen,
+    handler: (context) => homeWrite(context, "markSeen"),
+  },
+  {
+    name: "me-how-to-build-visit",
+    method: "POST",
+    path: "/api/v1/me/how-to-build/visit",
+    handler: (context) => homeWrite(context, "claimGuideVisit"),
   },
   {
     name: "document-watch-read",

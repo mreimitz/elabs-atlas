@@ -447,6 +447,7 @@ import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs
 import { whiteboardMediaWalk } from "./helpers/whiteboard-media-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
+import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
@@ -98788,6 +98789,23 @@ async function chartInsertWalk(origin, people) {
   });
 }
 
+/** DG-576: percent area drawing on the page, the published revision and paper. */
+async function documentPercentAreaWalk(origin, people) {
+  return runDocumentPercentAreaWalk(origin, people, {
+    api: apiAgain,
+    publicationBySave,
+    openDocumentEditor,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    verify,
+    shot,
+    LIGHT,
+    DARK,
+  });
+}
+
 /**
  * DG-554: a saved chart placed in a document with `::chart-asset` draws its pinned revision with
  * the caption; a newer chart revision shows the stale-pin notice, and Update pins draws the new
@@ -103053,6 +103071,7 @@ function walkSteps(origin) {
     ),
     admin(chartCreateWalk),
     admin(chartInsertWalk),
+    adminAndReader(documentPercentAreaWalk),
     admin(chartPlaceWalk),
     adminAndReader(chartEditWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.

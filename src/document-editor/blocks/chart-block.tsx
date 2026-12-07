@@ -58,6 +58,7 @@ export function ChartDrawing({
   // is one of them, so no page is cloned while the fallback is still showing.
   if (spec && track) track(loadChartSpecView());
   if (!spec) return <ChartSvg model={model} />;
+  const height = plotHeight ?? model.height;
   return (
     <div
       data-part="chart-drawing"
@@ -78,11 +79,23 @@ export function ChartDrawing({
       }
       className="w-full"
     >
-      <Suspense fallback={<ChartSvg model={model} />}>
+      <Suspense
+        fallback={
+          spec.type === "area" && spec.stacked === "percent" ? (
+            <div
+              aria-hidden="true"
+              style={height ? { height } : { aspectRatio: "2 / 1" }}
+            />
+          ) : (
+            <ChartSvg model={model} />
+          )
+        }
+      >
         <ChartSpecView
           spec={spec}
           head={model.head}
-          plotHeight={plotHeight ?? model.height}
+          chartTitle={model.title}
+          plotHeight={height}
           onDatapointClick={onDatapointClick}
           selectionStates={selectionStates}
           heroCategory={model.head.hero}

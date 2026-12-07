@@ -5,10 +5,9 @@
  * what it shows — the data stays CSV, so a block written before DG-176 (CSV only) keeps
  * working, and an LLM over MCP writes the same text an author's editor writes.
  *
- * The grammar module stays pure (no imports), so this module owns the head's rules. The YAML
- * reader is injected as the research bundle's is: the server's inspection passes `safeYaml`
- * (`safe-yaml.mjs` uses Node's Buffer), the hosted editor passes its mirror `readYamlValue`
- * (`src/managed/document-front-matter.ts`); both are bounded, alias-free reads that return
+ * This module owns the head's rules and takes an injected YAML reader. Server inspection passes
+ * `safeYaml`, which also runs in the browser. The hosted editor passes its mirror
+ * `readYamlValue` (`src/managed/document-front-matter.ts`). Both are bounded, alias-free reads that return
  * `{ ok, value }` or throw an error whose `code` is `read-budget-exceeded`.
  *
  * Head keys (`CHART_HEAD_KEYS`); everything else is an `unknown-prop` warning and ignored:

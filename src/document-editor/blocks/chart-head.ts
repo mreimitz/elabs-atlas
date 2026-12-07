@@ -13,6 +13,7 @@ import type {
   ChartSpec,
   ChartSpecAnnotation,
 } from "@elabs-ai/components-charts";
+import { stackShares } from "../../chart/chart-shares.mjs";
 import {
   stackDomain,
   withoutValueAxis,
@@ -546,6 +547,50 @@ export function chartLegendOf(
   return { position, layout: "row" };
 }
 
+function amountAt(row: Record<string, unknown>, key: string): number {
+  const amount = row[key];
+  return typeof amount === "number" ? amount : 0;
+}
+
+/** The plotting rows contain shares and their band edges. The source row is kept for readout. */
+export function percentAreaOf(spec: ChartSpec) {
+  const series = spec.series.map((entry, index) => {
+    const { key, label, color } =
+      typeof entry === "string" ? { key: entry } : entry;
+    return {
+      key,
+      label,
+      color,
+      shareKey: `share${index}`,
+      lowKey: `edge${index}`,
+      highKey: `edge${index + 1}`,
+    };
+  });
+  const data: Record<string, unknown>[] = [];
+  for (const source of spec.data) {
+    const result = stackShares(series.map(({ key }) => amountAt(source, key)));
+    if (result?.kind === "negative") return null;
+    const period = source[spec.x];
+    const date =
+      typeof period === "string" && /^\d{4}-\d{2}-\d{2}/.test(period)
+        ? new Date(period)
+        : null;
+    const row: Record<string, unknown> = {
+      period: date && !Number.isNaN(date.getTime()) ? date : period,
+      source,
+    };
+    if (result?.kind === "shares") {
+      series.forEach(({ shareKey, lowKey, highKey }, index) => {
+        row[shareKey] = result.shares[index];
+        row[lowKey] = result.edges[index];
+        row[highKey] = result.edges[index + 1];
+      });
+    }
+    data.push(row);
+  }
+  return { data, series };
+}
+
 /**
  * The brand-ui `ChartSpec` of a chart: the CSV as rows keyed by the header, the head as the
  * spec's design. Null when the type has no spec drawing (`kpi`) or there is nothing to draw.
@@ -649,12 +694,15 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
   if (head.analytics) spec.analytics = head.analytics as ChartSpec["analytics"];
   // Reference lines and notes become brand-ui annotations in data units: the value axis is
   // `y` upright and `x` on a horizontal chart (the drawn axes, as the library reads them).
-  const horizontal = spec.orientation === "horizontal";
+  const percentArea = specType === "area" && spec.stacked === "percent";
+  const horizontal = spec.orientation === "horizontal" && !percentArea;
   const annotations: ChartSpecAnnotation[] = [];
   for (const line of head.reference)
     annotations.push({
       kind: "line",
-      ...(horizontal ? { x: line.value } : { y: line.value }),
+      ...(horizontal
+        ? { x: line.value }
+        : { y: percentArea ? line.value / 100 : line.value }),
       label: line.label,
       style: line.style ?? "dashed",
       ink: "foreground",
@@ -676,7 +724,16 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
     const seriesKey = note.at.series ?? header[1];
     // A scatter's x is a number in the data and a string in the note.
     const row = data.find((r) => String(r[x]) === note.at.category);
-    const value = row && seriesKey ? row[seriesKey] : undefined;
+    if (!row || !seriesKey) continue;
+    let value = row[seriesKey];
+    if (percentArea) {
+      const index = seriesKeys.indexOf(seriesKey);
+      const result = stackShares(seriesKeys.map((key) => amountAt(row, key)));
+      value =
+        index >= 0 && result?.kind === "shares"
+          ? result.edges[index + 1]
+          : undefined;
+    }
     if (typeof value !== "number") continue;
     // The point's category as the data holds it (a number on a scatter's x).
     const category = (row![x] as string | number) ?? note.at.category;
@@ -700,21 +757,22 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
   if (Array.isArray(head.annotations))
     annotations.push(...(head.annotations as ChartSpecAnnotation[]));
   if (annotations.length) spec.annotations = annotations;
-  // Every stacked area is drawn as amounts on each other: its axis spans their sums, where the
-  // library would span the single values (chart-value-scale.mjs).
+  // A stack of amounts needs to span the sums. The percent view pins its scale to shares.
   if (specType === "area" && spec.stacked)
     spec.axes = {
       ...spec.axes,
       y: {
         ...spec.axes?.y,
-        domain: stackDomain(
-          data.map((row) => seriesKeys.map((key) => row[key])),
-          annotations.flatMap((mark) =>
-            Object.entries(mark)
-              .filter(([key]) => ["y", "y1", "y2"].includes(key))
-              .map(([, value]) => value),
-          ),
-        ),
+        domain: percentArea
+          ? [0, 1]
+          : stackDomain(
+              data.map((row) => seriesKeys.map((key) => row[key])),
+              annotations.flatMap((mark) =>
+                Object.entries(mark)
+                  .filter(([key]) => ["y", "y1", "y2"].includes(key))
+                  .map(([, value]) => value),
+              ),
+            ),
       },
     };
   return withoutValueAxis(spec);

@@ -611,3 +611,66 @@ test("a scale chart: segments from the rows, the head's markers, bracket, stop, 
     null,
   );
 });
+
+test("percent areas use independent shares, leave gaps and keep the original amounts", async () => {
+  const { chartSpecOf, percentAreaOf, readChartHead } = await client();
+  const head = readChartHead({ direction: { stacking: "percent" } });
+  const rows = [
+    ["Jan", "20", "60"],
+    ["Feb", "0", "0"],
+    ["Mar", "", "20"],
+    ["Apr", "", ""],
+    ["May", "3", "1"],
+  ];
+  const input = {
+    type: "area",
+    header: ["Month", "North", "South"],
+    rows,
+    head,
+  };
+  const spec = chartSpecOf(input);
+  assert.deepEqual(spec.axes.y.domain, [0, 1]);
+  const drawing = percentAreaOf(spec);
+  assert.deepEqual(
+    drawing.data.map(({ edge0, edge1, edge2 }) => [edge0, edge1, edge2]),
+    [
+      [0, 0.25, 1],
+      [undefined, undefined, undefined],
+      [0, 0, 1],
+      [undefined, undefined, undefined],
+      [0, 0.75, 1],
+    ],
+  );
+  assert.equal(drawing.data[0].source.North, 20);
+  assert.equal(drawing.data[0].source.South, 60);
+  assert.equal(drawing.data[2].source.North, "");
+  assert.equal(
+    percentAreaOf(chartSpecOf({ ...input, rows: [["Jan", "-1", "1"]] })),
+    null,
+  );
+  assert.equal(chartSpecOf({ ...input, type: "bar" }).stacked, "percent");
+});
+
+test("document validation lets a percent area leave cells blank", async () => {
+  const { parseDocumentBody } = await grammar();
+  const document = (type, stacking, value) =>
+    [
+      "# Shares",
+      "",
+      `:::chart{type="${type}"}`,
+      `direction: { stacking: ${stacking} }`,
+      "---",
+      "Month,North,South",
+      `Jan,2,${value}`,
+      ":::",
+      "",
+    ].join("\n");
+  const errors = (type, stacking, value) =>
+    parseDocumentBody(document(type, stacking, value)).diagnostics.filter(
+      (d) => d.severity === "error",
+    );
+  assert.deepEqual(errors("area", "percent", ""), []);
+  assert.equal(errors("area", "percent", "unknown").length, 1);
+  assert.equal(errors("area", "stacked", "").length, 1);
+  assert.equal(errors("bar", "percent", "").length, 1);
+});

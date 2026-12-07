@@ -4,8 +4,8 @@
  * on every surface: the editor's live drawing, the page preview, the published view and the
  * paged print view.
  *
- * Every type draws through brand-ui's `AutoChart` from the block's `ChartSpec` (`chart-head.ts`),
- * except a bar chart, which is composed here from the same parts `AutoChart` uses: the spec has
+ * Most types draw through brand-ui's `AutoChart` from the block's `ChartSpec` (`chart-head.ts`).
+ * Bars use the same parts `AutoChart` uses: the spec has
  * no field for a bar's value labels, its hero bar or a hatched fill, and those are the three
  * things an editorial bar chart needs most (the sample whitepaper's "highlighted columns" and
  * "ranked bars" recipes). The composition mirrors `AutoChart`'s bar branch (grid across the
@@ -13,6 +13,9 @@
  */
 import { useMemo } from "react";
 import {
+  Area,
+  AreaBand,
+  AreaChart,
   AutoChart,
   Bar,
   BarChart,
@@ -20,29 +23,40 @@ import {
   BarXAxis,
   BarYAxis,
   ChartAnnotations,
+  ChartConfigProvider,
+  ChartMultiples,
   ChartTooltip,
   Grid,
   HaloText,
   StaticChartPreviewProvider,
+  XAxis,
   YAxis,
   type ChartAnnotation,
   type ChartDatapointClickHandler,
   type ChartSelectionStatesResolver,
   type ChartSpec,
   useChart,
+  useChartStable,
+  useChartValueSetFormatter,
+  useYScale,
+  withAnnotationDescription,
 } from "@elabs-ai/components-charts";
 import {
   chartLegendOf,
+  percentAreaOf,
   scaleDisplay,
   scaleToneColor,
   type ChartHead,
   type ScaleSegment,
 } from "./chart-head";
 import { NO_VALUE_AXIS } from "../../chart/chart-value-scale.mjs";
+import { BRAND_BLOCK_PROBLEMS } from "./brand-blocks";
 
 export interface ChartSpecViewProps {
   spec: ChartSpec;
   head: ChartHead;
+  /** The title already drawn by the surrounding figure. */
+  chartTitle?: string;
   /** The plot's height in pixels; unset: the library's default aspect. */
   plotHeight?: number;
   /** The editor's selection: a click on a bar, slice or point. */
@@ -440,6 +454,253 @@ function BarComposition({
   );
 }
 
+const PERCENT_TICKS = [0, 0.25, 0.5, 0.75, 1];
+// Keep the scale on narrow document columns. The library normally hides it there.
+const PERCENT_AREA_DENSITY = { density: { base: "md", narrow: "md" } } as const;
+
+type PercentAreaSeries = NonNullable<
+  ReturnType<typeof percentAreaOf>
+>["series"][number];
+
+function PercentAreaBand({
+  lowKey,
+  highKey,
+  shareKey,
+  color,
+  formatLabel,
+}: Pick<PercentAreaSeries, "lowKey" | "highKey" | "shareKey" | "color"> & {
+  formatLabel?: (share: number) => string;
+}) {
+  const { renderData, xScale, xAccessor } = useChartStable();
+  const yScale = useYScale();
+  const last =
+    formatLabel &&
+    [...renderData]
+      .reverse()
+      .find(
+        (row) =>
+          typeof row[lowKey] === "number" &&
+          typeof row[highKey] === "number" &&
+          row[lowKey] !== row[highKey],
+      );
+  const labelX = last ? xScale(xAccessor(last)) : undefined;
+  return (
+    <>
+      {/* The defined-segment variant leaves a gap when a row has no edges. */}
+      <AreaBand
+        lowKey={lowKey}
+        highKey={highKey}
+        fill={color}
+        negativeFill="none"
+        curve="linear"
+      />
+      {renderData.map((row, index) => {
+        const low = row[lowKey];
+        const high = row[highKey];
+        if (
+          typeof low !== "number" ||
+          typeof high !== "number" ||
+          low === high ||
+          renderData[index - 1]?.[highKey] !== undefined ||
+          renderData[index + 1]?.[highKey] !== undefined
+        )
+          return null;
+        // A lone period has no neighboring point to form a polygon with.
+        const x = xScale(xAccessor(row));
+        return (
+          <line
+            key={index}
+            x1={x}
+            x2={x}
+            y1={yScale(low)}
+            y2={yScale(high)}
+            stroke={color}
+            strokeWidth={4}
+          />
+        );
+      })}
+      {last && typeof labelX === "number" && formatLabel ? (
+        <HaloText
+          data-part="percent-area-value-label"
+          x={labelX + (labelX < 32 ? 4 : -4)}
+          y={yScale(((last[lowKey] as number) + (last[highKey] as number)) / 2)}
+          textAnchor={labelX < 32 ? "start" : "end"}
+          dominantBaseline="central"
+          fontSize={12}
+          fill={INK}
+        >
+          {formatLabel(last[shareKey] as number)}
+        </HaloText>
+      ) : null}
+    </>
+  );
+}
+
+function PercentAreaComposition({
+  spec,
+  head,
+  chartTitle,
+  plotHeight,
+  onDatapointClick,
+  selectionStates,
+}: ChartSpecViewProps) {
+  const drawing = useMemo(() => percentAreaOf(spec), [spec]);
+  const formatShare = useChartValueSetFormatter(
+    PERCENT_TICKS,
+    "percent",
+    undefined,
+    1,
+  );
+  const formatAmount = useChartValueSetFormatter([], "number");
+  if (!drawing) {
+    return <p role="status">{BRAND_BLOCK_PROBLEMS.negativeShares}</p>;
+  }
+  const facet = spec.facet;
+  if (facet && typeof facet.by === "string") {
+    return (
+      <ChartMultiples
+        by={facet.by}
+        columns={facet.columns}
+        data={spec.data}
+        dataKeys={drawing.series.map(({ key }) => key)}
+        xDataKey={spec.x}
+        scales={{ yDomain: [0, 1] }}
+      >
+        {({ data, title }) => (
+          <PercentAreaComposition
+            spec={{ ...spec, data, facet: undefined }}
+            head={head}
+            chartTitle={
+              chartTitle && title
+                ? `${chartTitle} · ${title}`
+                : (title ?? chartTitle)
+            }
+            plotHeight={plotHeight}
+            onDatapointClick={onDatapointClick}
+            selectionStates={selectionStates}
+          />
+        )}
+      </ChartMultiples>
+    );
+  }
+  const series = drawing.series.map((entry, index) => ({
+    ...entry,
+    color: entry.color ?? `var(--chart-${(index % 12) + 1})`,
+  }));
+  const byPlotKey = new Map(series.map((entry) => [entry.shareKey, entry]));
+  const sourceOf = (row: Record<string, unknown>) =>
+    row.source as Record<string, unknown>;
+  const shareLabel = (
+    share: number,
+    source: Record<string, unknown>,
+    key: string,
+  ) => {
+    const raw = source[key];
+    const amount = formatAmount(typeof raw === "number" ? raw : 0);
+    return `${formatShare(share)} (${amount}${head.unit ? ` ${head.unit}` : ""})`;
+  };
+  const annotations = spec.annotations as ChartAnnotation[] | undefined;
+  const count = head.axes.y.ticks;
+  const ticks = count
+    ? Array.from({ length: count }, (_, index) => index / (count - 1))
+    : PERCENT_TICKS;
+  return (
+    <AreaChart
+      data={drawing.data}
+      xDataKey="period"
+      plotHeight={plotHeight}
+      legend={chartLegendOf(head, "area")}
+      accessibleLabel={chartTitle || spec.title}
+      accessibleDescription={withAnnotationDescription(
+        head.description || (chartTitle ? undefined : spec.description),
+        annotations,
+      )}
+      onDatapointClick={
+        onDatapointClick &&
+        ((point, event) => {
+          const entry = byPlotKey.get(point.seriesKey ?? "");
+          if (!entry) return;
+          const datum = sourceOf(point.datum);
+          const category = String(datum[spec.x] ?? "");
+          const raw = datum[entry.key];
+          onDatapointClick(
+            {
+              ...point,
+              datum,
+              category,
+              seriesKey: entry.key,
+              value: typeof raw === "number" ? raw : 0,
+            },
+            event,
+          );
+        })
+      }
+      selectionStates={
+        selectionStates &&
+        ((category, key, row) =>
+          selectionStates(
+            row ? String(sourceOf(row)[spec.x] ?? "") : category,
+            byPlotKey.get(key ?? "")?.key,
+            row && sourceOf(row),
+          ))
+      }
+    >
+      <Grid horizontal />
+      {series.map(({ shareKey, label, key, color }) => (
+        <Area
+          key={shareKey}
+          dataKey={shareKey}
+          name={label ?? key}
+          fill={color}
+          stroke={color}
+          showLine={false}
+          seriesLabel="none"
+          fillOpacity={0}
+          gradientToOpacity={0}
+          animate={false}
+        />
+      ))}
+      {series.map((entry) => (
+        <PercentAreaBand
+          key={entry.shareKey}
+          lowKey={entry.lowKey}
+          highKey={entry.highKey}
+          shareKey={entry.shareKey}
+          color={entry.color}
+          formatLabel={spec.labels?.values ? formatShare : undefined}
+        />
+      ))}
+      <XAxis title={head.axes.x.title} />
+      <YAxis
+        title={head.axes.y.title}
+        domain={[0, 1]}
+        ticks={ticks}
+        valueFormat="percent"
+      />
+      {annotations?.length ? (
+        <ChartAnnotations annotations={annotations} />
+      ) : null}
+      <ChartTooltip
+        showDots={false}
+        rows={(point) =>
+          series.flatMap(({ key, label, color, shareKey }) => {
+            const share = point[shareKey];
+            return typeof share === "number"
+              ? [
+                  {
+                    label: label ?? key,
+                    color,
+                    value: shareLabel(share, sourceOf(point), key),
+                  },
+                ]
+              : [];
+          })
+        }
+      />
+    </AreaChart>
+  );
+}
+
 /**
  * The series and the span of their values. brand-ui's line and area charts (6.0.0) set their
  * value axis when they first draw and do not follow later data: rows pasted into the editor drew
@@ -469,6 +730,10 @@ export default function ChartSpecView(props: ChartSpecViewProps) {
     <ScaleComposition {...props} segments={props.segments} />
   ) : spec.type === "bar" ? (
     <BarComposition {...props} />
+  ) : spec.type === "area" && spec.stacked === "percent" ? (
+    <ChartConfigProvider value={PERCENT_AREA_DENSITY}>
+      <PercentAreaComposition key={span} {...props} />
+    </ChartConfigProvider>
   ) : (
     <AutoChart
       key={span}

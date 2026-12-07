@@ -1,7 +1,7 @@
 /**
  * The Markdown body grammar of a document (DG-137 step 1; RS-10 §2-§4.4):
  * reference directives, their attributes and fragments, and heading ids.
- * Pure: no Node APIs, no I/O, and one import, the build-provided pack data
+ * Pure: no Node APIs or I/O. The build-provided pack data
  * (`packText`, src/themes/base-theme-data.mjs: data only in the app, the
  * content engine and the staged runtime), so the hosted editor can run it in
  * the browser exactly as the server does. Offsets are JavaScript string
@@ -364,6 +364,7 @@
  */
 import { packText } from "../../src/themes/base-theme-data.mjs";
 import { BASE_LINE_ICON_SET } from "../catalog-hierarchy.mjs";
+import { safeYaml } from "./safe-yaml.mjs";
 import {
   FIGURE_HEROES,
   FIGURE_STYLES,
@@ -3211,10 +3212,25 @@ function checkBlockBody(text, d, report) {
       shift(data[BLOCK_LIMITS.chartRecords].range),
     );
   if (!numeric) return;
+  let allowsBlank;
   for (const record of data) {
     if (!record.fields || record.fields.length !== head.fields.length) continue;
     for (let k = scatter ? 0 : 1; k < record.fields.length; k++) {
-      const n = csvNumber(record.fields[k]);
+      const field = record.fields[k];
+      if (field === "" && type === "area" && split?.head) {
+        if (allowsBlank === undefined) {
+          try {
+            const design = safeYaml(split.head);
+            allowsBlank =
+              design.ok && design.value?.direction?.stacking === "percent";
+          } catch (error) {
+            if (error?.code !== "read-budget-exceeded") throw error;
+            allowsBlank = false;
+          }
+        }
+        if (allowsBlank) continue;
+      }
+      const n = csvNumber(field);
       if (n === null)
         once(
           "number",

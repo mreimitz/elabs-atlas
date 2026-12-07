@@ -519,3 +519,15 @@ test("a chart head past a YAML write bound reads as unreadable, as the server re
     );
   }
 });
+
+test("a percent area needs at least one numeric cell, and zero counts as numeric", async () => {
+  const { brandBlockModel, BRAND_BLOCK_PROBLEMS } = await blocks();
+  const model = (rows) =>
+    brandBlockModel(
+      "chart",
+      { type: "area" },
+      `direction: { stacking: percent }\n---\nMonth,North,South\n${rows}`,
+    );
+  assert.equal(model("Jan,,\nFeb,,").problem, BRAND_BLOCK_PROBLEMS.noValues);
+  assert.equal(model("Jan,,\nFeb,0,").problem, null);
+});

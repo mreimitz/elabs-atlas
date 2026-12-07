@@ -161,6 +161,7 @@ export const BRAND_BLOCK_PROBLEMS = {
     "This scatter chart needs an x column and at least one y column in its data.",
   noData: "Add the data: a header line, then one line per record.",
   noValues: "This chart has no numbers to draw yet.",
+  negativeShares: "Shares cannot be drawn with negative values.",
   tableColumns: "This data table needs a header line naming its columns.",
   metricsData:
     "Add the tiles: a header line value,label,note, then one line per tile.",

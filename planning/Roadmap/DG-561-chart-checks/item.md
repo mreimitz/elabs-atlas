@@ -22,7 +22,7 @@ Enterprise charts must be trustworthy and accessible without a specialist review
 ## Milestones
 
 - [x] Check set defined with severity and a one-click route to the fix for each
-- [ ] Checks run live in the workbench and are listed in one panel with a count
+- [x] Checks run live in the workbench and are listed in one panel with a count
 - [ ] A folder can require that blocking checks pass before a chart is published; MCP returns the same check results
 
 ## Dependencies
@@ -67,3 +67,4 @@ Enterprise charts must be trustworthy and accessible without a specialist review
   - Product call (chart track): too many series leads a line to Panels and any other form to the form picker, because only a line chart draws panels. Colours too close for series named by a column lead to that column in the Data view, because such a series leaves the chart only with its rows.
   - Not covered by the checks, recorded in `docs/chart-checks.md`: one series drawn in different colours in different parts (DG-562 milestone 4, linked parts); key-figure parts one by one; Colour by with more than six values, where the chart library draws a grey ramp; and the colour-scale forms and the accent-against-grey pair listed under milestone 1.
   - Not done here: milestone 3 (the folder rule, the results over MCP), and the check that typed numbers in a headline still match the data.
+- 2026-12-07: Milestone 2 ticked. `chartEditWalk` passed on 01292e472 (72 of 72 checks) with the section `runChecks`: the count in the bar, the list, Escape, both fixes followed, one saved revision, and a reader's page that has the description for a screen reader and no checks. It passed again on ad6f57428. Not seen in a browser: the entry in the narrow options menu of the hosted page.

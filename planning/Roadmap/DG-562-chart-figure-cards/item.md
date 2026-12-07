@@ -23,7 +23,7 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
 
 - [x] A chart can hold up to six parts in up to three rows (key figure, line, bar, small chart, short text); the story-first start offers illustrated combined arrangements and single figure cards
 - [x] Frame texts (headline, subheader, note, source, byline, data download, logo) switch on and off in one settings list; selecting a text on the chart, or its name in the edit-only "Hidden:" line, opens that entry; a placement can hide headline and subheader for that place only
-- [ ] Arranging on the chart: add a part by plus, drag a part with a drop line, dividers snap to quarters, thirds and halves, row height short, medium or tall; every action is also reachable by keyboard
+- [x] Arranging on the chart: add a part by plus, drag a part with a drop line, dividers snap to quarters, thirds and halves, row height short, medium or tall; every action is also reachable by keyboard
 - [ ] Linked parts: one colour per series and one colour key across parts, shared hover and highlight, key figures computed from the data (latest, change, peak, total)
 - [ ] Narrow places: arrangement follows the container width (wide, medium, narrow) by fixed readable-width rules; per-size overrides for row order, hidden parts and side by side or stacked, marked and reversible with one action
 - [ ] A walkthrough step can focus one part; MCP can create and change parts, rows, text switches and per-size overrides
@@ -74,3 +74,5 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - Product call (chart track), comments: a comment above a part in the source moves with the part. Lists whose items have IDs are now matched by ID when an edit is written (parts, marks and steps alike).
   - Proof: `scripts/tests/chart-arrange.test.mjs` (21 tests) and `scripts/tests/chart-editor-arrange.test.mjs` (7 tests, the mounted editor). 30 single changes to the product code each made a test fail, and the code was restored after each. The steps of the new walk section also passed in Chromium against the editor component alone, with stand-ins for the document API and the page's bar; that is not the hosted proof.
   - Known limit: the page does not scroll by itself while a part is dragged.
+- 2026-12-07: Milestone 3 ticked after the lead review and the hosted proof. `chartEditWalk`, `chartCreateWalk` and `chartPlaceWalk` passed together (115 of 115 checks) on the hosted server at ad6f57428, with the arranging section run with a real pointer and the keyboard. The database suite `managed-chart` passed on the same head. This also settles the walk milestone 2 still owed: Escape clears the selection and stays in the editor.
+  - Not verified: dragging by touch, a real screen reader and printing from the editor.

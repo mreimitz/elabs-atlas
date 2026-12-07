@@ -21,7 +21,7 @@ Owner decision 2026-12-05: paste and file upload in the first release. Clear col
 
 ## Milestones
 
-- [ ] Upload CSV and Excel with sheet choice, separator and header detection, and a clear report of what was read and what was skipped
+- [x] Upload CSV and Excel with sheet choice, separator and header detection, and a clear report of what was read and what was skipped
 - [ ] Column types detected and shown; roles set per column; number and date formats and the chart's language set here
 - [ ] Computed column from a small safe formula set; errors shown per cell
 - [ ] Limits enforced with plain messages; MCP can set data and roles
@@ -55,3 +55,4 @@ Owner decision 2026-12-05: paste and file upload in the first release. Clear col
   - Product call (chart track), replacing the separator rule of 2026-12-06: the values decide the decimal mark. A value that can be read only one way (`6,5`, `0.125`, `1.234,5`) is read that way. One that can be read two ways (`1.250`) follows the clear values of its column, then of the table, and only then the separator (a semicolon means a decimal comma). The report names the mark used and lists the columns read with the other one.
   - Product call (chart track): a month name alone reads as `YYYY-MM`; a duration (`[h]:mm`) keeps its hours past 24. Numbers with a signed exponent (`1.5E+05`) are numbers; `12E3` stays text because it is often a code.
   - Proof: `scripts/tests/chart-upload.test.mjs` (21 tests). With only the two source files put back, the six new or extended tests fail; restored, all pass.
+- 2026-12-07: Milestone 1 ticked. `chartEditWalk` passed on c88844c92 with the upload steps (file, report, drop, undo, save), and again on ad6f57428, the head of the chart stack. Its file is a CSV; workbooks are proven by the unit tests only.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-07T10:37:17Z"
+timestamp: "2026-12-07T21:34:14Z"
 status: "current"
 ---
 
@@ -1134,6 +1134,22 @@ Completed 2026-12-07. Roadmap item: [DG-555](/Roadmap/completed/DG-555-chart-wor
 
 - `src/chart/`
 - `src/managed/charts/`
+
+### DG-576 — Percent area charts in documents
+
+Completed 2026-12-07. Roadmap item: [DG-576](/Roadmap/completed/DG-576-percent-area-charts/item.md).
+
+**Shipped:** An area chart in a document that is set to percent is drawn as shares of 100 percent, with percent on the axis and both the share and the amount in the tooltip, on the page, in print and in a published document. documentPercentAreaWalk passed on main at b905d59459.
+
+**Planned vs delivered:** The conversion of a percent area to a chart asset moved to DG-557, because that conversion does not exist yet.
+
+**Known gaps:** The settings curve, analytics, nulls and y2 do not affect a percent area. A chart with a negative value shows a sentence that explains why it cannot draw shares. The chart editor does not offer percent areas.
+
+**Where the code lives:**
+
+- `src/chart/chart-shares.mjs`
+- `src/document-editor/`
+- `server/managed/document-references.mjs`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

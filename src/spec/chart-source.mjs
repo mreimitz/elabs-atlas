@@ -585,11 +585,12 @@ function checkData(report, data) {
     }
     for (const [cellIndex, cell] of row.entries()) {
       const type = types[cellIndex];
-      const cellAt = [...at, cellIndex];
+      // Named only for a cell that is refused: a chart may have a hundred thousand.
+      const cellAt = () => [...at, cellIndex];
       if (typeof cell === "string" && cell.length > CHART_LIMITS.cell) {
         report.add(
           "capacity-exceeded",
-          cellAt,
+          cellAt(),
           `This cell has ${count(cell.length)} characters; the limit is ${count(CHART_LIMITS.cell)}.`,
           { limit: "cell" },
         );
@@ -603,20 +604,20 @@ function checkData(report, data) {
           continue;
         report.add(
           "bad-cell",
-          cellAt,
+          cellAt(),
           `A cell of a number column is a finite number or empty; found ${describe(cell)}.`,
         );
       } else if (type === "date") {
         if (dateText(cell) !== null) continue;
         report.add(
           "bad-cell",
-          cellAt,
+          cellAt(),
           `A cell of a date column is a date written YYYY, YYYY-MM or YYYY-MM-DD; found ${describe(cell)}.`,
         );
       } else if (typeof cell !== "string")
         report.add(
           "bad-cell",
-          cellAt,
+          cellAt(),
           `A cell of a text column is text (quote a number or a date); found ${describe(cell)}.`,
         );
     }
@@ -1501,6 +1502,11 @@ function plainEmphasis(emphasis) {
  * out; loading the text gives the same chart. Rows and columns are written one per line.
  */
 export function serializeChart(chart) {
+  return writeChart(chartSource(chart));
+}
+
+/** The plain value `serializeChart` writes: what the YAML of a normalized chart holds. */
+export function chartSource(chart) {
   const data = {
     columns: chart.data.columns.map((column) => ({
       key: column.key,
@@ -1510,8 +1516,7 @@ export function serializeChart(chart) {
     })),
     rows: chart.data.rows,
   };
-  if (chartForm(chart.form)?.card)
-    return writeChart(cardChartSource(chart, data));
+  if (chartForm(chart.form)?.card) return cardChartSource(chart, data);
   const out = {
     chart: CHART_VERSION,
     title: chart.title,
@@ -1576,7 +1581,7 @@ export function serializeChart(chart) {
       };
     });
   if (chart.design !== null) out.design = chart.design;
-  return writeChart(out);
+  return out;
 }
 
 function writeChart(out) {

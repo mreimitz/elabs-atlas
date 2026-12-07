@@ -487,5 +487,8 @@ export function applyChartOperations(text, operations) {
       };
     }
   }
-  return { ok: true, text: editChartText(text, before, chart) };
+  return {
+    ok: true,
+    text: editChartText(text, before, chart, { loaded: true }),
+  };
 }

@@ -193,3 +193,5 @@ export declare function readChart(
   options?: ParseOptions,
 ): { chart: Chart | null; diagnostics: ChartDiagnostic[] };
 export declare function serializeChart(chart: Chart): string;
+/** The plain value `serializeChart` writes. */
+export declare function chartSource(chart: Chart): Record<string, unknown>;

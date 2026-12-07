@@ -72,6 +72,15 @@ export * from "./chart-card-edit.mjs";
 const clone = (value) => structuredClone(value);
 
 /**
+ * The chart to change when the edit leaves the data alone: everything but the data is copied. A
+ * large table would be most of the copy, and `finish` writes its rows anew in any case.
+ */
+const copied = (chart) => ({
+  ...clone({ ...chart, data: null }),
+  data: chart.data,
+});
+
+/**
  * The chart as the validator reads it: a filled-in chart holds "" where the author wrote no
  * label, title or narration, and the format refuses an empty text that is written out.
  */
@@ -193,14 +202,14 @@ function repair(next) {
 
 /** The chart with every dangling pointer dropped (see the file comment). */
 export function repairChart(chart) {
-  return finish(repair(clone(chart)));
+  return finish(repair(copied(chart)));
 }
 
 // ---------------------------------------------------------------- title and texts
 
 /** The chart's name. */
 export function setTitle(chart, title) {
-  return finish({ ...clone(chart), title: String(title) });
+  return finish({ ...copied(chart), title: String(title) });
 }
 
 /**
@@ -216,7 +225,7 @@ export function setForm(chart, form) {
       `The form \`${form}\` is a key-figure card: it states measures, and this chart draws columns. Start a new chart for it.`,
       "bad-cards",
     );
-  return finish({ ...clone(chart), form: String(form) });
+  return finish({ ...copied(chart), form: String(form) });
 }
 
 /** A written text of the frame: headline, subheader, note, source line, byline, description. */
@@ -229,7 +238,7 @@ export function setTextSlot(chart, slot, text) {
       `The ${slot === "logo" ? "logo" : "data download"} has no text; it is only switched on or off.`,
       "unknown-prop",
     );
-  const next = clone(chart);
+  const next = copied(chart);
   next.text[slot].text = String(text);
   return finish(next);
 }
@@ -244,7 +253,7 @@ export function setTextShown(chart, slot, show) {
       "The description is for screen readers and never drawn, so it is not switched on or off; an empty one is left out.",
       "unknown-prop",
     );
-  const next = clone(chart);
+  const next = copied(chart);
   next.text[slot].show = Boolean(show);
   return finish(next);
 }
@@ -261,7 +270,7 @@ const MARK_FIELDS = Object.freeze({
 export function setMark(chart, id, patch) {
   const index = chart.marks.findIndex((mark) => mark.id === id);
   if (index < 0) return refuse("marks", `The chart has no mark \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   const mark = next.marks[index];
   for (const [key, value] of Object.entries(patch)) {
     if (!MARK_FIELDS[mark.kind].includes(key))
@@ -292,7 +301,7 @@ function middleValue(chart) {
  * starts over the last two x values. `fields` overrides the start values.
  */
 export function addMark(chart, kind, fields = {}) {
-  const next = clone(chart);
+  const next = copied(chart);
   const middle = middleValue(chart);
   let mark;
   if (kind === "reference-line")
@@ -349,7 +358,7 @@ export function addMark(chart, kind, fields = {}) {
 export function removeMark(chart, id) {
   if (!chart.marks.some((mark) => mark.id === id))
     return refuse("marks", `The chart has no mark \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   next.marks = next.marks.filter((mark) => mark.id !== id);
   return finish(repair(next));
 }
@@ -368,7 +377,7 @@ function emphasisOf(emphasis) {
 
 /** The emphasis: `{ mode: "off" }`, `{ mode: "rule", rule }` or `{ mode: "pick", pick }`. */
 export function setEmphasis(chart, emphasis) {
-  const next = clone(chart);
+  const next = copied(chart);
   next.emphasis = emphasisOf({ ...chart.emphasis, ...emphasis });
   return finish(next);
 }
@@ -378,7 +387,7 @@ export function setEmphasis(chart, emphasis) {
  * their value, or take the format's default on a chart that had no panels).
  */
 export function setPanels(chart, panels) {
-  const next = clone(chart);
+  const next = copied(chart);
   next.panels =
     panels === null
       ? null
@@ -431,7 +440,7 @@ export function setEncoding(chart, patch = {}) {
       "Keep at least one value column: the chart draws its numbers.",
       "bad-encoding",
     );
-  const next = clone(chart);
+  const next = copied(chart);
   next.encoding = { ...next.encoding, x, y, series };
   return finish(repair(next));
 }
@@ -446,7 +455,7 @@ export function setEncoding(chart, patch = {}) {
 export function setDesign(chart, path, value) {
   if (!Array.isArray(path) || path.length === 0)
     return refuse("design", "Name the option to set.");
-  const next = clone(chart);
+  const next = copied(chart);
   const design =
     next.design !== null && typeof next.design === "object" ? next.design : {};
   const trail = [design];
@@ -537,7 +546,7 @@ export function smallChartSeries(chart) {
 
 /** The chart with this list of parts (chart-arrange.mjs works it out). */
 export const setParts = (chart, parts) =>
-  finish(tidyParts({ ...clone(chart), parts: clone(parts) }));
+  finish(tidyParts({ ...copied(chart), parts: clone(parts) }));
 
 /**
  * A new part. A figure (`newPart` picks its value) goes before the chart; a
@@ -548,7 +557,7 @@ export const setParts = (chart, parts) =>
  */
 export function addPart(chart, kind, options) {
   if (isCardChart(chart)) return addCardPart(chart, kind, options);
-  const next = clone(chart);
+  const next = copied(chart);
   const at = next.parts.findIndex((part) => part.kind === "chart");
   if (kind === "figure") {
     next.parts.splice(
@@ -584,7 +593,7 @@ export function addPart(chart, kind, options) {
 export function removePart(chart, id) {
   if (!chart.parts.some((part) => part.id === id))
     return refuse("parts", `The chart has no part \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   next.parts = next.parts.filter((part) => part.id !== id);
   const charts = next.parts.filter((part) => part.kind === "chart");
   if (!next.parts.some((part) => part.kind === "text") && charts.length === 1)
@@ -596,7 +605,7 @@ export function removePart(chart, id) {
 export function movePart(chart, id, by) {
   const from = chart.parts.findIndex((part) => part.id === id);
   if (from < 0) return refuse("parts", `The chart has no part \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   const to = Math.max(0, Math.min(next.parts.length - 1, from + by));
   next.parts.splice(to, 0, ...next.parts.splice(from, 1));
   return finish(next);
@@ -619,7 +628,7 @@ const PART_FIELDS = Object.freeze({
 export function setPart(chart, id, patch) {
   const index = chart.parts.findIndex((part) => part.id === id);
   if (index < 0) return refuse("parts", `The chart has no part \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   const part = next.parts[index];
   for (const [key, value] of Object.entries(patch)) {
     if (!PART_FIELDS[part.kind].includes(key))
@@ -712,7 +721,7 @@ export function moveSizeRow(chart, size, id, by) {
   const step = by < 0 ? -1 : 1;
   let to = index + step;
   while (rows[to]?.hidden) to += step;
-  const next = clone(chart);
+  const next = copied(chart);
   if (!rows[to]) return finish(next);
   rows.splice(to, 0, ...rows.splice(index, 1));
   const order = rows.flatMap((row) => row.parts.map((part) => part.id));
@@ -732,7 +741,7 @@ export function setSizeRow(chart, size, id, fit) {
       "not-in-enum",
     );
   const own = rows[index].parts.map((part) => part.id);
-  const next = clone(chart);
+  const next = copied(chart);
   for (const name of ["beside", "stacked"]) {
     const others = (chart.sizes?.[size]?.[name] ?? []).filter(
       (item) => !own.includes(item),
@@ -746,7 +755,7 @@ export function setSizeRow(chart, size, id, fit) {
 export function resetSize(chart, size) {
   const { refusal } = rowAt(chart, size, chart.parts[0]?.id);
   if (refusal) return refusal;
-  const next = clone(chart);
+  const next = copied(chart);
   for (const name of Object.keys(chart.sizes?.[size] ?? {}))
     putSizeList(next, size, name, []);
   for (const part of next.parts) if (part[size] === "hide") part[size] = "show";
@@ -799,7 +808,7 @@ function storedState(chart, state) {
  * last. `title` names it; without one it is "Step n". `id` is its ID; without one it is a free one.
  */
 export function addStep(chart, state, options = {}) {
-  const next = clone(chart);
+  const next = copied(chart);
   const at = chart.steps.findIndex((step) => step.id === options.after);
   const step = {
     id: options.id ?? freeId(chart, "step"),
@@ -814,7 +823,7 @@ export function addStep(chart, state, options = {}) {
 function withStep(chart, id, change) {
   const index = chart.steps.findIndex((step) => step.id === id);
   if (index < 0) return refuse("steps", `The chart has no step \`${id}\`.`);
-  const next = clone(chart);
+  const next = copied(chart);
   change(next.steps[index], next, index);
   return finish(next);
 }
@@ -1122,7 +1131,7 @@ export function replaceData(chart, table) {
         },
       ],
     };
-  const next = clone(chart);
+  const next = copied(chart);
   next.data = clone({ columns: table.columns, rows: table.rows });
   if (!encodingFits(next.encoding, table.columns))
     next.encoding = inferEncoding(table.columns);

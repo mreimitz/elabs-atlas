@@ -6,7 +6,11 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
+import {
+  chartSource,
+  loadChart,
+  serializeChart,
+} from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import * as edits from "../../src/chart/chart-edit.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
@@ -134,4 +138,49 @@ test("a text the merge cannot keep is written afresh, and still reads back", () 
   );
   const out = editChartText(other, before, after);
   assert.equal(serializeChart(read(out)), serializeChart(after));
+});
+
+test("data an edit leaves alone is never read again when the chart came from the text", () => {
+  const before = read(TYPED);
+  // The same text with a data block no YAML reader accepts: it only comes out whole if the
+  // block never reaches one.
+  const block = /^data:\n(?:[ \t]+.*\n)+/m;
+  assert.match(TYPED, block);
+  const unread =
+    "data:\n  rows: [ {unread\n# a comment among the rows\n  - ]\n";
+  const text = TYPED.replace(block, () => unread);
+  const edited = [
+    edits.setTitle(before, "Renamed").chart,
+    edits.addStep(before, edits.shownState(before, null), { title: "New" })
+      .chart,
+  ];
+  for (const after of edited) {
+    const out = editChartText(text, before, after, { loaded: true });
+    assert.ok(out.includes(unread), out);
+    // With its own data back, the text is what the whole text gives.
+    const own = TYPED.match(block)[0];
+    assert.equal(
+      out.replace(unread, () => own),
+      editChartText(TYPED, before, after, { loaded: true }),
+    );
+    assert.equal(
+      serializeChart(read(out.replace(unread, () => own))),
+      serializeChart(after),
+    );
+  }
+});
+
+test("a data edit, and a chart written in braces, are written as before", () => {
+  const before = read(TYPED);
+  const cell = edits.setCell(before, 0, before.data.columns.length - 1, "1");
+  assert.ok(cell.chart, JSON.stringify(cell.diagnostics));
+  assert.equal(
+    editChartText(TYPED, before, cell.chart, { loaded: true }),
+    editChartText(TYPED, before, cell.chart),
+  );
+  const braces = JSON.stringify(chartSource(before), null, 2);
+  const same = read(braces);
+  const after = edits.setTitle(same, "Renamed").chart;
+  const out = editChartText(braces, same, after, { loaded: true });
+  assert.equal(out, braces.replace(JSON.stringify(same.title), '"Renamed"'));
 });

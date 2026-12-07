@@ -368,3 +368,19 @@ test("every operation is in the argument table", () => {
     assert.ok(CHART_OPERATION_ARGUMENTS[name].length > 0);
   }
 });
+
+test("operations keep the data block byte for byte", () => {
+  // Spacing the YAML writer would change if the rows went through it.
+  const typed = DRAWN.replace("[2026-01, 10]", "[2026-01,10]").replace(
+    "[2026-02, 12]",
+    "[ 2026-02 ,  12 ]",
+  );
+  const block = typed.slice(typed.indexOf("data:"), typed.indexOf("encoding:"));
+  const { text, chart } = after(
+    typed,
+    { op: "addStep", step: { title: "One more" } },
+    { op: "addPart", part: { kind: "text", text: "Because" } },
+  );
+  assert.ok(text.includes(block), text);
+  assert.equal(chart.steps.length, 3);
+});

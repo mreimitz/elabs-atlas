@@ -9,8 +9,12 @@
  *
  * The result is checked: it must read back as the edited chart. When it does not (an anchor, a
  * merge key, a text that is not a chart), the fresh text of `serializeChart` is the answer, so the
- * chart is always right and the text is kept wherever that is safe. React free; the editor and
- * its tests call it.
+ * chart is always right and the text is kept wherever that is safe.
+ *
+ * A chart may hold thousands of rows, and reading them costs far more than everything else. When
+ * the caller has just read the chart from the text and the edit left the data alone, the `data`
+ * block is taken out before the text is parsed and put back byte for byte (`withoutData`).
+ * React free; the editor and the server's chart operations call it.
  */
 import {
   isAlias,
@@ -22,7 +26,13 @@ import {
   parseDocument,
   Scalar,
 } from "yaml";
-import { loadChart, serializeChart } from "../spec/chart-source.mjs";
+import {
+  chartSource,
+  normalizeChart,
+  parseChart,
+  serializeChart,
+  validateChart,
+} from "../spec/chart-source.mjs";
 
 /** Two plain values (JSON data written in the same key order) are the same. */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -31,7 +41,7 @@ const isPlainObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** The chart as the plain data its fresh text holds (key order and all). */
-const plainOf = (chart) => parseDocument(serializeChart(chart)).toJS();
+const plainOf = (chart) => JSON.parse(JSON.stringify(chartSource(chart)));
 
 /** A key node's own name. */
 const keyName = (pair) =>
@@ -244,44 +254,114 @@ function restoreLines(text, written) {
     .join("\n");
 }
 
-/** `out` reads back as the chart whose fresh text is `fresh`. */
-function readsBack(out, fresh) {
-  const back = loadChart(out);
-  return back.chart !== null && serializeChart(back.chart) === fresh;
+/** What stands in for the data while the rest of the text is edited. */
+const STAND_IN = "chart-data";
+const STAND_IN_LINE = `data: ${STAND_IN}`;
+
+/**
+ * `text` with its `data` block replaced by one short line, and the block: `{ text, block }`. The
+ * block is the line `data:` at the start of a line and every indented line under it. Null when
+ * the text is not written that way (a chart in braces, as JSON is).
+ */
+function withoutData(text) {
+  const starts = [...text.matchAll(/^data:(?=[ \t\r\n])/gm)];
+  if (starts.length !== 1) return null;
+  const start = starts[0].index;
+  let end = -1;
+  for (let at = start; at < text.length;) {
+    const stop = text.indexOf("\n", at);
+    const next = stop < 0 ? text.length : stop;
+    const line = text.slice(at, next).trimEnd();
+    if (at === start || /^[ \t]+\S/.test(line)) end = at + line.length;
+    // A comment or an empty line belongs to the block only when an indented line follows.
+    else if (line !== "" && !line.startsWith("#")) break;
+    at = next + 1;
+  }
+  return {
+    text: text.slice(0, start) + STAND_IN_LINE + text.slice(end),
+    block: text.slice(start, end),
+  };
+}
+
+/** The edited text with its data block back in place; null when its place is not certain. */
+function withData(out, block) {
+  const parts = out.split(new RegExp(`^${STAND_IN_LINE}(?=\\r?$)`, "m"));
+  return parts.length === 2 ? parts[0] + block + parts[1] : null;
+}
+
+/**
+ * `text` (the text of `before`) brought to `after`; null when it cannot be kept. With `block`,
+ * the text holds the stand-in for the data, which is the same in both charts.
+ */
+function edited(text, before, after, padding, block = null) {
+  const held = block === null ? {} : { data: STAND_IN };
+  const document = parseDocument(text, { uniqueKeys: true });
+  if (document.errors.length > 0 || !isMap(document.contents)) return null;
+  if (
+    block !== null &&
+    (document.contents.flow || document.contents.get("data") !== STAND_IN)
+  )
+    return null;
+  const target = plainOf(after);
+  const wanted = JSON.stringify({ ...target, ...held });
+  /** `out` reads back as `after`. */
+  const readsBack = (out) => {
+    const { value, diagnostics } = parseChart(out);
+    if (diagnostics.length > 0 || !isPlainObject(value)) return false;
+    if (block !== null) {
+      if (value.data !== STAND_IN) return false;
+      value.data = target.data;
+    }
+    if (validateChart(value).length > 0) return false;
+    const back = chartSource(normalizeChart(value));
+    return JSON.stringify({ ...back, ...held }) === wanted;
+  };
+  const finished = (out) => (block === null ? out : withData(out, block));
+  const edits = { values: [], shaped: false };
+  document.contents = merge(
+    document,
+    document.contents,
+    { ...plainOf(before), ...held },
+    { ...target, ...held },
+    edits,
+  );
+  if (!edits.shaped) {
+    const out = spliced(text, edits.values);
+    if (out !== null && readsBack(out)) return finished(out);
+  }
+  // A key, an item or a shape changed: the text is written again from its own tree, which
+  // keeps its comments and order. Each line that only the writer's spacing changed is then
+  // given back as typed.
+  const written = document.toString({
+    lineWidth: 0,
+    flowCollectionPadding: padding,
+  });
+  const out = restoreLines(text, written);
+  if (readsBack(out)) return finished(out);
+  return readsBack(written) ? finished(written) : null;
+}
+
+/** `edited`, with a text that cannot be merged (an alias, a key that is no text) as null. */
+function tryEdited(...given) {
+  try {
+    return edited(...given);
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The text of `after`, written into `text` (the text of `before`). Returns the fresh text of
- * `serializeChart(after)` when the text cannot be kept.
+ * `serializeChart(after)` when the text cannot be kept. `loaded` says that `before` was read from
+ * this very text, so data the edit left alone needs no second reading.
  */
-export function editChartText(text, before, after) {
-  const fresh = serializeChart(after);
-  try {
-    const document = parseDocument(text, { uniqueKeys: true });
-    if (document.errors.length > 0 || !isMap(document.contents)) return fresh;
-    const edits = { values: [], shaped: false };
-    document.contents = merge(
-      document,
-      document.contents,
-      plainOf(before),
-      parseDocument(fresh).toJS(),
-      edits,
-    );
-    if (!edits.shaped) {
-      const out = spliced(text, edits.values);
-      if (out !== null && readsBack(out, fresh)) return out;
-    }
-    // A key, an item or a shape changed: the text is written again from its own tree, which
-    // keeps its comments and order. Each line that only the writer's spacing changed is then
-    // given back as typed.
-    const written = document.toString({
-      lineWidth: 0,
-      flowCollectionPadding: padded(text),
-    });
-    const out = restoreLines(text, written);
-    if (readsBack(out, fresh)) return out;
-    return readsBack(written, fresh) ? written : fresh;
-  } catch {
-    return fresh;
-  }
+export function editChartText(text, before, after, { loaded = false } = {}) {
+  const padding = padded(text);
+  const cut =
+    loaded && same(before.data, after.data) ? withoutData(text) : null;
+  return (
+    (cut ? tryEdited(cut.text, before, after, padding, cut.block) : null) ??
+    tryEdited(text, before, after, padding) ??
+    serializeChart(after)
+  );
 }

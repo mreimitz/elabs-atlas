@@ -27,6 +27,7 @@ import {
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { buildViewer, liveFile } from "./build-viewer.mjs";
 import { buildManagedEngine } from "./build-managed-engine.mjs";
+import { stageMapBoundaries } from "../src/geography/stage-map-boundaries.mjs";
 import { fontNotices } from "../server/font-notices.mjs";
 import {
   CORPORATE_THEME,
@@ -145,6 +146,7 @@ export async function buildManaged({
   await engineBuild();
   await checkEngineImports(root);
   await writeReleaseIcons({ from: root, outDir: output });
+  await stageMapBoundaries(root, output);
   // DG-474: the live figure code is a file of its own, fetched only by a figure page's publish.
   const { live, ...template } = viewer;
   await writeFile(

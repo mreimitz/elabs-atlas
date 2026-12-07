@@ -1,0 +1,30 @@
+{
+  "de-facto": {
+    "name": "de facto",
+    "worldFile": "ne_10m_admin_0_countries.geojson",
+    "sha256": "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255",
+    "idField": "ADM0_A3",
+    "idOverrides": {},
+    "regionalHolds": {}
+  },
+  "iso": {
+    "name": "Natural Earth ISO worldview",
+    "worldFile": "ne_10m_admin_0_countries_iso.geojson",
+    "sha256": "60eb10aa951f5872507c9436937508b09be4b43dc9fa7aad7644f23ef12e1cad",
+    "idField": "GU_A3",
+    "idOverrides": {
+      "NOW": "NOR"
+    },
+    "regionalHolds": {
+      "CHN": "The ISO world leaves the Aksai Chin probe unfilled, unlike the de facto region input.",
+      "CYP": "The ISO world includes Northern Cyprus, which has a separate de facto region input.",
+      "IND": "The ISO world leaves the Srinagar probe unfilled, unlike the de facto region input.",
+      "ISR": "The ISO world leaves the Golan Heights probe unfilled, unlike the de facto region input.",
+      "PAK": "The ISO world leaves the Muzaffarabad probe unfilled, unlike the de facto region input.",
+      "RUS": "The ISO world leaves Crimea and Sevastopol unfilled, while the de facto region input assigns them to Russia.",
+      "SOM": "The ISO world includes Somaliland, which has a separate de facto region input.",
+      "SRB": "The ISO world includes Kosovo, which has a separate de facto region input.",
+      "UKR": "The ISO world leaves Crimea and Sevastopol unfilled. A regional view of Ukraine requires a matching policy."
+    }
+  }
+}

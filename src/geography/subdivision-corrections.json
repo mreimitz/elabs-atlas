@@ -1,0 +1,1100 @@
+{
+  "features": [
+    {
+      "country": "AUS",
+      "sourceId": "AUS+00?",
+      "expectedCode": "AU-X03~",
+      "expectedName": "Macquarie Island",
+      "target": "AU-TAS",
+      "reason": "Geoscience Australia identifies Macquarie Island as part of Tasmania.",
+      "part": true
+    },
+    {
+      "country": "AUS",
+      "sourceId": "AUS-1932",
+      "expectedCode": "AU-X02~",
+      "expectedName": "Jervis Bay Territory",
+      "target": null,
+      "reason": "Jervis Bay Territory has no first-level code in the reference and keeps its coverage note."
+    },
+    {
+      "country": "AUS",
+      "sourceId": "AUS-2659",
+      "expectedCode": "AU-NSW",
+      "expectedName": "Lord Howe Island",
+      "target": "AU-NSW",
+      "reason": "The New South Wales Lord Howe Island Board identifies this island as part of the state.",
+      "part": true
+    },
+    {
+      "country": "CHN",
+      "sourceId": "PFA+00?",
+      "expectedCode": "CN-X01~",
+      "expectedName": "Paracel Islands",
+      "target": null,
+      "reason": "The source feature has no usable code for this country. Disputed assignments require the selected map viewpoint."
+    },
+    {
+      "country": "COL",
+      "sourceId": "COL+99?",
+      "expectedCode": "CO-X01~",
+      "expectedName": null,
+      "target": null,
+      "reason": "Natural Earth marks this as an unassigned minor island with no first-level ISO code."
+    },
+    {
+      "country": "COL",
+      "sourceId": "COL-1399",
+      "expectedCode": "CO-CUN",
+      "expectedName": "Bogotá",
+      "target": "CO-DC",
+      "reason": "The source geoname identifies Bogotá Capital District separately from Cundinamarca."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10368",
+      "expectedCode": "CZ-US",
+      "expectedName": "Ústí nad Labem",
+      "target": "CZ-42",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10369",
+      "expectedCode": "CZ-PL",
+      "expectedName": "Plzeň-",
+      "target": "CZ-32",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10370",
+      "expectedCode": "CZ-JM",
+      "expectedName": "South Moravian",
+      "target": "CZ-64",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10371",
+      "expectedCode": "CZ-ZL",
+      "expectedName": "Zlín",
+      "target": "CZ-72",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10372",
+      "expectedCode": "CZ-OL",
+      "expectedName": "Olomouc",
+      "target": "CZ-71",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-10373",
+      "expectedCode": "CZ-PA",
+      "expectedName": "Pardubice",
+      "target": "CZ-53",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1590",
+      "expectedCode": "CZ-KA",
+      "expectedName": "Karlovy Vary",
+      "target": "CZ-41",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1593",
+      "expectedCode": "CZ-JC",
+      "expectedName": "South Bohemian",
+      "target": "CZ-31",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1594",
+      "expectedCode": "CZ-VY",
+      "expectedName": "Vysočina",
+      "target": "CZ-63",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1595",
+      "expectedCode": "CZ-PR",
+      "expectedName": "Prague",
+      "target": "CZ-10",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1596",
+      "expectedCode": "CZ-ST",
+      "expectedName": "Central Bohemian",
+      "target": "CZ-20",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1597",
+      "expectedCode": "CZ-LI",
+      "expectedName": "Liberec",
+      "target": "CZ-51",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1598",
+      "expectedCode": "CZ-KR",
+      "expectedName": "Hradec Králové",
+      "target": "CZ-52",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "CZE",
+      "sourceId": "CZE-1612",
+      "expectedCode": "CZ-MO",
+      "expectedName": "Moravian-Silesian",
+      "target": "CZ-80",
+      "reason": "The 2016 code update maps this named first-level region to its numbered code."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-1442",
+      "expectedCode": "FR-MQ",
+      "expectedName": "Martinique",
+      "target": "FR-972",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-2000",
+      "expectedCode": "FR-GF",
+      "expectedName": "French Guiana",
+      "target": "FR-973",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-4601",
+      "expectedCode": "FR-RE",
+      "expectedName": "Réunion",
+      "target": "FR-974",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-4602",
+      "expectedCode": "FR-YT",
+      "expectedName": "Mayotte",
+      "target": "FR-976",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-4603",
+      "expectedCode": "FR-GP",
+      "expectedName": "Guadeloupe",
+      "target": "FR-971",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "FRA-5333",
+      "expectedCode": "FR-75",
+      "expectedName": "Paris",
+      "target": "FR-IDF",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region."
+    },
+    {
+      "country": "GRC",
+      "sourceId": "GRC-2884",
+      "expectedCode": "GR-A1",
+      "expectedName": "Attica",
+      "target": "GR-I",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1942",
+      "expectedCode": "GT-BV",
+      "expectedName": "Baja Verapaz",
+      "target": "GT-15",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1943",
+      "expectedCode": "GT-HU",
+      "expectedName": "Huehuetenango",
+      "target": "GT-13",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1944",
+      "expectedCode": "GT-PE",
+      "expectedName": "Petén",
+      "target": "GT-17",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1945",
+      "expectedCode": "GT-QZ",
+      "expectedName": "Quetzaltenango",
+      "target": "GT-09",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1946",
+      "expectedCode": "GT-RE",
+      "expectedName": "Retalhuleu",
+      "target": "GT-11",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1947",
+      "expectedCode": "GT-SM",
+      "expectedName": "San Marcos",
+      "target": "GT-12",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1948",
+      "expectedCode": "GT-AV",
+      "expectedName": "Alta Verapaz",
+      "target": "GT-16",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1949",
+      "expectedCode": "GT-CM",
+      "expectedName": "Chimaltenango",
+      "target": "GT-04",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1950",
+      "expectedCode": "GT-ES",
+      "expectedName": "Escuintla",
+      "target": "GT-05",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1951",
+      "expectedCode": "GT-GU",
+      "expectedName": "Guatemala",
+      "target": "GT-01",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1952",
+      "expectedCode": "GT-SU",
+      "expectedName": "Suchitepéquez",
+      "target": "GT-10",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1953",
+      "expectedCode": "GT-SA",
+      "expectedName": "Sacatepéquez",
+      "target": "GT-03",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1954",
+      "expectedCode": "GT-SO",
+      "expectedName": "Sololá",
+      "target": "GT-07",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1955",
+      "expectedCode": "GT-TO",
+      "expectedName": "Totonicapán",
+      "target": "GT-08",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1956",
+      "expectedCode": "GT-PR",
+      "expectedName": "El Progreso",
+      "target": "GT-02",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1957",
+      "expectedCode": "GT-SR",
+      "expectedName": "Santa Rosa",
+      "target": "GT-06",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1959",
+      "expectedCode": "GT-IZ",
+      "expectedName": "Izabal",
+      "target": "GT-18",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1960",
+      "expectedCode": "GT-CQ",
+      "expectedName": "Chiquimula",
+      "target": "GT-20",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1961",
+      "expectedCode": "GT-JA",
+      "expectedName": "Jalapa",
+      "target": "GT-21",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1962",
+      "expectedCode": "GT-JU",
+      "expectedName": "Jutiapa",
+      "target": "GT-22",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-1963",
+      "expectedCode": "GT-ZA",
+      "expectedName": "Zacapa",
+      "target": "GT-19",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "GTM",
+      "sourceId": "GTM-3467",
+      "expectedCode": "GT-QC",
+      "expectedName": "Quiché",
+      "target": "GT-14",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "HRV",
+      "sourceId": "HRV-1604",
+      "expectedCode": "HR-12",
+      "expectedName": "Požega-Slavonia",
+      "target": "HR-11",
+      "reason": "The English name Požega-Slavonia identifies this source polygon. The other HR-12 polygon is Brod-Posavina."
+    },
+    {
+      "country": "HUN",
+      "sourceId": "HUN-4907",
+      "expectedCode": "HU-ED",
+      "expectedName": "Érd",
+      "target": "HU-ER",
+      "reason": "The official code for the city of Érd replaces its retired code."
+    },
+    {
+      "country": "IND",
+      "sourceId": "IND-20011",
+      "expectedCode": "IN-TG",
+      "expectedName": "Telangana",
+      "target": "IN-TS",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "IND",
+      "sourceId": "IND-2444",
+      "expectedCode": "IN-OR",
+      "expectedName": "Odisha",
+      "target": "IN-OD",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "IND",
+      "sourceId": "IND-3254",
+      "expectedCode": "IN-UT",
+      "expectedName": "Uttarakhand",
+      "target": "IN-UK",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "IND",
+      "sourceId": "IND-3260",
+      "expectedCode": "IN-CT",
+      "expectedName": "Chhattisgarh",
+      "target": "IN-CG",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "IRQ",
+      "sourceId": "IRQ-3049",
+      "expectedCode": "IQ-TS",
+      "expectedName": "Kirkuk",
+      "target": "IQ-KI",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "ITA",
+      "sourceId": "ITA-5371",
+      "expectedCode": "IT-CI",
+      "expectedName": "Carbonia-Iglesias",
+      "target": "IT-88",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region.",
+      "part": true
+    },
+    {
+      "country": "ITA",
+      "sourceId": "ITA-5372",
+      "expectedCode": "IT-VS",
+      "expectedName": "Medio Campidano",
+      "target": "IT-88",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region.",
+      "part": true
+    },
+    {
+      "country": "ITA",
+      "sourceId": "ITA-5375",
+      "expectedCode": "IT-OT",
+      "expectedName": "Olbia-Tempio",
+      "target": "IT-88",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region.",
+      "part": true
+    },
+    {
+      "country": "ITA",
+      "sourceId": "ITA-5377",
+      "expectedCode": "IT-OG",
+      "expectedName": "Ogliastra",
+      "target": "IT-88",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region.",
+      "part": true
+    },
+    {
+      "country": "ITA",
+      "sourceId": "ITA-5442",
+      "expectedCode": "IT-AO",
+      "expectedName": "Aosta",
+      "target": "IT-23",
+      "reason": "The pinned Natural Earth region field and the ISO first-level code identify the same enclosing region.",
+      "part": true
+    },
+    {
+      "country": "KNA",
+      "sourceId": "KNA-5112",
+      "expectedCode": "KN-14",
+      "expectedName": "Trinity Palmetto Point",
+      "target": "KN-15",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "LBR",
+      "sourceId": "LBR-1458",
+      "expectedCode": "LR-X2~",
+      "expectedName": "River Gee",
+      "target": "LR-RG",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "LBR",
+      "sourceId": "LBR-1459",
+      "expectedCode": "LR-X1~",
+      "expectedName": "Gbarpolu",
+      "target": "LR-GP",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "MEX",
+      "sourceId": "MEX+99?",
+      "expectedCode": "MX-X01~",
+      "expectedName": null,
+      "target": null,
+      "reason": "Natural Earth marks this as an unassigned minor island with no first-level ISO code."
+    },
+    {
+      "country": "MEX",
+      "sourceId": "MEX-2727",
+      "expectedCode": "MX-DIF",
+      "expectedName": "Mexico",
+      "target": "MX-CMX",
+      "reason": "Distrito Federal is the source polygon for Mexico City, which has its own code."
+    },
+    {
+      "country": "MOZ",
+      "sourceId": "MOZ-5854",
+      "expectedCode": "MZ-L",
+      "expectedName": "Maputo",
+      "target": "MZ-MPM",
+      "reason": "The source geoname Cidade de Maputo identifies the city rather than Maputo Province."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5471",
+      "expectedCode": "NZ-X01~",
+      "expectedName": "Kermadec Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5472",
+      "expectedCode": "TK-X01~",
+      "expectedName": "Tokelau",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5476",
+      "expectedCode": "NZ-X03~",
+      "expectedName": "Three Kings Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5477",
+      "expectedCode": "NZ-X04~",
+      "expectedName": "Antipodes Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5478",
+      "expectedCode": "NZ-X05~",
+      "expectedName": "Campbell Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5479",
+      "expectedCode": "NZ-X06~",
+      "expectedName": "Auckland Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "NZL",
+      "sourceId": "NZL-5480",
+      "expectedCode": "NZ-X07~",
+      "expectedName": "Snares Islands",
+      "target": null,
+      "reason": "This outlying island or territory appears in the source without a first-level New Zealand subdivision code."
+    },
+    {
+      "country": "PER",
+      "sourceId": "PER-587",
+      "expectedCode": "PE-LIM",
+      "expectedName": "Lima",
+      "target": "PE-LMA",
+      "reason": "Lima Province is the municipality containing the capital. PER-591 is the surrounding Lima Region."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3139",
+      "expectedCode": "PL-WN",
+      "expectedName": "Warmian-Masurian Voivodeship",
+      "target": "PL-28",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3140",
+      "expectedCode": "PL-PM",
+      "expectedName": "Pomeranian Voivodeship",
+      "target": "PL-22",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3141",
+      "expectedCode": "PL-DS",
+      "expectedName": "Lower Silesian Voivodeship",
+      "target": "PL-02",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3142",
+      "expectedCode": "PL-ZP",
+      "expectedName": "West Pomeranian Voivodeship",
+      "target": "PL-32",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3143",
+      "expectedCode": "PL-LB",
+      "expectedName": "Lubusz Voivodeship",
+      "target": "PL-08",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3144",
+      "expectedCode": "PL-WP",
+      "expectedName": "Greater Poland Voivodeship",
+      "target": "PL-30",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3145",
+      "expectedCode": "PL-KP",
+      "expectedName": "Kuyavian-Pomeranian Voivodeship",
+      "target": "PL-04",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3146",
+      "expectedCode": "PL-SL",
+      "expectedName": "Silesian Voivodeship",
+      "target": "PL-24",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3147",
+      "expectedCode": "PL-LD",
+      "expectedName": "Łódź Voivodeship",
+      "target": "PL-10",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3148",
+      "expectedCode": "PL-MZ",
+      "expectedName": "Masovian Voivodeship",
+      "target": "PL-14",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3149",
+      "expectedCode": "PL-SK",
+      "expectedName": "Świętokrzyskie Voivodeship",
+      "target": "PL-26",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3150",
+      "expectedCode": "PL-PD",
+      "expectedName": "Podlaskie Voivodeship",
+      "target": "PL-20",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3151",
+      "expectedCode": "PL-LU",
+      "expectedName": "Lublin Voivodeship",
+      "target": "PL-06",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3152",
+      "expectedCode": "PL-PK",
+      "expectedName": "Podkarpackie Voivodeship",
+      "target": "PL-18",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3167",
+      "expectedCode": "PL-OP",
+      "expectedName": "Opole Voivodeship",
+      "target": "PL-16",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "POL",
+      "sourceId": "POL-3170",
+      "expectedCode": "PL-MA",
+      "expectedName": "Lesser Poland Voivodeship",
+      "target": "PL-12",
+      "reason": "The 2018 code update kept the same named voivodeship."
+    },
+    {
+      "country": "RUS",
+      "sourceId": "RUS+99?",
+      "expectedCode": "RU-X01~",
+      "expectedName": null,
+      "target": null,
+      "reason": "The source feature has no usable code for this country. Disputed assignments require the selected map viewpoint."
+    },
+    {
+      "country": "RUS",
+      "sourceId": "RUS-283",
+      "expectedCode": "UA-43",
+      "expectedName": "Autonomous Republic of Crimea",
+      "target": null,
+      "reason": "The source feature has no usable code for this country. Disputed assignments require the selected map viewpoint."
+    },
+    {
+      "country": "RUS",
+      "sourceId": "RUS-5482",
+      "expectedCode": "UA-40",
+      "expectedName": "Sevastopol",
+      "target": null,
+      "reason": "The source feature has no usable code for this country. Disputed assignments require the selected map viewpoint."
+    },
+    {
+      "country": "VEN",
+      "sourceId": "VEN+99?",
+      "expectedCode": "VE-X01~",
+      "expectedName": null,
+      "target": null,
+      "reason": "Natural Earth marks this as an unassigned minor island with no first-level ISO code."
+    },
+    {
+      "country": "ZAF",
+      "sourceId": "ZAF-1208",
+      "expectedCode": "ZA-GT",
+      "expectedName": "Gauteng",
+      "target": "ZA-GP",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    },
+    {
+      "country": "ZAF",
+      "sourceId": "ZAF-1216",
+      "expectedCode": "ZA-NL",
+      "expectedName": "KwaZulu-Natal",
+      "target": "ZA-KZN",
+      "reason": "The source name exactly identifies one subdivision in the pinned ISO code list after normalizing accent and punctuation variants."
+    }
+  ],
+  "supplements": [
+    {
+      "country": "FIN",
+      "sourceId": "ALD",
+      "expectedCode": "AX",
+      "expectedName": "Åland",
+      "target": "FI-01",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "ATF",
+      "expectedCode": "TF",
+      "expectedName": "Fr. S. Antarctic Lands",
+      "target": "FR-TF",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "BLM",
+      "expectedCode": "BL",
+      "expectedName": "St-Barthélemy",
+      "target": "FR-BL",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "CLP",
+      "expectedCode": "-99",
+      "expectedName": "Clipperton I.",
+      "target": "FR-CP",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "MAF",
+      "expectedCode": "MF",
+      "expectedName": "St-Martin",
+      "target": "FR-MF",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "NCL",
+      "expectedCode": "NC",
+      "expectedName": "New Caledonia",
+      "target": "FR-NC",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "PYF",
+      "expectedCode": "PF",
+      "expectedName": "Fr. Polynesia",
+      "target": "FR-PF",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "SPM",
+      "expectedCode": "PM",
+      "expectedName": "St. Pierre and Miquelon",
+      "target": "FR-PM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "FRA",
+      "sourceId": "WLF",
+      "expectedCode": "WF",
+      "expectedName": "Wallis and Futuna Is.",
+      "target": "FR-WF",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "GBR",
+      "sourceId": "ENG",
+      "expectedCode": "-99",
+      "expectedName": "England",
+      "target": "GB-ENG",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "GBR",
+      "sourceId": "NIR",
+      "expectedCode": "-99",
+      "expectedName": "N. Ireland",
+      "target": "GB-NIR",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "GBR",
+      "sourceId": "SCT",
+      "expectedCode": "-99",
+      "expectedName": "Scotland",
+      "target": "GB-SCT",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "GBR",
+      "sourceId": "WLS",
+      "expectedCode": "-99",
+      "expectedName": "Wales",
+      "target": "GB-WLS",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "NLD",
+      "sourceId": "ABW",
+      "expectedCode": "AW",
+      "expectedName": "Aruba",
+      "target": "NL-AW",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "NLD",
+      "sourceId": "CUW",
+      "expectedCode": "CW",
+      "expectedName": "Curaçao",
+      "target": "NL-CW",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "NLD",
+      "sourceId": "SXM",
+      "expectedCode": "SX",
+      "expectedName": "Sint Maarten",
+      "target": "NL-SX",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "ASM",
+      "expectedCode": "AS",
+      "expectedName": "American Samoa",
+      "target": "US-AS",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "BQI",
+      "expectedCode": "-99",
+      "expectedName": "Navassa I.",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "DQI",
+      "expectedCode": "-99",
+      "expectedName": "Jarvis I.",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "FQI",
+      "expectedCode": "-99",
+      "expectedName": "Baker I.",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "GUM",
+      "expectedCode": "GU",
+      "expectedName": "Guam",
+      "target": "US-GU",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "HQI",
+      "expectedCode": "-99",
+      "expectedName": "Howland I.",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "JQI",
+      "expectedCode": "-99",
+      "expectedName": "Johnston Atoll",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "KQI",
+      "expectedCode": "-99",
+      "expectedName": "Kingman Reef",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "LQI",
+      "expectedCode": "-99",
+      "expectedName": "Palmyra Atoll",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "MNP",
+      "expectedCode": "MP",
+      "expectedName": "N. Mariana Is.",
+      "target": "US-MP",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "MQI",
+      "expectedCode": "-99",
+      "expectedName": "Midway Is.",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "PRI",
+      "expectedCode": "PR",
+      "expectedName": "Puerto Rico",
+      "target": "US-PR",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "VIR",
+      "expectedCode": "VI",
+      "expectedName": "U.S. Virgin Is.",
+      "target": "US-VI",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    },
+    {
+      "country": "USA",
+      "sourceId": "WQI",
+      "expectedCode": "-99",
+      "expectedName": "Wake Atoll",
+      "target": "US-UM",
+      "reason": "The pinned Natural Earth map-units geometry identifies the same ISO entity missing from the first-level source rows."
+    }
+  ],
+  "replace": [
+    {
+      "country": "GBR",
+      "expectedSourceCount": 232,
+      "reason": "The four Natural Earth map units carry the first-level units. The finer historic counties are not needed."
+    }
+  ],
+  "hold": [
+    {
+      "country": "BFA",
+      "expectedSourceCount": 45,
+      "reason": "In 2025 Burkina Faso moved from 13 to 17 regions."
+    },
+    {
+      "country": "EST",
+      "expectedSourceCount": 15,
+      "reason": "Lihula and Hanila moved from Lääne to Pärnu in the 2017 reform. The source still puts the Lihula test point in Lääne."
+    },
+    {
+      "country": "KAZ",
+      "expectedSourceCount": 16,
+      "reason": "The current first level has 20 entities. The source has 16 older shapes."
+    },
+    {
+      "country": "KEN",
+      "expectedSourceCount": 8,
+      "reason": "The source labels eight old provinces expired in 2013. The 47 counties need their own geometry."
+    },
+    {
+      "country": "LVA",
+      "expectedSourceCount": 119,
+      "reason": "119 earlier municipalities differ from the 43 first-level codes in the reference."
+    },
+    {
+      "country": "NOR",
+      "expectedSourceCount": 21,
+      "reason": "The source predates the current 15 counties and municipal transfers."
+    },
+    {
+      "country": "VNM",
+      "expectedSourceCount": 63,
+      "reason": "In 2025 Vietnam moved from 63 to 34 provincial areas."
+    }
+  ],
+  "missing": [
+    {
+      "country": "CHN",
+      "target": "CN-HK",
+      "reason": "Separate map units or a disputed assignment. These are omitted from the provisional region layer pending the selected viewpoint."
+    },
+    {
+      "country": "CHN",
+      "target": "CN-MO",
+      "reason": "Separate map units or a disputed assignment. These are omitted from the provisional region layer pending the selected viewpoint."
+    },
+    {
+      "country": "CHN",
+      "target": "CN-TW",
+      "reason": "Separate map units or a disputed assignment. These are omitted from the provisional region layer pending the selected viewpoint."
+    },
+    {
+      "country": "UKR",
+      "target": "UA-40",
+      "reason": "Sevastopol and Crimea are in the Russian source layer. The provisional regional file leaves them unfilled until the viewpoint is selected."
+    },
+    {
+      "country": "UKR",
+      "target": "UA-43",
+      "reason": "Sevastopol and Crimea are in the Russian source layer. The provisional regional file leaves them unfilled until the viewpoint is selected."
+    }
+  ]
+}

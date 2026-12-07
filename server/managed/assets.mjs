@@ -43,8 +43,15 @@ export function isPrivatePath(path) {
     );
 }
 
+const MAP_BOUNDARY_PREFIX = "/assets/map-boundaries/";
+
 function permitted(path) {
   if (isPrivatePath(path)) return false;
+  if (path.startsWith(MAP_BOUNDARY_PREFIX)) {
+    return /^\/assets\/map-boundaries\/v[1-9][0-9]*\/(?:world|[A-Z0-9]{3})\.json$/.test(
+      path,
+    );
+  }
   if (
     [
       "/index.html",
@@ -91,8 +98,12 @@ export async function loadAssets(distDir) {
         await visit(child);
       else if (entry.isFile() && permitted(`/${child}`)) {
         const stat = await lstat(join(root, child));
-        assets.set(`/${child}`, {
+        const assetUrl = `/${child}`;
+        assets.set(assetUrl, {
           path: join(root, child),
+          ...(assetUrl.startsWith(MAP_BOUNDARY_PREFIX)
+            ? { exactUrl: assetUrl }
+            : {}),
           dev: stat.dev,
           ino: stat.ino,
           size: stat.size,
@@ -114,6 +125,7 @@ export async function loadAssets(distDir) {
  * organization names, organization-meta.mjs).
  */
 export async function serveAsset(req, res, asset, transform = null) {
+  if (asset.exactUrl && req.url?.split("?")[0] !== asset.exactUrl) return false;
   if ((await realpath(asset.path)) !== asset.path) return false;
   const file = await open(
     asset.path,

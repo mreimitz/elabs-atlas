@@ -94,8 +94,14 @@
 !src/
 !src/**
 !public/
+# The source stage copies public/ as a directory. Admit only shipped icons and map layers.
+public/**
 !public/icons/
 !public/icons/**
+!public/assets/map-boundaries/v1/???.json
+public/assets/map-boundaries/v1/*[^A-Z0-9]*.json
+!public/assets/map-boundaries/v1/world.json
+public/assets/map-boundaries/v1/*.json/**
 # Organization packs (docs/organization-pack.md): build input of the frontend build;
 # each pack's working folder (split/) stays out, see the exclusions below.
 !pack/

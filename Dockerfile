@@ -28,7 +28,7 @@ COPY workspace/starters/ ./workspace/starters/
 # in server/managed/starter-seed.mjs. The base has no Components; a pack may add them.
 COPY workspace/examples/ ./workspace/examples/
 COPY workspace/templates/ ./workspace/templates/
-COPY public/icons/ ./public/icons/
+COPY public/ ./public/
 
 # The in-tree build: the sources plus every organization pack of the checkout.
 FROM source AS build

@@ -281,7 +281,8 @@ function middleValue(chart) {
 
 /**
  * A new mark, last in the list: a reference line at the middle of the last values, a band
- * around it, or a note at the first series' last point. `fields` overrides the start values.
+ * around it, or a note at the first series' last point. A stream has no value axis: its range
+ * starts over the last two x values. `fields` overrides the start values.
  */
 export function addMark(chart, kind, fields = {}) {
   const next = clone(chart);
@@ -295,16 +296,23 @@ export function addMark(chart, kind, fields = {}) {
       label: "",
       shade: "off",
     };
-  else if (kind === "range")
+  else if (kind === "range") {
+    const ends =
+      chartForm(chart.form)?.draws === "stream"
+        ? chartSeries(chart)
+            .find((item) => item.points.length > 1)
+            ?.points.slice(-2)
+            .map((point) => point.x)
+        : undefined;
     mark = {
       id: freeId(chart, "range"),
       kind,
-      axis: "y",
-      from: middle - 1,
-      to: middle + 1,
+      ...(ends
+        ? { axis: "x", from: ends[0], to: ends[1] }
+        : { axis: "y", from: middle - 1, to: middle + 1 }),
       label: "",
     };
-  else if (kind === "note") {
+  } else if (kind === "note") {
     const first = chartSeries(chart).find((item) => item.points.length > 0);
     if (!first)
       return refuse(

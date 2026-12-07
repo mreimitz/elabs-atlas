@@ -13,7 +13,10 @@ import type {
   ChartSpec,
   ChartSpecAnnotation,
 } from "@elabs-ai/components-charts";
-import { stackDomain } from "../../chart/chart-value-scale.mjs";
+import {
+  stackDomain,
+  withoutValueAxis,
+} from "../../chart/chart-value-scale.mjs";
 import {
   csvNumber,
   type BlockChartType,
@@ -714,5 +717,5 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
         ),
       },
     };
-  return spec;
+  return withoutValueAxis(spec);
 }

@@ -4,6 +4,8 @@
  *
  * - `niceScale(low, high)` the axis that holds a span: `{ domain, ticks }`.
  * - `stackDomain(stacks, others)` the range of an axis beside values stacked on each other.
+ * - `withoutValueAxis(spec)` a stream's library spec without what stands on a value axis, and
+ *   `NO_VALUE_AXIS` the classes that leave the axis itself out.
  */
 
 /** The smallest of 1, 2, 2.5, 5 times a power of ten that is at least `raw`. */
@@ -63,4 +65,36 @@ export function stackDomain(stacks, others = []) {
   }
   others.filter(number).forEach(hold);
   return low === high ? [0, 1] : niceScale(low, high).domain;
+}
+
+/**
+ * A stream shifts its bands at every x value, so no height on it is a value and no axis beside it
+ * is right. The chart library always draws one, made for the single values, with its grid lines,
+ * and has no setting to leave them out: these classes go on an element around the drawing.
+ */
+export const NO_VALUE_AXIS =
+  "[&_[data-slot=y-axis]]:hidden [&_[data-grid-mode]]:hidden";
+
+/**
+ * The library spec of a stream without what is placed by a value: reference lines, value ranges
+ * and computed lines. A note stays at its x value but loses the arrow to its point. Every other
+ * chart's spec is returned as it is.
+ */
+export function withoutValueAxis(spec) {
+  if (spec.type !== "stream") return spec;
+  const { analytics: _analytics, annotations, axes, ...rest } = spec;
+  const marks = (annotations ?? [])
+    .filter(
+      (mark) =>
+        !(mark.kind === "line" && mark.y !== undefined) &&
+        !(mark.kind === "range" && mark.y1 !== undefined),
+    )
+    .map((mark) =>
+      mark.kind === "text" ? { ...mark, connector: undefined } : mark,
+    );
+  return {
+    ...rest,
+    ...(axes?.x ? { axes: { x: axes.x } } : {}),
+    ...(marks.length > 0 ? { annotations: marks } : {}),
+  };
 }

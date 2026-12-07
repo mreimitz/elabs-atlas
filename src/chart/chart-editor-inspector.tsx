@@ -43,6 +43,7 @@ import {
   FRAME_TEXTS,
   PART_CHART_FORMS,
   PART_HEIGHTS,
+  chartForm,
   partRows,
   rowHeight,
   type EmphasisRule,
@@ -982,6 +983,11 @@ function ChartSettings({
   const textColumns = chart.data.columns.filter(
     (column) => column.type === "text",
   );
+  // A stream has no value axis for a reference line to stand on.
+  const addMarks = ADD_MARKS.filter(
+    ([kind]) =>
+      kind !== "reference-line" || chartForm(chart.form)?.draws !== "stream",
+  );
   const cards = isCardChart(chart) ? chart : null;
   const parts = partsOf(chart);
   const drawnSeries = cards ? [] : chartSeries(chart);
@@ -1257,7 +1263,7 @@ function ChartSettings({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {ADD_MARKS.map(([kind, detail]) => (
+                  {addMarks.map(([kind, detail]) => (
                     <DropdownMenuItem
                       key={kind}
                       data-add-mark={kind}

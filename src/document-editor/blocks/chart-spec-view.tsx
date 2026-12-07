@@ -38,6 +38,7 @@ import {
   type ChartHead,
   type ScaleSegment,
 } from "./chart-head";
+import { NO_VALUE_AXIS } from "../../chart/chart-value-scale.mjs";
 
 export interface ChartSpecViewProps {
   spec: ChartSpec;
@@ -471,6 +472,7 @@ export default function ChartSpecView(props: ChartSpecViewProps) {
   ) : (
     <AutoChart
       key={span}
+      className={spec.type === "stream" ? NO_VALUE_AXIS : undefined}
       spec={stable}
       plotHeight={plotHeight}
       onDatapointClick={onDatapointClick}

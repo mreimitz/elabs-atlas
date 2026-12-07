@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart workbench"
 description: "A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable."
 tags: ["roadmap", "DG-555"]
-timestamp: "2026-12-07T09:30:00Z"
+timestamp: "2026-12-07T10:15:00Z"
 status: "active"
 depends_on: ["DG-554"]
 mcp: "in-item"
@@ -44,7 +44,8 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
   - A stacked area did not agree with its value axis: the bands were drawn on a scale of their own. The axis now spans the stack and the bands are drawn on that axis. This also corrects charts written directly in documents, which have had the fault since before chart assets. It needs a small patch of the charts package (`patches/`), so a checkout needs `pnpm install`. Proof: 9 tests mount the real library; 8 fail without the patch, 6 without the axis range.
   - Adding a second value column dropped the comments of the chart's text; they stay now.
   - `chartCreateWalk` creates a chart in the Create dialog, opens that chart with Edit, changes the headline and a cell, presses Done and reloads it.
-  - Known limits: a document area chart set to "percent" is drawn as amounts on each other (DG-576); a stream chart has a scale of its own beside an axis made for single values (from reading the code); on a threshold card the marker touches the value above it.
+  - Known limits: a document area chart set to "percent" is drawn as amounts on each other (DG-576); on a threshold card the marker touches the value above it.
+  - Fixed after the landing: a stream chart had a value axis and grid lines that did not match its bands, on every stream and with no setting involved. A stream is now drawn without them, and without marks tied to a value, on the chart's page, on a slide, in a document and on paper. The editor offers no reference line for a stream, and a new range starts over its last two x values. What stays: the empty space where the axis was; an axis title written in a document's chart head is hidden with the axis; a range set to values by hand in the text is not drawn on a stream.
   - Report for the charts package, written here only (nothing was posted or changed in its repository):
     - Package and version: components-charts 6.0.0, `Area` with a `stackConfig`.
     - Fault: `Area` builds `stackScale` from `areaStackExtent(stackBands)`, separately from the chart's `yScale`. The chart's value axis, grid and marks use `yScale`, whose domain comes from the single values. For values 10, 20 and 30 in one stack the axis ends near 30 while the top of the stack stands for 60.

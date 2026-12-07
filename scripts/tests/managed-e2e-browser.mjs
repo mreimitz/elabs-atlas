@@ -98285,7 +98285,8 @@ async function chartEditWalk(origin, people) {
  * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player (the
  * print page shows its caption only: it draws no slide embed yet); a newer chart revision shows
  * the stale-pin notice on the story, and Update pins pins the new one. On a slide the labels under
- * a key-figure card's track stand at their zones (scripts/tests/helpers/chart-story-walk.mjs).
+ * a key-figure card's track stand at their zones. DG-555: a stream has no value axis on its
+ * page, on a slide, in a document and on paper (scripts/tests/helpers/chart-story-walk.mjs).
  */
 async function chartStoryWalk(origin, people) {
   await runChartStoryWalk(origin, {

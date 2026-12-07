@@ -96,6 +96,7 @@ import {
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
+import { NO_VALUE_AXIS, withoutValueAxis } from "./chart-value-scale.mjs";
 
 /** The height of the chart's box, in pixels: a panel, and one chart at each width. */
 const PANEL_HEIGHT = 144;
@@ -951,7 +952,7 @@ function AutoDrawing({
       })),
     ];
     const design: Pick<ChartSpec, "axes"> = model.form.design;
-    return {
+    return withoutValueAxis({
       // The drawing options first: what the chart format itself says always wins.
       ...model.form.design,
       // The fields the encoding sets in the library's shape (y2, group, hierarchy, ...).
@@ -984,7 +985,7 @@ function AutoDrawing({
       stacked: model.form.stacked || undefined,
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
-    };
+    });
   }, [model, panel, library]);
   const draws = model.form.draws ?? "";
   const linksHover = shares && HOVER_LINKED.includes(draws);
@@ -1072,6 +1073,7 @@ function AutoDrawing({
             {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
             {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
             key={drawingKey}
+            className={draws === "stream" ? NO_VALUE_AXIS : undefined}
             spec={spec}
             plotHeight={drawnHeight(model)}
           />

@@ -12,6 +12,10 @@
  *
  * A key-figure card with a threshold track on a slide: the slide scales the whole card, and
  * each label under the track still stands at its own zone.
+ *
+ * A stream chart has no value axis wherever it is drawn: the chart's own page, a document that
+ * places it and one that writes it as a block, that document on paper, and a slide. An area
+ * chart in the same document keeps its axis. The editor offers no reference line for a stream.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -244,6 +248,16 @@ export async function runChartStoryWalk(
     folder,
     stamp,
   });
+  await runStream(origin, {
+    author,
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+    stamp,
+  });
 }
 
 /** The labels under a card's track stand at their zones on a slide, which scales the card. */
@@ -363,4 +377,219 @@ async function runTrackCard(
   );
   await shot(author, "chart-story-track-card");
   if (viewport) await author.setViewportSize(viewport);
+}
+
+const STREAM_ROWS = [
+  ["2026-01", 10, 90, 30],
+  ["2026-02", 20, 80, 40],
+  ["2026-03", 30, 70, 50],
+  ["2026-04", 40, 60, 60],
+];
+
+/** A stream's bands are drawn without a value axis or grid lines, wherever it is drawn. */
+async function runStream(
+  origin,
+  { author, who, api, check, verify, shot, folder, stamp },
+) {
+  const chart = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Stream chart ${stamp}`,
+    kind: "chart",
+    yaml: [
+      "chart: 1",
+      "title: Orders by region",
+      "form: stream",
+      "data:",
+      "  columns:",
+      "    - { key: month, label: Month, type: date }",
+      "    - { key: north, label: North, type: number }",
+      "    - { key: south, label: South, type: number }",
+      "    - { key: west, label: West, type: number }",
+      "  rows:",
+      ...STREAM_ROWS.map(
+        ([month, ...values]) => `    - ["${month}", ${values.join(", ")}]`,
+      ),
+      "encoding:",
+      "  x: month",
+      "  y: [north, south, west]",
+      "parts:",
+      "  - { id: chart, kind: chart, width: full }",
+      "",
+    ].join("\n"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const block = (type) =>
+    [
+      `:::chart{type="${type}" title="Block ${type}"}`,
+      "Month,North,South,West",
+      ...STREAM_ROWS.map((row) => row.join(",")),
+      ":::",
+      "",
+    ].join("\n");
+  const doc = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Stream report ${stamp}`,
+    kind: "doc",
+    yaml: [
+      `# Stream report ${stamp}`,
+      "",
+      `::chart-asset{ref="ws/${chart.body?.id}"}`,
+      "",
+      block("stream"),
+      block("area"),
+    ].join("\n"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const title = `Stream story ${stamp}`;
+  const story = await api(author, "POST", "/api/v1/stories", {
+    folderId: folder.body?.id,
+    title,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${title}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-stream]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${title}`,
+      "",
+      "--- {#s-stream layout=title-content}",
+      "# Orders this year",
+      `::chart-asset{ref=ws/${chart.body?.id} caption="Orders"}`,
+      "",
+    ].join("\n"),
+  });
+  check(
+    `Setup: ${who} saves a stream chart, a document and a story that place it`,
+    chart.status === 201 && doc.status === 201 && story.status === 201,
+    `${chart.status} ${doc.status} ${story.status} ${JSON.stringify([chart.body, doc.body, story.body]).slice(0, 600)}`,
+  );
+
+  /** Every drawn band chart under `scope`, in page order: its bands, and what shows of a scale. */
+  const read = (scope) =>
+    author.evaluate((scope) => {
+      const shown = (node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return (
+          (width > 0 || height > 0) &&
+          getComputedStyle(node).visibility !== "hidden"
+        );
+      };
+      const charts = new Map();
+      for (const path of document.querySelectorAll(`${scope} svg path`)) {
+        const { width, height } = path.getBoundingClientRect();
+        // A band is wide, has height and is filled; a line, a marker and an icon are not.
+        if (width < 150 || height < 8) continue;
+        if (/^(none|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(path).fill))
+          continue;
+        const svg = path.closest("svg");
+        charts.set(svg, (charts.get(svg) ?? 0) + 1);
+      }
+      return [...charts].map(([svg, bands]) => {
+        // The smallest element around the drawing that holds its axis as well.
+        let around = svg.parentElement;
+        while (
+          around.parentElement &&
+          !around.querySelector('[data-slot="y-axis"]')
+        )
+          around = around.parentElement;
+        return {
+          bands,
+          axis: [...around.querySelectorAll('[data-slot="y-axis"]')].filter(
+            shown,
+          ).length,
+          grid: [...around.querySelectorAll("[data-grid-mode] line")].filter(
+            shown,
+          ).length,
+        };
+      });
+    }, scope);
+  const bare = { bands: 3, axis: 0, grid: 0 };
+  const drawsBare = async (scope) =>
+    expect(async () => {
+      expect(await read(scope)).toEqual([bare]);
+    }).toPass({ timeout: 60000 });
+  const drawsDocument = async (scope) =>
+    expect(async () => {
+      const [placed, stream, area, ...rest] = await read(scope);
+      const seen = JSON.stringify([placed, stream, area, rest]);
+      expect(rest, seen).toEqual([]);
+      expect(placed, seen).toEqual(bare);
+      expect(stream, seen).toEqual(bare);
+      // The same reading finds the axis of a chart that has one.
+      expect(area?.axis, seen).toBe(1);
+      expect(area?.grid, seen).toBeGreaterThan(0);
+    }).toPass({ timeout: 60000 });
+  const open = async (hash) => {
+    await author.goto(`${origin}/#${hash}`, { waitUntil: "domcontentloaded" });
+    await author.reload({ waitUntil: "domcontentloaded" });
+  };
+
+  await open(`m/doc/${chart.body?.id}`);
+  await verify(
+    `${who}: a stream chart's own page draws its bands without a value axis`,
+    () => drawsBare('[data-part="chart-sheet"]'),
+  );
+  await shot(author, "chart-stream-page");
+  await author.locator('[data-slot="managed-document-edit"]').first().click();
+  await author.locator('[data-add="mark"]').click({ timeout: 60000 });
+  await verify(
+    `${who}: the editor adds a range or a note to a stream, not a reference line`,
+    async () => {
+      await expect(author.locator('[data-add-mark="range"]')).toBeVisible();
+      await expect(author.locator('[data-add-mark="note"]')).toBeVisible();
+      await expect(
+        author.locator('[data-add-mark="reference-line"]'),
+      ).toHaveCount(0);
+    },
+  );
+  await author.keyboard.press("Escape");
+
+  await open(`story/${story.body?.id}/s-stream`);
+  await verify(`${who}: on a slide a stream has no value axis`, () =>
+    drawsBare('[data-slot="slide-scene"][data-scene="s-stream"]'),
+  );
+  await shot(author, "chart-stream-slide");
+
+  await open(`m/doc/${doc.body?.id}`);
+  await verify(
+    `${who}: in a document a placed stream and a stream block have no value axis, an area block has one`,
+    () => drawsDocument("body"),
+  );
+  await shot(author, "chart-stream-document");
+
+  await author.evaluate(() => {
+    window.__e2eStreamPrint = { before: window.print, asked: false };
+    window.print = () => {
+      window.__e2eStreamPrint.asked = true;
+    };
+  });
+  await author
+    .locator('[data-slot="diagram-toolbar"]')
+    .getByRole("button", { name: "Export", exact: true })
+    .click();
+  await author.getByRole("menuitem", { name: "PDF", exact: true }).click();
+  await author.waitForFunction(() => window.__e2eStreamPrint.asked, null, {
+    timeout: 120000,
+  });
+  await author.emulateMedia({ media: "print" });
+  await verify(`${who}: that document on paper draws them the same way`, () =>
+    drawsDocument('[data-slot="document-print-surface"]'),
+  );
+  await shot(author, "chart-stream-paper");
+  await author.emulateMedia({ media: null });
+  await author.evaluate(() => {
+    window.print = window.__e2eStreamPrint.before;
+    window.dispatchEvent(new Event("afterprint"));
+  });
 }

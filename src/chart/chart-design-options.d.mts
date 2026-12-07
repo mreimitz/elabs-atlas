@@ -13,6 +13,8 @@ export interface DesignOption {
   kind: "choice" | "switch" | "number" | "text" | "column";
   choices?: readonly DesignChoice[];
   draws: readonly string[];
+  /** Forms of those types that do not read the option. */
+  except: readonly string[];
   more: boolean;
   time: boolean;
   help?: string;

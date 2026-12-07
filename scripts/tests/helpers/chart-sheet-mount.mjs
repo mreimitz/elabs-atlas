@@ -67,8 +67,14 @@ export function chartFrom(source) {
   return chart;
 }
 
-/** Mounts the sheet at a width, hands `read` the library's drawing in it, and takes it down. */
-export async function readDrawing(chart, width, read) {
+/** Longer than the library lets bars grow: it writes the values on them only after that. */
+export const GROWN = 1500;
+
+/**
+ * Mounts the sheet at a width, hands `read` the library's drawing in it, and takes it down.
+ * `settle` is how long the drawing stands before it is read, in milliseconds.
+ */
+export async function readDrawing(chart, width, read, settle = 60) {
   measured = width;
   const host = document.createElement("div");
   document.body.append(host);
@@ -87,12 +93,13 @@ export async function readDrawing(chart, width, read) {
         ),
       ),
     );
-    const pause = () => act(() => new Promise((done) => setTimeout(done, 60)));
+    const pause = (time = 60) =>
+      act(() => new Promise((done) => setTimeout(done, time)));
     for (let tries = 0; tries < 200; tries += 1) {
       if (host.querySelector('[data-part="chart-auto"] svg')) break;
       await pause();
     }
-    await pause();
+    await pause(settle);
     const drawing = host.querySelector('[data-part="chart-auto"]');
     assert.ok(drawing, `${chart.form} is drawn by the chart library`);
     assert.ok(drawing.querySelector("svg"), `${chart.form} has a plot`);

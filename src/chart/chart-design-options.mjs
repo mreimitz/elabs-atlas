@@ -65,7 +65,8 @@ const choice = (id, label, value = id) => ({ id, label, value });
  * One option: `path` in `design` (and in the library's spec), `label` (the inspector's name, and
  * what the search finds), `kind` (`choice`, `switch`, `number`, `text`), `choices` for a
  * choice, `draws` (the library types that read it), `more` (behind the "More" disclosure),
- * `time` (read only when the x column holds dates), `help` (a line under the field). A
+ * `except` (forms of those types that do not read it), `time` (read only when the x column
+ * holds dates), `help` (a line under the field). A
  * `column` option names the column types it takes (`columns`) and may add fields beside the
  * key from the column picked (`beside`); `needs` names an option path that must hold a value
  * before the option is read (a comparison's label needs a comparison). `axis` (`value` or
@@ -162,6 +163,7 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("all", "Every value", { placement: "all" }),
       ],
       draws: ["bar", "area"],
+      except: ["stacked-bars"],
     },
     {
       id: "value-axis-title",
@@ -225,7 +227,8 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("weekday", "Weekday"),
         choice("hour", "Hour"),
       ],
-      draws: ["area", "stream", "bar", "candlestick", "bump", "scatter"],
+      // Not bars: a bar axis writes its x values as they are.
+      draws: ["area", "stream", "candlestick", "bump", "scatter"],
       time: true,
       more: true,
     },
@@ -464,6 +467,7 @@ export const DESIGN_OPTIONS = Object.freeze(
     Object.freeze({
       more: false,
       time: false,
+      except: [],
       needs: null,
       axis: null,
       ...option,
@@ -494,6 +498,7 @@ export function designOptionsFor(chart) {
   return DESIGN_OPTIONS.filter(
     (option) =>
       option.draws.includes(draws) &&
+      !option.except.includes(chart.form) &&
       (!option.time || time) &&
       (option.needs === null ||
         designValue(chart, { path: option.needs }) !== undefined),

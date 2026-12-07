@@ -781,6 +781,30 @@ const barGap = (length: number, count: number, series: number) =>
   Math.min(BAR_GAP, length / Math.max(1, count) / (4 * Math.max(1, series)));
 
 /**
+ * Which bars of a series "Values on the chart" writes a value on, by the rule the library has
+ * for lines: the first, the last or the highest value in the data, or every one.
+ */
+function labelledRow(
+  rows: ChartSpec["data"],
+  key: string,
+  placement: string,
+): (row: Record<string, unknown>) => boolean {
+  if (placement === "all") return () => true;
+  const filled = rows.filter((row) => Number.isFinite(row[key]));
+  const picked =
+    placement === "first"
+      ? filled[0]
+      : placement === "last"
+        ? filled.at(-1)
+        : filled.reduce<(typeof filled)[number] | undefined>(
+            (top, row) =>
+              top && Number(top[key]) >= Number(row[key]) ? top : row,
+            undefined,
+          );
+  return (row) => picked !== undefined && row.x === picked.x;
+}
+
+/**
  * Bars beside each other, standing or lying, from the same parts and the same spec as the
  * general drawing's bars. Lying, their values run along x and their names along y.
  */
@@ -823,6 +847,7 @@ function Bars({
     spec.valueFormat === "currency" && currency
       ? ({ style: "currency", abbreviate: "auto", currency } as const)
       : spec.valueFormat;
+  const placement = spec.labels?.values?.placement;
   return (
     <div ref={box}>
       <BarChart
@@ -854,6 +879,13 @@ function Bars({
             fill={item.color ?? palette[index]}
             groupGap={groupGap}
             lineCap="round"
+            valueFormat={valueFormat}
+            labels={
+              placement && {
+                placement: "outside",
+                filter: labelledRow(spec.data, item.key, placement),
+              }
+            }
           />
         ))}
         {lying ? (

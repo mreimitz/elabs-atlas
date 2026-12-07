@@ -232,8 +232,9 @@ Nothing is written for this; it follows from the parts (`src/chart/chart-linked.
 reader has to find a series again in another part: at least two chart parts are coloured by series
 (line, area, stream, bar, scatter and radar drawings without a Colour by column), or one is and a
 `latest`, `change`, `peak` or `total` figure stands beside it. A series then has the theme's chart
-colour of its place in the data, in every part. An emphasised series keeps its colour and the
-others are grey. Any other chart keeps the look of its form.
+colour of its place in the data, in every part. While one series is emphasised it has the emphasis
+colour in every part instead, and the others are grey: some of the theme's chart colours are greys
+themselves. Any other chart keeps the look of its form.
 
 **One colour key.** It is a line under the subheader; when the key figures name every series,
 their colour marks are the key and the line is left out. It replaces the key each part would draw,
@@ -248,7 +249,7 @@ sorted bars follow but do not lead; bars grouped by a column, and drawings other
 stream and bar, do neither.
 
 **Highlight.** With shared colours a reader can press a series in the key, or a figure about one,
-to keep that series in colour and grey the others in every part; pressing again, or going to
+to draw that series in the emphasis colour and the others in grey in every part; pressing again, or going to
 another step, ends it. It changes no text and no number, is not stored, and is off while the chart
 is edited and on paper.
 

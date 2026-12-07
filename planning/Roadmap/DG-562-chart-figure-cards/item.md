@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T10:37:17Z"
+timestamp: "2026-12-07T12:44:40Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -102,3 +102,7 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - Product call (chart track): stacked bars are no longer offered that option, and no bars are offered "Date labels", because their drawing reads neither. A stored value stays in the file and is left out of the drawing.
   - Proof: `chart-bar-values` (5 tests) failed with the change reverted; the chart unit tests (501) pass. Looked at in Chrome as columns, grouped bars and lying bars on a phone width.
 - 2026-12-07: Known limit: on a threshold card the marker touches the value above it. It is a matter of spacing; the marker's position and the value are right. To fix with milestone 5.
+- 2026-12-07: A highlighted series could be drawn grey in a combined chart, like the series around it: the third, sixth and twelfth chart colours of the neutral theme are greys. This closes the known limit named with milestone 4.
+  - Product call (chart track), replacing the one made with milestone 4: while a series is emphasised or highlighted it has the emphasis colour in every part, as in a chart of one part, and the others are grey. Compared with giving the highlighted series one of the theme's first colours: that fails once steps or a reader highlight further series. Without a highlight every series keeps the colour of its place. The theme is unchanged.
+  - Proof: `chart-highlight-colour` (3 tests) mounts the sheet with the highlight on the third and the sixth series and reads the key, the figure, the lines, their end points and the columns; both failed with the change reverted. The chart unit tests (520) pass. Looked at in Chromium in the light and the dark theme. Not run: the browser walks.
+  - Known fault, not fixed here: the label of a reference line ("Target 90 %" in the two-charts starter) can touch the end of a line that passes under it.

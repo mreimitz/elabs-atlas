@@ -53,8 +53,9 @@ export const SHEET_INK = {
 } as const;
 
 /**
- * DG-562: the colour a series is drawn in: its shared colour when the parts share one colour per
- * series, else the emphasis; the context grey while another series is emphasised.
+ * DG-562: the colour a series is drawn in. While one series is emphasised it has the emphasis
+ * colour and the others the context grey: a shared colour can itself be a grey of the theme.
+ * Otherwise its shared colour when the parts share one colour per series, else the emphasis.
  */
 export const seriesInk = (series: {
   tone: "emphasis" | "context" | "plain";
@@ -62,7 +63,9 @@ export const seriesInk = (series: {
 }): string =>
   series.tone === "context"
     ? SHEET_INK.context
-    : (series.color ?? SHEET_INK.emphasis);
+    : series.tone === "emphasis"
+      ? SHEET_INK.emphasis
+      : (series.color ?? SHEET_INK.emphasis);
 
 /**
  * The footer of a sheet (source line, period): smaller than any text of the chart itself and

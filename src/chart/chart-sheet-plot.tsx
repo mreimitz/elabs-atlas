@@ -78,7 +78,10 @@ import {
   type ChartSpecAnnotation,
   type ChartType,
 } from "@elabs-ai/components-charts";
-import { LIBRARY_CONTEXT_VARIABLE } from "./chart-encoding.mjs";
+import {
+  LIBRARY_CONTEXT_VARIABLE,
+  LIBRARY_EMPHASIS_VARIABLE,
+} from "./chart-encoding.mjs";
 import {
   heightScale,
   nearestPointIndex,
@@ -1047,7 +1050,12 @@ function AutoDrawing({
       className={
         linksBars ? "[&_[data-selection=excluded]]:opacity-30" : undefined
       }
-      style={{ [LIBRARY_CONTEXT_VARIABLE]: SHEET_INK.context } as CSSProperties}
+      style={
+        {
+          [LIBRARY_CONTEXT_VARIABLE]: SHEET_INK.context,
+          [LIBRARY_EMPHASIS_VARIABLE]: SHEET_INK.emphasis,
+        } as CSSProperties
+      }
       onPointerMove={readsBars ? readBar : undefined}
       onPointerDown={readsBars ? readBar : undefined}
       onPointerLeave={

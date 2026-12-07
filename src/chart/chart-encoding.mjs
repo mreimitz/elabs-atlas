@@ -22,7 +22,7 @@
  * row under `designColumnField(key)`.
  *
  * Exports: `encodingRoles(chart)`, `libraryInput(chart, drawn, data)`,
- * `LIBRARY_CONTEXT_VARIABLE`.
+ * `LIBRARY_CONTEXT_VARIABLE`, `LIBRARY_EMPHASIS_VARIABLE`.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
 import { designColumnField, designColumns } from "./chart-design-options.mjs";
@@ -179,11 +179,18 @@ export function encodingRoles(chart) {
 }
 
 /**
- * DG-562: the colour of a greyed series in a library drawing. The library takes only a chart
- * colour by its number, so the sheet sets this unused number to the context grey around it.
+ * DG-562: the colours of a greyed and of an emphasised series in a library drawing. The library
+ * takes only a chart colour by its number, so the sheet sets these unused numbers to the context
+ * grey and the emphasis colour around it.
  */
 export const LIBRARY_CONTEXT_VARIABLE = "--chart-900";
-const LIBRARY_CONTEXT = `var(${LIBRARY_CONTEXT_VARIABLE})`;
+export const LIBRARY_EMPHASIS_VARIABLE = "--chart-901";
+const libraryColour = ({ tone, color }) =>
+  tone === "context"
+    ? `var(${LIBRARY_CONTEXT_VARIABLE})`
+    : tone === "emphasis"
+      ? `var(${LIBRARY_EMPHASIS_VARIABLE})`
+      : color;
 
 const RANK = /^(rank|position|place)$/i;
 
@@ -248,13 +255,11 @@ function hierarchy(chart, drawn) {
 export function libraryInput(chart, drawn, data) {
   const draws = chartForm(chart.form)?.draws ?? null;
   const keys = designColumns(chart);
-  // DG-562: with linked colours each series names its own; a greyed one, the context colour.
+  // DG-562: with linked colours each series names its own, or that of its emphasis.
   const series = drawn.map((item) => ({
     key: item.dataKey,
     label: item.name,
-    ...(item.color
-      ? { color: item.tone === "context" ? LIBRARY_CONTEXT : item.color }
-      : {}),
+    ...(item.color ? { color: libraryColour(item) } : {}),
   }));
   const yColumn = chart.data.columns.find(
     (column) => column.key === chart.encoding.y[0],

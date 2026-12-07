@@ -113,6 +113,21 @@ export const readDrawing = (chart, width, read, settle = 60) =>
     settle,
   );
 
+/** The same, with the whole sheet handed to `read`: its colour key, figures and every part. */
+export const readSheet = (chart, width, read, settle = 300) =>
+  readMounted(
+    h(ChartSheet, {
+      chart,
+      stepId: null,
+      width: width < 480 ? "phone" : "full",
+    }),
+    '[data-part="chart-sheet"]',
+    chart.form,
+    width,
+    read,
+    settle,
+  );
+
 /** The same for a chart block written in a document: `{ type, head, csv, paper? }`. */
 export async function readBlock(block, width, read, settle = 60) {
   const blocks = `${root}src/document-editor/blocks`;

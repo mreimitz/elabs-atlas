@@ -37,3 +37,5 @@ export function libraryInput(
 ): LibraryInput;
 /** The CSS variable a library drawing reads for a greyed series (DG-562). */
 export declare const LIBRARY_CONTEXT_VARIABLE: string;
+/** The same for the emphasised series. */
+export declare const LIBRARY_EMPHASIS_VARIABLE: string;

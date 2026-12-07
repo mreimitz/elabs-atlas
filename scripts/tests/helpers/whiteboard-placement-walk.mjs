@@ -1360,6 +1360,16 @@ export async function whiteboardPlacementWalk(
       };
       await author.route(isSource, hold);
       try {
+        for (const theme of [dark, light]) {
+          await wearTheme(author, origin, theme);
+          await openBoard(author, id);
+          for (const [object] of placements)
+            await inState(author, object, "loading");
+          await shot(author, `whiteboard-tiles-loading-${theme}`);
+        }
+        // The editor has to ask for every source itself.
+        await wearTheme(author, origin, light);
+        for (const gate of gates.values()) gate.waiting = 0;
         await withSaves(author, id, async (saves) => {
           await openEditor(author, id);
           for (const [object, asset] of placements) {
@@ -1649,7 +1659,13 @@ export async function whiteboardPlacementWalk(
       await openBoard(author, id);
       await inState(author, "p-open", "ready");
       await keepsSecret(author, tag);
-      await shot(author, "whiteboard-restricted-tile-light");
+      for (const theme of [dark, light]) {
+        await wearTheme(author, origin, theme);
+        await openBoard(author, id);
+        await inState(author, "p-open", "ready");
+        await inState(author, "p-secret", "restricted");
+        await shot(author, `whiteboard-restricted-tile-${theme}`);
+      }
       const states = await api(
         author,
         "GET",

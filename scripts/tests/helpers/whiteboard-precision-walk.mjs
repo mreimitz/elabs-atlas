@@ -192,9 +192,14 @@ export async function whiteboardPrecisionWalk(
 
   try {
     await author.setViewportSize({ width: 1440, height: 1000 });
-    await wearTheme(author, origin, light);
+    const wear = (theme) => wearTheme(author, origin, theme);
     // The small fixture's three isolated snap arrangements omit competing objects.
-    for (const origin of [-200, 200]) {
+    // Each theme pictures its guides on one side of the origin.
+    for (const [origin, theme] of [
+      [-200, light],
+      [200, dark],
+    ]) {
+      await wear(theme);
       for (const mode of ["edge", "centre", "gap"]) {
         const moving = shape("s-move", box(origin - 35, 0));
         const targets =
@@ -237,6 +242,8 @@ export async function whiteboardPrecisionWalk(
                 "data-at",
                 String(guideX),
               );
+              if (zoom === 1)
+                await shot(author, `whiteboard-precision-${mode}-${theme}`);
               const placed = await saved(author, id, () => author.mouse.up());
               expect(object(placed, "s-move").box).toEqual({
                 ...moving.box,
@@ -288,6 +295,7 @@ export async function whiteboardPrecisionWalk(
       }
     }
 
+    await wear(light);
     const guideShape = shape("s-first", box(0, 0, 60));
     const guideSecond = shape("s-second", box(140, 100, 60));
     const rulers = await board("rulers", source([guideShape, guideSecond]));
@@ -500,6 +508,18 @@ export async function whiteboardPrecisionWalk(
         expect(await saved(author, arrange, () => undo(author))).toBe(start);
       },
     );
+
+    await verify(`P8 ${light}: the Tidy preview is shown`, async () => {
+      await wearTheme(author, origin, light);
+      await edit(author, arrange);
+      await author.locator(EDITOR).focus();
+      await author.keyboard.press("ControlOrMeta+a");
+      await author.keyboard.press("Shift+F10");
+      await author.locator('[data-menu-entry="board-tidy"]').click();
+      await expect(author.locator(GHOST)).toHaveCount(2);
+      await shot(author, "whiteboard-precision-tidy-light");
+    });
+    await wearTheme(author, origin, dark);
 
     await verify(
       "P11 a stale Tidy survives the conflict and Keep mine stores one arrangement",

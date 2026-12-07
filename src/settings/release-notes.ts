@@ -53,24 +53,36 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    date: "2026-12-06",
+    date: "2026-12-09",
     title: "Whiteboards and charts",
     changes: [
       {
         type: "new",
-        text: "Create a whiteboard from the Create dialog, blank or from a starter. Whiteboards are found by search, keep their history, can be proposed for review, and open read-only on desktop and phone.",
+        text: "Create a whiteboard, blank or from a starter, and edit it in the browser: sticky notes, text, shapes, connectors and named frames, with undo and redo. Changes save by themselves. On a phone, whiteboards are read-only.",
       },
       {
         type: "new",
-        text: "Create a chart from the Create dialog. A chart, or a set of key-figure cards, appears on its own page, is found by search and keeps its history.",
+        text: "Put charts, diagrams, documents, stories, single scenes and images on a whiteboard. Drag them from the Explorer or choose Add Atlas asset; drop or paste image files. Readers see the latest version they have access to, and a placeholder without a name where they have none.",
       },
       {
         type: "new",
-        text: "Place a saved chart in a document. It appears when reading, in the editor preview and in print. Readers without access to the chart see a placeholder, and Update pins brings a placed chart up to its newest version.",
+        text: "Create a chart from pasted data or a starter, then edit it on its own page and upload a CSV or Excel file into it. A chart can combine several drawings, key figures and text, and the editor lists what is still missing.",
+      },
+      {
+        type: "new",
+        text: "Place a saved chart in a document or on a story slide. Readers of a chart can also see its numbers as a table.",
       },
       {
         type: "new",
         text: "AI assistants connected to Atlas can read and write whiteboards and charts. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
+      },
+      {
+        type: "new",
+        text: "Design owners of a section can edit its themes, story designs and document designs through a connected AI assistant. A person approves the proposal in Atlas; an assistant can no longer approve it.",
+      },
+      {
+        type: "new",
+        text: "Basic document designs can also set the weight and colour of contents rows, draw a light aside with a border, print a fixed line on the cover, and place the cover title.",
       },
       {
         type: "improved",
@@ -78,7 +90,15 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
       },
       {
         type: "fixed",
+        text: "Stacked area charts in documents now match their value axis. Before, the axis was too short for the stack. Existing documents are corrected without an edit.",
+      },
+      {
+        type: "fixed",
         text: "Pictures attached to a document now appear in bands, cover pictures, quotes and image blocks for every reader.",
+      },
+      {
+        type: "fixed",
+        text: "A design that has been released many times can be proposed and approved again, up to 32 releases in a row.",
       },
     ],
   },

@@ -236,3 +236,17 @@ test("unknown alignments and directions are rejected with their actual value", (
     message: /north/,
   });
 });
+
+test("grid row cells at equal X sort by Y, then ID at equal Y", () => {
+  const input = [
+    { id: "z", box: box(20, 1, 10, 12) },
+    { id: "a", box: box(20, 1, 11, 12) },
+    { id: "begin", box: box(20, 0, 12, 20) },
+  ];
+  const result = tidyWhiteboardBoxes(input, "grid", { columns: 3, gap: 0 });
+  assert.deepEqual(entries(result), {
+    begin: box(20, 0, 12, 20),
+    a: box(32, 0, 11, 12),
+    z: box(43, 0, 10, 12),
+  });
+});

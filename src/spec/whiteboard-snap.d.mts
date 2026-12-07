@@ -34,8 +34,8 @@ export interface SnapRequest {
   box: Rect;
   targets?: readonly { id: string; box: Rect }[];
   reusableGuides?: readonly ReusableGuide[];
-  /** Screen pixels per board unit. */
-  zoom: number;
+  /** Screen pixels per board unit. Omitting zoom returns the proposed box at source precision with no guides. */
+  zoom?: number;
   mode?: Partial<Record<SnapAxis, SnapMode>>;
   bypass?: boolean;
   /** Board units. Defaults to 8. Pass 0 to disable grid snapping. */

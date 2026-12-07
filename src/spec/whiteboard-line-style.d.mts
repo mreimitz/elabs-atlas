@@ -7,6 +7,11 @@ export interface WhiteboardLineStyle {
 
 type AuthoredStyle = { line?: LineStyle | null; pattern?: Pattern | null };
 
+export declare const WHITEBOARD_DEFAULT_LINE_STYLE: Readonly<WhiteboardLineStyle>;
+export declare function overridesWhiteboardLineStyle(
+  object: { type: ObjectType } & AuthoredStyle,
+): boolean;
+
 export declare function resolveWhiteboardLineStyle(
   object: { type: ObjectType } & AuthoredStyle,
   boardStyle?: AuthoredStyle | null,

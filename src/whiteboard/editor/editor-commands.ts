@@ -7,7 +7,6 @@
 import {
   boundsOf,
   defaultAspectLocked,
-  expandForMove,
   resizeBox,
   scaleObjects,
   selectAll,
@@ -98,78 +97,12 @@ export function outlineUnits(board: WhiteboardBoard): string[] {
 
 // ── Move ───────────────────────────────────────────────────────────────────
 
-const byIdOf = (board: WhiteboardBoard) => {
-  const map = new Map<string, WhiteboardObject>();
-  for (const object of board.objects) map.set(object.id, object);
-  return map;
-};
-
-/** Every object a unit carries (itself, group, frame and cell members), recursively. */
-function carried(
-  byId: ReadonlyMap<string, WhiteboardObject>,
-  id: string,
-  out = new Set<string>(),
-): Set<string> {
-  if (out.has(id)) return out;
-  const object = byId.get(id);
-  if (!object) return out;
-  out.add(id);
-  if (object.type === "group" || object.type === "frame")
-    for (const member of object.members) carried(byId, member, out);
-  if (object.type === "layout")
-    for (const cell of object.cells)
-      for (const member of cell.members) carried(byId, member, out);
-  return out;
-}
-
-/**
- * Splits the units a move would carry into those that can move and those left because a locked
- * object rides in them (a locked member of a frame keeps the whole frame in place).
- */
-export function movePlan(
-  board: WhiteboardBoard,
-  units: readonly string[],
-): { movable: string[]; locked: string[] } {
-  const byId = byIdOf(board);
-  const movable: string[] = [];
-  const locked: string[] = [];
-  for (const unit of units) {
-    const ids = carried(byId, unit);
-    if ([...ids].some((id) => byId.get(id)?.locked === true)) locked.push(unit);
-    else movable.push(unit);
-  }
-  return { movable, locked };
-}
+export {
+  movePlan,
+  movePatches,
+} from "../../spec/whiteboard-precision-edit.mjs";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-
-/** The geometry a move of `units` by (dx, dy) shows, as the edit command `translate` writes it. */
-export function movePatches(
-  board: WhiteboardBoard,
-  units: readonly string[],
-  dx: number,
-  dy: number,
-): Map<string, GeometryPatch> {
-  const byId = byIdOf(board);
-  const shift = (p: Point) => ({ x: r2(p.x + dx), y: r2(p.y + dy) });
-  const patches = new Map<string, GeometryPatch>();
-  for (const id of expandForMove(board, units)) {
-    const object = byId.get(id);
-    if (!object) continue;
-    if ("box" in object)
-      patches.set(id, { box: { ...object.box, ...shift(object.box) } });
-    else if (object.type === "ink")
-      patches.set(id, { at: shift(object.at), points: object.points });
-    else if (object.type === "connector") {
-      const patch: { from?: { point: Point }; to?: { point: Point } } = {};
-      if ("point" in object.from)
-        patch.from = { point: shift(object.from.point) };
-      if ("point" in object.to) patch.to = { point: shift(object.to.point) };
-      patches.set(id, patch);
-    }
-  }
-  return patches;
-}
 
 /** The one edit command a finished move writes. */
 export function moveCommand(

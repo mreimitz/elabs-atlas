@@ -1,13 +1,18 @@
 /** Types of whiteboard-edit.mjs: the edit commands every board edit goes through (DG-534). */
 import type {
   Anchor,
+  LineStyle,
   ObjectType,
   Point,
+  Pattern,
   Rect,
   WhiteboardDiagnostic,
+  WhiteboardGuide,
 } from "./whiteboard-source.mjs";
 
-export declare const ID_PREFIXES: Readonly<Record<ObjectType, string>>;
+export declare const ID_PREFIXES: Readonly<
+  Record<ObjectType | "guide", string>
+>;
 export declare const DUPLICATE_OFFSET: 16;
 export type ArrangeTarget = "front" | "back" | "forward" | "backward";
 export declare const ARRANGE_TARGETS: readonly ArrangeTarget[];
@@ -72,9 +77,10 @@ export type BoardIds = {
   objects?: readonly unknown[];
   areas?: readonly unknown[];
   steps?: readonly unknown[];
+  guides?: readonly unknown[];
 };
 
-/** Every ID a board declares: objects, layout cells, areas and steps. */
+/** Every ID a board declares: objects, layout cells, areas, steps and guides. */
 export declare function declaredIds(
   board: BoardIds | null | undefined,
 ): Set<string>;
@@ -84,6 +90,24 @@ export declare function newObjectId(
   type: ObjectType,
   taken?: Iterable<string>,
 ): string;
+
+export declare function addGuide(
+  text: string,
+  guide: Omit<WhiteboardGuide, "id">,
+  options?: EditOptions,
+): EditResult;
+
+export declare function removeGuide(
+  text: string,
+  id: string,
+  options?: EditOptions,
+): EditResult;
+
+export declare function updateBoardStyle(
+  text: string,
+  style: { line?: LineStyle; pattern?: Pattern },
+  options?: EditOptions,
+): EditResult;
 
 /** An object to insert: its type and keys; `id` is allocated when absent. */
 export type NewObject = { type: ObjectType; id?: string } & Record<

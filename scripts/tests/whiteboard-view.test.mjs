@@ -247,7 +247,17 @@ test("a board draws each object as SVG, keyboard reachable, with no edit control
   // The sticky's text wraps to its width (160 units): two lines.
   assert.match(html, />Latency budget<\/tspan><tspan[^>]*>is 200 ms<\/tspan>/);
   assert.ok(html.includes("Ingest path"));
-  assert.match(html, /<ellipse/);
+  // The board asks for Sketch lines; the same board with Clean lines keeps the exact ellipse.
+  assert.match(html, /data-id="s-db"><path data-slot="whiteboard-sketch-path"/);
+  assert.ok(small.includes("line: sketch"));
+  const clean = render({
+    state: {
+      status: "ready",
+      text: small.replace("line: sketch", "line: clean"),
+    },
+  });
+  assert.match(clean, /data-id="s-db"><ellipse/);
+  assert.doesNotMatch(clean, /whiteboard-sketch-path/);
   assert.doesNotMatch(html, EDIT_CONTROL);
   assert.doesNotMatch(html, /fill:#|stroke:#/i);
 });

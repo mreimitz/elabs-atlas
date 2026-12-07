@@ -7,6 +7,9 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import { WHITEBOARD_IMAGE_MESSAGES } from "../../server/managed/asset-services.mjs";
@@ -40,7 +43,7 @@ const actorFor = (id, now = Date.now()) => ({
  * only for its author. The protocol runs with an in-memory retry store, so a
  * repeated write with the same key replays instead of saving again.
  */
-async function whiteboardWorld() {
+async function whiteboardWorld({ readerId } = {}) {
   const { createManagedTools } =
     await import("../../server/managed/mcp/tools.mjs");
   const { loadWhiteboard } =
@@ -80,7 +83,8 @@ async function whiteboardWorld() {
   };
   const notFound = () => new StoreError("not-found");
   const readable = (actor, documentId) =>
-    actor?.id === author.id && docs.has(documentId);
+    (actor?.id === author.id || (readerId && actor?.id === readerId)) &&
+    docs.has(documentId);
   // The read services (the document and its publication) throw this class; the history service
   // (a revision) and the content service throw a plain StoreError (DG-537).
   const unread = () => new ManagedReadError("not-found");
@@ -108,6 +112,7 @@ async function whiteboardWorld() {
   const writes = {
     saveRevision: async ({ actor, documentId, input, ifMatch, dryRun }) => {
       if (!readable(actor, documentId)) throw notFound();
+      if (actor.id !== author.id) throw notFound();
       const head = docs.get(documentId).headRevisionId;
       if (ifMatch !== tag(head)) throw new StoreError("precondition-failed");
       if (input.expectedRevisionId !== head) throw new StoreError("conflict");
@@ -1735,4 +1740,217 @@ test("DG-536 M13: a person who may only read the board's publication, or not at 
   });
   await refuseAll();
   assert.deepEqual([saves.length, listings.count], [0, 0]);
+});
+
+const PRECISION = readFileSync(
+  new URL(
+    "./fixtures/whiteboards/wb-precision-operations.yaml",
+    import.meta.url,
+  ),
+  "utf8",
+);
+
+test("DG-545 P9 and P12: validating and replaying one precision batch preserves editor geometry", async () => {
+  const { call, board, append, saves, docs, tag } = await whiteboardWorld();
+  const first = append(board, PRECISION);
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { module: editor } = await runnerImport(
+    `${root}src/whiteboard/editor/editor-arranging.ts`,
+    { root, configFile: false, logLevel: "error" },
+  );
+  const ids = ["s-left", "s-right", "s-lock"];
+  const plan = editor.planTidy(loadWhiteboard(PRECISION).board, ids, "row", 24);
+  const tidy = editor.applyTidy(PRECISION, plan);
+  assert.equal(tidy.ok, true);
+  const connected = editor.addConnectedShape(
+    tidy.text,
+    loadWhiteboard(tidy.text).board,
+    "s-right",
+    "right",
+  );
+  assert.equal(connected.edit.ok, true);
+  const operations = [
+    { op: "tidy", ids, layout: "row", gap: 24 },
+    { op: "connected", from: "s-right", direction: "right", ref: "new-shape" },
+  ];
+  const expectBoxes = {
+    "s-left": { x: -40, y: 25, w: 100, h: 60 },
+    "s-right": { x: 84, y: 25, w: 60, h: 40 },
+    [connected.id]: { x: 192, y: 25, w: 60, h: 40 },
+  };
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations,
+  });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.valid, true);
+  assert.deepEqual(checked.value.boxes, expectBoxes);
+  assert.deepEqual(checked.value.lockedIds, ["s-lock"]);
+  assert.equal(docs.get(board).headRevisionId, first);
+  assert.equal(saves.length, 0);
+
+  const batch = {
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-708677289542",
+  };
+  const once = await call(batch);
+  assert.equal(once.ok, true, JSON.stringify(once.value));
+  assert.equal(once.value.refs["new-shape"], connected.id);
+  assert.deepEqual(once.value.boxes, checked.value.boxes);
+  assert.equal(saves[0], connected.edit.text);
+  const replay = await call(batch);
+  assert.equal(replay.ok, true, JSON.stringify(replay.value));
+  assert.equal(replay.value.replayed, true);
+  assert.equal(replay.value.revision.id, once.value.revision.id);
+  assert.equal(saves.length, 1);
+});
+
+test("DG-545: the geometry budget counts carried objects once per operation and refuses the whole batch", async () => {
+  const { call, board, append, saves, docs, tag } = await whiteboardWorld();
+  const members = Array.from({ length: 1_998 }, (_, index) => `n${index + 1}`);
+  const initial = [
+    "whiteboard: 1",
+    "title: Full board",
+    "objects:",
+    `  - { id: f-wide, type: frame, box: { x: 0, y: 0, w: 300, h: 300 }, members: [${members.join(", ")}] }`,
+    ...members.map(
+      (id) =>
+        `  - { id: ${id}, type: sticky, box: { x: 20, y: 20, w: 40, h: 40 } }`,
+    ),
+    "  - { id: n-last, type: sticky, box: { x: 500, y: 80, w: 40, h: 40 } }",
+    "",
+  ].join("\n");
+  const first = append(board, initial);
+  const tidy = {
+    op: "tidy",
+    ids: ["f-wide", "n1", "n-last", "n-last"],
+    layout: "row",
+  };
+  const input = {
+    verb: "write",
+    documentId: board,
+    expectedRevisionId: first,
+    etag: tag(first),
+  };
+  const oversized = await call({ ...input, operations: [tidy, tidy] });
+  assert.equal(oversized.ok, false, JSON.stringify(oversized.value));
+  assert.equal(oversized.value.code, "invalid-request");
+  assert.equal(oversized.value.operation.index, 1);
+  assert.match(
+    oversized.value.operation.message,
+    /at most 2000 objects per call/,
+  );
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+
+  const fullBoard = await call({ ...input, operations: [tidy] });
+  assert.equal(fullBoard.ok, true, JSON.stringify(fullBoard.value));
+  assert.deepEqual(fullBoard.value.boxes["n-last"], {
+    x: 316,
+    y: 0,
+    w: 40,
+    h: 40,
+  });
+  assert.equal(saves.length, 1);
+});
+
+test("DG-545 P9: keyed alignment, style and guide changes retain bindings and appear in read", async () => {
+  const { call, board, append, saves, tag } = await whiteboardWorld();
+  const first = append(board, PRECISION);
+  const input = {
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      { op: "arrange", ids: ["s-left", "s-right"], align: "bottom" },
+      { op: "style", board: true, line: "sketch", pattern: "dashed" },
+      { op: "style", ids: ["s-right"], follow: true },
+      { op: "guide", action: "add", axis: "y", at: -23.5 },
+    ],
+  };
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations: input.operations,
+  });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.deepEqual(checked.value.boxes, {
+    "s-left": { x: -40, y: 60, w: 100, h: 60 },
+    "s-right": { x: 160, y: 80, w: 60, h: 40 },
+  });
+  assert.deepEqual(checked.value.guides, [{ id: "r1", axis: "y", at: -23.5 }]);
+  assert.equal(saves.length, 0);
+  const written = await call({ verb: "write", ...input });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.deepEqual(written.value.boxes, checked.value.boxes);
+  assert.deepEqual(written.value.guides, checked.value.guides);
+
+  const read = await call({ verb: "read", documentId: board });
+  assert.deepEqual(read.value.guides, checked.value.guides);
+  const { loadWhiteboard, parseWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { board: result } = loadWhiteboard(saves[0]);
+  const raw = parseWhiteboard(saves[0]).value;
+  assert.equal(raw.objects.find(({ id }) => id === "s-right").line, undefined);
+  assert.equal(
+    raw.objects.find(({ id }) => id === "s-right").pattern,
+    undefined,
+  );
+  assert.deepEqual(result.style, { line: "sketch", pattern: "dashed" });
+  assert.deepEqual(result.objects.at(-1).from, {
+    object: "s-left",
+    anchor: "right",
+  });
+  assert.deepEqual(result.objects.at(-1).to, {
+    object: "s-right",
+    anchor: "left",
+  });
+});
+
+test("DG-545 P10: a reader can read a board and cannot store or preview a precision edit", async () => {
+  const reader = actorFor(ID(102));
+  const { call, board, append, saves, docs, tag } = await whiteboardWorld({
+    readerId: reader.id,
+  });
+  const first = append(board, PRECISION);
+  assert.equal(
+    (await call({ verb: "read", documentId: board }, reader)).ok,
+    true,
+  );
+  for (const operation of [
+    { op: "arrange", ids: ["s-left", "s-right"], align: "left" },
+    { op: "tidy", ids: ["s-left", "s-right"], layout: "row" },
+    { op: "connected", from: "s-left", direction: "right" },
+    { op: "style", board: true, line: "sketch" },
+    { op: "guide", action: "add", axis: "x", at: 0 },
+  ]) {
+    const write = await call(
+      {
+        verb: "write",
+        documentId: board,
+        etag: tag(first),
+        expectedRevisionId: first,
+        operations: [operation],
+      },
+      reader,
+    );
+    assert.equal(write.ok, false, JSON.stringify(write.value));
+    assert.equal(write.value.code, "not-found", operation.op);
+    const validate = await call(
+      { verb: "validate", documentId: board, operations: [operation] },
+      reader,
+    );
+    assert.equal(validate.ok, false, JSON.stringify(validate.value));
+    assert.equal(validate.value.code, "not-found", operation.op);
+    assert.equal(Object.hasOwn(validate.value, "boxes"), false);
+  }
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
 });

@@ -137,12 +137,6 @@ export function frameAround(bounds: Rect): Rect {
 const inside = (box: Rect, p: Point) =>
   p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h;
 
-const contains = (outer: Rect, inner: Rect) =>
-  inner.x >= outer.x &&
-  inner.y >= outer.y &&
-  inner.x + inner.w <= outer.x + outer.w &&
-  inner.y + inner.h <= outer.y + outer.h;
-
 /** Objects a connector end binds to: anything with its own box but a container. */
 const BINDABLE = new Set(["sticky", "text", "shape", "image", "placement"]);
 
@@ -174,15 +168,7 @@ export function bindTargetAt(
   return null;
 }
 
-/** The topmost unlocked frame whose box holds all of `box`: where a new object belongs. */
-export function frameFor(board: WhiteboardBoard, box: Rect): string | null {
-  for (let i = board.objects.length - 1; i >= 0; i--) {
-    const object = board.objects[i]!;
-    if (object.type === "frame" && !object.locked && contains(object.box, box))
-      return object.id;
-  }
-  return null;
-}
+export { frameFor } from "../../spec/whiteboard-precision-edit.mjs";
 
 /** The one text an object carries and its key: a sticky's and a text's text, a label, a title. */
 export type TextField = "text" | "label" | "title";

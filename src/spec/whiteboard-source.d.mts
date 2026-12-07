@@ -8,6 +8,7 @@ export interface WhiteboardLimits {
   readonly objects: number;
   readonly placements: number;
   readonly steps: number;
+  readonly guides: number;
   readonly layouts: number;
   readonly cells: number;
   readonly nesting: number;
@@ -179,6 +180,13 @@ export type StepView =
   | { objects: string[] }
   | { rect: Rect };
 
+export interface WhiteboardGuide {
+  id: string;
+  axis: "x" | "y";
+  at: number;
+}
+export declare const GUIDE_AXES: readonly WhiteboardGuide["axis"][];
+
 export interface WhiteboardBoard {
   whiteboard: 1;
   title: string;
@@ -187,6 +195,7 @@ export interface WhiteboardBoard {
   /** List order is the z-order. */
   objects: WhiteboardObject[];
   areas: { id: string; name: string; rect: Rect }[];
+  guides: WhiteboardGuide[];
   /** List order is the walkthrough order. */
   steps: { id: string; title: string; caption: string; view: StepView }[];
 }

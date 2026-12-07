@@ -30,6 +30,7 @@ export interface ZoomControlProps {
   readonly onZoom: (factor: number | "actual") => void;
   /** Hands focus back to the board after a pointer's click. */
   readonly focusBoard: () => void;
+  readonly snap?: { label: string; enabled: boolean; toggle: () => void };
   /** The keys that do the same on the board, written for this platform. */
   readonly keys: {
     readonly fit: string;
@@ -48,6 +49,7 @@ export const ZoomControl = memo(function ZoomControl({
   onFit,
   onZoom,
   focusBoard,
+  snap,
   keys,
 }: ZoomControlProps) {
   editorRenderProbe.on?.("zoom");
@@ -86,6 +88,22 @@ export const ZoomControl = memo(function ZoomControl({
           data-slot="whiteboard-zoom"
           className="absolute right-3 bottom-3 z-[1] flex touch-manipulation items-center gap-0.5 rounded-lg bg-surface-elevated p-0.5 text-foreground shadow-ring-sm"
         >
+          {snap && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-slot="whiteboard-zoom-snap"
+              aria-pressed={snap.enabled}
+              className="aria-pressed:bg-surface-muted pointer-coarse:h-11"
+              onClick={(event) => {
+                snap.toggle();
+                leave(event, focusBoard);
+              }}
+            >
+              {snap.label}
+            </Button>
+          )}
           {button("fit", zoom.fit, keys.fit, <Maximize />, onFit)}
           <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
           {button(

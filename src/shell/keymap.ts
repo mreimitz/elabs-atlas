@@ -235,6 +235,22 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "Whiteboard: resize the selection from its bottom-right corner by 8 units (with Shift, 1)",
   },
   {
+    id: "whiteboard-snap-bypass",
+    keys: ["Alt"],
+    label:
+      "Whiteboard: hold to turn off snapping during a move, resize or drawing drag",
+  },
+  {
+    id: "whiteboard-connected-item",
+    keys: ["Alt", "Shift", "←", "→", "↑", "↓"],
+    label: "Whiteboard: add a connected shape in the arrow's direction",
+  },
+  {
+    id: "whiteboard-tidy",
+    keys: ["Alt", "Shift", "T"],
+    label: "Whiteboard: open the Tidy selection preview",
+  },
+  {
     id: "whiteboard-select-all",
     keys: ["Mod", "A"],
     label: "Whiteboard: select everything that is not locked",

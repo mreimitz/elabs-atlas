@@ -58,6 +58,7 @@
  *     --theme light,dark                               themes (default light)
  *     --zoom 0.25,1,4                                  gesture zoom levels (default 1)
  *     --gestures pan,zoom,drag,marquee,resize,hover    (default all; the study has no hover)
+ *     --require-snap-guide  editor drag follows a ruler guide and fails without visible snap frames
  *     --reps 5               gesture runs per fixture, theme, zoom and gesture (default 5)
  *     --gesture-ms 3600      length of one gesture (200 frames at 60 Hz need 3333 ms)
  *     --opens 40             cold opens per fixture and theme (default 40)
@@ -162,6 +163,7 @@ const { values } = parseArgs({
     theme: { type: "string", default: "light" },
     zoom: { type: "string", default: "1" },
     gestures: { type: "string" },
+    "require-snap-guide": { type: "boolean" },
     reps: { type: "string", default: "5" },
     "gesture-ms": { type: "string", default: "3600" },
     opens: { type: "string", default: "40" },
@@ -194,6 +196,7 @@ const config = {
   themes: list(values.theme),
   zooms: list(values.zoom).map(Number),
   gestures: gesturesFor(values.surface, values.gestures),
+  ...(values["require-snap-guide"] && { requireSnapGuide: true }),
   reps: Number(values.reps),
   gestureMs: Number(values["gesture-ms"]),
   opens: Number(values.opens),
@@ -221,6 +224,13 @@ if (editor) {
   if (config.plant && !["busy100", "lost-asset"].includes(config.plant))
     throw new Error("--surface editor plants busy100 or lost-asset only");
 }
+if (
+  config.requireSnapGuide &&
+  (!editor ||
+    !config.only.includes("gesture") ||
+    !config.gestures.includes("drag"))
+)
+  throw new Error("--require-snap-guide needs an editor drag gesture");
 const MIN = { runs: 5, frames: 200, opens: 40, feedback: 50 };
 const targetFrame = (fixture) =>
   Number(values["target-frame"] ?? (fixture === "stress-v2" ? 33 : 20));
@@ -602,6 +612,9 @@ async function main() {
 
         if (editor && config.only.includes("gesture"))
           await requirePreviews(page, fixture, theme, "gestures");
+        const snapDrag = config.requireSnapGuide
+          ? await prepareSnapDrag(page, canvas, subject)
+          : null;
         if (config.only.includes("gesture"))
           for (const zoom of config.zooms) {
             const tracePath = join(
@@ -611,6 +624,7 @@ async function main() {
             if (config.trace)
               await browser.startTracing(page, { path: tracePath });
             for (const gesture of config.gestures) {
+              const snapTarget = gesture === "drag" ? snapDrag : null;
               const runs = [];
               for (let rep = 0; rep < config.reps; rep++) {
                 const run = await runGesture(
@@ -620,6 +634,7 @@ async function main() {
                   zoom,
                   subject,
                   hosted.get(fixture)?.kinds,
+                  snapTarget,
                 );
                 runs.push(run);
                 if (run.skipped) break;
@@ -633,6 +648,15 @@ async function main() {
               const enough =
                 live.length >= MIN.runs &&
                 live.every((r) => r.gaps.length + 1 >= MIN.frames);
+              const snapCounts = snapTarget
+                ? runs.map((run) => run.snapFramesShowing ?? 0)
+                : null;
+              const sampleNote =
+                live.length === 0
+                  ? runs[0]?.skipped
+                  : enough
+                    ? undefined
+                    : `runs ${live.length}/${MIN.runs}, frames per run min ${Math.min(...live.map((r) => r.gaps.length + 1))}/${MIN.frames}`;
               addCheck({
                 name: `frame interval ${gesture} ${fixture} ${theme} zoom ${zoom}`,
                 kind: "frame",
@@ -653,16 +677,19 @@ async function main() {
                     ...live.flatMap((r) => r.longTasks.map((t) => t.duration)),
                   ),
                 ),
-                status:
-                  live.length === 0
+                status: snapCounts?.includes(0)
+                  ? "fail"
+                  : live.length === 0
                     ? "not-enough-samples"
                     : verdict(p95, target, enough),
                 note:
-                  live.length === 0
-                    ? runs[0]?.skipped
-                    : enough
-                      ? undefined
-                      : `runs ${live.length}/${MIN.runs}, frames per run min ${Math.min(...live.map((r) => r.gaps.length + 1))}/${MIN.frames}`,
+                  [
+                    sampleNote,
+                    snapCounts &&
+                      `visible snap-guide frames per run: ${snapCounts.join(", ")}`,
+                  ]
+                    .filter(Boolean)
+                    .join("; ") || undefined,
               });
             }
             if (config.trace) await browser.stopTracing();
@@ -812,6 +839,7 @@ async function installRecorders(page) {
       fbWatching: false,
       fbMoveOnly: false,
       hover: null,
+      snapFrames: null,
     });
     const tick = (t) => {
       rec.frames.push(t);
@@ -826,6 +854,13 @@ async function installRecorders(page) {
         if (outline) rec.hover.outline += 1;
         if (!open && !outline) rec.hover.clear += 1;
       }
+      if (
+        rec.snapFrames &&
+        document.querySelector(
+          '[data-slot="whiteboard-snap-guides"] [data-kind]',
+        )
+      )
+        rec.snapFrames.push(t);
       if (rec.frames.length > 20000) rec.frames.splice(0, 10000);
       requestAnimationFrame(tick);
     };
@@ -983,6 +1018,32 @@ async function prepare(page, canvas, zoom, id) {
   return nodeCentre(page, id);
 }
 
+/** Add a fixed horizontal target in screen space before sampling the drag. */
+async function prepareSnapDrag(page, canvas, subject) {
+  const at = await prepare(page, canvas, 1, subject);
+  const bounds = await canvas.boundingBox();
+  if (!at || !bounds)
+    throw new Error("no visible board object for the snap drag");
+  // Snapping is on by default; its switch is drawn for touch only, the note whenever it is off.
+  if (await page.locator('[data-slot="whiteboard-snapping-off"]').count())
+    throw new Error("snapping is off for the snap drag");
+
+  const ruler = await canvas.locator('[data-ruler="x"]').boundingBox();
+  if (!ruler) throw new Error("no top ruler for the snap drag");
+  const dy = at.y < bounds.y + bounds.height / 2 ? 32 : -32;
+  const dx = at.x < bounds.x + bounds.width / 2 ? 56 : -56;
+  const guideCount = await canvas.locator("[data-ruler-line]").count();
+  await page.mouse.move(at.x, ruler.y + ruler.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + dy);
+  await page.mouse.up();
+  await page.waitForFunction(
+    (count) => document.querySelectorAll("[data-ruler-line]").length > count,
+    guideCount,
+  );
+  return { dx, dy };
+}
+
 /**
  * A pane point to start a pan or marquee from. A dense board can cover the whole canvas at 100%:
  * then the board's bottom-right corner is panned to 260 x 200 px inside the canvas corner, so the
@@ -1048,7 +1109,15 @@ function noEffect(gesture, before, during, after) {
 }
 
 /** One scripted gesture; one pointer or wheel event per animation frame for `gestureMs`. */
-async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
+async function runGesture(
+  page,
+  canvas,
+  gesture,
+  zoom,
+  subject,
+  kinds,
+  snapTarget,
+) {
   const at = await prepare(page, canvas, zoom, subject);
   if (!at) return { skipped: `object ${subject} is not drawn` };
   let start = at;
@@ -1100,12 +1169,13 @@ async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
   const look = async (t) => {
     if (!during && t > ms / 2) during = await probe(page, subject);
   };
-  await page.evaluate(() => {
+  await page.evaluate((watchSnap) => {
     const rec = window.__wb;
     rec.first = null;
     rec.last = null;
     rec.armed = true;
-  });
+    rec.snapFrames = watchSnap ? [] : null;
+  }, Boolean(snapTarget));
   if (hover)
     await page.evaluate(() => {
       window.__wb.hover = { open: 0, outline: 0, clear: 0 };
@@ -1114,6 +1184,11 @@ async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
   const place = (t) => {
     if (hover) return hover.at(t);
     const a = (t / 1200) * 2 * Math.PI;
+    if (snapTarget)
+      return {
+        x: start.x + (snapTarget.dx * (1 - Math.cos(a))) / 2,
+        y: start.y + snapTarget.dy,
+      };
     if (gesture === "marquee")
       return {
         x: start.x - 140 + 60 * Math.sin(a) - 60,
@@ -1162,14 +1237,17 @@ async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
   const data = await page.evaluate(() => {
     const rec = window.__wb;
     rec.armed = false;
-    const inWindow = rec.frames.filter((t) => t >= rec.first && t <= rec.last);
+    const inWindow = (t) => t >= rec.first && t <= rec.last;
+    const snapFramesShowing = rec.snapFrames?.filter(inWindow).length;
+    rec.snapFrames = null;
     const hover = rec.hover;
     rec.hover = null;
     return {
       hover,
+      snapFramesShowing,
       first: rec.first,
       last: rec.last,
-      frames: inWindow,
+      frames: rec.frames.filter(inWindow),
       tasks: rec.tasks.filter(
         (t) => t.start + t.duration >= rec.first && t.start <= rec.last,
       ),
@@ -1182,15 +1260,23 @@ async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
   if (!editor || gesture === "drag" || gesture === "resize")
     await page.keyboard.press("Control+z").catch(() => {});
   await frames(page, 2);
+  const snapFrames =
+    data.snapFramesShowing !== undefined
+      ? { snapFramesShowing: data.snapFramesShowing }
+      : {};
   if (data.first === null)
-    return { skipped: "the gesture sent no pointer or wheel event" };
+    return {
+      skipped: "the gesture sent no pointer or wheel event",
+      ...snapFrames,
+    };
   const missed = hover
     ? hoverMissed(data.hover, hover.wants)
     : noEffect(gesture, before, during ?? end, end);
-  if (missed) return { skipped: missed };
+  if (missed) return { skipped: missed, ...snapFrames };
   const gaps = data.frames.slice(1).map((t, i) => t - data.frames[i]);
   return {
     windowMs: round(data.last - data.first),
+    ...snapFrames,
     ...(hover ? { framesShowing: data.hover } : {}),
     gaps: gaps.map(round),
     longTasks: data.tasks.map((t) => ({

@@ -54,7 +54,7 @@ import {
   validateWhiteboard,
 } from "./whiteboard-source.mjs";
 
-/** ID prefix per object type, as the starters, fixtures and examples name objects. */
+/** ID prefixes for objects and reusable ruler guides. */
 export const ID_PREFIXES = Object.freeze({
   sticky: "n",
   text: "t",
@@ -66,6 +66,7 @@ export const ID_PREFIXES = Object.freeze({
   frame: "f",
   group: "g",
   layout: "l",
+  guide: "r",
 });
 
 /** The duplicate offset in board units (P6). */
@@ -89,7 +90,7 @@ const BOXED = new Set([
 ]);
 const UNBINDABLE = new Set(["connector", "group"]);
 const FIXED_KEYS = new Set(["id", "type"]);
-const BLOCK_LISTS = new Set(["objects", "areas", "steps", "cells"]);
+const BLOCK_LISTS = new Set(["objects", "areas", "steps", "guides", "cells"]);
 /** A map that is an item of a block list prints as a block map. */
 const ITEM = Symbol("item");
 /** Neighbour distance of `forward` and `backward` skips objects that draw nothing. */
@@ -136,7 +137,7 @@ function sameValue(a, b) {
 
 // ── IDs ────────────────────────────────────────────────────────────────────
 
-/** Every ID a board value declares: objects, layout cells, areas and steps. */
+/** Every ID a board value declares: objects, layout cells, areas, steps and guides. */
 export function declaredIds(board) {
   const ids = new Set();
   for (const object of asArray(board?.objects)) {
@@ -144,7 +145,7 @@ export function declaredIds(board) {
     for (const cell of asArray(object?.cells))
       if (typeof cell?.id === "string") ids.add(cell.id);
   }
-  for (const list of ["areas", "steps"])
+  for (const list of ["areas", "steps", "guides"])
     for (const item of asArray(board?.[list]))
       if (typeof item?.id === "string") ids.add(item.id);
   return ids;
@@ -786,7 +787,7 @@ function writeBack(text, base, out, board, options) {
 // ── A session: one read for a run of commands ──────────────────────────────
 
 /** The board's lists: a session keeps each item's print and reads a changed item alone. */
-const ITEM_LISTS = ["objects", "areas", "steps"];
+const ITEM_LISTS = ["objects", "areas", "steps", "guides"];
 /** The printed form of a list item, kept on the item until a command changes it. */
 const PRINTED = Symbol("printed");
 
@@ -867,10 +868,10 @@ const listsOf = (doc) =>
     return { name, list, items: isSeq(list) ? [...list.items] : [] };
   });
 
-/** The IDs of the objects and steps that are new in `next` or differ from `before`. */
+/** The IDs of list items that are new in `next` or differ from `before`. */
 function changedIds(before, next) {
   const changed = new Set();
-  for (const name of ["objects", "steps"]) {
+  for (const name of ITEM_LISTS) {
     const old = new Map(asArray(before[name]).map((item) => [item.id, item]));
     for (const item of asArray(next[name]))
       if (!sameValue(old.get(item.id), item)) changed.add(item.id);
@@ -1145,6 +1146,36 @@ function checkRect(rect, what) {
 }
 
 // ── Commands ───────────────────────────────────────────────────────────────
+
+/** Adds one reusable guide and allocates an ID in the board's shared space. */
+export function addGuide(text, { axis, at }, options = {}) {
+  return run(text, common(options), (model) => {
+    const id = model.newId("guide");
+    (model.value.guides ??= []).push({ id, axis, at });
+    return { ids: [id] };
+  });
+}
+
+/** Removes one guide. The last guide's removal also removes the YAML key. */
+export function removeGuide(text, id, options = {}) {
+  return run(text, common(options), (model) => {
+    const guides = asArray(model.value.guides);
+    const index = guides.findIndex((guide) => guide.id === id);
+    if (index < 0) refuse("not-found", `The board has no guide ${quote(id)}.`);
+    guides.splice(index, 1);
+    if (guides.length === 0) delete model.value.guides;
+    return { ids: [id] };
+  });
+}
+
+/** Changes the authored board defaults in one source edit. */
+export function updateBoardStyle(text, style, options = {}) {
+  return run(text, common(options), (model) => {
+    if (!isRecord(style) || Object.keys(style).length === 0)
+      refuse("bad-argument", "Set at least one board style field.");
+    model.value.style = { ...model.value.style, ...style };
+  });
+}
 
 /**
  * Inserts `objects` (each a mapping with a `type`; a missing `id` is allocated by

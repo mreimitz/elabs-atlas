@@ -42,6 +42,7 @@ before(async () => {
   globalThis.DOMRect ??= window.DOMRect;
   globalThis.HTMLInputElement ??= window.HTMLInputElement;
   globalThis.HTMLTextAreaElement ??= window.HTMLTextAreaElement;
+  globalThis.HTMLFormElement ??= window.HTMLFormElement;
   globalThis.performance ??= window.performance;
   React = await import("react");
   client = await import("react-dom/client");
@@ -273,6 +274,8 @@ test("a selection, a group, a locked object and empty canvas each offer their ow
     "board-backward",
     "board-front",
     "board-back",
+    "board-tidy",
+    "board-line-style",
     "board-lock",
   ]);
   await press(document.activeElement, "Escape");
@@ -342,7 +345,9 @@ test("each keyed entry runs the key's command: the same text, one history step",
     // These write nothing (DG-537: "open-asset" is tested with the Atlas assets).
     (e) =>
       e.keys &&
-      !["edit-text", "open-asset", "select-all", "fit"].includes(e.command),
+      !["edit-text", "open-asset", "select-all", "fit", "tidy"].includes(
+        e.command,
+      ),
   );
   assert.deepEqual(
     keyed.map((e) => e.command),
@@ -397,6 +402,48 @@ test("each keyed entry runs the key's command: the same text, one history step",
       `${entry.command} undoes in one`,
     );
     await byMenu.unmount();
+  }
+});
+
+test("Tidy opens its preview from the context menu without writing", async () => {
+  const { canvas, controller, changes, unmount } = await mount();
+  try {
+    controller.select(["n1", "s-api"]);
+    await rightClick(canvas, S_API);
+    await choose("board-tidy");
+    assert.equal(menu(), null);
+    assert.equal(
+      document.querySelectorAll('[data-slot="whiteboard-tidy-ghost"]').length,
+      2,
+    );
+    assert.equal(changes.length, 0);
+  } finally {
+    await unmount();
+  }
+});
+
+test("the keyboard context menu opens the existing line style controls", async () => {
+  const { canvas, controller, changes, unmount } = await mount();
+  try {
+    await React.act(async () => controller.select(["s-api"]));
+    canvas.focus();
+    await press(canvas, "F10", { shiftKey: true });
+    const entry = menu().querySelector('[data-menu-entry="board-line-style"]');
+    assert.equal(entry?.textContent, "Line style…");
+    entry.focus();
+    await press(entry, "Enter");
+    const stroke = document.querySelector(
+      '[aria-label="Line style"][role="dialog"]',
+    );
+    assert.ok(stroke);
+    assert.ok(document.activeElement.matches("[data-stroke-line]"));
+    assert.equal(changes.length, 0);
+    const clean = stroke.querySelector('[data-stroke-line="clean"]');
+    await React.act(async () => clean.click());
+    assert.equal(changes.length, 1);
+    assert.match(changes[0], /line: clean/);
+  } finally {
+    await unmount();
   }
 });
 

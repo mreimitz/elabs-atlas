@@ -101,6 +101,7 @@ export type SceneItem =
       stroke: string;
       fill: string;
       dash: string | null;
+      sketch?: true;
     }
   | {
       kind: "connector";
@@ -110,6 +111,7 @@ export type SceneItem =
       label: string;
       stroke: string;
       dash: string | null;
+      sketch?: true;
       arrowStart: boolean;
       arrowEnd: boolean;
     }
@@ -155,7 +157,7 @@ export function sceneOfText(text: string): SceneResult {
   return { ok: true, scene: sceneOf(loaded.board) };
 }
 
-const DASHES: Record<string, string | null> = {
+export const WHITEBOARD_DASHES: Record<string, string | null> = {
   solid: null,
   dashed: "8 6",
   dotted: "2 5",
@@ -232,7 +234,8 @@ function itemOf(
         label: object.label,
         stroke: roleStroke(object.color),
         fill: roleFill(object.color),
-        dash: DASHES[object.pattern] ?? null,
+        dash: WHITEBOARD_DASHES[object.pattern] ?? null,
+        ...(object.line === "sketch" ? ({ sketch: true } as const) : {}),
       };
     case "connector": {
       const from = endPoint(object.from, byId);
@@ -245,7 +248,8 @@ function itemOf(
         to,
         label: object.label,
         stroke: roleStroke(object.color),
-        dash: DASHES[object.pattern] ?? null,
+        dash: WHITEBOARD_DASHES[object.pattern] ?? null,
+        ...(object.line === "sketch" ? ({ sketch: true } as const) : {}),
         arrowStart: object.arrow === "start" || object.arrow === "both",
         arrowEnd: object.arrow === "end" || object.arrow === "both",
       };

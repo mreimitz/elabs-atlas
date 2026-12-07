@@ -36,6 +36,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { ListTree } from "lucide-react";
@@ -237,6 +238,8 @@ export interface WhiteboardOutlineProps {
   readonly onToggle?: (id: string) => void;
   /** Escape in the panel, or its Close: focus goes back to the canvas. */
   readonly onLeave: () => void;
+  /** The editing outline can dock controls below its object list. */
+  readonly properties?: ReactNode;
 }
 
 export const WhiteboardOutline = memo(function WhiteboardOutline({
@@ -246,6 +249,7 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
   onPick,
   onToggle,
   onLeave,
+  properties,
 }: WhiteboardOutlineProps) {
   const open = useOutlineOpen();
   const panel = useRef<HTMLElement | null>(null);
@@ -298,7 +302,7 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
         header={
           <h2 data-slot="document-panel-title">{EDITOR_LABELS.outline}</h2>
         }
-        footer={null}
+        footer={open ? properties : null}
       >
         {open ? (
           <div

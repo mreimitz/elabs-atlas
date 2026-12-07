@@ -37,7 +37,7 @@ export function highestRetiredIds(retired) {
 
 /**
  * Every ID one whiteboard text declares: each string `id` property anywhere in the board (an
- * object, a layout cell, an area or a step). References name other things under other keys
+ * object, a layout cell, an area, a step or a guide). References name other things under other keys
  * (`from`, `to`, `asset`, …), so they are not counted.
  */
 export function declaredIds(text) {
@@ -64,7 +64,7 @@ const asArray = (value) => (Array.isArray(value) ? value : []);
 
 /**
  * DG-534: the things a board value declares, each as `<id> <what it is>`: an object with its type
- * (`n1 object/sticky`), a layout cell, an area or a step (`a1 area`). A deleted ID may come back
+ * (`n1 object/sticky`), a layout cell, an area, a step or a guide (`r1 guide`). A deleted ID may come back
  * only for the same thing, so a save that brings one back proves it with an earlier revision that
  * declares the same entry (`SaveRevision.returnedFromRevisionIds`); the server checks it and the
  * browser finds the revisions with this one function. An ID holds no space, so an entry splits at
@@ -85,6 +85,7 @@ export function declaredThings(value) {
   }
   for (const area of asArray(value?.areas)) add(area, "area");
   for (const step of asArray(value?.steps)) add(step, "step");
+  for (const guide of asArray(value?.guides)) add(guide, "guide");
   return things;
 }
 

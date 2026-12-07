@@ -21,6 +21,7 @@
  * The drop channel (DG-537) carries the outline of a drag from outside the canvas, which one layer
  * of its own draws: a drag over the board renders no object and not the overlay.
  */
+import type { SnapGuide } from "../../spec/whiteboard-snap.mjs";
 import {
   boundsOf as boundsOfIds,
   unitBounds,
@@ -58,6 +59,8 @@ export interface OverlaySnapshot {
   readonly camera: ViewTransform;
   /** True while a gesture changes geometry (move or resize): the overlay hides its handles. */
   readonly transforming: boolean;
+  readonly snapGuides: readonly SnapGuide[];
+  readonly snapBypassed: boolean;
   /**
    * Whether a resize of the selection would change anything: false for a selection made only of
    * connectors bound at both ends, which keeps its outline but shows no handles.
@@ -82,6 +85,7 @@ export interface ToolSnapshot {
   readonly touch: boolean;
   /** On touch, a one-finger drag on empty canvas draws the marquee instead of panning. */
   readonly touchMarquee: boolean;
+  readonly snapping: boolean;
 }
 
 /** The object whose text is being typed, and which of its keys. */
@@ -103,6 +107,7 @@ export const sceneProbe: { on: ((objects: number) => void) | null } = {
 type Listener = () => void;
 
 const EMPTY: readonly string[] = Object.freeze([]);
+const NO_GUIDES: readonly SnapGuide[] = Object.freeze([]);
 
 function sameItem(a: SceneItem, b: SceneItem): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -128,8 +133,11 @@ export class EditorStore {
   /** Connectors bound to an object, by the object's ID. */
   private boundTo = new Map<string, string[]>();
   private previewIds = new Set<string>();
+  private snapGuides = NO_GUIDES;
+  private snapBypassed = false;
 
   private selection: readonly string[] = EMPTY;
+  private selectedGuide: string | null = null;
   private marquee: Rect | null = null;
   private marqueeUnits: readonly string[] = EMPTY;
   private hover: string | null = null;
@@ -152,6 +160,7 @@ export class EditorStore {
     panning: false,
     touch: false,
     touchMarquee: false,
+    snapping: true,
   };
   private editing: EditingSnapshot | null = null;
   private drop: DropPreview | null = null;
@@ -260,6 +269,8 @@ export class EditorStore {
       flash,
       camera: this.camera,
       transforming: this.transforming,
+      snapGuides: this.snapGuides,
+      snapBypassed: this.snapBypassed,
       resizable: this.resizable(),
       draft: this.draft,
       draftLine: this.draftLine,
@@ -297,11 +308,18 @@ export class EditorStore {
     this.board = loaded.board;
     this.view = loaded.board;
     this.previewIds.clear();
+    this.snapGuides = NO_GUIDES;
+    this.snapBypassed = false;
     this.indexBindings(loaded.board);
     this.refresh(loaded.board);
     const live = new Set(loaded.board.objects.map((o) => o.id));
     const kept = this.selection.filter((id) => live.has(id));
     if (kept.length !== this.selection.length) this.selection = kept;
+    if (
+      this.selectedGuide &&
+      !loaded.board.guides.some(({ id }) => id === this.selectedGuide)
+    )
+      this.selectedGuide = null;
     if (this.hover && !live.has(this.hover)) this.hover = null;
     if (this.editing && !live.has(this.editing.id)) this.setEditing(null);
     this.touchOverlay();
@@ -314,9 +332,15 @@ export class EditorStore {
    * merged. Only the patched objects and the connectors bound to them are recomputed and
    * notified. `null` returns to the committed board.
    */
-  preview(patches: ReadonlyMap<string, GeometryPatch> | null): void {
+  preview(
+    patches: ReadonlyMap<string, GeometryPatch> | null,
+    guides: readonly SnapGuide[] = NO_GUIDES,
+    bypassed = false,
+  ): void {
     const board = this.board;
     if (!board) return;
+    this.snapGuides = guides;
+    this.snapBypassed = bypassed;
     const affected = new Set(this.previewIds);
     this.previewIds.clear();
     if (patches && patches.size > 0) {
@@ -346,8 +370,19 @@ export class EditorStore {
   }
 
   setSelection(ids: readonly string[]): void {
-    if (sameList(ids, this.selection)) return;
-    this.selection = ids.length === 0 ? EMPTY : [...ids];
+    const same = sameList(ids, this.selection);
+    if (same && !this.selectedGuide) return;
+    if (!same) this.selection = ids.length === 0 ? EMPTY : [...ids];
+    this.selectedGuide = null;
+    this.touchOverlay();
+  }
+
+  getGuideSelection = () => this.selectedGuide;
+
+  setGuideSelection(id: string | null): void {
+    if (id === this.selectedGuide) return;
+    this.selectedGuide = id;
+    if (id) this.selection = EMPTY;
     this.touchOverlay();
   }
 
@@ -402,7 +437,8 @@ export class EditorStore {
       next.spaceHand === now.spaceHand &&
       next.panning === now.panning &&
       next.touch === now.touch &&
-      next.touchMarquee === now.touchMarquee
+      next.touchMarquee === now.touchMarquee &&
+      next.snapping === now.snapping
     )
       return;
     this.toolSnapshot = next;
@@ -439,10 +475,20 @@ export class EditorStore {
   setDraft(
     draft: Rect | null,
     line: { from: Point; to: Point } | null = null,
+    guides: readonly SnapGuide[] = NO_GUIDES,
+    bypassed = false,
   ): void {
-    if (draft === this.draft && line === this.draftLine) return;
+    if (
+      draft === this.draft &&
+      line === this.draftLine &&
+      guides === this.snapGuides &&
+      bypassed === this.snapBypassed
+    )
+      return;
     this.draft = draft;
     this.draftLine = line;
+    this.snapGuides = guides;
+    this.snapBypassed = bypassed;
     this.touchOverlay();
   }
 

@@ -445,6 +445,7 @@ import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mj
 import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
 import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs";
 import { whiteboardMediaWalk } from "./helpers/whiteboard-media-walk.mjs";
+import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
@@ -103122,6 +103123,34 @@ function walkSteps(origin) {
         dark: DARK,
       }),
     ),
+    // DG-545: exact geometry plus ruler, style and arrange behavior in the hosted editor.
+    step(whiteboardPrecisionWalk, async (w) => {
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardPrecisionWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+          api: apiRaw,
+          check,
+          verify,
+          shot,
+          wearTheme,
+          keepTheme,
+          restoreTheme,
+          folderPrincipal,
+          ownPrincipal,
+          headOf,
+          personalRootId,
+          light: LIGHT,
+          dark: DARK,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
     // DG-537: Atlas assets on a whiteboard. Its story names the corporate design (starter content).
     step(whiteboardPlacementWalk, async (w) => {
       await w.ensureStarterContent();

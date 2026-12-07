@@ -31,12 +31,14 @@
 import type { ResizeHandle } from "../../spec/whiteboard-geometry.mjs";
 import type { EditOptions, EditResult } from "../../spec/whiteboard-edit.mjs";
 import {
+  addGuide,
   arrange,
   connect,
   declaredIds,
   frame as frameCommand,
   group,
   insertObjects,
+  removeGuide,
   ungroup,
   updateObjects,
   type ArrangeTarget,
@@ -45,6 +47,7 @@ import {
 } from "../../spec/whiteboard-edit.mjs";
 import {
   boundsOf,
+  scaleObjects,
   topmostAt,
   unitBounds,
   unitOf,
@@ -56,6 +59,7 @@ import {
   type Rect,
   type ShapeKind,
   type WhiteboardBoard,
+  type WhiteboardGuide,
   type WhiteboardObject,
 } from "../../spec/whiteboard-source.mjs";
 import { fieldBreaks, labelBox } from "../board-text";
@@ -113,7 +117,26 @@ import {
 } from "./editor-commands";
 import type { BoardTiles } from "../tiles/tiles-context";
 import type { BoardAssets } from "./board-assets";
+import {
+  addConnectedShape,
+  applyTidy,
+  canTidySelection,
+  prepareTidyMotion,
+  type ConnectedDirection,
+  type TidyPlan,
+} from "./editor-arranging";
 import { EDITOR_LABELS } from "./editor-labels";
+import {
+  createSnapContext,
+  parseGeometryValue,
+  snapCreationBox,
+  snapMove,
+  snapResize,
+  typedResizeBox,
+  visibleSnapContext,
+  type GeometryField,
+  type SnapContext,
+} from "./editor-precision";
 import {
   freePoint,
   pastedTextSize,
@@ -122,8 +145,21 @@ import {
   tileSize,
   type PlacedAsset,
 } from "./placement";
+import {
+  canStyle,
+  editBoardStroke,
+  type StrokeField,
+  type StrokeValue,
+} from "./editor-stroke";
 import type { EditingSnapshot, EditorStore } from "./editor-store";
 import { versionPatches, type VersionCommand } from "./placement-version";
+
+const CONNECTED_KEYS: Partial<Record<string, ConnectedDirection>> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
 
 /** One pointer event as the controller reads it. */
 export interface PointerInput {
@@ -136,6 +172,8 @@ export interface PointerInput {
   /** Command on a Mac, Control elsewhere. */
   mod: boolean;
   alt: boolean;
+  /** This canvas enables snapping for moves and resizes. */
+  snap?: boolean;
   /** The resize handle under the pointer, when the press starts on one. */
   handle?: ResizeHandle | null;
   /** `mouse` (when absent), `pen` or `touch`, as the DOM's `pointerType` says. */
@@ -146,6 +184,7 @@ export interface PointerInput {
 
 export interface KeyInput {
   key: string;
+  code?: string;
   shift: boolean;
   mod: boolean;
   alt: boolean;
@@ -171,6 +210,10 @@ export interface EditorHost {
   viewport?(): { width: number; height: number } | undefined;
   /** Milliseconds a zoom-to-fit animates (`--t-slow`), 0 under reduced motion. */
   fitMs?(): number;
+  /** The board's base motion timing, absent when motion is reduced. */
+  tidyMotion?(): { duration: number; ease(progress: number): number } | null;
+  openTidy?(selection: readonly string[]): void;
+  openLineStyle?(selection: readonly string[]): void;
   /** One animation frame; tests and hosts without frames may omit it (the move is then instant). */
   frame?(callback: (now: number) => void): unknown;
   /** Calls `callback` after `ms` unless the returned stop runs first (the long-press timer). */
@@ -215,6 +258,8 @@ type Gesture =
       startSelection: readonly string[];
       dx: number;
       dy: number;
+      snapContext: SnapContext;
+      last: PointerInput | null;
     }
   | {
       kind: "marquee";
@@ -230,6 +275,8 @@ type Gesture =
       handle: ResizeHandle;
       units: readonly string[];
       plan: ResizePlan | null;
+      snapContext: SnapContext;
+      last: PointerInput | null;
       /** A finger's resize waits for `TOUCH_DRAG_THRESHOLD` px (a tap on a handle writes nothing). */
       waitFrom: Point | null;
     }
@@ -246,6 +293,9 @@ type Gesture =
       start: Point;
       startScreen: Point;
       end: Point | null;
+      box: Rect | null;
+      snapContext: SnapContext;
+      last: PointerInput | null;
       slop: number;
     };
 
@@ -269,6 +319,8 @@ export type BoardMenuCommand =
   | "duplicate"
   | "delete"
   | "group"
+  | "tidy"
+  | "line-style"
   | "ungroup"
   | "forward"
   | "backward"
@@ -332,6 +384,7 @@ export class EditorController {
   /** Fingers left down after a pinch or a long-press do nothing until all are lifted. */
   private spent = false;
   private stopLongPress: (() => void) | null = null;
+  private tidyRun: object | null = null;
 
   constructor(
     readonly store: EditorStore,
@@ -433,6 +486,7 @@ export class EditorController {
       return false;
     }
     if (!result.changed) return false;
+    this.stopTidyMotion();
     const before = this.store.text;
     this.history.record({ label, before, after: result.text });
     this.commit(result.text);
@@ -514,6 +568,12 @@ export class EditorController {
   private moveCamera(camera: ViewTransform): void {
     this.animation += 1;
     this.store.setCamera(camera);
+    const active = this.geometryGesture();
+    if (active?.last?.snap)
+      this.pointerMove({
+        ...active.last,
+        point: this.toBoard(active.last.screen),
+      });
     this.host.onCameraMoved?.(camera);
   }
 
@@ -640,6 +700,8 @@ export class EditorController {
   }
 
   pointerDown(input: PointerInput): void {
+    this.stopTidyMotion();
+    this.store.setGuideSelection(null);
     const board = this.store.board;
     if (!board) return;
     const id = input.pointerId ?? 1;
@@ -684,6 +746,9 @@ export class EditorController {
         start: input.point,
         startScreen: input.screen,
         end: null,
+        box: null,
+        snapContext: createSnapContext(board, []),
+        last: null,
         slop: touch ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD,
       };
       return;
@@ -696,6 +761,8 @@ export class EditorController {
         handle: input.handle,
         units: selection,
         plan: null,
+        snapContext: createSnapContext(board, selection),
+        last: null,
         waitFrom: touch ? input.screen : null,
       };
       this.store.setTransforming(true);
@@ -780,9 +847,26 @@ export class EditorController {
         );
         if (gesture.end === null && distance < gesture.slop) return;
         gesture.end = input.point;
-        if (gesture.tool === "connector")
+        if (gesture.tool === "connector") {
           this.store.setDraft(null, { from: gesture.start, to: input.point });
-        else this.store.setDraft(dragRect(gesture.start, input.point));
+        } else {
+          gesture.last = input;
+          const result = snapCreationBox(
+            this.visibleSnap(gesture.snapContext),
+            creationBox(gesture.tool, gesture.start, input.point),
+            gesture.start,
+            input.point,
+            this.store.getCamera().k,
+            !input.snap || input.alt,
+          );
+          gesture.box = result.box;
+          this.store.setDraft(
+            result.box,
+            null,
+            result.guides,
+            !!input.snap && input.alt,
+          );
+        }
         return;
       }
       case "press": {
@@ -816,6 +900,8 @@ export class EditorController {
             startSelection: gesture.startSelection,
             dx: 0,
             dy: 0,
+            snapContext: createSnapContext(board, plan.movable),
+            last: null,
           };
           this.store.setTransforming(true);
           this.store.setLifted(movePatches(board, plan.movable, 0, 0).keys());
@@ -833,10 +919,22 @@ export class EditorController {
         return;
       }
       case "move": {
-        gesture.dx = input.point.x - gesture.start.x;
-        gesture.dy = input.point.y - gesture.start.y;
+        gesture.last = input;
+        const move = snapMove(
+          this.visibleSnap(gesture.snapContext),
+          {
+            x: input.point.x - gesture.start.x,
+            y: input.point.y - gesture.start.y,
+          },
+          this.store.getCamera().k,
+          !input.snap || input.alt,
+        );
+        gesture.dx = move.delta.x;
+        gesture.dy = move.delta.y;
         this.store.preview(
           movePatches(board, gesture.movable, gesture.dx, gesture.dy),
+          move.guides,
+          !!input.snap && input.alt,
         );
         return;
       }
@@ -865,17 +963,56 @@ export class EditorController {
           x: input.point.x - gesture.start.x,
           y: input.point.y - gesture.start.y,
         };
-        gesture.plan = resizePlan(
-          board,
-          gesture.units,
+        gesture.last = input;
+        const snapped = snapResize(
+          this.visibleSnap(gesture.snapContext),
           gesture.handle,
           delta,
           aspectFor(board, gesture.units, input.shift, this.kindOf),
+          this.store.getCamera().k,
+          !input.snap || input.alt,
         );
-        this.store.preview(gesture.plan?.patches ?? null);
+        const from = gesture.snapContext.from;
+        gesture.plan =
+          from && snapped
+            ? {
+                from,
+                to: snapped.box,
+                patches: scaleObjects(board, gesture.units, from, snapped.box),
+              }
+            : null;
+        this.store.preview(
+          gesture.plan?.patches ?? null,
+          snapped?.guides,
+          !!input.snap && input.alt,
+        );
         return;
       }
     }
+  }
+
+  private visibleSnap(context: SnapContext): SnapContext {
+    return visibleSnapContext(
+      context,
+      this.store.getCamera(),
+      this.host.viewport?.(),
+    );
+  }
+
+  private geometryGesture() {
+    const gesture = this.gesture;
+    if (gesture?.kind === "move" || gesture?.kind === "resize") return gesture;
+    if (gesture?.kind === "create" && gesture.box) return gesture;
+    return null;
+  }
+
+  /** Alt can change the preview before the next pointer movement. */
+  setSnapBypass(alt: boolean): boolean {
+    const gesture = this.geometryGesture();
+    if (!gesture) return false;
+    if (gesture.last?.snap && gesture.last.alt !== alt)
+      this.pointerMove({ ...gesture.last, alt });
+    return true;
   }
 
   /** A pointer lifted (`input` names which; absent, the mouse). */
@@ -906,7 +1043,12 @@ export class EditorController {
         return;
       case "create":
         this.store.setDraft(null);
-        this.create(gesture.tool, gesture.start, gesture.end);
+        this.create(
+          gesture.tool,
+          gesture.start,
+          gesture.end,
+          gesture.box ?? undefined,
+        );
         return;
       case "press": {
         if (gesture.touch) {
@@ -1055,8 +1197,9 @@ export class EditorController {
   /** Escape mid-gesture: the start geometry and selection come back; nothing is written. */
   cancel(): boolean {
     const gesture = this.gesture;
+    const stoppedTidy = this.stopTidyMotion();
     this.clearLongPress();
-    if (!gesture) return false;
+    if (!gesture) return stoppedTidy;
     this.gesture = null;
     this.owner = null;
     // Fingers still down do nothing more until they are lifted.
@@ -1080,15 +1223,20 @@ export class EditorController {
    * object is selected and fades in, the tool goes back to Select, and a sticky, a text or a
    * frame opens for typing. Returns the new object's ID, or null when the command refused.
    */
-  create(tool: CreationTool, start: Point, end: Point | null): string | null {
+  create(
+    tool: CreationTool,
+    start: Point,
+    end: Point | null,
+    box = creationBox(tool, start, end),
+  ): string | null {
     const board = this.store.board;
     if (!board) return null;
     const result =
       tool === "connector"
         ? this.connectorFrom(board, start, end)
         : tool === "frame"
-          ? this.frameAt(board, creationBox(tool, start, end))
-          : this.objectAt(board, tool, creationBox(tool, start, end));
+          ? this.frameAt(board, box)
+          : this.objectAt(board, tool, box);
     return this.created(tool, result);
   }
 
@@ -1487,6 +1635,185 @@ export class EditorController {
     return null;
   }
 
+  setBoardStroke(field: StrokeField, value: StrokeValue): boolean {
+    if (!this.store.board) return false;
+    return this.run(
+      EDITOR_LABELS.editStroke,
+      editBoardStroke(this.store.text, field, value),
+    );
+  }
+
+  private changeSelectionStroke(set: Record<string, unknown>): boolean {
+    const selected = new Set(this.store.getSelection());
+    const objects =
+      this.store.board?.objects.filter(
+        (object) => selected.has(object.id) && canStyle(object),
+      ) ?? [];
+    if (objects.length === 0) return false;
+    const result = updateObjects(
+      this.store.text,
+      objects.map(({ id }) => ({ id, set })),
+      this.options(),
+    );
+    return this.run(EDITOR_LABELS.editStroke, result);
+  }
+
+  setSelectionStroke(field: StrokeField, value: StrokeValue): boolean {
+    return this.changeSelectionStroke({ [field]: value });
+  }
+
+  followBoardStroke(): boolean {
+    return this.changeSelectionStroke({ line: null, pattern: null });
+  }
+
+  pickGuide(id: string): void {
+    if (this.busy || !this.store.board?.guides.some((guide) => guide.id === id))
+      return;
+    this.keepTyped();
+    this.store.setGuideSelection(id);
+  }
+
+  addRulerGuide(axis: WhiteboardGuide["axis"], coordinate: number): boolean {
+    if (this.busy || !Number.isFinite(coordinate)) return false;
+    this.keepTyped();
+    const at = Number(coordinate.toFixed(2)) || 0;
+    const result = addGuide(this.store.text, { axis, at }, this.options());
+    if (!this.run(EDITOR_LABELS.guideAdded, result) || !result.ok) return false;
+    this.store.setGuideSelection(result.ids?.[0] ?? null);
+    return true;
+  }
+
+  removeRulerGuide(id: string): boolean {
+    return this.run(
+      EDITOR_LABELS.guideRemoved,
+      removeGuide(this.store.text, id, this.options()),
+    );
+  }
+
+  setGeometryValue(id: string, field: GeometryField, text: string): boolean {
+    const board = this.store.board;
+    const selection = this.store.getSelection();
+    if (!board || selection.length !== 1 || selection[0] !== id) return false;
+    const object = board.objects.find((item) => item.id === id);
+    const value = parseGeometryValue(text, field);
+    if (value === null || !object || object.locked || !("box" in object))
+      return false;
+    if (object.box[field] === value) return true;
+    if (field === "x" || field === "y") {
+      const delta = value - object.box[field];
+      return this.run(
+        EDITOR_LABELS.geometryChanged,
+        moveCommand(
+          this.store.text,
+          [id],
+          field === "x" ? delta : 0,
+          field === "y" ? delta : 0,
+          this.options(),
+        ),
+      );
+    }
+    const target = typedResizeBox(
+      object.box,
+      field,
+      value,
+      aspectFor(board, [id], false, this.kindOf),
+    );
+    return (
+      !!target &&
+      this.run(
+        EDITOR_LABELS.geometryChanged,
+        resizeCommand(
+          this.store.text,
+          scaleObjects(board, [id], object.box, target),
+          this.options(),
+        ),
+      )
+    );
+  }
+
+  private openTidy(): boolean {
+    const board = this.store.board;
+    const selection = this.store.getSelection();
+    if (
+      !board ||
+      this.tool !== "select" ||
+      this.store.getEditing() ||
+      this.store.getOverlay().transforming ||
+      !canTidySelection(board, selection) ||
+      !this.host.openTidy
+    )
+      return false;
+    this.host.openTidy(selection);
+    return true;
+  }
+
+  commitTidySelection(plan: TidyPlan): boolean {
+    if (this.store.board !== plan.board) {
+      this.store.setStatus(EDITOR_LABELS.tidyChanged);
+      return false;
+    }
+    const changed = this.run(
+      EDITOR_LABELS.tidy,
+      applyTidy(this.store.text, plan, this.options()),
+    );
+    if (changed) this.animateTidy(plan);
+    if (plan.lockedIds.length) {
+      this.store.setStatus(EDITOR_LABELS.lockedNotMoved(plan.lockedIds.length));
+      this.flash(plan.lockedIds);
+    }
+    return changed;
+  }
+
+  private animateTidy(plan: TidyPlan): void {
+    const timing = this.host.tidyMotion?.();
+    const frame = this.host.frame;
+    if (!timing || timing.duration <= 0 || !frame) return;
+    const at = prepareTidyMotion(plan);
+    const run = (this.tidyRun = {});
+    this.store.setTransforming(true);
+    this.store.preview(at(0));
+    let start: number | undefined;
+    const step = (now: number) => {
+      if (this.tidyRun !== run) return;
+      start ??= now;
+      const progress = (now - start) / timing.duration;
+      if (progress >= 1) {
+        this.stopTidyMotion();
+        return;
+      }
+      this.store.preview(at(timing.ease(progress)));
+      frame(step);
+    };
+    frame(step);
+  }
+
+  private stopTidyMotion(): boolean {
+    if (!this.tidyRun) return false;
+    this.tidyRun = null;
+    this.store.preview(null);
+    this.store.setTransforming(false);
+    return true;
+  }
+
+  addConnected(direction: ConnectedDirection): boolean {
+    this.keepTyped();
+    const board = this.store.board;
+    const selection = this.store.getSelection();
+    if (!board || selection.length !== 1) return false;
+    const connected = addConnectedShape(
+      this.store.text,
+      board,
+      selection[0]!,
+      direction,
+      this.options(),
+    );
+    if (!connected) return false;
+    if (!this.run(EDITOR_LABELS.addConnected, connected.edit, [connected.id]))
+      return false;
+    this.beginText(connected.id);
+    return true;
+  }
+
   // ── Text editing ─────────────────────────────────────────────────────────
 
   /**
@@ -1666,6 +1993,10 @@ export class EditorController {
         return this.versionPatches(command, target.ids) !== null;
       case "group":
         return objects.length >= 2;
+      case "tidy":
+        return canTidySelection(board, target.ids);
+      case "line-style":
+        return objects.some(canStyle);
       case "ungroup":
         return objects.some((o) => o.type === "group");
       case "unlock":
@@ -1689,6 +2020,13 @@ export class EditorController {
     switch (command) {
       case "edit-text":
         return this.beginText(target.ids[0]!);
+      case "tidy":
+        return this.openTidy();
+      case "line-style":
+        if (this.tool !== "select" || this.busy || !this.host.openLineStyle)
+          return false;
+        this.host.openLineStyle(this.store.getSelection());
+        return true;
       case "open-asset":
         return this.openAsset(target.ids[0]!);
       case "choose-scene":
@@ -1745,6 +2083,10 @@ export class EditorController {
     const selection = this.store.getSelection();
     if (key === "Escape") {
       if (this.cancel()) return true;
+      if (this.store.getGuideSelection()) {
+        this.store.setGuideSelection(null);
+        return true;
+      }
       if (this.tool !== "select") {
         this.setTool("select");
         return true;
@@ -1754,6 +2096,20 @@ export class EditorController {
       return true;
     }
     if (this.gesture) return false;
+    const guide = this.store.getGuideSelection();
+    if (
+      guide &&
+      !mod &&
+      !alt &&
+      !shift &&
+      (key === "Delete" || key === "Backspace")
+    )
+      return this.removeRulerGuide(guide);
+    if (!mod && alt && shift) {
+      if (input.code === "KeyT") return this.openTidy();
+      const direction = CONNECTED_KEYS[key];
+      if (direction) return this.addConnected(direction);
+    }
     const lower = key.toLowerCase();
     if (!mod && !alt && !shift) {
       const tool = TOOL_KEYS[lower];

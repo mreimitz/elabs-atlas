@@ -1,0 +1,9 @@
+# A small board for comparing the browser's precision commands with MCP.
+title: Review
+whiteboard: 1
+style: { line: clean, pattern: solid }
+objects:
+  - { id: s-left, type: shape, shape: rect, box: { x: -40, y: 25, w: 100, h: 60 } }
+  - { id: s-right, type: shape, shape: ellipse, line: clean, pattern: dotted, box: { x: 160, y: 80, w: 60, h: 40 } }
+  - { id: s-lock, type: shape, shape: rect, locked: true, box: { x: -70, y: 210, w: 80, h: 50 } }
+  - { id: c-original, type: connector, from: { object: s-left, anchor: right }, to: { object: s-right, anchor: left } }

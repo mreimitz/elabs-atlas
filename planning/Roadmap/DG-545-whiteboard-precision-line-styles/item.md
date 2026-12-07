@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard precision, line styles and arrange commands"
 description: "Authors place and arrange board objects exactly: grid and object snapping with visible guides, equal gaps, reusable guides, typed position and size, Clean and Sketch line styles with a separate Solid, Dashed and Dotted pattern, and the Add connected item and Tidy selection commands, each with keyboard and pointer paths and one undo step; MCP runs the same geometry code."
 tags: ["roadmap", "DG-545"]
-timestamp: "2026-12-07T16:50:04Z"
+timestamp: "2026-12-07T22:02:44Z"
 status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -21,17 +21,17 @@ Placement accuracy is a launch condition, and the object and save core is large 
 
 ## Milestones
 
-- [ ] Precision: grid and object snapping, equal gaps, reusable guides, exact size and position in board units; release matches the displayed snap target at 25%, 100% and 400% zoom on both sides of the origin
-- [ ] Line styles: board default Clean or Sketch and pattern Solid, Dashed or Dotted; objects following the default update when it changes; overrides kept; exact geometry and bindings unchanged
-- [ ] Add connected item and Tidy selection with preview, keyboard and pointer paths, one undo each
-- [ ] MCP: arrange, style, connected creation and tidy through whiteboard write, using the same geometry and snapping code as the browser
+- [x] Precision: grid and object snapping, equal gaps, reusable guides, exact size and position in board units; release matches the displayed snap target at 25%, 100% and 400% zoom on both sides of the origin
+- [x] Line styles: board default Clean or Sketch and pattern Solid, Dashed or Dotted; objects following the default update when it changes; overrides kept; exact geometry and bindings unchanged
+- [x] Add connected item and Tidy selection with preview, keyboard and pointer paths, one undo each
+- [x] MCP: arrange, style, connected creation and tidy through whiteboard write, using the same geometry and snapping code as the browser
 - [ ] Craft review: a named reviewer checks snapping guides, tidy preview and the line style control against the mocks and the written states in Light and Dark before READY
 
 ## Scope
 
 - Precision: grid and object snapping (edges, centres, equal gaps), reusable guides, typed position and size in board units, temporary snap bypass, cancellation.
 - Line styles: board default Clean or Sketch and pattern Solid, Dashed or Dotted; follower objects update; per-object overrides kept.
-- Arrange commands: Add connected item and Tidy selection, each from toolbar, menu and keyboard, each one undo step.
+- Arrange commands: Add connected item from shape handles or the keyboard, and Tidy selection from the toolbar, menu or keyboard. Each is one undo step.
 - MCP operations for all of the above, running the same resolver.
 - Not here: objects, selection and saves ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)); layouts and their cells ([DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md)); ink ([DG-535](/Roadmap/DG-535-whiteboard-ink/item.md)).
 
@@ -102,7 +102,7 @@ Proof needed: unit (resolver, tidy, seeded sketch), walk step `whiteboardPrecisi
 
 ## MCP slice
 
-- **Operations added to `whiteboard write`:** `arrange` (`ids`, `align`: left, centre, right, top, middle, bottom; or `distribute`: horizontal, vertical), `tidy` (`ids`, `layout`: row, column, grid; `gap`; optional `columns`), `connected` (`from`, `direction`, optional `text`, optional `type`), `style` (`ids` or `board: true`, `line`: clean or sketch, `pattern`: solid, dashed or dotted, `follow: true` to drop an override), `guide` (`add` or `remove`, `axis`, `at`).
+- **Operations added to `whiteboard write`:** `arrange` (`ids`, `align`: left, centre, right, top, middle, bottom; or `distribute`: horizontal, vertical), `tidy` (`ids`, `layout`: row, column, grid; `gap`; optional `columns`), `connected` (`from`, `direction`, optional `text`, optional shape `type`), `style` (`ids` or `board: true`, `line`: clean or sketch, `pattern`: solid, dashed or dotted, `follow: true` to drop overrides), `guide` (`action: add`, `axis`, `at`; `action: remove`, `id` from `read`). The existing `arrange` operation with `to` still orders layers.
 - **`validate`** accepts the same operations and answers the resulting boxes without storing, so an assistant can preview a tidy as a person does.
 - **Docs rows:** operation table and one worked example ("tidy a selection, then connect a new item") in `docs/managed-mcp.md`, regenerated.
 - **Versions:** MCP contract next minor at landing.
@@ -120,24 +120,26 @@ Tokens and components as in [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas
 - Bypass: holding Alt (pointer) or toggling "Snap" in the zoom control (touch) disables snapping for the gesture; the status chip reads "Snapping off".
 - Escape cancels the drag and restores the start box.
 - Reusable guides: dragged from the top or left edge of the canvas; shown as a 1 px dashed line in the muted color; selected guide in the accent color; listed in Properties.
-- Typed geometry: Properties shows X, Y, Width and Height in board units, right-aligned tabular numbers; Enter commits, Escape reverts, arrow up and down change by 1 (Shift by 8); an invalid entry keeps the old value and shows "Enter a number." under the field.
+- Typed geometry: Properties shows X, Y, Width and Height in board units in right-aligned tabular numbers. Enter or leaving the field commits a valid edit. Escape reverts. Arrow up and down change the value by 1 (Shift by 8). The minimum and aspect lock are the same as for a drag. An invalid entry keeps the old value and shows "Enter a number." under the field.
 
 **Line style control**
 
 - Board settings (nothing selected): a segmented control "Line style" with Clean and Sketch, and a second "Pattern" with Solid, Dashed and Dotted, each segment drawn as a short sample line in its own style. No mock exists; the segmented control is the brand-ui one used in the lens switch.
 - Selection bar: the same two controls plus "Follow board" (shown when the object overrides the default).
+- The selection's "Line style…" context menu entry opens the same controls for keyboard users.
 - Changing a default re-renders followers in the same frame; no cross-fade.
 
 **Add connected item**
 
-- Pointer: four small plus handles appear 12 px outside a selected shape's sides on hover; click adds in that direction. Keyboard: Mod+Alt+arrow.
+- Pointer: four small plus buttons appear outside a selected shape's sides on hover or keyboard focus. Their targets clear the resize handles at every zoom, including on touch. Click adds in that direction. Keyboard: Alt+Shift+arrow.
+- The new shape inherits the source's explicit line and pattern choices. The connector follows the board.
 - The new object appears with the caret in its label; typing replaces the placeholder "Label"; Escape keeps the empty object selected; a second Escape leaves it.
 
 **Tidy selection** (mock: tidy-preview)
 
-- Entry: "Tidy selection" in the floating selection bar (two or more eligible objects), in the context menu, and Mod+Shift+T.
+- Entry: "Tidy selection" in the floating selection bar (two or more eligible objects), in the context menu, and Alt+Shift+T.
 - A popover titled "Tidy selection" with "Layout" (Row, Column, Grid), "Gap" (number, default 16), Cancel and the primary "Apply". While it is open, ghost outlines (1 px dashed accent, 40% fill) show each object's final box and update on every change of layout or gap.
-- Focus goes to Layout; Tab order Layout, Gap, Cancel, Apply; Enter applies; Escape cancels and removes the ghosts.
+- Focus goes to Layout. Tab order is Layout, Gap, Cancel, Apply. Enter on Layout opens its choices. Enter in Gap or on Apply commits. Escape cancels and removes the ghosts.
 - Apply moves objects over `--t-base` with `--ease-standard` (instant under reduced motion) and is one undo step.
 - States: fewer than two eligible objects disables the entry with the tooltip "Select two or more items to tidy."; locked objects stay and the status line says "{n} locked items were not moved."
 

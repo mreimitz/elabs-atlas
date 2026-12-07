@@ -332,3 +332,43 @@ test("snapped boxes and all guide coordinates use positive zero", () => {
   assert.equal(Object.is(raw.box.x, -0), false);
   assert.equal(raw.box.y, -0.003);
 });
+
+test("a move still snaps when its box is narrower than the resize minimum", () => {
+  const result = horizontal({
+    box: box(19, 50, 5),
+    targets: [target("edge", 20)],
+    zoom: 4,
+  });
+  assert.equal(result.box.x, 20);
+  assert.equal(result.box.w, 5);
+  assert.equal(result.guides[0].at, 20);
+});
+
+test("omitting zoom quantizes the proposed box without snapping", () => {
+  const proposed = box(19.345, 23.123, 5);
+  const result = snapWhiteboardBox({
+    box: proposed,
+    targets: [target("edge", 20)],
+  });
+  assert.deepEqual(result, { box: box(19.35, 23.12, 5), guides: [] });
+});
+
+test("a perpendicular snap that leaves a vertical gap's column retries on Y", () => {
+  const result = snapWhiteboardBox({
+    box: box(19, 199),
+    zoom: 4,
+    grid: 9,
+    targets: [
+      { id: "first", box: box(0, 0) },
+      { id: "second", box: box(0, 100) },
+    ],
+  });
+  assert.deepEqual(result.box, box(20, 198));
+  assert.deepEqual(
+    result.guides.map(({ axis, kind }) => [axis, kind]),
+    [
+      ["x", "line"],
+      ["y", "grid"],
+    ],
+  );
+});

@@ -476,7 +476,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     // step 3, spec_schema and diagram_kinds (1.4.0), public_get (DG-126) and layout_report (DG-117, 1.5.0),
     // and component_list and diagram_render (1.6.0); 1.7.0 (DG-136) adds no tool; 1.8.0 (DG-144) adds document_read, document_read_flattened, reference_search, document_write, document_create, template_fields and document_validate; 1.9.0 (DG-145) adds no tool; 1.10.0 (DG-181) adds the seven folder_publish* and folder_publication_* tools; 1.11.0 (DG-221) adds no tool; DG-205 adds asset_stats and DG-211 the seven comment_* tools (no version bump); 1.12.0 (DG-260) adds project_list, project_get, project_create and project_set; 1.13.0 (DG-261) adds project_stage_set; 1.14.0 (DG-262) adds project_apply, project_application_decide, project_follow and project_release_add; 1.15.0 (DG-256) adds product_list, product_get and product_create; 1.16.0 (DG-258) adds no tool; 1.17.0 (DG-258) adds product_uses; 1.18.0 (DG-297) adds no tool; 1.19.0 (DG-300) adds shared_folders, shared_folder_create, shared_folder_update, shared_folder_delete and shared_item_move; 1.20.0 (DG-259) adds no tool; 1.21.0 (DG-257) adds product_set_default, product_people_set, product_children_set and product_gallery_set; 1.22.0 (DG-286) adds no tool; 1.23.0 adds authoring_capabilities and the three gated illustration_* tools; 1.24.0 (DG-298) adds no tool; 1.25.0 (DG-299) adds catalog_area_get; 1.26.0 (DG-301) adds asset_access_get, asset_access_set, asset_parts_unreadable and shared_documents; 1.27.0 (DG-311) adds no tool; 1.28.0 (DG-314) adds product_attributes_set and product_catalog_set, and (DG-313) image_create; 1.29.0 (DG-315) adds document_copy; 1.30.0 adds no tool; 1.31.0 (DG-319) adds tags_get, tags_set and tags_suggest; 1.32.0 (DG-287) adds no tool; 1.33.0 (DG-227) adds story_contract, story_read, story_create, story_write, story_validate and story_render; 1.34.0 (DG-323) adds no tool; 1.35.0 (DG-341, 1.32.0 before the story track landed) adds folder_publication_continue; 1.36.0 (DG-334) adds tools_enable; 1.37.0 (DG-330) adds no tool; 2.0.0 (DG-331) adds find and removes reference_search and catalog_search; 3.10.0 (DG-379) adds document_changed_since_visit; 3.11.0 (DG-165) adds document_block_list, document_block_get, document_block_put and document_block_delete (the composition's block adapter); 3.12.0 (RS-36) adds theme_read, theme_write, story_template_read and story_template_write (DG-420); DG-415 to DG-418 add no tool; 3.13.0 (DG-411) adds no tool (insertScene takes section); 3.17.0 (DG-335) adds lock, thread and inbox; 3.19.0 (DG-335 history) adds history; 3.20.0 (DG-335 media and people) adds media and people; 3.21.0 (DG-335 design) adds design; 4.0.0 (DG-227) replaces the six story_* tools with the story facade; 4.1.0 (DG-335 comment, proposal, access, activity and trash) adds comment, proposal, access, activity and trash; 4.2.0 (DG-335 E3) adds project and product; 4.7.0 (DG-388) adds file_import and file_import_status; 4.8.0 (DG-333), 4.9.0 (DG-333), 4.10.0 (DG-343) and 4.11.0 (DG-371) add no tool; 4.12.0 (DG-466) adds story_template_schema; 4.13.0 (DG-467, DG-468) adds no tool; 4.25.0 (DG-499) adds admin_audit_list; 4.26.0 (DG-502) adds no tool; 4.28.0 (DG-515) adds no tool; 4.29.0 (DG-514) adds no tool; 4.31.0 (DG-486) adds no tool. The pinned number catches a tool missing from both lists.
     // 4.30.0 adds admin_home_featured; 4.33.0 changes design arguments only;
-    // 4.35.0 (DG-533) adds whiteboard; 4.36.0 (DG-554) adds chart; 4.37.0 changes chart arguments only; 4.38.0 adds ::chart-asset to the document tools; 4.39.0 adds it to the story tools; 4.40.0 widens the chart format; 4.41.0 (DG-534) changes whiteboard arguments only; 4.42.0 (DG-562) changes chart arguments only; 4.43.0 (DG-546) adds design verbs only; 4.44.0 (DG-571) and 4.45.0 add no tool; 4.46.0 (DG-537), 4.47.0 (DG-536) and 4.48.0 (DG-537) change whiteboard arguments only; 4.49.0 (DG-558) changes chart and story arguments only; 4.50.0 (DG-559) changes chart arguments only.
+    // 4.35.0 (DG-533) adds whiteboard; 4.36.0 (DG-554) adds chart; 4.37.0 changes chart arguments only; 4.38.0 adds ::chart-asset to the document tools; 4.39.0 adds it to the story tools; 4.40.0 widens the chart format; 4.41.0 (DG-534) changes whiteboard arguments only; 4.42.0 (DG-562) changes chart arguments only; 4.43.0 (DG-546) adds design verbs only; 4.44.0 (DG-571) and 4.45.0 add no tool; 4.46.0 (DG-537), 4.47.0 (DG-536) and 4.48.0 (DG-537) change whiteboard arguments only; 4.49.0 (DG-558) changes chart and story arguments only; 4.50.0 (DG-559) changes chart arguments only; 4.51.0 (DG-545) changes whiteboard arguments only.
     assert.equal(listed.length, 159);
     const session = await ok(alex, "session_get");
     assert.equal(session.subject.id, alex.actor.id);
@@ -3964,6 +3964,139 @@ story:
           (o) => o.id === "n1",
         ).type,
         "sticky",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-545 P9/P10/P12: precision uses the editor's boxes, refuses a Reader, and replays once",
+    async () => {
+      const initial = await readFile(
+        new URL(
+          "../tests/fixtures/whiteboards/wb-precision-operations.yaml",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const { loadWhiteboard } =
+        await import("../../src/spec/whiteboard-source.mjs");
+      const { planTidy, planArrange, applyTidy, addConnectedShape } =
+        await import("../../src/spec/whiteboard-precision-edit.mjs");
+      const { updateBoardStyle } =
+        await import("../../src/spec/whiteboard-edit.mjs");
+      const ids = ["s-left", "s-right", "s-lock"];
+      const plan = planTidy(loadWhiteboard(initial).board, ids, "row", 24);
+      const tidied = applyTidy(initial, plan);
+      assert.equal(tidied.ok, true, JSON.stringify(tidied));
+      const alignment = planArrange(loadWhiteboard(tidied.text).board, ids, {
+        align: "bottom",
+      });
+      const aligned = applyTidy(tidied.text, alignment);
+      assert.equal(aligned.ok, true, JSON.stringify(aligned));
+      const connected = addConnectedShape(
+        aligned.text,
+        loadWhiteboard(aligned.text).board,
+        "s-right",
+        "right",
+      );
+      assert.equal(connected.edit.ok, true, JSON.stringify(connected.edit));
+      const style = { line: "sketch", pattern: "dashed" };
+      const styled = updateBoardStyle(connected.edit.text, style);
+      assert.equal(styled.ok, true, JSON.stringify(styled));
+      const made = await ok(bea, "whiteboard", {
+        verb: "create",
+        title: "Precision MCP parity",
+        folderId: team.id,
+        text: initial,
+      });
+      const board = made.document.id;
+      await store.transaction(
+        async (tx) => {
+          await tx.query(
+            "INSERT INTO asset_grants (id,document_id,tenant_id,principal_type,object_id,role) VALUES ($1,$2,$3,'user',$4,'reader')",
+            [randomUUID(), board, tenantId, chris.actor.objectId],
+          );
+          await tx.query(
+            "INSERT INTO asset_access (document_id,tenant_id,version) VALUES ($1,$2,2) ON CONFLICT (document_id) DO UPDATE SET version=asset_access.version+1, updated_at=clock_timestamp()",
+            [board, tenantId],
+          );
+        },
+        { policyMutation: true },
+      );
+      const revisions = async () =>
+        (
+          await db.query(
+            "SELECT id, convert_from(source_bytes,'UTF8') AS yaml FROM revisions WHERE document_id = $1",
+            [board],
+          )
+        ).rows;
+      const operations = [
+        { op: "tidy", ids, layout: "row", gap: 24 },
+        { op: "arrange", ids, align: "bottom" },
+        { op: "connected", from: "s-right", direction: "right" },
+        { op: "style", board: true, ...style },
+      ];
+      const final = loadWhiteboard(styled.text).board;
+      const expected = {
+        ...Object.fromEntries(alignment.boxes),
+        [connected.id]: final.objects.find(({ id }) => id === connected.id).box,
+      };
+      const before = await revisions();
+      const validated = await ok(bea, "whiteboard", {
+        verb: "validate",
+        documentId: board,
+        operations,
+      });
+      assert.equal(validated.valid, true);
+      assert.deepEqual(validated.boxes, expected);
+      assert.deepEqual(validated.lockedIds, ["s-lock"]);
+      assert.deepEqual(await revisions(), before);
+      const pins = {
+        documentId: board,
+        etag: made.etag,
+        expectedRevisionId: made.revisionId,
+      };
+      const reader = await ok(chris, "whiteboard", {
+        verb: "read",
+        documentId: board,
+      });
+      assert.equal(reader.source, "head");
+      assert.equal(reader.revisionId, made.revisionId);
+      for (const operation of [
+        ...operations,
+        { op: "guide", action: "add", axis: "x", at: -18.25 },
+      ]) {
+        await refused(
+          chris,
+          "whiteboard",
+          { verb: "write", ...pins, operations: [operation] },
+          "not-found",
+        );
+        const cannotPreview = await refused(
+          chris,
+          "whiteboard",
+          { verb: "validate", documentId: board, operations: [operation] },
+          "not-found",
+        );
+        assert.equal(Object.hasOwn(cannotPreview, "boxes"), false);
+      }
+      assert.deepEqual(await revisions(), before);
+      const batch = {
+        verb: "write",
+        ...pins,
+        operations,
+        idempotencyKey: randomUUID(),
+      };
+      const first = await ok(bea, "whiteboard", batch); // The caller loses this response.
+      assert.deepEqual(first.boxes, expected);
+      const restored = await ok(bea, "whiteboard", batch);
+      assert.equal(restored.replayed, true);
+      assert.equal(restored.revision.id, first.revision.id);
+      const after = await revisions();
+      assert.equal(after.length, before.length + 1);
+      assert.equal(
+        after.find(({ id }) => id === restored.revision.id).yaml,
+        styled.text,
       );
     },
   );

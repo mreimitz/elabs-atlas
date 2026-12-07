@@ -295,14 +295,11 @@ export function snapWhiteboardBox({
   let x = solve("x");
   let y = solve("y");
   let resolved = positionBox(base, x, y);
-  // A snap on the other axis can move the subject out of a gap's row or column.
+  // Crossing a gap band's edge always offers a nearer or tied line snap on
+  // the other axis. That line remains valid when the displaced gap retries.
   if (!stillOverlaps(x?.guide, resolved)) x = solve("x", resolved);
   resolved = positionBox(base, x, y);
   if (!stillOverlaps(y?.guide, resolved)) y = solve("y", resolved);
-  resolved = positionBox(base, x, y);
-  if (!stillOverlaps(x?.guide, resolved)) x = null;
-  resolved = positionBox(base, x, y);
-  if (!stillOverlaps(y?.guide, resolved)) y = null;
   resolved = positionBox(base, x, y);
   return {
     box: scaleBox(resolved, units),

@@ -190,6 +190,7 @@ test("actual registry, schemas, guides, versions and limits remain in sync", asy
     "document-guide",
     "project-guide",
     "product-guide",
+    "whiteboard-guide",
   ]) {
     const source = await readFile(
       new URL(`../../server/managed/mcp/${name}.mjs`, import.meta.url),

@@ -32,13 +32,15 @@
  *     # stays put; edits refuse to move, resize, remove or change it until it is unlocked
  *   areas:                        # named areas; optional
  *     - { id, name, rect: { x, y, w, h } }   # `name` unique in the board
+ *   guides:                       # reusable editor guides; optional
+ *     - { id, axis: x|y, at }    # a line at a constant coordinate on that axis
  *   steps:                        # ordered walkthrough; optional
  *     - { id, title?, caption?, view: { frame: <id> } | { layout: <id> } | { area: <id> }
  *         | { objects: [<id>, …] } | { rect: { x, y, w, h } } }
  *
  * Geometry (`box`, `rect`, `overview`, `at`, points, `width`) is in board units: finite numbers
  * with at most two decimals, negative values ordinary. `w`, `h` and `width` are above zero. A
- * colour is a role from `COLOR_ROLES`, never a literal. Objects, layout cells, areas and steps
+ * colour is a role from `COLOR_ROLES`, never a literal. Objects, layout cells, areas, guides and steps
  * share one ID space (`ID_PATTERN`). Membership is explicit: a frame, group or layout cell lists
  * its members; an object has at most one frame, one group and one cell listing it, and the
  * nesting of containers (frame, group, layout) is at most `WHITEBOARD_LIMITS.nesting` deep.
@@ -79,6 +81,10 @@ import {
   visit,
 } from "yaml";
 import { setScalar } from "./design-splice.mjs";
+import {
+  resolveWhiteboardLineStyle,
+  WHITEBOARD_DEFAULT_LINE_STYLE,
+} from "./whiteboard-line-style.mjs";
 
 export const WHITEBOARD_VERSION = 1;
 
@@ -87,6 +93,7 @@ export const WHITEBOARD_LIMITS = Object.freeze({
   objects: 2000,
   placements: 200,
   steps: 100,
+  guides: 100,
   layouts: 20,
   cells: 48,
   nesting: 4,
@@ -138,6 +145,7 @@ export const OBJECT_TYPES = Object.freeze([
 ]);
 export const LINE_STYLES = Object.freeze(["clean", "sketch"]);
 export const PATTERNS = Object.freeze(["solid", "dashed", "dotted"]);
+export const GUIDE_AXES = Object.freeze(["x", "y"]);
 export const SHAPES = Object.freeze([
   "rect",
   "rounded",
@@ -253,6 +261,7 @@ const ROOT_KEYS = [
   "objects",
   "areas",
   "steps",
+  "guides",
 ];
 /** Per object type: required keys, then optional keys (besides `id` and `type`). */
 const OBJECT_FIELDS = {
@@ -965,6 +974,36 @@ export function validateWhiteboard(value, options = {}) {
     }
   }
 
+  if (value.guides !== undefined) {
+    if (!Array.isArray(value.guides))
+      report.add(
+        "wrong-type",
+        ["guides"],
+        `Expected a list of guides, got ${describe(value.guides)}.`,
+      );
+    else
+      value.guides.forEach((guide, index) => {
+        const at = ["guides", index];
+        if (!isRecord(guide)) {
+          report.add(
+            "wrong-type",
+            at,
+            `Expected a guide mapping, got ${describe(guide)}.`,
+          );
+          return;
+        }
+        checkKeys(report, guide, at, ["id", "axis", "at"]);
+        claimId(report, ids, retired, guide.id, at, {
+          kind: "guide",
+          type: "guide",
+        });
+        if (requireKeys(report, guide, at, ["axis", "at"])) {
+          checkEnum(report, guide.axis, [...at, "axis"], GUIDE_AXES);
+          checkNumber(report, guide.at, [...at, "at"]);
+        }
+      });
+  }
+
   // Cross references: membership, bindings and step views.
   const conflicts = new Map();
   for (const [container, kind, member, at] of memberships) {
@@ -1052,6 +1091,11 @@ export function validateWhiteboard(value, options = {}) {
       );
   if (stepCount > WHITEBOARD_LIMITS.steps)
     over("steps", ["steps"], stepCount, "steps");
+  if (
+    Array.isArray(value.guides) &&
+    value.guides.length > WHITEBOARD_LIMITS.guides
+  )
+    over("guides", ["guides"], value.guides.length, "guides");
   return report.items;
 }
 
@@ -1218,8 +1262,8 @@ const clone = (value) =>
 /** The board with defaults filled in. Expects a value `validateWhiteboard` accepts. */
 export function normalizeWhiteboard(value) {
   const style = {
-    line: value.style?.line ?? "clean",
-    pattern: value.style?.pattern ?? "solid",
+    line: value.style?.line ?? WHITEBOARD_DEFAULT_LINE_STYLE.line,
+    pattern: value.style?.pattern ?? WHITEBOARD_DEFAULT_LINE_STYLE.pattern,
   };
   const objects = (value.objects ?? []).map((object) => {
     const out = { id: object.id, type: object.type };
@@ -1229,14 +1273,10 @@ export function normalizeWhiteboard(value) {
       shape: {
         label: "",
         color: "ink-1",
-        line: style.line,
-        pattern: style.pattern,
       },
       connector: {
         label: "",
         color: "ink-1",
-        line: style.line,
-        pattern: style.pattern,
         arrow: "end",
       },
       ink: { brush: "pen", width: 2, color: "ink-1" },
@@ -1246,12 +1286,13 @@ export function normalizeWhiteboard(value) {
       group: {},
       layout: { title: "" },
     }[object.type];
+    const inherited = resolveWhiteboardLineStyle(object, style);
     const [required, optional] = OBJECT_FIELDS[object.type];
     for (const key of [...required, ...optional]) {
       const field = object[key];
       out[key] =
         field === undefined || field === null
-          ? (defaults[key] ?? null)
+          ? (defaults[key] ?? inherited?.[key] ?? null)
           : clone(field);
     }
     out.locked = object.locked === true;
@@ -1268,6 +1309,7 @@ export function normalizeWhiteboard(value) {
       name: area.name,
       rect: clone(area.rect),
     })),
+    guides: (value.guides ?? []).map(({ id, axis, at }) => ({ id, axis, at })),
     steps: (value.steps ?? []).map((step) => ({
       id: step.id,
       title: step.title ?? "",
@@ -1320,7 +1362,7 @@ export function loadWhiteboard(text, options = {}) {
 
 // ── One-field write ────────────────────────────────────────────────────────
 
-/** The path of the object, layout cell, area or step `id` in a plain value, or null. */
+/** The path of the object, layout cell, area, guide or step `id` in a plain value, or null. */
 function elementPath(value, id) {
   for (const [index, object] of (value?.objects ?? []).entries()) {
     if (object?.id === id) return ["objects", index];
@@ -1328,7 +1370,7 @@ function elementPath(value, id) {
       for (const [cell, item] of object.cells.entries())
         if (item?.id === id) return ["objects", index, "cells", cell];
   }
-  for (const list of ["areas", "steps"])
+  for (const list of ["areas", "steps", "guides"])
     for (const [index, item] of (Array.isArray(value?.[list])
       ? value[list]
       : []

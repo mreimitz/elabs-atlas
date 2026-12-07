@@ -176,7 +176,8 @@ test("selecting, dragging and dropping one object of 100 renders that object and
     "overlay",
   ]);
   assert.equal(changes.length, 1, "one drop, one edit");
-  assert.match(changes[0], /id: n55, type: sticky, box: \{ x: 805, y: 775,/);
+  // Dragged by (55, 25) to (805, 775): the drop snaps to the board's 8-unit grid (DG-545).
+  assert.match(changes[0], /id: n55, type: sticky, box: \{ x: 800, y: 776,/);
   assert.equal(elements(), before);
 
   // The keyboard path: Mod+A selects every unit; the chip counts them; the objects stay put.

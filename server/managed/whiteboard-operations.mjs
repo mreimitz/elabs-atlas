@@ -1,12 +1,19 @@
 import { isMap, isSeq } from "yaml";
 import {
+  GUIDE_AXES,
   ID_PATTERN,
+  LINE_STYLES,
+  PATTERNS,
+  SHAPES,
   OBJECT_TYPES,
   RESOLUTIONS,
+  normalizeWhiteboard,
   parseWhiteboard,
+  validateWhiteboard,
 } from "../../src/spec/whiteboard-source.mjs";
 import {
   ARRANGE_TARGETS,
+  addGuide,
   arrange,
   connect,
   declaredIds as valueIds,
@@ -14,10 +21,19 @@ import {
   frame,
   group,
   insertObjects,
+  removeGuide,
   sessionBoard,
   ungroup,
+  updateBoardStyle,
   updateObjects,
 } from "../../src/spec/whiteboard-edit.mjs";
+import {
+  addConnectedShape,
+  applyTidy,
+  carriedObjectCount,
+  planArrange,
+  planTidy,
+} from "../../src/spec/whiteboard-precision-edit.mjs";
 import { isMediaId } from "./whiteboard-media.mjs";
 
 /**
@@ -104,6 +120,8 @@ import { isMediaId } from "./whiteboard-media.mjs";
 
 /** The most operations one write or validate applies. */
 export const WHITEBOARD_OPERATIONS_MAX = 64;
+/** Cumulative named and carried objects across geometry operations in one call. */
+export const WHITEBOARD_GEOMETRY_OBJECTS_MAX = 2_000;
 /**
  * The most text one call reads again, in characters (four boards of the largest size). The board
  * is read once and carried from operation to operation, but some changes need another read of
@@ -125,6 +143,10 @@ export const WHITEBOARD_OPERATION_NAMES = Object.freeze([
   "connect",
   "place",
   "image",
+  "tidy",
+  "connected",
+  "style",
+  "guide",
 ]);
 /** The lists an operation adds to. */
 export const WHITEBOARD_LISTS = Object.freeze(["objects", "areas", "steps"]);
@@ -154,9 +176,15 @@ const idOf = (node) =>
     ? node.get("id")
     : undefined;
 
-/** Every declared id: objects, layout cells, areas and steps. */
+/** Guides use the same ID space even though generic list operations do not address them. */
+function guideIds(doc) {
+  const guides = doc.get("guides");
+  return new Set(isSeq(guides) ? guides.items.map(idOf).filter(Boolean) : []);
+}
+
+/** Every declared ID, including guides. */
 function declaredIds(doc) {
-  const ids = new Set();
+  const ids = guideIds(doc);
   for (const list of WHITEBOARD_LISTS) {
     const seq = doc.get(list);
     if (!isSeq(seq)) continue;
@@ -299,7 +327,11 @@ const OPERATIONS = {
 /** The keys each typed operation takes; any other key is refused, never ignored. */
 const TYPED_KEYS = {
   insert: ["type", "box", "text", "style", "frameId", "ref"],
-  arrange: ["ids", "to"],
+  arrange: ["ids", "to", "align", "distribute"],
+  tidy: ["ids", "layout", "gap", "columns"],
+  connected: ["from", "direction", "text", "type", "ref"],
+  style: ["ids", "board", "line", "pattern", "follow"],
+  guide: ["action", "id", "axis", "at"],
   group: ["ids", "ref"],
   ungroup: ["ids"],
   frame: ["id", "title", "box", "members", "ref"],
@@ -397,6 +429,146 @@ function requirePlace(op) {
 const see = (call, item) => {
   for (const id of valueIds({ objects: [item] })) call.seen.add(id);
 };
+
+const ALIGNMENTS = ["left", "centre", "right", "top", "middle", "bottom"];
+const DISTRIBUTIONS = ["horizontal", "vertical"];
+const LAYOUTS = ["row", "column", "grid"];
+const DIRECTIONS = ["left", "right", "up", "down"];
+
+function choice(value, allowed, field) {
+  if (!allowed.includes(value))
+    refuse("bad-argument", `${field} must be one of ${allowed.join(", ")}.`);
+}
+
+function coordinate(value, field) {
+  if (!Number.isFinite(value) || Number(value.toFixed(2)) !== value)
+    refuse(
+      "bad-argument",
+      `${field} must be a finite board coordinate with at most two decimals.`,
+    );
+}
+
+function currentBoard(text, call) {
+  const checked = sessionBoard(text, call.session);
+  if (!checked.ok) refuse(checked.reason, checked.detail);
+  const invalid = checked.valid ? [] : validateWhiteboard(checked.value);
+  if (invalid.length) refuse("invalid", invalid[0].message);
+  return normalizeWhiteboard(checked.value);
+}
+
+function namedObjects(board, ids, command, minimum = 1) {
+  if (!Array.isArray(ids))
+    refuse("bad-argument", "Name at least one object ID.");
+  const names = [...new Set(ids)];
+  if (names.length < minimum)
+    refuse(
+      "bad-argument",
+      command
+        ? `${command} needs at least ${minimum} distinct object IDs.`
+        : "Name at least one object ID.",
+    );
+  const objects = new Map(board.objects.map((object) => [object.id, object]));
+  return names.map((value) => {
+    const id = requireId(value);
+    const object = objects.get(id);
+    if (!object) refuse("not-found", `The board has no object "${id}".`);
+    return object;
+  });
+}
+
+function geometryEdit(name, text, op, resolvedIds, call, options) {
+  const board = currentBoard(text, call);
+  const command =
+    name === "tidy" ? name : op.align !== undefined ? "align" : "distribute";
+  const minimum = command === "distribute" ? 3 : 2;
+  const ids = namedObjects(board, resolvedIds, command, minimum).map(
+    ({ id }) => id,
+  );
+  call.geometryObjects += carriedObjectCount(board, ids);
+  if (call.geometryObjects > WHITEBOARD_GEOMETRY_OBJECTS_MAX)
+    refuse(
+      "bad-argument",
+      `Tidy, align and distribute can name at most ${WHITEBOARD_GEOMETRY_OBJECTS_MAX} objects per call, including carried members. Send the changes in several smaller calls.`,
+    );
+  let plan;
+  if (name === "tidy") {
+    choice(op.layout, LAYOUTS, "layout");
+    if (op.gap !== undefined) {
+      coordinate(op.gap, "gap");
+      if (op.gap < 0) refuse("bad-argument", "gap cannot be negative.");
+    }
+    if (
+      op.columns !== undefined &&
+      (op.layout !== "grid" ||
+        !Number.isSafeInteger(op.columns) ||
+        op.columns < 1)
+    )
+      refuse("bad-argument", "columns must be a positive integer for a grid.");
+    plan = planTidy(board, ids, op.layout, op.gap, op.columns);
+  } else if (op.align !== undefined) {
+    choice(op.align, ALIGNMENTS, "align");
+    plan = planArrange(board, ids, { align: op.align });
+  } else {
+    choice(op.distribute, DISTRIBUTIONS, "distribute");
+    plan = planArrange(board, ids, { distribute: op.distribute });
+  }
+  call.preview = true;
+  for (const id of plan.boxes.keys()) call.boxIds.add(id);
+  for (const id of plan.lockedIds) call.lockedIds.add(id);
+  return applyTidy(text, plan, options);
+}
+
+function styleEdit(text, op, resolvedIds, call, options) {
+  if (op.board !== undefined && op.board !== true)
+    refuse("bad-argument", "board must be true when setting defaults.");
+  if (op.follow !== undefined && op.follow !== true)
+    refuse("bad-argument", "follow must be true when clearing overrides.");
+  if ((op.board === true) === (op.ids !== undefined))
+    refuse("bad-argument", "Give board: true or ids.");
+  const fields = {};
+  if (op.line !== undefined) {
+    choice(op.line, LINE_STYLES, "line");
+    fields.line = op.line;
+  }
+  if (op.pattern !== undefined) {
+    choice(op.pattern, PATTERNS, "pattern");
+    fields.pattern = op.pattern;
+  }
+  if (op.follow && (op.board || Object.keys(fields).length))
+    refuse(
+      "bad-argument",
+      "follow clears both object overrides; give ids and leave line and pattern out.",
+    );
+  if (!op.follow && !Object.keys(fields).length)
+    refuse("bad-argument", "Set line or pattern, or give follow: true.");
+  if (op.board) return updateBoardStyle(text, fields, options);
+  const objects = namedObjects(currentBoard(text, call), resolvedIds);
+  for (const object of objects)
+    if (object.type !== "shape" && object.type !== "connector")
+      refuse("wrong-type", `"${object.id}" is not a shape or connector.`);
+  return updateObjects(
+    text,
+    objects.map(({ id }) => ({
+      id,
+      set: op.follow ? { line: null, pattern: null } : fields,
+    })),
+    options,
+  );
+}
+
+function guideEdit(text, op, options) {
+  choice(op.action, ["add", "remove"], "action");
+  if (op.action === "remove") {
+    if (op.axis !== undefined || op.at !== undefined)
+      refuse("bad-argument", "Remove a guide by id, without axis or at.");
+    return removeGuide(text, requireId(op.id), options);
+  }
+  if (op.id !== undefined)
+    refuse("bad-argument", "Adding a guide allocates a new ID.");
+  choice(op.axis, GUIDE_AXES, "axis");
+  coordinate(op.at, "at");
+  return addGuide(text, { axis: op.axis, at: op.at }, options);
+}
 
 /**
  * One typed operation on `text` through the shared edit command: the
@@ -553,12 +725,54 @@ function typed(name, text, op, call) {
       break;
     }
     case "arrange":
-      if (!ARRANGE_TARGETS.includes(op.to))
-        refuse(
-          "bad-argument",
-          `to must be one of ${ARRANGE_TARGETS.join(", ")}.`,
-        );
-      result = arrange(text, namedAll(op.ids), op.to, options);
+      if (
+        ["to", "align", "distribute"].filter((key) => op[key] !== undefined)
+          .length !== 1
+      )
+        refuse("bad-argument", "Give exactly one of to, align or distribute.");
+      if (op.to !== undefined) {
+        choice(op.to, ARRANGE_TARGETS, "to");
+        result = arrange(text, namedAll(op.ids), op.to, options);
+      } else
+        result = geometryEdit(name, text, op, namedAll(op.ids), call, options);
+      break;
+    case "tidy":
+      result = geometryEdit(name, text, op, namedAll(op.ids), call, options);
+      break;
+    case "connected": {
+      choice(op.direction, DIRECTIONS, "direction");
+      if (op.type !== undefined) choice(op.type, SHAPES, "type");
+      if (op.text !== undefined && typeof op.text !== "string")
+        refuse("bad-argument", "text must be text.");
+      const board = currentBoard(text, call);
+      const [source] = namedObjects(board, [named(op.from)]);
+      if (source.type !== "shape")
+        refuse("wrong-type", `"${source.id}" is not a shape.`);
+      if (source.locked) refuse("locked", `"${source.id}" is locked.`);
+      const connected = addConnectedShape(
+        text,
+        board,
+        source.id,
+        op.direction,
+        {
+          ...options,
+          shape: op.type,
+          label: op.text,
+        },
+      );
+      call.preview = true;
+      call.boxIds.add(connected.id);
+      result = connected.edit;
+      break;
+    }
+    case "style":
+      result = styleEdit(text, op, namedAll(op.ids), call, options);
+      break;
+    case "guide":
+      result = guideEdit(text, op, options);
+      call.guides = true;
+      if (op.action === "add" && result.ok)
+        for (const id of result.ids) call.guideIds.add(id);
       break;
     case "group":
       result = group(text, namedAll(op.ids), options);
@@ -618,7 +832,8 @@ function typed(name, text, op, call) {
   if (!result.ok) refuse(result.reason, result.detail);
   // What the operation made: ungroup's ids are released members, an existing frame's its own.
   const made =
-    ["insert", "connect", "group", "place"].includes(name) ||
+    ["insert", "connect", "connected", "group", "place"].includes(name) ||
+    (name === "guide" && op.action === "add") ||
     (name === "image" && op.replace === undefined) ||
     (name === "frame" && op.id === undefined)
       ? (result.ids ?? [])
@@ -626,7 +841,7 @@ function typed(name, text, op, call) {
   for (const id of made) call.seen.add(id);
   // A layout's cells come with the IDs the caller gave them.
   if (name === "insert") see(call, op.style);
-  if (op.ref !== undefined && made.length === 1) call.refs.set(op.ref, made[0]);
+  if (op.ref !== undefined && made.length > 0) call.refs.set(op.ref, made[0]);
   return result.text;
 }
 
@@ -690,6 +905,12 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
     kinds: options.kinds ?? new Map(),
     alts: options.alts ?? new Map(),
     seen: declaredIds(first),
+    guideIds: guideIds(first),
+    boxIds: new Set(),
+    lockedIds: new Set(),
+    geometryObjects: 0,
+    preview: false,
+    guides: false,
     // The call's refs too, the later ones included: no new ID may equal one.
     avoidIds: [
       ...(options.avoidIds ?? []),
@@ -719,13 +940,20 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
           if (!opened.ok) refuse(opened.reason, opened.detail);
           edit = opened;
         }
-        if (name === "add")
-          for (const id of valueIds({ objects: [op.item] }))
+        if (name === "add") {
+          for (const id of valueIds({ objects: [op.item] })) {
             if (call.refs.has(id))
               refuse(
                 "duplicate-id",
                 `"${id}" is a ref of this call; give the element another ID.`,
               );
+            if (call.guideIds.has(id))
+              refuse(
+                "duplicate-id",
+                `"${id}" names a guide; give the element another ID.`,
+              );
+          }
+        }
         const shows = OPERATIONS[name](edit.document, op, edit.touch);
         if (shows || name === "remove") approvals.delete(op.id);
         // An asset that is no text is the save's to refuse.
@@ -754,5 +982,9 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
     text: edit ? edit.finish() : current,
     refs: Object.fromEntries(call.refs),
     approvals: [...approvals.values()],
+    ...(call.preview
+      ? { preview: { ids: [...call.boxIds], lockedIds: [...call.lockedIds] } }
+      : {}),
+    ...(call.guides ? { readGuides: true } : {}),
   };
 }

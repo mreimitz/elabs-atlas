@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T19:04:03Z"
 status: "current"
 ---
 
@@ -25,6 +25,10 @@ Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with
 - `src/spec/whiteboard-source.mjs`
 - `server/managed/whiteboard-operations.mjs`
 - `server/managed/mcp/whiteboard-tools.mjs`
+
+## Source format
+
+The version-one schema accepts an optional `guides` list for reusable editor rulers. An entry such as `{ id: r1, axis: x, at: -125.5 }` is a vertical line at X −125.5 in board units. `axis: y` makes a horizontal line. Up to 100 guides can share a board, and their IDs share the same space as objects, layout cells, areas and steps. The editor omits the key when its last guide is removed. Guides stay out of the reader, search and Fit. An Atlas version from before this change rejects a source containing the `guides` key.
 
 ## Delivered increments
 

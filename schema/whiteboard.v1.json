@@ -83,6 +83,27 @@
           }
         }
       }
+    },
+    "guides": {
+      "description": "Reusable ruler lines shown in the editor only.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["id", "axis", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "axis": {
+            "enum": ["x", "y"]
+          },
+          "at": {
+            "$ref": "#/$defs/number"
+          }
+        }
+      }
     }
   },
   "$defs": {

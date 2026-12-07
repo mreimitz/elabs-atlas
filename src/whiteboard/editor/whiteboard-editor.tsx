@@ -85,11 +85,20 @@ import {
   paintGround,
 } from "../../ground/ground-painter";
 import { ASSET_ACCEPT } from "../../managed/document-assets";
-import { prefersReducedMotion, readMotion } from "../../motion";
+import { motionMs, prefersReducedMotion, readMotion } from "../../motion";
 import { WHITEBOARD_EMPTY_HINT, WHITEBOARD_LABELS } from "../labels";
 import { sceneHaloRects } from "../scene-halo";
 import { transformAttribute } from "../view-transform";
 import { BOARD_INK, WhiteboardView } from "../whiteboard-view";
+import { EditorSnapGuides } from "./editor-snap-guides";
+import { EditorRulers } from "./editor-rulers";
+import {
+  EditorSelectionTools,
+  type SelectionPanel,
+  inConnectedZone,
+  screen as screenBox,
+} from "./editor-selection-tools";
+import { EditorProperties } from "./editor-properties";
 import { ZoomControl, zoomPercent } from "../zoom-control";
 import { glideMs } from "../board-style";
 import {
@@ -183,6 +192,9 @@ export function WhiteboardEditor({
   // A command that opens a text runs once the menu has closed and let go of focus.
   const pending = useRef<(() => void) | null>(null);
   const [picking, setPicking] = useState<PickerRequest | null>(null);
+  const [selectionPanel, setSelectionPanel] = useState<SelectionPanel | null>(
+    null,
+  );
   const fileInput = useRef<HTMLInputElement | null>(null);
   /** The board point the files being chosen go to. */
   const filesAt = useRef<Point | null>(null);
@@ -201,6 +213,10 @@ export function WhiteboardEditor({
         return canvas.current ? visibleCanvas(canvas.current) : undefined;
       },
       fitMs: glideMs,
+      tidyMotion: tidyTiming,
+      openTidy: (selection) => setSelectionPanel({ kind: "tidy", selection }),
+      openLineStyle: (selection) =>
+        setSelectionPanel({ kind: "style", selection }),
       frame:
         typeof requestAnimationFrame === "function"
           ? (callback) => requestAnimationFrame(callback)
@@ -320,6 +336,8 @@ export function WhiteboardEditor({
           cameraKey={cameraKey}
           canvas={canvas}
           openMenu={onMenu.open}
+          selectionPanel={selectionPanel}
+          setSelectionPanel={setSelectionPanel}
           uploads={uploads}
         />
       </div>
@@ -402,6 +420,19 @@ const EditorOutline = memo(function EditorOutline({
       onPick={onPick}
       onToggle={onToggle}
       onLeave={focusCanvas}
+      properties={
+        <EditorProperties
+          controller={controller}
+          boardStyle={selection.length === 0 ? board?.style : undefined}
+          guides={board?.guides}
+          focusCanvas={focusCanvas}
+          selected={
+            selection.length === 1
+              ? board?.objects.find(({ id }) => id === selection[0])
+              : undefined
+          }
+        />
+      }
     />
   );
 });
@@ -474,12 +505,30 @@ const EditorZoom = memo(function EditorZoom({
   const percent = useSyncExternalStore(store.subscribeCamera, () =>
     zoomPercent(store.getCamera().k),
   );
+  const touch = useSyncExternalStore(
+    store.subscribeTool,
+    () => store.getTool().touch,
+  );
+  const snapping = useSyncExternalStore(
+    store.subscribeTool,
+    () => store.getTool().snapping,
+  );
   return (
     <ZoomControl
       percent={percent}
       onFit={() => controller.zoomToFit()}
       onZoom={(factor) => controller.zoomBy(factor)}
       focusBoard={focusCanvas}
+      snap={
+        touch
+          ? {
+              label: EDITOR_LABELS.snap,
+              enabled: snapping,
+              toggle: () =>
+                store.setTool({ snapping: !store.getTool().snapping }),
+            }
+          : undefined
+      }
       keys={{
         fit: menuShortcut(["Mod", "0"]),
         out: menuShortcut(["Mod", "-"]),
@@ -499,6 +548,8 @@ const OPENS_LATER = new Set<BoardMenuCommand>([
   "add-image",
   "choose-scene",
   "open-asset",
+  "tidy",
+  "line-style",
 ]);
 
 /** The context menu's target for a board target the controller resolved. */
@@ -540,6 +591,30 @@ export function fadeMs(): number {
   return prefersReducedMotion() ? 0 : readMotion().fast;
 }
 
+function tidyTiming(): ReturnType<NonNullable<EditorHost["tidyMotion"]>> {
+  const duration = motionMs("base");
+  if (
+    !duration ||
+    typeof KeyframeEffect === "undefined" ||
+    typeof Animation === "undefined"
+  )
+    return null;
+  // Sample the theme's easing without creating a DOM animation for every moving object.
+  const effect = new KeyframeEffect(null, [], {
+    duration,
+    easing: readMotion().ease,
+    fill: "both",
+  });
+  const clock = new Animation(effect);
+  return {
+    duration,
+    ease(progress) {
+      clock.currentTime = progress * duration;
+      return effect.getComputedTiming().progress ?? progress;
+    },
+  };
+}
+
 const focusOf = (canvas: { current: HTMLDivElement | null }) => () =>
   canvas.current?.focus({ preventScroll: true });
 
@@ -553,7 +628,7 @@ export function cursorOf(tool: ToolSnapshot): string {
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    `[data-slot="whiteboard-text-field"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
+    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
   );
 
 /** On a button of a placed asset's tile. */
@@ -577,6 +652,8 @@ const EditorCanvas = memo(function EditorCanvas({
   cameraKey,
   canvas,
   openMenu,
+  selectionPanel,
+  setSelectionPanel,
   uploads,
 }: {
   controller: EditorController;
@@ -585,6 +662,8 @@ const EditorCanvas = memo(function EditorCanvas({
   canvas: { current: HTMLDivElement | null };
   /** Opens the board's menu at a canvas point over a board point; nulls: at the selection. */
   openMenu: (screen: Point | null, point: Point | null) => void;
+  selectionPanel: SelectionPanel | null;
+  setSelectionPanel: (panel: SelectionPanel | null) => void;
   uploads: ImageUploads;
 }) {
   const { store } = controller;
@@ -739,6 +818,7 @@ const EditorCanvas = memo(function EditorCanvas({
     };
   }, [drops]);
   const [pointed] = useState(createPointed);
+  const [connectedPointed] = useState(createPointed);
 
   // DG-536: a paste of image files or text while the board has the focus. Browsers aim the event at
   // the selection or the body, not at a focused element without text, so the document listens.
@@ -788,6 +868,7 @@ const EditorCanvas = memo(function EditorCanvas({
         shift: event.shiftKey,
         mod: event.metaKey || event.ctrlKey,
         alt: event.altKey,
+        snap: store.getTool().snapping,
         handle: isHandle(handle) ? handle : null,
         pointerType: event.pointerType,
         pointerId: event.pointerId,
@@ -805,18 +886,27 @@ const EditorCanvas = memo(function EditorCanvas({
     const guard = createPressGuard();
     const keyInput = (event: KeyboardEvent<HTMLDivElement>) => ({
       key: event.key,
+      code: event.code,
       shift: event.shiftKey,
       mod: event.metaKey || event.ctrlKey,
       alt: event.altKey,
     });
+    // React portals keep the canvas in the event path, even when the press is in a dialog.
+    const onCanvas = (event: {
+      currentTarget: HTMLDivElement;
+      target: EventTarget;
+    }) => event.currentTarget.contains(event.target as Node);
     return {
       // On the way down: a tile's buttons keep their presses from the canvas.
       ...guard,
       onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+        // The guard sees a press in a popover too: it also sees that press's release and click.
         guard.onPointerDownCapture(event);
+        if (!onCanvas(event)) return;
         pressed = [pressed[1], inField(event.target) || onTile(event.target)];
       },
       onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         if (inField(event.target)) return;
         if (event.button !== 0 && event.button !== 1) return;
         if (event.button === 1) event.preventDefault();
@@ -831,24 +921,48 @@ const EditorCanvas = memo(function EditorCanvas({
         )
           return;
         if (event.pointerType === "touch") touchedAt = performance.now();
+        if (document.activeElement?.matches("[data-geometry-field]"))
+          focusCanvas();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         controller.pointerDown(input(event));
       },
       onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         if (inField(event.target) && !controller.busy) return;
         const at = input(event);
         controller.pointerMove(at);
-        pointed.set(
+        const hover =
           event.pointerType === "touch" || controller.busy
             ? null
-            : objectAt(store, at.point),
-        );
+            : objectAt(store, at.point);
+        pointed.set(hover);
+        const selected = store.getSelection();
+        const id = selected.length === 1 ? selected[0] : null;
+        if (id && hover === id) {
+          connectedPointed.set(id);
+          return;
+        }
+        const shape =
+          id && connectedPointed.get() === id && !controller.busy
+            ? store.board?.objects.find((object) => object.id === id)
+            : null;
+        const connected =
+          shape?.type === "shape" &&
+          inConnectedZone(
+            screenBox(shape.box, store.getCamera()),
+            at.screen.x,
+            at.screen.y,
+            store.getTool().touch,
+          );
+        connectedPointed.set(connected ? shape.id : null);
       },
       onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         event.currentTarget.releasePointerCapture?.(event.pointerId);
         controller.pointerUp(which(event));
       },
       onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         // The text field keeps the browser's own menu (spelling).
         if (inField(event.target)) return;
         event.preventDefault();
@@ -860,20 +974,27 @@ const EditorCanvas = memo(function EditorCanvas({
         openMenu(screen, controller.toBoard(screen));
       },
       onDoubleClick: (event: MouseEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         if (inField(event.target) || pressed[0] || event.button !== 0) return;
         const screen = local(event.currentTarget, event.clientX, event.clientY);
         controller.doubleClick(controller.toBoard(screen));
       },
       onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
         controller.pointerCancel(which(event));
         pointed.set(null);
+        connectedPointed.set(null);
       },
       onPointerLeave: (event: PointerEvent<HTMLDivElement>) => {
         if (event.pointerType === "pen") controller.penLeave();
         if (!controller.busy) store.setHover(null);
         pointed.set(null);
+        connectedPointed.set(null);
       },
       onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
+        if (event.key === "Alt" && controller.setSnapBypass(true))
+          event.preventDefault();
         // Keys typed into the text field inside the canvas are the field's.
         if (event.target !== event.currentTarget) return;
         if (
@@ -929,6 +1050,9 @@ const EditorCanvas = memo(function EditorCanvas({
         ),
       onDrop: (event: DragEvent<HTMLDivElement>) => drops.drop(event),
       onKeyUp: (event: KeyboardEvent<HTMLDivElement>) => {
+        if (!onCanvas(event)) return;
+        if (event.key === "Alt" && controller.setSnapBypass(false))
+          event.preventDefault();
         if (event.key === " ") controller.setSpaceHand(false);
       },
       onBlur: (event: FocusEvent<HTMLDivElement>) => {
@@ -967,13 +1091,27 @@ const EditorCanvas = memo(function EditorCanvas({
         controller={controller}
         focusCanvas={focusCanvas}
       />
+      <EditorRulers
+        controller={controller}
+        canvas={host}
+        focusCanvas={focusCanvas}
+      />
       <SelectionOverlay store={store} />
+      <EditorSelectionTools
+        controller={controller}
+        canvas={host}
+        over={connectedPointed}
+        panel={selectionPanel}
+        setPanel={setSelectionPanel}
+        focusCanvas={focusCanvas}
+      />
+
       <EditorTiles controller={controller} pointed={pointed} />
       <TextField controller={controller} focusCanvas={focusCanvas} />
       <SceneButton controller={controller} focusCanvas={focusCanvas} />
       <DropOutline store={store} />
-      {/* What is selected, then what just happened. */}
-      <div className={NOTES}>
+      {/* What is selected, then what just happened; right of the ruler. */}
+      <div className={`${NOTES} ml-6`}>
         <SelectionCount store={store} />
         <UploadsWaiting uploads={uploads} className={NOTE} />
         <StatusLine store={store} />
@@ -1241,6 +1379,11 @@ const SelectionOverlay = memo(function SelectionOverlay({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0"
     >
+      <EditorSnapGuides
+        guides={o.snapGuides}
+        camera={t}
+        selection={o.selectionBounds}
+      />
       <div
         data-slot="whiteboard-hover"
         className="absolute top-0 left-0 rounded-sm border border-(--wb-selection)"
@@ -1294,7 +1437,7 @@ const SelectionOverlay = memo(function SelectionOverlay({
               key={handle}
               data-handle={handle}
               title={EDITOR_LABELS.handle}
-              className="pointer-events-auto absolute rounded-sm border border-(--wb-selection) bg-background before:absolute before:-inset-[18px] before:hidden before:content-[''] group-data-[touch=true]/board:before:block group-data-[typing=true]/board:hidden"
+              className="pointer-events-auto absolute z-[3] rounded-sm border border-(--wb-selection) bg-background before:absolute before:-inset-[18px] before:hidden before:content-[''] group-data-[touch=true]/board:before:block group-data-[typing=true]/board:hidden"
               style={{
                 width: HANDLE_PX,
                 height: HANDLE_PX,
@@ -1356,6 +1499,14 @@ const SelectionCount = memo(function SelectionCount({
 /** The board's status line: refusals, locked items left, nothing to undo. */
 function StatusLine({ store }: { store: EditorStore }) {
   const status = useSyncExternalStore(store.subscribeStatus, store.getStatus);
+  const bypassed = useSyncExternalStore(
+    store.subscribeOverlay,
+    () => store.getOverlay().snapBypassed,
+  );
+  const snapping = useSyncExternalStore(
+    store.subscribeTool,
+    () => store.getTool().snapping,
+  );
   useEffect(() => {
     if (!status) return;
     const timer = setTimeout(() => store.setStatus(""), 5000);
@@ -1369,6 +1520,12 @@ function StatusLine({ store }: { store: EditorStore }) {
       className={`${NOTE} min-w-0 empty:hidden`}
     >
       {status}
+      {(bypassed || !snapping) && (
+        <span data-slot="whiteboard-snapping-off">
+          {status ? " " : ""}
+          {EDITOR_LABELS.snappingOff}
+        </span>
+      )}
     </p>
   );
 }

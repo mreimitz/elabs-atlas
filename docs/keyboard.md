@@ -221,10 +221,8 @@ takes a key typed into text). `Alt` `F10`, `Mod` `K` and `Esc` are bound by the 
 
 ## Whiteboard editor
 
-While a whiteboard is edited (DG-534), its canvas binds these keys whenever it has the focus;
-they are listed in `SHORTCUTS` (`src/shell/keymap.ts`) with a `whiteboard-` ID and bound by the
-editor (`src/whiteboard/editor/editor-controller.ts`), not by the shell keymap. The one exception
-is `Shift` `Enter`, which an entry of the Outline panel binds while it has the focus. A key the canvas
+While a whiteboard is edited (DG-534), its canvas binds these keys whenever it has focus.
+They are listed in `SHORTCUTS` (`src/shell/keymap.ts`) with a `whiteboard-` ID. The editor canvas handles them while it has focus. An Outline entry handles `Shift` `Enter` while that entry has focus. A key the canvas
 uses never reaches the shell; `E`, `P`, `L` and `/` keep their shell meaning, and `Esc` with
 nothing to cancel, no tool on and nothing selected backs out to the shell's next layer. While an
 object's text is being typed, every key is the text's: no tool letter acts, and `Esc` (or `Mod`
@@ -258,38 +256,41 @@ wins over any other text beside it. In an open text a paste stays with the text.
 goes to its "Try again" and "Remove" buttons first and from there to the first object; `Esc`, and
 `Shift` `Tab` on the first button, go back to the canvas.
 
-| Keys                  | Second binding | What it does                                                                                                           |
-| --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `V`                   |                | The Select tool                                                                                                        |
-| `H`                   |                | The Hand tool, to pan                                                                                                  |
-| `N`                   |                | The Sticky tool (a click places a note, a drag draws it)                                                               |
-| `T`                   |                | The Text tool                                                                                                          |
-| `R`                   |                | The Shape tool, with the shape picked last                                                                             |
-| `C`                   |                | The Connector tool (drawn from or to a shape, it binds to it)                                                          |
-| `F`                   |                | The Frame tool (drawn around objects, it takes them in)                                                                |
-| `Space`               |                | Hold for the Hand while another tool is on                                                                             |
-| `Enter`               |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
-| `Enter`               | `F2`           | With the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)       |
-| `←` `→` `↑` `↓`       |                | Move the selection 8 units (with Shift, 1)                                                                             |
-| `Mod` `←` `→` `↑` `↓` |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                           |
-| `Mod` `A`             |                | Select everything that is not locked                                                                                   |
-| `Tab`                 | `Shift` `Tab`  | Select the next or the previous object                                                                                 |
-| `Shift` `Enter`       |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                             |
-| `Esc`                 |                | Cancel a drag, then go back to the Select tool, then clear the selection                                               |
-| `Mod` `D`             |                | Duplicate the selection, 16 units to the side                                                                          |
-| `Mod` `V`             |                | Place an image or text from the clipboard at the pointer, else in the middle                                           |
-| `Delete`              | `Backspace`    | Delete the selection                                                                                                   |
-| `Mod` `G`             |                | Group the selection                                                                                                    |
-| `Mod` `Shift` `G`     |                | Ungroup the selected groups                                                                                            |
-| `]`                   |                | Bring the selection forward                                                                                            |
-| `[`                   |                | Send the selection backward                                                                                            |
-| `Mod` `]`             |                | Bring the selection to the front                                                                                       |
-| `Mod` `[`             |                | Send the selection to the back                                                                                         |
-| `Mod` `0`             |                | Zoom to fit the board                                                                                                  |
-| `Mod` `1`             |                | Zoom to 100 %                                                                                                          |
-| `Mod` `+`             |                | Zoom in                                                                                                                |
-| `Mod` `-`             |                | Zoom out                                                                                                               |
-| `Shift` `F10`         | `Menu`         | Open the menu of the selection, else of the board                                                                      |
+| Keys                          | Second binding | What it does                                                                                                           |
+| ----------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `V`                           |                | The Select tool                                                                                                        |
+| `H`                           |                | The Hand tool, to pan                                                                                                  |
+| `N`                           |                | The Sticky tool (a click places a note, a drag draws it)                                                               |
+| `T`                           |                | The Text tool                                                                                                          |
+| `R`                           |                | The Shape tool, with the shape picked last                                                                             |
+| `C`                           |                | The Connector tool (drawn from or to a shape, it binds to it)                                                          |
+| `F`                           |                | The Frame tool (drawn around objects, it takes them in)                                                                |
+| `Space`                       |                | Hold for the Hand while another tool is on                                                                             |
+| `Enter`                       |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
+| `Enter`                       | `F2`           | With the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)       |
+| `←` `→` `↑` `↓`               |                | Move the selection 8 units (with Shift, 1)                                                                             |
+| `Mod` `←` `→` `↑` `↓`         |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                           |
+| `Alt`                         |                | Hold to turn off snapping during a move, resize or drawing drag                                                        |
+| `Alt` `Shift` `←` `→` `↑` `↓` |                | Add a connected shape in the arrow's direction                                                                         |
+| `Alt` `Shift` `T`             |                | Open the Tidy selection preview                                                                                        |
+| `Mod` `A`                     |                | Select everything that is not locked                                                                                   |
+| `Tab`                         | `Shift` `Tab`  | Select the next or the previous object                                                                                 |
+| `Shift` `Enter`               |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                             |
+| `Esc`                         |                | Cancel a drag, then go back to the Select tool, then clear the selection                                               |
+| `Mod` `D`                     |                | Duplicate the selection, 16 units to the side                                                                          |
+| `Mod` `V`                     |                | Place an image or text from the clipboard at the pointer, else in the middle                                           |
+| `Delete`                      | `Backspace`    | Delete the selection                                                                                                   |
+| `Mod` `G`                     |                | Group the selection                                                                                                    |
+| `Mod` `Shift` `G`             |                | Ungroup the selected groups                                                                                            |
+| `]`                           |                | Bring the selection forward                                                                                            |
+| `[`                           |                | Send the selection backward                                                                                            |
+| `Mod` `]`                     |                | Bring the selection to the front                                                                                       |
+| `Mod` `[`                     |                | Send the selection to the back                                                                                         |
+| `Mod` `0`                     |                | Zoom to fit the board                                                                                                  |
+| `Mod` `1`                     |                | Zoom to 100 %                                                                                                          |
+| `Mod` `+`                     |                | Zoom in                                                                                                                |
+| `Mod` `-`                     |                | Zoom out                                                                                                               |
+| `Shift` `F10`                 | `Menu`         | Open the menu of the selection, else of the board                                                                      |
 
 ## Stories
 

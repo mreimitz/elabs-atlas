@@ -10,6 +10,7 @@
  * empty ("This whiteboard is empty.") and the drawing. A reader without access never reaches this
  * view: the page shows the ordinary not-found panel instead (`OpenFailurePanel`).
  */
+import { sketchConnectorPath, sketchShapePaths } from "./sketch-path";
 import { Button, StatePanel } from "@elabs-ai/components-ui";
 import {
   memo,
@@ -742,6 +743,9 @@ export function SceneShape({ item }: { item: SceneItem }) {
       );
     case "shape": {
       const { x, y, w, h } = item.box;
+      const sketch = item.sketch
+        ? sketchShapePaths(item.id, item.shape, item.box)
+        : null;
       const style = {
         fill: item.fill,
         stroke: item.stroke,
@@ -750,7 +754,18 @@ export function SceneShape({ item }: { item: SceneItem }) {
       };
       return (
         <g data-whiteboard-item="shape" data-id={item.id}>
-          {item.shape === "ellipse" ? (
+          {sketch ? (
+            <>
+              <path
+                data-slot="whiteboard-sketch-path"
+                d={sketch.outline}
+                style={style}
+              />
+              {sketch.detail && (
+                <path d={sketch.detail} style={{ ...style, fill: "none" }} />
+              )}
+            </>
+          ) : item.shape === "ellipse" ? (
             <ellipse
               cx={x + w / 2}
               cy={y + h / 2}
@@ -802,19 +817,29 @@ export function SceneShape({ item }: { item: SceneItem }) {
         x: (item.from.x + item.to.x) / 2,
         y: (item.from.y + item.to.y) / 2,
       };
+      const style = {
+        fill: "none",
+        stroke: item.stroke,
+        strokeWidth: 2,
+        strokeDasharray: item.dash ?? undefined,
+      };
       return (
         <g data-whiteboard-item="connector" data-id={item.id}>
-          <line
-            x1={item.from.x}
-            y1={item.from.y}
-            x2={item.to.x}
-            y2={item.to.y}
-            style={{
-              stroke: item.stroke,
-              strokeWidth: 2,
-              strokeDasharray: item.dash ?? undefined,
-            }}
-          />
+          {item.sketch ? (
+            <path
+              data-slot="whiteboard-sketch-path"
+              d={sketchConnectorPath(item.id, item.from, item.to)}
+              style={style}
+            />
+          ) : (
+            <line
+              x1={item.from.x}
+              y1={item.from.y}
+              x2={item.to.x}
+              y2={item.to.y}
+              style={style}
+            />
+          )}
           {item.arrowEnd ? (
             <polygon
               points={arrowHead(item.to, item.from)}

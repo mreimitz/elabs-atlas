@@ -883,3 +883,157 @@ test("DG-536: unnamedPicture names the picture whose name an image operation nee
   ])
     assert.equal(unnamedPicture(other), null, JSON.stringify(other));
 });
+
+test("precision operations refuse invalid inputs by operation and never return a partial write", () => {
+  const cases = [
+    [
+      { op: "arrange", ids: ["n1", "n2"], to: "front", align: "left" },
+      "bad-argument",
+    ],
+    [{ op: "tidy", ids: ["n1", "missing"], layout: "row" }, "not-found"],
+    [
+      { op: "tidy", ids: ["n1", "n2"], layout: "row", columns: 2 },
+      "bad-argument",
+    ],
+    [{ op: "connected", from: "n1", direction: "right" }, "wrong-type"],
+    [{ op: "style", ids: ["n1"], line: "sketch" }, "wrong-type"],
+    [
+      { op: "style", ids: ["n1"], follow: true, pattern: "solid" },
+      "bad-argument",
+    ],
+    [{ op: "guide", action: "add", axis: "y", at: 1.234 }, "bad-argument"],
+    [{ op: "guide", action: "remove", axis: "y", at: 1 }, "bad-argument"],
+    [{ op: "guide", action: "remove", id: "r99" }, "not-found"],
+  ];
+  for (const [operation, reason] of cases) {
+    const result = applyWhiteboardOperations(BOARD, [
+      { op: "update", id: "n1", set: { text: "Earlier valid edit" } },
+      operation,
+    ]);
+    assert.equal(result.ok, false);
+    assert.equal(result.index, 1);
+    assert.equal(result.op, operation.op);
+    assert.equal(result.reason, reason);
+    assert.equal(Object.hasOwn(result, "text"), false);
+    if (operation.op === "arrange")
+      assert.match(result.message, /exactly one of to, align or distribute/);
+  }
+});
+
+for (const [command, operation, minimum] of [
+  ["tidy", { op: "tidy", layout: "row", ids: ["n1", "n1"] }, 2],
+  ["align", { op: "arrange", align: "left", ids: [] }, 2],
+  [
+    "distribute",
+    { op: "arrange", distribute: "horizontal", ids: ["n1", "n1", "n2"] },
+    3,
+  ],
+]) {
+  test(`${command} requires ${minimum} distinct named objects`, () => {
+    const result = applyWhiteboardOperations(BOARD, [operation]);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "bad-argument");
+    assert.match(
+      result.message,
+      new RegExp(`${command} needs at least ${minimum} distinct object IDs`),
+    );
+  });
+}
+
+test("generic add shares guide IDs, including guides removed earlier in the same call", () => {
+  const start = applyWhiteboardOperations(BOARD, [
+    { op: "guide", action: "add", axis: "x", at: -18.25 },
+    { op: "guide", action: "add", axis: "x", at: -18.25 },
+  ]);
+  assert.equal(start.ok, true);
+  assert.deepEqual(loadWhiteboard(start.text).board.guides, [
+    { id: "r1", axis: "x", at: -18.25 },
+    { id: "r2", axis: "x", at: -18.25 },
+  ]);
+  const reused = {
+    op: "add",
+    list: "areas",
+    item: { id: "r1", name: "Taken", rect: { x: 1, y: 1, w: 10, h: 10 } },
+  };
+  assert.equal(
+    applyWhiteboardOperations(start.text, [reused]).reason,
+    "duplicate-id",
+  );
+  assert.equal(
+    applyWhiteboardOperations(start.text, [
+      {
+        op: "insert",
+        type: "sticky",
+        box: { x: 0, y: 0, w: 40, h: 40 },
+        ref: "r1",
+      },
+    ]).reason,
+    "duplicate-id",
+  );
+  assert.equal(
+    applyWhiteboardOperations(start.text, [
+      { op: "guide", action: "remove", id: "r1" },
+      reused,
+    ]).reason,
+    "duplicate-id",
+  );
+  const one = applyWhiteboardOperations(start.text, [
+    { op: "guide", action: "remove", id: "r1" },
+  ]);
+  assert.deepEqual(loadWhiteboard(one.text).board.guides, [
+    { id: "r2", axis: "x", at: -18.25 },
+  ]);
+  const none = applyWhiteboardOperations(one.text, [
+    { op: "guide", action: "remove", id: "r2" },
+  ]);
+  assert.equal(none.text, BOARD);
+});
+
+test("coordinate arrangement distributes only eligible boxes and keeps the original z-order", () => {
+  const start = edit.insertObjects(BOARD, [
+    { type: "sticky", id: "n3", box: { x: 500, y: 70, w: 100, h: 60 } },
+  ]).text;
+  const result = applyWhiteboardOperations(start, [
+    { op: "arrange", ids: ["n3", "n2", "n1"], distribute: "horizontal" },
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { objects } = loadWhiteboard(result.text).board;
+  assert.deepEqual(
+    objects.map(({ id, box }) => [id, box.x]),
+    [
+      ["n1", 0],
+      ["n2", 250],
+      ["n3", 500],
+    ],
+  );
+  assert.deepEqual(result.preview.ids, ["n1", "n2", "n3"]);
+});
+
+test("Tidy carries a selected nested group once, with its original internal spacing", () => {
+  const text = `title: Nested groups
+whiteboard: 1
+objects:
+  - { id: s-a, type: shape, shape: rect, box: { x: 180, y: 40, w: 40, h: 40 } }
+  - { id: s-b, type: shape, shape: rect, box: { x: 235, y: 67, w: 40, h: 40 } }
+  - { id: s-c, type: shape, shape: rect, box: { x: 293, y: 45, w: 40, h: 40 } }
+  - { id: g-inner, type: group, members: [s-a, s-b] }
+  - { id: g-outer, type: group, members: [g-inner, s-c] }
+  - { id: s-anchor, type: shape, shape: rect, box: { x: -60, y: 0, w: 40, h: 40 } }
+`;
+  const result = applyWhiteboardOperations(text, [
+    { op: "tidy", ids: ["g-inner", "g-outer", "s-anchor"], layout: "row" },
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.preview.ids, ["s-anchor", "g-outer"]);
+  const boxes = Object.fromEntries(
+    loadWhiteboard(result.text)
+      .board.objects.filter((object) => "box" in object)
+      .map(({ id, box }) => [id, [box.x, box.y]]),
+  );
+  assert.deepEqual(boxes, {
+    "s-a": [-4, 0],
+    "s-b": [51, 27],
+    "s-c": [109, 5],
+    "s-anchor": [-60, 0],
+  });
+});

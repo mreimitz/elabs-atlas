@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard ink and Smart assist"
 description: "Authors draw on a board with pen and brushes, stroke width and theme colors, erase whole strokes, and use Smart assist to fit supported lines and shapes while the raw stroke stays recoverable, with stylus and pointer input on desktop and tablet."
 tags: ["roadmap", "DG-535"]
-timestamp: "2026-12-07T14:15:06Z"
-status: "planned"
+timestamp: "2026-12-07T17:52:13Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -43,7 +43,7 @@ Basic pen support is an approved first-release capability, and tablet editing is
 Read on 2026-12-05.
 
 - **No ink code to extend.** No freehand or ink library is installed. The nearest code is the feedback pen in `src/feedback/marks.ts` with `src/feedback/feedback-overlay.tsx` (screen-space, not stored in an asset) and the seeded sketch maths in `src/comments/marks/rough.ts`. The ink layer is new, in `src/whiteboard/ink/`, on the foundation chosen by [DG-532](/Roadmap/DG-532-whiteboard-editor-study/item.md); the feedback pen is not changed and `feedbackCaptureWalk` must stay green.
-- **Fitting:** a new pure module `src/whiteboard/ink/assist.ts` (line, arrow, rectangle, ellipse, triangle, diamond), shared with the MCP server like the snap resolver of [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md).
+- **Fitting:** pure fitting in `src/spec/whiteboard-assist.mjs` (line, arrow, rectangle, ellipse, triangle, diamond), shared with the MCP server like the snap resolver of [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md).
 - **Dialect:** the `ink` object type and its limits in the whiteboard validator (`src/spec/`, DG-533).
 - **Colors:** color roles from `src/themes/drawing-palette.mjs`; six roles in the ink bar.
 - **Walk input:** the walk has touch contexts but no stylus emulation. This item adds a helper that dispatches pointer events with `pointerType: "pen"` and a pressure ramp; it proves the code path, not the feel. The feel is the tablet run.
@@ -91,6 +91,8 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | I11 | a stroke of 2,001 points; a 301st stroke | Author's key | `validate`, then `write` | Typed capacity diagnostic; nothing stored | Unit and DB suite |
 | I12 | `wb-representative` | Author, desktop, mouse | 5 scripted strokes of 2 s each | Frame-interval and ink-latency thresholds of DG-532 met | `scripts/tests/whiteboard-timing.mjs` |
 | I13 | `wb-representative` | Author on the named tablet with its pen | 10 strokes, 10 erases, palm resting | Camera count within the stylus target; no stray marks | Owner device session, recorded in a finding |
+
+The current fixture contains generated strokes. I1 stays open until the recorded set is checked.
 
 - Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.
 - Revocation while drawing is the save path of DG-534 (E10): strokes stay on screen and in the downloaded copy.

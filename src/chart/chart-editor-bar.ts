@@ -29,6 +29,12 @@ export const CHART_VIEWS: readonly (readonly [ChartEditorView, string])[] = [
   ["source", "Source"],
 ];
 
+/** DG-554: what a reader of the chart's page chooses from: the drawing, or its numbers. */
+export type ChartReaderView = Exclude<ChartEditorView, "source">;
+export const CHART_READER_VIEWS = CHART_VIEWS.filter(
+  (view): view is readonly [ChartReaderView, string] => view[0] !== "source",
+);
+
 const CLOSED: ChartEditorBarState = {
   path: null,
   view: "chart",
@@ -106,4 +112,34 @@ export function useChartEditorBar<T>(
 ): T {
   const read = () => select(chartEditorBarStore.get());
   return useSyncExternalStore(chartEditorBarStore.subscribe, read, read);
+}
+
+/**
+ * DG-554: the view of the chart being read. `path` is the chart whose page shows it, null while
+ * none does (also while its editor is open, or when the chart cannot be drawn), so the bar offers
+ * the choice only where it does something. Opening a chart starts on the drawing.
+ */
+export interface ChartReaderState {
+  readonly path: string | null;
+  readonly view: ChartReaderView;
+}
+const UNREAD: ChartReaderState = { path: null, view: "chart" };
+export const chartReaderStore = createStore<ChartReaderState>(UNREAD);
+export const chartReaderActions = {
+  attach(path: string): void {
+    chartReaderStore.set({ path, view: "chart" });
+  },
+  detach(path: string): void {
+    if (chartReaderStore.get().path === path) chartReaderStore.set(UNREAD);
+  },
+  setView(view: ChartReaderView): void {
+    chartReaderStore.set({ view });
+  },
+};
+export function useChartReader(): ChartReaderState {
+  return useSyncExternalStore(
+    chartReaderStore.subscribe,
+    chartReaderStore.get,
+    chartReaderStore.get,
+  );
 }

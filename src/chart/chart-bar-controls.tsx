@@ -5,6 +5,7 @@
  * drive `chart-editor-bar.ts`; the editor binds the keys (Cmd+Z, Shift+Cmd+Z) itself, so these
  * bind none. They replace the bar the stand-alone editor draws for itself (`chart-editor.tsx`
  * without `host`), never add to it.
+ * DG-554: a chart being read has the same switch with Chart and Data in the same places.
  */
 import {
   DropdownMenuItem,
@@ -22,9 +23,12 @@ import { shortcutLabel } from "../document-editor/toolbar/tools";
 import { WithTooltip } from "../shell/with-tooltip";
 import { ChartChecksMenuItem } from "./chart-checks-button";
 import {
+  CHART_READER_VIEWS,
   CHART_VIEWS,
   chartEditorBarActions,
+  chartReaderActions,
   useChartEditorBar,
+  useChartReader,
   type ChartEditorView,
 } from "./chart-editor-bar";
 
@@ -39,9 +43,45 @@ export function useChartEditorOpen(path: string | null): boolean {
   return useChartEditorBar((s) => path !== null && s.path === path);
 }
 
+/** DG-554: whether the bar's chart is being read, so its reader's views show. */
+export function useChartReaderOpen(path: string | null): boolean {
+  const reader = useChartReader();
+  return path !== null && reader.path === path;
+}
+
 /** The top bar's centre group for a chart in Edit. */
 export function ChartViewControls() {
   const view = useChartEditorBar((s) => s.view);
+  return (
+    <ViewSwitch
+      view={view}
+      views={CHART_VIEWS}
+      onView={chartEditorBarActions.setView}
+    />
+  );
+}
+
+/** The same group for a chart being read: the drawing or its numbers, no Source. */
+export function ChartReaderViewControls() {
+  const { view } = useChartReader();
+  return (
+    <ViewSwitch
+      view={view}
+      views={CHART_READER_VIEWS}
+      onView={chartReaderActions.setView}
+    />
+  );
+}
+
+function ViewSwitch<V extends ChartEditorView>({
+  view,
+  views,
+  onView,
+}: {
+  view: V;
+  views: readonly (readonly [V, string])[];
+  onView: (view: V) => void;
+}) {
   return (
     <ToggleGroup
       type="single"
@@ -52,10 +92,10 @@ export function ChartViewControls() {
       data-slot="chart-view-controls"
       onValueChange={(value) => {
         // A click on the active item sends "": it stays.
-        if (value) chartEditorBarActions.setView(value as ChartEditorView);
+        if (value) onView(value as V);
       }}
     >
-      {CHART_VIEWS.map(([id, label]) => (
+      {views.map(([id, label]) => (
         <ToggleGroupItem key={id} value={id} data-chart-view={id}>
           {label}
         </ToggleGroupItem>
@@ -116,27 +156,58 @@ export function ChartHistoryButtons() {
   );
 }
 
-/** The same choices in the compact bar's options menu, first, above a separator. */
-export function ChartEditorMenuItems() {
-  const view = useChartEditorBar((s) => s.view);
-  const canUndo = useChartEditorBar((s) => s.canUndo);
-  const canRedo = useChartEditorBar((s) => s.canRedo);
+/** The views as the compact bar's options menu shows them. */
+function ViewMenuItems<V extends ChartEditorView>({
+  view,
+  views,
+  onView,
+}: {
+  view: V;
+  views: readonly (readonly [V, string])[];
+  onView: (view: V) => void;
+}) {
   return (
     <>
       <DropdownMenuLabel>{CHART_BAR_LABELS.views}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={view}
-        onValueChange={(value) =>
-          chartEditorBarActions.setView(value as ChartEditorView)
-        }
+        onValueChange={(value) => onView(value as V)}
       >
-        {CHART_VIEWS.map(([id, label]) => (
+        {views.map(([id, label]) => (
           <DropdownMenuRadioItem key={id} value={id} data-chart-view={id}>
             {label}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** The reader's views in the compact bar's options menu, first, above a separator. */
+export function ChartReaderMenuItems() {
+  const { view } = useChartReader();
+  return (
+    <ViewMenuItems
+      view={view}
+      views={CHART_READER_VIEWS}
+      onView={chartReaderActions.setView}
+    />
+  );
+}
+
+/** The editor's choices in the same place. */
+export function ChartEditorMenuItems() {
+  const view = useChartEditorBar((s) => s.view);
+  const canUndo = useChartEditorBar((s) => s.canUndo);
+  const canRedo = useChartEditorBar((s) => s.canRedo);
+  return (
+    <>
+      <ViewMenuItems
+        view={view}
+        views={CHART_VIEWS}
+        onView={chartEditorBarActions.setView}
+      />
       <DropdownMenuItem
         data-slot="chart-undo"
         disabled={!canUndo}

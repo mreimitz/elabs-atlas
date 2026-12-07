@@ -167,8 +167,11 @@ import { useStoryHistory } from "../story-editor/story-history";
 import {
   ChartEditorMenuItems,
   ChartHistoryButtons,
+  ChartReaderMenuItems,
+  ChartReaderViewControls,
   ChartViewControls,
   useChartEditorOpen,
+  useChartReaderOpen,
 } from "../chart/chart-bar-controls"; // DG-555
 import { ChartChecksControl } from "../chart/chart-checks-button"; // DG-561
 import { shortcutLabel } from "../document-editor/toolbar/tools";
@@ -635,6 +638,8 @@ export function TopBar() {
   // `chart-editor-bar.ts`).
   const chartBar = documentKind === "chart" && managedPath !== null;
   const chartEditorOpen = useChartEditorOpen(managedPath) && chartBar;
+  // DG-554: reading, the same place switches between the drawing and its numbers.
+  const chartReaderOpen = useChartReaderOpen(managedPath) && chartBar && !edit;
   // DG-534 (Whiteboards product call 2026-12-06): a whiteboard shows its save state the whole
   // Edit through as well, beside its badges ("Saving…", "All changes saved", "Not saved").
   const saveStateAlways = storyBar || chartBar || documentKind === "whiteboard";
@@ -858,6 +863,9 @@ export function TopBar() {
             {/* DG-555: a chart in Edit shows its sheet, its data or its source. */}
             {onDoc && !compact && edit && chartEditorOpen ? (
               <ChartViewControls />
+            ) : null}
+            {onDoc && !compact && chartReaderOpen ? (
+              <ChartReaderViewControls />
             ) : null}
             {/* DG-311 (owner review 2026-11-02): a Product's Form/Source switch sits where a
               document's editor switch does. A Project's too: its page lost its own tab row,
@@ -1123,6 +1131,7 @@ export function TopBar() {
                       documentKind === "image" || documentKind === "doc"
                     }
                     chartEditor={edit && chartEditorOpen}
+                    chartReader={chartReaderOpen}
                   />
                 ) : null}
               </>
@@ -2231,6 +2240,7 @@ function DocumentOptionsMenu({
   phone,
   comments,
   chartEditor = false,
+  chartReader = false,
 }: {
   path: string;
   edit: boolean;
@@ -2244,6 +2254,8 @@ function DocumentOptionsMenu({
   comments: boolean;
   /** DG-555: a chart in Edit: its views, Undo and Redo lead the menu. */
   chartEditor?: boolean;
+  /** DG-554: a chart being read: its drawing or its numbers, at the same place. */
+  chartReader?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -2266,6 +2278,7 @@ function DocumentOptionsMenu({
         className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
       >
         {chartEditor ? <ChartEditorMenuItems /> : null}
+        {chartReader ? <ChartReaderMenuItems /> : null}
         {/* DG-158: the view choices the centre controls hold when there is room. */}
         {viewChoices ? (
           <>

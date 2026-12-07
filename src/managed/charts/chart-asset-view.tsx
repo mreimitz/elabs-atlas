@@ -93,7 +93,7 @@ export function ChartAssetView({
     >
       {/* The fallback is the skeleton's body only: one chart view, in one state, at a time. */}
       <Suspense fallback={<SkeletonBody />}>
-        <ChartAssetSheet text={text} />
+        <ChartAssetSheet text={text} path={path} />
       </Suspense>
     </div>
   );

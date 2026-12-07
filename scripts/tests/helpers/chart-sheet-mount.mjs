@@ -172,3 +172,6 @@ export const numbersIn = (root) =>
     .map((node) => node.textContent.trim())
     .filter((text) => WHOLE_NUMBER.test(text))
     .map(Number);
+
+/** A module of the app, loaded as the sheet's is, for a test that mounts another part of it. */
+export const loadSource = (file) => server.ssrLoadModule(`${root}${file}`);

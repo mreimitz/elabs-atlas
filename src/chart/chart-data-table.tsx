@@ -1,0 +1,90 @@
+/**
+ * DG-554: a chart's numbers as a table, for a reader of its page. It stands where the sheet
+ * stands, in the same frame: the chart's name, every column and row of its data, then the same
+ * footer. Read only: the editor's grid (`chart-editor-data.tsx`) is the one that changes data.
+ * A wide table scrolls inside its own frame, from the keyboard too (the library's `Table`).
+ */
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  cn,
+} from "@elabs-ai/components-ui";
+import { useMemo } from "react";
+import { isCardChart, type Chart } from "../spec/chart-source.mjs";
+import { chartCardSheetModel } from "./chart-card-model.mjs";
+import { chartDataTable } from "./chart-frame.mjs";
+import { SheetFooter } from "./chart-sheet-frame";
+import { chartSheetModel } from "./chart-sheet-model.mjs";
+
+export function ChartDataTable({ chart }: { readonly chart: Chart }) {
+  const { name, source, byline, download, logo, period } = useMemo(() => {
+    if (isCardChart(chart)) return chartCardSheetModel(chart);
+    return { ...chartSheetModel(chart), period: undefined };
+  }, [chart]);
+  const table = useMemo(() => chartDataTable(chart), [chart]);
+  return (
+    <figure
+      data-part="chart-data-table"
+      aria-label={name}
+      className="m-0 rounded-sm border bg-card px-4 pt-5 pb-3.5 text-card-foreground sm:px-9 sm:pt-8 sm:pb-5"
+    >
+      <h2 className="m-0 mb-5 text-[19px] leading-6 font-semibold text-balance sm:text-2xl sm:leading-[30px]">
+        {name}
+      </h2>
+      <Table aria-label={name}>
+        <TableHeader>
+          <TableRow>
+            {table.columns.map((column) => (
+              <TableHead
+                key={column.key}
+                scope="col"
+                className={column.numeric ? "text-end" : undefined}
+              >
+                {column.label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {table.rows.map((row, r) => (
+            // Rows have no identity of their own in the format; their place is it.
+            <TableRow key={r}>
+              {table.columns.map((column, c) => {
+                const look = cn(
+                  column.numeric && "text-end tabular-nums",
+                  column.oneLine && "whitespace-nowrap",
+                );
+                return column.rowHeader ? (
+                  <th
+                    key={column.key}
+                    scope="row"
+                    className={cn("p-3 text-start font-medium", look)}
+                  >
+                    {row[c]}
+                  </th>
+                ) : (
+                  <TableCell key={column.key} className={look}>
+                    {row[c]}
+                  </TableCell>
+                );
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <SheetFooter
+        chart={chart}
+        source={source?.text}
+        byline={byline?.text}
+        period={period}
+        download={download}
+        logo={logo}
+        paper={false}
+      />
+    </figure>
+  );
+}

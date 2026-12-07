@@ -10,6 +10,10 @@
  * The reader opens the same chart: it is drawn, the page says it is view only, no editor opens,
  * and a revision the reader sends is refused.
  *
+ * Data table (DG-554): the reader's bar offers Chart and Data. Data, chosen from the keyboard,
+ * shows the saved numbers as a table without fields in place of the drawing; on a phone the table
+ * fits the page and the options menu holds the same two choices.
+ *
  * Settings (milestone 3): on a bar chart of the author's own, the Columns section's picker moves
  * the categories to another column, a column option (Group by) names a column through its
  * picker, and selecting a series, then the value axis, from the keyboard shows only that
@@ -339,11 +343,13 @@ export async function runChartEditWalk(
         timeout: 30000,
       });
       await expect(reader.locator('[data-part="chart-editor"]')).toHaveCount(0);
+      // Reading, the bar's views are Chart and Data; Source belongs to the editor.
       await expect(
-        reader.locator('[data-slot="chart-view-controls"]'),
-      ).toHaveCount(0);
+        reader.locator('[data-slot="chart-view-controls"] [data-chart-view]'),
+      ).toHaveText(["Chart", "Data"]);
     },
   );
+  await runDataTable({ reader, readerWho, readerView, verify, shot });
   const head = await api(reader, "GET", `/api/v1/documents/${chartId}`);
   const refused = await api(
     reader,
@@ -407,6 +413,64 @@ export async function runChartEditWalk(
     shot,
     folder,
   });
+}
+
+/** DG-554: the reader switches to the chart's numbers, also on a phone, and back. */
+async function runDataTable({ reader, readerWho, readerView, verify, shot }) {
+  const controls = reader.locator('[data-slot="chart-view-controls"]');
+  const table = readerView.locator('[data-part="chart-data-table"]');
+  const sheet = readerView.locator('[data-part="chart-sheet"]');
+  await verify(
+    `${readerWho}: Data, chosen from the keyboard, shows the chart's numbers as a table`,
+    async () => {
+      await controls.locator('[data-chart-view="chart"]').focus();
+      await reader.keyboard.press("ArrowRight");
+      // The group moves the focus in a timer after the key, so Enter waits for it.
+      await expect(controls.locator('[data-chart-view="data"]')).toBeFocused();
+      await reader.keyboard.press("Enter");
+      await expect(table).toBeVisible({ timeout: 30000 });
+      await expect(sheet).toHaveCount(0);
+      const first = table.locator("tbody tr").first();
+      await expect(first.locator('th[scope="row"]')).toHaveText("Jan 2026");
+      await expect(first.locator("td")).toHaveText(["North", "77"]);
+      await expect(table.locator("input, textarea")).toHaveCount(0);
+    },
+  );
+  await shot(reader, "chart-table-reader");
+  const viewport = reader.viewportSize();
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await verify(
+    `${readerWho}: on a phone the table fits the page and the options menu leads back to the chart`,
+    async () => {
+      await expect(controls).toHaveCount(0);
+      await expect(table).toBeVisible();
+      expect(
+        await readerView.evaluate(
+          (node) => node.scrollWidth - node.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      const heights = await table
+        .locator("tbody tr")
+        .evaluateAll((rows) =>
+          rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+        );
+      // No date breaks over two lines, so every row is as tall as the first.
+      expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
+        1,
+      );
+      await shot(reader, "chart-table-phone");
+      await reader.locator('[data-slot="document-file-menu"]').click();
+      await expect(
+        reader.locator('[role="menuitemradio"][data-chart-view]'),
+      ).toHaveText(["Chart", "Data"]);
+      await reader
+        .locator('[role="menuitemradio"][data-chart-view="chart"]')
+        .click();
+      await expect(sheet).toBeVisible({ timeout: 30000 });
+      await expect(table).toHaveCount(0);
+    },
+  );
+  if (viewport) await reader.setViewportSize(viewport);
 }
 
 /** Milestone 3: the encoding, a column option and a series' own settings, without text. */

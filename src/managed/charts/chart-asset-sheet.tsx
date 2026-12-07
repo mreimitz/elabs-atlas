@@ -1,17 +1,38 @@
 /**
- * DG-554: the drawn chart of the chart page. Its own file so the chart format's reader and the
- * chart sheet load only when a chart is opened (`ChartAssetView` imports it lazily).
+ * DG-554: the chart of the chart page as it is read: drawn, or its numbers as a table. The page's
+ * bar holds the choice (`chartReaderStore`), and offers it while this shows a chart. Its own file
+ * so the chart format's reader and the chart sheet load only when a chart is opened
+ * (`ChartAssetView` imports it lazily).
  */
 import { StatePanel } from "@elabs-ai/components-ui";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { ChartDataTable } from "../../chart/chart-data-table";
+import {
+  chartReaderActions,
+  useChartReader,
+} from "../../chart/chart-editor-bar";
 import { ChartSheet } from "../../chart/chart-sheet";
 import { readChart } from "../../spec/chart-source.mjs";
 import { CHART_LABELS } from "./labels";
 
 // A stored chart past a limit a drawing still shows (more than three rows of parts, DG-562) is
 // drawn; its editor names the problem.
-export default function ChartAssetSheet({ text }: { readonly text: string }) {
+export default function ChartAssetSheet({
+  text,
+  path,
+}: {
+  readonly text: string;
+  /** The chart's managed path, by which the bar knows whose view it switches. */
+  readonly path?: string;
+}) {
   const loaded = useMemo(() => readChart(text), [text]);
+  const readable = loaded.chart !== null;
+  const reader = useChartReader();
+  useEffect(() => {
+    if (!readable || path === undefined) return;
+    chartReaderActions.attach(path);
+    return () => chartReaderActions.detach(path);
+  }, [readable, path]);
   if (!loaded.chart)
     return (
       <div
@@ -28,7 +49,11 @@ export default function ChartAssetSheet({ text }: { readonly text: string }) {
     );
   return (
     <div data-slot="chart-asset-sheet" className="mx-auto w-full max-w-5xl p-6">
-      <ChartSheet chart={loaded.chart} />
+      {path !== undefined && reader.path === path && reader.view === "data" ? (
+        <ChartDataTable chart={loaded.chart} />
+      ) : (
+        <ChartSheet chart={loaded.chart} />
+      )}
     </div>
   );
 }

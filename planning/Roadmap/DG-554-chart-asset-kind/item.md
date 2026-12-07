@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart asset kind"
 description: "A chart is one asset kind with one stored format: it lives in a folder as a shared asset or under a parent document, story or whiteboard, with its own reader, permissions, history, comments, used-in list and pinned placements, and it can be moved to the library or copied locally."
 tags: ["roadmap", "DG-554"]
-timestamp: "2026-12-07T10:40:00Z"
+timestamp: "2026-12-07T11:55:00Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -24,7 +24,7 @@ Charts exist today only inside one document in two stored forms, so they cannot 
 - [x] Kind registered on the server and in the browser; create, read, save, history, restore, search, used-in and permissions work for a chart in a folder
 - [x] A chart's home beyond a folder (under a parent document, story or whiteboard; Move to library; Make a local copy) is planned as its own item, DG-574 (product call 2026-12-06)
 - [x] Placements in documents and stories pin a revision and show when a newer one exists (placement on a whiteboard is built by DG-537)
-- [ ] The chart reader shows the chart's numbers as a table too
+- [x] The chart reader shows the chart's numbers as a table too
 - [x] MCP: create, read, write and list charts, documented and in the skill reference, with the contract version bumped
 
 ## Linked research
@@ -56,3 +56,9 @@ Charts exist today only inside one document in two stored forms, so they cannot 
 - 2026-12-07: A story's PDF prints only the caption of a chart placed on a slide, as it does for diagrams. Drawing placed assets there is its own item, DG-575.
 - 2026-12-07: The table view in the chart reader is not built: a reader sees the drawing, and only the editor's Data view has a table. It was part of the placements milestone and is now a milestone of its own, so this item stays active.
 - 2026-12-07: Fixed: the MCP `chart` tool answered "not found" to a person who may read only a chart's approved version, although the tool's text promises that version and Atlas itself shows it. The refusal of `getDocument` carries the read services' own error name, which the tool did not recognise, so it never looked for the publication. It now returns the approved revision with `source: "publication"` and no etag. No tool text or schema changed. Proof: the unit test and the database suite's MCP part fail without the fix. The whiteboard session found the same fault in its own tool and reported this one.
+- 2026-12-07: The chart reader shows the chart's numbers as a table. Product calls:
+  - While a chart is read, the page's bar has a Chart and Data switch, with the names and the place it has in Edit; on a phone the options menu holds the same two choices. Rejected: a table always shown under the chart, because it adds length and clutter to every chart for something a reader looks up now and then. The switch replaces no control: reading a chart had none in that place.
+  - The table has every column and row of the download, with the unit in the column's heading and the chart's own footer. A number keeps every digit it has, because the table is where a rounded figure is looked up; zeros fill a column so the decimals line up. A gap stays empty. There is no thousands grouping until a column has its own format (DG-559).
+  - The choice is not stored: a chart always opens as its drawing.
+  - MCP needs no change: the `chart` tool already returns the chart's source with all its data.
+  - Proof: `scripts/tests/chart-data-table.test.mjs` and `chartEditWalk` (104 of 104 checks), which chooses Data from the keyboard and repeats it on a phone's width. The dark theme was looked at by hand.

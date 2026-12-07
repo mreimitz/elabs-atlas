@@ -72,6 +72,7 @@ export function useChartUpload(
     const { table, report } = buildTable(source.grid, {
       header,
       decimalComma: file.decimalComma,
+      detectDecimal: file.detectDecimal,
     });
     if (!table) {
       refuse(`“${fileName}”: ${report.error ?? "no table could be read."}`);
@@ -92,7 +93,6 @@ export function useChartUpload(
               sheet: source.name,
               kind: file.kind,
               separator: file.separator,
-              decimalComma: file.decimalComma,
               encoding: file.encoding,
               counts: source.counts,
               notOffered: file.notOffered,

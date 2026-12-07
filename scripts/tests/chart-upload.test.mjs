@@ -14,6 +14,7 @@ import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
 import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
 import {
   buildTable,
+  decimalMarkOf,
   decodeText,
   detectSeparator,
   firstFilledSheet,
@@ -25,6 +26,7 @@ import {
 } from "../../src/chart/chart-upload.mjs";
 import {
   formatKind,
+  plainNumber,
   readXlsx,
   serialText,
 } from "../../src/chart/chart-xlsx.mjs";
@@ -127,6 +129,86 @@ test("with a semicolon the comma is the decimal mark; grouping marks go", async 
   assert.equal(normalizeNumber("1,234.5", false), "1234.5");
   assert.equal(normalizeNumber("-1 234,5 %", true), "-1234.5%");
   assert.equal(normalizeNumber("12.5.2020", true), "12.5.2020");
+});
+
+/** A text file's rows and report, read as the Data view reads them. */
+async function readTable(text) {
+  const file = await readCsv(text);
+  const { table, report } = buildTable(file.sheets[0].grid, file);
+  return {
+    rows: table.rows,
+    details: uploadReportLines({
+      ...report,
+      fileName: "data.csv",
+      separator: file.separator,
+    }).details,
+  };
+}
+
+test("the values decide the decimal mark, not the separator alone", async () => {
+  // Decimal points in a semicolon file: 0.125 is never 125.
+  const points = await readTable("Name;Share\nA;0.125\nB;0.250\nC;12.345\n");
+  assert.deepEqual(points.rows, [
+    ["A", 0.125],
+    ["B", 0.25],
+    ["C", 12.345],
+  ]);
+  assert.equal(points.details[0], "Semicolon separated, decimal point.");
+  // Decimal commas in a tab file: 1,250 is 1.25 beside 6,5.
+  const commas = await readTable("Name\tCost\nA\t6,5\nB\t1,250\n");
+  assert.deepEqual(commas.rows, [
+    ["A", 6.5],
+    ["B", 1.25],
+  ]);
+  assert.equal(commas.details[0], "Tab separated, decimal comma.");
+  // A column without a clear value follows the rest of the table.
+  const follows = await readTable("Name;A;B\nx;0.5;12.345\ny;0.7;45.678\n");
+  assert.deepEqual(follows.rows, [
+    ["x", 0.5, 12.345],
+    ["y", 0.7, 45.678],
+  ]);
+  // Nothing clear anywhere: the separator decides.
+  const german = await readTable("Name;Cost\nA;1.250\nB;3.400\n");
+  assert.deepEqual(german.rows, [
+    ["A", 1250],
+    ["B", 3400],
+  ]);
+  const english = await readTable('Name,Cost\nA,"1,250"\nB,"3,400"\n');
+  assert.deepEqual(english.rows, german.rows);
+});
+
+test("a column with its own decimal mark is read with it, and the report names it", async () => {
+  const { rows, details } = await readTable(
+    "Name;Cost;Gain;Rate\nA;6,5;7,25;0.125\nB;1.250;3,5;1.375\n",
+  );
+  assert.deepEqual(rows, [
+    ["A", 6.5, 7.25, 0.125],
+    ["B", 1250, 3.5, 1.375],
+  ]);
+  assert.equal(details[0], "Semicolon separated, decimal comma.");
+  assert.equal(details[1], "Read with a decimal point instead: Rate.");
+});
+
+test("a value tells its decimal mark only when it can be read one way", () => {
+  for (const text of ["6,5", "0,125", "-,5", "1.234,5", "1 234,567", "1.2.3"])
+    assert.equal(decimalMarkOf(text), text === "1.2.3" ? null : "comma", text);
+  for (const text of ["6.5", "0.125", "1234.567", "1,234.5", "1,234,567"])
+    assert.equal(decimalMarkOf(text), "point", text);
+  assert.equal(decimalMarkOf("1.234.567 %"), "comma");
+  for (const text of ["1.250", "1,250", "1250", "", "Elm", "12.5.2020"])
+    assert.equal(decimalMarkOf(text), null, text);
+});
+
+test("numbers with an exponent are read as numbers", async () => {
+  const { rows } = await readTable("Name,V\nA,1.5E+05\nB,-1e-7\n");
+  assert.deepEqual(rows, [
+    ["A", 150000],
+    ["B", -1e-7],
+  ]);
+  assert.equal(normalizeNumber("12E3", false), "12E3");
+  assert.equal(plainNumber(1e-7), "0.0000001");
+  assert.equal(plainNumber(1.5e21), "1500000000000000000000");
+  assert.equal(plainNumber(0.1 + 0.2), "0.3");
 });
 
 test("the header row is detected; a first row of data is not taken as names", () => {
@@ -444,6 +526,28 @@ test("number formats and date serials read as the sheet shows them", () => {
   assert.equal(serialText(1, "day"), "1900-01-01");
   assert.equal(serialText(0, "day", true), "1904-01-01");
   assert.equal(serialText(0.75, "time"), "18:00");
+  // A month name alone is a month, not its serial number.
+  assert.equal(formatKind(164, "mmm"), "month");
+  assert.equal(formatKind(164, "[$-407]mmmm"), "month");
+  // A length of time keeps its hours past a day.
+  assert.equal(formatKind(46), "elapsed");
+  assert.equal(formatKind(164, "[h]:mm"), "elapsed");
+  assert.equal(serialText(30.25 / 24, "elapsed"), "30:15");
+  assert.equal(formatKind(164, "[Red]#,##0"), "number");
+});
+
+test("empty shared strings keep their place, and empty text runs add nothing", async () => {
+  const book = await readXlsx(
+    zip({
+      "_rels/.rels": `<Relationships><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      "xl/workbook.xml": `<workbook ${NS}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
+      "xl/sharedStrings.xml": `<sst ${NS}><si/><si><t>One</t></si><si><r><t/></r><r><t>Two</t></r></si></sst>`,
+      "xl/worksheets/sheet1.xml": `<worksheet ${NS}><sheetData><row r="1"><c r="A1" t="s"><v>1</v></c><c r="B1" t="s"><v>2</v></c><c r="C1"><v>1E-7</v></c></row></sheetData></worksheet>`,
+    }),
+  );
+  assert.equal(book.error, null);
+  assert.deepEqual(book.sheets[0].grid, [["One", "Two", "0.0000001"]]);
 });
 
 test("a file that is not a workbook, and a password-protected one, are refused in words", async () => {

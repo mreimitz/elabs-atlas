@@ -8,7 +8,8 @@
  *
  * What a cell becomes: its saved value as the sheet shows it, as text. A number formatted as a
  * date is written `YYYY-MM-DD` (`YYYY-MM` when the format shows no day, `YYYY` when it shows a
- * year only), a time of day `HH:MM`, a percentage `25%`, a boolean `TRUE` or `FALSE`. A
+ * year only), a time of day `HH:MM`, a length of time (`[h]:mm`) in hours and minutes past 24
+ * hours too, a percentage `25%`, a boolean `TRUE` or `FALSE`. A
  * formula cell gives its saved result; one without a saved result, and an error value such as
  * `#DIV/0!`, is left empty and counted. A merged range keeps its value in its first cell, as
  * Excel stores it, and is counted.
@@ -150,7 +151,7 @@ function itemText(xml) {
   let text = "";
   for (const match of xml
     .replace(/<rPh\b[\s\S]*?<\/rPh>/g, "")
-    .matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g))
+    .matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g))
     text += decode(match[1] ?? "");
   return text;
 }
@@ -192,25 +193,29 @@ const BUILTIN_FORMATS = {
   21: "time",
   22: "day",
   45: "time",
-  46: "time",
+  46: "elapsed",
   47: "time",
 };
 for (let id = 27; id <= 36; id += 1) BUILTIN_FORMATS[id] = "day";
 for (let id = 50; id <= 58; id += 1) BUILTIN_FORMATS[id] = "day";
 
-/** What a number format shows: `number`, `percent`, `day`, `month`, `year` or `time`. */
+/**
+ * What a number format shows: `number`, `percent`, `day`, `month` (a month name alone too),
+ * `year`, `time` (of day) or `elapsed` (`[h]:mm`, a length of time).
+ */
 export function formatKind(id, code) {
   if (code === undefined) return BUILTIN_FORMATS[id] ?? "number";
-  const shown = code
+  const written = code
     .split(";")[0]
     .replace(/"[^"]*"/g, "")
-    .replace(/\\./g, "")
-    .replace(/\[[^\]]*\]/g, "")
-    .toLowerCase();
+    .replace(/\\./g, "");
+  if (/\[(h+|m+|s+)\]/i.test(written)) return "elapsed";
+  const shown = written.replace(/\[[^\]]*\]/g, "").toLowerCase();
   if (shown.includes("%")) return "percent";
   if (/[dy]/.test(shown))
     return /d/.test(shown) ? "day" : /m/.test(shown) ? "month" : "year";
   if (/[hs]/.test(shown)) return "time";
+  if (/m/.test(shown)) return "month";
   return "number";
 }
 
@@ -233,6 +238,10 @@ const pad = (value, width = 2) => String(value).padStart(width, "0");
 
 /** A date serial as the sheet shows it. */
 export function serialText(serial, kind, date1904 = false) {
+  if (kind === "elapsed") {
+    const minutes = Math.round(Math.abs(serial) * 1440);
+    return `${serial < 0 ? "-" : ""}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  }
   if (kind === "time") {
     const minutes = Math.round((serial - Math.floor(serial)) * 1440) % 1440;
     return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
@@ -248,7 +257,12 @@ export function serialText(serial, kind, date1904 = false) {
   return kind === "month" ? month : `${month}-${pad(date.getUTCDate())}`;
 }
 
-const tidy = (value) => String(Number(value.toPrecision(15)));
+/** A number in digits: never with an exponent, which no column of numbers takes. */
+export const plainNumber = (value) =>
+  value.toLocaleString("en-US", {
+    useGrouping: false,
+    maximumSignificantDigits: 15,
+  });
 
 // ---------------------------------------------------------------- sheets
 
@@ -300,9 +314,9 @@ function readSheet(xml, shared, kinds, date1904) {
         const number = Number(value);
         const kind = kinds[Number(s ?? 0)] ?? "number";
         if (!Number.isFinite(number)) shown = decode(value);
-        else if (kind === "percent") shown = `${tidy(number * 100)}%`;
+        else if (kind === "percent") shown = `${plainNumber(number * 100)}%`;
         else if (kind !== "number") shown = serialText(number, kind, date1904);
-        else shown = tidy(number);
+        else shown = plainNumber(number);
       }
       if (shown !== "") cells[columnAt] = shown;
     }
@@ -352,7 +366,9 @@ export async function readXlsx(bytes) {
       byType("/sharedStrings") ?? `${folder}/sharedStrings.xml`,
     );
     const shared = [
-      ...bare(sharedXml ?? "").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g),
+      ...bare(sharedXml ?? "").matchAll(
+        /<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g,
+      ),
     ].map((match) => itemText(match[1] ?? ""));
     const kinds = styleKinds(
       await entryText(

@@ -19,7 +19,10 @@ export interface UploadFile {
   kind: "csv" | "xlsx";
   sheets: UploadSheet[];
   separator: UploadSeparator | null;
+  /** The decimal mark the separator suggests. */
   decimalComma: boolean;
+  /** Whether the values may show another decimal mark (a text file; never a workbook). */
+  detectDecimal: boolean;
   encoding: string | null;
   notOffered: number;
   error: string | null;
@@ -41,6 +44,10 @@ export interface UploadTableReport {
   rowsRead: number;
   columnsRead: number;
   columns: { label: string; type: ColumnType }[];
+  /** Whether numbers were read with a decimal comma. */
+  decimalComma: boolean;
+  /** Labels of number columns read with the other decimal mark. */
+  otherDecimal: string[];
   skipped: UploadSkipped;
   error: string | null;
 }
@@ -53,7 +60,6 @@ export interface UploadReport extends Partial<UploadTableReport> {
   sheet?: string | null;
   kind?: "csv" | "xlsx";
   separator?: UploadSeparator | null;
-  decimalComma?: boolean;
   encoding?: string | null;
   counts?: Partial<XlsxCounts>;
   notOffered?: number;
@@ -76,6 +82,7 @@ export declare function readDelimitedText(text: string): {
   grid: string[][];
   separator: UploadSeparator;
   decimalComma: boolean;
+  detectDecimal: boolean;
 };
 export declare function readUploadFile(
   name: string,
@@ -84,13 +91,18 @@ export declare function readUploadFile(
 export declare function firstFilledSheet(
   sheets: readonly UploadSheet[],
 ): number;
+export declare function decimalMarkOf(text: string): "comma" | "point" | null;
 export declare function normalizeNumber(
   text: string,
   decimalComma: boolean,
 ): string;
 export declare function buildTable(
   grid: readonly (readonly string[])[],
-  options?: { header?: "auto" | boolean; decimalComma?: boolean },
+  options?: {
+    header?: "auto" | boolean;
+    decimalComma?: boolean;
+    detectDecimal?: boolean;
+  },
 ): { table: UploadTable | null; report: UploadTableReport };
 export declare function uploadData(
   chart: Chart,

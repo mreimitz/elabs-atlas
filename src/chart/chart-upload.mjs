@@ -7,11 +7,15 @@
  *   refused with a plain sentence; anything else is text: UTF-8 (a BOM is dropped), UTF-16 with
  *   a BOM, or Windows-1252 when it is not UTF-8. The separator is found from the first lines
  *   (comma, semicolon or tab; a first line `sep=;` names it); quoted fields hold separators,
- *   line breaks and `""`. With a semicolon the decimal mark is the comma.
+ *   line breaks and `""`. The separator suggests the decimal mark (a comma with a semicolon);
+ *   `detectDecimal` says the values themselves may say otherwise.
  * - `buildTable(grid, options)`: one sheet as the chart's typed table and a report. Empty rows
  *   and columns are skipped, short lines above the table (a title) too; the first row names
  *   the columns unless it reads as data (`header: "auto"`), or as the author says. Numbers lose
- *   their grouping marks and take a decimal point; columns past `CHART_LIMITS.columns`, rows past
+ *   their grouping marks and take a decimal point. Which mark is the decimal one is read from
+ *   the values: a value that can be read one way only (`0.125`, `6,5`, `1.234,5`) is read that
+ *   way, and one that can be read two ways (`1.250`) as its column's other values, else as the
+ *   whole table's, else as the separator suggests. Columns past `CHART_LIMITS.columns`, rows past
  *   `CHART_LIMITS.rows` are skipped and texts are cut to their limit, each counted. The table is
  *   typed as pasted cells are (`parsePastedTable`).
  * - `uploadData(chart, table)`: the chart on the new table, in one edit. A column whose label
@@ -22,7 +26,7 @@
 import { CHART_LIMITS, COLUMN_KEY_PATTERN } from "../spec/chart-schema.mjs";
 import { serializeChart } from "../spec/chart-source.mjs";
 import { parsePastedTable, replaceData, setEncoding } from "./chart-edit.mjs";
-import { readXlsx } from "./chart-xlsx.mjs";
+import { plainNumber, readXlsx } from "./chart-xlsx.mjs";
 
 /** The largest file the Data view reads. */
 export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
@@ -146,6 +150,7 @@ export function readDelimitedText(source) {
     grid: parseDelimited(text, separator),
     separator,
     decimalComma: separator === ";",
+    detectDecimal: true,
   };
 }
 
@@ -166,6 +171,7 @@ export async function readUploadFile(name, bytes) {
     sheets: [],
     separator: null,
     decimalComma: false,
+    detectDecimal: false,
     encoding: null,
     notOffered: 0,
     error: null,
@@ -206,12 +212,14 @@ export async function readUploadFile(name, bytes) {
       error:
         "The file is not a CSV or Excel file. Atlas reads .csv, .tsv and .xlsx files.",
     };
-  const { grid, separator, decimalComma } = readDelimitedText(text);
+  const { grid, separator, decimalComma, detectDecimal } =
+    readDelimitedText(text);
   return {
     ...base,
     sheets: [{ name: null, grid, counts: {} }],
     separator,
     decimalComma,
+    detectDecimal,
     encoding,
   };
 }
@@ -229,15 +237,64 @@ export function firstFilledSheet(sheets) {
 const DATE = /^\d{4}-\d{2}(-\d{2})?$/;
 const NUMBER = /^[+-]?(\d+(\.\d+)?|\.\d+)%?$/;
 
+const SIGN_BODY_PERCENT = /^([+-]?)(.*?)(\s*%)?$/;
+
+/**
+ * The decimal mark a value can only have been written with: `"comma"`, `"point"`, or null when
+ * it has no mark, can be read both ways (`1.250`) or is not a number. A mark followed by other
+ * than three digits, or after a zero, more than three digits or nothing, is not a grouping mark.
+ */
+export function decimalMarkOf(text) {
+  const body = SIGN_BODY_PERCENT.exec(text)?.[2] ?? "";
+  for (const [mark, other, name, otherName] of [
+    [",", ".", "comma", "point"],
+    [".", ",", "point", "comma"],
+  ]) {
+    const m = `\\${mark}`;
+    const o = `\\${other}`;
+    // 1.234,5 or 1 234,5: the other mark, or a space, groups.
+    if (
+      new RegExp(
+        `^\\d{1,3}((${o}\\d{3})+|([\\s\\u00a0\\u202f]\\d{3})+)${m}\\d+$`,
+      ).test(body)
+    )
+      return name;
+    // 1,234,567: the mark groups.
+    if (new RegExp(`^[1-9]\\d{0,2}(${m}\\d{3}){2,}$`).test(body))
+      return otherName;
+    const single = new RegExp(`^(\\d*)${m}(\\d+)$`).exec(body);
+    if (single && (single[2].length !== 3 || !/^[1-9]\d{0,2}$/.test(single[1])))
+      return name;
+  }
+  return null;
+}
+
+/** The one mark the values of a column (or of a table) show, or null: none, or a tie. */
+function sharedMark(marks) {
+  let balance = 0;
+  for (const mark of marks) if (mark) balance += mark === "comma" ? 1 : -1;
+  return balance === 0 ? null : balance > 0 ? "comma" : "point";
+}
+
 /**
  * A number as text with a decimal point and no grouping marks, or the text as it was. With a
- * decimal comma `1.234,5` is `1234.5`; with a decimal point `1,234.5` is `1234.5`.
+ * decimal comma `1.234,5` is `1234.5`; with a decimal point `1,234.5` is `1234.5`. A value that
+ * can be read one way only is read that way, whatever `decimalComma` says. `1.5E+05`, as a
+ * spreadsheet writes a wide number into a CSV file, is `150000`.
  */
 export function normalizeNumber(text, decimalComma) {
-  const match = /^([+-]?)(.*?)(\s*%)?$/.exec(text);
+  const own = decimalMarkOf(text);
+  if (own) decimalComma = own === "comma";
+  const match = SIGN_BODY_PERCENT.exec(text);
   const sign = match?.[1] ?? "";
   const body = match?.[2] ?? "";
   const percent = match?.[3] ? "%" : "";
+  if (/^\d+([.,]\d+)?e[+-]\d{1,3}$/i.test(body)) {
+    const value = Number(body.replace(",", "."));
+    return Number.isFinite(value)
+      ? `${sign}${plainNumber(value)}${percent}`
+      : text;
+  }
   const group = decimalComma ? "[.\\s\\u00a0\\u202f]" : "[,\\s\\u00a0\\u202f]";
   const point = decimalComma ? "," : "\\.";
   const shape = new RegExp(
@@ -292,7 +349,7 @@ const quote = (cell) => `"${cell.replace(/"/g, '""')}"`;
  */
 export function buildTable(
   grid,
-  { header = "auto", decimalComma = false } = {},
+  { header = "auto", decimalComma = false, detectDecimal = false } = {},
 ) {
   const skipped = {
     emptyRows: 0,
@@ -309,6 +366,8 @@ export function buildTable(
     rowsRead: 0,
     columnsRead: 0,
     columns: [],
+    decimalComma,
+    otherDecimal: [],
     skipped,
     error: null,
   };
@@ -353,8 +412,19 @@ export function buildTable(
   rows = rows.filter((row) => filled(row) > 0);
   skipped.rowsOnlyInSkippedColumns = before - rows.length;
 
+  // Numbers of an Excel sheet come with a decimal point; only a text file's are in question.
+  const marks = keep.map((_, index) =>
+    detectDecimal
+      ? sharedMark(rows.map((row) => decimalMarkOf(row[index])))
+      : null,
+  );
+  const tableMark = sharedMark(marks);
+  if (tableMark) report.decimalComma = tableMark === "comma";
+  const commas = marks.map((mark) =>
+    mark ? mark === "comma" : report.decimalComma,
+  );
   const typed = rows.map((row) =>
-    row.map((cell) => normalizeNumber(cell, decimalComma)),
+    row.map((cell, index) => normalizeNumber(cell, commas[index])),
   );
   const looksLikeData = firstRowIsData(typed);
   report.headerFound = !looksLikeData;
@@ -387,6 +457,12 @@ export function buildTable(
     label: column.label,
     type: column.type,
   }));
+  report.otherDecimal = table.columns
+    .filter(
+      (column, index) =>
+        column.type === "number" && commas[index] !== report.decimalComma,
+    )
+    .map((column) => column.label);
   return { table, report };
 }
 
@@ -491,8 +567,7 @@ const TYPE_WORDS = { number: "number", date: "date", text: "text" };
 
 /**
  * The report in words: `{ summary, details }`. `report` holds what `buildTable` reports plus
- * `fileName`, `sheet` (a sheet's name or null), `kind`, `separator`, `decimalComma`,
- * `encoding`, `counts` (the sheet's own) and `notOffered`.
+ * `fileName`, `sheet` (a sheet's name or null), `kind`, `separator`, `encoding`, `counts` (the sheet's own) and `notOffered`.
  */
 export function uploadReportLines(report) {
   const from =
@@ -504,11 +579,15 @@ export function uploadReportLines(report) {
   const how = [];
   if (report.separator)
     how.push(
-      `${SEPARATORS[report.separator][0].toUpperCase()}${SEPARATORS[report.separator].slice(1)} separated${report.decimalComma ? ", decimal comma" : ""}`,
+      `${SEPARATORS[report.separator][0].toUpperCase()}${SEPARATORS[report.separator].slice(1)} separated${report.decimalComma ? ", decimal comma" : report.separator === ";" ? ", decimal point" : ""}`,
     );
   if (report.encoding && report.encoding !== "UTF-8")
     how.push(`read as ${report.encoding} text`);
   if (how.length > 0) details.push(`${how.join("; ")}.`);
+  if (report.otherDecimal?.length > 0)
+    details.push(
+      `Read with a decimal ${report.decimalComma ? "point" : "comma"} instead: ${report.otherDecimal.join(", ")}.`,
+    );
   if (report.header)
     details.push(
       report.headerFound

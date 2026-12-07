@@ -23,7 +23,7 @@ export interface XlsxBook {
   error: string | null;
 }
 export type XlsxFormatKind =
-  "number" | "percent" | "day" | "month" | "year" | "time";
+  "number" | "percent" | "day" | "month" | "year" | "time" | "elapsed";
 
 export declare function formatKind(id: number, code?: string): XlsxFormatKind;
 export declare function serialText(
@@ -31,4 +31,5 @@ export declare function serialText(
   kind: Exclude<XlsxFormatKind, "number" | "percent">,
   date1904?: boolean,
 ): string;
+export declare function plainNumber(value: number): string;
 export declare function readXlsx(bytes: Uint8Array): Promise<XlsxBook>;

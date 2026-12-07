@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Map charts"
 description: "A filled map is a chart form: regions coloured by a value in steps or a continuous scale, with optional sized symbols, place labels, an inset, emphasis of regions and notes, joined to the data by a region code or name with unmatched rows listed."
 tags: ["roadmap", "DG-566"]
-timestamp: "2026-12-07T19:05:00Z"
-status: "planned"
+timestamp: "2026-12-07T23:12:42Z"
+status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
 ---

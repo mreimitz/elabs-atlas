@@ -8,7 +8,8 @@
  *   the axis pinned to the model's scale. The marks (reference line, its shade and label,
  *   ranges, notes) are drawn here inside the chart's plot, because the library's own reference
  *   line cannot put its label under the line.
- * - a form the library's general drawing takes: `AutoChart`.
+ * - a form the library's general drawing takes: `AutoChart`; lying bars are put together here
+ *   from the library's bar parts, because its general drawing gives them no value axis.
  * - any other form: a quiet "not drawn yet" state.
  *
  * Hover (form `line`): the pointer snaps to the nearest point on x; a hairline and a dot mark
@@ -41,6 +42,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -49,17 +51,27 @@ import {
 } from "react";
 import {
   AutoChart,
+  Bar,
+  BarChart,
+  BarValueAxis,
+  BarYAxis,
+  ChartAnnotations,
   ChartConfigProvider,
+  ChartTooltip,
   Grid,
   HaloText,
   Line,
   LineChart,
+  resolvePalette,
   StaticChartPreviewProvider,
   useChart,
   XAxis,
   YAxis,
   type ChartSpec,
   type ChartHoverCategory,
+  type ChartAnnotation,
+  type ChartSelectionStatesResolver,
+  type ChartSeriesSpec,
   type ChartSpecAnnotation,
   type ChartType,
 } from "@elabs-ai/components-charts";
@@ -755,6 +767,82 @@ function barIndexAt(
   return Math.floor((lying ? down : across) * count);
 }
 
+/** The gap between the bars of one x value, in pixels, where there is room for it. */
+const BAR_GAP = 4;
+/**
+ * That gap when `length` pixels hold `count` x values of `series` bars each: never more than a
+ * quarter of a bar's share. The library keeps its 4 px however little room there is, and bars
+ * with less than that between them are not drawn at all.
+ */
+const barGap = (length: number, count: number, series: number) =>
+  Math.min(BAR_GAP, length / Math.max(1, count) / (4 * Math.max(1, series)));
+
+/**
+ * Lying bars, from the same parts and the same spec as the general drawing's bars, with the
+ * value axis under them. Their values run along x and their names along y.
+ */
+function LyingBars({
+  spec,
+  plotHeight,
+  selectionStates,
+}: {
+  spec: ChartSpec;
+  plotHeight: number;
+  /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
+  selectionStates?: ChartSelectionStatesResolver;
+}) {
+  const series = spec.series as ChartSeriesSpec[];
+  const palette = resolvePalette("categorical", series.length, {
+    explicit: true,
+  });
+  const { axes, comparison, currency, valueFormat } = spec;
+  const groupGap = barGap(plotHeight, spec.data.length, series.length);
+  return (
+    <BarChart
+      data={spec.data}
+      xDataKey={spec.x}
+      orientation="horizontal"
+      plotHeight={plotHeight}
+      legend={spec.legend ?? series.length > 1}
+      accessibleDescription={spec.description}
+      selectionStates={selectionStates}
+      dimExcluded={selectionStates ? false : undefined}
+      sort={spec.sort as ComponentProps<typeof BarChart>["sort"]}
+      groupBy={spec.groupBy}
+      colorBy={spec.colorBy}
+      comparison={
+        comparison && { key: comparison.key, label: comparison.label }
+      }
+      comparisonLabel={spec.labels?.comparison}
+    >
+      <Grid horizontal={false} vertical mode={axes?.y?.gridMode} />
+      {series.map((item, index) => (
+        <Bar
+          key={item.key}
+          dataKey={item.key}
+          name={item.label}
+          fill={item.color ?? palette[index]}
+          groupGap={groupGap}
+          lineCap="round"
+        />
+      ))}
+      <BarYAxis title={axes?.x?.title} />
+      <BarValueAxis
+        title={axes?.y?.title}
+        valueFormat={
+          valueFormat === "currency" && currency
+            ? { style: "currency", abbreviate: "auto", currency }
+            : valueFormat
+        }
+      />
+      {spec.annotations?.length ? (
+        <ChartAnnotations annotations={spec.annotations as ChartAnnotation[]} />
+      ) : null}
+      <ChartTooltip />
+    </BarChart>
+  );
+}
+
 /** The chart through the library's general drawing: one chart, every series. */
 function AutoDrawing({
   model,
@@ -781,28 +869,22 @@ function AutoDrawing({
     [panel],
   );
   const spec = useMemo<ChartSpec>(() => {
+    // Lying bars have their values along x and their names along y.
+    const across = (axis: "x" | "y") => (axis === "y") !== model.form.lying;
     const annotations: ChartSpecAnnotation[] = [
       ...panel.marks.referenceLines.map((line): ChartSpecAnnotation => ({
         kind: "line",
-        y: line.value,
+        ...(across("y") ? { y: line.value } : { x: line.value }),
         label: line.text || undefined,
         style: "dashed",
       })),
-      ...panel.marks.ranges.map((range): ChartSpecAnnotation =>
-        range.axis === "y"
-          ? {
-              kind: "range",
-              y1: range.from,
-              y2: range.to,
-              label: range.label || undefined,
-            }
-          : {
-              kind: "range",
-              x1: range.from,
-              x2: range.to,
-              label: range.label || undefined,
-            },
-      ),
+      ...panel.marks.ranges.map((range): ChartSpecAnnotation => ({
+        kind: "range",
+        ...(across(range.axis)
+          ? { y1: range.from, y2: range.to }
+          : { x1: range.from, x2: range.to }),
+        label: range.label || undefined,
+      })),
     ];
     return {
       // The drawing options first: what the chart format itself says always wins.
@@ -860,7 +942,7 @@ function AutoDrawing({
       event.currentTarget,
       event,
       plot.x.values.length,
-      spec.orientation === "horizontal",
+      model.form.lying,
     );
     setHover(
       index < 0
@@ -872,6 +954,8 @@ function AutoDrawing({
           },
     );
   };
+  // A new encoding draws a new chart: the library keeps an axis across data changes.
+  const drawingKey = `${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (
@@ -897,14 +981,22 @@ function AutoDrawing({
     >
       <p className="sr-only">{panel.description}</p>
       <ChartConfigProvider value={WIDE_FURNITURE}>
-        <AutoChart
-          {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
-          {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
-          // A new encoding draws a new chart: the library keeps an axis across data changes.
-          key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
-          spec={spec}
-          plotHeight={drawnHeight(model)}
-        />
+        {model.form.lying ? (
+          <LyingBars
+            key={drawingKey}
+            spec={spec}
+            plotHeight={drawnHeight(model)}
+            selectionStates={linksBars ? selectionStates : undefined}
+          />
+        ) : (
+          <AutoChart
+            {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
+            {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
+            key={drawingKey}
+            spec={spec}
+            plotHeight={drawnHeight(model)}
+          />
+        )}
       </ChartConfigProvider>
     </div>
   );

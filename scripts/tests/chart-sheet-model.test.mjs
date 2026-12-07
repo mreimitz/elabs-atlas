@@ -521,6 +521,7 @@ test("a form the library draws is one chart, never panels", () => {
     mode: "auto",
     draws: "area",
     stacked: true,
+    lying: false,
     design: {},
     // DG-555: both axes have options of their own, so a selection can name them.
     axes: ["value", "category"],

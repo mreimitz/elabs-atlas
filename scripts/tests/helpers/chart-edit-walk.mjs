@@ -425,6 +425,15 @@ async function runSettings(
       timeout: 60000,
     }),
   );
+  await verify(
+    `${who}: the bars lie, with numbers on the axis under them`,
+    async () => {
+      const axis = view.locator(
+        '[data-part="chart-auto"] [data-slot="bar-value-axis"]',
+      );
+      await expect(axis).toContainText(/0.*[4-8]/, { timeout: 15000 });
+    },
+  );
   const toggle = author.locator('[data-slot="managed-document-edit"]');
   await toggle.click();
   const editor = author.locator(

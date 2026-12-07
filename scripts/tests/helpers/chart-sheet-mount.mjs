@@ -1,0 +1,115 @@
+/**
+ * DG-562: a chart sheet mounted in the test DOM at a given width, so a test can read what the
+ * chart library drew. The test DOM has no layout: every box reports the width asked for.
+ */
+import assert from "node:assert/strict";
+import { after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { loadChart } from "../../../src/spec/chart-source.mjs";
+import { installDom } from "./story-studio-dom.mjs";
+import { ssrTestServer } from "./vite-server.mjs";
+
+installDom();
+// The test DOM has no layout: every box is as wide as the place the chart stands in.
+let measured = 342;
+const HEIGHT = 260;
+window.Element.prototype.getBoundingClientRect = () =>
+  new window.DOMRect(0, 0, measured, HEIGHT);
+for (const [name, size] of [
+  ["offsetWidth", () => measured],
+  ["offsetHeight", () => HEIGHT],
+])
+  Object.defineProperty(window.HTMLElement.prototype, name, {
+    configurable: true,
+    get: size,
+  });
+window.SVGElement.prototype.getTotalLength = () => measured;
+window.SVGElement.prototype.getPointAtLength = () => ({ x: 0, y: 0 });
+globalThis.ResizeObserver = class {
+  constructor(report) {
+    this.report = report;
+  }
+  observe(target) {
+    const contentRect = target.getBoundingClientRect();
+    setTimeout(() => this.report([{ target, contentRect }], this), 0);
+  }
+  unobserve() {}
+  disconnect() {}
+};
+window.ResizeObserver = globalThis.ResizeObserver;
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const server = await ssrTestServer(root, {
+  ssr: { noExternal: [/components-charts/, /@visx/] },
+  plugins: [
+    {
+      name: "no-css",
+      enforce: "pre",
+      resolveId: (id) => (id.endsWith(".css") ? "\0empty-css" : null),
+      load: (id) => (id === "\0empty-css" ? "export default ''" : null),
+    },
+  ],
+});
+after(() => server.close());
+const { ChartSheet } = await server.ssrLoadModule(
+  `${root}src/chart/chart-sheet.tsx`,
+);
+// The sheet loads its plot on its own: loaded here, no test waits for the chart library.
+await server.ssrLoadModule(`${root}src/chart/chart-sheet-plot.tsx`);
+const { act, createElement: h } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { ThemeProvider } = await import("@elabs-ai/components-tokens");
+
+/** The chart of a source given as an object; fails on a source that does not load. */
+export function chartFrom(source) {
+  const { chart, diagnostics } = loadChart(JSON.stringify(source));
+  assert.ok(chart, JSON.stringify(diagnostics));
+  return chart;
+}
+
+/** Mounts the sheet at a width, hands `read` the library's drawing in it, and takes it down. */
+export async function readDrawing(chart, width, read) {
+  measured = width;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  try {
+    await act(async () =>
+      mounted.render(
+        h(
+          ThemeProvider,
+          null,
+          h(ChartSheet, {
+            chart,
+            stepId: null,
+            width: width < 480 ? "phone" : "full",
+          }),
+        ),
+      ),
+    );
+    const pause = () => act(() => new Promise((done) => setTimeout(done, 60)));
+    for (let tries = 0; tries < 200; tries += 1) {
+      if (host.querySelector('[data-part="chart-auto"] svg')) break;
+      await pause();
+    }
+    await pause();
+    const drawing = host.querySelector('[data-part="chart-auto"]');
+    assert.ok(drawing, `${chart.form} is drawn by the chart library`);
+    assert.ok(drawing.querySelector("svg"), `${chart.form} has a plot`);
+    return read(drawing);
+  } finally {
+    await act(async () => mounted.unmount());
+    host.remove();
+  }
+}
+
+const WHOLE_NUMBER = /^\d+$/;
+
+/** The texts in a drawing that are whole numbers on their own: what an axis writes. */
+export const numbersIn = (root) =>
+  [...root.querySelectorAll("*")]
+    .filter((node) => node.childElementCount === 0)
+    .filter((node) => !node.closest(".sr-only"))
+    .map((node) => node.textContent.trim())
+    .filter((text) => WHOLE_NUMBER.test(text))
+    .map(Number);

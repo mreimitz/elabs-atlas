@@ -162,6 +162,8 @@ export interface ChartSheetModel {
     /** The library chart type that draws the form, when one does. */
     draws: string | null;
     stacked: boolean;
+    /** Bars drawn from left to right, their names down the side. */
+    lying: boolean;
     /**
      * The drawing options of the chart's `design` that its form reads, as fields of the chart
      * library's spec (chart-design-options.mjs); empty when it sets none.

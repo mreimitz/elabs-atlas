@@ -600,6 +600,8 @@ export function chartSheetModel(chart, options = {}) {
       mode,
       draws: form?.draws ?? null,
       stacked: chart.form.startsWith("stacked-"),
+      // `bars` lie, every other bar form stands (docs/chart-format.md).
+      lying: chart.form === "bars",
       // The drawing options of `design` the form reads (chart-design-options.mjs).
       design: designSpec(chart),
       // The axes with options of their own, which a selection can name (library drawings only).

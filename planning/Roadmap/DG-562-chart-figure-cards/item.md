@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T02:33:00Z"
+timestamp: "2026-12-07T03:08:00Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -88,3 +88,12 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - Known limits: bars follow the pointer but not the keyboard; sorted bars follow but do not lead; bars grouped by a column and drawings other than line, area, stream and bars take no part in the shared pointing. The third colour of the neutral theme is a grey, close to the grey of a highlight.
   - Proof: `scripts/tests/chart-linked.test.mjs` (12 tests) plus new tests in `chart-edit` and `chart-checks`. Eight single changes to the new rules in `chart-linked.mjs` and `chart-sheet-model.mjs` each made a test fail, and the code was restored after each; two of them were caught only after a test was added. The other changed files had no such trial. `chartCreateWalk` and `chartPlaceWalk` passed on the hosted server; `chartEditWalk`, with the new linked-parts section, failed once and passed on a rerun by itself. Between the two runs only the walk changed: it now keeps moving the pointer, because a pointer that moves in right after loading and then lies still is missed until its next movement. The database suite `managed-chart` passed (11 tests).
   - Not checked: touch, a real screen reader, the highlight in the dark theme, and anything on top of the current main.
+- 2026-12-07: Three faults in bar charts fixed, each in its own commit on 390c18b4a. The drawing of all three came with 2c33aed22 (DG-555), which is in main.
+  - On a narrow place the value axis of bar and area charts had no numbers (ceff18545).
+  - A chart of the form `bars` was drawn standing, although docs/chart-format.md says its bars lie. They now lie, with the value axis under them and reference lines upright (5ca4b8133).
+  - With many x values and several series, unstacked bars vanished: the chart library keeps 4 px between the bars of one x value however little room there is. The gap now follows the width or height the chart really has (b54c221e5).
+  - Product call (chart track): only `bars` lies, also as the form of a part. `ranked-bars`, `grouped-bars` and `bars-against-reference` stay standing, because the format promises nothing else and stored charts keep their look.
+  - Product call (chart track): compared patching the library's general drawing with putting unstacked bars together from its exported parts. Chosen: the parts, one drawing for both directions. Stacked bars have no gap between series and stay with the general drawing.
+  - Known limit, for milestone 5: 30 rows of three series draw lying bars about 1 px thick and write only every third name. The chart does not grow with its rows.
+  - Known limit of milestone 4, for readers as well as in the walk: a pointer that moves into a chart right after it has loaded and then lies still is missed until its next movement.
+  - Proof: `chart-narrow-axis` and `chart-lying-bars` (9 tests together) mount the sheet and read what the library drew; each fix's test failed with that fix reverted. The chart unit tests (496) and `chartEditWalk`, `chartCreateWalk` and `chartPlaceWalk` passed on b54c221e5. Not checked: touch, a real screen reader, and anything on top of the current main.

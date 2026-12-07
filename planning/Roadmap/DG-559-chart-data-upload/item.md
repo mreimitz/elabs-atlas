@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart data: file upload and column roles"
 description: "Authors bring data by uploading a CSV or Excel file as well as by pasting; the grid shows each column's type and role, lets the author set what goes across, what is a series, what colours and what sizes, set formats and language, and add a computed column. Data is stored and versioned with the chart."
 tags: ["roadmap", "DG-559"]
-timestamp: "2026-12-06T18:00:00Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -28,7 +28,7 @@ Owner decision 2026-12-05: paste and file upload in the first release. Clear col
 
 ## Dependencies
 
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

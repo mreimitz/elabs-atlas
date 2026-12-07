@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Map charts"
 description: "A filled map is a chart form: regions coloured by a value in steps or a continuous scale, with optional sized symbols, place labels, an inset, emphasis of regions and notes, joined to the data by a region code or name with unmatched rows listed."
 tags: ["roadmap", "DG-566"]
-timestamp: "2026-12-05T16:04:01Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "planned"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -29,7 +29,7 @@ The owner named the filled map in the complexity yardstick. Where something happ
 
 ## Dependencies
 
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

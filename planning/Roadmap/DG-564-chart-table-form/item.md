@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table charts: rows with small charts in cells"
 description: "A table is a chart form: one row per item, with columns that show text, numbers, a change with direction, a bar, a small line, a target bar and a status, with sorting fixed by the author, row emphasis and the same frame, notes and walkthrough as any chart."
 tags: ["roadmap", "DG-564"]
-timestamp: "2026-12-05T16:03:57Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "planned"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -27,7 +27,7 @@ The scorecard pattern in the owner's yardstick is a table of small charts. Witho
 
 ## Dependencies
 
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

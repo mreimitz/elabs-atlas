@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Editing on the chart"
 description: "Clicking a part of the chart is the main way to edit it: series, axes, headline, description, notes, ranges and markers are selected on the chart, get a small toolbar beside them, and can be dragged; notes and ranges are added with a tool or a double-click, and the period shown is dragged on a bar under the chart."
 tags: ["roadmap", "DG-556"]
-timestamp: "2026-12-05T15:40:26Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "planned"
 depends_on: ["DG-555"]
 mcp: "n/a: editing gestures only; the stored fields they write are covered by the chart asset kind's MCP tools"
@@ -29,7 +29,7 @@ Owner decision 2026-12-05: clicking the chart comes first and the settings panel
 
 ## Dependencies
 
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-02T13:36:56Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "current"
 ---
 
@@ -1119,6 +1119,21 @@ Completed 2026-12-02. Roadmap item: [DG-526](/Roadmap/completed/DG-526-add-node-
 **Where the code lives:**
 
 - `src/interaction/element-edit-modal.tsx`
+
+### DG-555 — Chart workbench
+
+Completed 2026-12-07. Roadmap item: [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md).
+
+**Shipped:** Charts have their own editor inside Atlas: the Create dialog starts from the reader's question and shows illustrated chart forms; the chart stands on a sheet with its settings beside it, following what is selected; Chart, Data and Source views; undo and redo; previews for text column and phone, light and dark, and colour vision. Hosted proof 2026-12-07 at e16509163 (main 0d69d7c06 plus two chart fixes): walk steps chartCreateWalk and chartEditWalk, 122 of 122 checks.
+
+**Planned vs delivered:** The old chart dialog was to be removed here and was not. A chart written directly in a document is still edited in the old dialog, because it is the only visual editor for those charts. Its removal, with the generic chart form, moved to DG-557 after the conversion (product call 2026-12-07).; The editor leaves out some options of the chart library; each is listed with its reason in the item's log.
+
+**Known gaps:** Two chart editors exist until DG-557: the new one for chart assets, the old dialog for charts written directly in a document.; No editor for the range of an axis.; A document's area chart set to percent is drawn as amounts (DG-576); on a threshold card the marker touches the value above it.; A stream chart keeps the empty space where its value axis was.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/managed/charts/`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-07T09:20:00Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "review"
 ---
 
@@ -360,7 +360,7 @@ stories with them, and use the full breadth of the library and the public galler
 ## Proposed delivery order
 
 1. [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md): The chart asset kind: format, server, reader, permissions, history, MCP.
-2. [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md): The workbench core: story-first start, illustrated forms, large canvas, settings, data
+2. [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md): The workbench core: story-first start, illustrated forms, large canvas, settings, data
    drawer, undo.
 3. [DG-556](/Roadmap/DG-556-chart-on-chart-editing/item.md): On-chart editing: select, toolbar, drag, notes, ranges, markers, period bar.
 4. [DG-557](/Roadmap/DG-557-chart-conversion/item.md): One-time conversion of every existing chart, after items 1 and 2.

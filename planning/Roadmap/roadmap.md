@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T09:37:14Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "active"
 ---
 
@@ -97,7 +97,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
 * [DG-554-chart-asset-kind](DG-554-chart-asset-kind/item.md) — Chart asset kind · `active`
-* [DG-555-chart-workbench-core](DG-555-chart-workbench-core/item.md) — Chart workbench · `active`
 * [DG-556-chart-on-chart-editing](DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
 * [DG-558-chart-walkthrough](DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `planned`
@@ -562,6 +561,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
+* [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

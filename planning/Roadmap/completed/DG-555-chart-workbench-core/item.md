@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Chart workbench"
 description: "A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable."
 tags: ["roadmap", "DG-555"]
-timestamp: "2026-12-07T10:15:00Z"
-status: "active"
+timestamp: "2026-12-07T10:37:17Z"
+status: "done"
 depends_on: ["DG-554"]
 mcp: "in-item"
 ---
@@ -25,7 +25,7 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
 - [x] Editor shell drawn through the shared asset bar and right inspector: the chart on a sheet at reading width; full-width, text-column and phone previews; light and dark; colour-blind check; undo and redo across every change; Done is the only accent-filled control
 - [x] Settings cover every library option the form draws from (options left out are listed with their reason in the log; an axis range editor is a follow-up item) and follow the selection: nothing selected shows the chart's settings, a selected thing on the chart shows only its own; rarely used options behind More, search finds any option; only applicable options show; no setting needs text editing
 - [x] Data view (a view switch in the bar): typed grid, paste, edit cells, swap rows and columns; the chart redraws on every edit; Source view shows the chart as text
-- [ ] The old chart dialog and the generic chart form are removed; hosted browser proof covers creating and editing a chart
+- [x] Hosted browser proof covers creating a chart, editing it, saving it and reloading it (reworded 2026-12-07: the removal of the old chart dialog and the generic chart form moved to DG-557)
 
 ## Dependencies
 
@@ -53,3 +53,5 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
     - Atlas patch: with `offset: "none"`, return `yScale` when its domain contains the stack's range; otherwise keep the old scale.
     - Better in the package: let the value axis take its automatic domain from the stack, for every offset that has a readable axis, and draw bands and axis on one scale.
     - Also seen: `AutoChart` does not pass the series name to `Scatter`, and the read-out of an area's data point uses the field instead of the series' name.
+- 2026-12-07: Product call 2026-12-07 (elabs-atlas-4b): the removal of the old chart dialog and the generic chart form moves from DG-555 to DG-557. The two items waited on each other: the dialog is the only visual editor for a chart written directly in a document, so it can go only after those charts are converted, and the conversion depends on DG-555. Until then a chart written directly in a document is still edited in the old dialog.
+  - Proof for the reworded milestone: `chartCreateWalk` and `chartEditWalk` ran together on the hosted test server at e16509163, 122 of 122 checks. That commit is main 0d69d7c06 plus the stream chart fix (a2c024876) and the MCP chart tool fix (e16509163).

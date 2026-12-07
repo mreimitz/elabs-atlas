@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart checks"
 description: "The workbench checks a chart as it is made and says in plain words what to fix: unreadable on a phone, colours that cannot be told apart, no description for screen readers, no source, a truncated axis that exaggerates, too many series, and a form that does not fit the data."
 tags: ["roadmap", "DG-561"]
-timestamp: "2026-12-07T09:30:00Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -27,7 +27,7 @@ Enterprise charts must be trustworthy and accessible without a specialist review
 
 ## Dependencies
 
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

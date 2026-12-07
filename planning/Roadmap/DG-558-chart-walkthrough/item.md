@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart walkthrough and Story scene"
 description: "A chart carries one ordered walkthrough: each step saves which series are visible or in focus, the period shown, which notes, ranges and analytics appear, plus a title and narration. Steps animate from one to the next and play in the chart reader, as a scene in a Story, and as click-through in a document."
 tags: ["roadmap", "DG-558"]
-timestamp: "2026-12-05T15:40:29Z"
+timestamp: "2026-12-07T10:37:17Z"
 status: "planned"
 depends_on: ["DG-554", "DG-555"]
 mcp: "in-item"
@@ -30,7 +30,7 @@ Diagrams and illustrations have walkthroughs and charts do not. A chart that is 
 ## Dependencies
 
 - [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md)
-- [DG-555](/Roadmap/DG-555-chart-workbench-core/item.md)
+- [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research
 

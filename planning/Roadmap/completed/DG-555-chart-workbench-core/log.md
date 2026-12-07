@@ -1,5 +1,9 @@
 # Chart workbench Update Log
 
+## 2026-12-07
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-03. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-12-06
 
 * **Started stacked**: owner 2026-12-06: dependent items may start stacked before DG-554 retires. Part A (the editor on the chart's page, milestones 2 to 4) and part B (the Create dialog's Chart step and placing a chart from a document, milestones 1 and 5) are built in parallel.

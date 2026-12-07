@@ -100,6 +100,24 @@ const MAX_OUTSIDE = 200;
 // DG-315: the kinds a folder publication copies along from outside the
 // folder (`alongParts`), as an approval does (review-services.mjs).
 const ALONG = new Set(["doc", "diagram", "component", "image"]);
+
+/**
+ * Owner decision 2026-12-05 (DG-546): only a person publishes a story design.
+ * Its Public copy is the design every story may then name, so `create` (at
+ * once) and `approve` refuse one for a caller that passes `designsByPerson`:
+ * the /mcp tools, never the HTTP routes. Filing a request stays open, and so
+ * does continuing a publication a person started or approved.
+ */
+export class DesignNeedsPersonError extends StoreError {
+  constructor() {
+    super("conflict");
+    this.name = "DesignNeedsPersonError";
+  }
+}
+/** A story design this item creates or updates in Public. */
+export const changesDesign = ({ kind, action }) =>
+  kind === "story-template" && action !== "unchanged";
+
 const OPERATION = "folder-publication.approve";
 /** `landing` of a publication that creates a hidden Public folder. */
 const NEW_HIDDEN = Symbol("new hidden Public folder");
@@ -663,7 +681,12 @@ export function createFolderPublicationServices(config) {
     tx,
     actor,
     state,
-    { sourceFolderId, destinationFolderId, access = "everyone" },
+    {
+      sourceFolderId,
+      destinationFolderId,
+      access = "everyone",
+      designsByPerson = false,
+    },
   ) {
     const fp = tx.folderPublications;
     await readable(tx, actor, state, "folder.read", {
@@ -858,6 +881,9 @@ export function createFolderPublicationServices(config) {
     // the folder to its title; its blocker says why.
     const eligible = [],
       leftOut = new Map();
+    // `designsByPerson`: a story design that publishing at once would create
+    // or update is left out like a refused kind, and counted.
+    let heldDesigns = 0;
     for (const d of documents) {
       const copy = copies.get(d.id) ?? null,
         folderRow = folderRows.get(d.folderId),
@@ -896,6 +922,20 @@ export function createFolderPublicationServices(config) {
       // one (owner decision 2026-12-02); the person renames it first.
       else if (titleTooLong(d.title) || titleTooLong(copy?.title))
         blocker = { code: TITLE_TOO_LONG_RULE, ...named };
+      const action = !copy
+        ? "create"
+        : copy.publishedSourceRevisionId === d.headRevisionId
+          ? "unchanged"
+          : "update";
+      if (
+        !blocker &&
+        designsByPerson &&
+        mode === "direct" &&
+        changesDesign({ kind: d.kind, action })
+      ) {
+        blocker = { code: "refused-kind", ...named };
+        heldDesigns += 1;
+      }
       if (blocker) {
         blockers.push(blocker);
         // A `uses-left-out` blocker quotes this title: its shown form.
@@ -907,11 +947,7 @@ export function createFolderPublicationServices(config) {
         sourceRevisionId: d.headRevisionId,
         sourceFolderId: d.folderId,
         publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-        action: !copy
-          ? "create"
-          : copy.publishedSourceRevisionId === d.headRevisionId
-            ? "unchanged"
-            : "update",
+        action,
         kind: d.kind,
         title: d.title,
         copy,
@@ -1017,6 +1053,7 @@ export function createFolderPublicationServices(config) {
         };
       }),
       leftOut: leftOut.size,
+      heldDesigns,
       rows: { folders, items: ordered, twins },
     };
   }
@@ -1940,7 +1977,7 @@ export function createFolderPublicationServices(config) {
   }
 
   async function create(args) {
-    closedInput(args, ["actor", "input", "requestId"]);
+    closedInput(args, ["actor", "input", "requestId", "designsByPerson"]);
     const started = callStart();
     const { actor, requestId } = args,
       input = validateRequest("CreateFolderPublication", args.input);
@@ -1954,6 +1991,7 @@ export function createFolderPublicationServices(config) {
       sourceFolderId: input.sourceFolderId,
       destinationFolderId: input.destinationFolderId,
       access: input.access,
+      designsByPerson: args.designsByPerson === true,
     };
     // Owner request 2026-11-06: `leaveOut` publishes the rest when every
     // blocker names a document left out; otherwise any blocker refuses.
@@ -1961,8 +1999,18 @@ export function createFolderPublicationServices(config) {
       if (
         p.blockers.length &&
         !(input.leaveOut === true && p.blockers.every((b) => b.documentId))
-      )
+      ) {
+        // A blocker of the whole folder (an open request, too many
+        // documents) is the first thing to solve: it stays the plain one.
+        if (
+          p.heldDesigns &&
+          p.blockers.every(
+            (b) => b.documentId || b.code === "nothing-to-publish",
+          )
+        )
+          throw new DesignNeedsPersonError();
         throw new StoreError("conflict");
+      }
     };
     // DG-341: plan and read the snapshot's sources in an ordinary read, hash
     // them outside any transaction, then plan again under the policy lock
@@ -2073,6 +2121,7 @@ export function createFolderPublicationServices(config) {
       "ifMatch",
       "idempotencyKey",
       "requestId",
+      "designsByPerson",
     ]);
     const { actor, folderPublicationId, ifMatch, idempotencyKey, requestId } =
         args,
@@ -2177,6 +2226,10 @@ export function createFolderPublicationServices(config) {
           id: pub.id,
           lockedVersion: String(pub.version),
         });
+        // The items are the request's snapshot: no later change of the
+        // folder adds a design to them.
+        if (args.designsByPerson === true && pub.items.some(changesDesign))
+          throw new DesignNeedsPersonError();
         const decided = await batchInTx(tx, actor, state, pub, nextBatch(pub), {
           comment: input.comment,
           requestId,

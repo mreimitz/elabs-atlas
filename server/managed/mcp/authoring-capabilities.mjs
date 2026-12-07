@@ -40,7 +40,9 @@ import { inputObject } from "./schemas.mjs";
 // 4.43.0: DG-546 (design verbs read and write for every design draft and section design
 // owners; find takes the design kinds; proposal_approve refuses a design).
 // 4.44.0: DG-571 (the Basic family's document design print roles).
-export const MCP_CONTRACT_VERSION = "4.44.0";
+// 4.45.0: folder_publish (at once) and folder_publication_approve leave a new or changed
+// story design to a person; folder_publish_preview answers needsPerson.
+export const MCP_CONTRACT_VERSION = "4.45.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

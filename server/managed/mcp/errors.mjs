@@ -210,6 +210,25 @@ export class DocumentReadOnlyError extends ToolArgumentError {
 }
 
 /**
+ * Owner decision 2026-12-05 (DG-546): a folder publication that would create
+ * or update a story design is published by a person in Atlas. An argument
+ * refusal like a design proposal's approval, raised with nothing written.
+ */
+export class FolderDesignError extends ToolArgumentError {
+  constructor({ approving = false } = {}) {
+    super([
+      approving
+        ? "This folder publication contains a story design: a person approves it in Atlas."
+        : "This folder contains a story design: a person publishes it in Atlas, or publish the folder without it (leaveOut: true).",
+    ]);
+    this.name = "FolderDesignError";
+    this.hint = approving
+      ? 'Nothing was published. Only a person publishes a new or changed story design: ask them to approve this request in Atlas. folder_publication_get lists its items (kind "story-template").'
+      : "Nothing was published. Only a person publishes a new or changed story design: ask them to publish the folder in Atlas, or, when they agree, call folder_publish again with leaveOut: true, which leaves out the designs and every document the preview's blockers name. folder_publish_preview names the designs in needsPerson.";
+  }
+}
+
+/**
  * A request larger than the tool's own limit (the equivalent HTTP route's
  * body limit plus the JSON-RPC envelope), refused before validation.
  */
@@ -452,13 +471,14 @@ export function toolError(
   // depends on whether it writes: no tool advice replaces either.
   const own =
     error instanceof DocumentReadOnlyError || error instanceof ToolTimeoutError;
-  const hint = own
-    ? error.hint
-    : body.code === "read-budget" && folderChainRefusal(error)
-      ? READ_BUDGET_FOLDER_HINT
-      : body.code === "limit-reached"
-        ? (LIMIT_HINTS[limitReason(error)] ?? ERROR_HINTS[body.code])
-        : (RULE_HINTS[body.rule] ?? ERROR_HINTS[body.code]);
+  const hint =
+    own || error instanceof FolderDesignError
+      ? error.hint
+      : body.code === "read-budget" && folderChainRefusal(error)
+        ? READ_BUDGET_FOLDER_HINT
+        : body.code === "limit-reached"
+          ? (LIMIT_HINTS[limitReason(error)] ?? ERROR_HINTS[body.code])
+          : (RULE_HINTS[body.rule] ?? ERROR_HINTS[body.code]);
   const merged = own
     ? { ...body, hint }
     : { ...body, ...(hint ? { hint } : {}), ...(extra ?? {}) };

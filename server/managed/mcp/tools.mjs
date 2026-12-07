@@ -45,7 +45,15 @@ import {
   TablesAndKeysImportError,
 } from "../../tables-and-keys-erd.mjs";
 import { StarterRefusal } from "../authoring-services.mjs";
-import { DocumentReadOnlyError, ToolArgumentError } from "./errors.mjs";
+import {
+  DocumentReadOnlyError,
+  FolderDesignError,
+  ToolArgumentError,
+} from "./errors.mjs";
+import {
+  changesDesign,
+  DesignNeedsPersonError,
+} from "../folder-publication-services.mjs";
 import {
   DOCUMENT_KIND,
   IMAGE_KIND,
@@ -3706,17 +3714,27 @@ export function createManagedTools({
   if (folderPublications) {
     const folderPublicationId = uuid("Folder publication ID.");
     const publicationEtag = etag("The folder publication's etag.");
+    /** Runs a call that publishes; a story design in it is a person's. */
+    const designsByPerson = async (call, refusal) => {
+      try {
+        return await call({ designsByPerson: true });
+      } catch (error) {
+        if (error instanceof DesignNeedsPersonError)
+          throw new FolderDesignError(refusal);
+        throw error;
+      }
+    };
     tools.push(
       tool({
         name: "folder_publish_preview",
         whenNot: "publishing; use folder_publish.",
         errors: ["invalid-request", "not-found", "forbidden"],
-        result: "`{preview}`",
+        result: "`{preview, needsPerson}`",
         operation: "`previewFolderPublication`",
         example: { folderId: "00000000-0000-4000-8000-000000000001" },
         title: "Preview folder publication",
         description:
-          'What publishing a folder of the person\'s own Personal area to Public would do, without changing anything. It answers the Public folders it creates or keeps (folders), each document it creates, updates or keeps unchanged (items), earlier Public copies whose document left the folder (removed: they stay in Public), mode ("direct": the person may publish at once; "request": an owner of the Public folder or an administrator approves it) and blockers. Any blocker refuses publishing (for example unpublished-reference names a document that references something outside the folder that is not public yet; publish that first; publishing names a publication of this folder still publishing: continue or stop it first). destinationFolderId is the Public folder to publish into; omit it to republish into the earlier publication\'s place.',
+          'What publishing a folder of the person\'s own Personal area to Public would do, without changing anything. It answers the Public folders it creates or keeps (folders), each document it creates, updates or keeps unchanged (items), earlier Public copies whose document left the folder (removed: they stay in Public), mode ("direct": the person may publish at once; "request": an owner of the Public folder or an administrator approves it) and blockers. Any blocker refuses publishing (for example unpublished-reference names a document that references something outside the folder that is not public yet; publish that first; publishing names a publication of this folder still publishing: continue or stop it first). needsPerson names the story designs it would create or update ({documentId, title}): only a person publishes those, in Atlas, so when it is not empty folder_publish refuses in mode "direct" unless leaveOut is true, and in mode "request" it files the request, which a person approves in Atlas. destinationFolderId is the Public folder to publish into; omit it to republish into the earlier publication\'s place.',
         maxBodyBytes: withEnvelope(FOLDER_PUBLICATION_BODY_BYTES),
         properties: {
           folderId: uuid("The Personal folder to publish."),
@@ -3726,16 +3744,23 @@ export function createManagedTools({
         },
         required: ["folderId"],
         mapError: (error) => previewError(error),
-        run: async ({ actor, args, requestId }) => ({
-          preview: await folderPublications.previewFolderPublication({
+        // A read call carries no audit ID; this service asks for one all the same.
+        run: async ({ actor, args }) => {
+          const preview = await folderPublications.previewFolderPublication({
             actor,
             folderId: args.folderId,
             input: Object.hasOwn(args, "destinationFolderId")
               ? { destinationFolderId: args.destinationFolderId }
               : {},
-            requestId,
-          }),
-        }),
+            requestId: randomUUID(),
+          });
+          return {
+            preview,
+            needsPerson: preview.items
+              .filter(changesDesign)
+              .map((i) => ({ documentId: i.sourceDocumentId, title: i.title })),
+          };
+        },
       }),
       tool({
         name: "folder_publish",
@@ -3754,7 +3779,7 @@ export function createManagedTools({
         example: { folderId: "00000000-0000-4000-8000-000000000001" },
         title: "Publish folder",
         description:
-          'Publish a folder of the person\'s own Personal area to Public as a copy (folder_publish_preview first; confirm with the person, since everyone then sees it). The Personal folder stays the draft. When the preview\'s mode is "direct" it is published at once, in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest; otherwise this files a request an owner of the Public folder or an administrator approves with folder_publication_approve. Refused (conflict) while the preview has blockers, unless leaveOut is true and every blocker names a document: those documents are then left out (they stay in Personal; a Public copy they already have stays as it was) and the rest is published. It publishes for everyone who sees the Public folder above; a person who wants only chosen people to see a first publication (the preview\'s accessChoice) publishes it from Atlas in the browser instead. Returns the folder publication and its etag.',
+          'Publish a folder of the person\'s own Personal area to Public as a copy (folder_publish_preview first; confirm with the person, since everyone then sees it). The Personal folder stays the draft. When the preview\'s mode is "direct" it is published at once, in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest; otherwise this files a request an owner of the Public folder or an administrator approves with folder_publication_approve. Refused (conflict) while the preview has blockers, unless leaveOut is true and every blocker names a document: those documents are then left out (they stay in Personal; a Public copy they already have stays as it was) and the rest is published. Only a person publishes a new or changed story design: in mode "direct" a folder that holds one (the preview\'s needsPerson) is refused with nothing published, until a person publishes it in Atlas or leaveOut leaves the design out; filing a request with one is allowed. It publishes for everyone who sees the Public folder above; a person who wants only chosen people to see a first publication (the preview\'s accessChoice) publishes it from Atlas in the browser instead. Returns the folder publication and its etag.',
         kind: "write",
         maxBodyBytes: withEnvelope(FOLDER_PUBLICATION_BODY_BYTES),
         properties: {
@@ -3767,13 +3792,13 @@ export function createManagedTools({
           }),
           leaveOut: contractField("CreateFolderPublication", "leaveOut", {
             description:
-              "Publish without the documents the preview's blockers name (default false). Confirm with the person first.",
+              'Publish without the documents the preview\'s blockers name and, in mode "direct", the story designs in needsPerson (default false). Confirm with the person first.',
           }),
         },
         required: ["folderId"],
         run: async ({ actor, args, requestId }) => {
-          const { value, etag: tag } =
-            await folderPublications.createFolderPublication({
+          const { value, etag: tag } = await designsByPerson((flag) =>
+            folderPublications.createFolderPublication({
               actor,
               input: {
                 sourceFolderId: args.folderId,
@@ -3784,7 +3809,9 @@ export function createManagedTools({
                 ...(args.leaveOut === true ? { leaveOut: true } : {}),
               },
               requestId,
-            });
+              ...flag,
+            }),
+          );
           return { folderPublication: value, etag: tag };
         },
       }),
@@ -3932,7 +3959,7 @@ export function createManagedTools({
         },
         title: "Approve folder publication",
         description:
-          'Approve a folder publication request and publish the folder to Public (an owner of the Public folder or an administrator may); everyone with access then sees it, so confirm with the person first. It publishes in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest. Needs its etag. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key.',
+          'Approve a folder publication request and publish the folder to Public (an owner of the Public folder or an administrator may); everyone with access then sees it, so confirm with the person first. A request that creates or updates a story design (an item of kind "story-template" whose action is not "unchanged") is refused with nothing published: a person approves it in Atlas. It publishes in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest. Needs its etag. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key.',
         kind: "write",
         maxBodyBytes: withEnvelope(FOLDER_PUBLICATION_BODY_BYTES),
         properties: {
@@ -3951,15 +3978,19 @@ export function createManagedTools({
         run: async ({ actor, args, requestId, state }) => {
           const idempotencyKey = args.idempotencyKey ?? randomUUID();
           state.idempotencyKey = idempotencyKey;
-          const { value, etag: tag } =
-            await folderPublications.approveFolderPublication({
-              actor,
-              folderPublicationId: args.folderPublicationId,
-              input: { comment: args.comment ?? "" },
-              ifMatch: args.etag,
-              idempotencyKey,
-              requestId,
-            });
+          const { value, etag: tag } = await designsByPerson(
+            (flag) =>
+              folderPublications.approveFolderPublication({
+                actor,
+                folderPublicationId: args.folderPublicationId,
+                input: { comment: args.comment ?? "" },
+                ifMatch: args.etag,
+                idempotencyKey,
+                requestId,
+                ...flag,
+              }),
+            { approving: true },
+          );
           return { folderPublication: value, etag: tag, idempotencyKey };
         },
       }),

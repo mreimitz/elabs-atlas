@@ -80,8 +80,15 @@ export function folderPublicationAdapter({ folderPublicationServices } = {}) {
   return Object.freeze({
     previewFolderPublication: ({ actor, folderId, input, requestId }) =>
       s.preview({ actor, folderId, input, requestId }),
-    createFolderPublication: ({ actor, input, requestId }) =>
-      s.create({ actor, input, requestId }),
+    // `designsByPerson`: the /mcp tools' own flag, never a route's
+    // (DesignNeedsPersonError in folder-publication-services.mjs).
+    createFolderPublication: ({ actor, input, requestId, designsByPerson }) =>
+      s.create({
+        actor,
+        input,
+        requestId,
+        ...(designsByPerson === true ? { designsByPerson } : {}),
+      }),
     listFolderPublications: ({ actor, role }) => s.list({ actor, role }),
     getFolderPublication: ({ actor, folderPublicationId }) =>
       s.get({ actor, folderPublicationId }),
@@ -101,6 +108,7 @@ export function folderPublicationAdapter({ folderPublicationServices } = {}) {
       ifMatch,
       idempotencyKey,
       requestId,
+      designsByPerson,
     }) =>
       s.approve({
         actor,
@@ -109,6 +117,7 @@ export function folderPublicationAdapter({ folderPublicationServices } = {}) {
         ifMatch,
         idempotencyKey,
         requestId,
+        ...(designsByPerson === true ? { designsByPerson } : {}),
       }),
     continueFolderPublication: ({
       actor,

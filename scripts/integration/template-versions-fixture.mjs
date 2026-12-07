@@ -114,8 +114,11 @@ export function assertError(response, status, code) {
   assert.equal(response.headers["cache-control"], "no-store");
 }
 
-/** The world; every resource it creates is dropped with the database after the test. */
-export async function templateWorld(t) {
+/**
+ * The world; every resource it creates is dropped with the database after the test. `seams`
+ * adds composition seams (a suite that needs small folder publication batches).
+ */
+export async function templateWorld(t, { seams = {} } = {}) {
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   const name = `atlas_template_versions_${randomUUID().replaceAll("-", "")}`;
@@ -251,6 +254,7 @@ export async function templateWorld(t) {
         createContentServices({ ...config, ...compatibility }),
       createReviewServices: (config) =>
         createReviewServices({ ...config, ...compatibility }),
+      ...seams,
     },
   });
   t.after(() => composed.close());
@@ -377,6 +381,8 @@ export async function templateWorld(t) {
         ).value;
   const save = async (who, documentId, yaml) => {
     const d = await record(documentId);
+    // A draft published as a copy is reviewed against that copy.
+    const target = d.publishedAs ? await record(d.publishedAs) : d;
     return content.save({
       actor: who.actor,
       documentId,
@@ -385,7 +391,7 @@ export async function templateWorld(t) {
         yaml,
         schemaVersion: "1",
         summary: "Next version",
-        reviewBasePublicationId: d.publicationId ?? null,
+        reviewBasePublicationId: target.publicationId ?? null,
       },
       ifMatch: docEtag(d),
       requestId: randomUUID(),

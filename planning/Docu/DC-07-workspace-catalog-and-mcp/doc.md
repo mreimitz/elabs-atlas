@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T11:51:01Z"
+timestamp: "2026-12-07T13:52:58Z"
 status: "current"
 ---
 
@@ -706,6 +706,22 @@ Completed 2026-12-07. Roadmap item: [DG-554](/Roadmap/completed/DG-554-chart-ass
 - `src/chart/`
 - `src/managed/charts/`
 - `server/managed/`
+
+### DG-562 — Combined charts: key figures and charts in one frame
+
+Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-figure-cards/item.md).
+
+**Shipped:** One chart can hold up to six parts in up to three rows (key figures, charts, small charts, short text) under one headline and footer. Parts are arranged on the chart by dragging or by keyboard, share one colour per series, and rearrange themselves in narrow places, adjustable per size. A walkthrough step can put one part in focus, and the MCP chart tool changes texts, parts, rows and steps by operations (MCP 4.42.0). Hosted proof 2026-12-07: walk steps chartCreateWalk, chartPlaceWalk, chartEditWalk and chartStoryWalk, 165 of 165 checks, at 378f5375a; database suite managed-chart, 11 of 11, and 1,100 unit tests at db56717fe.
+
+**Planned vs delivered:** Rows follow from the part widths instead of being written, and a frame text is switched in its settings entry only, not by a button on the chart (product calls 2026-12-06).; The title, data, encoding, marks, emphasis and measures are still changed over MCP by sending the whole text (product call 2026-12-07).
+
+**Known gaps:** Readers do not play the walkthrough steps yet, so a part in focus is seen in the editor only (DG-558).; At a phone's width the last two date labels of a line chart can nearly touch; the fix follows as a change of its own.; Touch, a real screen reader and print from the editor were not checked.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/spec/`
+- `server/managed/chart-operations.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

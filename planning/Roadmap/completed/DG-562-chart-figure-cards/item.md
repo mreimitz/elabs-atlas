@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T13:52:48Z"
-status: "active"
+timestamp: "2026-12-07T13:52:58Z"
+status: "done"
 depends_on: ["DG-555"]
 mcp: "in-item"
 ---

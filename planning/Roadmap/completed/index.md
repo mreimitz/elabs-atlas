@@ -443,6 +443,7 @@
 * [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
+* [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

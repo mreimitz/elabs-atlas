@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-07T11:51:01Z"
+timestamp: "2026-12-07T13:52:59Z"
 status: "review"
 ---
 
@@ -368,7 +368,7 @@ stories with them, and use the full breadth of the library and the public galler
 6. [DG-559](/Roadmap/DG-559-chart-data-upload/item.md): File upload and the deeper data grid (roles, computed column).
 7. [DG-560](/Roadmap/DG-560-chart-page-export/item.md): Chart page and downloads.
 8. [DG-561](/Roadmap/DG-561-chart-checks/item.md): Chart checks: phone, colour, screen reader, missing source.
-9. [DG-562](/Roadmap/DG-562-chart-figure-cards/item.md): Combined charts: key figures and charts in one frame, rows with snapping,
+9. [DG-562](/Roadmap/completed/DG-562-chart-figure-cards/item.md): Combined charts: key figures and charts in one frame, rows with snapping,
    text switches, linked parts, automatic narrow arrangement with overrides.
 10. [DG-563](/Roadmap/DG-563-chart-devices/item.md): Devices on every form: panels, reference marks, emphasis, computed text. Placed
     directly after on-chart editing in delivery, because eight of the twelve yardstick patterns

@@ -73,7 +73,14 @@ export function MarkOverlay({
   layout?: (targets: readonly MarkTarget[]) => ChipPlacement[];
   style?: CSSProperties;
 }) {
-  const { focusedThreadId, onFocus, onOpen, onOpenMany } = marks;
+  const { onFocus, onOpen, onOpenMany } = marks;
+  // A focused thread that is not drawn here (hidden by the filter, on another story step) dims
+  // nothing: the others would fade with no mark raised among them.
+  const focusedThreadId = targets.some(
+    (target) => target.thread.id === marks.focusedThreadId,
+  )
+    ? marks.focusedThreadId
+    : null;
   const placements = useMemo(
     () => (layout ? layout(targets) : layoutChips(targets, sheet, canvas)),
     [targets, sheet, canvas, layout],

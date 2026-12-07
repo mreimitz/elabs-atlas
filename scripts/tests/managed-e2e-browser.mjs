@@ -34344,11 +34344,10 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
   // 3. The chooser in the dark theme (really dark: the page and the dialog on dark surfaces) and
   // on a phone, opened the same way. The entry above has its product now, so the chooser no
   // longer offers it: these look at its entries by vendor, unsearched.
-  const openPicker = async (sidebar) => {
-    await sidebar
-      .getByRole("button", { name: "Actions for folder Products" })
-      .first()
-      .click({ timeout: 30000 });
+  // The menu opens once the sidebar has settled: rows that answer after the click push the row,
+  // and its open menu with it, off the phone's screen (rc.5 proof walk, 2026-12-06).
+  const openPicker = async (options) => {
+    await openSidebarFolderMenu(admin, publicProducts?.id, options);
     await (await menuChoice(admin, "From catalog entry…")).first().click();
     await expect(dialog).toBeVisible({ timeout: 30000 });
   };
@@ -34359,7 +34358,7 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
     await verify(
       `${who} (dark): the chooser opens on a dark page and a dark dialog`,
       async () => {
-        await openPicker(areaItem(admin, "public"));
+        await openPicker();
         await expect(
           picker.locator('[data-search-row="catalog"]').first(),
         ).toBeVisible({ timeout: 30000 });
@@ -34384,11 +34383,10 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
       .getByRole("button", { name: "Menu", exact: true })
       .first()
       .click();
-    const sheet = admin.locator('[data-slot="sidebar"][data-mobile="true"]');
     await verify(
       `${who} (phone): the chooser opens from the sidebar sheet and fits the phone's width`,
       async () => {
-        await openPicker(sheet);
+        await openPicker({ phone: true });
         await expect(
           picker.locator('[data-search-row="catalog"]').first(),
         ).toBeVisible({ timeout: 30000 });
@@ -45229,6 +45227,9 @@ async function documentReaderLayoutWalk(origin, { admin, adminName }) {
       document.documentElement.style.fontSize = "";
     });
     await admin.setViewportSize(VIEWPORT);
+    // The wider workspace may dock the panel open by itself: its button is read once that is done.
+    await settled();
+    await placed();
     if (await show.isVisible()) await show.click();
     await inspector
       .locator('[data-slot="web-outline-entry"]')
@@ -69820,6 +69821,11 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
         await expect(rowOf(owner, sendBack.body?.id)).toBeVisible({
           timeout: 60000,
         });
+        // The search reads every page of three lists; the rows below may be on the last one, and
+        // a row is only known to be missing once all are read.
+        await expect(
+          modalOf(owner).getByText("Searching every review…", { exact: true }),
+        ).toHaveCount(0, { timeout: 60000 });
         await expect(rowOf(owner, main.body?.id)).toBeVisible();
         await expect(rowOf(owner, p1.body?.id)).toBeVisible();
         await expect(rowOf(owner, withdrawMe.body?.id)).toHaveCount(0);
@@ -76084,7 +76090,24 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
     // right-click on a word offers Add comment on that word, selected as the menu opens, in
     // place of the browser's menu.
     await word(`Last line ${suffix}.`).click();
-    await word(plain).click({ button: "right" });
+    // The middle of the word "Plain": the line's middle moves with the suffix's letters and can
+    // be the space between two words, where the browser's own menu stays.
+    const plainAt = await word(plain).evaluate((line) => {
+      const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        const from = text.data.indexOf("Plain");
+        if (from < 0) continue;
+        const range = document.createRange();
+        range.setStart(text, from);
+        range.setEnd(text, from + "Plain".length);
+        line.scrollIntoView({ block: "nearest" });
+        const box = range.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }
+      return null;
+    });
+    if (!plainAt) throw new Error(`No word "Plain" in "${plain}".`);
+    await admin.mouse.click(plainAt.x, plainAt.y, { button: "right" });
     await admin.waitForTimeout(400);
     const plainMenu = await lastMenu();
     const plainOpened = await menu.isVisible().catch(() => false);

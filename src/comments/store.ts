@@ -651,7 +651,13 @@ export function createCommentsController(
       set({ openThreadId: null, view: null, reattaching: null });
     },
     setFilter(filter) {
-      set({ filter: { ...store.get().filter, ...filter } });
+      // A card or chip the filter removes never tells that the pointer left it, so a hover's
+      // focus ends here; an open thread keeps its own.
+      const state = store.get();
+      set({
+        filter: { ...state.filter, ...filter },
+        focusedThreadId: state.openThreadId,
+      });
     },
     setSort(sort) {
       set({ sort });

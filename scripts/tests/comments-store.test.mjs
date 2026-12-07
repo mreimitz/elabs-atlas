@@ -613,6 +613,22 @@ test("hover focus is one thread at a time", async () => {
   assert.equal(get().focusedThreadId, null);
 });
 
+test("a change of filter ends a hover's focus and keeps an open thread's", async () => {
+  const { controller, get } = setup([
+    summary({ id: "a" }),
+    summary({ id: "b", status: "resolved" }),
+  ]);
+  await settle();
+  controller.focus("a");
+  controller.setFilter({ status: "resolved" });
+  assert.equal(get().filter.status, "resolved");
+  assert.equal(get().focusedThreadId, null);
+  controller.openThread("b");
+  await settle();
+  controller.setFilter({ status: "all" });
+  assert.equal(get().focusedThreadId, "b");
+});
+
 test("a cluster opens the list limited to its threads until Show all", async () => {
   const { controller, get } = setup([
     summary({ id: "a" }),

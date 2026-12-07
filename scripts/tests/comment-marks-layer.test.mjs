@@ -190,6 +190,20 @@ test("focusing one thread raises its mark to full ink with a second pass and dim
   await view.unmount();
 });
 
+test("a focused thread that is not drawn dims no mark", async () => {
+  const view = await mount({
+    threads: [THREADS[0], thread("t2", 2, "db", { status: "resolved" })],
+    visible: true,
+    focusedThreadId: "gone",
+  });
+  const open = markOf(view.host, "t1");
+  assert.equal(open.getAttribute("data-mark-state"), "rest");
+  const resolved = markOf(view.host, "t2");
+  assert.equal(resolved.getAttribute("data-mark-state"), "rest");
+  assert.equal(resolved.getAttribute("opacity"), "0.35");
+  await view.unmount();
+});
+
 test("a resolved thread is pencil grey at 35 % and its chip strikes the first line", async () => {
   const view = await mount({
     threads: [THREADS[0], thread("t2", 2, "db", { status: "resolved" })],

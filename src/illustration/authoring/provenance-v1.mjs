@@ -114,7 +114,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/inline/inline-illustration.tsx": {
     source: "src/illustration/inline/inline-illustration.tsx",
-    sha256: "e37881af7709150a00b0c3b96e373a0e5f3c1f0066a161446e29b3c1c5f297af",
+    sha256: "e45fdf3ee7868135be133c3cbacf000bdff3241635c651e6585847679fdae824",
   },
   "src/illustration/authoring/provenance-v1.mjs": {
     source: "src/illustration/authoring/provenance-v1.mjs",

@@ -958,7 +958,7 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
       assert.equal(asReader.ok, true, JSON.stringify(asReader.value));
       assert.deepEqual(
         [asReader.value.source, asReader.value.etag, asReader.value.text],
-        ["publication", null, next],
+        ["publication", null, stored],
       );
 
       const listed = await tool(author, { verb: "list", limit: 100 });

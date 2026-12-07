@@ -1,6 +1,7 @@
 /**
  * DG-562: a chart sheet, or a chart block of a document, mounted in the test DOM at a given width,
- * so a test can read what the chart library drew. The test DOM has no layout: every box reports the width asked for.
+ * so a test can read what the chart library drew. The test DOM has no layout: every box reports
+ * the width asked for, and the height set in pixels on it or on the nearest box around it.
  */
 import assert from "node:assert/strict";
 import { after } from "node:test";
@@ -13,15 +14,24 @@ installDom();
 // The test DOM has no layout: every box is as wide as the place the chart stands in.
 let measured = 342;
 const HEIGHT = 260;
-window.Element.prototype.getBoundingClientRect = () =>
-  new window.DOMRect(0, 0, measured, HEIGHT);
+const heightOf = (element) => {
+  for (let box = element; box; box = box.parentElement)
+    if (/^[\d.]+px$/.test(box.style?.height ?? ""))
+      return Number.parseFloat(box.style.height);
+  return HEIGHT;
+};
+window.Element.prototype.getBoundingClientRect = function () {
+  return new window.DOMRect(0, 0, measured, heightOf(this));
+};
 for (const [name, size] of [
   ["offsetWidth", () => measured],
-  ["offsetHeight", () => HEIGHT],
+  ["offsetHeight", heightOf],
 ])
   Object.defineProperty(window.HTMLElement.prototype, name, {
     configurable: true,
-    get: size,
+    get() {
+      return size(this);
+    },
   });
 window.SVGElement.prototype.getTotalLength = () => measured;
 window.SVGElement.prototype.getPointAtLength = () => ({ x: 0, y: 0 });

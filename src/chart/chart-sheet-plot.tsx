@@ -785,6 +785,21 @@ const barGap = (length: number, count: number, series: number) =>
   Math.min(BAR_GAP, length / Math.max(1, count) / (4 * Math.max(1, series)));
 
 /**
+ * The height lying bars need, in pixels: each row has room for its name and for a bar per series
+ * that can be seen, however low the chart would be otherwise. Past `most` a list is too long to
+ * read as a drawing; its rows share that height, and names without room are left out.
+ */
+const LYING = { name: 22, bar: 10, axis: 60, most: 1200 } as const;
+const lyingHeight = (usual: number, rows: number, series: number) =>
+  Math.max(
+    usual,
+    Math.min(
+      LYING.most,
+      LYING.axis + rows * Math.max(LYING.name, series * LYING.bar),
+    ),
+  );
+
+/**
  * Which bars of a series "Values on the chart" writes a value on, by the rule the library has
  * for lines: the first, the last or the highest value in the data, or every one.
  */
@@ -815,7 +830,7 @@ function labelledRow(
 function Bars({
   spec,
   lying,
-  plotHeight,
+  plotHeight: usualHeight,
   selectionStates,
 }: {
   spec: ChartSpec;
@@ -841,7 +856,14 @@ function Bars({
   const palette = resolvePalette("categorical", series.length, {
     explicit: true,
   });
-  const { annotations, axes, comparison, currency } = spec;
+  const { annotations, axes, comparison, currency, groupBy } = spec;
+  // Grouped, the library writes each group's name in a row of its own.
+  const groups = groupBy
+    ? new Set(spec.data.map((row) => row[groupBy])).size
+    : 0;
+  const plotHeight = lying
+    ? lyingHeight(usualHeight, spec.data.length + groups, series.length)
+    : usualHeight;
   const groupGap = barGap(
     lying ? plotHeight : width,
     spec.data.length,

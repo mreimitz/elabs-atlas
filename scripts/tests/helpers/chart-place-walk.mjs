@@ -9,7 +9,8 @@
  * names the first chart revision. Update pins saves the document again: the notice is gone and
  * the new document revision pins the chart's new revision. DG-562: a second document places the
  * chart with `heading=false`; there the headline and subheader are left out, while the chart's
- * own page still draws them.
+ * own page still draws them. A third document places a chart of thirty lying bars, which is drawn
+ * tall enough to write the name of every row.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -20,6 +21,25 @@ const HEADLINE = "2 of 6 regions ended the year below the 90 % target";
 const SUBHEADER = "Share of orders delivered on time, by region and month.";
 // No colon: the subheader is a plain YAML scalar in the starter.
 const NEW_SUBHEADER = "Revised share of orders on time, by region and month.";
+
+/** Thirty lying bars: more rows than the usual height of a chart has names for. */
+const ROWS = 30;
+const LONG_HEADLINE = "The last depot handles the most orders";
+const LONG_CHART = `chart: 1
+title: Orders by depot
+form: bars
+data:
+  columns:
+    - { key: depot, label: Depot, type: text }
+    - { key: orders, label: Orders, type: number }
+  rows:
+${Array.from({ length: ROWS }, (_, i) => `    - [Depot ${i + 1}, ${100 + i * 5}]`).join("\n")}
+encoding: { x: depot, y: orders }
+text:
+  headline: { text: ${LONG_HEADLINE} }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
 
 export async function runChartPlaceWalk(
   origin,
@@ -231,4 +251,46 @@ export async function runChartPlaceWalk(
       );
     },
   );
+
+  // DG-562: lying bars grow with their rows, also where the chart is placed.
+  const long = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Long chart ${stamp}`,
+    kind: "chart",
+    yaml: LONG_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const list = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Long chart report ${stamp}`,
+    kind: "doc",
+    yaml: `# Long chart report ${stamp}\n\n::chart-asset{ref=ws/${long.body?.id}}\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart of ${ROWS} lying bars and a document that places it`,
+    long.status === 201 && list.status === 201,
+    `${long.status} ${long.body?.code ?? ""} ${list.status} ${list.body?.code ?? ""}`,
+  );
+  await author.goto(`${origin}/#m/doc/${list.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(
+    `${who}: the placed chart writes the name of each of its ${ROWS} lying bars`,
+    async () => {
+      await expect(sheet.locator('[data-part="chart-headline"]')).toHaveText(
+        LONG_HEADLINE,
+        { timeout: 60000 },
+      );
+      await expect(
+        sheet
+          .locator('[data-part="chart-auto"] span:not(.sr-only)')
+          .filter({ hasText: /^Depot \d+$/ }),
+      ).toHaveCount(ROWS, { timeout: 60000 });
+    },
+  );
+  await shot(author, "chart-place-long-bars");
 }

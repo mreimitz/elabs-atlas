@@ -121,3 +121,90 @@ for (const [form, side] of [
     assert.equal(sizes.length, 90);
     assert.ok(Math.min(...sizes) >= 1, `${Math.min(...sizes)} px`);
   });
+
+// ── Lying bars grow with their rows ────────────────────────────────────────
+
+/** `count` depots with one value per series, drawn as `form`. */
+const depots = (form, count, series = 1, rest = {}) => {
+  const keys = ["web", "shop", "phone"].slice(0, series);
+  return chartOf(form, {
+    data: {
+      columns: [
+        { key: "depot", label: "Depot", type: "text" },
+        ...keys.map((key) => ({ key, label: key, type: "number" })),
+      ],
+      rows: Array.from({ length: count }, (_, i) => [
+        `Depot ${i + 1}`,
+        ...keys.map((_key, at) => 100 + i + 40 * at),
+      ]),
+    },
+    encoding: { x: "depot", y: series === 1 ? keys[0] : keys },
+    marks: [],
+    ...rest,
+  });
+};
+/** The height of the drawing, its thinnest bar and the names it writes beside the bars. */
+const room = (drawing) => ({
+  height: Number(drawing.querySelector("svg").getAttribute("height")),
+  thinnest: Math.min(...thickness("height")(drawing)),
+  names: [...drawing.querySelectorAll("span:not(.sr-only)")].filter((item) =>
+    /^Depot \d+$/.test(item.textContent),
+  ).length,
+});
+
+for (const width of [342, 900])
+  test(`lying bars at ${width} px: every row has its name and bars to see`, async () => {
+    for (const [count, series] of [
+      [12, 1],
+      [30, 1],
+      [30, 3],
+    ]) {
+      const drawn = await readDrawing(
+        depots("bars", count, series),
+        width,
+        room,
+      );
+      const said = `${count} rows of ${series}: ${JSON.stringify(drawn)}`;
+      assert.equal(drawn.names, count, said);
+      assert.ok(drawn.thinnest >= 5, said);
+    }
+  });
+
+test("a few lying bars, and standing bars however many, keep the usual height", async () => {
+  const usual = (await readDrawing(depots("columns", 3), 900, room)).height;
+  for (const chart of [
+    depots("bars", 3),
+    depots("bars", 10),
+    depots("columns", 30),
+  ])
+    assert.equal((await readDrawing(chart, 900, room)).height, usual);
+});
+
+test("lying bars stop growing: a very long list stays a drawing, not a scroll", async () => {
+  const drawn = await readDrawing(depots("bars", 400), 900, room);
+  assert.equal(drawn.height, 1200);
+});
+
+test("grouped lying bars have room for the group names too", async () => {
+  const rows = Array.from({ length: 24 }, (_, i) => [
+    `Depot ${i + 1}`,
+    `Region ${1 + (i % 8)}`,
+    100 + i,
+  ]);
+  const grouped = (design) =>
+    depots("bars", 24, 1, {
+      data: {
+        columns: [
+          { key: "depot", label: "Depot", type: "text" },
+          { key: "region", label: "Region", type: "text" },
+          { key: "web", label: "web", type: "number" },
+        ],
+        rows,
+      },
+      ...(design ? { design } : {}),
+    });
+  const plain = await readDrawing(grouped(), 900, room);
+  const drawn = await readDrawing(grouped({ groupBy: "region" }), 900, room);
+  assert.equal(drawn.names, 24, JSON.stringify(drawn));
+  assert.equal(drawn.height - plain.height, 8 * 22);
+});

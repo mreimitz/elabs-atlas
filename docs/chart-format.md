@@ -211,6 +211,10 @@ is as tall as its tallest chart part (`rowHeight`), and every chart part in it i
 height. A part without `height` is written back without it, so a chart from before the field
 existed stays unchanged; setting a row to medium in the editor removes the field. A figure or a text has no `height` (`unknown-prop`).
 
+Lying bars (`bars`) are drawn taller than that when their rows need it: every row keeps room for
+its name and for a visible bar per series, up to 1200 pixels. A longer list shares that height and
+leaves out the names that have no room. Standing bars and lines keep the usual height.
+
 A figure's `value` is computed from the data, never typed. Five compare the series:
 `below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`. Four are about one
 series, named by `series` (the first series without it; an unknown one is `unknown-reference`):

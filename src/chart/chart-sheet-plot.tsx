@@ -8,8 +8,9 @@
  *   the axis pinned to the model's scale. The marks (reference line, its shade and label,
  *   ranges, notes) are drawn here inside the chart's plot, because the library's own reference
  *   line cannot put its label under the line.
- * - a form the library's general drawing takes: `AutoChart`; lying bars are put together here
- *   from the library's bar parts, because its general drawing gives them no value axis.
+ * - a form the library's general drawing takes: `AutoChart`; bars that are not stacked are
+ *   put together here from the library's bar parts, because its general drawing gives lying
+ *   bars no value axis and draws no bars at all where many x values leave them little room.
  * - any other form: a quiet "not drawn yet" state.
  *
  * Hover (form `line`): the pointer snaps to the nearest point on x; a hairline and a dot mark
@@ -54,6 +55,7 @@ import {
   Bar,
   BarChart,
   BarValueAxis,
+  BarXAxis,
   BarYAxis,
   ChartAnnotations,
   ChartConfigProvider,
@@ -65,6 +67,7 @@ import {
   resolvePalette,
   StaticChartPreviewProvider,
   useChart,
+  withAnnotationDescription,
   XAxis,
   YAxis,
   type ChartSpec,
@@ -778,68 +781,97 @@ const barGap = (length: number, count: number, series: number) =>
   Math.min(BAR_GAP, length / Math.max(1, count) / (4 * Math.max(1, series)));
 
 /**
- * Lying bars, from the same parts and the same spec as the general drawing's bars, with the
- * value axis under them. Their values run along x and their names along y.
+ * Bars beside each other, standing or lying, from the same parts and the same spec as the
+ * general drawing's bars. Lying, their values run along x and their names along y.
  */
-function LyingBars({
+function Bars({
   spec,
+  lying,
   plotHeight,
   selectionStates,
 }: {
   spec: ChartSpec;
+  lying: boolean;
   plotHeight: number;
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
 }) {
+  // Standing bars share the width, which only the place the chart stands in knows.
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    // Not the bounding box: a scaled slide would report its scaled width.
+    const measure = () => setWidth(element.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const series = spec.series as ChartSeriesSpec[];
   const palette = resolvePalette("categorical", series.length, {
     explicit: true,
   });
-  const { axes, comparison, currency, valueFormat } = spec;
-  const groupGap = barGap(plotHeight, spec.data.length, series.length);
+  const { annotations, axes, comparison, currency } = spec;
+  const groupGap = barGap(
+    lying ? plotHeight : width,
+    spec.data.length,
+    series.length,
+  );
+  const valueFormat =
+    spec.valueFormat === "currency" && currency
+      ? ({ style: "currency", abbreviate: "auto", currency } as const)
+      : spec.valueFormat;
   return (
-    <BarChart
-      data={spec.data}
-      xDataKey={spec.x}
-      orientation="horizontal"
-      plotHeight={plotHeight}
-      legend={spec.legend ?? series.length > 1}
-      accessibleDescription={spec.description}
-      selectionStates={selectionStates}
-      dimExcluded={selectionStates ? false : undefined}
-      sort={spec.sort as ComponentProps<typeof BarChart>["sort"]}
-      groupBy={spec.groupBy}
-      colorBy={spec.colorBy}
-      comparison={
-        comparison && { key: comparison.key, label: comparison.label }
-      }
-      comparisonLabel={spec.labels?.comparison}
-    >
-      <Grid horizontal={false} vertical mode={axes?.y?.gridMode} />
-      {series.map((item, index) => (
-        <Bar
-          key={item.key}
-          dataKey={item.key}
-          name={item.label}
-          fill={item.color ?? palette[index]}
-          groupGap={groupGap}
-          lineCap="round"
-        />
-      ))}
-      <BarYAxis title={axes?.x?.title} />
-      <BarValueAxis
-        title={axes?.y?.title}
-        valueFormat={
-          valueFormat === "currency" && currency
-            ? { style: "currency", abbreviate: "auto", currency }
-            : valueFormat
+    <div ref={box}>
+      <BarChart
+        data={spec.data}
+        xDataKey={spec.x}
+        orientation={lying ? "horizontal" : "vertical"}
+        plotHeight={plotHeight}
+        legend={spec.legend ?? series.length > 1}
+        accessibleDescription={withAnnotationDescription(
+          spec.description,
+          annotations as ChartAnnotation[] | undefined,
+        )}
+        selectionStates={selectionStates}
+        dimExcluded={selectionStates ? false : undefined}
+        sort={spec.sort as ComponentProps<typeof BarChart>["sort"]}
+        groupBy={spec.groupBy}
+        colorBy={spec.colorBy}
+        comparison={
+          comparison && { key: comparison.key, label: comparison.label }
         }
-      />
-      {spec.annotations?.length ? (
-        <ChartAnnotations annotations={spec.annotations as ChartAnnotation[]} />
-      ) : null}
-      <ChartTooltip />
-    </BarChart>
+        comparisonLabel={spec.labels?.comparison}
+      >
+        <Grid horizontal={!lying} vertical={lying} mode={axes?.y?.gridMode} />
+        {series.map((item, index) => (
+          <Bar
+            key={item.key}
+            dataKey={item.key}
+            name={item.label}
+            fill={item.color ?? palette[index]}
+            groupGap={groupGap}
+            lineCap="round"
+          />
+        ))}
+        {lying ? (
+          <BarYAxis title={axes?.x?.title} />
+        ) : (
+          <BarXAxis title={axes?.x?.title} />
+        )}
+        {lying ? (
+          <BarValueAxis title={axes?.y?.title} valueFormat={valueFormat} />
+        ) : (
+          <YAxis title={axes?.y?.title} valueFormat={valueFormat} />
+        )}
+        {annotations?.length ? (
+          <ChartAnnotations annotations={annotations as ChartAnnotation[]} />
+        ) : null}
+        <ChartTooltip />
+      </BarChart>
+    </div>
   );
 }
 
@@ -981,10 +1013,11 @@ function AutoDrawing({
     >
       <p className="sr-only">{panel.description}</p>
       <ChartConfigProvider value={WIDE_FURNITURE}>
-        {model.form.lying ? (
-          <LyingBars
+        {draws === "bar" && !model.form.stacked ? (
+          <Bars
             key={drawingKey}
             spec={spec}
+            lying={model.form.lying}
             plotHeight={drawnHeight(model)}
             selectionStates={linksBars ? selectionStates : undefined}
           />

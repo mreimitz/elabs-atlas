@@ -57,10 +57,10 @@ const direction = (drawing) => {
   };
 };
 
-/** How thick each lying bar is drawn, in pixels. */
-const thickness = (drawing) =>
+/** How thick each bar is drawn, in pixels: `side` is the bar's short side. */
+const thickness = (side) => (drawing) =>
   [...drawing.querySelectorAll("svg rect[rx]")].map((bar) =>
-    Number.parseFloat(bar.getAttribute("height")),
+    Number.parseFloat(bar.getAttribute(side)),
   );
 
 for (const width of [342, 900])
@@ -93,25 +93,31 @@ test("a chart part drawn as bars lies in a chart of another form", async () => {
   assert.ok(drawn.below, "the value axis is under the bars");
 });
 
-test("many rows of several series: every lying bar has a thickness", async () => {
-  const depots = Array.from({ length: 30 }, (_, i) => `Depot ${i + 1}`);
-  const sizes = await readDrawing(
-    chartOf("bars", {
-      data: {
-        columns: [
-          { key: "depot", label: "Depot", type: "text" },
-          { key: "web", label: "Web", type: "number" },
-          { key: "shop", label: "Shop", type: "number" },
-          { key: "phone", label: "Phone", type: "number" },
-        ],
-        rows: depots.map((name, i) => [name, 100 + i, 200 - i, 50]),
-      },
-      encoding: { x: "depot", y: ["web", "shop", "phone"] },
-      marks: [],
-    }),
-    342,
-    thickness,
-  );
-  assert.equal(sizes.length, 90);
-  assert.ok(Math.min(...sizes) >= 1, `${Math.min(...sizes)} px`);
-});
+/** The bars lie in the height of the chart and the columns stand in its width. */
+for (const [form, side] of [
+  ["bars", "height"],
+  ["columns", "width"],
+  ["grouped-bars", "width"],
+])
+  test(`${form}: thirty x values of three series are all drawn on a phone`, async () => {
+    const depots = Array.from({ length: 30 }, (_, i) => `Depot ${i + 1}`);
+    const sizes = await readDrawing(
+      chartOf(form, {
+        data: {
+          columns: [
+            { key: "depot", label: "Depot", type: "text" },
+            { key: "web", label: "Web", type: "number" },
+            { key: "shop", label: "Shop", type: "number" },
+            { key: "phone", label: "Phone", type: "number" },
+          ],
+          rows: depots.map((name, i) => [name, 100 + i, 200 - i, 50]),
+        },
+        encoding: { x: "depot", y: ["web", "shop", "phone"] },
+        marks: [],
+      }),
+      342,
+      thickness(side),
+    );
+    assert.equal(sizes.length, 90);
+    assert.ok(Math.min(...sizes) >= 1, `${Math.min(...sizes)} px`);
+  });

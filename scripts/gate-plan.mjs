@@ -332,15 +332,34 @@ function alive(pid) {
  * Node's default is one per core but one, so two affected runs of a few hundred files each
  * started 30 test processes (each with its own esbuild) on 16 cores, next to the walk and
  * another session's dev server: load 60, timing tests failing, the machine unusable
- * (2026-11-19). All the slot runs together get at most half the cores; the whole suite, which
- * runs alone under the machine-wide lock, gets half. `ATLAS_GATE_TEST_CONCURRENCY` overrides.
+ * (2026-11-19). All the slot runs together get at most half the cores. The whole suite gets a
+ * quarter: it holds the machine-wide lock, but the owner's apps, Docker and other sessions run
+ * next to it, and one test file can use 1.5 GB and four cores (2026-12-07).
+ * `ATLAS_GATE_TEST_CONCURRENCY` overrides.
  * @param {{ cores: number, slots: number, heavy: boolean, override?: string }} input
  */
 export function testConcurrency({ cores, slots, heavy, override }) {
   const forced = Math.floor(Number(override));
   if (forced >= 1) return forced;
-  const share = heavy ? 2 : 2 * Math.max(1, slots);
+  const share = heavy ? 4 : 2 * Math.max(1, slots);
   return Math.max(1, Math.floor(cores / share));
+}
+
+/**
+ * The arguments of a `node --test` command with the limit put in after `--test`. A command
+ * that starts no test runner, or names its own limit, is returned as it is.
+ * @param {string[]} args
+ * @param {number} limit
+ */
+export function limitTestArgs(args, limit) {
+  const at = args.indexOf("--test");
+  if (at < 0 || args.some((arg) => arg.startsWith("--test-concurrency")))
+    return args;
+  return [
+    ...args.slice(0, at + 1),
+    `--test-concurrency=${limit}`,
+    ...args.slice(at + 1),
+  ];
 }
 
 /**

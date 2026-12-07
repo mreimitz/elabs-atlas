@@ -617,8 +617,8 @@ test("a proof run started without the test supervisor's mark is refused before i
 test("a unit-test run starts only a share of the cores' test files at once", () => {
   // Two slot runs on 16 cores: four each, eight together, half the machine.
   assert.equal(testConcurrency({ cores: 16, slots: 2, heavy: false }), 4);
-  // The whole suite runs alone under the lock: half the cores.
-  assert.equal(testConcurrency({ cores: 16, slots: 2, heavy: true }), 8);
+  // The whole suite holds the lock but shares the machine with the owner's work: a quarter.
+  assert.equal(testConcurrency({ cores: 16, slots: 2, heavy: true }), 4);
   // A small machine still runs one file at a time, never none.
   assert.equal(testConcurrency({ cores: 2, slots: 2, heavy: false }), 1);
   assert.equal(testConcurrency({ cores: 1, slots: 0, heavy: true }), 1);

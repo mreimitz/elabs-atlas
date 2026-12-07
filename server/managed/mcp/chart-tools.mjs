@@ -204,8 +204,11 @@ const WRITE_ERRORS = Object.freeze([
   "locked",
 ]);
 
+// The read services throw ManagedReadError, a StoreError under its own name.
 const storeCode = (error) =>
-  error?.name === "StoreError" ? error.code : undefined;
+  error?.name === "StoreError" || error?.name === "ManagedReadError"
+    ? error.code
+    : undefined;
 
 function checkSize(text) {
   if (Buffer.byteLength(text, "utf8") > CHART_LIMITS.bytes)

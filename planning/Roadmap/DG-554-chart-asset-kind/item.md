@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart asset kind"
 description: "A chart is one asset kind with one stored format: it lives in a folder as a shared asset or under a parent document, story or whiteboard, with its own reader, permissions, history, comments, used-in list and pinned placements, and it can be moved to the library or copied locally."
 tags: ["roadmap", "DG-554"]
-timestamp: "2026-12-07T09:30:00Z"
+timestamp: "2026-12-07T10:40:00Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -55,3 +55,4 @@ Charts exist today only inside one document in two stored forms, so they cannot 
   - A chart on a whiteboard is the board's generic placement item with a chart target. The whiteboard track's DG-537 (governed asset placement) pins it as kind `chart` and draws it with the chart sheet (`chart-figure-sheet.tsx`). The whiteboard session agreed this through the supervisor. The placements milestone now covers documents and stories.
 - 2026-12-07: A story's PDF prints only the caption of a chart placed on a slide, as it does for diagrams. Drawing placed assets there is its own item, DG-575.
 - 2026-12-07: The table view in the chart reader is not built: a reader sees the drawing, and only the editor's Data view has a table. It was part of the placements milestone and is now a milestone of its own, so this item stays active.
+- 2026-12-07: Fixed: the MCP `chart` tool answered "not found" to a person who may read only a chart's approved version, although the tool's text promises that version and Atlas itself shows it. The refusal of `getDocument` carries the read services' own error name, which the tool did not recognise, so it never looked for the publication. It now returns the approved revision with `source: "publication"` and no etag. No tool text or schema changed. Proof: the unit test and the database suite's MCP part fail without the fix. The whiteboard session found the same fault in its own tool and reported this one.

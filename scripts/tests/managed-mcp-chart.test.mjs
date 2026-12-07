@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import {
   classifyMessage,
   createMcpProtocol,
@@ -81,6 +82,11 @@ async function chartWorld() {
     return revisionId;
   };
   const notFound = () => new StoreError("not-found");
+  // As on the server: getDocument refuses with the read services' own class,
+  // getRevision (the history service) with a plain StoreError.
+  const unread = () => new ManagedReadError("not-found");
+  // The charts a person reads only as their publication, by ID.
+  const published = new Map();
   const readable = (actor, documentId) =>
     actor?.id === author.id && docs.has(documentId);
   const refuse = (yaml) => {
@@ -95,7 +101,7 @@ async function chartWorld() {
   };
   const reads = {
     getDocument: async ({ actor, documentId }) => {
-      if (!readable(actor, documentId)) throw notFound();
+      if (!readable(actor, documentId)) throw unread();
       const value = structuredClone(docs.get(documentId));
       return { value, etag: tag(value.headRevisionId) };
     },
@@ -164,7 +170,12 @@ async function chartWorld() {
     history: stub,
     deletions: stub,
     personal: stub,
-    proposals: { getPublishedDocument: async () => Promise.reject(notFound()) },
+    proposals: {
+      async getPublishedDocument({ documentId }) {
+        if (!published.has(documentId)) throw notFound();
+        return published.get(documentId);
+      },
+    },
     moves: stub,
     whiteboards: { resolve: async () => Promise.reject(notFound()) },
   });
@@ -190,7 +201,18 @@ async function chartWorld() {
     };
   };
   const first = append(chart, STARTER);
-  return { call, chart, first, saves, creates, docs, tag, stranger, tools };
+  return {
+    call,
+    chart,
+    first,
+    saves,
+    creates,
+    docs,
+    tag,
+    stranger,
+    tools,
+    published,
+  };
 }
 
 test("DG-554: the chart tool sits in the opt-in charts group with its six verbs", async () => {
@@ -380,6 +402,27 @@ test("DG-554: read answers the chart's exact text with its etag and head; anothe
   const unknown = await call({ verb: "read", documentId: ID(699) });
   assert.equal(unknown.ok, false);
   assert.equal(unknown.value.code, "not-found");
+});
+
+test("DG-554: a person who reads only a chart's publication reads that revision, and no other", async () => {
+  const { call, chart, first, stranger, published } = await chartWorld();
+  published.set(chart, {
+    document: { id: chart, kind: "chart", title: "On-time delivery" },
+    publication: { id: ID(960), revisionId: first },
+    snapshot: { root: { yaml: STARTER } },
+  });
+  const answer = await call({ verb: "read", documentId: chart }, stranger);
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.text, STARTER);
+  assert.deepEqual(
+    [answer.value.source, answer.value.etag, answer.value.revisionId],
+    ["publication", null, first],
+  );
+  const named = await call(
+    { verb: "read", documentId: chart, revisionId: first },
+    stranger,
+  );
+  assert.deepEqual([named.ok, named.value.code], [false, "not-found"]);
 });
 
 test("DG-554: create makes a chart from the default starter under the given title, or from a text; never both", async () => {

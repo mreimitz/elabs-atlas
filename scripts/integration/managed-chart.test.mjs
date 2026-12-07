@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -762,7 +762,7 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
     "MCP: the chart tool creates, reads, writes and lists as the key's person; an invalid text and an outsider are refused",
     async () => {
       const keys = new Map(
-        [author, stranger].map((who) => [
+        [author, stranger, viewer].map((who) => [
           `atlas_${randomBytes(48).toString("base64url")}`,
           who,
         ]),
@@ -883,6 +883,34 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
         JSON.stringify(stale.value),
       );
       assert.equal(await revisionCount(id), 2);
+
+      // A revision the chart does not hold is the same conflict, naming the live one.
+      const live = await tool(author, { verb: "read", documentId: id });
+      const invented = await tool(author, {
+        verb: "write",
+        documentId: id,
+        etag: live.value.etag,
+        expectedRevisionId: randomUUID(),
+        text: chartText("MCP chart", { subheader: "An invented revision." }),
+      });
+      assert.deepEqual(
+        [invented.ok, invented.value.code, invented.value.currentRevisionId],
+        [false, "conflict", live.value.headRevisionId],
+        JSON.stringify(invented.value),
+      );
+      assert.equal(await revisionCount(id), 2);
+
+      // A reader of the folder: not found until a revision is approved, then that revision.
+      const early = await tool(viewer, { verb: "read", documentId: id });
+      assert.deepEqual([early.ok, early.value.code], [false, "not-found"]);
+      const approved = await w.approve(owner, await w.propose(author, id));
+      assert.equal(approved.status, 201, approved.body);
+      const asReader = await tool(viewer, { verb: "read", documentId: id });
+      assert.equal(asReader.ok, true, JSON.stringify(asReader.value));
+      assert.deepEqual(
+        [asReader.value.source, asReader.value.etag, asReader.value.text],
+        ["publication", null, next],
+      );
 
       const listed = await tool(author, { verb: "list", limit: 100 });
       assert.equal(listed.ok, true, JSON.stringify(listed.value));

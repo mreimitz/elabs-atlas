@@ -159,6 +159,13 @@ the test supervisor to land:
   of step 1a. The edit ships with the next release; the published images carry the entry
   without a name, and About Atlas shows it as the running release.
 
+**Make the record public.** An edition's operators read `docs/releases/<version>/` from GitHub
+`main`, so a release is not finished for them while its record is only local (0.1.0-rc.4 was
+published without it). After the record commit has landed, push `main` to GitHub, with the
+owner's approval: ask for it in the same question as the image push (step 3), naming the number
+of commits that become public. Then check that the manifest opens at its public address. Not
+approved or not pushed: say so first in the report.
+
 Tags: `pnpm release` pushed the fixed image tag `<version>` and moved the channel tag. The rc
 releases made no git tag. A git tag is made only when the owner asks, and pushing it is
 outward-facing: confirm with the owner first.

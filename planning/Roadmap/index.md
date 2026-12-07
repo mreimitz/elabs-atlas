@@ -84,6 +84,7 @@
 * [Story PDF draws what is placed on a slide](DG-575-story-pdf-slide-embeds/) - Browse story pdf draws what is placed on a slide.
 * [Percent area charts in documents](DG-576-percent-area-charts/) - Browse percent area charts in documents.
 * [Source editor keeps the first typed character](DG-577-source-editor-first-character/) - Browse source editor keeps the first typed character.
+* [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

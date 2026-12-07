@@ -81,7 +81,7 @@ export const STORY_CODES = Object.freeze({
     severity: "error",
     summary: "A scene type the registry does not know.",
     repair:
-      "Use one of the scene types slide, diagram, illustration, document-excerpt, image, demo or video.",
+      "Use one of the scene types slide, diagram, illustration, chart, document-excerpt, image, demo or video.",
   }),
   "L-411": Object.freeze({
     severity: "error",

@@ -29,6 +29,7 @@ import * as storyResolution from "../../server/managed/story-resolution.mjs";
 import { DOCUMENT_BUDGETS } from "../../server/managed/document-references.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { validateManifest } = (
@@ -76,7 +77,11 @@ function memory({ texts = {}, deny = [], trash = [], assets = {} } = {}) {
       const asset = assets[input.documentId];
       if (asset.kind !== input.kind || asset.deny) return null;
       if (asset.trash) return { status: "withdrawn", target: target("a-r1") };
-      return { status: "published", target: target(`${input.documentId}-r1`) };
+      return {
+        status: "published",
+        target: target(`${input.documentId}-r1`),
+        ...(asset.text === undefined ? {} : { text: asset.text }),
+      };
     }
     if (!key || deny.includes(key) || input.kind !== "story") return null;
     if (trash.includes(key))
@@ -656,6 +661,140 @@ test("asset scenes: readable ones carry show and open-in-atlas and the asset's r
   );
   assert.equal(ASSET_SCENE_KINDS.illustration, "diagram");
   assert.equal(out.usage.embeds, 4);
+});
+
+const CHART_STORY = `---
+kind: k
+template: t
+story:
+  scenes:
+    - { type: chart, id: sc-steps, title: Orders, ref: ws/${uuid(301)}, notes: Wait here. }
+    - { type: chart, id: sc-again, ref: ws/${uuid(301)} }
+    - { type: chart, id: sc-plain, ref: ws/${uuid(302)} }
+    - { type: chart, id: sc-broken, ref: ws/${uuid(303)} }
+    - { type: chart, id: sc-diagram, ref: ws/${uuid(304)}, fallback: Orders rose. }
+  routes:
+    - { id: rt-a, title: A, default: true, stops: [sc-steps, sc-again, sc-plain, sc-broken, sc-diagram] }
+---
+`;
+
+test("DG-558 chart scenes: the beats are the chart's own steps, read once per revision and charged to the source bytes", async () => {
+  const stepped = CHART_STARTERS["chart-only"];
+  const steps = ["step-overview", "step-target", "step-lowest"];
+  const plain = stepped.slice(0, stepped.indexOf("\nsteps:") + 1);
+  const broken = "chart: 1\nform: [";
+  const store = memory({
+    assets: {
+      [uuid(301)]: { kind: "chart", text: stepped },
+      [uuid(302)]: { kind: "chart", text: plain },
+      [uuid(303)]: { kind: "chart", text: broken },
+      [uuid(304)]: { kind: "diagram" },
+    },
+  });
+  const out = await resolve("charts", store, { text: CHART_STORY });
+  const scene = byId(out.scenes);
+  assert.deepEqual(scene.get("sc-steps"), {
+    id: "sc-steps",
+    status: "ok",
+    type: "chart",
+    title: "Orders",
+    beats: 3,
+    beatIds: steps,
+    notes: "Wait here.",
+    capabilities: ["show", "open-in-atlas"],
+    documentId: uuid(301),
+    revisionId: `${uuid(301)}-r1`,
+    revisionKind: "publication",
+    publicationId: `${uuid(301)}-r1-p`,
+  });
+  assert.deepEqual(scene.get("sc-again").beatIds, steps);
+  assert.equal(scene.get("sc-again").title, "Chart");
+  for (const id of ["sc-plain", "sc-broken"]) {
+    assert.equal(scene.get(id).status, "ok", id);
+    assert.ok(!("beats" in scene.get(id)), id);
+    assert.ok(!("beatIds" in scene.get(id)), id);
+  }
+  assert.deepEqual(scene.get("sc-diagram"), {
+    id: "sc-diagram",
+    status: "restricted",
+    fallback: "Orders rose.",
+  });
+  const bytes = [stepped, plain, broken].reduce(
+    (sum, text) => sum + Buffer.byteLength(text),
+    0,
+  );
+  assert.equal(out.usage.sourceBytes, bytes);
+
+  const tight = await resolve("charts", store, {
+    text: CHART_STORY,
+    budgets: { sourceBytes: Buffer.byteLength(stepped) },
+  });
+  const cut = byId(tight.scenes);
+  assert.equal(cut.get("sc-steps").beats, 3);
+  assert.equal(cut.get("sc-again").beats, 3);
+  assert.equal(cut.get("sc-plain").status, "over-budget");
+});
+
+/** The beat ids a story with one chart scene gets, and its usage, for a chart `revisionId`. */
+async function oneChart(revisionId, text) {
+  const out = await resolveStory({
+    root: {
+      documentId: uuid(999),
+      revisionId: "one-chart-root",
+      text: `---
+story:
+  scenes:
+    - { type: chart, id: sc-one, ref: ws/${uuid(310)} }
+  routes:
+    - { id: rt-a, title: A, default: true, stops: [sc-one] }
+---
+`,
+    },
+    lookup: async ({ documentId }) => ({
+      status: "published",
+      target: { documentId, revisionId, publicationId: `${revisionId}-p` },
+      ...(text === undefined ? {} : { text }),
+    }),
+  });
+  assert.equal(out.scenes[0].status, "ok");
+  return { beatIds: out.scenes[0].beatIds, usage: out.usage };
+}
+
+// A stored revision never changes. These tests give one revision id a second text, which the
+// server never does: the first text's steps coming back shows that the second was not parsed.
+test("DG-558 chart scenes: a later resolve of the same revision does not parse the chart again, and is charged as before", async () => {
+  const stepped = CHART_STARTERS["chart-only"];
+  const steps = ["step-overview", "step-target", "step-lowest"];
+  const other = stepped.replaceAll("step-overview", "step-other");
+  const first = await oneChart("again-r1", stepped);
+  assert.deepEqual(first.beatIds, steps);
+  const second = await oneChart("again-r1", other);
+  assert.deepEqual(second.beatIds, steps);
+  assert.equal(second.usage.sourceBytes, Buffer.byteLength(other));
+  // Another revision is read on its own.
+  const next = await oneChart("again-r2", other);
+  assert.deepEqual(next.beatIds, ["step-other", ...steps.slice(1)]);
+  // An unreadable chart is remembered too, an answer without a text is not.
+  assert.equal((await oneChart("again-r3", "chart: [")).beatIds, undefined);
+  assert.equal((await oneChart("again-r3", stepped)).beatIds, undefined);
+  assert.equal((await oneChart("again-r4")).beatIds, undefined);
+  assert.deepEqual((await oneChart("again-r4", stepped)).beatIds, steps);
+});
+
+test("DG-558 chart scenes: the remembered steps are bounded, and the least recently shown revision goes first", async () => {
+  const limit = storyResolution.CHART_BEATS_CACHE_ENTRIES;
+  assert.ok(limit >= 256 && limit <= 4096);
+  const stepped = CHART_STARTERS["chart-only"];
+  const steps = ["step-overview", "step-target", "step-lowest"];
+  await oneChart("bound-kept", stepped);
+  await oneChart("bound-dropped", stepped);
+  for (let i = 0; i < limit - 1; i++) {
+    if (i === limit - 2)
+      assert.deepEqual((await oneChart("bound-kept", "x")).beatIds, steps);
+    await oneChart(`bound-${i}`, "x");
+  }
+  assert.deepEqual((await oneChart("bound-kept", "x")).beatIds, steps);
+  assert.equal((await oneChart("bound-dropped", "x")).beatIds, undefined);
 });
 
 test("DG-292 mode: explore omits every scene's notes key, present and no mode keep the DG-288 payload, placeholders unchanged", async () => {

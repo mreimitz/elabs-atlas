@@ -2,7 +2,8 @@
  * DG-554: the chart of the chart page as it is read: drawn, or its numbers as a table. The page's
  * bar holds the choice (`chartReaderStore`), and offers it while this shows a chart. Its own file
  * so the chart format's reader and the chart sheet load only when a chart is opened
- * (`ChartAssetView` imports it lazily).
+ * (`ChartAssetView` imports it lazily). DG-558: a chart with steps offers its walkthrough under
+ * the sheet.
  */
 import { StatePanel } from "@elabs-ai/components-ui";
 import { useEffect, useMemo } from "react";
@@ -11,7 +12,7 @@ import {
   chartReaderActions,
   useChartReader,
 } from "../../chart/chart-editor-bar";
-import { ChartSheet } from "../../chart/chart-sheet";
+import { ChartWalkthrough } from "../../chart/chart-walkthrough";
 import { readChart } from "../../spec/chart-source.mjs";
 import { CHART_LABELS } from "./labels";
 
@@ -52,7 +53,7 @@ export default function ChartAssetSheet({
       {path !== undefined && reader.path === path && reader.view === "data" ? (
         <ChartDataTable chart={loaded.chart} />
       ) : (
-        <ChartSheet chart={loaded.chart} />
+        <ChartWalkthrough chart={loaded.chart} sticky />
       )}
     </div>
   );

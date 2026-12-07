@@ -302,6 +302,19 @@ const drawnChart = {
       marks: { type: "array", items: ref("id") },
       emphasis,
       panels: { anyOf: [{ const: "off" }, panels] },
+      series: {
+        type: "array",
+        minItems: 1,
+        items: label,
+        description:
+          "The series this step draws; absent: all of them. Read by forms drawn as lines, areas, bars or points.",
+      },
+      period: {
+        ...record([], { from: scalar, to: scalar }),
+        minProperties: 1,
+        description:
+          "The x values this step draws, both ends included; an absent end is open. Read by the same forms as `series`.",
+      },
     }),
     design: common.design,
   },

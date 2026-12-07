@@ -27,7 +27,7 @@
  *   outline (read from the PDF's `/Outlines` tree) is exactly the tree of sections and scenes;
  * - the sheets stay light in the dark theme and fit a phone's width without sideways scroll;
  * - DG-290 criterion 9 (`kinds=1`): the app's own adapters (the print route's `printSources`) for
- *   every native kind, diagram, illustration, document excerpt, image, demo and video, each give
+ *   every native kind, diagram, illustration, document excerpt, image, demo, video and chart, each give
  *   a non-empty accessible description and their static fallback; a scene with an authored
  *   fallback prints exactly that text, one without prints its adapter's fallback text or, when
  *   the adapter has none, its accessible description; the image's and the demo poster's
@@ -624,6 +624,7 @@ try {
       "image",
       "demo",
       "video",
+      "chart",
     ];
     const doc = (n) => `2222222${n}-2222-4222-8222-222222222222`;
     const rev = (n) => `3333333${n}-3333-4333-8333-333333333333`;
@@ -722,6 +723,25 @@ try {
               '[data-slot="story-print-fallback-steps"] li',
             ),
           ].map((li) => li.textContent),
+          chartSteps: [
+            ...el.querySelectorAll('[data-part="chart-step-figure"]'),
+          ].map((figure) => {
+            const box = figure.getBoundingClientRect();
+            const sheet = el.getBoundingClientRect();
+            return {
+              id: figure.getAttribute("data-chart-step"),
+              text: figure.querySelector('[data-part="chart-step-text"]')
+                ?.textContent,
+              plotted: !!figure.querySelector(
+                '[data-part="chart-sheet"] svg path',
+              ),
+              inside:
+                box.width > 100 &&
+                box.height > 100 &&
+                box.bottom <= sheet.bottom + 1 &&
+                box.right <= sheet.right + 1,
+            };
+          }),
           image: img
             ? {
                 src: img.getAttribute("src"),
@@ -767,6 +787,11 @@ try {
       // The sheet's text is the adapter's, without highlight marks (the canvas adapters'
       // composed sentence repeats the title).
       const unmarked = (text) => text.replaceAll("==", "");
+      if (sheet.chartSteps.length) {
+        // A drawn chart carries its own words; the composed sentence is not printed under it.
+        assert.equal(sheet.text, null, `${sheet.scene}: text`);
+        continue;
+      }
       assert.doesNotMatch(sheet.text, /==/, `${sheet.scene}: text`);
       if (authored.fallback) {
         // The authored fallback is the adapter's static fallback and the sheet's text.
@@ -785,6 +810,27 @@ try {
         assert.equal(sheet.text, unmarked(seen.description), sheet.scene);
       }
     }
+    // DG-558: the readable chart prints every step on its one sheet, drawn before the page says
+    // ready; the unreadable one prints its authored text alone.
+    const drawnChart = printed.find((p) => p.scene === "k-chart-bare");
+    assert.deepEqual(
+      drawnChart.chartSteps.map((step) => step.id),
+      ["step-overview", "step-target", "step-lowest"],
+      "every step of the chart, in order",
+    );
+    for (const [index, step] of drawnChart.chartSteps.entries()) {
+      assert.ok(step.plotted, `${step.id}: its chart is drawn`);
+      assert.ok(step.inside, `${step.id}: whole on the sheet`);
+      assert.ok(
+        step.text.startsWith(String(index + 1)) && step.text.length > 5,
+        `${step.id}: numbered, with its text: ${step.text}`,
+      );
+    }
+    assert.deepEqual(
+      printed.find((p) => p.scene === "k-chart-told").chartSteps,
+      [],
+      "an unreadable chart draws nothing",
+    );
     // Canvas kinds always have a fallback; the media kinds have one only when authored (or,
     // for the image, once its picture is found).
     for (const id of ["k-diagram-bare", "k-illustration-bare"])
@@ -867,6 +913,9 @@ try {
     await page
       .locator('[data-scene="k-diagram-bare"]')
       .screenshot({ path: `${out}print-kinds-diagram.png` });
+    await page
+      .locator('[data-scene="k-chart-bare"]')
+      .screenshot({ path: `${out}print-kinds-chart.png` });
     await page.screenshot({ path: `${out}print-kinds.png`, fullPage: true });
     note(
       `every adapter kind (${KINDS.join(", ")}): fallback and description printed, ${printed.length} sheets`,

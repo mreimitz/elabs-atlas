@@ -153,6 +153,13 @@ export interface SheetPanel {
   /** The text alternative: each series' name, first and last value, relation to the line. */
   description: string;
   y: SheetScale;
+  /**
+   * DG-558: the value range the library's drawing keeps at every step; null where the library
+   * chooses it, and for a panel the sheet draws itself (`y`).
+   */
+  range: [number, number] | null;
+  /** The panel has several series, also at a step that draws one of them: it is named. */
+  named: boolean;
 }
 /** What one chart is drawn as: its form and its plot. */
 export interface SheetDrawing {
@@ -207,7 +214,11 @@ export interface ChartSheetModel {
   focus: string | null;
   /** DG-562: the series that keep one colour in every part; null when colours are not linked. */
   linked: {
-    series: (LinkedSeries & { tone: SheetTone })[];
+    series: (LinkedSeries & {
+      tone: SheetTone;
+      /** DG-558: a chart part draws the series at this step. */
+      shown: boolean;
+    })[];
     /** The series the reader picked; null when none is. */
     highlight: string | null;
     /** A line of series names with their colours is drawn: the figures do not name them all. */
@@ -255,6 +266,11 @@ export interface ChartSheetOptions {
     linked: LinkedSeries[] | null;
     emphasisKey: string | null;
     title: string | null;
+    /** DG-558: the x values of the step's period and their order; null for all. */
+    period: {
+      shown: Set<string | number>;
+      rank: (x: string | number) => string | number | undefined;
+    } | null;
   };
 }
 /** The chart one chart part draws (DG-562); the chart itself when the part draws it as it is. */

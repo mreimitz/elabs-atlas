@@ -16,11 +16,23 @@
  * A stream chart has no value axis wherever it is drawn: the chart's own page, a document that
  * places it and one that writes it as a block, that document on paper, and a slide. An area
  * chart in the same document keeps its axis. The editor offers no reference line for a stream.
+ *
+ * DG-558: the same chart as a scene of its own. The author adds it from the story map's Add scene
+ * dialog, which writes one scene that names the chart and holds no beats. The map's card draws the
+ * chart. Presented, each of the chart's three steps is one press, forward and back, and the press
+ * after the last step leaves the scene. The print page has one sheet for the scene, with every
+ * step drawn on it. The PDF the render service makes of the draft has that sheet as a page with the
+ * chart's lines drawn; on a server without the service the documented 503 is asserted instead and
+ * the skip is reported.
  */
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
+import { pdfPageCount } from "../../../services/render/service.mjs";
 import { CHART_CARD_STARTERS } from "../../../src/spec/chart-card-starters.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
+import { pdfPageExtents } from "./pdf-page-extent.mjs";
 
 /** The headline the default starter (`chart-only`) draws. */
 const HEADLINE = "2 of 6 regions ended the year below the 90 % target";
@@ -38,6 +50,12 @@ export async function runChartStoryWalk(
     verify,
     shot,
     personalRootId,
+    openStoryMap,
+    storyHead,
+    saveSettles,
+    renderService,
+    evidence,
+    skip,
   },
 ) {
   const who = authorName.split(" ")[0];
@@ -238,6 +256,24 @@ export async function runChartStoryWalk(
   await play();
   await drawn("after Update pins, the player:", NEW_SUBHEADER);
 
+  await chartScene(origin, {
+    author,
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    openStoryMap,
+    storyHead,
+    saveSettles,
+    renderService,
+    evidence,
+    skip,
+    folderId: folder.body?.id,
+    chartId: chart.body?.id,
+    chartTitle: `Slide chart ${stamp}`,
+    stamp,
+  });
   await runTrackCard(origin, {
     author,
     who,
@@ -603,4 +639,291 @@ async function runStream(
     window.print = window.__e2eStreamPrint.before;
     window.dispatchEvent(new Event("afterprint"));
   });
+}
+
+/** The chart's steps and their titles, as the starter holds them. */
+const STEPS = [
+  ["step-overview", "Six regions, one year"],
+  ["step-target", "The target"],
+  ["step-lowest", "The one going the wrong way"],
+];
+
+/** DG-558: the chart as a scene of its own, added, presented and printed. */
+async function chartScene(origin, walk) {
+  const { author, who, api, check, verify, shot, chartId } = walk;
+  const title = `Chart scene ${walk.stamp}`;
+  const story = await api(author, "POST", "/api/v1/stories", {
+    folderId: walk.folderId,
+    title,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${title}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-end]",
+      "  connections:",
+      "    - { id: cn-1, from: s-open, to: s-end, meaning: continue }",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${title}`,
+      "",
+      "--- {#s-end layout=cover}",
+      "# Thank you",
+      "",
+    ].join("\n"),
+  });
+  const id = story.body?.id;
+  check(
+    `Setup: ${who} saves a story of two slides`,
+    story.status === 201 && typeof id === "string",
+    `${story.status} ${JSON.stringify(story.body ?? "").slice(0, 400)}`,
+  );
+
+  // Added in the story map, from the dialog every scene is added with.
+  await walk.openStoryMap(author, origin, id);
+  const card = (key) => author.locator(`.react-flow__node[data-id="${key}"]`);
+  await expect(card("s-open")).toBeVisible({ timeout: 60000 });
+  await card("s-open").hover();
+  await card("s-open")
+    .locator('[data-slot="studio-card-add-after"]')
+    .click({ timeout: 30000 });
+  const chooser = author.locator('[data-slot="studio-chooser"]');
+  await expect(chooser).toBeVisible({ timeout: 15000 });
+  await chooser.locator('[data-kind="asset"]').click();
+  await chooser
+    .locator('input[data-slot="chooser-search"]')
+    .fill(walk.chartTitle);
+  const row = chooser
+    .locator('[data-slot="chooser-assets"] [role="treeitem"]')
+    .filter({ hasText: walk.chartTitle });
+  await expect(row).toHaveCount(1, { timeout: 30000 });
+  await row.click();
+  await shot(author, "chart-scene-chooser");
+  await chooser.locator('[data-slot="chooser-add"]').click();
+  await expect(chooser).toBeHidden();
+  await expect
+    .poll(async () => (await walk.storyHead(author, id)).yaml, {
+      timeout: 30000,
+    })
+    .toContain("type: chart");
+  await walk.saveSettles(author);
+  const text = (await walk.storyHead(author, id)).yaml;
+  const sceneId = /type: chart\n\s+id: (\S+)/.exec(text)?.[1];
+  check(
+    `${who}: the chart added from the story map is one scene that names the chart and holds no beats`,
+    text.match(/type: chart/g)?.length === 1 &&
+      text.includes(`ref: ws/${chartId}`) &&
+      !text.includes("beats:") &&
+      typeof sceneId === "string",
+    text.slice(0, 900),
+  );
+  await verify(`${who}: the map's card draws the chart`, async () => {
+    await expect(
+      card(sceneId).locator(
+        '[data-thumbnail="chart"] [data-part="chart-step-figure"] svg',
+      ),
+    ).not.toHaveCount(0, { timeout: 60000 });
+  });
+  await shot(author, "chart-scene-map");
+
+  // Presented: one press per step, forward and back; the press after the last step leaves.
+  await author.goto(`${origin}/#story/${id}/s-open&present`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  const view = author.locator('[data-slot="presenter-view"]');
+  await expect(view).toHaveAttribute("data-scene", "s-open", {
+    timeout: 60000,
+  });
+  const stage = author.locator(
+    `[data-story-stage][data-scene="${sceneId}"]:not([hidden]):not([data-stage-layer="leave"]):not([inert])`,
+  );
+  const press = async (key) => {
+    await author.evaluate(() =>
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.blur()
+        : undefined,
+    );
+    await author.keyboard.press(key);
+  };
+  const onStep = async (index) => {
+    const [step, heading] = STEPS[index];
+    await expect(view).toHaveAttribute("data-scene", sceneId, {
+      timeout: 30000,
+    });
+    await expect(view).toHaveAttribute("data-beat", String(index));
+    const figure = stage.locator('[data-part="chart-step-figure"]').first();
+    await expect(figure).toHaveAttribute("data-chart-step", step, {
+      timeout: 60000,
+    });
+    await expect(figure.locator('[data-part="chart-step-text"]')).toContainText(
+      heading,
+    );
+    await expect(figure.locator("svg").first()).toBeVisible({ timeout: 60000 });
+    return figure.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const sheet = node
+        .querySelector('[data-part="chart-sheet"]')
+        .getBoundingClientRect();
+      return {
+        width: Math.round(sheet.width),
+        covered: (sheet.width * sheet.height) / (box.width * box.height),
+        whole:
+          sheet.left >= box.left - 1 &&
+          sheet.top >= box.top - 1 &&
+          sheet.right <= box.right + 1 &&
+          sheet.bottom <= box.bottom + 1,
+      };
+    });
+  };
+  const sizes = [];
+  await verify(
+    `${who}: presented, each of the chart's three steps is one press, with its own text`,
+    async () => {
+      for (const index of STEPS.keys()) {
+        await press("PageDown");
+        sizes.push(await onStep(index));
+        await shot(author, `chart-scene-step-${index + 1}`);
+      }
+    },
+  );
+  check(
+    `${who}: presented, the chart is whole, fills more than half of the stage and keeps its size from step to step`,
+    sizes.length === STEPS.length &&
+      sizes.every(
+        (size) =>
+          size.whole && size.covered > 0.5 && size.width === sizes[0].width,
+      ),
+    JSON.stringify(sizes),
+  );
+  await verify(
+    `${who}: back shows the step before, and the press after the last step leaves the chart`,
+    async () => {
+      await press("PageUp");
+      await onStep(1);
+      await press("PageDown");
+      await onStep(2);
+      await press("PageDown");
+      await expect(view).toHaveAttribute("data-scene", "s-end", {
+        timeout: 30000,
+      });
+    },
+  );
+
+  // The PDF's source: one sheet for the scene, with every step on it.
+  await author.goto(`${origin}/#story/${id}&print-pdf&draft`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(
+    `${who}: the story's print page has one sheet for the chart, with its three steps drawn`,
+    async () => {
+      const print = author.locator('[data-slot="story-print"]');
+      await expect(print).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(print.locator("[data-render-page]")).toHaveCount(3);
+      const figures = print.locator(
+        `[data-scene="${sceneId}"] [data-part="chart-steps-sheet"] [data-part="chart-step-figure"]`,
+      );
+      await expect(figures).toHaveCount(STEPS.length);
+      for (const [index, [step, heading]] of STEPS.entries()) {
+        const figure = figures.nth(index);
+        await expect(figure).toHaveAttribute("data-chart-step", step);
+        await expect(figure).toContainText(heading);
+        await expect(figure.locator("svg").first()).toBeVisible();
+      }
+    },
+  );
+  await shot(author, "chart-scene-print");
+  await chartScenePdf(id, walk);
+}
+
+/** The PDF the render service makes of the story's draft, as its author downloads it. */
+async function chartScenePdf(id, walk) {
+  const { author, who, check } = walk;
+  const { revisionId } = await walk.storyHead(author, id);
+  const answer = await author.evaluate(
+    async ({ path, body }) => {
+      const csrf = (
+        await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
+      ).token;
+      const response = await fetch(path, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify(body),
+      });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      let binary = "";
+      for (let at = 0; at < bytes.length; at += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+      return {
+        status: response.status,
+        type: response.headers.get("content-type") ?? "",
+        base64: btoa(binary),
+      };
+    },
+    {
+      path: `/api/v1/stories/${id}/pdf`,
+      body: { acknowledgeUngoverned: true, revisionId },
+    },
+  );
+  const pdf = Buffer.from(answer.base64, "base64");
+  if (!walk.renderService) {
+    const text = pdf.toString("utf8");
+    check(
+      `${who}: without a render service the PDF of a story with a chart scene answers 503 render-unavailable (documented)`,
+      answer.status === 503 && text.includes('"render-unavailable"'),
+      `${answer.status} ${text.slice(0, 200)}`,
+    );
+    walk.skip(
+      "PDF of a story with a chart scene: the walk's server has no render service (ATLAS_RENDER_SERVICE_URL and ATLAS_RENDER_SERVICE_TOKEN unset), so only the documented 503 render-unavailable was proven",
+    );
+    return;
+  }
+  const isPdf =
+    answer.status === 200 &&
+    answer.type.startsWith("application/pdf") &&
+    pdf.subarray(0, 4).toString("latin1") === "%PDF";
+  check(
+    `${who}: the author downloads the draft with the chart scene as a PDF`,
+    isPdf,
+    `${answer.status} ${answer.type} ${isPdf ? "" : pdf.toString("utf8").slice(0, 300)}`,
+  );
+  if (!isPdf) return;
+  writeFileSync(join(walk.evidence, "chart-scene.pdf"), pdf);
+  const pages = pdfPageExtents(pdf);
+  const seen = pages
+    .map(
+      (page) =>
+        `${page.drawnWidth.toFixed(0)}x${page.drawnHeight.toFixed(0)} of ${page.width}x${page.height} pt, ${page.strokes} lines`,
+    )
+    .join("; ");
+  check(
+    `${who}: the PDF has three pages, and each page's content fills its page`,
+    pdfPageCount(pdf) === 3 &&
+      pages.length === 3 &&
+      pages.every(
+        (page) =>
+          page.drawnWidth >= page.width * 0.98 &&
+          page.drawnHeight >= page.height * 0.98,
+      ),
+    seen,
+  );
+  // Six regions, so six lines in each step's drawing. A placeholder page has none of them.
+  check(
+    `${who}: the PDF's second page draws the chart's lines once for each step, and the slides around it draw none`,
+    pages[1]?.strokes >= 6 * STEPS.length &&
+      pages[0].strokes < 6 &&
+      pages[2].strokes < 6,
+    seen,
+  );
 }

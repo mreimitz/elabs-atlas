@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T15:23:16Z"
+timestamp: "2026-12-07T21:14:35Z"
 status: "active"
 ---
 
@@ -77,7 +77,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `planned`
+* [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `active`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
 * [DG-537-whiteboard-asset-placement](DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `active`
 * [DG-538-whiteboard-layouts](DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `planned`
@@ -87,7 +87,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
-* [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `planned`
+* [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `active`
 * [DG-547-theme-package](DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `planned`
 * [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `planned`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
@@ -96,7 +96,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
 * [DG-556-chart-on-chart-editing](DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
-* [DG-558-chart-walkthrough](DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `planned`
 * [DG-559-chart-data-upload](DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `active`
 * [DG-560-chart-page-export](DG-560-chart-page-export/item.md) — Chart page and downloads · `planned`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
@@ -111,7 +110,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
 * [DG-574-chart-owned-by-parent](DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `planned`
 * [DG-575-story-pdf-slide-embeds](DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `planned`
-* [DG-576-percent-area-charts](DG-576-percent-area-charts/item.md) — Percent area charts in documents · `planned`
+* [DG-576-percent-area-charts](DG-576-percent-area-charts/item.md) — Percent area charts in documents · `active`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -561,6 +560,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`
 * [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`
+* [DG-558-chart-walkthrough](completed/DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-562-chart-figure-cards](completed/DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`

@@ -147,6 +147,7 @@ test("only ws/<uuid> references are items: a fixture key, a URL, a slide and an 
 
 test("each use takes exactly one dependency source kind", () => {
   assert.deepEqual(Object.keys(STORY_USE_KINDS).sort(), [
+    "chart",
     "diagram",
     "document-excerpt",
     "illustration",
@@ -159,6 +160,8 @@ test("each use takes exactly one dependency source kind", () => {
   assert.equal(storyUseAccepts("illustration", "diagram"), true);
   assert.equal(storyUseAccepts("document-excerpt", "doc"), true);
   assert.equal(storyUseAccepts("document-excerpt", "story"), false);
+  assert.equal(storyUseAccepts("chart", "chart"), true);
+  assert.equal(storyUseAccepts("chart", "diagram"), false);
   assert.equal(storyUseAccepts("image", "image"), true);
   assert.equal(storyUseAccepts("image", "diagram"), false);
   assert.equal(storyUseAccepts("demo", "diagram"), false);

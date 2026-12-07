@@ -36,6 +36,7 @@ export const STORY_PART_LABELS = {
     slide: "Slide",
     diagram: "Diagram",
     illustration: "Illustration",
+    chart: "Chart",
     "document-excerpt": "Document excerpt",
     image: "Image",
     demo: "Demo",

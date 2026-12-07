@@ -75,7 +75,8 @@ export function hostedScenePicture(
  * The hosted Explore opening's scene pictures (GitHub issue #2: diagrams stayed blank). Every
  * readable scene is drawn in the browser where it can be, as the presenter's story map draws it:
  * a slide or image through the preview adapter, a diagram or illustration by the figure renderer
- * in the lens its scene asks for (`lenses`, from the story structure; technical until it is read).
+ * in the lens its scene asks for (`lenses`, from the story structure; technical until it is read),
+ * a chart whole by its own sheet.
  * Only every other scene asks the thumbnail service, which a server without a render service
  * cannot answer. A restricted scene gets no picture.
  */

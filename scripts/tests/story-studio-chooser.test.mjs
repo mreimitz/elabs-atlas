@@ -557,6 +557,35 @@ test("chooser: assets are tree rows; a restricted one is reachable, unnamed and 
   await view.unmount();
 });
 
+test("DG-558 chooser: a saved chart is added as a chart scene, by reference", async () => {
+  const { context, calls } = contextOf(MIXED);
+  const chart = {
+    id: "00000000-0000-4000-8000-000000000006",
+    title: "On-time delivery",
+    type: "chart",
+    access: "available",
+  };
+  const view = await render(
+    chooserElement({ at: at("s-open"), context }, async () => [chart]),
+  );
+  await click(document.querySelector('[data-kind="asset"]'));
+  await settle(260);
+  const row = inDialog("chooser-assets").querySelector('[role="treeitem"]');
+  assert.match(row.textContent, /On-time delivery/);
+  assert.match(row.textContent, /Chart/);
+  row.focus();
+  await press(row, "Enter");
+  await click(inDialog("chooser-add"));
+  assert.equal(calls.apply.length, 1);
+  const [insert] = calls.apply[0].operations;
+  assert.equal(insert.op, "insertScene");
+  assert.equal(insert.scene.kind, "asset");
+  assert.equal(insert.scene.type, "chart");
+  assert.equal(insert.scene.ref, `ws/${chart.id}`);
+  assert.equal("beats" in insert.scene, false);
+  await view.unmount();
+});
+
 test("chooser: loading and no match are state panels in a live region", async () => {
   const { context } = contextOf(MIXED);
   const view = await render(

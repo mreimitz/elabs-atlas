@@ -444,6 +444,7 @@
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.
+* [Chart walkthrough and Story scene](DG-558-chart-walkthrough/) - Browse chart walkthrough and story scene.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.

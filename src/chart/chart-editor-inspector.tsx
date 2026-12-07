@@ -47,23 +47,29 @@ import {
   partRows,
   rowHeight,
   type ChartSize,
+  type ColumnType,
   type EmphasisRule,
   type FigureValue,
   type PartChartForm,
   type PartHeight,
 } from "../spec/chart-schema.mjs";
 import { FRAME_TEXT_LABELS } from "./chart-frame.mjs";
+import { formatSheetX } from "./chart-sheet-model.mjs";
 import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
 import type {
   Chart,
   ChartEmphasis,
   ChartMark,
   ChartPart,
+  StepPeriod,
 } from "../spec/chart-source.mjs";
 import {
   chartSeries,
+  chartXValues,
   computeChartValues,
   fillChartText,
+  stepShowsData,
+  xRank,
 } from "../spec/chart-values.mjs";
 import { addRefusal, heightParts } from "./chart-arrange.mjs";
 import * as edits from "./chart-edit.mjs";
@@ -920,6 +926,122 @@ const partName = (chart: Chart, part: AnyPart) => {
 /** The choice of no part; a part ID starts with a letter. */
 const NO_FOCUS = "__none__";
 
+/** The open end of a step's period. */
+const OPEN_END = "__open__";
+const PERIOD_ENDS = [
+  ["from", "From", "Start of the data"],
+  ["to", "To", "End of the data"],
+] as const;
+
+/**
+ * What a step can leave out of the data (DG-558): the series, when a chart part draws several of
+ * them, and the x values. Nothing where no chart part has a value axis that can stay still.
+ */
+function stepData(chart: Chart): {
+  series: ReturnType<typeof chartSeries>;
+  x: (string | number)[];
+  type: ColumnType | null;
+} {
+  if (isCardChart(chart)) return { series: [], x: [], type: null };
+  const charts = chart.parts.filter(
+    (part) => part.kind === "chart" && stepShowsData(part.form ?? chart.form),
+  );
+  const type = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  )?.type;
+  if (charts.length === 0 || !type) return { series: [], x: [], type: null };
+  const series = chartSeries(chart);
+  const x = chartXValues(chart);
+  const rank = xRank(type, x);
+  const order = new Map(x.map((value) => [value, rank(value) ?? 0]));
+  const before = (a: string | number, b: string | number) => {
+    const [left, right] = [order.get(a) ?? 0, order.get(b) ?? 0];
+    return left < right ? -1 : left > right ? 1 : 0;
+  };
+  return {
+    series:
+      series.length > 1 &&
+      charts.some((part) => part.kind === "chart" && !part.series)
+        ? series
+        : [],
+    x: x.length > 1 ? x.sort(before) : [],
+    type,
+  };
+}
+
+/** The series a step shows, each with a switch, and the two ends of its period (DG-558). */
+function StepDataFields({
+  data: { series, x, type },
+  shown,
+  onChange,
+}: {
+  data: ReturnType<typeof stepData>;
+  shown: edits.StepShown;
+  onChange: (state: Partial<edits.StepShown>) => unknown;
+}) {
+  const listed = shown.series ?? series.map((item) => item.key);
+  const period: StepPeriod = shown.period ?? { from: null, to: null };
+  const placeOf = (end: string | number | null, open: number) =>
+    end === null ? open : x.indexOf(end);
+  // Only the ends that keep the period running forward can be chosen.
+  const choices = {
+    from: x.slice(0, placeOf(period.to, x.length - 1) + 1),
+    to: x.slice(placeOf(period.from, 0)),
+  };
+  return (
+    <>
+      {series.map((item) => (
+        <Setting key={item.key} name={item.name}>
+          <SwitchRow
+            label={`Series: ${item.name}`}
+            checked={listed.includes(item.key)}
+            // A step shows at least one series.
+            disabled={listed.length === 1 && listed.includes(item.key)}
+            onChange={(on) =>
+              onChange({
+                series: on
+                  ? [...listed, item.key]
+                  : listed.filter((key) => key !== item.key),
+              })
+            }
+          />
+        </Setting>
+      ))}
+      {x.length > 0 && type
+        ? PERIOD_ENDS.map(([end, label, open]) => (
+            <Setting key={end} name={label}>
+              <FieldRow label={label}>
+                <Select
+                  value={period[end] === null ? OPEN_END : String(period[end])}
+                  onValueChange={(value) =>
+                    onChange({
+                      period: {
+                        ...period,
+                        [end]: x.find((item) => String(item) === value) ?? null,
+                      },
+                    })
+                  }
+                >
+                  <SelectTrigger data-step-period={end}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={OPEN_END}>{open}</SelectItem>
+                    {choices[end].map((item) => (
+                      <SelectItem key={String(item)} value={String(item)}>
+                        {formatSheetX(item, type)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldRow>
+            </Setting>
+          ))
+        : null}
+    </>
+  );
+}
+
 /** What a step of the walkthrough says and shows. */
 function StepInspector({
   chart,
@@ -932,6 +1054,7 @@ function StepInspector({
   const parts: AnyPart[] = partsOf(chart);
   const shown = edits.shownState(chart, stepId);
   const unit = computeChartValues(chart).unit;
+  const data = stepData(chart);
   return (
     <>
       <Setting name="Title">
@@ -959,11 +1082,16 @@ function StepInspector({
           }
         />
       </Setting>
-      {chart.marks.length > 0 || parts.length > 1 ? (
+      {chart.marks.length > 0 ||
+      parts.length > 1 ||
+      data.series.length > 0 ||
+      data.x.length > 0 ? (
         <Section
           title="This step shows"
           names={[
             ...(parts.length > 1 ? ["In focus"] : []),
+            ...data.series.map((item) => item.name),
+            ...(data.x.length > 0 ? PERIOD_ENDS.map(([, label]) => label) : []),
             ...chart.marks.map((m) => markSummary(m, unit)),
           ]}
         >
@@ -1000,6 +1128,13 @@ function StepInspector({
               </FieldRow>
             </Setting>
           ) : null}
+          <StepDataFields
+            data={data}
+            shown={shown}
+            onChange={(state) =>
+              apply((now) => edits.setStepState(now, stepId, state))
+            }
+          />
           {chart.marks.map((mark) => (
             <Setting key={mark.id} name={markSummary(mark, unit)}>
               <SwitchRow

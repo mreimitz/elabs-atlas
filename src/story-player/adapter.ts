@@ -71,6 +71,7 @@ const flags = (on: Partial<SceneCapabilities>): SceneCapabilities =>
  * - slide: builds as beats, the beat captured (DG-223).
  * - diagram, illustration: walkthrough steps as beats, beat and camera captured, the canvas
  *   keeps its keys while it has focus.
+ * - chart (DG-558): the chart's own steps as beats, the beat captured; a still drawing.
  * - document-excerpt: the scroll offset captured, the document keeps its keys.
  * - image: nothing transient; entering it again is its entry state.
  * - demo: an outside frame (a visible way out, nothing captured, S17).
@@ -82,6 +83,7 @@ export const SCENE_CAPABILITIES: Readonly<
   slide: flags({ beats: true, capture: true }),
   diagram: flags({ beats: true, capture: true, native: true }),
   illustration: flags({ beats: true, capture: true, native: true }),
+  chart: flags({ beats: true, capture: true }),
   "document-excerpt": flags({ capture: true, native: true }),
   image: flags({}),
   demo: flags({ frame: true }),
@@ -122,7 +124,7 @@ export function showableScene(scene: ReadableScene): AdapterScene | null {
  */
 export interface SceneEntryState {
   /**
-   * diagram, illustration, image, document excerpt: `ws/<id>[#section:<heading>]`; demo: the
+   * diagram, illustration, chart, image, document excerpt: `ws/<id>[#section:<heading>]`; demo: the
    * web address it frames.
    */
   readonly ref?: string;

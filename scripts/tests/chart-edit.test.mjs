@@ -409,12 +409,16 @@ test("what shows now: the chart as authored, and each step", () => {
     emphasis: { mode: "rule", rule: "furthest-below-reference", pick: null },
     panels: { by: "region", order: "data", sharedScale: true },
     focus: null,
+    series: null,
+    period: null,
   });
   assert.deepEqual(edit.shownState(chart, "step-overview"), {
     marks: [],
     emphasis: { mode: "off", rule: null, pick: null },
     panels: { by: "region", order: "data", sharedScale: true },
     focus: null,
+    series: null,
+    period: null,
   });
   assert.equal(edit.shownState(ok(edit.setPanels(chart, null))).panels, "off");
 });
@@ -426,7 +430,14 @@ test("add a step from what shows now: only what differs from the chart is stored
     id: "step",
     title: "Step 4",
     narration: "",
-    state: { marks: null, emphasis: null, panels: null, focus: null },
+    state: {
+      marks: null,
+      emphasis: null,
+      panels: null,
+      focus: null,
+      series: null,
+      period: null,
+    },
   });
   const overview = ok(
     edit.addStep(chart, edit.shownState(chart, "step-overview"), {
@@ -443,6 +454,8 @@ test("add a step from what shows now: only what differs from the chart is stored
     emphasis: { mode: "off", rule: null, pick: null },
     panels: null,
     focus: null,
+    series: null,
+    period: null,
   });
   assert.deepEqual(
     edit.shownState(overview, "step"),

@@ -14,7 +14,7 @@
  *   focal box), its second and third steps beside it, labelled by the scene's step names;
  * - document excerpt: a heading bar and text lines;
  * - demo: a browser frame with the demo's host name;
- * - image and video: a framed glyph (no picture is fetched for the map).
+ * - chart, image and video: a framed glyph (no picture is fetched for the map).
  *
  * A restricted scene (the author may not read its content) shows none of it: no title, preview,
  * summary or ownership; only its type and "Content unavailable" (owner decision, spec §3 "Missing
@@ -70,7 +70,7 @@ export type CardPreview =
     }
   | { kind: "document"; heading: string | null }
   | { kind: "demo"; host: string | null }
-  | { kind: "media"; media: "image" | "video" }
+  | { kind: "media"; media: "chart" | "image" | "video" }
   | { kind: "unavailable" }
   /** A shared section whose source was withdrawn or deleted (DG-294): not a lock. */
   | { kind: "source-unavailable" };
@@ -229,6 +229,12 @@ export function sceneFace(
             .join(" · "),
       };
     }
+    case "chart":
+      return {
+        ...base,
+        preview: { kind: "media", media: "chart" },
+        caption: "",
+      };
     case "document-excerpt":
       return {
         ...base,

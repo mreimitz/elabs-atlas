@@ -360,7 +360,15 @@ function Surface({
     let created: AtlasEditorHandle | null = null;
     const plugins: MilkdownPlugin[] = [
       $view(atlasLeafSchema.node, () =>
-        nodeViewFactory({ component: LeafDirectiveView }),
+        nodeViewFactory({
+          component: LeafDirectiveView,
+          // DG-558: a placed chart's walkthrough keeps its own clicks and keys.
+          stopEvent: (event: Event) =>
+            event.target instanceof Element &&
+            event.target.closest(
+              '[data-part="chart-walkthrough-bar"], [data-walkthrough]',
+            ) !== null,
+        }),
       ),
       $view(atlasContainerSchema.node, () =>
         nodeViewFactory({

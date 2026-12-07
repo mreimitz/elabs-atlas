@@ -77,6 +77,7 @@ export const STORY_SCENE_TYPES = Object.freeze([
   "slide",
   "diagram",
   "illustration",
+  "chart",
   "document-excerpt",
   "image",
   "demo",
@@ -121,6 +122,8 @@ const SCENE_KEYS = [
 const ENTRY_KEYS = {
   diagram: ["ref", "lens", "beats"],
   illustration: ["ref", "beats"],
+  // DG-558: a chart scene plays the chart's own steps, so the story holds no beats for it.
+  chart: ["ref"],
   "document-excerpt": ["ref"],
   image: ["ref", "alt"],
   demo: ["ref"],
@@ -131,6 +134,7 @@ const SLIDE_SCENE_KEYS = ["id", "type", "explanation"];
 const REQUIRED = {
   diagram: "ref",
   illustration: "ref",
+  chart: "ref",
   "document-excerpt": "ref",
   image: "ref",
   demo: "ref",

@@ -1540,6 +1540,8 @@ export function opsImportAllowed(file) {
       "src/spec/chart-schema.mjs",
       "src/spec/chart-card-source.mjs",
       "src/spec/chart-card-schema.mjs",
+      // DG-558: the resolved values a chart's steps are read with.
+      "src/spec/chart-values.mjs",
     ].includes(file)
   );
 }

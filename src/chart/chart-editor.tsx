@@ -90,6 +90,7 @@ import {
 } from "./chart-editor-inspector";
 import { ChartSourceView } from "./chart-editor-source";
 import { ChartStepLine } from "./chart-editor-steps";
+import { ChartWalkthroughBar } from "./chart-walkthrough";
 import {
   CHART_VIEWS,
   chartEditorBarActions,
@@ -231,6 +232,8 @@ export function ChartEditor(props: ChartEditorProps) {
   const view = host === undefined ? ownView : (hostView ?? "chart");
   const [selection, setSelection] = useState<ChartSheetSelection | null>(null);
   const [stepId, setStepId] = useState<string | null>(null);
+  // DG-558: the walkthrough plays as a reader gets it, in place of the editing controls.
+  const [play, setPlay] = useState(false);
   // DG-561: the list of checks is open, and the last result followed to its fix.
   const [checksOpen, setChecksOpen] = useState(false);
   const [fix, setFix] = useState<{ at: number; route: ChartCheckRoute } | null>(
@@ -440,6 +443,31 @@ export function ChartEditor(props: ChartEditorProps) {
     chart && stepId && chart.steps.some((step) => step.id === stepId)
       ? stepId
       : null;
+  // Anything that edits or looks elsewhere (a check followed, the data, a broken source) ends it.
+  const playing =
+    play &&
+    !broken &&
+    !checksShown &&
+    view === "chart" &&
+    liveStep !== null &&
+    liveSelection === null;
+  useEffect(() => {
+    if (play && !playing) setPlay(false);
+  }, [play, playing]);
+  const startPlay = () => {
+    select(null);
+    setStepId(liveStep ?? chart?.steps[0]?.id ?? null);
+    setPlay(true);
+  };
+  /** Back to editing, at the step shown last, with the focus on Play again. */
+  const endPlay = () => {
+    setPlay(false);
+    requestAnimationFrame(() =>
+      editorRef.current
+        ?.querySelector<HTMLElement>('[data-walkthrough="start"]')
+        ?.focus(),
+    );
+  };
   const select = (next: ChartSheetSelection | null) => {
     seal();
     setChecksOpen(false);
@@ -453,6 +481,9 @@ export function ChartEditor(props: ChartEditorProps) {
   );
   // The list of checks is one too. Opening it clears the selection, so only one is ever open.
   useLayer(checksShown, "chart-checks", closeChecks);
+
+  // A playing walkthrough ends before editing does, wherever the focus is.
+  useLayer(playing, "chart-walkthrough", endPlay);
 
   // The keyboard of the editor. On the window: a drag or a click on the drawing leaves the
   // focus on the page. The newest handlers are read through a ref.
@@ -567,7 +598,7 @@ export function ChartEditor(props: ChartEditorProps) {
       >
         <ChartSheet
           chart={editable && arranging && draft ? draft : chart}
-          stepId={editable ? liveStep : null}
+          stepId={editable || playing ? liveStep : null}
           width={preview}
           className="w-full"
           selected={editable ? liveSelection : null}
@@ -853,10 +884,22 @@ export function ChartEditor(props: ChartEditorProps) {
                       className="w-full min-w-0"
                       data-sheet-width={drawnWidth}
                     >
-                      {sheet(drawnWidth, true)}
+                      {sheet(drawnWidth, !playing)}
                     </div>
                   </div>
-                  {!broken ? (
+                  {playing ? (
+                    <ChartWalkthroughBar
+                      steps={chart.steps}
+                      index={chart.steps.findIndex(
+                        (step) => step.id === liveStep,
+                      )}
+                      className="sticky bottom-0 z-10"
+                      onIndex={(to) => {
+                        if (to === null) endPlay();
+                        else setStepId(chart.steps[to]?.id ?? null);
+                      }}
+                    />
+                  ) : !broken ? (
                     <ChartStepLine
                       chart={chart}
                       stepId={liveStep}
@@ -865,12 +908,13 @@ export function ChartEditor(props: ChartEditorProps) {
                         setStepId(id);
                       }}
                       apply={apply}
+                      onPlay={startPlay}
                     />
                   ) : null}
                 </div>
               ) : null}
             </main>
-            {chart && !broken ? (
+            {chart && !broken && !playing ? (
               <div
                 data-part="chart-inspector-place"
                 className="h-[45%] min-h-0 w-full shrink-0 border-t md:h-auto md:w-[320px] md:border-t-0"

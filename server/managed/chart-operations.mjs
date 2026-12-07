@@ -54,8 +54,8 @@ import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
  *   `beside`, `stacked` or `auto`. `{op: "moveSizeRow", size, id, by}`: that row one place up
  *   (-1) or down (1). `{op: "resetSize", size}`: the automatic arrangement again.
  * - `{op: "addStep", step, index?}`, `{op: "setStep", id, set}`: `title`, `narration`, `marks`,
- *   `emphasis`, `panels` and `focus` of a step (null: as the chart has it; no focus). A step of a
- *   card chart has `title`, `narration` and `focus`.
+ *   `emphasis`, `panels`, `focus`, `series` and `period` of a step (null: as the chart has it; no
+ *   focus; all of the data). A step of a card chart has `title`, `narration` and `focus`.
  * - `{op: "moveStep", id, index}`, `{op: "removeStep", id}`.
  */
 
@@ -85,7 +85,14 @@ export const CHART_ROW_FITS = Object.freeze(["auto", "beside", "stacked"]);
 /** Diagnostics listed with an operation the format refuses. */
 const DIAGNOSTICS_MAX = 10;
 
-const STEP_STATE = Object.freeze(["marks", "emphasis", "panels", "focus"]);
+const STEP_STATE = Object.freeze([
+  "marks",
+  "emphasis",
+  "panels",
+  "focus",
+  "series",
+  "period",
+]);
 const STEP_FIELDS = Object.freeze(["title", "narration", ...STEP_STATE]);
 const CARD_STEP_FIELDS = Object.freeze(["title", "narration", "focus"]);
 
@@ -270,7 +277,7 @@ function stepFields(chart, name, value, extra = []) {
       typeof set[key] !== "string"
     )
       refuse("bad-argument", `${key} must be a text.`);
-  const { marks, emphasis, panels } = set;
+  const { marks, emphasis, panels, series, period } = set;
   if (
     (marks ?? null) !== null &&
     !(Array.isArray(marks) && marks.every((id) => typeof id === "string"))
@@ -280,6 +287,13 @@ function stepFields(chart, name, value, extra = []) {
     refuse("bad-argument", "emphasis must be a mapping with a mode.");
   if ((panels ?? null) !== null && panels !== "off" && !isPlainObject(panels))
     refuse("bad-argument", 'panels must be a mapping or "off".');
+  if (
+    (series ?? null) !== null &&
+    !(Array.isArray(series) && series.every((key) => typeof key === "string"))
+  )
+    refuse("bad-argument", "series must be a list of series names.");
+  if ((period ?? null) !== null && !isPlainObject(period))
+    refuse("bad-argument", "period must be a mapping with from, to or both.");
   const state = Object.fromEntries(
     STEP_STATE.filter((key) => set[key] !== undefined).map((key) => [
       key,

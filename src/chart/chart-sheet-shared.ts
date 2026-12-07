@@ -92,6 +92,15 @@ export const focusMark = (focus: string | null, id: string) =>
     : focus === id
       ? { "data-focus": "on", "aria-current": true }
       : { "data-focus": "dimmed" };
+/**
+ * DG-558: a mark that a step brings in fades in (`@starting-style`); one that leaves goes at once,
+ * so two steps' marks never stand over each other.
+ */
+export const FADE_IN =
+  "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
+/** DG-558: around the lines of a chart: a step that changes the emphasis recolours them softly. */
+export const LINES_MOVE =
+  "[&_path]:transition-[stroke,stroke-width] [&_path]:duration-300 motion-reduce:[&_path]:transition-none";
 /** The class of a part that a step can dim. */
 export const DIMMABLE =
   "transition-opacity duration-300 motion-reduce:transition-none data-[focus=dimmed]:opacity-30";

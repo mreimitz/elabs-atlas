@@ -130,6 +130,11 @@ export type ChartPart =
 export type ChartSizes = {
   [size in ChartSize]?: { [list in SizeList]?: string[] };
 };
+/** DG-558: the x values a step shows, both ends included; an open end is null. */
+export interface StepPeriod {
+  from: string | number | null;
+  to: string | number | null;
+}
 export interface ChartStep {
   id: string;
   title: string;
@@ -141,6 +146,10 @@ export interface ChartStep {
     panels: ChartPanels | "off" | null;
     /** DG-562: the part in focus, the others dimmed; null for none. */
     focus: string | null;
+    /** DG-558: the series shown; null for all. */
+    series: string[] | null;
+    /** DG-558: the x values shown; null for all. */
+    period: StepPeriod | null;
   };
 }
 /**

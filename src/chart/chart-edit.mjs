@@ -58,6 +58,7 @@ import {
   chartFigure,
   chartSeries,
   resolveChartState,
+  xRank,
 } from "../spec/chart-values.mjs";
 import {
   addCardPart,
@@ -138,8 +139,10 @@ const needsLine = (emphasis) =>
 /**
  * Drops what points at something the chart no longer has, in a copy that is already cloned:
  * step marks that are gone, the reference rule without a line, panels on a column that is no
- * text column, a picked series, notes and periods that the data no longer holds, and the one
- * series a part is about (DG-562: a chart part draws all series again, a figure the first).
+ * text column, a picked series, notes and periods that the data no longer holds, the one series
+ * a part is about (DG-562: a chart part draws all series again, a figure the first), and the
+ * series and the period a step shows (DG-558: with none of its series left, or an end of the
+ * period gone, the step shows all of them again).
  */
 function repair(next) {
   const ids = new Set(next.marks.map((mark) => mark.id));
@@ -153,6 +156,7 @@ function repair(next) {
   let series = [];
   let seriesRead = false;
   let xValues = new Set();
+  let xOrder = (x) => x;
   const points = new Set();
   try {
     const drawn = chartSeries(next);
@@ -166,6 +170,7 @@ function repair(next) {
       (column) => column.key === next.encoding.x,
     );
     xValues = new Set(next.data.rows.map((row) => row[xIndex]));
+    xOrder = xRank(next.data.columns[xIndex].type, xValues);
   } catch {
     // An encoding the data cannot draw: the validator reports it.
   }
@@ -182,6 +187,10 @@ function repair(next) {
       return xValues.has(mark.from) && xValues.has(mark.to);
     return true;
   });
+  const periodOk = ({ from, to }) =>
+    (from === null || xValues.has(from)) &&
+    (to === null || xValues.has(to)) &&
+    (from === null || to === null || xOrder(from) <= xOrder(to));
   const kept = new Set(next.marks.map((mark) => mark.id));
   const hasLine = next.marks.some((mark) => mark.kind === "reference-line");
   const emphasisOk = (emphasis) =>
@@ -196,6 +205,14 @@ function repair(next) {
     if (step.state.emphasis !== null && !emphasisOk(step.state.emphasis))
       step.state.emphasis = { ...NO_EMPHASIS };
     if (!panelsOk(step.state.panels)) step.state.panels = null;
+    if (!seriesRead) continue;
+    if (step.state.series) {
+      const left = step.state.series.filter((key) => known.has(key));
+      step.state.series =
+        left.length === 0 || left.length === known.size ? null : left;
+    }
+    if (step.state.period && !periodOk(step.state.period))
+      step.state.period = null;
   }
   return next;
 }
@@ -765,8 +782,9 @@ export function resetSize(chart, size) {
 // ---------------------------------------------------------------- steps
 
 /**
- * What shows now, as a step's state: the marks, the emphasis, the panels and the part in focus of
- * a step, or of the chart as authored when `stepId` names none.
+ * What shows now, as a step's state: the marks, the emphasis, the panels, the part in focus, the
+ * series and the period of a step, or of the chart as authored when `stepId` names none. `series`
+ * and `period` are null when all of the data shows.
  */
 export function shownState(chart, stepId = null) {
   const state = resolveChartState(chart, stepId);
@@ -775,7 +793,34 @@ export function shownState(chart, stepId = null) {
     emphasis: clone(state.emphasis),
     panels: state.panels === null ? "off" : clone(state.panels),
     focus: state.focus,
+    series: clone(state.series),
+    period: clone(state.period),
   };
+}
+
+/** The series in the order of the data, null for all; a name the data lacks stays, to be refused. */
+function storedSeries(chart, series) {
+  if (!series?.length) return series ?? null;
+  let all = [];
+  try {
+    all = chartSeries(chart).map((item) => item.key);
+  } catch {
+    // An encoding the data cannot draw: the validator reports it.
+  }
+  const unknown = series.filter((key) => !all.includes(key));
+  const listed = all.filter((key) => series.includes(key));
+  return unknown.length === 0 && listed.length === all.length
+    ? null
+    : [...listed, ...unknown];
+}
+
+/** The period with both ends named, an open one null; null when both are open. */
+function storedPeriod(period) {
+  if (!period) return null;
+  const ends = { from: null, to: null, ...period };
+  return Object.values(ends).every((end) => (end ?? null) === null)
+    ? null
+    : ends;
 }
 
 /** A step's state as stored: what equals the chart's own setting is left to the chart. */
@@ -800,6 +845,8 @@ function storedState(chart, state) {
         ? null
         : panels,
     focus: state.focus ?? null,
+    series: storedSeries(chart, state.series),
+    period: storedPeriod(state.period),
   };
 }
 
@@ -840,7 +887,7 @@ export const setStepNarration = (chart, id, narration) =>
     step.narration = String(narration);
   });
 
-/** The step shows `state` (from `shownState`, or any of `marks`, `emphasis`, `panels`, `focus`). */
+/** The step shows `state` (from `shownState`, or any of its fields; the others stay). */
 export const setStepState = (chart, id, state) =>
   withStep(chart, id, (step) => {
     const shown = shownState(chart, id);

@@ -4,8 +4,8 @@
  * (`useStudioChooser`) and offers, at the insertion point:
  *
  * - a new slide, with a layout from the story's template;
- * - an existing Atlas asset as a full-stage scene (diagram, illustration, document excerpt,
- *   image), or, when the point follows a slide and the asset is a diagram or a document, inside
+ * - an existing Atlas asset as a full-stage scene (diagram, illustration, chart, document
+ *   excerpt, image), or, when the point follows a slide and the asset is a diagram or a document, inside
  *   that slide (DG-224's directive). Either way the source holds a reference with the asset's id,
  *   never a copy;
  * - a web demo (its address and the static fallback it needs);
@@ -565,6 +565,7 @@ function ChooserBody({
                 [
                   "diagram",
                   "illustration",
+                  "chart",
                   "document-excerpt",
                   "image",
                 ].includes(a.type),
@@ -728,7 +729,7 @@ function ChooserBody({
             {primaryLabel}
           </span>
         ),
-        onClick: add,
+        // The button submits the form above, which adds the scene: no click handler as well.
         disabled: !ready,
         slot: "chooser-add",
       }}

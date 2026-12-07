@@ -140,12 +140,13 @@ const STORY_USE_LABEL = Object.freeze({
   section: "shared section",
   diagram: "diagram scene",
   illustration: "illustration scene",
+  chart: "chart scene",
   "document-excerpt": "document excerpt scene",
   image: "image scene",
 });
 /**
  * DG-331: the `find` kind that lists what a story use may name: a diagram or illustration
- * scene `diagram`, a document excerpt `include`, an image scene `image`; a shared section links
+ * scene `diagram`, a chart scene `chart`, a document excerpt `include`, an image scene `image`; a shared section links
  * a story's section, which the finder lists only under `any` (its `parts` verb with kind any
  * lists a story's sections).
  */
@@ -153,6 +154,7 @@ export const STORY_FIND_KIND = Object.freeze({
   section: "any",
   diagram: "diagram",
   illustration: "diagram",
+  chart: "chart",
   "document-excerpt": "include",
   image: "image",
 });

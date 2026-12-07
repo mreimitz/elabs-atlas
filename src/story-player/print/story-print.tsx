@@ -9,7 +9,8 @@
  * - Slides are drawn by `SlideView` in render mode (no motion) at their last beat, so every
  *   fragment shows. Native scenes show their adapter's `staticFallback()` (DG-290: text and an
  *   optional picture), read after the adapter's own `load`; an adapter that gave none shows its
- *   `accessibleDescription()`. Unreadable scenes show the shared placeholder card
+ *   `accessibleDescription()`. A chart scene's one sheet holds the chart at every step of its
+ *   walkthrough (DG-558, `print-chart.tsx`). Unreadable scenes show the shared placeholder card
  *   (`createPlaceholderAdapter`, "Content unavailable" and the author's fallback, no title).
  * - Headings for the PDF outline, at the levels `headingLevels` gives (sections by depth, a
  *   scene one below its innermost section), so the outline is the tree of sections and scenes:
@@ -23,7 +24,7 @@
  *   screen a sheet narrower window scales the sheets down (a transform, so the slide's own scale,
  *   read from its layout width, is the printed one).
  * - Paper is light whatever the app's theme (the DG-141 document print does the same).
- * - Ready (`render-signal.ts`): after every sheet's content loaded, every picture settled, the
+ * - Ready (`render-signal.ts`): after every sheet's content loaded, every chart drew, every picture settled, the
  *   slide fonts loaded and `document.fonts.ready`. A slide that cannot be read fails the page
  *   (`failed`): a handout never silently loses a readable slide. A slide of a linked story whose
  *   read is refused with 403 or 404 (the reader lost access after the manifest was read) prints
@@ -43,6 +44,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { Button, StatePanel, Text } from "@elabs-ai/components-ui";
@@ -108,6 +110,14 @@ export interface PrintSources {
     scene: AdapterScene,
     signal?: AbortSignal,
   ): Promise<PrintFigure | null>;
+  /**
+   * A chart scene drawn with every step (`print-chart.tsx`); null for any other scene. Absent:
+   * the sheet shows its adapter's fallback alone.
+   */
+  drawing?(
+    scene: AdapterScene,
+    signal?: AbortSignal,
+  ): Promise<ReactNode | null>;
 }
 
 export interface StoryPrintProps {
@@ -135,6 +145,8 @@ type Content =
       imageUrl: string | null;
       /** A diagram's story step titles, listed beside its picture (owner report 2026-11-25). */
       steps: readonly string[];
+      /** A chart with every step, in place of a picture and a step list (DG-558). */
+      drawing: ReactNode | null;
     }
   | { kind: "placeholder"; page: PlaceholderPrintPage };
 
@@ -178,24 +190,43 @@ const frames = () =>
     requestAnimationFrame(() => requestAnimationFrame(() => done())),
   );
 
+/** How long the page waits for a chart to draw before it prints what is there. */
+const DRAWING_LIMIT_MS = 15_000;
+
+/** Every chart of `root` drawn: no part of one is still loading, or the limit passed. */
+async function settleDrawings(root: HTMLElement): Promise<void> {
+  const limit = performance.now() + DRAWING_LIMIT_MS;
+  while (
+    root.querySelector('[data-part$="-loading"]') &&
+    performance.now() < limit
+  )
+    await frames();
+}
+
 /**
  * The static fallback of a native scene: its adapter loads, gives its fallback, is disposed. A
  * diagram or illustration also gets its part's picture (when the adapter gave none) and its
- * story's step titles (`figure`); the figure is kept until `keep`'s owner lets it go.
+ * story's step titles (`figure`); the figure is kept until `keep`'s owner lets it go. A chart
+ * also gets its drawing (`drawing`).
  */
 async function fallbackContent(
   adapter: SceneAdapter,
   signal: AbortSignal,
   figure?: () => Promise<PrintFigure | null>,
   keep?: (release: () => void) => void,
+  drawing?: () => Promise<ReactNode | null>,
 ): Promise<Content> {
-  const drawn = figure
-    ? figure().catch((error: unknown) => {
-        if (signal.aborted) throw error;
-        // A picture that cannot be drawn is left out; the adapter's text still prints.
-        return null;
-      })
-    : Promise.resolve(null);
+  const leftOut = (error: unknown) => {
+    if (signal.aborted) throw error;
+    // A picture that cannot be drawn is left out; the adapter's text still prints.
+    return null;
+  };
+  const drawn = Promise.all([
+    figure ? figure().catch(leftOut) : null,
+    drawing ? drawing().catch(leftOut) : null,
+  ]);
+  // Awaited below; a page left while the adapter loads must not report it as unhandled.
+  drawn.catch(() => {});
   try {
     await adapter.load(signal);
   } catch {
@@ -206,7 +237,7 @@ async function fallbackContent(
     // The adapter's sentences repeat the scene's title, marks and all: shown as read.
     const description = plainText(adapter.accessibleDescription()).trim();
     const text = plainText(fallback?.text ?? "").trim() || description;
-    const extra = await drawn;
+    const [extra, chart] = await drawn;
     if (extra) keep?.(() => extra.release());
     return {
       kind: "static-fallback",
@@ -214,6 +245,7 @@ async function fallbackContent(
       description,
       imageUrl: fallback?.imageUrl ?? extra?.imageUrl ?? null,
       steps: extra?.steps ?? [],
+      drawing: chart,
     };
   } finally {
     adapter.dispose();
@@ -400,6 +432,7 @@ function FallbackSheet({
   description,
   imageUrl,
   steps,
+  drawing,
   titleId,
 }: {
   page: FallbackPrintPage;
@@ -407,6 +440,7 @@ function FallbackSheet({
   description: string;
   imageUrl: string | null;
   steps: readonly string[];
+  drawing: ReactNode | null;
   titleId: string;
 }) {
   const Title = headingTag(headingLevels(page).title);
@@ -414,7 +448,10 @@ function FallbackSheet({
   const stepsId = useId();
   // The description is the sheet's accessible description; when it is the text shown, it is
   // not repeated (the text is then what the group is described by).
-  const extra = description !== "" && description !== text;
+  // A drawn chart says what the adapter's composed text would: only an authored text stands
+  // under it.
+  const shownText = drawing && !page.scene.fallback?.trim() ? "" : text;
+  const extra = description !== "" && description !== shownText;
   return (
     <>
       <Headings page={page} showTitle />
@@ -431,7 +468,14 @@ function FallbackSheet({
         >
           {shownTitle(page.title)}
         </Title>
-        {imageUrl || steps.length ? (
+        {drawing ? (
+          <div
+            data-slot="story-print-fallback-drawing"
+            className="min-h-0 flex-1"
+          >
+            {drawing}
+          </div>
+        ) : imageUrl || steps.length ? (
           // The picture fills the sheet's middle; a diagram's steps are listed beside it.
           <div className="flex min-h-0 flex-1 gap-6">
             {imageUrl ? (
@@ -468,13 +512,13 @@ function FallbackSheet({
             ) : null}
           </div>
         ) : null}
-        {text ? (
+        {shownText ? (
           <Text
             as="p"
             data-slot="story-print-fallback-text"
             className="shrink-0"
           >
-            {text}
+            {shownText}
           </Text>
         ) : null}
         {extra ? (
@@ -555,6 +599,7 @@ function Sheet({
           description={content.description}
           imageUrl={content.imageUrl}
           steps={content.steps}
+          drawing={content.drawing}
           titleId={titleId}
         />
       ) : shown.kind === "placeholder" ? (
@@ -650,6 +695,9 @@ export function StoryPrint({
                   ? () => sources.figure!(page.scene, abort.signal)
                   : undefined,
                 (release) => releases.push(release),
+                sources.drawing
+                  ? () => sources.drawing!(page.scene, abort.signal)
+                  : undefined,
               );
             return { kind: "placeholder", page };
           }),
@@ -697,14 +745,17 @@ export function StoryPrint({
     [load],
   );
 
-  // Drawn: wait for pictures and fonts, then say ready.
+  // Drawn: wait for charts, pictures and fonts, then say ready.
   useEffect(() => {
     if (load.kind !== "drawn") return;
     let live = true;
     void (async () => {
       try {
         await frames();
-        if (sheets.current) await settlePictures(sheets.current);
+        if (sheets.current) {
+          await settleDrawings(sheets.current);
+          await settlePictures(sheets.current);
+        }
         await settleFonts(templates);
         await frames();
         if (!live) return;

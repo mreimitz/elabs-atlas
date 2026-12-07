@@ -247,7 +247,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.73.0 (DG-534) a whiteboard revision's highestRetiredIds,
   // 1.74.0 (DG-537) the placement states of a whiteboard,
   // 1.75.0 (DG-536) the pictures a whiteboard owns.
-  assert.equal(contract.info.version, "1.75.0");
+  // 1.76.0 (DG-558) the story scene type chart.
+  assert.equal(contract.info.version, "1.76.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

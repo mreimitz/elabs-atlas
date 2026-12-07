@@ -95,7 +95,9 @@ import {
   type SheetPanel,
 } from "./chart-sheet-model.mjs";
 import {
+  FADE_IN,
   isSheetSelected as isSelected,
+  LINES_MOVE,
   seriesInk,
   SHEET_INK,
   SHEET_SELECTED_RING,
@@ -216,6 +218,8 @@ function wrap(text: string, chars: number, max: number): string[] {
 interface MarksProps {
   panel: SheetPanel;
   xType: ChartSheetModel["plot"]["x"]["type"];
+  /** Drawn for paper, or for less motion: a mark stands there at once. */
+  still: boolean;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
 }
@@ -255,7 +259,8 @@ function markHandlers(
 }
 
 /** Under the data lines: the shade of a reference line, and the ranges. */
-function MarksUnder({ panel, xType, selected, onSelect }: MarksProps) {
+function MarksUnder({ panel, xType, still, selected, onSelect }: MarksProps) {
+  const fade = still ? undefined : FADE_IN;
   const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   return (
@@ -270,6 +275,7 @@ function MarksUnder({ panel, xType, selected, onSelect }: MarksProps) {
           <rect
             key={line.id}
             data-part="chart-shade"
+            className={fade}
             data-shade={line.shade}
             x={0}
             y={top}
@@ -307,6 +313,7 @@ function MarksUnder({ panel, xType, selected, onSelect }: MarksProps) {
           <g
             key={range.id}
             data-part="chart-range"
+            className={fade}
             data-mark={range.id}
             {...markHandlers(range.id, onSelect)}
           >
@@ -341,7 +348,8 @@ function XLabels({ split }: { split: boolean }) {
 }
 
 /** Over the data lines: the reference lines with their labels, and the notes. */
-function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
+function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
+  const fade = still ? undefined : FADE_IN;
   const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   const { beginDrag } = useContext(PlotContext);
@@ -382,6 +390,7 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
           <g
             key={line.id}
             data-part="chart-reference-line"
+            className={fade}
             data-mark={line.id}
             data-label-side={side}
             data-value={line.value}
@@ -444,6 +453,7 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
           <g
             key={note.id}
             data-part="chart-note"
+            className={fade}
             data-mark={note.id}
             {...markHandlers(note.id, onSelect)}
           >
@@ -638,6 +648,10 @@ const CHART_CONFIG = {
   interactions: { passive: false, active: false, select: false },
 } as const;
 
+/** The first and the last x value: a step can show one period (DG-558). */
+const endsOf = (plot: ChartSheetModel["plot"]) =>
+  `${plot.x.values[0] ?? ""}:${plot.x.values.at(-1) ?? ""}`;
+
 /** One chart: a panel, or the whole chart when it is not split. */
 function PanelChart({
   model,
@@ -659,8 +673,9 @@ function PanelChart({
       ),
     [panel.series],
   );
-  const several = panel.series.length > 1;
-  const marks = { panel, xType: plot.x.type, selected, onSelect };
+  // DG-558: a step that draws one of several series keeps the room and the name at its end.
+  const several = panel.named;
+  const marks = { panel, xType: plot.x.type, still, selected, onSelect };
   const xDomain = useMemo(
     () =>
       plot.x.type === "date"
@@ -672,7 +687,7 @@ function PanelChart({
     <ChartConfigProvider value={CHART_CONFIG}>
       <LineChart
         // A line chart does not follow a changed axis or series: a new state is a new chart.
-        key={`${panel.y.domain.join(":")}|${panel.series.map((item) => item.key).join("|")}`}
+        key={`${panel.y.domain.join(":")}|${endsOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
         data={rows}
         xDataKey="x"
         xDomain={xDomain}
@@ -833,17 +848,29 @@ function labelledRow(
 }
 
 /**
+ * The range of lying bars' values: the library reads it off a child named `YAxis`, also where the
+ * axis itself is the one along x.
+ */
+function LyingRange(_props: { domain: [number, number] }) {
+  return null;
+}
+LyingRange.displayName = "YAxis";
+
+/**
  * Bars beside each other, standing or lying, from the same parts and the same spec as the
  * general drawing's bars. Lying, their values run along x and their names along y.
  */
 function Bars({
   spec,
   lying,
+  range,
   plotHeight: usualHeight,
   selectionStates,
 }: {
   spec: ChartSpec;
   lying: boolean;
+  /** DG-558: the value range that stays at every step; null where the library chooses it. */
+  range: [number, number] | null;
   plotHeight: number;
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
@@ -931,8 +958,13 @@ function Bars({
         {lying ? (
           <BarValueAxis title={axes?.y?.title} valueFormat={valueFormat} />
         ) : (
-          <YAxis title={axes?.y?.title} valueFormat={valueFormat} />
+          <YAxis
+            title={axes?.y?.title}
+            valueFormat={valueFormat}
+            domain={range ?? undefined}
+          />
         )}
+        {lying && range ? <LyingRange domain={range} /> : null}
         {annotations?.length ? (
           <ChartAnnotations annotations={annotations as ChartAnnotation[]} />
         ) : null}
@@ -968,6 +1000,8 @@ function AutoDrawing({
     [panel],
   );
   const spec = useMemo<ChartSpec>(() => {
+    const design: Pick<ChartSpec, "axes" | "labels" | "legend"> =
+      model.form.design;
     // Lying bars have their values along x and their names along y.
     const across = (axis: "x" | "y") => (axis === "y") !== model.form.lying;
     const annotations: ChartSpecAnnotation[] = [
@@ -985,7 +1019,6 @@ function AutoDrawing({
         label: range.label || undefined,
       })),
     ];
-    const design: Pick<ChartSpec, "axes"> = model.form.design;
     return withoutValueAxis({
       // The drawing options first: what the chart format itself says always wins.
       ...model.form.design,
@@ -1002,7 +1035,15 @@ function AutoDrawing({
             : "category",
       series: library.series,
       // DG-562: the sheet writes one colour key for every part that shares the colours.
-      ...(model.plot.linked ? { legend: false } : {}),
+      ...(model.plot.linked
+        ? { legend: false }
+        : // DG-558: the one series a step draws is named like the several it is one of.
+          // Areas side by side have their names at their ends, every other form a legend.
+          panel.named && library.series.length === 1
+          ? model.form.draws === "area" && !model.form.stacked
+            ? { labels: { series: "end", ...design.labels } }
+            : { legend: design.legend ?? true }
+          : {}),
       ...(panel.range
         ? {
             axes: {
@@ -1068,7 +1109,7 @@ function AutoDrawing({
     );
   };
   // A new encoding draws a new chart: the library keeps an axis across data changes.
-  const drawingKey = `${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}|${panel.range?.join(":") ?? ""}`;
+  const drawingKey = `${model.form.id}|${model.plot.x.key}|${endsOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (
@@ -1104,6 +1145,7 @@ function AutoDrawing({
             key={drawingKey}
             spec={spec}
             lying={model.form.lying}
+            range={panel.range}
             plotHeight={drawnHeight(model)}
             selectionStates={linksBars ? selectionStates : undefined}
           />
@@ -1329,7 +1371,7 @@ function Panel(
       data-selected={on ? "" : undefined}
       aria-labelledby={titled ? titleId : undefined}
       aria-label={titled ? undefined : panel.title}
-      className="relative min-w-0 rounded-sm"
+      className={`relative min-w-0 rounded-sm ${props.still ? "" : LINES_MOVE}`}
       style={{
         boxShadow: on ? SHEET_SELECTED_RING : undefined,
         cursor: selectPanel ? "pointer" : undefined,

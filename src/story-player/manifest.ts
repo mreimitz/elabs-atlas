@@ -52,6 +52,7 @@ export type SceneType =
   | "slide"
   | "diagram"
   | "illustration"
+  | "chart"
   | "document-excerpt"
   | "image"
   | "demo"
@@ -59,7 +60,7 @@ export type SceneType =
 
 /**
  * Per-scene capabilities (study 6 table): `show` for every readable scene; `open-in-atlas` too
- * for an asset scene (diagram, illustration, document excerpt, image). A placeholder has none.
+ * for an asset scene (diagram, illustration, chart, document excerpt, image). A placeholder has none.
  */
 export type SceneCapability = "show" | "open-in-atlas";
 
@@ -92,7 +93,7 @@ export interface ReadableScene {
   /**
    * Optional: the number of beat positions (builds + 1), absent for one position. Beat 0 is the
    * scene as opened and build n shows at beat n, so a slide with n reveal builds has n + 1
-   * positions; a diagram or illustration opens at its first beat, so it has one position per
+   * positions; a diagram, illustration or chart opens at its first beat, so it has one position per
    * beat (DG-223a ruling, DG-288 ruling 6).
    */
   readonly beats?: number;

@@ -16,6 +16,7 @@ import type {
   ChartEmphasis,
   ChartPanels,
   ChartPart,
+  StepPeriod,
 } from "../spec/chart-source.mjs";
 
 /** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
@@ -70,6 +71,10 @@ export interface StepShown {
   panels: ChartPanels | "off";
   /** DG-562: the part in focus; null for none. */
   focus: string | null;
+  /** DG-558: the series the step shows, by name; null for all. */
+  series: string[] | null;
+  /** DG-558: the x values the step shows, both ends included; null for all. */
+  period: StepPeriod | null;
 }
 export interface PastedTable {
   columns: ChartColumn[] | null;

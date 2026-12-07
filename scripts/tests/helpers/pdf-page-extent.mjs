@@ -10,7 +10,9 @@ import { inflateSync } from "node:zlib";
  * rectangle the page's content stream paints (`re` then a fill or stroke; a rectangle that only
  * clips, `re W n`, is not counted: Chromium clips every page to its full box first), mapped
  * through the current transformation matrix (`q`, `Q`, `cm`). A page whose sheet has a
- * background therefore measures that background's box. Only what Chromium's PDF writer emits is
+ * background therefore measures that background's box. `strokes` counts the page's stroked paths
+ * that hold a line or a curve: a drawing's lines, so a check can tell a drawn chart from a page of
+ * text or a placeholder. Only what Chromium's PDF writer emits is
  * read: FlateDecode or plain content streams, direct or indirect `/Length`; text, images and
  * forms are not measured.
  */
@@ -65,12 +67,13 @@ export function pdfPageExtents(buffer) {
         .match(/\/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)/)?.[1]
         ?.matchAll(/(\d+)\s+\d+\s+R/g) ?? []),
     ].map((ref) => ref[1]);
-    const extent = measure(contents.map(streamOf).join("\n"));
+    const { box: extent, strokes } = measure(contents.map(streamOf).join("\n"));
     pages.push({
       width: box ? box[2] - box[0] : NaN,
       height: box ? box[3] - box[1] : NaN,
       drawnWidth: extent ? extent.maxX - extent.minX : 0,
       drawnHeight: extent ? extent.maxY - extent.minY : 0,
+      strokes,
     });
   }
   return pages;
@@ -82,13 +85,21 @@ const TOKEN =
 /** The operators that paint the current path (fill, stroke or both); `n` ends it unpainted. */
 const PAINT = new Set(["f", "F", "f*", "B", "B*", "b", "b*", "S", "s"]);
 
-/** The union of the content's painted `re` rectangles in page space, or null when it has none. */
+/** The operators that stroke the current path. */
+const STROKE = new Set(["B", "B*", "b", "b*", "S", "s"]);
+
+/**
+ * `box`: the union of the content's painted `re` rectangles in page space, or null when it has
+ * none. `strokes`: how many stroked paths hold a line or a curve.
+ */
 function measure(content) {
   let ctm = [1, 0, 0, 1, 0, 0];
   const stack = [];
   const operands = [];
   let path = [];
   let box = null;
+  let drawn = false;
+  let strokes = 0;
   const point = (x, y) => [
     ctm[0] * x + ctm[2] * y + ctm[4],
     ctm[1] * x + ctm[3] * y + ctm[5],
@@ -120,7 +131,10 @@ function measure(content) {
         point(x, y + h),
         point(x + w, y + h),
       );
-    } else if (PAINT.has(token)) {
+    } else if (["l", "c", "v", "y"].includes(token)) drawn = true;
+    else if (PAINT.has(token)) {
+      if (drawn && STROKE.has(token)) strokes += 1;
+      drawn = false;
       for (const [px, py] of path) {
         box ??= { minX: px, maxX: px, minY: py, maxY: py };
         box.minX = Math.min(box.minX, px);
@@ -129,8 +143,11 @@ function measure(content) {
         box.maxY = Math.max(box.maxY, py);
       }
       path = [];
-    } else if (token === "n") path = [];
+    } else if (token === "n") {
+      path = [];
+      drawn = false;
+    }
     operands.length = 0;
   }
-  return box;
+  return { box, strokes };
 }

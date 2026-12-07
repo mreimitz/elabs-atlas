@@ -660,6 +660,8 @@ test("the written text keeps one row per line and leaves silent defaults out", (
     emphasis: null,
     panels: "off",
     focus: null,
+    series: null,
+    period: null,
   });
   assert.deepEqual(full.steps[1].state.panels, {
     by: "region",
@@ -670,7 +672,14 @@ test("the written text keeps one row per line and leaves silent defaults out", (
     id: "third",
     title: "",
     narration: "",
-    state: { marks: null, emphasis: null, panels: null, focus: null },
+    state: {
+      marks: null,
+      emphasis: null,
+      panels: null,
+      focus: null,
+      series: null,
+      period: null,
+    },
   });
 });
 

@@ -9,6 +9,7 @@
  * | slide            | `createSlideAdapter` (DG-223b)               | `sources.slide`             |
  * | diagram          | `createDiagramAdapter` (DG-290)              | `sources.canvas`            |
  * | illustration     | `createIllustrationAdapter` (DG-290)         | `sources.canvas`            |
+ * | chart            | `createChartAdapter` (DG-558)                | `sources.canvas`            |
  * | image            | `createImageAdapter` (DG-290)                | its own authorized read     |
  * | document-excerpt | `createDocumentExcerptAdapter` (DG-290)      | its own authorized read     |
  * | demo             | `createDemoAdapter` (DG-290)                 | none (a frame)              |
@@ -18,6 +19,7 @@
  */
 import type { ReactNode } from "react";
 import type { SceneAdapter, SceneSignals } from "../adapter";
+import { createChartAdapter } from "../adapters/chart";
 import { createDemoAdapter } from "../adapters/demo";
 import { createDiagramAdapter } from "../adapters/diagram";
 import { createDocumentExcerptAdapter } from "../adapters/document-excerpt";
@@ -73,6 +75,7 @@ export function sceneFactories(
       }),
     diagram: (scene) => createDiagramAdapter(scene, canvas),
     illustration: (scene) => createIllustrationAdapter(scene, canvas),
+    chart: (scene) => createChartAdapter(scene, canvas),
     image: (scene) =>
       createImageAdapter(scene, { entry: sources.entry(scene) }),
     "document-excerpt": (scene) =>

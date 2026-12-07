@@ -11,14 +11,24 @@
  *   the part the story's session manifest names for it (its document, revision and
  *   publication), so only what this person may read is drawn. The technical lens unless the
  *   scene asks for the visual one; a part without a visual lens falls back to technical.
+ * - DG-558: a chart scene is the whole chart, drawn by the chart page's own sheet from the part the
+ *   manifest names (`ChartCardPicture`); the card is the scene, not one of its steps.
  * - Nothing is drawn until the card nears the viewport; once drawn a card keeps its drawing.
  * - Any other scene, or one this module cannot draw (no template yet, a slide not in the deck,
  *   a diagram the manifest does not name), returns null, and the caller's fallback (the
  *   thumbnail service's picture, else the card's schematic) stays in charge.
  * - A restricted scene is never asked for (the map's `PreviewBand` never asks).
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { StoryScene } from "../../server/managed/story-envelope.mjs";
+import type { Chart } from "../spec/chart-source.mjs";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
 import { usePreviewVisible } from "../home/use-preview-visible";
 import {
@@ -52,6 +62,7 @@ import {
   type FigureStepAddress,
 } from "./figures/render-figure";
 import type { FigureLook } from "./figures/figure-renderer";
+import { readPart } from "./figures/part-content";
 import { templatePreviewResolve } from "./template-preview-model";
 
 /** What a slide card needs to draw its slide. */
@@ -196,19 +207,89 @@ export function FigureCardPicture({
   );
 }
 
-/** The figure part the session manifest names for a diagram or illustration scene, if any. */
+const ChartStepFigure = lazy(() =>
+  import("./figures/chart-step-figure").then((module) => ({
+    default: module.ChartStepFigure,
+  })),
+);
+
+/** The chart `part` holds, read once `wanted`; null until then and when it cannot be read. */
+function usePartChart(part: FigurePart, wanted: boolean) {
+  const { documentId, revisionId, publicationId } = part;
+  const [read, setRead] = useState<{
+    chart: Chart | null;
+    status: "loading" | "ready" | "failed";
+  }>({ chart: null, status: "loading" });
+  useEffect(() => {
+    if (!wanted) return;
+    const abort = new AbortController();
+    setRead({ chart: null, status: "loading" });
+    void Promise.all([
+      readPart({ documentId, revisionId, publicationId }, abort.signal),
+      import("./figures/chart-step-figure"),
+    ])
+      .then(([content, figure]) => figure.prepareChart(content.text ?? ""))
+      .catch(() => null)
+      .then((chart) => {
+        if (!abort.signal.aborted)
+          setRead({ chart, status: chart ? "ready" : "failed" });
+      });
+    return () => abort.abort();
+  }, [documentId, revisionId, publicationId, wanted]);
+  return read;
+}
+
+/**
+ * DG-558: a chart part, drawn whole. Transparent until the chart is read, so the card's schematic
+ * shows while it loads and stays when it cannot be read.
+ */
+export function ChartCardPicture({ part }: { part: FigurePart }) {
+  const { ref, visible } = usePreviewVisible();
+  const { chart, status } = usePartChart(part, useSeen(visible));
+  return (
+    <div
+      ref={ref}
+      data-slot="studio-card-thumbnail"
+      data-thumbnail={
+        status === "ready"
+          ? "chart"
+          : status === "failed"
+            ? "sketch"
+            : "loading"
+      }
+      className={chart ? "absolute inset-0 bg-card p-2" : "absolute inset-0"}
+    >
+      {chart ? (
+        <div inert aria-hidden="true" className="size-full">
+          <Suspense fallback={null}>
+            <ChartStepFigure chart={chart} step={null} />
+          </Suspense>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const partOf = (entry: ReadableScene): FigurePart => ({
+  documentId: entry.documentId,
+  revisionId: entry.revisionId,
+  publicationId: entry.publicationId ?? null,
+});
+
+/** The part the session manifest names for a diagram, illustration or chart scene, if any. */
 export function scenePart(
   manifest: StoryManifest | null,
   sceneId: string,
 ): FigurePart | null {
   const entry = manifest?.scenes.find((s) => s.id === sceneId);
   if (!entry || isPlaceholder(entry)) return null;
-  if (entry.type !== "diagram" && entry.type !== "illustration") return null;
-  return {
-    documentId: entry.documentId,
-    revisionId: entry.revisionId,
-    publicationId: entry.publicationId ?? null,
-  };
+  if (
+    entry.type !== "diagram" &&
+    entry.type !== "illustration" &&
+    entry.type !== "chart"
+  )
+    return null;
+  return partOf(entry);
 }
 
 /**
@@ -243,6 +324,16 @@ export function liveScenePicture(
         key={`figure:${id}:${part.publicationId ?? part.revisionId}`}
         part={part}
         lens={scene.entry.lens === "visual" ? "visual" : "technical"}
+      />
+    );
+  }
+  if (scene.type === "chart") {
+    const part = scenePart(manifest, id);
+    if (!part) return null;
+    return (
+      <ChartCardPicture
+        key={`chart:${id}:${part.publicationId ?? part.revisionId}`}
+        part={part}
       />
     );
   }
@@ -394,8 +485,8 @@ export function nextPressPicture(
  * The presenter's story map (owner report 2026-11-15): a readable scene drawn as the presenter's
  * previews draw it. A slide or image scene through the session's preview adapter at its last beat
  * (the adapter letterboxes the slide in the card's band); a diagram or illustration by the figure
- * renderer, from the part the session manifest names. Null for every other scene, so the caller's
- * thumbnail-service picture stays in charge.
+ * renderer and a chart whole by its own sheet, from the part the session manifest names. Null for
+ * every other scene, so the caller's thumbnail-service picture stays in charge.
  */
 export function presenterScenePicture(
   adapterFor: PreviewAdapterFor | undefined,
@@ -417,6 +508,13 @@ export function presenterScenePicture(
             publicationId: entry.publicationId ?? null,
           }}
           lens={lens}
+        />
+      );
+    if (entry.type === "chart")
+      return (
+        <ChartCardPicture
+          key={`chart:${entry.id}:${entry.publicationId ?? entry.revisionId}`}
+          part={partOf(entry)}
         />
       );
     return null;

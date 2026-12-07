@@ -98935,7 +98935,9 @@ async function chartEditWalk(origin, people) {
  * print page shows its caption only: it draws no slide embed yet); a newer chart revision shows
  * the stale-pin notice on the story, and Update pins pins the new one. On a slide the labels under
  * a key-figure card's track stand at their zones. DG-555: a stream has no value axis on its
- * page, on a slide, in a document and on paper (scripts/tests/helpers/chart-story-walk.mjs).
+ * page, on a slide, in a document and on paper. DG-558: the chart added as a scene of its own
+ * plays its steps as beats, prints every step on one sheet and is drawn in the story's PDF
+ * (scripts/tests/helpers/chart-story-walk.mjs).
  */
 async function chartStoryWalk(origin, people) {
   await runChartStoryWalk(origin, {
@@ -98945,6 +98947,15 @@ async function chartStoryWalk(origin, people) {
     verify,
     shot,
     personalRootId,
+    openStoryMap,
+    storyHead,
+    saveSettles,
+    renderService: RENDER_SERVICE_CONFIGURED,
+    evidence: out,
+    skip: (message) => {
+      report.skipped.push(message);
+      console.log(`SKIP ${message}`);
+    },
   });
 }
 

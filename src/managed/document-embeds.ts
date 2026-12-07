@@ -129,6 +129,7 @@ export const STORY_SCENE_TYPES = [
   "slide",
   "diagram",
   "illustration",
+  "chart",
   "document-excerpt",
   "image",
   "demo",

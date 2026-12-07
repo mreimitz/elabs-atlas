@@ -630,6 +630,30 @@
                       }
                     ]
                   },
+                  "series": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": "The series this step draws; absent: all of them. Read by forms drawn as lines, areas, bars or points."
+                  },
+                  "period": {
+                    "type": "object",
+                    "required": [],
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": ["string", "number"]
+                      },
+                      "to": {
+                        "type": ["string", "number"]
+                      }
+                    },
+                    "minProperties": 1,
+                    "description": "The x values this step draws, both ends included; an absent end is open. Read by the same forms as `series`."
+                  },
                   "focus": {
                     "$ref": "#/$defs/id",
                     "description": "The ID of the part that stands out at this step; the other parts are dimmed."

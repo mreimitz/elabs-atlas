@@ -405,6 +405,7 @@ export function createHostedSectionLibrary({
 const SCENE_TYPE_OF: Partial<Record<DocumentKind, ChooserAsset["type"]>> = {
   diagram: "diagram",
   component: "diagram",
+  chart: "chart",
   doc: "document-excerpt",
   image: "image",
 };

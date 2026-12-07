@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-07T13:52:59Z"
+timestamp: "2026-12-07T21:14:35Z"
 status: "review"
 ---
 
@@ -364,7 +364,7 @@ stories with them, and use the full breadth of the library and the public galler
    drawer, undo.
 3. [DG-556](/Roadmap/DG-556-chart-on-chart-editing/item.md): On-chart editing: select, toolbar, drag, notes, ranges, markers, period bar.
 4. [DG-557](/Roadmap/DG-557-chart-conversion/item.md): One-time conversion of every existing chart, after items 1 and 2.
-5. [DG-558](/Roadmap/DG-558-chart-walkthrough/item.md): Chart walkthrough, story scene and document click-through.
+5. [DG-558](/Roadmap/completed/DG-558-chart-walkthrough/item.md): Chart walkthrough, story scene and document click-through.
 6. [DG-559](/Roadmap/DG-559-chart-data-upload/item.md): File upload and the deeper data grid (roles, computed column).
 7. [DG-560](/Roadmap/DG-560-chart-page-export/item.md): Chart page and downloads.
 8. [DG-561](/Roadmap/DG-561-chart-checks/item.md): Chart checks: phone, colour, screen reader, missing source.

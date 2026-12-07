@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Skeleton } from "@elabs-ai/components-ui";
 import {
+  ChartLine,
   Presentation,
   Image,
   Film,
@@ -38,6 +39,7 @@ const GLYPHS = {
   video: Film,
   diagram: Workflow,
   illustration: Shapes,
+  chart: ChartLine,
   "document-excerpt": FileText,
   demo: Globe,
 };
@@ -111,8 +113,8 @@ export function StaticScene({
 
 /**
  * DG-412 (RS-32 v2 target-24 to target-26): the frame of the presenter's "Next press", the place
- * the next press shows, at its build. A 16:9 frame with one hairline; a slide or an image is drawn
- * still (`StaticScene` at that build), a diagram or illustration by the figure renderer as the
+ * the next press shows, at its build. A 16:9 frame with one hairline; a slide, an image or a chart is
+ * drawn still (`StaticScene` at that build), a diagram or illustration by the figure renderer as the
  * stage shows it, at that build's step (`livePicture`, so a server without a thumbnail service
  * still shows it: the scene a detour returns to is often one; never the scene adapter, since
  * the stage holds the one live canvas), a demo as its poster card (DG-449: the still preview
@@ -145,6 +147,7 @@ export function NextPressFrame({
     adapterFor &&
     (readable.type === "slide" ||
       readable.type === "image" ||
+      readable.type === "chart" ||
       readable.type === "demo");
   const live =
     readable && !renders ? (livePicture?.(readable, beat) ?? null) : null;

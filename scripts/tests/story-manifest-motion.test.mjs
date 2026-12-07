@@ -519,7 +519,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.73.0 (DG-534) a whiteboard revision's highestRetiredIds,
   // 1.74.0 (DG-537) the placement states of a whiteboard,
   // 1.75.0 (DG-536) the pictures a whiteboard owns.
-  assert.equal(contract.info.version, "1.75.0");
+  // 1.76.0 (DG-558) the story scene type chart.
+  assert.equal(contract.info.version, "1.76.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

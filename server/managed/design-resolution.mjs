@@ -66,6 +66,7 @@ import { parsePresentation } from "./story-source.mjs";
 import { frontMatterOf } from "./document-inspection.mjs";
 import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { lru } from "./lru.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
 import { MAX_DESIGN_BATCH } from "./repositories/design-records.mjs";
 
@@ -100,26 +101,6 @@ const deepFreeze = (value) => {
   return value;
 };
 
-/** A bounded least-recently-used map of immutable values. */
-function lru(limit) {
-  const map = new Map();
-  return {
-    get(key) {
-      if (!map.has(key)) return undefined;
-      const value = map.get(key);
-      map.delete(key);
-      map.set(key, value);
-      return value;
-    },
-    has: (key) => map.has(key),
-    delete: (key) => map.delete(key),
-    set(key, value) {
-      map.set(key, value);
-      if (map.size > limit) map.delete(map.keys().next().value);
-    },
-    clear: () => map.clear(),
-  };
-}
 const facts = lru(CACHE_ENTRIES);
 
 /** Drops the cached publication facts (tests). */

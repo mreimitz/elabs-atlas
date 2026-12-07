@@ -6,6 +6,6 @@
     "message": "Scene sc-page: type page is not a scene type.",
     "line": 8,
     "sceneId": "sc-page",
-    "repair": "Use one of the scene types slide, diagram, illustration, document-excerpt, image, demo or video."
+    "repair": "Use one of the scene types slide, diagram, illustration, chart, document-excerpt, image, demo or video."
   }
 ]

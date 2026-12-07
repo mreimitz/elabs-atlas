@@ -2186,7 +2186,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.73.0 (DG-534) a whiteboard revision's highestRetiredIds,
   // 1.74.0 (DG-537) the placement states of a whiteboard,
   // 1.75.0 (DG-536) the pictures a whiteboard owns.
-  assert.equal(contract.info.version, "1.75.0");
+  // 1.76.0 (DG-558) the story scene type chart.
+  assert.equal(contract.info.version, "1.76.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

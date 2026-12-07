@@ -60,6 +60,10 @@
  * in focus, which dims the other parts; "Whole chart" dims none, and the step brings the focus back.
  * Done saves the focus with the step, and the page, which shows the whole chart, dims nothing.
  *
+ * Walkthrough (DG-558): Play in the step line shows the step as a reader gets it, without the
+ * editing controls, and Escape goes back to editing, not out of it. On the page "Walk through" dims
+ * the parts as the step says, and ending it by key gives the whole chart back.
+ *
  * Unfinished source: on a chart of the author's own, a line the chart format refuses is typed in
  * the Source view. The page holds it as unsaved: reloading would ask, Done asks before it is
  * dropped, and Keep editing keeps it. Nothing is saved until the line is put right; Done then
@@ -1627,9 +1631,68 @@ async function runLinked(
   await steps.locator('[data-step]:not([data-step=""])').click();
   await verify(`${who}: choosing the step brings its focus back`, focused);
 
+  // The same step leaves out Web, which has the highest value, and starts in March. Its columns
+  // would reach a lower value alone; a chart with such a step keeps one range at every step.
+  const axisOf = (root) =>
+    root
+      .locator('[data-part-id="columns"] [data-slot="y-axis"]')
+      .first()
+      .innerText();
+  const narrowed = async (root) => {
+    await expect(root.locator('[data-part="chart-colour-key"] li')).toHaveText([
+      "Shop",
+      "Phone",
+    ]);
+    const drawn = root.locator('[data-part-id="columns"]');
+    await expect(drawn).toContainText("2026-03");
+    await expect(drawn).not.toContainText("2026-01");
+  };
+  await inspector.getByRole("switch", { name: "Series: Web" }).click();
+  await inspector.locator('[data-step-period="from"]').click();
+  await author.getByRole("option", { name: "Mar 2026", exact: true }).click();
+  await verify(`${who}: a step shows two of three series from March on`, () =>
+    narrowed(editor),
+  );
+  const stepAxis = await axisOf(editor);
+  await shot(author, "chart-step-data");
+  await steps.locator('[data-step=""]').click();
+  await verify(
+    `${who}: the whole chart keeps its three series, on the step's value axis`,
+    async () => {
+      await expect(
+        editor.locator('[data-part="chart-colour-key"] li'),
+      ).toHaveText(["Web", "Shop", "Phone"]);
+      expect(stepAxis).toContain("40");
+      await expect.poll(() => axisOf(editor)).toBe(stepAxis);
+    },
+  );
+  await steps.locator('[data-step]:not([data-step=""])').click();
+
+  const bar = '[data-part="chart-walkthrough-bar"]';
+  await steps.locator('[data-walkthrough="start"]').click();
+  await verify(
+    `${who}: Play shows the step as a reader gets it, without the editing controls`,
+    async () => {
+      await expect(editor.locator(bar)).toContainText("Step 1");
+      await expect(steps).toHaveCount(0);
+      await expect(inspector).toHaveCount(0);
+      await focused();
+      await narrowed(editor);
+    },
+  );
+  await author.keyboard.press("Escape");
+  await verify(
+    `${who}: Escape ends the walkthrough and editing goes on`,
+    async () => {
+      await expect(editor.locator(bar)).toHaveCount(0);
+      await expect(inspector).toBeVisible();
+      await expect(steps.locator('[data-walkthrough="start"]')).toBeFocused();
+    },
+  );
+
   await toggle.click();
   await verify(
-    `${who}: the head revision holds the figure's value and series and the step's focus`,
+    `${who}: the head revision holds the figure's value and series and what the step shows`,
     async () => {
       await expect
         .poll(
@@ -1647,13 +1710,20 @@ async function runLinked(
             );
             const chart = loadChart(String(revision.body?.yaml ?? "")).chart;
             const part = chart?.parts.find((item) => item.id === "figure");
+            const state = chart?.steps[0]?.state;
             return part
-              ? [part.value, part.series, chart.steps[0]?.state.focus]
+              ? [
+                  part.value,
+                  part.series,
+                  state?.focus,
+                  state?.series,
+                  state?.period?.from,
+                ]
               : null;
           },
           { timeout: 30000 },
         )
-        .toEqual(["peak", "phone", "figure"]);
+        .toEqual(["peak", "phone", "figure", ["shop", "phone"], "2026-03"]);
     },
   );
   await author.reload({ waitUntil: "domcontentloaded" });
@@ -1665,6 +1735,31 @@ async function runLinked(
         { timeout: 60000 },
       );
       await expect(view.locator("[data-focus]")).toHaveCount(0);
+    },
+  );
+  await view.locator('[data-walkthrough="start"]').click();
+  await verify(
+    `${who}: the page walks through the step: its text, its focus, its series and months, the bar in sight`,
+    async () => {
+      await expect(view.locator(bar)).toContainText("Step 1");
+      await expect(view.locator(bar)).toBeInViewport({ ratio: 1 });
+      await expect(
+        view.locator('[data-part-id="figure"][data-focus]'),
+      ).toHaveAttribute("data-focus", "on");
+      await expect(
+        view.locator('[data-part-id="lines"][data-focus]'),
+      ).toHaveCSS("opacity", "0.3");
+      await narrowed(view);
+    },
+  );
+  await shot(author, "chart-walkthrough-page");
+  await author.keyboard.press("Escape");
+  await verify(
+    `${who}: Escape gives the page's whole chart back, the focus on Walk through`,
+    async () => {
+      await expect(view.locator(bar)).toHaveCount(0);
+      await expect(view.locator("[data-focus]")).toHaveCount(0);
+      await expect(view.locator('[data-walkthrough="start"]')).toBeFocused();
     },
   );
   if (viewport) await author.setViewportSize(viewport);

@@ -94,13 +94,15 @@ export function SheetColourKey({
   /** Given, an entry highlights its series. */
   onToggle?: (key: string) => void;
 }) {
+  // DG-558: a series no part draws at this step needs no colour explained.
+  const shown = linked.series.filter((series) => series.shown);
   return (
     <ul
       data-part="chart-colour-key"
       aria-label="Colours"
       className="m-0 mt-3 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px] leading-[18px]"
     >
-      {linked.series.map((series) => {
+      {shown.map((series) => {
         const entry = (
           <>
             <Swatch series={series} />

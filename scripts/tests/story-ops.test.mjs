@@ -360,6 +360,33 @@ test("gate 6: a full-stage Atlas asset is a reference by id in the envelope, nev
   assert.equal(removeScene(result.text, { id: "sc-flow" }).text, mixed);
 });
 
+test("DG-558: a saved chart is inserted as a scene that holds its reference and no beats", () => {
+  const result = insertScene(mixed, {
+    route: "rt-tech",
+    after: "sc-arch",
+    scene: {
+      kind: "asset",
+      id: "sc-chart",
+      type: "chart",
+      ref: ASSET,
+      title: "On time",
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(lineDiff(mixed, result.text).added, [
+    "    - type: chart\n",
+    "      id: sc-chart\n",
+    '      title: "On time"\n',
+    `      ref: ${ASSET}\n`,
+    "      stops: [s-open, sc-arch, sc-chart, sc-demo, s-end]\n",
+  ]);
+  const scene = storyOf(result.text).story.scenes.find(
+    (s) => s.id === "sc-chart",
+  );
+  assert.deepEqual(scene.entry, { ref: ASSET });
+  assert.equal(removeScene(result.text, { id: "sc-chart" }).text, mixed);
+});
+
 // ---------------------------------------------------------------------------------------------
 // Criterion 11: route editor
 

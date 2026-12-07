@@ -11,8 +11,11 @@
  *
  * Exports
  * - `chartSeries(chart)` `[{ key, name, points: [{ x, y }] }]` in data order.
- * - `resolveChartState(chart, stepId?)` `{ marks, emphasis, panels, focus }` as shown at one step of
- *   the walkthrough (no step, or an unknown one: the chart as authored).
+ * - `resolveChartState(chart, stepId?)` `{ marks, emphasis, panels, focus, series, period }` as shown
+ *   at one step of the walkthrough (no step, or an unknown one: the chart as authored).
+ * - `stepShowsData(form)` whether a step can show some series or one period of the form (DG-558).
+ * - `chartXValues(chart)` the x values in data order; `xRank(type, values)` what orders them.
+ * - `periodXValues(chart, period)` the x values inside a step's period, in data order.
  * - `computeChartValues(chart, { step? })` the computed values (see `ChartValues`).
  * - `chartPanels(chart, { step? })` the panel names in the order the panels are drawn.
  * - `chartFigure(chart, name, { step?, series?, at? })` `{ value, label }` of one figure, `value`
@@ -28,6 +31,7 @@ import {
   CHART_PLACEHOLDERS,
   PLACEHOLDER_PATTERN,
   SERIES_FIGURE_VALUES,
+  chartForm,
 } from "./chart-schema.mjs";
 
 const MAX_DECIMALS = 3;
@@ -66,7 +70,49 @@ export function chartSeries(chart, rows = chart.data.rows) {
   return [...series.values()];
 }
 
-/** The marks, emphasis, panels and part in focus at a step; without a step, as authored. */
+/**
+ * DG-558: the chart types with a value axis that stays still while a step leaves series or x
+ * values out. Any other form draws all of its data at every step.
+ */
+const STEP_DATA_DRAWS = ["line", "area", "bar", "scatter"];
+export const stepShowsData = (form) =>
+  STEP_DATA_DRAWS.includes(chartForm(form)?.draws ?? "");
+
+/** The x values of the chart, each once, in the order of the data; gaps left out. */
+export function chartXValues(chart) {
+  const at = chart.data.columns.findIndex(
+    (column) => column.key === chart.encoding.x,
+  );
+  return [
+    ...new Set(chart.data.rows.map((row) => row[at]).filter((x) => x !== null)),
+  ];
+}
+
+/** What an x value is ordered by: a date or a number itself, text its place in `values`. */
+export function xRank(type, values) {
+  if (type !== "text") return (x) => x;
+  const places = new Map([...values].map((x, index) => [x, index]));
+  return (x) => places.get(x);
+}
+
+/** The x values inside `period` (`{ from, to }`, an open end null), in the order of the data. */
+export function periodXValues(chart, period) {
+  const values = chartXValues(chart);
+  const type = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  ).type;
+  const rank = xRank(type, values);
+  return values.filter(
+    (x) =>
+      (period.from === null || rank(x) >= rank(period.from)) &&
+      (period.to === null || rank(x) <= rank(period.to)),
+  );
+}
+
+/**
+ * The marks, emphasis, panels, part in focus, series and period at a step; without a step, as
+ * authored. `series` and `period` are null when all of the data shows.
+ */
 export function resolveChartState(chart, stepId) {
   const step = chart.steps.find((item) => item.id === stepId);
   const state = step?.state;
@@ -83,6 +129,8 @@ export function resolveChartState(chart, stepId) {
           ? null
           : state.panels,
     focus: state?.focus ?? null,
+    series: state?.series ?? null,
+    period: state?.period ?? null,
   };
 }
 

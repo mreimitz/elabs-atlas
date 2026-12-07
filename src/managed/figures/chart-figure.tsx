@@ -10,6 +10,7 @@
  * The reference's own title and description stand above the chart and its caption below it
  * (`reference-text.tsx`); `width` and `align` frame it as they frame a figure (`framing.ts`).
  * DG-562: `heading=false` draws it without the chart's headline and subheader, here only.
+ * DG-558: a chart with steps offers its walkthrough under the drawing; paper shows it whole.
  * Until the chart is read, the status placeholder stands in place; a revision that cannot be read
  * or does not hold a valid chart keeps it with a short note. A restricted, unresolved or
  * wrong-kind reference never reaches this component: the embed keeps the neutral placeholder.
@@ -105,6 +106,7 @@ export function ChartFigure({
           paper={paper}
           invalid={invalid}
           hideHeading={attributes?.heading === false}
+          walkthrough
         />
       </Suspense>
       <ReferenceFooter>{attributes?.caption || null}</ReferenceFooter>

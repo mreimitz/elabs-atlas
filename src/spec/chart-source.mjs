@@ -57,7 +57,8 @@
  *         # the stacked ones
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
- *         panels?: <panels> | off, focus?: <part id> } }
+ *         panels?: <panels> | off, focus?: <part id>, series?: [<series>, …],
+ *         period?: { from?: <x>, to?: <x> } } }
  *   design: { … }                 # plain data handed to the drawing library; see below
  *
  * Cells: a number cell is a finite number or empty (null, a gap); a text cell is text; a date
@@ -68,7 +69,9 @@
  * may hold value placeholders (`CHART_PLACEHOLDERS`, written `{below.count}`); an unknown one is
  * refused.
  * `state.marks` lists the marks a step shows (absent: all of them); `state.focus` names the one
- * part that stands out while the others are dimmed (absent: none). `design` is passed through
+ * part that stands out while the others are dimmed (absent: none); `state.series` lists the
+ * series drawn and `state.period` the x values, both ends included (absent: all of them; read by
+ * forms drawn as lines, areas, bars or points). `design` is passed through
  * as written and never interpreted here: mappings, lists, text, numbers and booleans only, at
  * most `CHART_LIMITS.designDepth` deep and `CHART_LIMITS.design` bytes as JSON, no markup, no
  * script text and no prototype keys. Anchors, aliases, explicit tags and several documents are
@@ -132,6 +135,7 @@ import {
   partRows,
   placeholdersIn,
 } from "./chart-schema.mjs";
+import { xRank } from "./chart-values.mjs";
 import {
   cardChartSource,
   checkCardChart,
@@ -771,6 +775,45 @@ function checkXValue(report, value, segments, drawn) {
     );
 }
 
+/** DG-558: the series a step shows: at least one of the chart's. */
+function checkStepSeries(report, series, at, drawn) {
+  if (isMissing(series)) return;
+  if (!checkList(report, series, at, "`series`")) return;
+  if (series.length === 0)
+    report.add(
+      "missing-prop",
+      at,
+      "`series` lists at least one series; leave it out to show all of them.",
+    );
+  for (const [index, name] of series.entries())
+    checkSeriesName(report, name, [...at, index], drawn);
+}
+
+/** DG-558: the period a step shows: one or both ends, in order. */
+function checkStepPeriod(report, period, at, drawn) {
+  if (isMissing(period)) return;
+  if (!checkRecord(report, period, at, "`period`")) return;
+  const before = report.items.length;
+  checkKeys(report, period, at, ["from", "to"]);
+  const ends = ["from", "to"].filter((key) => !isMissing(period[key]));
+  if (ends.length === 0)
+    report.add(
+      "missing-prop",
+      at,
+      "`period` names `from`, `to` or both; leave it out to show every value.",
+    );
+  for (const key of ends) checkXValue(report, period[key], [...at, key], drawn);
+  if (!drawn || ends.length < 2 || report.items.length > before) return;
+  const rank = xRank(drawn.xType, drawn.xValues);
+  const [from, to] = ends.map((key) => rank(xKey(drawn.xType, period[key])));
+  if (from > to)
+    report.add(
+      "out-of-range",
+      [...at, "to"],
+      `\`to\` is not before \`from\`; found ${describe(period.from)} to ${describe(period.to)}.`,
+    );
+}
+
 /** The axis a range lies on: as written, else y for two numbers and x for anything else. */
 const rangeAxis = (mark) =>
   mark.axis ??
@@ -1062,8 +1105,17 @@ function checkSteps(report, steps, ids, table, drawn, markKinds, parts) {
     const stateAt = [...at, "state"];
     if (!checkRecord(report, step.state, stateAt, "`state`")) continue;
     const state = step.state;
-    checkKeys(report, state, stateAt, ["marks", "emphasis", "panels", "focus"]);
+    checkKeys(report, state, stateAt, [
+      "marks",
+      "emphasis",
+      "panels",
+      "focus",
+      "series",
+      "period",
+    ]);
     checkFocus(report, state.focus, [...stateAt, "focus"], parts);
+    checkStepSeries(report, state.series, [...stateAt, "series"], drawn);
+    checkStepPeriod(report, state.period, [...stateAt, "period"], drawn);
     if (
       !isMissing(state.marks) &&
       checkList(report, state.marks, [...stateAt, "marks"], "`marks`")
@@ -1396,6 +1448,13 @@ export function normalizeChart(value) {
             ? "off"
             : normalPanels(state.panels),
         focus: state.focus ?? null,
+        series: isMissing(state.series) ? null : [...state.series],
+        period: isMissing(state.period)
+          ? null
+          : {
+              from: isMissing(state.period.from) ? null : x(state.period.from),
+              to: isMissing(state.period.to) ? null : x(state.period.to),
+            },
       },
     };
   });
@@ -1573,6 +1632,11 @@ export function chartSource(chart) {
         state.emphasis = plainEmphasis(step.state.emphasis);
       if (step.state.panels !== null) state.panels = step.state.panels;
       if (step.state.focus !== null) state.focus = step.state.focus;
+      if (step.state.series !== null) state.series = step.state.series;
+      if (step.state.period !== null)
+        state.period = Object.fromEntries(
+          Object.entries(step.state.period).filter(([, end]) => end !== null),
+        );
       return {
         id: step.id,
         ...(step.title ? { title: step.title } : {}),

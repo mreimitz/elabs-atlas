@@ -56,3 +56,18 @@ test("a rectangle that only clips is not counted as drawn", async () => {
   assert.equal(page.width, 720);
   assert.ok(page.drawnWidth < 1, String(page.drawnWidth));
 });
+
+test("the lines of a drawing are counted, text and filled boxes are not", async () => {
+  const pages = pdfPageExtents(
+    await print(
+      `<div class="sheet"><svg width="400" height="200" fill="none" stroke="#fff">
+        <path d="M0 10 L100 40 L200 20" /><path d="M0 60 C50 10 100 90 200 60" />
+        <line x1="0" y1="120" x2="300" y2="120" /></svg></div>
+      <div class="sheet"><h1 style="color:#fff">Words only</h1></div>`,
+    ),
+  );
+  assert.deepEqual(
+    pages.map((page) => page.strokes),
+    [3, 0],
+  );
+});

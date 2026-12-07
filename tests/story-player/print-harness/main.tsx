@@ -49,6 +49,7 @@ import type {
   StaticFallback,
 } from "../../../src/story-player/adapter";
 import { packStarterText, packCheckData } from "../../pack-content";
+import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 import { pack } from "virtual:atlas-pack";
 
 const manifestText = packStarterText("corporate.story-template.yaml");
@@ -360,6 +361,25 @@ const kindScenes: {
     },
     entry: { src: "https://media.example.test/customer.mp4" },
   },
+  {
+    scene: {
+      id: "k-chart-told",
+      type: "chart",
+      title: "Delivery chart",
+      fallback: "Deliveries stayed under the target in two of the six months.",
+    },
+    entry: { ref: `ws/${KIND_DOC(13)}` },
+  },
+  {
+    scene: {
+      id: "k-chart-bare",
+      type: "chart",
+      title: "Deliveries step by step",
+      explanation: "How deliveries moved against the target.",
+      beats: 3,
+    },
+    entry: { ref: `ws/${KIND_DOC(14)}` },
+  },
 ];
 const kindsManifest = {
   story: STORY,
@@ -404,8 +424,15 @@ function kindSources() {
   const sources = printSources({
     prepare: async () => {},
     entry: (scene) => kindEntries.get(scene.id) ?? {},
-    // A canvas the reader cannot read: the print page still has the adapter's fallback.
-    canvas: async () => {
+    // One chart the reader can read; any other canvas they cannot: the print page still has the
+    // adapter's fallback.
+    canvas: async (scene) => {
+      if (scene.id === "k-chart-bare")
+        return {
+          source: CHART_STARTERS["chart-only"],
+          path: `managed/${scene.documentId}`,
+          contentTheme: null,
+        };
       throw new ManagedApiError(404, "not-found", "Not found");
     },
     slide: async () => {

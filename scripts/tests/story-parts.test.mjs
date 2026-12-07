@@ -667,11 +667,18 @@ test("the client guard keeps a story part's scenes and refuses anything more", a
   const parsed = parseDocumentReferences(structuredClone(model));
   assert.deepEqual(parsed.embeds[0].scenes, model.embeds[0].scenes);
   assert.deepEqual(parsed.embeds[1].scenes, model.embeds[1].scenes);
+  // DG-558: a chart is a scene type like any other.
+  const withChart = structuredClone(model);
+  withChart.embeds[0].scenes[0].type = "chart";
+  assert.equal(
+    parseDocumentReferences(withChart).embeds[0].scenes[0].type,
+    "chart",
+  );
   const refused = [
     (m) => (m.embeds[1].scenes[0].title = ARCH_TITLE),
     (m) => (m.embeds[1].scenes[0].status = "hidden"),
     (m) => (m.embeds[0].scenes[0].ref = "https://example.invalid"),
-    (m) => (m.embeds[0].scenes[0].type = "chart"),
+    (m) => (m.embeds[0].scenes[0].type = "whiteboard"),
     (m) => (m.embeds[0].moreScenes = 0),
     (m) => {
       delete m.embeds[0].scenes;

@@ -228,6 +228,46 @@ test("steps are added, changed, moved and removed; null gives the chart's own se
   assert.equal(changed.steps[0].state.emphasis.mode, "off");
 });
 
+test("a step takes the series and the period it shows, and all of the data back", () => {
+  const split = DRAWN.replace(
+    "    - { key: month, label: Month, type: date }\n",
+    "    - { key: month, label: Month, type: date }\n    - { key: channel, label: Channel, type: text }\n",
+  )
+    .replace("[2026-01, 10]", "[2026-01, Shop, 10]")
+    .replace("[2026-02, 12]", "[2026-02, Shop, 12]")
+    .replace(
+      "[2026-03, 15]",
+      "[2026-03, Shop, 15]\n    - [2026-03, Web, 18]\n    - [2026-02, Web, 11]",
+    )
+    .replace("y: orders }", "y: orders, series: channel }");
+  const set = after(split, {
+    op: "setStep",
+    id: "start",
+    set: { series: ["Web"], period: { from: "2026-02" } },
+  });
+  const { state } = set.chart.steps[0];
+  assert.deepEqual(state.series, ["Web"]);
+  assert.equal(state.period.from, "2026-02");
+  assert.equal(state.period.to ?? null, null);
+  const back = after(set.text, {
+    op: "setStep",
+    id: "start",
+    set: { series: null, period: null },
+  }).chart.steps[0];
+  assert.equal(back.state?.series ?? null, null);
+  assert.equal(back.state?.period ?? null, null);
+  for (const fields of [{ series: "Web" }, { period: "2026-02" }])
+    assert.equal(
+      refusal(split, { op: "setStep", id: "start", set: fields }).reason,
+      "bad-argument",
+    );
+  // A series the data does not have is refused by the format.
+  assert.ok(
+    refusal(split, { op: "setStep", id: "start", set: { series: ["Nope"] } })
+      .message,
+  );
+});
+
 test("a card chart takes an index and a step with a focus only", () => {
   const added = after(CARDS, {
     op: "addPart",

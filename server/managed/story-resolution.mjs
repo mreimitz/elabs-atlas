@@ -32,14 +32,16 @@ import {
   storyDuration,
 } from "./story-envelope.mjs";
 import { MOTION_DEFAULTS } from "./story-compile.mjs";
+import { lru } from "./lru.mjs";
 import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
+import { readChart } from "../../src/spec/chart-source.mjs";
 
 /**
  * DG-288 (RS-26 studies 3 and 6): the story resolver and the session manifest.
  *
  * A story (kind `story`) names things it does not own: shared sections of other stories
  * (`link: ws/<story id>#<section id>` in the `story:` envelope) and the assets of its asset
- * scenes (`ref: ws/<id>` of a diagram, illustration, document excerpt or image scene). This
+ * scenes (`ref: ws/<id>` of a diagram, illustration, chart, document excerpt or image scene). This
  * module resolves them for one reader into the session manifest the player, Explore, the
  * handout and MCP read (consumer contract: src/story-player/manifest.ts).
  *
@@ -70,6 +72,13 @@ import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
  * scenes plus their slide notes) once per distinct (revision, section); the root's text counts
  * from the start. Order per reference, as documents: embeds, cycle, depth, pins, readability,
  * source bytes, section lookup, resolved bytes. Nothing below a refused node is looked up.
+ *
+ * Chart scenes (DG-558): the beats are the chart's own steps, beat n the step n, read from the
+ * revision the scene shows, so the story holds no second list. `beats` and `beatIds` are their
+ * count and ids; a chart without steps, or one that cannot be read, has one position. The chart's
+ * text is charged to `sourceBytes` once per distinct revision, as a linked source's is. The steps
+ * of a revision are remembered across requests (`chartBeatsOf`), because reading a large chart
+ * takes up to half a second; the lookup has checked the reader's access before they are asked for.
  *
  * Follow model (study 3). A reference the containing revision pins (`dependencies`, recorded
  * at save, part b of DG-288) resolves exactly as a document's part (`partStatus`). A reference
@@ -136,6 +145,7 @@ export const STORY_BUDGETS = Object.freeze({
 export const ASSET_SCENE_KINDS = Object.freeze({
   diagram: "diagram",
   illustration: "diagram",
+  chart: "chart",
   "document-excerpt": "doc",
   image: "image",
 });
@@ -206,11 +216,32 @@ export function wsReference(ref) {
 const SCENE_KIND_NAMES = {
   diagram: "Diagram",
   illustration: "Illustration",
+  chart: "Chart",
   "document-excerpt": "Document excerpt",
   image: "Image",
   demo: "Web demo",
   video: "Video",
 };
+
+/** DG-558: the steps a chart scene plays as its beats, `[{ id }]`; none for an unreadable chart. */
+export function chartSceneBeats(text) {
+  const chart = typeof text === "string" ? readChart(text).chart : null;
+  return (chart?.steps ?? []).map((step) => ({ id: step.id }));
+}
+
+/** How many chart revisions keep their steps in memory. */
+export const CHART_BEATS_CACHE_ENTRIES = 2048;
+const chartBeats = lru(CHART_BEATS_CACHE_ENTRIES);
+
+/** `chartSceneBeats` of a stored revision, parsed once: a revision's text never changes. */
+function chartBeatsOf(revisionId, text) {
+  const known = chartBeats.get(revisionId);
+  if (known) return known;
+  const beats = Object.freeze(chartSceneBeats(text).map(Object.freeze));
+  // An answer without a text says nothing about the revision.
+  if (typeof text === "string") chartBeats.set(revisionId, beats);
+  return beats;
+}
 
 /**
  * One story source read for resolution: its title, its envelope structure (story-envelope.mjs,
@@ -391,8 +422,8 @@ export const isPlaceholder = (entry) => entry.status !== READABLE_STATUS;
  * story's current publication, P37). Every readable scene carries the `revisionKind` of the
  * revision it is read from: its story's (root or linked source) or its asset's. `lookup({ documentId, kind, pin })` answers one reference
  * for the reader: null (`restricted`) or `{ status: "published" | "draft" | "withdrawn",
- * target: { documentId, revisionId, publicationId }, text, pins }` (`text` and `pins` only
- * needed for a story). `compile(text, revisionId)` reads a source (default
+ * target: { documentId, revisionId, publicationId }, text, pins }` (`text` only needed for a
+ * story or a chart, `pins` for a story). `compile(text, revisionId)` reads a source (default
  * `compileStorySource`). `design` the story's parsed design manifest, or null (DG-367: the
  * manifest's `design`, `storyDesign`). Returns `{ title, scenes, sections, routes, connections,
  * diagnostics, usage }`, plus `defaults` (the root's `defaults.transition` and `.duration`) and `design` when
@@ -433,6 +464,15 @@ export async function resolveStory({
     return value;
   };
   const charged = new Set();
+  /** Charges a source text once per distinct revision; false when it no longer fits. */
+  const charge = (revisionId, text) => {
+    if (charged.has(revisionId)) return true;
+    const cost = utf8Bytes(text);
+    if (usage.sourceBytes + cost > limits.sourceBytes) return false;
+    usage.sourceBytes += cost;
+    charged.add(revisionId);
+    return true;
+  };
   const sectionsCharged = new Set();
   // DG-367: the design as the manifest sends it, and the transitions a slide may name. A slide
   // header naming one the design does not list (or any, without a readable design) sends none,
@@ -507,8 +547,8 @@ export async function resolveStory({
       MANIFEST_LIMITS.title,
     );
   const positions = (scene) =>
-    // A slide opens at step 1 and its beats are steps 2..n; a diagram or illustration opens at
-    // its first beat. Either way the positions are the distinct steps (builds + 1).
+    // A slide opens at step 1 and its beats are steps 2..n; a diagram, illustration or chart opens
+    // at its first beat. Either way the positions are the distinct steps (builds + 1).
     scene.type === "slide"
       ? scene.beats.length + 1
       : Math.max(1, scene.beats.length);
@@ -596,9 +636,16 @@ export async function resolveStory({
     });
     if (!hit) return settle("restricted");
     if (hit.status === "withdrawn") return settle("withdrawn");
+    let shownScene = scene;
+    if (scene.type === "chart") {
+      const { revisionId } = hit.target;
+      if (!charge(revisionId, hit.text ?? ""))
+        return settle("over-budget", "sourceBytes");
+      shownScene = { ...scene, beats: chartBeatsOf(revisionId, hit.text) };
+    }
     scenes.set(
       key,
-      ownedScene(ctx, key, scene, {
+      ownedScene(ctx, key, shownScene, {
         capabilities: ["show", "open-in-atlas"],
         documentId: hit.target.documentId,
         revisionId: hit.target.revisionId,
@@ -687,13 +734,8 @@ export async function resolveStory({
     if (hit?.status === "withdrawn") return settle("withdrawn");
     if (!hit || typeof hit.text !== "string") return settle("restricted");
     const revisionId = hit.target.revisionId;
-    if (!charged.has(revisionId)) {
-      const cost = utf8Bytes(hit.text);
-      if (usage.sourceBytes + cost > limits.sourceBytes)
-        return settle("over-budget", "sourceBytes");
-      usage.sourceBytes += cost;
-      charged.add(revisionId);
-    }
+    if (!charge(revisionId, hit.text))
+      return settle("over-budget", "sourceBytes");
     const src = compileOnce(revisionId, hit.text);
     const section = src.story ? index(src).sections.get(ref.fragment) : null;
     if (!section || section.kind !== "owned") return settle("missing");

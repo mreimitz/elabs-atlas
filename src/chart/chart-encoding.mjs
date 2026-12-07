@@ -12,6 +12,8 @@
  * with one field per series. Several library charts read another shape, and the role a column
  * plays is mapped into it here (`libraryInput`), so the encoding is what draws:
  * - a scatter takes every data row as a point, not one per x value;
+ * - areas, bars and scatters name a series by its field to a reader (a scatter's key, what a
+ *   screen reader says at a value), so there the field is the series' name;
  * - a heat grid and a ranking over time take one row per value, with the series' name as the
  *   grid's row or the ranked entity (the library's `y2`);
  * - a histogram, a box and a strip take one row per value, grouped by series (`group`);
@@ -215,6 +217,22 @@ function attach(chart, keys, row) {
   return out;
 }
 
+/** The drawings that name a series to a reader by its field, not by its label. */
+const NAMED_FIELDS = new Set(["area", "bar", "scatter"]);
+
+/** The field of each series: its name where a reader meets it and a row can hold it. */
+function seriesFields(draws, drawn) {
+  const fits = ({ name }) =>
+    name &&
+    name !== "x" &&
+    !(name in {}) &&
+    !name.startsWith(designColumnField("")) &&
+    drawn.filter((item) => item.name === name).length === 1;
+  return drawn.map((item) =>
+    NAMED_FIELDS.has(draws) && fits(item) ? item.name : item.dataKey,
+  );
+}
+
 /** One row per value of every series: `x`, the series' name under `group`, the value. */
 function melt(drawn, valueKey) {
   return drawn.flatMap((item) =>
@@ -256,8 +274,9 @@ export function libraryInput(chart, drawn, data) {
   const draws = chartForm(chart.form)?.draws ?? null;
   const keys = designColumns(chart);
   // DG-562: with linked colours each series names its own, or that of its emphasis.
-  const series = drawn.map((item) => ({
-    key: item.dataKey,
+  const names = seriesFields(draws, drawn);
+  const series = drawn.map((item, at) => ({
+    key: names[at],
     label: item.name,
     ...(item.color ? { color: libraryColour(item) } : {}),
   }));
@@ -273,17 +292,22 @@ export function libraryInput(chart, drawn, data) {
     const x = index(chart.encoding.x);
     const by =
       chart.encoding.series === null ? -1 : index(chart.encoding.series);
-    const fieldOf = new Map(drawn.map((item) => [item.key, item.dataKey]));
+    const fieldOf = new Map(drawn.map((item, at) => [item.key, names[at]]));
+    // DG-558: the rows of the period drawn. A series left out keeps its rows, without values,
+    // so the x axis does not move.
+    const shown = new Set(data.map((row) => row.x));
     const rows = chart.data.rows
-      .filter((row) => row[x] !== null)
+      .filter((row) => shown.has(row[x]))
       .map((row) => {
         const out = { x: row[x], ...attach(chart, keys, row) };
         if (by >= 0) {
           const field = fieldOf.get(row[by]);
           if (field) out[field] = row[index(chart.encoding.y[0])];
         } else
-          for (const [at, key] of chart.encoding.y.entries())
-            out[drawn[at]?.dataKey ?? `s${at}`] = row[index(key)];
+          for (const key of chart.encoding.y) {
+            const field = fieldOf.get(key);
+            if (field) out[field] = row[index(key)];
+          }
         return out;
       });
     return { data: rows, series, fields: {} };
@@ -308,10 +332,12 @@ export function libraryInput(chart, drawn, data) {
     };
   }
   const rows = firstRows(chart);
-  const withColumns = data.map((row) => ({
-    ...row,
-    ...attach(chart, keys, rows.get(row.x)),
-  }));
+  const withColumns = data.map((row) => {
+    const out = { x: row.x };
+    for (const [at, item] of drawn.entries())
+      out[names[at]] = row[item.dataKey];
+    return { ...out, ...attach(chart, keys, rows.get(row.x)) };
+  });
   if (draws === "treemap")
     return {
       data: withColumns,
@@ -325,15 +351,15 @@ export function libraryInput(chart, drawn, data) {
       fields: { valueKeys: drawn.map((item) => item.dataKey) },
     };
   if (draws === "candlestick" && drawn.length === 4) {
-    const names = ["open", "high", "low", "close"];
+    const prices = ["open", "high", "low", "close"];
     return {
       data: data.map((row) => {
         const out = { x: row.x };
         for (const [at, item] of drawn.entries())
-          out[names[at]] = row[item.dataKey];
+          out[prices[at]] = row[item.dataKey];
         return out;
       }),
-      series: drawn.map((item, at) => ({ key: names[at], label: item.name })),
+      series: drawn.map((item, at) => ({ key: prices[at], label: item.name })),
       fields: {},
     };
   }

@@ -159,6 +159,9 @@ Each mark has an `id` and a `kind`.
   - `highest-last`: the series with the highest last value.
   - `largest-change`: the series whose last value differs most from its first, up or down.
 
+The emphasised series keeps its colour and the others are grey, in line, area, bar and scatter
+drawings.
+
 ### text
 
 The frame around the parts. Five are written, each `{ text?, show? }` with `show` defaulting to
@@ -341,9 +344,39 @@ Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that s
 - `focus`: the ID of the one part the step is about. The sheet dims the other parts and marks this
   one as current. Nothing is dimmed when the part is hidden at the size shown or is the only one.
   An ID that is not a part is `unknown-reference` at `steps[n].state.focus`.
+- `series`: the list of series shown, at least one. Absent: all series.
+- `period`: `{ from?, to? }`, values of the x column, both included; at least one of them. An
+  absent end is open. Dates and numbers compare by value, text by its order in the data.
+
+```yaml
+steps:
+  - id: step-spring
+    title: North and South drift apart in spring
+    state: { series: [North, South], period: { from: 2026-03, to: 2026-05 } }
+```
+
+`series` and `period` narrow what line, area, bar and scatter drawings show; other forms draw all
+of it, and a card chart does not take them (`unknown-prop`). What stays the same, so a reader can
+compare the steps:
+
+- The value axis and the colour of each series are those of the whole chart. A bar or area drawing
+  keeps its axis from zero, a stacked one for the sums, unless its value scale is logarithmic or
+  square root.
+- The headline, the texts and the key figures keep the values of the whole chart.
+- The emphasis rule reads the whole chart. When the series it finds is not shown, none is
+  emphasised.
+
+A note on a hidden series or outside the period is not drawn, and an x range is cut to the period.
+A part that draws one `series` of its own keeps it and follows the period. The colour key names
+only the series drawn.
 
 A step may keep the rule `furthest-below-reference` while hiding the reference line; nothing is
 emphasised in that step.
+
+A reader plays the steps with "Walk through" under the chart (`src/chart/chart-walkthrough.tsx`):
+on the chart's page and where the chart is placed in a document. Play in the editor shows the same.
+The whole chart stands there before the first step and after the last; a chart without steps has no
+such button. Print and slides show the whole chart and no steps.
 
 ### IDs
 

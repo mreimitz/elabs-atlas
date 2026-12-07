@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ChartLine,
   FileText,
   Image as ImageIcon,
   Lock,
@@ -24,6 +25,7 @@ export const TYPE_FACES: Record<
   slide: { icon: Presentation, name: "Slide" },
   diagram: { icon: Workflow, name: "Diagram" },
   illustration: { icon: Shapes, name: "Illustration" },
+  chart: { icon: ChartLine, name: "Chart" },
   "document-excerpt": { icon: FileText, name: "Document excerpt" },
   image: { icon: ImageIcon, name: "Image" },
   demo: { icon: MonitorPlay, name: "Web demo" },

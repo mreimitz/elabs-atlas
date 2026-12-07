@@ -1,11 +1,13 @@
 /**
  * DG-555: the walkthrough of a chart, as a numbered line of steps under the sheet. Choosing a
  * step shows the chart in that step's state; "add" makes a step from what the sheet shows now.
- * The chosen step is renamed in the inspector; here it is moved and removed.
+ * The chosen step is renamed in the inspector; here it is moved and removed. DG-558: Play shows
+ * the walkthrough as a reader gets it, from the chosen step.
  */
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, Plus, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
 import type { Chart } from "../spec/chart-source.mjs";
+import { CHART_WALKTHROUGH_LABELS } from "./chart-walkthrough";
 import * as edits from "./chart-edit.mjs";
 import type { ApplyEdit } from "./chart-editor-inspector";
 
@@ -14,6 +16,8 @@ export interface ChartStepLineProps {
   stepId: string | null;
   onStep: (stepId: string | null) => void;
   apply: ApplyEdit;
+  /** Shows the walkthrough as a reader plays it. */
+  onPlay: () => void;
 }
 
 export function ChartStepLine({
@@ -21,6 +25,7 @@ export function ChartStepLine({
   stepId,
   onStep,
   apply,
+  onPlay,
 }: ChartStepLineProps) {
   const index = chart.steps.findIndex((step) => step.id === stepId);
   const add = () => {
@@ -80,6 +85,16 @@ export function ChartStepLine({
         data-step-add=""
         onClick={add}
       />
+      {chart.steps.length > 0 ? (
+        <IconButton
+          label={CHART_WALKTHROUGH_LABELS.start}
+          icon={<Play aria-hidden="true" />}
+          variant="ghost"
+          size="icon-sm"
+          data-walkthrough="start"
+          onClick={onPlay}
+        />
+      ) : null}
       {index >= 0 && stepId ? (
         <span className="ms-auto flex items-center gap-1">
           <IconButton

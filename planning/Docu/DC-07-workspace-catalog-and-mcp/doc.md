@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T14:42:10Z"
+timestamp: "2026-12-07T21:14:35Z"
 status: "current"
 ---
 
@@ -722,6 +722,22 @@ Completed 2026-12-07. Roadmap item: [DG-554](/Roadmap/completed/DG-554-chart-ass
 - `src/chart/`
 - `src/managed/charts/`
 - `server/managed/`
+
+### DG-558 — Chart walkthrough and Story scene
+
+Completed 2026-12-07. Roadmap item: [DG-558](/Roadmap/completed/DG-558-chart-walkthrough/item.md).
+
+**Shipped:** A chart carries one ordered walkthrough. Each step chooses the series and the period it shows, what is in focus and which notes appear, with a title and narration. Readers click through the steps on the chart's page and where the chart is placed in a document; a story can have a chart as a scene, with one press per step, and its PDF shows every step. The MCP chart tool writes steps, and the story tool adds chart scenes (MCP 4.49.0, API 1.76.0). Hosted proof 2026-12-07 at bdcfe6b970: walk steps chartCreateWalk, chartPlaceWalk, chartEditWalk and chartStoryWalk, 187 of 187 checks, with a PDF made by the export service; database suites managed-chart, managed-story-references and managed-story-manifest, 20 of 20; 1,682 unit tests.
+
+**Planned vs delivered:** The reader sets the pace; there is no timed play in the chart reader (product call 2026-12-07).; A story's PDF shows all steps of a chart side by side on one page, because every scene has one page (product call 2026-12-07).; On a story's stage a chart does not animate between steps (product call 2026-12-07).
+
+**Known gaps:** A step that changes the series or the period plays the drawing's entrance again instead of moving from one state to the next.; With many steps the drawings on the one PDF page get small.; Touch and a real screen reader were not checked.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/managed/figures/`
+- `src/story-player/adapters/chart.tsx`
 
 ### DG-562 — Combined charts: key figures and charts in one frame
 

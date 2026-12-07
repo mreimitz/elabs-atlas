@@ -359,6 +359,7 @@ test("every scene type of the registry compiles; video is provisional", () => {
   const scene = {
     diagram: "ref: ws/d",
     illustration: "ref: ws/i",
+    chart: "ref: ws/c",
     "document-excerpt": "ref: ws/doc#section:h-a",
     image: "ref: ws/img",
     demo: "ref: https://example.invalid\n      fallback: A picture",
@@ -400,6 +401,34 @@ test("every scene type of the registry compiles; video is provisional", () => {
     end: 9.5,
     caption: "ws/captions",
   });
+});
+
+test("DG-558: a chart scene takes a reference and no beats of its own", () => {
+  const text = [
+    "---",
+    "kind: k",
+    "template: t",
+    "story:",
+    "  scenes:",
+    "    - type: chart",
+    "      id: sc-c",
+    "      beats:",
+    "        - { id: bt-a, label: One }",
+    "  routes:",
+    "    - { id: rt-a, title: A, default: true, stops: [sc-c] }",
+    "---",
+    "",
+  ].join("\n");
+  const { diagnostics } = compileStory(text, parsePresentation(text).slides);
+  const messages = diagnostics.map((d) => d.message);
+  assert.ok(
+    messages.some((m) => /sc-c needs ref/.test(m)),
+    messages.join("; "),
+  );
+  assert.ok(
+    messages.some((m) => /beats/.test(m)),
+    messages.join("; "),
+  );
 });
 
 test("L-402 also covers section members, exit targets and a slide entry without its slide", () => {

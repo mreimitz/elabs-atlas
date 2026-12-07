@@ -11,6 +11,7 @@ import type {
   ChartEmphasis,
   ChartMark,
   ChartPanels,
+  StepPeriod,
 } from "./chart-source.mjs";
 
 export interface ChartSeriesPoint {
@@ -34,7 +35,25 @@ export interface ChartStateView {
   panels: ChartPanels | null;
   /** DG-562: the part in focus; null as authored and at a step without one. */
   focus: string | null;
+  /** DG-558: the series shown; null for all. */
+  series: string[] | null;
+  /** DG-558: the x values shown, both ends included; null for all. */
+  period: StepPeriod | null;
 }
+/** DG-558: whether a step can show some series or one period of the form. */
+export declare function stepShowsData(form: string): boolean;
+/** The x values of the chart, each once, in the order of the data. */
+export declare function chartXValues(chart: Chart): (string | number)[];
+/** What an x value is ordered by: a date or a number itself, text its place in `values`. */
+export declare function xRank(
+  type: ColumnType,
+  values: Iterable<string | number>,
+): (x: string | number) => string | number | undefined;
+/** The x values inside `period`, in the order of the data. */
+export declare function periodXValues(
+  chart: Chart,
+  period: StepPeriod,
+): (string | number)[];
 export declare function resolveChartState(
   chart: Chart,
   stepId?: string | null,

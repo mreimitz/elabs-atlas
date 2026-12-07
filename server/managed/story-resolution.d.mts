@@ -38,7 +38,10 @@ export interface StoryBudgets {
 }
 export const STORY_BUDGETS: Readonly<StoryBudgets>;
 export const ASSET_SCENE_KINDS: Readonly<
-  Record<"diagram" | "illustration" | "document-excerpt" | "image", string>
+  Record<
+    "diagram" | "illustration" | "chart" | "document-excerpt" | "image",
+    string
+  >
 >;
 export const STORY_REFERENCE_CODES: Readonly<
   Record<

@@ -12,7 +12,7 @@ import { compileStory } from "./story-envelope.mjs";
  * - a shared section, `link: ws/<story id>#<section id>` in `story.sections`: a `section` use
  *   that takes a story;
  * - an asset scene, `ref: ws/<id>` of a `diagram` or `illustration` scene (a diagram or a
- *   component), a `document-excerpt` scene (a Markdown document) or an `image` scene (an Image
+ *   component), a `chart` scene (a chart), a `document-excerpt` scene (a Markdown document) or an `image` scene (an Image
  *   asset): a `scene` use of that scene type.
  * Only `ws/<uuid>` references are items; any other text (a demo's URL, a fixture key) names no
  * item, pins nothing and is left to the resolver, which shows it as `missing`. A source whose
@@ -28,6 +28,7 @@ export const STORY_USE_KINDS = Object.freeze({
   section: "story",
   diagram: "diagram",
   illustration: "diagram",
+  chart: "chart",
   "document-excerpt": "doc",
   image: "image",
 });
@@ -40,6 +41,7 @@ export const STORY_WRONG_KIND = Object.freeze({
     "A diagram scene takes a diagram or a component, not this kind of item.",
   illustration:
     "An illustration scene takes a diagram or a component, not this kind of item.",
+  chart: "A chart scene takes a chart, not this kind of item.",
   "document-excerpt":
     "A document excerpt scene takes a document, not this kind of item.",
   image: "An image scene takes an Image asset, not this kind of item.",

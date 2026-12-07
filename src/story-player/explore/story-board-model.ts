@@ -64,6 +64,7 @@ const KIND_NAMES: Record<SceneType, string> = {
   slide: "Slide",
   diagram: "Diagram",
   illustration: "Illustration",
+  chart: "Chart",
   "document-excerpt": "Document excerpt",
   image: "Image",
   demo: "Web demo",
@@ -569,6 +570,8 @@ export function editSceneLabel(type: SceneType | null, linked = false): string {
       return "Edit excerpt";
     case "illustration":
       return "Edit illustration";
+    case "chart":
+      return "Edit chart";
     case "image":
       return "Edit image";
     case "video":

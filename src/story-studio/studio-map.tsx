@@ -33,6 +33,7 @@ import {
 } from "@elabs-ai/components-ui";
 import {
   ArrowRight,
+  ChartLine,
   CornerDownRight,
   Ellipsis,
   Minus,
@@ -295,6 +296,7 @@ const TYPE_GLYPHS: Record<StorySceneType | "section", typeof Presentation> = {
   slide: Presentation,
   diagram: Workflow,
   illustration: Shapes,
+  chart: ChartLine,
   "document-excerpt": FileText,
   image: ImageIcon,
   demo: MonitorPlay,
@@ -2398,6 +2400,8 @@ function editSceneWords(type: StoryScene["type"] | undefined): string {
       return "Edit excerpt";
     case "illustration":
       return "Edit illustration";
+    case "chart":
+      return "Edit chart";
     case "image":
       return "Edit image";
     case "video":

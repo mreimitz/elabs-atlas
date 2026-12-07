@@ -9,7 +9,8 @@
  * names the first chart revision. Update pins saves the document again: the notice is gone and
  * the new document revision pins the chart's new revision. DG-562: a second document places the
  * chart with `heading=false`; there the headline and subheader are left out, while the chart's
- * own page still draws them. A third document places a chart of thirty lying bars, which is drawn
+ * own page still draws them. DG-558: the placed chart's three steps are clicked through in the
+ * document, the page under it does not move from step to step, and ending gives the chart back. A third document places a chart of thirty lying bars, which is drawn
  * tall enough to write the name of every row.
  */
 import { randomUUID } from "node:crypto";
@@ -138,6 +139,47 @@ export async function runChartPlaceWalk(
   await author.reload({ waitUntil: "domcontentloaded" });
   await drawn("in the reading view", SUBHEADER);
   await shot(author, "chart-place-document");
+
+  const bar = figure.locator('[data-part="chart-walkthrough-bar"]');
+  const line = sheet.locator('[data-part="chart-reference-line"]');
+  const height = async () => (await figure.boundingBox())?.height;
+  await figure.locator('[data-walkthrough="start"]').click();
+  await verify(
+    `${who}: the placed chart starts its walkthrough at the first step, without the target`,
+    async () => {
+      await expect(bar).toContainText("Six regions, one year");
+      await expect(line).toHaveCount(0);
+      await expect(bar.locator('[data-walkthrough="next"]')).toBeFocused();
+    },
+  );
+  const before = await height();
+  await bar.locator('[data-walkthrough="next"]').click();
+  await verify(
+    `${who}: Next draws the target line in every panel, and the figure keeps its height`,
+    async () => {
+      await expect(bar).toContainText("The target");
+      await expect(line).toHaveCount(6);
+      await expect(line.first()).toHaveCSS("opacity", "1");
+      expect(await height()).toBe(before);
+    },
+  );
+  await author.keyboard.press("End");
+  await verify(
+    `${who}: the End key jumps to the last step, which points at one region`,
+    async () => {
+      await expect(bar).toContainText("The one going the wrong way");
+      await expect(
+        sheet.locator('[data-part="chart-panel"][data-emphasised]'),
+      ).toHaveAttribute("data-panel", "South");
+      expect(await height()).toBe(before);
+    },
+  );
+  await shot(author, "chart-place-walkthrough");
+  await bar.locator('[data-walkthrough="end"]').click();
+  await verify(`${who}: ending it leaves the whole chart`, async () => {
+    await expect(bar).toHaveCount(0);
+    await expect(line).toHaveCount(6);
+  });
 
   // A new chart revision: the document keeps its pin and says a newer one exists.
   const chartNow = await api(

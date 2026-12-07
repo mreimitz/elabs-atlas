@@ -156,16 +156,16 @@ the one-line form above and appends the key at the end of the envelope when it i
 
 Every scene takes these keys:
 
-| Key           | Type | Meaning                                                                             |
-| ------------- | ---- | ----------------------------------------------------------------------------------- |
-| `id`          | id   | The scene's identity (section 3).                                                   |
-| `type`        | enum | `slide`, `diagram`, `illustration`, `document-excerpt`, `image`, `demo` or `video`. |
-| `title`       | text | The scene's title.                                                                  |
-| `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).       |
-| `duration`    | int  | Seconds the scene shows when the story plays by itself, 1 to 300 (L-414 otherwise). |
-| `explanation` | text | The reader explanation, shown beside the scene when it is read.                     |
-| `notes`       | text | Presenter notes.                                                                    |
-| `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.         |
+| Key           | Type | Meaning                                                                                      |
+| ------------- | ---- | -------------------------------------------------------------------------------------------- |
+| `id`          | id   | The scene's identity (section 3).                                                            |
+| `type`        | enum | `slide`, `diagram`, `illustration`, `chart`, `document-excerpt`, `image`, `demo` or `video`. |
+| `title`       | text | The scene's title.                                                                           |
+| `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).                |
+| `duration`    | int  | Seconds the scene shows when the story plays by itself, 1 to 300 (L-414 otherwise).          |
+| `explanation` | text | The reader explanation, shown beside the scene when it is read.                              |
+| `notes`       | text | Presenter notes.                                                                             |
+| `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.                  |
 
 The entry state of each type, the keys it takes besides those:
 
@@ -173,6 +173,7 @@ The entry state of each type, the keys it takes besides those:
 | ------------------ | ------------------------------------------------------------------------------------- | ------------------------------- |
 | `diagram`          | `ref`, `lens` (`technical` or `visual`), `beats`                                      | `ref`                           |
 | `illustration`     | `ref`, `beats`                                                                        | `ref`                           |
+| `chart`            | `ref` (a saved chart, `ws/<id>`)                                                      | `ref`                           |
 | `document-excerpt` | `ref` (a document or `ws/<id>#section:<heading id>`)                                  | `ref`                           |
 | `image`            | `ref`, `alt`                                                                          | `ref`                           |
 | `demo`             | `ref` (an Atlas reference or a web address)                                           | `ref`, and a `fallback` (L-409) |
@@ -196,6 +197,13 @@ or presenting.
 
 **Beats** of a diagram or illustration scene are a list of maps with `id`, `label` and `focus`
 (a list of element ids). A beat's `step` in the compiled structure is its position in the list.
+
+A **chart** scene (DG-558) takes no `beats`: its beats are the walkthrough steps of the chart it
+names, in the chart's order, at the revision the scene shows. The scene opens on the first step and
+shows each step's title and narration under the chart; a chart without steps stands there whole,
+with one beat. The steps are edited in the chart, so a story never holds a second list that could
+disagree with it. The story's PDF and the scene's thumbnail keep one sheet per chart scene, with
+every step drawn on it.
 
 ## 5. Sections
 

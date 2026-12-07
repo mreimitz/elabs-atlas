@@ -9,6 +9,7 @@
  */
 import { cn } from "@elabs-ai/components-ui";
 import {
+  ChartLine,
   CircleCheck,
   Image as ImageIcon,
   Lock,
@@ -147,7 +148,9 @@ export function CardSchematic({ preview }: { preview: CardPreview }) {
         </div>
       );
     case "media": {
-      const Icon = preview.media === "video" ? Play : ImageIcon;
+      const Icon = { chart: ChartLine, image: ImageIcon, video: Play }[
+        preview.media
+      ];
       return (
         <div
           data-slot="studio-schematic"

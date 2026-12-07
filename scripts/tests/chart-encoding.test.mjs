@@ -59,8 +59,6 @@ ${extra}`);
 }
 const option = (id) => DESIGN_OPTIONS.find((item) => item.id === id);
 const library = (chart) => chartSheetModel(chart).plot.panels[0].library;
-const seriesFields = (row) =>
-  Object.keys(row).filter((key) => /^s\d/.test(key));
 
 // ---------------------------------------------------------------- setEncoding
 
@@ -251,8 +249,8 @@ test("the spec names the field the sheet puts the column under", () => {
   assert.deepEqual(designColumns(chart), ["team", "size"]);
   assert.deepEqual(library(chart).data[0], {
     x: "Ada",
-    s0: 3,
-    s1: 5,
+    Cost: 3,
+    Gain: 5,
     "col:team": "Red",
     "col:size": 10,
   });
@@ -272,7 +270,7 @@ test("a scatter takes every data row as a point, with its own column values", ()
   assert.equal(input.data.length, 3);
   assert.deepEqual(input.data[1], {
     x: 4,
-    s0: 2,
+    Gain: 2,
     "col:size": 20,
     "col:name": "Bo",
   });
@@ -280,7 +278,15 @@ test("a scatter takes every data row as a point, with its own column values", ()
     ...chart,
     encoding: { x: "cost", y: ["gain"], series: "team" },
   });
-  assert.deepEqual(grouped.data.map(seriesFields), [["s0"], ["s0"], ["s1"]]);
+  // The library shows a scatter's fields to the reader, so each is the group's name.
+  assert.deepEqual(
+    grouped.data.map((row) => ("Red" in row ? "Red" : "Blue" in row && "Blue")),
+    ["Red", "Red", "Blue"],
+  );
+  assert.deepEqual(
+    grouped.series.map((item) => item.key),
+    ["Red", "Blue"],
+  );
   assert.deepEqual(
     grouped.series.map((item) => item.label),
     ["Red", "Blue"],

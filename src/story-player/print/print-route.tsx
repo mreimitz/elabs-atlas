@@ -78,6 +78,13 @@ export function printSources(sources: SceneSources): PrintSources {
         },
         signal,
       ),
+    // DG-558: a chart's sheet holds every step of its walkthrough.
+    drawing: async (scene, signal) =>
+      scene.type === "chart"
+        ? (await import("./print-chart")).printChart(
+            await sources.canvas(scene, signal),
+          )
+        : null,
   };
 }
 

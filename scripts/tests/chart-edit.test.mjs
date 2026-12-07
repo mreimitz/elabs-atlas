@@ -388,6 +388,9 @@ test("a part's width, phone, value and text; a width its kind has not is refused
     ["not-in-enum"],
   );
   assert.deepEqual(refused(edit.setPart(chart, "chart", { phone: "hide" })), [
+    "bad-parts",
+  ]);
+  assert.deepEqual(refused(edit.setPart(chart, "chart", { value: "peak" })), [
     "unknown-prop",
   ]);
   assert.deepEqual(refused(edit.setPart(chart, "note", { text: "" })), [

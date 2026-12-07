@@ -55,6 +55,7 @@ import {
   type ChartSheetThing,
 } from "./chart-sheet-shared";
 import { SHEET_FOCUS, SheetThing as Thing } from "./chart-sheet-thing";
+import { useSheetWidth } from "./use-sheet-width";
 
 export type { ChartSheetSelection, ChartSheetThing, SheetWidth };
 
@@ -78,8 +79,8 @@ export interface ChartSheetProps {
   /** The step of the walkthrough to draw; the chart as authored when absent. */
   stepId?: string | null;
   /**
-   * The preview width: the sheet is laid out for it and is no wider. Absent: the full layout,
-   * as wide as its container.
+   * The preview width: the sheet is laid out for it and is no wider. Absent: the sheet is as
+   * wide as its container and laid out for that width (`use-sheet-width.ts`).
    */
   width?: SheetWidth;
   /** The selected thing, drawn with a ring. */
@@ -161,8 +162,9 @@ function TextEditor({
   );
 }
 
+/** The columns of a part; one that starts a row (a narrow size) starts at the first column. */
 const spanOf = (part: SheetPart): CSSProperties => ({
-  gridColumn: `span ${part.span} / span ${part.span}`,
+  gridColumn: `${part.start ? 1 : `span ${part.span}`} / span ${part.span}`,
 });
 
 /**
@@ -224,15 +226,16 @@ function DrawnChartSheet({
       ),
     [stepId],
   );
+  const [sheetRef, size] = useSheetWidth(width);
   const model = useMemo(
     () =>
       chartSheetModel(chart, {
         step: stepId,
-        width,
+        width: size,
         heading: !hideHeading,
         highlight,
       }),
-    [chart, stepId, width, hideHeading, highlight],
+    [chart, stepId, size, hideHeading, highlight],
   );
   // DG-562: the point hovered in one chart part, by its x value, for the other parts.
   const [pointed, setPointed] = useState<{
@@ -335,6 +338,7 @@ function DrawnChartSheet({
   const chartOn = (id: string) => isSheetSelected(selected, "part", id);
   return (
     <figure
+      ref={sheetRef}
       data-part="chart-sheet"
       data-width={model.width}
       data-step={model.step ?? undefined}
@@ -401,7 +405,7 @@ function DrawnChartSheet({
             : "grid grid-cols-12"
         }
         style={{
-          gap: "22px 24px",
+          gap: phone ? "20px 12px" : "22px 24px",
           marginTop:
             model.headline || model.subheader || model.linked?.keyLine ? 22 : 0,
         }}

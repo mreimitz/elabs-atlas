@@ -1348,6 +1348,35 @@ async function runArranging(
   });
   await shot(author, "chart-arranged");
 
+  // Milestone 5: the phone preview arranges the phone only, and says that it was adjusted.
+  const sameRow = async (root) => {
+    const [chart, figure] = await Promise.all(
+      ["chart", "figure"].map((id) =>
+        root.locator(`[data-part-id="${id}"]`).boundingBox(),
+      ),
+    );
+    return figure.x >= chart.x + chart.width - 1;
+  };
+  const phone = editor.locator('[data-preview-width="phone"]');
+  await author.keyboard.press("Escape");
+  await phone.click();
+  await verify(
+    `${who}: on a phone the row is stacked by itself; set side by side, the size is marked`,
+    async () => {
+      await expect(editor.locator(controls)).toHaveCount(0);
+      await expect(editor.locator("[data-size-state]")).toHaveAttribute(
+        "data-size-state",
+        "automatic",
+      );
+      await expect.poll(() => sameRow(editor)).toBe(false);
+      await editor.locator('[data-row="figure"]').click();
+      await editor.locator('[data-size-row] [data-value="beside"]').click();
+      await expect.poll(() => sameRow(editor)).toBe(true);
+      await expect(phone).toHaveAttribute("data-adjusted", "");
+    },
+  );
+  await shot(author, "chart-arranged-phone");
+
   await toggle.click();
   await verify(
     `${who}: the head revision holds the arrangement and the comment on the chart part`,
@@ -1374,6 +1403,7 @@ async function runArranging(
                 row.map((part) => `${part.id} ${part.width}`).join(", "),
               ),
               height: parts[0]?.height,
+              sizes: loadChart(saved).chart?.sizes,
               comment: /id: chart\b/.test(
                 lines[lines.indexOf(PART_COMMENT) + 1] ?? "",
               ),
@@ -1384,6 +1414,7 @@ async function runArranging(
         .toEqual({
           rows: ["chart three-quarters, figure quarter"],
           height: "tall",
+          sizes: { phone: { beside: ["chart"] } },
           comment: true,
         });
     },
@@ -1398,6 +1429,17 @@ async function runArranging(
       await expect(view.locator(controls)).toHaveCount(0);
     },
   );
+  await verify(
+    `${who}: the page follows the width of its place, down to the phone's own arrangement`,
+    async () => {
+      const sheet = view.locator('[data-part="chart-sheet"]');
+      await expect(sheet).toHaveAttribute("data-width", "full");
+      await author.setViewportSize({ width: 390, height: 844 });
+      await expect(sheet).toHaveAttribute("data-width", "phone");
+      await expect.poll(() => sameRow(view)).toBe(true);
+    },
+  );
+  await shot(author, "chart-read-phone");
   if (viewport) await author.setViewportSize(viewport);
 }
 

@@ -71,6 +71,9 @@ export type PartHeight = "short" | "medium" | "tall";
 export type PartChartForm = "line" | "columns" | "bars";
 export type TextPartWidth = "third" | "half" | "full";
 export type PhoneMode = "show" | "hide";
+/** A narrow size with settings of its own (DG-562). */
+export type ChartSize = "column" | "phone";
+export type SizeList = "order" | "beside" | "stacked";
 export type TextSlot = "headline" | "subheader" | "note" | "source" | "byline";
 export type FrameSwitch = "download" | "logo";
 export type FrameText = TextSlot | FrameSwitch;
@@ -127,6 +130,8 @@ export declare const PART_DEFAULT_WIDTH: {
 };
 export declare const PART_HEIGHTS: readonly PartHeight[];
 export declare const PHONE_MODES: readonly PhoneMode[];
+export declare const CHART_SIZES: readonly ChartSize[];
+export declare const SIZE_LISTS: readonly SizeList[];
 export declare const TEXT_SLOTS: readonly TextSlot[];
 export declare const FRAME_SWITCHES: readonly FrameSwitch[];
 export declare const FRAME_TEXTS: readonly FrameText[];

@@ -42,6 +42,8 @@ export type SheetPart =
       kind: "figure";
       /** Columns of twelve. */
       span: number;
+      /** A later row of a narrow size begins here (DG-562). */
+      start?: true;
       figure: FigureValue;
       /** The value as text; null when it cannot be computed. */
       value: string | null;
@@ -55,11 +57,12 @@ export type SheetPart =
       /** How that series is drawn now; `plain` without a colour. */
       tone: SheetTone;
     }
-  | ({ id: string; kind: "text"; span: number } & SheetText)
+  | ({ id: string; kind: "text"; span: number; start?: true } & SheetText)
   | {
       id: string;
       kind: "chart";
       span: number;
+      start?: true;
       /** DG-562: a quarter or a third wide, drawn low as a small chart. */
       small: boolean;
       /** The form this part draws: its own, else the chart's. */

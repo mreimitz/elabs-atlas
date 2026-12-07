@@ -93,6 +93,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
 | `text`     | no       | The frame texts: written ones and two switches (see below).                |
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
+| `sizes`    | no       | What a text column or a phone arranges differently.                        |
 | `steps`    | no       | The walkthrough: each step is a state of this chart.                       |
 | `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)). |
 
@@ -193,11 +194,11 @@ one row holds. A seventh part or a fourth row is `capacity-exceeded` (limits `pa
 rows limit with more than three rows is still drawn for readers (`readChart`); its editor shows
 the problem and a save refuses the chart until it is fixed.
 
-| Kind     | Fields                                                                                                                                                   | Defaults          |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `figure` | `value`, `series?: <series name>`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                                                  | `quarter`, `show` |
-| `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>` | `full`            |
-| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`                                                                                                | `full`, `show`    |
+| Kind     | Fields                                                                                                                                                                                                | Defaults          |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `figure` | `value`, `series?: <series name>`, `width?: quarter\|third\|half`, `phone?: show\|hide`, `column?: show\|hide`                                                                                        | `quarter`, `show` |
+| `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>`, `phone?: show\|hide`, `column?: show\|hide` | `full`            |
+| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`, `column?: show\|hide`                                                                                                                      | `full`, `show`    |
 
 A `chart` part a quarter or a third wide is a small chart: drawn low, as one chart without
 panels. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
@@ -222,7 +223,42 @@ series, named by `series` (the first series without it; an unknown one is `unkno
 | `total`  | the sum of the values, for numbers that can be added |
 
 `series` on any other value is `unknown-prop`. A text part may hold value placeholders.
-`phone: hide` leaves the part out on a phone-width layout.
+`phone: hide` leaves the part out on a phone, `column: hide` in a text column ([sizes](#sizes)).
+
+### sizes
+
+A chart is laid out for the width of the place it stands in, not for the screen
+(`src/chart/use-sheet-width.ts`): `full` from 760 pixels, `column` (a text column) from 560, and
+`phone` below. A document's text column, half a slide and a phone each get the layout that can be
+read there. A change of less than 24 pixels, such as a scrollbar, does not switch the layout.
+
+At a narrow size the rows of the wide page stay together and follow fixed rules
+(`src/chart/chart-sizes.mjs`):
+
+- **column**: a row of key figures and small charts stays as it is. A large chart or a text takes
+  the whole width, and the figures or small charts beside it fill a row of their own.
+- **phone**: key figures that stand together sit two in a row, an odd last one takes the width.
+  Everything else is stacked.
+
+`sizes` changes that for one size. The wide page never changes with it.
+
+```yaml
+sizes:
+  phone:
+    order: [chart, figure-below] # the rows, top to bottom
+    beside: [figure-below] # this row keeps its parts side by side
+  column:
+    stacked: [chart] # this row is stacked
+```
+
+Each list names parts, and a part stands for its whole row. A row `order` does not name follows
+the row it follows on the wide page. A row is in `beside` or in `stacked`, never in both. A name
+that is not a part is `unknown-reference`, one named twice `duplicate-id`. Leaving a part out is
+written on the part (`phone: hide`, `column: hide`); a size that hides every chart part is
+`bad-parts`. A chart without `sizes` is written back without it.
+
+Key-figure card charts follow the width of their place too. They take `phone: hide` on a text and
+on a card, and no `sizes` or `column`.
 
 ### Linked parts
 
@@ -280,8 +316,15 @@ why. What a landing changes besides the order:
 A `height` belongs to its chart part and moves with it. Setting the height of a row writes it to
 every chart part of the row. A comment in the source above a part moves with the part.
 
-Where the controls are not on the chart (a narrow preview or a small window), the inspector
-offers adding, moving earlier or later and the row height instead.
+In a window too small for the full width the inspector offers adding, moving earlier or later and
+the row height instead.
+
+The text column and phone previews arrange that size only (`src/chart/chart-editor-sizes.tsx`). A
+selected part can be shown or hidden there, its row set to Automatic, Side by side or Stacked and
+moved up or down; the settings name what the automatic rule does. Nothing is added to or removed
+from the chart there. The list of parts follows the order of the size and keeps the hidden parts.
+An adjusted size has a dot on its preview button, and Use automatic takes every adjustment of that
+size back, hidden parts included.
 
 ### steps
 

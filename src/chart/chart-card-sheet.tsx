@@ -55,6 +55,7 @@ import {
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
 import { SheetThing } from "./chart-sheet-thing";
+import { useSheetWidth } from "./use-sheet-width";
 
 export interface ChartCardSheetProps {
   chart: CardChart;
@@ -325,9 +326,10 @@ export function ChartCardSheet({
   paper = false,
   className,
 }: ChartCardSheetProps) {
+  const [sheetRef, size] = useSheetWidth(width);
   const model = useMemo(
-    () => chartCardSheetModel(chart, { width, heading: !hideHeading }),
-    [chart, width, hideHeading],
+    () => chartCardSheetModel(chart, { width: size, heading: !hideHeading }),
+    [chart, size, hideHeading],
   );
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
@@ -336,6 +338,7 @@ export function ChartCardSheet({
     phone ? {} : { gridColumn: `span ${columns} / span ${columns}` };
   const sheet = (
     <figure
+      ref={sheetRef}
       data-part="chart-sheet"
       data-width={model.width}
       data-form={model.form.id}

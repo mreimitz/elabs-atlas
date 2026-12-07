@@ -21,6 +21,11 @@
  * the chart (chart-arrange.mjs) works out a new list of parts; `setParts` makes it the chart's,
  * and `newPart` gives the part a plus adds.
  *
+ * The narrow sizes of a drawn chart (DG-562, chart-sizes.mjs) have edits of their own, none of
+ * which changes the wide arrangement: `setPart` with `column` or `phone` (`hide` or `show`),
+ * `moveSizeRow`, `setSizeRow` and `resetSize`. A part that is removed leaves them too, and the
+ * charts are shown again at a size where none would be left.
+ *
  * A key-figure card chart (DG-562) takes the same edits where it has the thing: its name and
  * texts, its parts (`addPart` with `card` or `text`, `removePart`, `movePart`, `setPart`), its
  * steps' titles and narrations, its data, and `setForm` among the card forms. Its measures,
@@ -34,6 +39,7 @@
  */
 import {
   CHART_LIMITS,
+  CHART_SIZES,
   COLUMN_KEY_PATTERN,
   FRAME_SWITCHES,
   FIGURE_VALUES,
@@ -59,6 +65,7 @@ import {
   setCardForm,
 } from "./chart-card-edit.mjs";
 import { LINKED_SERIES_MAX } from "./chart-linked.mjs";
+import { sizeRows } from "./chart-sizes.mjs";
 
 export * from "./chart-card-edit.mjs";
 
@@ -530,7 +537,7 @@ export function smallChartSeries(chart) {
 
 /** The chart with this list of parts (chart-arrange.mjs works it out). */
 export const setParts = (chart, parts) =>
-  finish({ ...clone(chart), parts: clone(parts) });
+  finish(tidySizes({ ...clone(chart), parts: clone(parts) }));
 
 /**
  * A new part. A figure (`newPart` picks its value) goes before the chart; a
@@ -582,7 +589,7 @@ export function removePart(chart, id) {
   const charts = next.parts.filter((part) => part.kind === "chart");
   if (!next.parts.some((part) => part.kind === "text") && charts.length === 1)
     charts[0].width = "full";
-  return finish(next);
+  return finish(tidySizes(next));
 }
 
 /** The part moved `by` places in reading order (-1 earlier, 1 later), kept inside the list. */
@@ -596,17 +603,18 @@ export function movePart(chart, id, by) {
 }
 
 const PART_FIELDS = Object.freeze({
-  figure: ["value", "series", "width", "phone"],
-  chart: ["width", "form", "series"],
-  text: ["text", "width", "phone"],
+  figure: ["value", "series", "width", "phone", "column"],
+  chart: ["width", "form", "series", "phone", "column"],
+  text: ["text", "width", "phone", "column"],
   card: ["measure", "title", "sentence", "width", "phone"],
 });
 
 /**
- * Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them; of a
- * figure also `series` (null: the first), dropped with a new value that is not about one; of a
- * chart part `form` and `series` (null leaves it to the chart: its form, all its series); of a
- * card `measure`, `title` and `sentence` (an empty title or sentence gives the default again).
+ * Fields of one part: `width`, `phone` and (not of a card) `column`, and `value` or `text` where
+ * its kind has them; of a figure also `series` (null: the first), dropped with a new value that is
+ * not about one; of a chart part `form` and `series` (null leaves it to the chart: its form, all
+ * its series); of a card `measure`, `title` and `sentence` (an empty title or sentence gives the
+ * default again).
  */
 export function setPart(chart, id, patch) {
   const index = chart.parts.findIndex((part) => part.id === id);
@@ -638,6 +646,110 @@ export function setPart(chart, id, patch) {
 /** The widths a part of this kind can take, narrowest first. */
 export const partWidths = (kind) =>
   kind === "card" ? CARD_WIDTHS : (PART_WIDTHS[kind] ?? []);
+
+// ---------------------------------------------------------------- narrow sizes
+
+/** The lists of a size as the chart keeps them: an empty one goes, then an empty size. */
+function putSizeList(next, size, name, ids) {
+  const sizes = { ...next.sizes };
+  const own = { ...sizes[size] };
+  if (ids.length > 0) own[name] = ids;
+  else delete own[name];
+  if (Object.keys(own).length > 0) sizes[size] = own;
+  else delete sizes[size];
+  if (Object.keys(sizes).length > 0) next.sizes = sizes;
+  else delete next.sizes;
+}
+
+/**
+ * After parts were removed or arranged, in a copy: no list names a part that is gone, and the
+ * charts are shown again at a size where every one of them would be hidden.
+ */
+function tidySizes(next) {
+  if (isCardChart(next)) return next;
+  const ids = new Set(next.parts.map((part) => part.id));
+  const charts = next.parts.filter((part) => part.kind === "chart");
+  for (const size of CHART_SIZES) {
+    for (const [name, list] of Object.entries(next.sizes?.[size] ?? {}))
+      putSizeList(
+        next,
+        size,
+        name,
+        list.filter((id) => ids.has(id)),
+      );
+    if (charts.every((part) => part[size] === "hide"))
+      for (const part of charts) delete part[size];
+  }
+  return next;
+}
+
+/** The rows at a narrow size and the one that holds a part, or the refusal. */
+function rowAt(chart, size, id) {
+  if (isCardChart(chart) || !CHART_SIZES.includes(size))
+    return {
+      refusal: refuse(
+        "sizes",
+        `This chart has no settings for the size ${size}.`,
+        "not-in-enum",
+      ),
+    };
+  const rows = sizeRows(chart, size);
+  const index = rows.findIndex((row) => row.parts.some((p) => p.id === id));
+  return index < 0
+    ? { refusal: refuse("parts", `The chart has no part \`${id}\`.`) }
+    : { rows, index };
+}
+
+/**
+ * The row of a part moved one place up (-1) or down (1) at a narrow size, past the rows that are
+ * hidden there; at the end it stays. The order is forgotten when it is the wide one again.
+ */
+export function moveSizeRow(chart, size, id, by) {
+  const { refusal, rows, index } = rowAt(chart, size, id);
+  if (refusal) return refusal;
+  const step = by < 0 ? -1 : 1;
+  let to = index + step;
+  while (rows[to]?.hidden) to += step;
+  const next = clone(chart);
+  if (!rows[to]) return finish(next);
+  rows.splice(to, 0, ...rows.splice(index, 1));
+  const order = rows.flatMap((row) => row.parts.map((part) => part.id));
+  const wide = chart.parts.every((part, at) => part.id === order[at]);
+  putSizeList(next, size, "order", wide ? [] : order);
+  return finish(next);
+}
+
+/** The row of a part `beside` (side by side), `stacked` or null (automatic) at a narrow size. */
+export function setSizeRow(chart, size, id, fit) {
+  const { refusal, rows, index } = rowAt(chart, size, id);
+  if (refusal) return refusal;
+  if (fit !== null && fit !== "beside" && fit !== "stacked")
+    return refuse(
+      `sizes.${size}`,
+      `A row is \`beside\`, \`stacked\` or automatic; found ${String(fit)}.`,
+      "not-in-enum",
+    );
+  const own = rows[index].parts.map((part) => part.id);
+  const next = clone(chart);
+  for (const name of ["beside", "stacked"]) {
+    const others = (chart.sizes?.[size]?.[name] ?? []).filter(
+      (item) => !own.includes(item),
+    );
+    putSizeList(next, size, name, name === fit ? [...others, own[0]] : others);
+  }
+  return finish(next);
+}
+
+/** A narrow size back to the automatic arrangement: its lists go, and every part is shown. */
+export function resetSize(chart, size) {
+  const { refusal } = rowAt(chart, size, chart.parts[0]?.id);
+  if (refusal) return refusal;
+  const next = clone(chart);
+  for (const name of Object.keys(chart.sizes?.[size] ?? {}))
+    putSizeList(next, size, name, []);
+  for (const part of next.parts) if (part[size] === "hide") part[size] = "show";
+  return finish(next);
+}
 
 // ---------------------------------------------------------------- steps
 

@@ -1,5 +1,6 @@
 /** Types of chart-edit.mjs: the edits the chart editor makes (DG-555). */
 import type {
+  ChartSize,
   ColumnType,
   FigureValue,
   MarkShade,
@@ -49,6 +50,8 @@ export interface MarkPatch {
 export interface PartPatch {
   width?: PartWidth;
   phone?: PhoneMode;
+  /** Of a drawn chart (DG-562): whether the part shows in a text column. */
+  column?: PhoneMode;
   value?: FigureValue;
   text?: string;
   /** Of a chart part (DG-562): its own form; null for the chart's. */
@@ -132,6 +135,25 @@ export declare function newPart(
   kind: NewPartKind,
   width: PartWidth,
 ): ChartPart;
+/** The row of a part one place up (-1) or down (1) at a narrow size (DG-562). */
+export declare function moveSizeRow(
+  chart: Chart,
+  size: ChartSize,
+  id: string,
+  by: number,
+): ChartEditResult;
+/** The row of a part side by side, stacked, or automatic (null) at a narrow size (DG-562). */
+export declare function setSizeRow(
+  chart: Chart,
+  size: ChartSize,
+  id: string,
+  fit: "beside" | "stacked" | null,
+): ChartEditResult;
+/** A narrow size back to the automatic arrangement, every part shown (DG-562). */
+export declare function resetSize(
+  chart: Chart,
+  size: ChartSize,
+): ChartEditResult;
 /** The first series no chart part draws alone yet (DG-562). */
 export declare function smallChartSeries(chart: Chart): string | undefined;
 /** The chart with this list of parts, as chart-arrange.mjs worked it out (DG-562). */

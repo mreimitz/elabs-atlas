@@ -120,7 +120,7 @@ import {
   type ChartSheetSelection,
   type SheetWidth,
 } from "./chart-sheet";
-import { SHEET_WIDTHS } from "./chart-sheet-model.mjs";
+import { SHEET_MIN_WIDTHS, sizeAdjusted } from "./chart-sizes.mjs";
 
 export type { ChartEditorView };
 export type ChartSaveState = "saved" | "saving" | "unsaved" | "failed";
@@ -170,13 +170,6 @@ const WIDTHS: readonly (readonly [SheetWidth, string, ReactNode])[] = [
   ],
   ["phone", "Preview: phone", <Smartphone key="phone" aria-hidden="true" />],
 ];
-
-/** The narrowest room each preview is still drawn in; below it the next narrower one is. */
-const FITS: Record<SheetWidth, number> = {
-  full: 760,
-  column: SHEET_WIDTHS.column - 60,
-  phone: 0,
-};
 
 const IS_MAC =
   typeof navigator !== "undefined" &&
@@ -261,7 +254,7 @@ export function ChartEditor(props: ChartEditorProps) {
     return () => observer.disconnect();
   });
   const fits = (wanted: SheetWidth): SheetWidth =>
-    room === null || wanted === "phone" || room >= FITS[wanted]
+    room === null || wanted === "phone" || room >= SHEET_MIN_WIDTHS[wanted]
       ? wanted
       : fits(wanted === "full" ? "column" : "phone");
 
@@ -291,8 +284,13 @@ export function ChartEditor(props: ChartEditorProps) {
   const chart = state.history?.present ?? null;
   const broken = state.diagnostics.length > 0;
   // DG-562: the parts are arranged on the chart, where it is drawn as laid out for a wide page.
-  const arranging =
-    chart !== null && !broken && !isCardChart(chart) && fits(width) === "full";
+  const drawnWidth = fits(width);
+  const drawn = chart !== null && !isCardChart(chart);
+  const arranging = drawn && !broken && drawnWidth === "full";
+  // A narrow preview arranges that size only. A window too small for the full width, with the
+  // full preview chosen, keeps the settings of the wide page.
+  const size =
+    drawn && width !== "full" && drawnWidth !== "full" ? drawnWidth : null;
 
   const apply: ApplyEdit = (edit, key) => {
     const now = stateRef.current;
@@ -465,6 +463,7 @@ export function ChartEditor(props: ChartEditorProps) {
     select,
     liveSelection,
     chart,
+    size,
     view,
     closeChecks: checksShown ? closeChecks : null,
   });
@@ -475,6 +474,7 @@ export function ChartEditor(props: ChartEditorProps) {
     select,
     liveSelection,
     chart,
+    size,
     view,
     closeChecks: checksShown ? closeChecks : null,
   };
@@ -519,7 +519,9 @@ export function ChartEditor(props: ChartEditorProps) {
         const id = selected.id;
         if (!id) return;
         const part = now.chart.parts.find((item) => item.id === id);
-        if (selected.kind === "part" && part?.kind === "chart") return;
+        // At a narrow size a part is hidden, never removed from the wide page too.
+        if (selected.kind === "part" && (part?.kind === "chart" || now.size))
+          return;
         const refused =
           selected.kind === "mark"
             ? now.apply((from) => edits.removeMark(from, id))
@@ -793,17 +795,33 @@ export function ChartEditor(props: ChartEditorProps) {
                       value={width}
                       aria-label="Preview width"
                     >
-                      {WIDTHS.map(([id, label, icon]) => (
-                        <WithTooltip key={id} label={label} side="top">
-                          <ToggleGroupItem
-                            value={id}
-                            data-preview-width={id}
-                            onClick={() => setWidth(id)}
+                      {WIDTHS.map(([id, label, icon]) => {
+                        const adjusted =
+                          !isCardChart(chart) && sizeAdjusted(chart, id);
+                        return (
+                          <WithTooltip
+                            key={id}
+                            label={adjusted ? `${label}, adjusted` : label}
+                            side="top"
                           >
-                            {icon}
-                          </ToggleGroupItem>
-                        </WithTooltip>
-                      ))}
+                            <ToggleGroupItem
+                              value={id}
+                              data-preview-width={id}
+                              data-adjusted={adjusted ? "" : undefined}
+                              className="relative"
+                              onClick={() => setWidth(id)}
+                            >
+                              {icon}
+                              {adjusted ? (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute end-1 top-1 size-1.5 rounded-full bg-current"
+                                />
+                              ) : null}
+                            </ToggleGroupItem>
+                          </WithTooltip>
+                        );
+                      })}
                     </ToggleGroup>
                     <WithTooltip
                       label={
@@ -833,9 +851,9 @@ export function ChartEditor(props: ChartEditorProps) {
                     <div
                       ref={roomRef}
                       className="w-full min-w-0"
-                      data-sheet-width={fits(width)}
+                      data-sheet-width={drawnWidth}
                     >
-                      {sheet(fits(width), true)}
+                      {sheet(drawnWidth, true)}
                     </div>
                   </div>
                   {!broken ? (
@@ -891,6 +909,7 @@ export function ChartEditor(props: ChartEditorProps) {
                         apply={apply}
                         onSelect={select}
                         arranging={arranging}
+                        size={size}
                       />
                     </RevealContext.Provider>
                   )}

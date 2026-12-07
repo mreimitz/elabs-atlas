@@ -49,6 +49,20 @@ const CONTROLS =
 const none = (selector) =>
   assert.equal(document.querySelectorAll(selector).length, 0, selector);
 
+/** The chosen value of a setting of the inspector; undefined where it is not offered. */
+const choice = (page, label) =>
+  [
+    ...page.host.querySelectorAll(
+      '[role="group"][aria-labelledby], [role="radiogroup"][aria-labelledby]',
+    ),
+  ]
+    .find(
+      (group) =>
+        document.getElementById(group.getAttribute("aria-labelledby"))
+          ?.textContent === label,
+    )
+    ?.querySelector('[data-state="on"]')?.dataset.value;
+
 /** The editor on `source`, mounted; `run` gets what a person can do with it. */
 async function edited(source, run) {
   const host = document.createElement("div");
@@ -60,12 +74,22 @@ async function edited(source, run) {
     assert.ok(node, `${selector} is drawn`);
     return node;
   };
-  const parts = () => loadChart(texts.at(-1)).chart.parts;
+  const read = () => loadChart(texts.at(-1)).chart;
+  const parts = () => read().parts;
   const page = {
     host,
     texts,
     find,
     parts,
+    chart: read,
+    escape: () =>
+      act(async () =>
+        popTopLayer({
+          key: "Escape",
+          defaultPrevented: false,
+          preventDefault() {},
+        }),
+      ),
     laid: () =>
       partRows(parts())
         .map((row) => row.map((part) => `${part.id}:${part.width}`).join(" "))
@@ -272,19 +296,86 @@ test("the inspector has no second entry, and says why there is no plus at six pa
     await page.click('[data-part-id="note"] [data-thing="part"]');
     none("[data-move]");
 
-    // A narrow preview has no controls on the chart, so the inspector has them.
+    // The width of a part and its place belong to the wide page: no narrow preview has them.
+    assert.equal(choice(page, "Width on a wide page"), "third");
+    assert.equal(choice(page, "On a phone"), undefined);
     await page.click('[data-preview-width="phone"]');
     none(CONTROLS);
-    page.find('[data-move="earlier"]');
-    await act(async () =>
-      popTopLayer({
-        key: "Escape",
-        defaultPrevented: false,
-        preventDefault() {},
-      }),
+    none("[data-move], [data-remove]");
+    assert.equal(choice(page, "Width on a wide page"), undefined);
+    await page.key("Delete");
+    assert.equal(page.texts.length, 1, "Delete removes nothing here");
+    await page.escape();
+    none('[data-add="part"], [data-parts-hint]');
+    page.find("[data-size-state]");
+  }));
+
+test("a narrow preview arranges that size only, is marked, and goes back with one action", () =>
+  edited(CHART_STARTERS["two-charts"], async (page) => {
+    const wide = page.laid();
+    const tab = (size) => page.find(`[data-preview-width="${size}"]`);
+    const rows = () =>
+      [
+        ...page
+          .find('[data-part="chart-inspector"]')
+          .querySelectorAll("[data-row]"),
+      ]
+        .map((node) => node.dataset.row)
+        .filter((id) => page.parts().some((part) => part.id === id));
+    const drawn = () =>
+      [...page.host.querySelectorAll("[data-part-id]")].map(
+        (node) => node.dataset.partId,
+      );
+    assert.equal(tab("column").dataset.adjusted, undefined);
+    await page.click('[data-preview-width="column"]');
+    assert.equal(page.find("[data-size-state]").dataset.sizeState, "automatic");
+    none("[data-size-reset]");
+
+    // The row of two charts: what the rule chose is named, and can be set.
+    await page.click('[data-row="chart-south"]');
+    assert.equal(choice(page, "Row in a text column"), "automatic");
+    assert.match(
+      page.find("[data-size-row]").textContent,
+      /Automatic: one part under the other/,
     );
-    page.find('[data-add="part"]');
-    none("[data-parts-hint]");
+    await page.click('[data-size-row] [data-value="beside"]');
+    assert.deepEqual(page.chart().sizes, { column: { beside: ["chart"] } });
+    assert.equal(tab("column").dataset.adjusted, "");
+    assert.equal(tab("full").dataset.adjusted, undefined);
+    assert.equal(page.chart().sizes.phone, undefined, "no other size changes");
+
+    // Hidden, it is gone from the sheet and stays in the list, where it can be selected.
+    await page.click('[data-value="hide"]');
+    assert.equal(
+      page.parts().find((part) => part.id === "chart-south").column,
+      "hide",
+    );
+    assert.ok(!drawn().includes("chart-south"));
+    none("[data-size-row]");
+    await page.escape();
+    assert.match(page.find('[data-row="chart-south"]').textContent, /Hidden/);
+
+    // The one chart left cannot be hidden; its row moves up, past no other edge.
+    await page.click('[data-row="chart"]');
+    none('[data-value="hide"]');
+    const before = rows();
+    await page.click('[data-move-row="up"]');
+    assert.equal(drawn()[0], "chart");
+    assert.equal(page.find('[data-move-row="up"]').disabled, true);
+    await page.escape();
+    assert.notDeepEqual(rows(), before);
+    assert.equal(rows()[0], "chart", "the list follows the order of the size");
+    assert.equal(page.laid(), wide, "the wide page is as it was");
+
+    await page.click("[data-size-reset]");
+    assert.deepEqual(
+      page.chart(),
+      loadChart(page.texts[0]).chart,
+      "the chart is as authored",
+    );
+    assert.equal(page.find("[data-size-state]").dataset.sizeState, "automatic");
+    await page.undo();
+    assert.equal(tab("column").dataset.adjusted, "", "one undo step");
   }));
 
 test("a reader's chart and a printed one have no controls", async () => {

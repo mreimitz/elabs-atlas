@@ -15,6 +15,8 @@ import type {
   PartChartForm,
   PartHeight,
   PhoneMode,
+  ChartSize,
+  SizeList,
   RangeAxis,
   TextPartWidth,
 } from "./chart-schema.mjs";
@@ -94,6 +96,7 @@ export type ChartPart =
       series?: string;
       width: FigureWidth;
       phone: PhoneMode;
+      column?: "hide";
     }
   | {
       id: string;
@@ -105,6 +108,9 @@ export type ChartPart =
       series?: string;
       /** DG-562: how tall it is drawn; absent: medium. A row is as tall as its tallest chart. */
       height?: PartHeight;
+      /** DG-562: left out on a phone, or in a text column; absent: shown. */
+      phone?: "hide";
+      column?: "hide";
     }
   | {
       id: string;
@@ -112,9 +118,18 @@ export type ChartPart =
       text: string;
       width: TextPartWidth;
       phone: PhoneMode;
+      column?: "hide";
     }
   /** Only in a chart whose form is a key-figure card form (DG-562). */
   | CardPart;
+/**
+ * DG-562: what a narrow size changes, as lists of part IDs, each part standing for its row: the
+ * order of the rows, the rows kept side by side and the stacked ones. Only lists that say
+ * something.
+ */
+export type ChartSizes = {
+  [size in ChartSize]?: { [list in SizeList]?: string[] };
+};
 export interface ChartStep {
   id: string;
   title: string;
@@ -142,6 +157,8 @@ export interface Chart {
   /** The frame texts (DG-562 adds the note, the byline, the data download and the logo). */
   text: FrameTexts;
   parts: ChartPart[];
+  /** DG-562: the settings per narrow size; absent when every size is automatic. */
+  sizes?: ChartSizes;
   steps: ChartStep[];
   /** Options for the drawing library, passed through as written. */
   design: Record<string, unknown> | null;

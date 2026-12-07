@@ -41,12 +41,20 @@
  *   parts:                        # required; in reading order; at least one `chart`; at most 6,
  *                                 # filling at most 3 rows of 12 columns (`partRows`)
  *     - { id, kind: figure, value: <FIGURE_VALUES>, series?: <series>,
- *         width?: quarter|third|half, phone?: show|hide }
+ *         width?: quarter|third|half, phone?: show|hide, column?: show|hide }
  *         # `series` only with a value about one series (SERIES_FIGURE_VALUES)
  *     - { id, kind: chart, width?: quarter|third|half|two-thirds|three-quarters|full,
- *         form?: line|columns|bars, series?: <series>, height?: short|medium|tall }
+ *         form?: line|columns|bars, series?: <series>, height?: short|medium|tall,
+ *         phone?: show|hide, column?: show|hide }
  *         # a quarter or a third wide: a small chart; a row is as tall as its tallest chart
- *     - { id, kind: text, text, width?: third|half|full, phone?: show|hide }
+ *     - { id, kind: text, text, width?: third|half|full, phone?: show|hide,
+ *         column?: show|hide }
+ *         # `hide` leaves a part out on a phone or in a text column; each shows one chart or more
+ *   sizes:                        # optional (DG-562): what differs from the automatic
+ *                                 # arrangement in a text column (`column`) and on a `phone`
+ *     phone: { order?: [<part id>, …], beside?: [<part id>, …], stacked?: [<part id>, …] }
+ *         # a part stands for its whole row: the order of the rows, the rows kept side by side,
+ *         # the stacked ones
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
  *         panels?: <panels> | off } }
@@ -94,6 +102,7 @@ import {
 } from "yaml";
 import {
   CHART_LIMITS,
+  CHART_SIZES,
   CHART_PLACEHOLDERS,
   CHART_VERSION,
   COLUMN_KEY_PATTERN,
@@ -113,6 +122,7 @@ import {
   PART_KINDS,
   PART_WIDTHS,
   PHONE_MODES,
+  SIZE_LISTS,
   RANGE_AXES,
   TEXT_SLOTS,
   chartForm,
@@ -143,6 +153,7 @@ const ROOT_KEYS = [
   "emphasis",
   "text",
   "parts",
+  "sizes",
   "steps",
   "design",
 ];
@@ -160,15 +171,15 @@ const MARK_FIELDS = {
 const PART_FIELDS = {
   figure: [
     ["id", "kind", "value"],
-    ["series", "width", "phone"],
+    ["series", "width", "phone", "column"],
   ],
   chart: [
     ["id", "kind"],
-    ["width", "form", "series", "height"],
+    ["width", "form", "series", "height", "phone", "column"],
   ],
   text: [
     ["id", "kind", "text"],
-    ["width", "phone"],
+    ["width", "phone", "column"],
   ],
 };
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -915,8 +926,9 @@ function checkParts(report, parts, ids, drawn) {
     requireKeys(report, part, at, required);
     if (!isMissing(part.width))
       checkEnum(report, part.width, [...at, "width"], PART_WIDTHS[part.kind]);
-    if (part.kind !== "chart" && !isMissing(part.phone))
-      checkEnum(report, part.phone, [...at, "phone"], PHONE_MODES);
+    for (const size of CHART_SIZES)
+      if (!isMissing(part[size]))
+        checkEnum(report, part[size], [...at, size], PHONE_MODES);
     if (part.kind === "figure" && !isMissing(part.value))
       checkEnum(report, part.value, [...at, "value"], FIGURE_VALUES);
     if (part.kind === "figure" && !isMissing(part.series)) {
@@ -945,15 +957,73 @@ function checkParts(report, parts, ids, drawn) {
       ["parts"],
       "A chart has at least one part of kind `chart`; found none.",
     );
-  else if (parts.length <= CHART_LIMITS.parts)
-    overLimit(
-      report,
-      partRows(parts).length,
-      ["parts"],
-      "partRows",
-      "rows of parts",
-      BEYOND,
-    );
+  else {
+    for (const size of CHART_SIZES)
+      if (
+        parts.every((part) => part?.kind !== "chart" || part[size] === "hide")
+      )
+        report.add(
+          "bad-parts",
+          ["parts"],
+          `\`${size}: hide\` leaves no part of kind \`chart\`; at least one is shown at every size.`,
+        );
+    if (parts.length <= CHART_LIMITS.parts)
+      overLimit(
+        report,
+        partRows(parts).length,
+        ["parts"],
+        "partRows",
+        "rows of parts",
+        BEYOND,
+      );
+  }
+}
+
+/** DG-562: lists of part IDs per narrow size. A part is in a list once, and in one of two fits. */
+function checkSizes(report, sizes, parts) {
+  if (!checkRecord(report, sizes, ["sizes"], "`sizes`")) return;
+  checkKeys(report, sizes, ["sizes"], CHART_SIZES);
+  const known = new Set(
+    (Array.isArray(parts) ? parts : []).map((part) => part?.id),
+  );
+  for (const size of CHART_SIZES) {
+    const own = sizes[size];
+    const at = ["sizes", size];
+    if (isMissing(own) || !checkRecord(report, own, at, `\`${size}\``))
+      continue;
+    checkKeys(report, own, at, SIZE_LISTS);
+    const fits = new Set();
+    for (const name of SIZE_LISTS) {
+      const ids = own[name];
+      if (isMissing(ids)) continue;
+      if (!checkList(report, ids, [...at, name], `\`${name}\``)) continue;
+      const seen = name === "order" ? new Set() : fits;
+      for (const [index, id] of ids.entries()) {
+        const idAt = [...at, name, index];
+        if (typeof id !== "string")
+          report.add(
+            "wrong-type",
+            idAt,
+            `A part ID is expected here; found ${describe(id)}.`,
+          );
+        else if (!known.has(id))
+          report.add(
+            "unknown-reference",
+            idAt,
+            `The chart has no part \`${id}\`.`,
+          );
+        else if (seen.has(id))
+          report.add(
+            "duplicate-id",
+            idAt,
+            name === "order"
+              ? `The part \`${id}\` is in this list already.`
+              : `The part \`${id}\` is named already; a part is once in \`beside\` or in \`stacked\`.`,
+          );
+        else seen.add(id);
+      }
+    }
+  }
 }
 
 function checkSteps(report, steps, ids, table, drawn, markKinds) {
@@ -1179,6 +1249,7 @@ export function validateChart(value) {
     );
   if (!isMissing(value.text)) checkTextSlots(report, value.text);
   if (!isMissing(value.parts)) checkParts(report, value.parts, ids, drawn);
+  if (!isMissing(value.sizes)) checkSizes(report, value.sizes, value.parts);
   if (!isMissing(value.steps))
     checkSteps(report, value.steps, ids, table, drawn, markKinds);
   if (!isMissing(value.design)) checkDesign(report, value.design);
@@ -1207,6 +1278,18 @@ function normalEmphasis(emphasis) {
 }
 
 const normalText = (value) => normalFrameText(value.text);
+
+/** The settings per narrow size that say something; null when none does (DG-562). */
+function normalSizes(sizes) {
+  const out = {};
+  for (const size of CHART_SIZES) {
+    const lists = SIZE_LISTS.flatMap((name) =>
+      sizes?.[size]?.[name]?.length > 0 ? [[name, [...sizes[size][name]]]] : [],
+    );
+    if (lists.length > 0) out[size] = Object.fromEntries(lists);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 /** The chart with defaults filled in. Expects a value `validateChart` accepts. */
 export function normalizeChart(value) {
@@ -1272,8 +1355,11 @@ export function normalizeChart(value) {
       out.series = part.series;
     if (part.kind === "chart" && !isMissing(part.height))
       out.height = part.height;
+    if (part.kind === "chart" && part.phone === "hide") out.phone = "hide";
+    if (part.column === "hide") out.column = "hide";
     return out;
   });
+  const sizes = normalSizes(value.sizes);
   const steps = (value.steps ?? []).map((step) => {
     const state = step.state ?? {};
     return {
@@ -1310,6 +1396,7 @@ export function normalizeChart(value) {
     emphasis: normalEmphasis(value.emphasis),
     text,
     parts,
+    ...(sizes ? { sizes } : {}),
     steps,
     design: isMissing(value.design) ? null : clone(value.design),
   };
@@ -1453,6 +1540,7 @@ export function serializeChart(chart) {
   out.emphasis = plainEmphasis(chart.emphasis);
   out.text = frameTextSource(chart.text);
   out.parts = chart.parts;
+  if (chart.sizes) out.sizes = chart.sizes;
   if (chart.steps.length > 0)
     out.steps = chart.steps.map((step) => {
       const state = {};

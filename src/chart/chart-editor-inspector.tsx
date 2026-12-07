@@ -46,6 +46,7 @@ import {
   chartForm,
   partRows,
   rowHeight,
+  type ChartSize,
   type EmphasisRule,
   type FigureValue,
   type PartChartForm,
@@ -93,6 +94,12 @@ import {
   type ApplyEdit,
   type TextValue,
 } from "./chart-editor-fields";
+import {
+  SizePartFields,
+  SizeState,
+  hiddenAt,
+  partsAt,
+} from "./chart-editor-sizes";
 import type { ChartSheetSelection } from "./chart-sheet-shared";
 import { AxisFields, DesignSection } from "./chart-editor-design";
 import {
@@ -116,6 +123,11 @@ export interface ChartInspectorProps {
    * the same controls are not here too. Off where the chart has none: a narrow preview, cards.
    */
   arranging?: boolean;
+  /**
+   * DG-562: the narrow preview chosen for a drawn chart. The settings then arrange that size only
+   * (`chart-editor-sizes.tsx`). Null at the full width and for cards.
+   */
+  size?: ChartSize | null;
 }
 
 /** A part of a drawn chart, or a card of a card chart. */
@@ -597,7 +609,11 @@ function PartInspector({
   apply,
   onSelect,
   arranging,
-}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect" | "arranging"> & {
+  size,
+}: Pick<
+  ChartInspectorProps,
+  "chart" | "apply" | "onSelect" | "arranging" | "size"
+> & {
   part: AnyPart;
 }) {
   const set = (patch: edits.PartPatch, field: string) =>
@@ -606,7 +622,7 @@ function PartInspector({
       `part.${part.id}.${field}`,
     );
   const index = chart.parts.findIndex((item) => item.id === part.id);
-  return (
+  const content = (
     <>
       {part.kind === "card" && isCardChart(chart) ? (
         <CardFields chart={chart} part={part} apply={apply} />
@@ -627,6 +643,18 @@ function PartInspector({
           />
         </Setting>
       ) : null}
+    </>
+  );
+  if (size && part.kind !== "card" && !isCardChart(chart))
+    return (
+      <>
+        {content}
+        <SizePartFields chart={chart} part={part} size={size} apply={apply} />
+      </>
+    );
+  return (
+    <>
+      {content}
       <Setting name="Width on a wide page">
         <Choices<PartWidth>
           label="Width on a wide page"
@@ -660,7 +688,7 @@ function PartInspector({
           />
         </Setting>
       ) : null}
-      {part.kind !== "chart" ? (
+      {part.kind !== "chart" && isCardChart(chart) ? (
         <Setting name="On a phone">
           <Choices
             label="On a phone"
@@ -978,7 +1006,11 @@ function ChartSettings({
   apply,
   onSelect,
   arranging,
-}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect" | "arranging">) {
+  size,
+}: Pick<
+  ChartInspectorProps,
+  "chart" | "apply" | "onSelect" | "arranging" | "size"
+>) {
   const values = computeChartValues(chart);
   const textColumns = chart.data.columns.filter(
     (column) => column.type === "text",
@@ -989,7 +1021,8 @@ function ChartSettings({
       kind !== "reference-line" || chartForm(chart.form)?.draws !== "stream",
   );
   const cards = isCardChart(chart) ? chart : null;
-  const parts = partsOf(chart);
+  const narrow = cards ? null : (size ?? null);
+  const parts: AnyPart[] = narrow ? partsAt(chart, narrow) : partsOf(chart);
   const drawnSeries = cards ? [] : chartSeries(chart);
   const chartAxes = cards ? [] : designAxes(chart);
   const [formRefusal, setFormRefusal] = useState<string | null>(null);
@@ -1002,9 +1035,13 @@ function ChartSettings({
           ? part.title ||
             (cards?.measures.find((item) => item.id === part.measure)?.label ??
               part.measure)
-          : [WIDTH_LABELS[part.width], part.series ?? ""]
+          : [narrow ? "" : WIDTH_LABELS[part.width], part.series ?? ""]
               .filter(Boolean)
               .join(" · ");
+  const rowDetail = (part: AnyPart) =>
+    narrow && hiddenAt(part, narrow)
+      ? ["Hidden", partDetail(part)].filter(Boolean).join(" · ")
+      : partDetail(part);
   /** Makes an edit that adds a thing, and selects the thing it added. */
   const addAndSelect = (
     edit: (chart: Chart) => ChartEditResult,
@@ -1102,7 +1139,7 @@ function ChartSettings({
           ...parts.map((part) => PART_LABELS[part.kind]),
         ]}
         end={
-          arranging ? null : (
+          arranging || narrow ? null : (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1142,7 +1179,7 @@ function ChartSettings({
             <Setting key={part.id} name={PART_LABELS[part.kind]}>
               <ListRow
                 kind={PART_LABELS[part.kind]}
-                detail={partDetail(part)}
+                detail={rowDetail(part)}
                 row={part.id}
                 onClick={() => onSelect({ kind: "part", id: part.id })}
               />
@@ -1150,6 +1187,9 @@ function ChartSettings({
           ))}
         </div>
         <Refusal message={partRefusal} />
+        {narrow ? (
+          <SizeState chart={chart} size={narrow} apply={apply} />
+        ) : null}
         {arranging ? (
           <p data-parts-hint="" className="m-0 text-xs text-muted-foreground">
             {addRefusal(chart) ??
@@ -1381,7 +1421,7 @@ function ChartSettings({
 
 /** The body of the inspector: the search field, then what the selection edits. */
 export function ChartInspector(props: ChartInspectorProps) {
-  const { chart, selection, stepId, apply, onSelect, arranging } = props;
+  const { chart, selection, stepId, apply, onSelect, arranging, size } = props;
   const [query, setQuery] = useState("");
   const searchId = useId();
   const mark =
@@ -1409,6 +1449,7 @@ export function ChartInspector(props: ChartInspectorProps) {
         apply={apply}
         onSelect={onSelect}
         arranging={arranging}
+        size={size}
       />
     );
   else if (selection.kind === "headline" || selection.kind === "subheader")
@@ -1463,6 +1504,7 @@ export function ChartInspector(props: ChartInspectorProps) {
         apply={apply}
         onSelect={onSelect}
         arranging={arranging}
+        size={size}
       />
     );
   else if (seriesKey !== undefined)

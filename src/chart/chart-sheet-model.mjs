@@ -46,6 +46,7 @@ import {
 import { libraryInput } from "./chart-encoding.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import { niceScale, stackDomain } from "./chart-value-scale.mjs";
+import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
   chartPanels,
@@ -139,7 +140,8 @@ function figureInk(linked, emphasisKey, seriesKey) {
 }
 
 /**
- * The parts as laid out at a width: which are drawn, and how many columns each takes. Figures
+ * The parts as laid out at a width (chart-sizes.mjs): which are drawn, in which order, how many
+ * columns each takes, and (`start`) which begin a row that could run into the one before. Figures
  * and texts read `claim`, the values of the chart as authored; `emphasisKey` is the series drawn
  * as the emphasised one now, `linked` the series with their shared colours (or null).
  */
@@ -155,17 +157,11 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
     ),
   );
   const parts = [];
-  for (const part of authored) {
-    if (width === "phone" && part.phone === "hide") continue;
+  const arranged = sizeLayout({ ...chart, parts: authored }, width);
+  for (const { part, span, start } of arranged) {
     const small =
       part.kind === "chart" && SMALL_CHART_WIDTHS.includes(part.width);
-    // A phone stacks every part; a text column keeps figures and small charts side by side
-    // and gives a chart and a text the whole row.
-    const span =
-      width === "phone" ||
-      (width === "column" && part.kind !== "figure" && !small)
-        ? 12
-        : PART_SPANS[part.width];
+    const row = start ? { start } : {};
     if (part.kind === "figure") {
       const about = { values: claim, series: part.series };
       const figure = chartFigure(chart, part.value, about);
@@ -174,6 +170,7 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
         id: part.id,
         kind: "figure",
         span,
+        ...row,
         figure: part.value,
         value: figure.value,
         label: figure.label,
@@ -187,6 +184,7 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
         id: part.id,
         kind: "text",
         span,
+        ...row,
         ...fillChartText(part.text, claim),
       });
     else
@@ -194,6 +192,7 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
         id: part.id,
         kind: "chart",
         span,
+        ...row,
         small,
         form: part.form ?? chart.form,
         series: part.series ?? null,
@@ -563,7 +562,12 @@ export function chartSheetModel(chart, options = {}) {
     };
   });
 
-  const chartPart = laid.find((part) => part.kind === "chart");
+  // The part that draws the panels; a size may put a small chart first (DG-562).
+  const charts = laid.filter((part) => part.kind === "chart");
+  const chartPart =
+    charts.find(
+      (part) => !part.small && part.series === null && part.form === chart.form,
+    ) ?? charts[0];
   const inner =
     ((SHEET_WIDTHS[width] - 2 * SHEET_PADDING[width]) *
       (chartPart?.span ?? 12)) /

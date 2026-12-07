@@ -15,6 +15,7 @@
 import {
   CHART_FORMS,
   CHART_LIMITS,
+  CHART_SIZES,
   CHART_VERSION,
   COLUMN_KEY_PATTERN,
   COLUMN_TYPES,
@@ -29,6 +30,7 @@ import {
   PART_HEIGHTS,
   PART_WIDTHS,
   PHONE_MODES,
+  SIZE_LISTS,
   RANGE_AXES,
   TEXT_SLOTS,
 } from "./chart-schema.mjs";
@@ -90,6 +92,18 @@ const part = (kind, required, properties) =>
     width: { enum: [...PART_WIDTHS[kind]] },
     ...properties,
   });
+
+/** DG-562: where a part of a drawn chart is left out. */
+const shownAt = {
+  phone: {
+    enum: [...PHONE_MODES],
+    description: "`hide` leaves the part out on a phone.",
+  },
+  column: {
+    enum: [...PHONE_MODES],
+    description: "`hide` leaves the part out in a text column.",
+  },
+};
 
 const common = {
   chart: { const: CHART_VERSION, description: "Format version." },
@@ -243,20 +257,39 @@ const drawnChart = {
               description:
                 "The series a `latest`, `change`, `peak` or `total` is about; absent: the first. No other value takes it.",
             },
-            phone: { enum: [...PHONE_MODES] },
+            ...shownAt,
           }),
           part("chart", [], {
             form: { enum: [...PART_CHART_FORMS] },
             series: label,
             height: { enum: [...PART_HEIGHTS] },
+            ...shownAt,
           }),
           part("text", ["text"], {
             text: words,
-            phone: { enum: [...PHONE_MODES] },
+            ...shownAt,
           }),
         ],
       },
     },
+    sizes: record(
+      [],
+      Object.fromEntries(
+        CHART_SIZES.map((size) => [
+          size,
+          record(
+            [],
+            Object.fromEntries(
+              SIZE_LISTS.map((name) => [
+                name,
+                { type: "array", items: ref("id"), uniqueItems: true },
+              ]),
+            ),
+          ),
+        ]),
+      ),
+      "What differs from the automatic arrangement in a text column (`column`) and on a `phone`. The lists hold part IDs, and a part stands for its whole row: `order` the order of the rows, `beside` the rows kept side by side, `stacked` the rows put one under the other.",
+    ),
     steps: step({
       state: record([], {
         marks: { type: "array", items: ref("id") },

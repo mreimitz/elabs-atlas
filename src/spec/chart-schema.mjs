@@ -147,6 +147,14 @@ export const PART_DEFAULT_WIDTH = Object.freeze({
 export const PART_HEIGHTS = Object.freeze(["short", "medium", "tall"]);
 export const PHONE_MODES = Object.freeze(["show", "hide"]);
 /**
+ * The narrow sizes a chart has settings for (DG-562): a text column and a phone. A part is left
+ * out at one with `column: hide` or `phone: hide`; the chart's `sizes` holds the rest, as lists
+ * of part IDs (`SIZE_LISTS`): the order of the rows, the rows kept side by side and the stacked
+ * ones. Absent, the arrangement is automatic (chart-sizes.mjs).
+ */
+export const CHART_SIZES = Object.freeze(["column", "phone"]);
+export const SIZE_LISTS = Object.freeze(["order", "beside", "stacked"]);
+/**
  * The written frame texts, in the order they are drawn (DG-562 adds the note under the parts
  * and the byline after the source line). Each is `{ text, show }`, shown by default.
  */

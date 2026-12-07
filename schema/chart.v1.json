@@ -405,7 +405,12 @@
                     "description": "The series a `latest`, `change`, `peak` or `total` is about; absent: the first. No other value takes it."
                   },
                   "phone": {
-                    "enum": ["show", "hide"]
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out on a phone."
+                  },
+                  "column": {
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out in a text column."
                   }
                 }
               },
@@ -439,6 +444,14 @@
                   },
                   "height": {
                     "enum": ["short", "medium", "tall"]
+                  },
+                  "phone": {
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out on a phone."
+                  },
+                  "column": {
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out in a text column."
                   }
                 }
               },
@@ -461,11 +474,80 @@
                     "maxLength": 600
                   },
                   "phone": {
-                    "enum": ["show", "hide"]
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out on a phone."
+                  },
+                  "column": {
+                    "enum": ["show", "hide"],
+                    "description": "`hide` leaves the part out in a text column."
                   }
                 }
               }
             ]
+          }
+        },
+        "sizes": {
+          "description": "What differs from the automatic arrangement in a text column (`column`) and on a `phone`. The lists hold part IDs, and a part stands for its whole row: `order` the order of the rows, `beside` the rows kept side by side, `stacked` the rows put one under the other.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "order": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                },
+                "beside": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                },
+                "stacked": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            },
+            "phone": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "order": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                },
+                "beside": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                },
+                "stacked": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
           }
         },
         "steps": {

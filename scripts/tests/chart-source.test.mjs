@@ -201,7 +201,8 @@ test("more rules: each refused with its code and path", () => {
     ["missing-prop", "emphasis.pick", (v) => (v.emphasis = { mode: "pick" })],
     ["missing-prop", "parts", (v) => delete v.parts],
     ["bad-parts", "parts", (v) => (v.parts = [])],
-    ["unknown-prop", "parts[0].phone", (v) => (v.parts[0].phone = "hide")],
+    ["bad-parts", "parts", (v) => (v.parts[0].phone = "hide")],
+    ["unknown-prop", "parts[0].tablet", (v) => (v.parts[0].tablet = "hide")],
     [
       "not-in-enum",
       "parts[0].width",

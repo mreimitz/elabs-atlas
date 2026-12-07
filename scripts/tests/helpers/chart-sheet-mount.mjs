@@ -25,16 +25,29 @@ for (const [name, size] of [
   });
 window.SVGElement.prototype.getTotalLength = () => measured;
 window.SVGElement.prototype.getPointAtLength = () => ({ x: 0, y: 0 });
+const observers = new Set();
 globalThis.ResizeObserver = class {
   constructor(report) {
     this.report = report;
+    this.targets = [];
+  }
+  tell() {
+    for (const target of this.targets)
+      this.report(
+        [{ target, contentRect: target.getBoundingClientRect() }],
+        this,
+      );
   }
   observe(target) {
-    const contentRect = target.getBoundingClientRect();
-    setTimeout(() => this.report([{ target, contentRect }], this), 0);
+    this.targets.push(target);
+    observers.add(this);
+    setTimeout(() => this.tell(), 0);
   }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    this.targets = [];
+    observers.delete(this);
+  }
 };
 window.ResizeObserver = globalThis.ResizeObserver;
 
@@ -160,6 +173,39 @@ export async function readBlock(block, width, read, settle = 60) {
     read,
     settle,
   );
+}
+
+/**
+ * Mounts the sheet as a reader gets it, without a preview width, in a place of `widths[0]` pixels
+ * that then takes each of the other widths. Returns what `read(host)` gives at each of them.
+ */
+export async function readPlaced(chart, widths, read) {
+  measured = widths[0];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  const out = [];
+  try {
+    await act(async () =>
+      mounted.render(h(ThemeProvider, null, h(ChartSheet, { chart }))),
+    );
+    // A card chart's sheet comes with its own chunk.
+    for (let tries = 0; tries < 200; tries += 1) {
+      if (host.querySelector('[data-part="chart-sheet"]')) break;
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+    }
+    for (const width of widths) {
+      measured = width;
+      await act(async () => {
+        for (const observer of [...observers]) observer.tell();
+      });
+      out.push(read(host));
+    }
+    return out;
+  } finally {
+    await act(async () => mounted.unmount());
+    host.remove();
+  }
 }
 
 const WHOLE_NUMBER = /^\d+$/;

@@ -165,14 +165,14 @@ test("a text column gives the chart and a text the whole row, figures stay side 
   );
 });
 
-test("a phone stacks the parts and leaves out the ones marked phone: hide", () => {
+test("a phone puts figures two in a row, stacks the rest and leaves out phone: hide", () => {
   const { parts, pixelWidth } = chartSheetModel(sample(), { width: "phone" });
   assert.equal(pixelWidth, SHEET_WIDTHS.phone);
   assert.deepEqual(
     parts.map((part) => [part.id, part.span]),
     [
-      ["figure-below", 12],
-      ["figure-lowest", 12],
+      ["figure-below", 6],
+      ["figure-lowest", 6],
       ["chart", 12],
       ["note", 12],
     ],

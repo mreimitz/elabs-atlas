@@ -168,7 +168,13 @@ Rules worth knowing:
   `total` of one series (`series: <series>`, the first without it; `total` only for numbers that
   can be added), or `below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`
   across the series (no `series`); `text` parts hold a short authored
-  note (`width: third|half|full`). `phone: hide` leaves a part out on a phone.
+  note (`width: third|half|full`). `phone: hide` leaves a part out on a phone, `column: hide` in a
+  text column; one chart part must stay.
+- `sizes`: leave it out unless the automatic layout reads badly. A chart follows the width of its
+  place: in a text column large charts and texts take the whole width, on a phone key figures stand
+  two in a row and the rest is stacked. `sizes: {phone?: {...}, column?: {...}}` changes one size
+  and never the wide page, with lists of part IDs that each stand for their row: `order` (rows top
+  to bottom), `beside` (kept side by side), `stacked`.
 - Linked parts need no field. With 2 to 12 series, two chart parts coloured by series, or one and
   a figure of one series, share one colour per series and one colour key, and a reader can point
   at a date or highlight a series in all of them at once. Do not set colours or a legend for this.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-07T14:15:06Z"
-status: "planned"
+timestamp: "2026-12-07T17:40:00Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -21,7 +21,7 @@ Capture speed decides whether a board is used for real review work. Reusing the 
 
 ## Milestones
 
-- [ ] Boards own media: the media pipeline accepts a whiteboard as owner, with the same staging, limits and read policy as a document
+- [x] Boards own media: the media pipeline accepts a whiteboard as owner, with the same staging, limits and read policy as a document
 - [ ] External image drop and image paste placed at the board point, with editing possible while the upload runs; failed uploads retry without duplicates
 - [ ] Plain paste stays editable text; Paste as stickies previews count and order before one commit
 - [ ] Public image link import stores a copy through the existing fetch protections; blocked and oversize links give a clear reason
@@ -33,6 +33,8 @@ Capture speed decides whether a board is used for real review work. Reusing the 
 
 - External image drops and paste at the board point; plain text paste; Paste as stickies with a preview; public image link import through stored copy; quick actions from right-click, keyboard and tablet; MCP media staging and Paste as stickies.
 - Code finding (2026-12-05): the media pipeline is tied to documents. `server/managed/media-services.mjs` sets `DOCUMENT_KIND = "doc"` and its `requireKind` refuses every other kind; `server/managed/asset-services.mjs` stages an image only for kinds whose registry entry has `references: "follow"` and a format other than story; the upload dialog needs a document's Media folder. The first-pass text assumed plain reuse. This item therefore starts with a narrow generalization: the owner check becomes "a kind whose registry entry allows owned media", set for documents and whiteboards only.
+- **First part, needed for rc.5 (owner 2026-12-07):** boards own media, image file drop and paste with a retry that never doubles an image, plain text paste, "Image from file…" in the quick menu, and images over MCP.
+- **Second part, after rc.5:** Paste as stickies, import from an image link in the browser, crop, the "Paste here" fallback and the tablet's Image and Paste tools. The item stays open for it.
 - The browser has no link-import screen today; the server side exists (`createImageFetch`). This item adds the screen.
 
 ## Dependencies
@@ -64,9 +66,9 @@ experience-engineer for the editor; platform-engineer for import and MCP.
 
 ## Proposed defaults
 
-- Placed images capped at 480×360 board units before the author resizes them.
+- Placed images keep their natural size, capped at 480×360 board units and at least 16 units a side, before the author resizes them; a small image is never enlarged.
 - Paste as stickies: one sticky per line, or per cell for tab-separated text, at most 100 per paste; laid out as a grid with the columns of the table, or 5 columns for plain lines, 16-unit gap.
-- Upload limits and types are the media pipeline's own; the board adds none.
+- Upload limits and types are the media pipeline's own: 12,000,000 bytes for one image, and 12,000,000 bytes for all images of a board together with its text.
 
 ## Open decisions
 
@@ -91,7 +93,7 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | M11 ◆ | `wb-small` | Author in two pages | Page 2 saves; page 1 pastes ten stickies | Conflict banner; "Keep mine" stores ten, not twenty | Walk |
 | M12 | `wb-small` | Author's key | Media `upload` with `data`, with `url`; `whiteboard write` `image` (attach, crop, resize, replace, remove); `stickies` through `validate` then `write`; the write repeated with the same retry key | Same stored objects as the browser for the same inputs; validate answers count and boxes and stores nothing; one revision after the repeat | `managed-mcp.test.mjs`, DB suite `managed-mcp` |
 | M13 | `wb-small` | Reader's key | The M12 calls | Each refused; no media row | DB suite |
-| M14 | contract | n/a | Run the contract test | No whiteboard tool references `getLinkInfo` | `managed-contract.test.mjs` (existing exclusion check) |
+| M14 | contract | n/a | Run the contract test | No whiteboard tool references `getLinkInfo` | `managed-mcp-comment-proposal-access.test.mjs` |
 | M15 | `wb-stress` (50 images) | Author | Open and pan | Thresholds of DG-532 met; images outside the viewport are not decoded | `whiteboard-timing.mjs` |
 
 - Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.

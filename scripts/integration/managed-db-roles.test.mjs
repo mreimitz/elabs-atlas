@@ -1065,6 +1065,7 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           "DELETE FROM public.reference_edges",
           "SELECT public.refresh_reference_edges()",
           "SELECT * FROM public.reference_edges_of('00000000-0000-0000-0000-000000000000')",
+          "SELECT * FROM public.placement_edges_of('00000000-0000-0000-0000-000000000000')",
           // The catalog pin index (schema 58) likewise (DG-258).
           "INSERT INTO public.catalog_reference_edges SELECT * FROM public.catalog_reference_edges LIMIT 1",
           "UPDATE public.catalog_reference_edges SET reference = reference",

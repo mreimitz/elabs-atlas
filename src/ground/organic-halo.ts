@@ -169,7 +169,26 @@ export function organicAlpha(
       alpha[offset + c] = Math.round(255 * eased);
     }
   }
+  for (const rect of rects) if (rect.clear) clearBox(alpha, plan, rect);
   return alpha;
+}
+
+/** Take the dots out of every mask pixel whose centre lies in the box, whatever else is there. */
+function clearBox(
+  alpha: Uint8ClampedArray,
+  plan: HaloPlan,
+  rect: HaloRect,
+): void {
+  const first = (from: number, origin: number) =>
+    Math.max(0, Math.ceil((from - origin) / plan.unit - 0.5));
+  const end = (to: number, origin: number, size: number) =>
+    Math.min(size, Math.floor((to - origin) / plan.unit - 0.5) + 1);
+  const c0 = first(rect.x, plan.x);
+  const c1 = end(rect.x + rect.width, plan.x, plan.width);
+  const r1 = end(rect.y + rect.height, plan.y, plan.height);
+  if (c1 <= c0) return;
+  for (let r = first(rect.y, plan.y); r < r1; r++)
+    alpha.fill(0, r * plan.width + c0, r * plan.width + c1);
 }
 
 /**

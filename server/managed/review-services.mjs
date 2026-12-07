@@ -1216,7 +1216,8 @@ export function createReviewServices(config) {
    * document `targetId`, read from the reverse index (`reference_edges`,
    * migration 027: its head rows of a head changed in this transaction are
    * only written at commit, so such a head is not found), those `authorId`
-   * owns first, then by id; at most `limit`. Each is `{ id, folderId,
+   * owns first, then by id; at most `limit`. A whiteboard is left out: its
+   * edges are placements (migration 135), not pins to switch. Each is `{ id, folderId,
    * visibility, authored }`, `authored` whether `authorId` wrote its first
    * revision (the author of a private copy, as the facts loader reads it).
    */
@@ -1233,6 +1234,7 @@ export function createReviewServices(config) {
           AND e.role='head'
           AND e.revision_id=d.head_revision_id
           AND d.deleted_at IS NULL
+          AND d.kind<>'whiteboard'
           AND NOT (d.id=ANY($2::uuid[]))
         ORDER BY (d.owner_id=$3) DESC, d.id
         LIMIT $4`,
@@ -1426,16 +1428,13 @@ export function createReviewServices(config) {
     // DG-319: tags travel with the publication: the Public copy carries
     // the submitted document's tags.
     if (tx.tags) await tx.tags.copyDocumentTags(submitted.id, created.id);
-    // DG-157: every picture a Markdown head links is in its Media. The
+    // DG-157, DG-536: every picture a Markdown or whiteboard head links is in its Media. The
     // created document's Media holds exactly the pictures its revision
     // links, at the top level, named as the submitted document's Media names
     // them when the approver may see that Media (`sourceMediaNames`), else
     // "Picture N", as for a private copy. Nobody sees the new document before
     // this transaction commits, so its Media lock is never contended.
-    if (
-      assetKind(submitted.kind)?.references === "follow" &&
-      r.assetIds.length
-    ) {
+    if (assetKind(submitted.kind)?.ownedMedia && r.assetIds.length) {
       const named = await sourceMediaNames(tx, c, actor, state, {
         documentId: submitted.id,
         revisionId: r.id,
@@ -2652,8 +2651,7 @@ export function createReviewServices(config) {
     state,
     { kind, documentId, revisionId, source, sourceDocumentId = documentId },
   ) {
-    if (assetKind(kind)?.references !== "follow" || !source.assetIds.length)
-      return;
+    if (!assetKind(kind)?.ownedMedia || !source.assetIds.length) return;
     const filed = new Set(
       (await tx.documentMedia.items(documentId, revisionId)).map(
         (item) => item.assetId,

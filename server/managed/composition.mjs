@@ -1599,6 +1599,11 @@ function composeWith({
         pagination: cursors.pagination,
         tenantId,
       });
+      // DG-533, DG-537: a whiteboard's scopes and placement states, for the
+      // placements route and the MCP whiteboard tool.
+      dependencies.whiteboards = (
+        seams.createWhiteboardScopes ?? createWhiteboardScopes
+      )(serviceConfig);
       // DG-76: the one review service instance (proposals, review and
       // publication reads below; the project stage move's publication).
       // DG-315: an approval that merges a stale proposal saves the merged
@@ -2249,10 +2254,9 @@ function composeWith({
           copies: dependencies.copies,
           // DG-165: the document_block_* tools over the block routes' adapter.
           blocks: dependencies.blocks,
-          // DG-533: the whiteboard tool's scope reads (whiteboard-scope.mjs).
-          whiteboards: (seams.createWhiteboardScopes ?? createWhiteboardScopes)(
-            serviceConfig,
-          ),
+          // DG-533: the whiteboard tool's scope reads and, DG-537, the states
+          // of its placements (whiteboard-scope.mjs).
+          whiteboards: dependencies.whiteboards,
           // DG-388 milestone 5: file_import and file_import_status over the file import
           // services' jobs (present only when the services were built with describeFailure).
           fileImports:

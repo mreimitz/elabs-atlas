@@ -51,6 +51,7 @@ import { managedNavActions, useKnownFolders } from "../managed/store";
 import { allocateTabs, collidingTitles, TAB_PHONE_BELOW } from "./tab-widths";
 import { TabPreview } from "./tab-preview";
 import { kindListIcon } from "../managed/asset-kinds";
+import { uploadQuestion, uploadsLostToo } from "../managed/document-labels"; // DG-536
 import { PresenceAvatars } from "../presence/presence-avatars"; // DG-204
 import {
   InboxButton,
@@ -166,6 +167,8 @@ export function DocTabs() {
   const failedAt = (path: string) =>
     isManagedPath(path) && Boolean(external[path]?.failed);
   const pendingClose = useMode((s) => s.pendingClose);
+  const pendingUploads = useMode((s) => s.pendingUploads);
+  const pendingDiscard = useMode((s) => s.pendingDiscard);
   const themeChoice = useThemeChoice();
   const listRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -303,7 +306,19 @@ export function DocTabs() {
     if (modeStore.get().pendingClose === null) focusSelectedTab();
   };
 
-  // Destructive-action rule: closing a tab whose autosave failed drops text; ask.
+  // Destructive-action rule: closing a tab whose autosave failed drops text; ask. DG-536: so does
+  // one with images on their way, which drops only those.
+  const closeWords = pendingDiscard
+    ? {
+        title: TAB_LABELS.closeTitle(pendingTitle),
+        description:
+          (pendingClose !== null && external[pendingClose]?.conflict
+            ? TAB_LABELS.closeDescriptionManagedConflict
+            : TAB_LABELS.closeDescriptionManaged) +
+          uploadsLostToo(pendingUploads),
+        confirm: TAB_LABELS.closeConfirm,
+      }
+    : uploadQuestion("Close", pendingUploads);
   const closeDialog = (
     <ConfirmDialog
       open={pendingClose !== null}
@@ -315,19 +330,15 @@ export function DocTabs() {
         focusDocTab(pendingClose);
       }}
       tone="destructive"
-      title={TAB_LABELS.closeTitle(pendingTitle)}
-      description={
-        pendingClose !== null && external[pendingClose]?.conflict
-          ? TAB_LABELS.closeDescriptionManagedConflict
-          : TAB_LABELS.closeDescriptionManaged
-      }
-      confirmLabel={TAB_LABELS.closeConfirm}
+      title={closeWords.title}
+      description={closeWords.description}
+      confirmLabel={closeWords.confirm}
       cancelLabel={TAB_LABELS.keepOpen}
       onConfirm={() => {
         if (pendingClose === null) return;
         // SF1: discard the edits in memory first — never write them, and never navigate
         // through a save that could fail and send `closeTab` back onto the wrong tab.
-        modeActions.closeTab(pendingClose, { discard: true });
+        modeActions.confirmClose();
         focusSelectedTab();
       }}
     />

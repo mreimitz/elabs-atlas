@@ -1,0 +1,28 @@
+/* DG-537: the motion of a board's tiles. All of it stops under reduced motion. The progress line
+   moves in steps: each one repaints the board, which must stay smooth while many tiles load. */
+@keyframes wb-tile-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes wb-tile-progress {
+  from {
+    transform: translateX(-40%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.wb-tile-in {
+  animation: wb-tile-in var(--t-base) var(--ease-entrance) both;
+}
+.wb-tile-progress {
+  transform-box: view-box;
+  animation: wb-tile-progress 1.8s steps(12) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-tile-in,
+  .wb-tile-progress {
+    animation: none;
+  }
+}

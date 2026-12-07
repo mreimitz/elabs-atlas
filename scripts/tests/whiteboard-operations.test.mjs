@@ -3,6 +3,10 @@ import test from "node:test";
 import {
   WHITEBOARD_OPERATIONS_MAX,
   applyWhiteboardOperations,
+  pictureAlt,
+  placedSource,
+  placementSize,
+  unnamedPicture,
 } from "../../server/managed/whiteboard-operations.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 
@@ -467,4 +471,262 @@ test("DG-534: frame with an id on a board whose objects are no list is refused, 
     assert.equal(result.ok, false);
     assert.equal(result.reason, "not-found", objects);
   }
+});
+
+const ASSET = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+
+test("DG-537: place stores a live placement, with box as given or at with the kind's default size", () => {
+  const box = { x: 10, y: 20, w: 300, h: 200 };
+  const framed = `${BOARD}  - id: f1\n    type: frame\n    box: { x: 0, y: 0, w: 900, h: 900 }\n    members: [n1]\n`;
+  const result = applyWhiteboardOperations(
+    framed,
+    [
+      { op: "place", assetId: ASSET.toUpperCase(), box, ref: "tile" },
+      { op: "place", assetId: ASSET, part: "opening", at: { x: -5, y: 7 } },
+      { op: "place", assetId: ASSET, part: null, box, frameId: "f1" },
+      { op: "connect", from: "n1", to: "tile" },
+    ],
+    { kinds: new Map([[ASSET, "story"]]) },
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { board, diagnostics } = loadWhiteboard(result.text);
+  assert.deepEqual(diagnostics, []);
+  const placed = board.objects.filter((o) => o.type === "placement");
+  const common = {
+    type: "placement",
+    asset: ASSET,
+    part: null,
+    resolution: "live",
+    locked: false,
+  };
+  assert.deepEqual(
+    placed.map(({ id: _id, ...rest }) => ({ ...rest })),
+    [
+      { ...common, box },
+      { ...common, part: "opening", box: { x: -5, y: 7, w: 320, h: 200 } },
+      { ...common, box },
+    ],
+  );
+  assert.equal(result.refs.tile, placed[0].id);
+  assert.deepEqual(board.objects.find((o) => o.id === "f1").members, [
+    "n1",
+    placed[2].id,
+  ]);
+});
+
+test("DG-537: each kind has its default size; a kind without a preview is a card", () => {
+  assert.deepEqual(
+    ["diagram", "chart", "doc", "image", "story", "story-template", "toString"]
+      .map(placementSize)
+      .map(({ w, h }) => `${w}x${h}`),
+    ["480x320", "720x480", "360x240", "480x360", "320x200", "280x96", "280x96"],
+  );
+});
+
+test("DG-537: place refuses a wrong shape by index and reason, and takes no resolution yet", () => {
+  const box = { x: 0, y: 0, w: 10, h: 10 };
+  for (const op of [
+    { box },
+    { assetId: "", box },
+    { assetId: 7, box },
+    { assetId: ASSET },
+    { assetId: ASSET, box, at: { x: 0, y: 0 } },
+    { assetId: ASSET, at: { x: 0 } },
+    { assetId: ASSET, at: { x: 0, y: "1" } },
+    { assetId: ASSET, at: { x: 0, y: 1, w: 5 } },
+    { assetId: ASSET, part: 3, box },
+    { assetId: ASSET, part: "", box },
+    { assetId: ASSET, box, resolution: "approved" },
+  ]) {
+    const result = applyWhiteboardOperations(BOARD, [
+      { op: "remove", id: "n1" },
+      { op: "place", ...op },
+    ]);
+    assert.deepEqual(
+      [result.ok, result.index, result.op, result.reason],
+      [false, 1, "place", "bad-argument"],
+      JSON.stringify(op),
+    );
+  }
+});
+
+test("DG-537: placedSource names what a typed operation places; the generic add is not checked", () => {
+  assert.deepEqual(placedSource({ op: "place", assetId: "a" }), {
+    asset: "a",
+    part: null,
+  });
+  assert.deepEqual(
+    placedSource({
+      op: "insert",
+      type: "placement",
+      style: { asset: "a", part: "s" },
+    }),
+    { asset: "a", part: "s" },
+  );
+  for (const op of [
+    null,
+    { op: "place" },
+    { op: "insert", type: "sticky", style: { asset: "a" } },
+    { op: "insert", type: "placement" },
+    { op: "add", list: "objects", item: { type: "placement", asset: "a" } },
+  ])
+    assert.equal(placedSource(op), null, JSON.stringify(op));
+});
+
+const PICTURE = "cccccccc-0000-4000-8000-00000000000c";
+const OTHER = "dddddddd-0000-4000-8000-00000000000d";
+
+test("DG-536: image adds a picture on top, with box as given or 480x360 at a point", () => {
+  const box = { x: 10, y: 20, w: 300, h: 200 };
+  const framed = `${BOARD}  - id: f1\n    type: frame\n    box: { x: 0, y: 0, w: 900, h: 900 }\n    members: [n1]\n`;
+  const result = applyWhiteboardOperations(
+    framed,
+    [
+      { op: "image", mediaId: PICTURE.toUpperCase(), box, ref: "shot" },
+      { op: "image", mediaId: PICTURE, at: { x: -5, y: 7 }, frameId: "f1" },
+      { op: "image", mediaId: OTHER, at: { x: 0, y: 0 }, alt: "The team" },
+      { op: "connect", from: "n1", to: "shot" },
+    ],
+    {
+      alts: new Map([[PICTURE, "Checkout"]]),
+    },
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { board, diagnostics } = loadWhiteboard(result.text);
+  assert.deepEqual(diagnostics, []);
+  const images = board.objects.filter((o) => o.type === "image");
+  const common = { type: "image", media: PICTURE, alt: "Checkout" };
+  assert.deepEqual(
+    images.map(({ id: _id, locked: _locked, ...rest }) => ({ ...rest })),
+    [
+      { ...common, box },
+      { ...common, box: { x: -5, y: 7, w: 480, h: 360 } },
+      {
+        ...common,
+        media: OTHER,
+        alt: "The team",
+        box: { x: 0, y: 0, w: 480, h: 360 },
+      },
+    ],
+  );
+  assert.equal(result.refs.shot, images[0].id);
+  assert.deepEqual(board.objects.find((o) => o.id === "f1").members, [
+    "n1",
+    images[1].id,
+  ]);
+});
+
+test("DG-536: image with replace changes the picture only: ID, box, layer, comments and alt text stay", () => {
+  const withImages = `${BOARD}  - id: im1 # the old shot
+    type: image
+    media: ${PICTURE}
+    box: { x: 1, y: 2, w: 30, h: 40 }
+    alt: Before
+  - id: top
+    type: sticky
+    box: { x: 0, y: 0, w: 100, h: 100 }
+    text: On top
+`;
+  const replaced = applyWhiteboardOperations(withImages, [
+    { op: "image", mediaId: OTHER, replace: "im1" },
+  ]);
+  assert.equal(replaced.ok, true, JSON.stringify(replaced));
+  assert.equal(replaced.text, withImages.replace(PICTURE, OTHER));
+  assert.deepEqual(replaced.refs, {});
+  const renamed = applyWhiteboardOperations(withImages, [
+    { op: "image", mediaId: OTHER, replace: "im1", alt: "After" },
+  ]);
+  assert.equal(
+    renamed.text,
+    withImages.replace(PICTURE, OTHER).replace("Before", "After"),
+  );
+  // A ref of the same call names the object too.
+  const chained = applyWhiteboardOperations(BOARD, [
+    { op: "image", mediaId: PICTURE, at: { x: 0, y: 0 }, ref: "new" },
+    { op: "image", mediaId: OTHER, replace: "new" },
+  ]);
+  assert.equal(chained.ok, true, JSON.stringify(chained));
+  assert.deepEqual(
+    loadWhiteboard(chained.text)
+      .board.objects.filter((o) => o.type === "image")
+      .map((o) => [o.id, o.media]),
+    [[chained.refs.new, OTHER]],
+  );
+  for (const [text, replace, reason] of [
+    [withImages, "n1", "wrong-type"],
+    [withImages, "gone", "not-found"],
+    [withImages, "not an ID", "bad-argument"],
+    [
+      withImages.replace("alt: Before", "alt: Before\n    locked: true"),
+      "im1",
+      "locked",
+    ],
+  ]) {
+    const refused = applyWhiteboardOperations(text, [
+      { op: "image", mediaId: OTHER, replace },
+    ]);
+    assert.deepEqual(
+      [refused.ok, refused.index, refused.op, refused.reason],
+      [false, 0, "image", reason],
+      JSON.stringify(refused),
+    );
+  }
+});
+
+test("DG-536: image refuses a wrong shape by index and reason", () => {
+  const box = { x: 0, y: 0, w: 10, h: 10 };
+  const at = { x: 0, y: 0 };
+  for (const op of [
+    { box },
+    { mediaId: "", box },
+    { mediaId: 7, box },
+    { mediaId: "asset-1", box },
+    { mediaId: `${PICTURE}0`, box },
+    { mediaId: PICTURE },
+    { mediaId: PICTURE, box, at },
+    { mediaId: PICTURE, at: { x: 0 } },
+    { mediaId: PICTURE, box, alt: 3 },
+    { mediaId: PICTURE, box, alt: null },
+    { mediaId: PICTURE, box, crop: box },
+    { mediaId: PICTURE, box, replace: "n1" },
+    { mediaId: PICTURE, at, replace: "n1" },
+    { mediaId: PICTURE, frameId: "f1", replace: "n1" },
+    { mediaId: PICTURE, ref: "r1", replace: "n1" },
+  ]) {
+    const result = applyWhiteboardOperations(BOARD, [
+      { op: "remove", id: "n2" },
+      { op: "image", ...op },
+    ]);
+    assert.deepEqual(
+      [result.ok, result.index, result.op, result.reason],
+      [false, 1, "image", "bad-argument"],
+      JSON.stringify(op),
+    );
+  }
+});
+
+test("DG-536: a new image object's alt text is the browser's", () => {
+  for (const [name, alt] of [
+    ["Checkout flow", "Checkout flow"],
+    ["v1.2 final (2)", "v1.2 final 2"],
+    ["[a]\\\u0007b", "ab"],
+    ["()", "image"],
+    [undefined, "image"],
+    ["\u{1f600}".repeat(90), "\u{1f600}".repeat(80)],
+  ])
+    assert.equal(pictureAlt(name), alt);
+});
+
+test("DG-536: unnamedPicture names the picture whose name an image operation needs", () => {
+  const op = { op: "image", mediaId: PICTURE.toUpperCase(), at: {} };
+  assert.equal(unnamedPicture(op), PICTURE);
+  for (const other of [
+    null,
+    { ...op, alt: "A" },
+    { ...op, alt: "" },
+    { ...op, replace: "im1" },
+    { ...op, mediaId: "x" },
+    { op: "place", assetId: PICTURE, at: {} },
+  ])
+    assert.equal(unnamedPicture(other), null, JSON.stringify(other));
 });

@@ -106,7 +106,8 @@ const itemModel = (r) => ({
 });
 
 /**
- * DG-157: a Markdown document's Media (migration 032), the folders
+ * DG-157: the Media of a document that owns pictures (a Markdown document;
+ * DG-536: a whiteboard; migration 032), the folders
  * (document_folders, root 'media') and the pictures filed in them
  * (document_media_items). Authorization belongs to the Media services
  * (media-services.mjs); these statements bind the exact rows of one
@@ -169,6 +170,29 @@ export function documentMediaRepositories(tx) {
     documentMedia: {
       lock,
       counts,
+      /**
+       * DG-536: the oldest picture of the document's Media whose stored
+       * object holds exactly these bytes (`contentHash`) under this type, or
+       * null. Under the Media lock (`lock`) the answer stays true until the
+       * transaction ends, so two equal uploads never both file one.
+       */
+      async itemByContent(
+        documentId,
+        headRevisionId,
+        { contentHash, contentType },
+      ) {
+        requireUuid(documentId);
+        requireUuid(headRevisionId);
+        if (typeof contentHash !== "string" || typeof contentType !== "string")
+          throw new StoreError("invalid-input");
+        const found = (
+          await tx.query(
+            `${ITEM_SELECT} WHERE i.document_id=$1 AND o.content_hash=$3 AND o.content_type=$4 AND o.status='validated' ORDER BY i.created_at,i.id LIMIT 1`,
+            [documentId, headRevisionId, contentHash, contentType],
+          )
+        ).rows[0];
+        return found ? itemModel(found) : null;
+      },
       /** Every folder of the document's Media, by parent and then name ignoring case. */
       async folders(documentId, { max = MEDIA_LIMITS.maxFolders } = {}) {
         requireUuid(documentId);

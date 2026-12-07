@@ -22,7 +22,7 @@ import { readMultipartForm } from "./multipart.mjs";
 
 /**
  * DG-139 step 5: document images. `uploadAsset` stages one image for the
- * next save of a Markdown document; the three content routes return stored
+ * next save of a Markdown document or (DG-536) a whiteboard; the three content routes return stored
  * image bytes to a reader of a revision, publication or proposal that links
  * them. DG-157: an upload also files the picture at the top of the
  * document's Media, named from the file part's file name. Bytes only ever
@@ -123,7 +123,8 @@ async function uploadAsset({
       ifMatch: precondition,
       requestId: auditRequestId,
     });
-    if (logger)
+    // A repeat on a whiteboard (DG-536) wrote no audit row.
+    if (logger && !result.repeated)
       logSafely(logger, {
         event: "command-audited",
         requestId,

@@ -14,6 +14,8 @@
  * - `creatable`: the Create dialog offers to make one (DG-228: the Story step).
  * - `opensInDiagramEditor`: the kind is YAML in the diagram editor (compile, preview, component
  *   links, references, starters). A document is Markdown and is excluded from all of those.
+ * - `ownedMedia` (DG-536): a document of the kind owns uploaded pictures (its Media), as the
+ *   server registry's `ownedMedia` says; `managed-asset-kinds.test.mjs` keeps the two equal.
  *
  * DG-286 (concept §9): the one icon registry of Atlas. Besides the asset kinds it holds the
  * reference-only kinds (`REFERENCE_KINDS`): a diagram's story, one section of a document, a web
@@ -58,6 +60,7 @@ export interface AssetKindEntry {
   readonly catalog: boolean;
   readonly creatable: boolean;
   readonly opensInDiagramEditor: boolean;
+  readonly ownedMedia: boolean;
 }
 
 const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
@@ -70,6 +73,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: true,
+    ownedMedia: false,
   }),
   component: Object.freeze({
     id: "component",
@@ -80,6 +84,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: true,
+    ownedMedia: false,
   }),
   "catalog-entry": Object.freeze({
     id: "catalog-entry",
@@ -90,6 +95,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: true,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   doc: Object.freeze({
     id: "doc",
@@ -100,6 +106,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: false,
+    ownedMedia: true,
   }),
   // DG-145: an Image asset, a YAML descriptor that links one image object. Only the server's
   // promote creates one; it is not opened in the diagram editor.
@@ -112,6 +119,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   // DG-221, renamed by DG-287: a story (Markdown slides) and its brand template, listed where they are
   // stored; neither is opened in the diagram editor.
@@ -124,6 +132,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   "story-template": Object.freeze({
     id: "story-template",
@@ -134,6 +143,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   // DG-320: a theme and a document design, kept in the Design area (RS-27); neither opens in the
   // diagram editor, and each is created by its own flow (DG-322 onward).
@@ -146,6 +156,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   "document-design": Object.freeze({
     id: "document-design",
@@ -156,6 +167,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   // DG-260: a Project, the YAML profile descriptor kept in its own project folder (RS-23); it
   // opens on its project page, never in the diagram editor.
@@ -168,6 +180,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   // DG-256: a Product, the YAML profile descriptor kept in its own product folder below
   // Public › Products (RS-22); it opens as its file, never in the diagram editor.
@@ -180,6 +193,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
   // DG-533: a whiteboard, one YAML board of objects, frames, layouts and steps (RS-40). The
   // server stores and checks it; the Create dialog makes one from a starter and the page shows it
@@ -193,6 +207,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: false,
+    ownedMedia: true,
   }),
   // DG-554: a chart, one YAML source of a data table and the chart drawn from it (RS-42). The
   // server stores and checks it; the Create dialog makes one and its page shows and edits it
@@ -206,6 +221,7 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     catalog: false,
     creatable: true,
     opensInDiagramEditor: false,
+    ownedMedia: false,
   }),
 };
 
@@ -231,6 +247,9 @@ export const isCatalogKind = (kind: DocumentKind): boolean =>
 /** Whether a document of this kind is diagram YAML (as opposed to Markdown or catalog source). */
 export const opensInDiagramEditor = (kind: DocumentKind): boolean =>
   ASSET_KINDS[kind].opensInDiagramEditor;
+/** Whether a document of this kind owns uploaded pictures: a document and a whiteboard. */
+export const ownsMedia = (kind: DocumentKind): boolean =>
+  ASSET_KINDS[kind].ownedMedia;
 
 /** The kinds a reference or link names that are no stored asset (DG-286, concept §9). */
 export type ReferenceOnlyKind =

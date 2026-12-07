@@ -42,7 +42,10 @@ import { inputObject } from "./schemas.mjs";
 // 4.44.0: DG-571 (the Basic family's document design print roles).
 // 4.45.0: folder_publish (at once) and folder_publication_approve leave a new or changed
 // story design to a person; folder_publish_preview answers needsPerson.
-export const MCP_CONTRACT_VERSION = "4.45.0";
+// 4.46.0: DG-537 (whiteboard write's `place`, and a placement's access state in read).
+// 4.47.0: DG-536 (a whiteboard's pictures: media for whiteboards, whiteboard write's `image`,
+// reviewBasePublicationId on write and validate).
+export const MCP_CONTRACT_VERSION = "4.47.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

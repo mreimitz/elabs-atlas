@@ -571,7 +571,10 @@ test("a reader's folder lists its library item without authoring actions; more p
   );
   assert.match(browser, />Published</);
   assert.doesNotMatch(browser, /aria-label="Actions for Payments landscape"/);
-  assert.doesNotMatch(browser, /draggable="true"/);
+  // DG-537: the document can be dragged onto a whiteboard; no folder takes it (board-row-drag test).
+  const draggable = browser.match(/<[^>]*draggable="true"[^>]*>/g) ?? [];
+  assert.equal(draggable.length, 1);
+  assert.match(draggable[0], new RegExp(`data-explorer-item="${library.id}"`));
   // DG-154 (RS-11 §7): a folder with more pages loads them by itself, so no button shows below
   // the 1000-document cap; past it the cap notice offers the next page (explorer-group test).
   assert.doesNotMatch(browser, /Load more diagrams/);

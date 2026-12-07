@@ -150,6 +150,19 @@ test("the excerpt is the body's first lines as plain text, without marks, code, 
   assert.equal(ui.markdownExcerpt("---\nkind: doc\n---\n"), "");
 });
 
+test("the ids a save writes at the headings are not words of the excerpt", () => {
+  const saved =
+    "# Payments {#s-d7y}\n\nBody {#kept}\n\n## **Next** {#s-p8k}\n\n## {#s-q2m}\n\n## Write `{#id}`";
+  assert.equal(
+    ui.markdownExcerpt(saved, { title: "Payments" }),
+    "Body {#kept}\nNext\nWrite {#id}",
+  );
+  assert.equal(
+    ui.markdownExcerpt(saved),
+    "Payments\nBody {#kept}\nNext\nWrite {#id}",
+  );
+});
+
 test("a long excerpt is cut with an ellipsis", () => {
   const long = "word ".repeat(200);
   const excerpt = ui.markdownExcerpt(long, { max: 40 });

@@ -3,7 +3,8 @@
  * saving through the hosted whiteboard kind (DG-533). It starts its own throwaway hosted Atlas
  * (`pnpm dev:managed --ephemeral --port 0 --json`; never port 6181, never `--db-port`), signs in,
  * stores a fresh `wb-small` board per case through the API, and opens the study on it
- * (`?wb-study=wb-small&wb-board=<id>&wb-media=<id>`).
+ * (`?wb-study=wb-small&wb-board=<id>&wb-media=<id>`). Both IDs are the board's: a board may name
+ * only pictures filed with itself.
  *
  *   node scripts/tests/whiteboard-study-recovery-browser.mjs [--cases upload,save,stale,lost]
  *     [--out <dir>]
@@ -148,19 +149,6 @@ async function main() {
     const hostDocId = await firstDocumentId(home);
     const rootId = (await api(home, "GET", "/api/v1/personal")).body?.root?.id;
     check("Setup: the Personal root is read", typeof rootId === "string");
-    const media = await api(home, "POST", "/api/v1/documents", {
-      folderId: rootId,
-      title: `Study pictures ${Date.now()}`,
-      kind: "doc",
-      yaml: "# Study pictures\n",
-      schemaVersion: "1",
-      dependencySelections: [],
-    });
-    check(
-      "Setup: the pictures document is stored",
-      media.status === 201,
-      `${media.status} ${media.body?.code ?? ""}`,
-    );
     const storageState = await setup.storageState();
 
     const newBoard = async (name) => {
@@ -183,7 +171,7 @@ async function main() {
       `${server.origin}/?${new URLSearchParams({
         "wb-study": "wb-small",
         "wb-board": boardId,
-        "wb-media": media.body.id,
+        "wb-media": boardId,
       })}#m/doc/${hostDocId}`;
     const context = await openContext(browser, storageState, {
       theme: "light",

@@ -53,7 +53,10 @@ export function itemsOf(
   });
 }
 
-/** An item's Move target, when Move applies to it at all (a library folder or a draft). */
+/**
+ * An item's Move target, when Move applies to it at all: a library folder or a draft, not a
+ * colleague's draft this person only reads (`canEdit: false`).
+ */
 export function batchMoveTarget(item: ExplorerItem): MoveTarget | null {
   if (item.kind === "folder") {
     if (item.sharedTop || mayBePersonalRoot(item.folder)) return null;
@@ -64,7 +67,7 @@ export function batchMoveTarget(item: ExplorerItem): MoveTarget | null {
       currentFolderId: item.folder.parentId,
     };
   }
-  if (item.kind === "document" && item.draft)
+  if (item.kind === "document" && item.draft && item.draft.canEdit !== false)
     return {
       kind: "document",
       id: item.id,

@@ -26,7 +26,9 @@ import {
   type EditOptions,
   type EditResult,
 } from "../../spec/whiteboard-edit.mjs";
+import type { DocumentKind } from "../../managed/guards";
 import { labelBox } from "../board-text";
+import { keepsAspect } from "./placement";
 import { outlineOrder } from "../outline-tree";
 import type {
   Point,
@@ -182,14 +184,20 @@ export function moveCommand(
 
 // ── Resize (E2) ────────────────────────────────────────────────────────────
 
-/** Whether a resize keeps the aspect ratio: the object's default, inverted while Shift is held. */
+/**
+ * Whether a resize keeps the aspect ratio: the object's default, inverted while Shift is held. An
+ * Atlas asset's default is its kind's (`keepsAspect`; `kindOf` answers null while it is not known).
+ */
 export function aspectFor(
   board: WhiteboardBoard,
   units: readonly string[],
   shift: boolean,
+  kindOf?: (object: WhiteboardObject) => DocumentKind | null,
 ): boolean {
   const single =
     units.length === 1 ? board.objects.find((o) => o.id === units[0]) : null;
+  if (single?.type === "placement" && kindOf)
+    return keepsAspect(kindOf(single)) !== shift;
   return defaultAspectLocked(single) !== shift;
 }
 

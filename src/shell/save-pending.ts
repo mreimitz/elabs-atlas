@@ -3,6 +3,7 @@ import {
   externalDocument,
   type ExternalDocument,
 } from "../state/external-documents";
+import { uploadsPending } from "../state/document-uploads";
 import { isManagedPath } from "../state/managed-path";
 
 /**
@@ -14,6 +15,8 @@ export interface SavePendingInput {
   text: string;
   loadedText: string;
   external?: Pick<ExternalDocument, "dirty" | "failed" | "conflict">;
+  /** DG-536: a file is being sent into the document; its change to the text comes after it. */
+  sending?: boolean;
 }
 
 /** Pending autosave includes debounce and newer edits during an earlier write. */
@@ -22,12 +25,13 @@ export function isSavePending({
   text,
   loadedText,
   external,
+  sending = false,
 }: SavePendingInput): boolean {
   if (path === null || !isManagedPath(path)) return false;
   return (
     !external?.failed &&
     !external?.conflict &&
-    (external?.dirty === true || text !== loadedText)
+    (external?.dirty === true || text !== loadedText || sending)
   );
 }
 
@@ -39,6 +43,7 @@ export function currentSavePending(): boolean {
     text,
     loadedText,
     external: externalDocument(path ?? ""),
+    sending: uploadsPending(path) === "sending",
   });
 }
 

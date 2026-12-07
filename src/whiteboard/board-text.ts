@@ -212,6 +212,9 @@ function rulerBlock(): HTMLElement {
     lineHeight: String(RULER_LINE),
     tabSize: String(TAB_SIZE),
     textRendering: TEXT_RENDERING,
+    // Reduced motion gives every element a short transition of all its properties (index.css,
+    // DG-361): read at once, the block would still have the size and width of the text before.
+    transitionProperty: "none",
   });
   document.body.append(ruler);
   return ruler;

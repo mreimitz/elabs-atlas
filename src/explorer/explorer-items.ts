@@ -725,6 +725,7 @@ export function explorerDragItem(item: ExplorerItem): DragItem | null {
       id: item.id,
       name: item.listing.title,
       currentFolderId: item.listing.folderId,
+      documentKind: item.listing.kind,
     };
   return null;
 }

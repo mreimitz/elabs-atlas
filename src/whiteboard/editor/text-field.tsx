@@ -116,10 +116,23 @@ function OpenField({
 
   const item = store.item(editing.id);
   const layout = item ? fieldLayout(item, typed) : null;
+  // A title or a label is one line, also when its source or a paste has line breaks.
+  const shown = layout?.single ? oneLine : fieldBreaks;
+  // The text the field opened with: what is written meanwhile (`keepTyped`) never goes back in.
+  const [opened] = useState(() => shown(editing.initial));
+  /** The text as typed; null while it is as last written, whatever line breaks its source has. */
+  const read = () => {
+    const value = field.current ? shown(field.current.value) : null;
+    return value === shown(store.getEditing()?.initial ?? "") ? null : value;
+  };
+  const latest = useRef(read);
+  latest.current = read;
+  useLayoutEffect(
+    () => controller.readTyped(() => latest.current()),
+    [controller],
+  );
   if (!layout) return null;
 
-  // A title or a label is one line, also when its source or a paste has line breaks.
-  const shown = layout.single ? oneLine : fieldBreaks;
   const onChange = ({ target: element }: ChangeEvent<HTMLTextAreaElement>) => {
     const text = shown(element.value);
     if (text !== element.value) {
@@ -142,9 +155,7 @@ function OpenField({
       event.preventDefault();
   };
   const finish = (refocus: boolean) => {
-    const value = field.current ? shown(field.current.value) : null;
-    // Opened and left as it was: nothing to write, whatever line breaks its source has.
-    controller.finishText(value === shown(editing.initial) ? null : value);
+    controller.finishText(read());
     if (refocus) focusCanvas();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -171,7 +182,7 @@ function OpenField({
       data-slot="whiteboard-text-field"
       data-object={editing.id}
       aria-label={EDITOR_LABELS.textField}
-      defaultValue={shown(editing.initial)}
+      defaultValue={opened}
       spellCheck
       onChange={onChange}
       onPaste={onPaste}

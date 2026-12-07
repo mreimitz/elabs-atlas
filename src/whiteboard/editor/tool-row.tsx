@@ -7,7 +7,7 @@
  * left to right, and no arrow keys are promised.
  *
  * Bare icon buttons (`.claude/rules/ui-controls.md`): the name and the letter in the tooltip,
- * the pressed tool on the muted plate. The row reads only the store's tool channel, so a tool
+ * the pressed tool with the primary border on the accent plate (`PRESSED`). The row reads only the store's tool channel, so a tool
  * change renders the row and nothing else; a click hands focus back to the canvas, where the
  * keys act. The Shape button opens the six shapes; R picks the last one again.
  *
@@ -15,6 +15,8 @@
  * pans, so the row adds one toggle, "Drag to select", after the tools: while it is pressed that
  * drag draws the marquee instead. It replaces no control (a mouse has the marquee without it) and
  * shows only on a touch screen. There every button is 44 px.
+ *
+ * "Add Atlas asset" (DG-537) opens the asset picker; it is no tool, so it is never pressed.
  *
  * Undo and Redo end the row (item design, DG-532 study): the same history Mod+Z and Shift+Mod+Z
  * step. They replace no control; undo had keys only, which a touch screen does not have.
@@ -27,6 +29,7 @@ import {
   Frame,
   Hand,
   MousePointer2,
+  PackagePlus,
   Redo2,
   Spline,
   Square,
@@ -190,6 +193,23 @@ export const ToolRow = memo(function ToolRow({
               )}
             >
               <SquareDashedMousePointer />
+            </Button>
+          </WithTooltip>
+        ) : null}
+        {controller.canPick ? (
+          <WithTooltip label={EDITOR_LABELS.addAsset}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-slot="whiteboard-add-asset"
+              onClick={() => {
+                focusCanvas();
+                controller.addAsset(null);
+              }}
+              className="ml-2 pointer-coarse:size-11"
+            >
+              <PackagePlus />
             </Button>
           </WithTooltip>
         ) : null}

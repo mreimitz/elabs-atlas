@@ -11,21 +11,60 @@
  * editor clears its history for any text that is not its own). When the server stops the editing
  * (access withdrawn, the board gone), the canvas turns read-only in place: the view shows the
  * held text, so nothing on screen is discarded and "Download a copy" saves exactly that.
+ *
+ * DG-536: an image still on its way is not in that text and goes with the editor, so a move to
+ * another page asks first, in the page's leave dialog (`leave-dialog.tsx`). When the server stops the
+ * editing, a note over the read-only board says that it was not added.
  */
-import { useSyncExternalStore } from "react";
-import { managedPath } from "../../state/managed-path";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { armLeaveGuard } from "../../managed/block-form-guard";
+import { parseRoute, useRoute } from "../../routes/use-hash";
+import { modeActions } from "../../shell/mode-store";
+import { uploadCount, uploadsPending } from "../../state/document-uploads";
+import { managedDocumentId, managedPath } from "../../state/managed-path";
 import {
   markdownTextActions,
   markdownTextStore,
   useManagedEditing,
 } from "../../managed/editing/use-managed-editing";
 import { WhiteboardView } from "../whiteboard-view";
+import { NOTE, NOTES } from "./board-note";
+import { EDITOR_LABELS } from "./editor-labels";
+import { managedBoardAssets } from "./managed-board-assets";
+import { managedBoardImages } from "./managed-board-images";
 import { WhiteboardEditor } from "./whiteboard-editor";
 
 const heldText = () => markdownTextStore.get().text;
 const heldPath = () => markdownTextStore.get().path;
 
 const setText = (text: string) => markdownTextActions.setText(text);
+
+/** Whether the page at `hash` keeps this board's editor. */
+function keepsEditor(hash: string, path: string): boolean {
+  const route = parseRoute(hash);
+  return (
+    route.kind === "doc" &&
+    route.path === path &&
+    !route.present &&
+    !route.canvasOnly
+  );
+}
+
+function useUploadsLeaveGuard(path: string, armed: boolean): void {
+  const route = useRoute();
+  useEffect(() => {
+    if (!armed) return;
+    const guard = armLeaveGuard({
+      win: window,
+      here: window.location.hash,
+      within: (target) => keepsEditor(target, path),
+      dirty: () => uploadsPending(path) !== null,
+      ask: (target) => modeActions.askLeave(path, target),
+    });
+    return () => guard.disarm();
+    // The address to stay on is the one shown now.
+  }, [path, armed, route]);
+}
 
 export function ManagedWhiteboard({
   path,
@@ -56,7 +95,28 @@ export function ManagedWhiteboard({
       managedPath(s.documentId) === path,
   );
   const held = shown === path;
-  if (editing && held && !stopped)
+  const assets = useMemo(
+    () => managedBoardAssets(managedDocumentId(path)),
+    [path],
+  );
+  // DG-536: image files go into this board's own Media.
+  const images = useMemo(() => {
+    const id = managedDocumentId(path);
+    return id ? managedBoardImages(id) : undefined;
+  }, [path]);
+  const edits = editing && held && !stopped;
+  // The images that were on their way when the editor went without asking (the access is gone, the
+  // window is too narrow to edit): read in the render that takes it away, while it still knows
+  // them. After "Leave" they have been stopped already, and nothing is left to say.
+  const [lost, setLost] = useState({ path, edits, images: 0 });
+  if (lost.path !== path || lost.edits !== edits)
+    setLost({
+      path,
+      edits,
+      images: lost.path === path && !edits ? uploadCount(path) : 0,
+    });
+  useUploadsLeaveGuard(path, edits);
+  if (edits)
     return (
       <WhiteboardEditor
         text={text}
@@ -65,13 +125,24 @@ export function ManagedWhiteboard({
         cameraKey={path}
         retiredIds={highestRetiredIds}
         savedText={savedText}
+        assets={assets}
+        images={images}
       />
     );
   return (
-    <WhiteboardView
-      state={{ status: "ready", text: held ? text : savedText }}
-      onRetry={onRetry}
-      cameraKey={path}
-    />
+    <>
+      <WhiteboardView
+        state={{ status: "ready", text: held ? text : savedText }}
+        onRetry={onRetry}
+        cameraKey={path}
+      />
+      {lost.images > 0 ? (
+        <div className={NOTES}>
+          <p data-slot="whiteboard-images-lost" role="alert" className={NOTE}>
+            {EDITOR_LABELS.imagesLost(lost.images)}
+          </p>
+        </div>
+      ) : null}
+    </>
   );
 }

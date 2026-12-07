@@ -383,3 +383,68 @@ test("a text too wide for one line breaks where the browser's layout breaks it",
       else globalThis[name] = value;
   }
 });
+
+test("under reduced motion a text breaks at its own width, not at the one measured before it", async () => {
+  const names = ["OffscreenCanvas", "document", "getComputedStyle", "Range"];
+  const before = names.map((name) => [name, globalThis[name]]);
+  let text = "";
+  // As a browser with a transition on all properties: a size or width set now counts from the next
+  // frame on, so a block that is read at once still has the one before. The first has none before.
+  const laidOut = {};
+  const style = {};
+  const layOut = () => {
+    for (const name of ["width", "fontSize"])
+      if (style.transitionProperty === "none" || laidOut[name] === undefined)
+        laidOut[name] = parseFloat(style[name]);
+  };
+  const block = {
+    style,
+    dataset: {},
+    isConnected: true,
+    setAttribute() {},
+    get firstChild() {
+      return text ? {} : null;
+    },
+    set textContent(value) {
+      text = value;
+    },
+  };
+  // Every letter is half the type size wide, and a line breaks at any of them.
+  globalThis.Range = class {
+    setStart(_, offset) {
+      this.offset = offset;
+    }
+    setEnd() {}
+    getClientRects() {
+      layOut();
+      const perLine = Math.floor(laidOut.width / (laidOut.fontSize / 2));
+      const line = Math.floor(this.offset / perLine);
+      return [{ top: line * 2 * laidOut.fontSize }];
+    }
+  };
+  globalThis.OffscreenCanvas = class {
+    getContext() {
+      return { measureText: (line) => ({ width: line.length * 8 }) };
+    }
+  };
+  globalThis.document = {
+    body: { append() {} },
+    fonts: new EventTarget(),
+    createElement: () => block,
+    createRange: () => new globalThis.Range(),
+  };
+  globalThis.getComputedStyle = () => ({ fontFamily: "Page Sans" });
+  try {
+    vite.moduleGraph.invalidateAll();
+    const fresh = await vite.ssrLoadModule("/src/whiteboard/board-text.ts");
+    assert.deepEqual(fresh.wrapLines("abcdefgh", 32, 16), ["abcd", "efgh"]);
+    assert.deepEqual(fresh.wrapLines("abcdefghijklmnop", 80, 16), [
+      "abcdefghij",
+      "klmnop",
+    ]);
+  } finally {
+    for (const [name, value] of before)
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+  }
+});

@@ -216,3 +216,40 @@ export function storySlide(
     return null;
   }
 }
+
+export interface StorySceneFace extends StoryFirstSlide {
+  /** The scene's own title, as its card in the studio names it. */
+  title: string;
+}
+
+/**
+ * DG-537: a scene of any type with its title and sketch, for a board's tile: the named scene, or
+ * (with no scene id) the first scene of the main route. `"gone"` when the story reads and has no
+ * such scene of its own; null when it does not read or leads nowhere.
+ */
+export function storyScene(
+  text: string,
+  sceneId: string | null,
+): StorySceneFace | "gone" | null {
+  try {
+    const model = readStudio(text);
+    const { story, route } = model;
+    if (!story) return null;
+    const first = () => {
+      const stops = route?.id ? (effectiveStops(story)[route.id] ?? []) : [];
+      for (const stop of stops) {
+        const scene = sceneOfStop(story, stop);
+        if (scene?.id) return scene;
+      }
+      return null;
+    };
+    const scene = sceneId
+      ? story.scenes.find((entry) => entry.id === sceneId)
+      : first();
+    if (!scene?.id) return sceneId ? "gone" : null;
+    const face = sceneFace(model, parsePresentation(text).slides, scene, false);
+    return { sceneId: scene.id, title: face.title, preview: face.preview };
+  } catch {
+    return null;
+  }
+}

@@ -29,18 +29,30 @@
  * controller's own commands. Only the editor draws the menu: the read-only view has none. On a
  * touch screen the handles' hit areas grow to 44 px (`data-touch` on the canvas).
  *
+ * Drops (DG-537): the canvas takes Atlas documents dragged from the Explorer. What a drop may be
+ * is the payload list in `EditorCanvas` (`board-drop.ts`); the outline of what it would place is a
+ * layer of its own (`drop-outline.tsx`), so a drag over the board renders nothing else.
+ *
+ * Image files (DG-536) come by a drop, a paste or the menu's "Image from file…", all through
+ * `ImageUploads`, which ends when this editor goes; their tiles are a layer too
+ * (`upload-tiles.tsx`).
+ *
  * Focus ink: the canvas's focus frame, the selection and the text field's outline all draw with
  * `--wb-selection` (`BOARD_INK`), set on the canvas, never with the ring token alone.
  */
 import { Lock } from "lucide-react";
 import {
   memo,
+  Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type DragEvent,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -54,11 +66,17 @@ import {
   type PointMenuHandle,
 } from "../../interaction/context-menu-entries";
 import type { ContextTarget } from "../../interaction/context-targets";
-import { HANDLES, type ResizeHandle } from "../../spec/whiteboard-geometry.mjs";
+import {
+  HANDLES,
+  topmostAt,
+  type ResizeHandle,
+} from "../../spec/whiteboard-geometry.mjs";
 import { thingId } from "../../spec/whiteboard-ids.mjs";
 import { thingsOf } from "../returned-things";
+import { labelBox } from "../board-text";
+import { removeCommand } from "./editor-commands";
 import type { Point, Rect } from "../../spec/whiteboard-source.mjs";
-import type { SceneItem } from "../scene";
+import { sceneOf, type SceneItem } from "../scene";
 import { DotPaper } from "../../ground/dot-paper";
 import {
   BOARD_MASK_UNIT,
@@ -66,10 +84,11 @@ import {
   EMPTY_BOARD_AREA,
   paintGround,
 } from "../../ground/ground-painter";
+import { ASSET_ACCEPT } from "../../managed/document-assets";
 import { prefersReducedMotion, readMotion } from "../../motion";
 import { WHITEBOARD_EMPTY_HINT, WHITEBOARD_LABELS } from "../labels";
 import { sceneHaloRects } from "../scene-halo";
-import { transformAttribute, type ViewTransform } from "../view-transform";
+import { transformAttribute } from "../view-transform";
 import { BOARD_INK, WhiteboardView } from "../whiteboard-view";
 import { ZoomControl, zoomPercent } from "../zoom-control";
 import { glideMs } from "../board-style";
@@ -79,6 +98,10 @@ import {
   useOutlineOpen,
   visibleCanvas,
 } from "../whiteboard-outline";
+import { createPressGuard } from "../tiles/board-press";
+import { removableTiles } from "../tiles/removable-tile";
+import { TileOverlay, type TileSpot } from "../tiles/tile-overlay";
+import { useBoardTiles, useTilesVersion } from "../tiles/tiles-context";
 import { useAssetBarSlot } from "../../shell/asset-bar-slot";
 import { recallCamera, rememberCamera } from "../camera-memory";
 import {
@@ -86,17 +109,29 @@ import {
   type BoardMenuCommand,
   type BoardMenuTarget,
   type EditorHost,
+  type PickerRequest,
 } from "./editor-controller";
 import { BOARD_MENU, EDITOR_LABELS, menuShortcut } from "./editor-labels";
 import { EditorShape } from "./editor-shapes";
 import { isCreationTool } from "./editor-tools";
+import { atlasPayload } from "./atlas-drop";
+import type { BoardAssets } from "./board-assets";
+import { createBoardDrop } from "./board-drop";
+import type { BoardImages } from "./board-images";
+import { NOTE, NOTES } from "./board-note";
+import { DropOutline } from "./drop-outline";
+import { filePayload, pastedOnBoard } from "./file-drop";
+import { ImageUploads } from "./image-uploads";
+import { SCENE_BUTTON, SceneButton } from "./scene-button";
 import { TextField } from "./text-field";
 import { ToolRow } from "./tool-row";
+import { UPLOAD_ACTION, UploadTiles, UploadsWaiting } from "./upload-tiles";
 import {
   EditorStore,
   type OverlaySnapshot,
   type ToolSnapshot,
 } from "./editor-store";
+import { onScreen, place } from "./on-screen";
 import { editorRenderProbe } from "./render-probe";
 
 export interface WhiteboardEditorProps {
@@ -112,6 +147,10 @@ export interface WhiteboardEditorProps {
   readonly savedText?: string;
   /** DG-534: the board's key in the session's camera memory (its document path). */
   readonly cameraKey?: string;
+  /** DG-537: what is known about the Atlas assets on the board. */
+  readonly assets?: BoardAssets;
+  /** DG-536: stores image files with the board; without it the board takes none. */
+  readonly images?: BoardImages;
   /** Test seam: the controller, once created. */
   readonly onReady?: (controller: EditorController) => void;
 }
@@ -130,14 +169,22 @@ export function WhiteboardEditor({
   retiredIds,
   savedText,
   cameraKey,
+  assets,
+  images,
   onReady,
 }: WhiteboardEditorProps) {
-  const latest = useRef({ onChange, retiredIds, cameraKey });
-  latest.current = { onChange, retiredIds, cameraKey };
+  const tiles = useBoardTiles();
+  const host = { onChange, retiredIds, cameraKey, assets, tiles, images };
+  const latest = useRef(host);
+  latest.current = host;
   const canvas = useRef<HTMLDivElement | null>(null);
   const menu = useRef<PointMenuHandle | null>(null);
   // A command that opens a text runs once the menu has closed and let go of focus.
   const pending = useRef<(() => void) | null>(null);
+  const [picking, setPicking] = useState<PickerRequest | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+  /** The board point the files being chosen go to. */
+  const filesAt = useRef<Point | null>(null);
   // Stable, so the memoised tool row never renders for a new text.
   const [focusCanvas] = useState(() => focusOf(canvas));
   const [controller] = useState(() => {
@@ -158,11 +205,38 @@ export function WhiteboardEditor({
           ? (callback) => requestAnimationFrame(callback)
           : undefined,
       openMenu: (screen, point) => openMenu(screen, point),
+      openPicker: setPicking,
+      get assets() {
+        return latest.current.assets;
+      },
+      get tiles() {
+        return latest.current.tiles;
+      },
+      get chooseImages() {
+        return latest.current.images
+          ? (at: Point) => {
+              filesAt.current = at;
+              fileInput.current?.click();
+            }
+          : undefined;
+      },
     };
     const made = new EditorController(new EditorStore(), host);
     made.load(text);
     return made;
   });
+  const [uploads] = useState(
+    () => new ImageUploads(controller, () => latest.current.images),
+  );
+  // Another board, or none: what is still on its way to this one stops.
+  useEffect(() => {
+    uploads.open();
+    const release = images?.guard?.(uploads);
+    return () => {
+      release?.();
+      uploads.close();
+    };
+  }, [uploads, images]);
   /** Opens the board's menu at `screen` over board `point`, or (both null) at the selection. */
   function openMenu(screen: Point | null, point: Point | null): void {
     const element = canvas.current;
@@ -204,8 +278,29 @@ export function WhiteboardEditor({
   }, [focusCanvas]);
   // D2c-2: the tool row lives in the board's bar (the shell's slot), not in a strip of its own.
   const toolSlot = useAssetBarSlot("views");
+  // The text cannot be read: the view says so, and a dropped file is answered (DG-536) instead of
+  // being opened by the browser in the app's place.
   if (!controller.store.board)
-    return <WhiteboardView state={{ status: "ready", text }} />;
+    return (
+      <div
+        data-slot="whiteboard-editor-unreadable"
+        className="relative size-full min-h-0"
+        onDragOver={(event) => {
+          if (uploads.enabled && event.dataTransfer.types.includes("Files"))
+            event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!uploads.enabled || event.dataTransfer.files.length === 0) return;
+          event.preventDefault();
+          void uploads.add(Array.from(event.dataTransfer.files), null);
+        }}
+      >
+        <WhiteboardView state={{ status: "ready", text }} />
+        <div className={NOTES}>
+          <StatusLine store={controller.store} />
+        </div>
+      </div>
+    );
   return (
     <div
       data-slot="whiteboard-editor-pane"
@@ -224,8 +319,23 @@ export function WhiteboardEditor({
           cameraKey={cameraKey}
           canvas={canvas}
           openMenu={onMenu.open}
+          uploads={uploads}
         />
       </div>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        accept={ASSET_ACCEPT}
+        data-slot="whiteboard-image-files"
+        onChange={({ target }) => {
+          const files = Array.from(target.files ?? []);
+          // The same file can be chosen again.
+          target.value = "";
+          void uploads.add(files, filesAt.current, true);
+        }}
+      />
       <EditorOutline
         controller={controller}
         boardKey={cameraKey}
@@ -239,6 +349,14 @@ export function WhiteboardEditor({
         headerSlot="whiteboard-context-header"
         onCloseAutoFocus={onMenu.closed}
       />
+      {picking ? (
+        <AssetPicker
+          controller={controller}
+          request={picking}
+          onClose={() => setPicking(null)}
+          focusCanvas={focusCanvas}
+        />
+      ) : null}
     </div>
   );
 }
@@ -287,6 +405,62 @@ const EditorOutline = memo(function EditorOutline({
   );
 });
 
+/**
+ * DG-537: the asset picker while it is open, outside the canvas so that none of its events reach
+ * the board. The picked asset goes to the place it was asked for; a story's scene to its tile.
+ * A scene's dialog closes when the story can no longer be read or is gone: it names its scenes.
+ */
+function AssetPicker({
+  controller,
+  request,
+  onClose,
+  focusCanvas,
+}: {
+  controller: EditorController;
+  request: PickerRequest;
+  onClose: () => void;
+  focusCanvas: () => void;
+}) {
+  const { assets } = controller;
+  useTilesVersion(request.kind === "scene");
+  const ended =
+    request.kind === "scene" && !controller.canChooseScene(request.id);
+  useEffect(() => {
+    if (!ended) return;
+    onClose();
+    // The button that opened the dialog went with the access.
+    focusCanvas();
+    // `onClose` is new in every render and does the same each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended, focusCanvas]);
+  const story =
+    request.kind === "scene" ? controller.placementOf(request.id) : null;
+  if (!assets?.Picker || ended) return null;
+  return (
+    <Suspense fallback={null}>
+      <assets.Picker
+        selfId={assets.selfId}
+        {...(story
+          ? { story: { assetId: story.asset, scene: story.part ?? null } }
+          : {})}
+        onSelect={({ assetId, kind }) => {
+          if (kind === "image") assets.prepareAspect(assetId);
+        }}
+        onPick={(asset) => {
+          if (request.kind === "scene")
+            controller.setScene(request.id, asset.part ?? null);
+          else controller.placeAsset({ ...asset, at: request.at, free: true });
+        }}
+        onClose={onClose}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          focusCanvas();
+        }}
+      />
+    </Suspense>
+  );
+}
+
 /** The zoom control on the editor's camera: it renders when the whole percent changes. */
 const EditorZoom = memo(function EditorZoom({
   controller,
@@ -315,11 +489,15 @@ const EditorZoom = memo(function EditorZoom({
   );
 });
 
-/** Commands that open a text field: they run after the menu has closed. */
-const OPENS_TEXT = new Set<BoardMenuCommand>([
+/** Commands that open a text field, a dialog or another page: they run after the menu has closed. */
+const OPENS_LATER = new Set<BoardMenuCommand>([
   "edit-text",
   "add-sticky",
   "add-text",
+  "add-asset",
+  "add-image",
+  "choose-scene",
+  "open-asset",
 ]);
 
 /** The context menu's target for a board target the controller resolved. */
@@ -337,7 +515,7 @@ function boardTarget(
       run: (command) => {
         const run = () =>
           void controller.menuRun(command as BoardMenuCommand, target);
-        if (OPENS_TEXT.has(command as BoardMenuCommand)) later(run);
+        if (OPENS_LATER.has(command as BoardMenuCommand)) later(run);
         else run();
       },
     },
@@ -371,10 +549,16 @@ export function cursorOf(tool: ToolSnapshot): string {
   return isCreationTool(tool.tool) ? "crosshair" : "";
 }
 
-/** Inside the text field, pointer and key events are the field's own. */
+/** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    '[data-slot="whiteboard-text-field"]',
+    `[data-slot="whiteboard-text-field"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
+  );
+
+/** On a button of a placed asset's tile. */
+const onTile = (target: EventTarget | null) =>
+  !!(target as Element | null)?.closest?.(
+    '[data-slot="whiteboard-tile-actions"]',
   );
 
 function local(element: HTMLElement, clientX: number, clientY: number): Point {
@@ -392,6 +576,7 @@ const EditorCanvas = memo(function EditorCanvas({
   cameraKey,
   canvas,
   openMenu,
+  uploads,
 }: {
   controller: EditorController;
   title?: string;
@@ -399,9 +584,12 @@ const EditorCanvas = memo(function EditorCanvas({
   canvas: { current: HTMLDivElement | null };
   /** Opens the board's menu at a canvas point over a board point; nulls: at the selection. */
   openMenu: (screen: Point | null, point: Point | null) => void;
+  uploads: ImageUploads;
 }) {
   const { store } = controller;
   const host = canvas;
+  /** Where the pointer was last on the canvas, in its pixels: a paste goes there. */
+  const pointer = useRef<Point | null>(null);
   const [focusCanvas] = useState(() => focusOf(canvas));
   const camera = useRef<SVGGElement | null>(null);
   const paper = useRef<SVGSVGElement | null>(null);
@@ -522,10 +710,68 @@ const EditorCanvas = memo(function EditorCanvas({
     };
   }, [controller, host]);
 
+  // DG-537: what may be dropped on the board, asked in this order. Created once.
+  const [drops] = useState(() =>
+    createBoardDrop({
+      payloads: [
+        atlasPayload({
+          assets: () => controller.assets,
+          place: (items, at) => controller.placeAssets(items, at),
+        }),
+        filePayload({
+          enabled: () => uploads.enabled,
+          place: (files, at) => void uploads.add(files, at),
+        }),
+      ],
+      toBoard: (clientX, clientY) =>
+        controller.toBoard(local(host.current!, clientX, clientY)),
+      show: (preview) => store.setDrop(preview),
+      // The drag began elsewhere and left the focus there: the new tiles take the board's keys.
+      dropped: focusCanvas,
+    }),
+  );
+  useEffect(() => {
+    window.addEventListener("dragend", drops.end);
+    return () => {
+      window.removeEventListener("dragend", drops.end);
+      drops.end();
+    };
+  }, [drops]);
+  const [pointed] = useState(createPointed);
+
+  // DG-536: a paste of image files or text while the board has the focus. Browsers aim the event at
+  // the selection or the body, not at a focused element without text, so the document listens.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const element = host.current;
+      const active = document.activeElement;
+      if (
+        !element ||
+        event.defaultPrevented ||
+        !element.contains(active) ||
+        active?.matches("input, textarea, [contenteditable]")
+      )
+        return;
+      const { files, text } = pastedOnBoard(event.clipboardData);
+      if (files.length > 0 ? !uploads.enabled : text === "") return;
+      event.preventDefault();
+      const { width, height } = visibleCanvas(element);
+      const at = pointer.current;
+      const seen =
+        at && at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height;
+      const point = seen ? controller.toBoard(at) : null;
+      if (files.length > 0) void uploads.add(files, point, true);
+      else controller.placeText(text, point);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [controller, uploads, host]);
+
   // Created once: the canvas's props never change per tool or per gesture.
   const [handlers] = useState(() => {
     const input = (event: PointerEvent<HTMLDivElement>) => {
       const screen = local(event.currentTarget, event.clientX, event.clientY);
+      pointer.current = screen;
       const target = event.target as Element | null;
       const handle = (target?.closest?.("[data-handle]") as HTMLElement | null)
         ?.dataset.handle;
@@ -547,6 +793,10 @@ const EditorCanvas = memo(function EditorCanvas({
     });
     /** When a finger last touched: the browser's own long-press `contextmenu` is then ignored. */
     let touchedAt = -Infinity;
+    /** Whether the last two presses were a field's or a button's. A button that goes away when
+     *  pressed ("Try again", "Remove") leaves the second press of a double click to the canvas. */
+    let pressed: readonly [boolean, boolean] = [false, false];
+    const guard = createPressGuard();
     const keyInput = (event: KeyboardEvent<HTMLDivElement>) => ({
       key: event.key,
       shift: event.shiftKey,
@@ -554,6 +804,12 @@ const EditorCanvas = memo(function EditorCanvas({
       alt: event.altKey,
     });
     return {
+      // On the way down: a tile's buttons keep their presses from the canvas.
+      ...guard,
+      onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+        guard.onPointerDownCapture(event);
+        pressed = [pressed[1], inField(event.target) || onTile(event.target)];
+      },
       onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
         if (inField(event.target)) return;
         if (event.button !== 0 && event.button !== 1) return;
@@ -574,7 +830,13 @@ const EditorCanvas = memo(function EditorCanvas({
       },
       onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
         if (inField(event.target) && !controller.busy) return;
-        controller.pointerMove(input(event));
+        const at = input(event);
+        controller.pointerMove(at);
+        pointed.set(
+          event.pointerType === "touch" || controller.busy
+            ? null
+            : objectAt(store, at.point),
+        );
       },
       onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
         event.currentTarget.releasePointerCapture?.(event.pointerId);
@@ -592,15 +854,18 @@ const EditorCanvas = memo(function EditorCanvas({
         openMenu(screen, controller.toBoard(screen));
       },
       onDoubleClick: (event: MouseEvent<HTMLDivElement>) => {
-        if (inField(event.target) || event.button !== 0) return;
+        if (inField(event.target) || pressed[0] || event.button !== 0) return;
         const screen = local(event.currentTarget, event.clientX, event.clientY);
         controller.doubleClick(controller.toBoard(screen));
       },
-      onPointerCancel: (event: PointerEvent<HTMLDivElement>) =>
-        controller.pointerCancel(which(event)),
+      onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
+        controller.pointerCancel(which(event));
+        pointed.set(null);
+      },
       onPointerLeave: (event: PointerEvent<HTMLDivElement>) => {
         if (event.pointerType === "pen") controller.penLeave();
         if (!controller.busy) store.setHover(null);
+        pointed.set(null);
       },
       onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
         // Keys typed into the text field inside the canvas are the field's.
@@ -628,8 +893,35 @@ const EditorCanvas = memo(function EditorCanvas({
           event.preventDefault();
           return;
         }
+        if (
+          event.key === "Tab" &&
+          !event.shiftKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey
+        ) {
+          // DG-537: the selected story's own button comes before the next object.
+          // DG-536: with nothing selected, a failed image's buttons come before the first one.
+          const slot =
+            store.getSelection().length > 0 ? SCENE_BUTTON : UPLOAD_ACTION;
+          const button = event.currentTarget.querySelector<HTMLElement>(
+            `[data-slot="${slot}"]`,
+          );
+          if (button) {
+            event.preventDefault();
+            button.focus();
+            return;
+          }
+        }
         if (controller.onKey(keyInput(event))) event.preventDefault();
       },
+      onDragEnter: (event: DragEvent<HTMLDivElement>) => drops.over(event),
+      onDragOver: (event: DragEvent<HTMLDivElement>) => drops.over(event),
+      onDragLeave: (event: DragEvent<HTMLDivElement>) =>
+        drops.leave(
+          event.currentTarget.contains(event.relatedTarget as Node | null),
+        ),
+      onDrop: (event: DragEvent<HTMLDivElement>) => drops.drop(event),
       onKeyUp: (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === " ") controller.setSpaceHand(false);
       },
@@ -664,16 +956,103 @@ const EditorCanvas = memo(function EditorCanvas({
           <ObjectLayer store={store} />
         </g>
       </svg>
+      <UploadTiles
+        uploads={uploads}
+        controller={controller}
+        focusCanvas={focusCanvas}
+      />
       <SelectionOverlay store={store} />
+      <EditorTiles controller={controller} pointed={pointed} />
       <TextField controller={controller} focusCanvas={focusCanvas} />
-      {/* Bottom left, clear of the zoom control: what is selected, then what just happened. */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[calc(100%-16rem)] flex-wrap items-center gap-2">
+      <SceneButton controller={controller} focusCanvas={focusCanvas} />
+      <DropOutline store={store} />
+      {/* What is selected, then what just happened. */}
+      <div className={NOTES}>
         <SelectionCount store={store} />
+        <UploadsWaiting uploads={uploads} className={NOTE} />
         <StatusLine store={store} />
       </div>
     </div>
   );
 });
+
+const NO_TILES: readonly TileSpot[] = [];
+
+/** The topmost object at a point, a group's member as itself. */
+const objectAt = (store: EditorStore, point: Point): string | null => {
+  const board = store.getBoard();
+  return board ? topmostAt(board, point, { labelBox }) : null;
+};
+
+/** The object the mouse or pen points at; the editor's own hover names its group instead. */
+function createPointed() {
+  let id: string | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => id,
+    set(next: string | null) {
+      if (next === id) return;
+      id = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+/** DG-537: the buttons of the board's tiles, gone while a gesture moves or resizes something. */
+function EditorTiles({
+  controller,
+  pointed,
+}: {
+  controller: EditorController;
+  pointed: ReturnType<typeof createPointed>;
+}) {
+  const { store } = controller;
+  const board = useSyncExternalStore(store.subscribeBoard, store.getBoard);
+  const moving = useSyncExternalStore(
+    store.subscribeOverlay,
+    () => store.getOverlay().transforming,
+  );
+  const selected = useSyncExternalStore(store.subscribeOverlay, () => {
+    const { selection } = store.getOverlay();
+    return selection.length === 1 ? selection[0]! : null;
+  });
+  const selecting = useSyncExternalStore(
+    store.subscribeTool,
+    () => store.getTool().tool === "select",
+  );
+  const spots = useMemo(
+    () =>
+      board
+        ? sceneOf(board).items.filter((item) => item.kind === "placeholder")
+        : NO_TILES,
+    [board],
+  );
+  // A tile under the pointer, or else the selected one.
+  const over = useSyncExternalStore(pointed.subscribe, () => {
+    const id = pointed.get();
+    return selecting && spots.some((spot) => spot.id === id) ? id : null;
+  });
+  const removable = useMemo(() => removableTiles(board), [board]);
+  // The selection stays as it is: a refused removal must not leave a group's member selected.
+  const onRemove = useCallback(
+    (id: string) => {
+      controller.run(EDITOR_LABELS.remove(1), removeCommand(store.text, [id]));
+    },
+    [controller, store],
+  );
+  return useBoardTiles() ? (
+    <TileOverlay
+      tiles={moving ? NO_TILES : spots}
+      active={over ?? selected}
+      onRemove={onRemove}
+      removable={removable}
+    />
+  ) : null;
+}
 
 function EmptyHint({ store }: { store: EditorStore }) {
   const empty = useSyncExternalStore(
@@ -793,31 +1172,10 @@ const CURSORS: Record<ResizeHandle, string> = {
   se: "nwse-resize",
 };
 
-/** A board box on the screen, `pad` px larger on every side, on whole pixels: lines stay sharp. */
-function onScreen(box: Rect, t: ViewTransform, pad = 0): Rect {
-  const x = Math.round(box.x * t.k + t.x - pad);
-  const y = Math.round(box.y * t.k + t.y - pad);
-  return {
-    x,
-    y,
-    w: Math.round((box.x + box.w) * t.k + t.x + pad) - x,
-    h: Math.round((box.y + box.h) * t.k + t.y + pad) - y,
-  };
-}
-
 /** Screen px between an object's drawn edge and its hover outline. */
 const HOVER_GAP = 3;
 /** Screen px around a selection no handle resizes (a connector is as thin as its own line). */
 const BOUND_GAP = 6;
-
-function place(rect: Rect | null): CSSProperties {
-  if (!rect) return { visibility: "hidden" };
-  return {
-    transform: `translate(${rect.x}px, ${rect.y}px)`,
-    width: rect.w,
-    height: rect.h,
-  };
-}
 
 function handleAt(handle: ResizeHandle, r: Rect): Point {
   const at = (from: boolean, to: boolean, size: number) =>
@@ -958,10 +1316,6 @@ const SelectionOverlay = memo(function SelectionOverlay({
     </div>
   );
 });
-
-/** The fill of what the editor says over the board: the zoom control's raised surface. */
-const NOTE =
-  "rounded-md bg-surface-elevated px-2 py-1 text-xs text-foreground shadow-ring-sm";
 
 /**
  * How many units a multi-selection, or a marquee being drawn, holds. Always mounted: a selection

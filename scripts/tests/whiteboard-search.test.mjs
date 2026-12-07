@@ -112,6 +112,38 @@ test("the body text and the matcher find the same authored words", () => {
   );
 });
 
+test("DG-537: a placement adds nothing to the index, whatever keys it carries", () => {
+  const asset = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const placement = (extra = "") =>
+    `  - { id: p1, type: placement, asset: ${asset}, part: zebrascene, resolution: live, box: { x: 0, y: 900, w: 480, h: 320 }${extra} }\n`;
+  const withPlacement = (extra) =>
+    small.replace("areas:\n", `${placement(extra)}areas:\n`);
+  // The stored format holds no word of the source; a key that did would still add nothing.
+  for (const text of [
+    withPlacement(),
+    withPlacement(
+      ", title: Zebraword, label: Zebraword, text: Zebraword, alt: Zebraword, caption: Zebraword, name: Zebraword",
+    ),
+  ]) {
+    assert.notEqual(text, small);
+    assert.deepEqual(
+      searchIndexOfText(text, "whiteboard"),
+      searchIndexOfText(small, "whiteboard"),
+    );
+    for (const query of ["zebraword", "zebrascene", asset, "p1"])
+      assert.equal(
+        matchDocumentText({
+          title: "Ingest review",
+          text,
+          kind: "whiteboard",
+          query,
+        }),
+        null,
+        query,
+      );
+  }
+});
+
 test("a parseable board with unreadable objects indexes only the valid ones", () => {
   const text = [
     "whiteboard: '1'",

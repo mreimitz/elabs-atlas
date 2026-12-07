@@ -130,6 +130,7 @@ const WORDS = {
   nothingToRedo: "Nothing to redo.",
   outline: "Outline",
   touchMarquee: "Drag to select",
+  addAsset: "Add Atlas asset",
   undo: "Undo",
   redo: "Redo",
   zoom: "Zoom",
@@ -172,6 +173,8 @@ const OBJECT_ENTRIES = [
 const CANVAS_ENTRIES = [
   "board-add-sticky",
   "board-add-text",
+  "board-add-asset",
+  "board-add-image",
   "board-select-all",
   "board-fit",
 ];
@@ -1574,10 +1577,15 @@ export async function whiteboardEditWalk(
         // the bar's other actions, the canvas again.
         await pressUntil("Tab", onCanvas, "the canvas");
         await pressUntil("Shift+Tab", onTool("select"), "the Select tool");
-        const order = [...Object.values(WORDS.tools), WORDS.undo, WORDS.redo];
+        const order = [
+          ...Object.values(WORDS.tools),
+          WORDS.addAsset,
+          WORDS.undo,
+          WORDS.redo,
+        ];
         const visited = await pressUntil("Tab", onCanvas, "the canvas again");
         check(
-          `${tag}: Tab visits the tools, Undo and Redo left to right, then the canvas`,
+          `${tag}: Tab visits the tools, "${WORDS.addAsset}", Undo and Redo left to right, then the canvas`,
           visited.slice(0, order.length - 1).join() === order.slice(1).join() &&
             visited.at(-1) === "canvas",
           visited.join(" > "),

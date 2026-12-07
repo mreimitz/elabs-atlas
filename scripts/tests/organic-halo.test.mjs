@@ -168,3 +168,28 @@ for (const [name, rects] of Object.entries(LAYOUTS))
       assert.ok(moved.some((a, i) => a !== plain[i]));
     }
   });
+
+test("a clear box has no dot behind it and the same dots around it (DG-537)", () => {
+  const other = { x: 330, y: 200, width: 240, height: 90 };
+  for (const unit of [4, 8]) {
+    const plan = organicPlan([sheet, other], { unit });
+    const full = organicAlpha([sheet, other], plan);
+    // Also where another object lies over it, before or after it in the list.
+    for (const rects of [
+      [{ ...sheet, clear: true }, other],
+      [other, { ...sheet, clear: true }],
+    ]) {
+      const alpha = organicAlpha(rects, plan);
+      let behind = 0;
+      for (let i = 0; i < alpha.length; i++) {
+        const x = plan.x + ((i % plan.width) + 0.5) * plan.unit;
+        const y = plan.y + (Math.floor(i / plan.width) + 0.5) * plan.unit;
+        const inside = x >= 0 && x <= 400 && y >= 0 && y <= 560;
+        if (inside) behind += 1;
+        if (alpha[i] !== (inside ? 0 : full[i]))
+          assert.fail(`${alpha[i]} at ${x}, ${y} with a pixel of ${unit}`);
+      }
+      assert.ok(behind > 1000);
+    }
+  }
+});

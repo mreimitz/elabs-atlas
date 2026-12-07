@@ -8,6 +8,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { ManagedReadError } from "../../server/managed/read-services.mjs";
+import { WHITEBOARD_IMAGE_MESSAGES } from "../../server/managed/asset-services.mjs";
+import { whiteboardImageReferences } from "../../server/managed/whiteboard-media.mjs";
 import {
   classifyMessage,
   createMcpProtocol,
@@ -57,6 +60,7 @@ async function whiteboardWorld() {
   const docs = new Map();
   const revisions = new Map();
   const saves = [];
+  const inputs = [];
   // DG-534: a revision's whole retired set. getRevision answers the highest of each prefix, as
   // the history service does; a save refuses any of them, as the content service does.
   const retired = new Map();
@@ -77,9 +81,14 @@ async function whiteboardWorld() {
   const notFound = () => new StoreError("not-found");
   const readable = (actor, documentId) =>
     actor?.id === author.id && docs.has(documentId);
+  // The read services (the document and its publication) throw this class; the history service
+  // (a revision) and the content service throw a plain StoreError (DG-537).
+  const unread = () => new ManagedReadError("not-found");
+  // The boards a person reads only as their publication, by ID.
+  const published = new Map();
   const reads = {
     getDocument: async ({ actor, documentId }) => {
-      if (!readable(actor, documentId)) throw notFound();
+      if (!readable(actor, documentId)) throw unread();
       const value = structuredClone(docs.get(documentId));
       return { value, etag: tag(value.headRevisionId) };
     },
@@ -111,6 +120,31 @@ async function whiteboardWorld() {
         }));
         throw error;
       }
+      // DG-536, the rule of createDocumentImages.derive: a picture of the Media, or of the
+      // publication named as the review base.
+      const refused = whiteboardImageReferences(input.yaml).flatMap(
+        ({ id, label }) => {
+          const picture = pictures.get(id);
+          const usable =
+            picture &&
+            (picture.publicationId === undefined ||
+              picture.publicationId === input.reviewBasePublicationId);
+          const reason = !usable ? "missing" : picture.tooLarge && "tooLarge";
+          return reason
+            ? [
+                {
+                  code: usable ? "out-of-range" : "ref-missing",
+                  message: `${label}: ${WHITEBOARD_IMAGE_MESSAGES[reason]}`,
+                },
+              ]
+            : [];
+        },
+      );
+      if (refused.length) {
+        const error = new StoreError("invalid-content");
+        error.storyProblems = refused;
+        throw error;
+      }
       const gone = retired.get(head) ?? [];
       const open = returnedWhiteboardThings(input.yaml, gone);
       const back = [...open.keys()];
@@ -129,6 +163,7 @@ async function whiteboardWorld() {
       }
       if (dryRun) return { dryRun: true, valid: true };
       saves.push(input.yaml);
+      inputs.push(input);
       const revisionId = append(documentId, input.yaml);
       return {
         value: { id: revisionId, documentId, yaml: input.yaml },
@@ -156,6 +191,15 @@ async function whiteboardWorld() {
     async readDocument() {},
     async readFolder() {},
   };
+  // DG-537: the placed documents this person sees, by ID; any other is restricted.
+  const sources = new Map();
+  const asked = [];
+  const views = [];
+  // DG-536: the pictures a save accepts, by ID: `{name?}` (a name lists it in the Media), with
+  // `publicationId` one only that publication shows, with `tooLarge` one past the limit.
+  // `listings.fault`: what the Media listing throws.
+  const pictures = new Map();
+  const listings = { count: 0, fault: null };
   const stub = {};
   const tools = createManagedTools({
     reads,
@@ -163,8 +207,24 @@ async function whiteboardWorld() {
     history: stub,
     deletions: stub,
     personal: stub,
-    proposals: { getPublishedDocument: async () => Promise.reject(notFound()) },
+    proposals: {
+      async getPublishedDocument({ documentId }) {
+        if (!published.has(documentId)) throw unread();
+        return published.get(documentId);
+      },
+    },
     moves: stub,
+    media: {
+      async list({ actor, documentId }) {
+        listings.count += 1;
+        if (listings.fault) throw listings.fault;
+        if (!readable(actor, documentId)) throw notFound();
+        const items = [...pictures]
+          .filter(([, { name }]) => name !== undefined)
+          .map(([assetId, { name }]) => ({ assetId, name }));
+        return { value: { documentId, items } };
+      },
+    },
     personalRootId: async () => ID(1),
     // The scope resolver's contract (whiteboard-scope.mjs): a board the
     // reader may not read is not-found; a scope naming nothing is typed.
@@ -172,6 +232,24 @@ async function whiteboardWorld() {
       async resolve({ actor, documentId, scope }) {
         if (!readable(actor, documentId)) throw notFound();
         return { ok: false, code: "target-missing", scope };
+      },
+      // DG-537, the contract of whiteboard-placements.mjs: one state per placement in order.
+      async sources({ placements }) {
+        return placements.map(({ asset }) => {
+          asked.push(asset);
+          return sources.get(asset) ?? { access: "restricted" };
+        });
+      },
+    },
+    stories: {
+      async manifest({ documentId, view }) {
+        views.push([documentId, view]);
+        return {
+          scenes: [
+            { id: "opening", status: "ok", title: "Opening" },
+            { id: "gone", status: "missing", fallback: "Not available" },
+          ],
+        };
       },
     },
   });
@@ -219,6 +297,14 @@ async function whiteboardWorld() {
     author,
     append,
     retired,
+    hidden,
+    sources,
+    asked,
+    views,
+    published,
+    pictures,
+    listings,
+    inputs,
   };
 }
 
@@ -708,4 +794,535 @@ test("DG-534: whiteboard write's typed operations answer refs, and a new ID is n
   });
   assert.equal(refused.ok, false);
   assert.equal(saves.length, 1);
+});
+
+const PLACED_BOX = { x: 0, y: 400, w: 300, h: 200 };
+const okSource = (kind, n, source = "head") => ({
+  access: "ok",
+  kind,
+  source,
+  resolvedRevisionId: ID(n),
+});
+
+test("DG-537: whiteboard read gives each placement its state: ok and missing with their stored keys, restricted with id, box and access only", async () => {
+  const { call, board, sources, append, hidden } = await whiteboardWorld();
+  const [diagram, story, trashed] = [ID(610), ID(611), ID(612)];
+  sources.set(diagram, okSource("diagram", 8001));
+  // Approved without a publication this person can read: no revision to show.
+  sources.set(story, { access: "ok", kind: "story", source: "head" });
+  sources.set(trashed, { access: "missing" });
+  const box = "{ x: 0, y: 0, w: 10, h: 10 }";
+  append(
+    board,
+    `title: B\nwhiteboard: 1\nobjects:\n  - { id: p1, type: placement, asset: ${diagram}, resolution: live, box: ${box} }\n  - { id: p2, type: placement, asset: ${story}, part: opening, resolution: approved, box: ${box} }\n  - { id: p3, type: placement, asset: ${trashed}, resolution: live, box: ${box} }\n  - { id: p4, type: placement, asset: ${hidden}, part: secret-part, resolution: live, box: ${box} }\n  - { id: p5, type: placement, asset: ${ID(699)}, resolution: approved, box: ${box} }\n`,
+  );
+  const answers = [];
+  const read = async (args) => {
+    const answer = await call({ verb: "read", documentId: board, ...args });
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    answers.push(answer.value);
+    return answer.value;
+  };
+  const overview = await read({});
+  await read({ select: { ids: ["p4"] } });
+  const { objects } = await read({ cursor: overview.nextCursor });
+  const at = { x: 0, y: 0, w: 10, h: 10 };
+  assert.deepEqual(objects, [
+    {
+      id: "p1",
+      type: "placement",
+      asset: diagram,
+      resolution: "live",
+      box: at,
+      locked: false,
+      part: null,
+      access: "ok",
+      resolvedRevisionId: ID(8001),
+    },
+    {
+      id: "p2",
+      type: "placement",
+      asset: story,
+      part: "opening",
+      resolution: "approved",
+      box: at,
+      locked: false,
+      access: "ok",
+    },
+    {
+      id: "p3",
+      type: "placement",
+      asset: trashed,
+      resolution: "live",
+      box: at,
+      locked: false,
+      part: null,
+      access: "missing",
+    },
+    { id: "p4", box: at, access: "restricted" },
+    { id: "p5", box: at, access: "restricted" },
+  ]);
+  const all = JSON.stringify(answers);
+  for (const absent of [hidden, ID(699), "secret-part"])
+    assert.equal(all.includes(absent), false, absent);
+});
+
+test("DG-537: place saves one live placement, a repeat with the same key saves no second, validate and a dry run save none", async () => {
+  const { call, board, first, tag, saves, docs, sources, views } =
+    await whiteboardWorld();
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const [chart, story] = [ID(610), ID(611)];
+  sources.set(chart, okSource("chart", 8001));
+  sources.set(story, okSource("story", 8002, "publication"));
+  const operations = [
+    { op: "place", assetId: chart, at: { x: 0, y: 400 }, ref: "chart" },
+    { op: "place", assetId: story, part: "opening", box: PLACED_BOX },
+  ];
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations,
+  });
+  assert.deepEqual(
+    [checked.ok, checked.value.valid, checked.value.checked],
+    [true, true, "save"],
+    JSON.stringify(checked.value),
+  );
+  const write = {
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations,
+  };
+  const dry = await call({ ...write, dryRun: true });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+  const keyed = {
+    ...write,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950f",
+  };
+  const once = await call(keyed);
+  assert.equal(once.ok, true, JSON.stringify(once.value));
+  const again = await call(keyed);
+  assert.equal(again.value.replayed, true, JSON.stringify(again.value));
+  assert.equal(saves.length, 1);
+  const placed = loadWhiteboard(saves[0]).board.objects.filter((o) =>
+    [chart, story].includes(o.asset),
+  );
+  assert.deepEqual(
+    placed.map(({ id: _id, ...rest }) => ({ ...rest })),
+    [
+      {
+        type: "placement",
+        asset: chart,
+        part: null,
+        locked: false,
+        resolution: "live",
+        box: { x: 0, y: 400, w: 720, h: 480 },
+      },
+      {
+        type: "placement",
+        asset: story,
+        part: "opening",
+        resolution: "live",
+        box: PLACED_BOX,
+        locked: false,
+      },
+    ],
+  );
+  assert.deepEqual(once.value.refs, { chart: placed[0].id });
+  // A person who reads only the story's publication is checked against its scenes there.
+  assert.deepEqual(
+    new Set(views.map(String)),
+    new Set([`${story},publication-live`]),
+  );
+});
+
+test("DG-537: place and an insert of a placement refuse an unreadable, a trashed and an unknown document alike, and a part that is no scene; nothing is saved", async () => {
+  const { call, board, first, tag, saves, hidden, sources, asked, logged } =
+    await whiteboardWorld();
+  const [diagram, story, trashed] = [ID(610), ID(611), ID(612)];
+  sources.set(diagram, okSource("diagram", 8001));
+  sources.set(story, okSource("story", 8002));
+  sources.set(trashed, { access: "missing" });
+  const shapes = {
+    place: (asset, part) => ({
+      op: "place",
+      assetId: asset,
+      box: PLACED_BOX,
+      ...(part ? { part } : {}),
+    }),
+    insert: (asset, part) => ({
+      op: "insert",
+      type: "placement",
+      box: PLACED_BOX,
+      style: { asset, resolution: "live", ...(part ? { part } : {}) },
+    }),
+  };
+  const run = (verb, operation) =>
+    call({
+      verb,
+      documentId: board,
+      ...(verb === "write"
+        ? { etag: tag(first), expectedRevisionId: first }
+        : {}),
+      operations: [{ op: "remove", id: "n0" }, operation],
+    });
+  for (const [op, shape] of Object.entries(shapes))
+    for (const verb of ["validate", "write"]) {
+      const answers = [];
+      for (const asset of [hidden, trashed, ID(699), "no-document"]) {
+        const { ok, value } = await run(verb, shape(asset));
+        assert.equal(ok, false);
+        assert.equal(value.code, "not-found", JSON.stringify(value));
+        assert.equal(JSON.stringify(value).includes(asset), false);
+        const { idempotencyKey: _key, ...rest } = value;
+        answers.push(rest);
+      }
+      assert.deepEqual(answers[0].operation, {
+        index: 1,
+        op,
+        reason: "not-found",
+        message: "Operation 1: you can read no document with this ID.",
+      });
+      for (const answer of answers) assert.deepEqual(answer, answers[0]);
+      for (const [asset, part, reason] of [
+        [story, "nope", "not-found"],
+        [story, "gone", "not-found"],
+        [diagram, "opening", "bad-argument"],
+      ]) {
+        const { ok, value } = await run(verb, shape(asset, part));
+        assert.equal(ok, false, `${op} ${part}`);
+        assert.equal(value.code, "invalid-request", JSON.stringify(value));
+        assert.equal(value.operation.reason, reason);
+        assert.equal(value.operation.index, 1);
+      }
+      const good = await run("validate", shape(story, "opening"));
+      assert.equal(good.value.valid, true, JSON.stringify(good.value));
+    }
+  assert.equal(saves.length, 0);
+  assert.equal(logged.join("\n").includes(hidden), false);
+  // The generic add stays as shipped: no document is asked for.
+  asked.length = 0;
+  const added = await call({
+    verb: "validate",
+    documentId: board,
+    operations: [
+      {
+        op: "add",
+        list: "objects",
+        item: {
+          id: "p-added",
+          type: "placement",
+          asset: hidden,
+          resolution: "live",
+          box: PLACED_BOX,
+        },
+      },
+    ],
+  });
+  assert.equal(added.value.valid, true, JSON.stringify(added.value));
+  assert.deepEqual(asked, []);
+});
+
+test("DG-537: a person who reads only a board's publication reads that revision, its restricted placement without its source", async () => {
+  const { call, board, first, hidden, published } = await whiteboardWorld();
+  const reader = actorFor(ID(950));
+  const unread = await call({ verb: "read", documentId: board }, reader);
+  assert.deepEqual([unread.ok, unread.value.code], [false, "not-found"]);
+  published.set(board, {
+    document: { id: board, kind: "whiteboard", title: "Release board" },
+    publication: { id: ID(960), revisionId: first },
+    snapshot: {
+      root: {
+        yaml: `title: Release board\nwhiteboard: 1\nobjects:\n  - { id: p-hidden, type: placement, asset: ${hidden}, resolution: live, box: { x: 0, y: 0, w: 10, h: 10 } }\n`,
+      },
+    },
+  });
+  const overview = await call({ verb: "read", documentId: board }, reader);
+  assert.equal(overview.ok, true, JSON.stringify(overview.value));
+  assert.deepEqual(
+    [overview.value.source, overview.value.etag, overview.value.revisionId],
+    ["publication", null, first],
+  );
+  const page = await call(
+    { verb: "read", documentId: board, cursor: overview.value.nextCursor },
+    reader,
+  );
+  assert.equal(page.ok, true, JSON.stringify(page.value));
+  assert.deepEqual(page.value.objects, [
+    { id: "p-hidden", box: { x: 0, y: 0, w: 10, h: 10 }, access: "restricted" },
+  ]);
+  assert.equal(
+    JSON.stringify([overview.value, page.value]).includes(hidden),
+    false,
+  );
+});
+
+const imagesOf = async (text) => {
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  return loadWhiteboard(text).board.objects.filter((o) => o.type === "image");
+};
+
+test("DG-536 M12: image saves one image object with the picture's name, a repeat with the same key saves no second, validate and a dry run save none", async () => {
+  const { call, board, first, tag, saves, docs, pictures, listings } =
+    await whiteboardWorld();
+  const [shot, plain] = [ID(620), ID(621)];
+  pictures.set(shot, { name: "Checkout (2)" });
+  pictures.set(plain, { name: "Plain" });
+  const operations = [
+    { op: "image", mediaId: shot, at: { x: 5, y: 400 }, ref: "shot" },
+    { op: "image", mediaId: plain, at: { x: 600, y: 400 }, alt: "A plan" },
+    { op: "image", mediaId: shot, box: PLACED_BOX },
+  ];
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations,
+  });
+  assert.deepEqual(
+    [checked.ok, checked.value.valid, checked.value.checked],
+    [true, true, "save"],
+    JSON.stringify(checked.value),
+  );
+  const write = {
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations,
+  };
+  const dry = await call({ ...write, dryRun: true });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+  const keyed = {
+    ...write,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950f",
+  };
+  listings.count = 0;
+  const once = await call(keyed);
+  assert.equal(once.ok, true, JSON.stringify(once.value));
+  // One listing names every picture of the call.
+  assert.equal(listings.count, 1);
+  const again = await call(keyed);
+  assert.equal(again.value.replayed, true, JSON.stringify(again.value));
+  assert.equal(saves.length, 1);
+  const images = await imagesOf(saves[0]);
+  assert.deepEqual(
+    images.map(({ media, box, alt }) => [media, box, alt]),
+    [
+      [shot, { x: 5, y: 400, w: 480, h: 360 }, "Checkout 2"],
+      [plain, { x: 600, y: 400, w: 480, h: 360 }, "A plan"],
+      [shot, PLACED_BOX, "Checkout 2"],
+    ],
+  );
+  assert.deepEqual(once.value.refs, { shot: images[0].id });
+  // Another picture in the same object; resize and remove stay the generic operations.
+  const second = docs.get(board).headRevisionId;
+  const changed = await call({
+    ...write,
+    etag: tag(second),
+    expectedRevisionId: second,
+    operations: [
+      { op: "image", mediaId: plain, replace: images[0].id },
+      { op: "update", id: images[1].id, set: { box: PLACED_BOX } },
+      { op: "remove", id: images[2].id },
+    ],
+  });
+  assert.equal(changed.ok, true, JSON.stringify(changed.value));
+  assert.deepEqual(
+    (await imagesOf(saves[1])).map(({ id, media, box, alt }) => [
+      id,
+      media,
+      box,
+      alt,
+    ]),
+    [
+      [images[0].id, plain, images[0].box, "Checkout 2"],
+      [images[1].id, plain, PLACED_BOX, "A plan"],
+    ],
+  );
+});
+
+test("DG-536: a picture this person may not use here is refused as an unknown one, added or replaced; nothing is saved", async () => {
+  const { call, board, first, tag, saves, pictures, append } =
+    await whiteboardWorld();
+  const [mine, other, unknown] = [ID(620), ID(630), ID(699)];
+  pictures.set(mine, { name: "Mine" });
+  // A stored picture only a publication shows, which this call does not name.
+  pictures.set(other, { publicationId: ID(970) });
+  const head = append(
+    board,
+    `title: Release board\nwhiteboard: 1\nobjects:\n  - { id: im1, type: image, media: ${mine}, box: { x: 0, y: 0, w: 10, h: 10 } }\n`,
+  );
+  assert.notEqual(head, first);
+  const run = (verb, operation) =>
+    call({
+      verb,
+      documentId: board,
+      ...(verb === "write"
+        ? { etag: tag(head), expectedRevisionId: head }
+        : {}),
+      operations: [operation],
+    });
+  for (const shape of [
+    (mediaId) => ({ op: "image", mediaId, at: { x: 0, y: 0 } }),
+    (mediaId) => ({ op: "image", mediaId, box: PLACED_BOX }),
+    (mediaId) => ({ op: "image", mediaId, replace: "im1" }),
+  ])
+    for (const verb of ["validate", "write"]) {
+      const answers = [];
+      for (const mediaId of [other, unknown]) {
+        const { ok, value } = await run(verb, shape(mediaId));
+        assert.equal(ok, verb === "validate", JSON.stringify(value));
+        assert.equal(value.valid, false);
+        assert.equal(value.diagnosticCount, 1);
+        assert.ok(
+          value.diagnostics[0].message.endsWith(
+            WHITEBOARD_IMAGE_MESSAGES.missing,
+          ),
+          value.diagnostics[0].message,
+        );
+        if (verb === "write") assert.equal(value.code, "validation-failed");
+        const { idempotencyKey: _key, ...rest } = value;
+        answers.push(rest);
+      }
+      assert.deepEqual(answers[0], answers[1]);
+    }
+  assert.equal(saves.length, 0);
+});
+
+test("DG-536: a board whose pictures pass the limit together is refused in the browser's words", async () => {
+  const { call, board, first, tag, saves, pictures } = await whiteboardWorld();
+  pictures.set(ID(620), { name: "Large", tooLarge: true });
+  const args = {
+    documentId: board,
+    operations: [{ op: "image", mediaId: ID(620), box: PLACED_BOX }],
+  };
+  const pattern =
+    /^The image "[\w-]+": This board's images are larger than 12 MB together\. Remove an image or use a smaller one\.$/;
+  const checked = await call({ verb: "validate", ...args });
+  assert.match(checked.value.diagnostics[0].message, pattern);
+  const written = await call({
+    verb: "write",
+    etag: tag(first),
+    expectedRevisionId: first,
+    ...args,
+  });
+  assert.equal(written.value.code, "validation-failed");
+  assert.match(written.value.diagnostics[0].message, pattern);
+  // The refusal's own sentence, the HTTP save's, says the same.
+  assert.equal(
+    written.value.error,
+    `Content failed validation: The image "im1": This board's images are larger than 12 MB together. Remove an image or use a smaller one.`,
+  );
+  assert.equal(saves.length, 0);
+});
+
+test("DG-536: reviewBasePublicationId reaches the save, so a copy shows its original's pictures; left out, the save gets none", async () => {
+  const { call, board, first, tag, saves, inputs, docs, pictures } =
+    await whiteboardWorld();
+  const [publicationId, theirs] = [ID(970), ID(640)];
+  pictures.set(theirs, { publicationId });
+  const args = {
+    documentId: board,
+    operations: [{ op: "image", mediaId: theirs, at: { x: 0, y: 0 } }],
+  };
+  const based = { ...args, reviewBasePublicationId: publicationId };
+  const at = { verb: "write", etag: tag(first), expectedRevisionId: first };
+  for (const without of [
+    args,
+    { ...args, reviewBasePublicationId: null },
+    { ...args, reviewBasePublicationId: ID(971) },
+  ]) {
+    const checked = await call({ verb: "validate", ...without });
+    assert.equal(checked.value.valid, false, JSON.stringify(checked.value));
+    const refused = await call({ ...at, ...without });
+    assert.equal(refused.value.code, "validation-failed");
+  }
+  assert.equal(saves.length, 0);
+  const checked = await call({ verb: "validate", ...based });
+  assert.equal(checked.value.valid, true, JSON.stringify(checked.value));
+  const written = await call({ ...at, ...based });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  // No Media names it.
+  assert.deepEqual(
+    (await imagesOf(saves[0])).map(({ box, alt }) => [box, alt]),
+    [[{ x: 0, y: 0, w: 480, h: 360 }, "image"]],
+  );
+  assert.equal(inputs[0].reviewBasePublicationId, publicationId);
+  const head = docs.get(board).headRevisionId;
+  pictures.get(theirs).publicationId = undefined;
+  const later = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(head),
+    expectedRevisionId: head,
+    operations: [{ op: "update", id: "n0", set: { text: "Later" } }],
+  });
+  assert.equal(later.ok, true, JSON.stringify(later.value));
+  assert.equal(Object.hasOwn(inputs[1], "reviewBasePublicationId"), false);
+  // With a text there is no save to base on a publication.
+  const text = await call({
+    verb: "validate",
+    text: "title: A\nwhiteboard: 1\nobjects: []\n",
+    reviewBasePublicationId: publicationId,
+  });
+  assert.equal(text.value.code, "invalid-request");
+});
+
+test("DG-536: a failed Media listing fails the call; it is not a picture without a name", async () => {
+  const { call, board, first, tag, saves, pictures, listings } =
+    await whiteboardWorld();
+  pictures.set(ID(620), { name: "Shot" });
+  listings.fault = new StoreError("capacity-exceeded");
+  const answer = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [{ op: "image", mediaId: ID(620), at: { x: 0, y: 0 } }],
+  });
+  assert.equal(answer.ok, false, JSON.stringify(answer.value));
+  // errors.mjs: a service's capacity-exceeded is a tool's read-budget.
+  assert.equal(answer.value.code, "read-budget");
+  assert.equal(listings.count, 1);
+  assert.equal(saves.length, 0);
+});
+
+test("DG-536 M13: a person who may only read the board's publication, or not at all, writes no image", async () => {
+  const { call, board, first, tag, saves, pictures, published, listings } =
+    await whiteboardWorld();
+  const reader = actorFor(ID(950));
+  pictures.set(ID(620), { name: "Shot" });
+  const operations = [{ op: "image", mediaId: ID(620), at: { x: 0, y: 0 } }];
+  const calls = [
+    { verb: "validate", documentId: board, operations },
+    {
+      verb: "write",
+      documentId: board,
+      etag: tag(first),
+      expectedRevisionId: first,
+      operations,
+    },
+  ];
+  const refuseAll = async () => {
+    for (const args of calls) {
+      const { ok, value } = await call(args, reader);
+      assert.deepEqual([ok, value.code], [false, "not-found"], args.verb);
+    }
+  };
+  await refuseAll();
+  published.set(board, {
+    document: { id: board, kind: "whiteboard", title: "Release board" },
+    publication: { id: ID(960), revisionId: first },
+    snapshot: { root: { yaml: "title: A\nwhiteboard: 1\nobjects: []\n" } },
+  });
+  await refuseAll();
+  assert.deepEqual([saves.length, listings.count], [0, 0]);
 });

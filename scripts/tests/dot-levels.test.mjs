@@ -357,6 +357,33 @@ test("an empty board hugs the area around its origin; an empty diagram hides (G1
   }
 });
 
+test("a box whose dots stop behind it is painted anew at the same place (DG-537)", async () => {
+  const { svg, close } = await paper();
+  try {
+    const clock = manualClock();
+    const painted = [];
+    const p = painter.paintGround(svg, {
+      clock,
+      mask: (rects) => `data:,${painted.push(rects)}`,
+      decode: () => Promise.resolve(),
+    });
+    const box = { x: 0, y: 0, width: 200, height: 100 };
+    for (const rects of [
+      [box],
+      [{ ...box, clear: true }],
+      [{ ...box, clear: true }],
+    ]) {
+      p.boxes(rects);
+      clock.tick(16);
+      await settle();
+    }
+    assert.deepEqual(painted, [[box], [{ ...box, clear: true }]]);
+    p.dispose();
+  } finally {
+    await act(async () => close());
+  }
+});
+
 test("a new mask lands only once decoded, with its place in the same step; a stale one never does", async () => {
   const { svg, close } = await paper();
   try {

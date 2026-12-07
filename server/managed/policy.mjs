@@ -133,23 +133,38 @@ const integer = (value, maximum) =>
   Number.isSafeInteger(value) && value > 0 && value <= maximum;
 const time = (value) => typeof value === "number" && Number.isFinite(value);
 class Denial extends Error {
-  constructor(code) {
+  constructor(code, limit = false) {
     super(code);
     this.name = "PolicyDenial";
     this.code = code;
+    this.limit = limit;
   }
 }
 function requireFact(condition, code = "policy-unavailable") {
   if (!condition) throw new Denial(code);
 }
 /**
+ * One of the closure's size limits (DG-537). The decision is the
+ * `policy-unavailable` of a missing fact, for every caller; only its `failure`
+ * names the limit (`code: "capacity-exceeded"`, the cause of the error
+ * `requireDecision` throws), for a caller that answers for many documents at
+ * once (whiteboard-placements.mjs).
+ */
+function withinLimit(condition) {
+  if (!condition) throw new Denial("policy-unavailable", true);
+}
+/**
  * What failed closed, for the `request-failed` log (DG-61): the error name
- * (`PolicyDenial` for a failed `requireFact`, `TypeError` for a defect) and
- * the policy site. Formats a stack, so only `policy-unavailable` calls it.
+ * (`PolicyDenial` for a failed `requireFact`, `TypeError` for a defect), the
+ * policy site and, for a size limit, its own code. Formats a stack, so only
+ * `policy-unavailable` calls it.
  */
 const failureOf = (error) => ({
   name: typeof error?.name === "string" ? error.name : undefined,
-  site: stackSite(error, "policy.mjs", ["requireFact"]),
+  site: stackSite(error, "policy.mjs", ["requireFact", "withinLimit"]),
+  ...(error instanceof Denial && error.limit
+    ? { code: "capacity-exceeded" }
+    : {}),
 });
 function result(facts, code = "allow") {
   return {
@@ -1381,18 +1396,18 @@ function traverse(
   depth = 0,
   audience = null,
 ) {
-  requireFact(depth <= ctx.limits.maxClosureDepth);
+  withinLimit(depth <= ctx.limits.maxClosureDepth);
   const key = JSON.stringify([documentId, revisionId, scope.kind, scope.id]);
   requireFact(!ctx.active.has(key), "dependency-denied");
   if (ctx.done.has(key)) return;
-  requireFact(++ctx.nodes <= ctx.limits.maxClosureNodes);
+  withinLimit(++ctx.nodes <= ctx.limits.maxClosureNodes);
   const { doc, rev } = revision(ctx, documentId, revisionId);
-  requireFact(
+  withinLimit(
     rev.dependencies.length <= ctx.limits.maxClosureNodes &&
       rev.assetIds.length <= ctx.limits.maxClosureNodes,
   );
   ctx.bytes += rev.byteLength;
-  requireFact(ctx.bytes <= ctx.limits.maxClosureBytes);
+  withinLimit(ctx.bytes <= ctx.limits.maxClosureBytes);
   ctx.active.add(key);
   if (audience) {
     const actual = folderPrincipals(
@@ -1482,6 +1497,12 @@ function traverse(
           snapshot,
           ctx.limits.maxClosureBytes - ctx.bytes,
         );
+        // Null is past what is left, or malformed: only the first is a limit.
+        if (bytes === null)
+          withinLimit(
+            boundedCatalogMetadataBytes(snapshot, Number.MAX_SAFE_INTEGER) ===
+              null,
+          );
         requireFact(bytes !== null);
         ctx.bytes += bytes;
       }
@@ -1543,7 +1564,7 @@ function traverse(
     // its source publication's revision link the same images (DG-139).
     if (!ctx.assetIds.has(id)) ctx.bytes += asset.byteLength;
     ctx.assetIds.add(id);
-    requireFact(ctx.bytes <= ctx.limits.maxClosureBytes);
+    withinLimit(ctx.bytes <= ctx.limits.maxClosureBytes);
   }
   ctx.active.delete(key);
   ctx.done.add(key);

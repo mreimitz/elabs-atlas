@@ -225,6 +225,8 @@ const folderItem = (f) => ({ kind: "folder", id: f.id, folder: f });
 // changes these answers.
 const accepts = (item, drag, known) =>
   ui.folderDropAccepts(ui.explorerDropTarget(item), drag, known);
+/** DG-537: the mark `useItemDrag` adds to an item whose menu offers Move. */
+const movable = (drag) => ({ ...drag, movable: true });
 
 test("a dragged document goes onto a folder item, never onto a catalog item", () => {
   const { a, doc, known } = tree();
@@ -239,22 +241,26 @@ test("a dragged document goes onto a folder item, never onto a catalog item", ()
     id: doc.id,
     name: "Payments",
     currentFolderId: doc.folderId,
+    // DG-537: a whiteboard sizes the dragged row's outline by it.
+    documentKind: "diagram",
   });
   assert.equal(ui.explorerDropTarget(folderItem(a)), a);
-  assert.equal(accepts(folderItem(a), drag, known), true);
+  assert.equal(accepts(folderItem(a), drag, known), false, "not marked");
+  const moved = movable(drag);
+  assert.equal(accepts(folderItem(a), moved, known), true);
   assert.equal(ui.explorerDropTarget(vendorItem), null);
-  assert.equal(accepts(vendorItem, drag, known), false);
+  assert.equal(accepts(vendorItem, moved, known), false);
   const entry = {
     kind: "catalog-entry",
     id: "aws/lambda",
     entry: { name: "aws/lambda", vendor: "aws", slug: "lambda" },
   };
-  assert.equal(accepts(entry, drag, known), false);
+  assert.equal(accepts(entry, moved, known), false);
   // A document is not a drop target either.
   assert.equal(
     accepts(
       { kind: "document", id: doc.id, listing: doc, draft: doc },
-      drag,
+      moved,
       known,
     ),
     false,
@@ -273,21 +279,24 @@ test("a folder is never dropped on itself, its own subtree or where it already i
     name: "A",
     currentFolderId: null,
   });
-  assert.equal(accepts(folderItem(a), drag, known), false);
-  assert.equal(accepts(folderItem(b), drag, known), false);
-  assert.equal(accepts(folderItem(c), drag, known), true);
-  const child = ui.explorerDragItem(folderItem(b));
+  const moved = movable(drag);
+  assert.equal(accepts(folderItem(a), moved, known), false);
+  assert.equal(accepts(folderItem(b), moved, known), false);
+  assert.equal(accepts(folderItem(c), moved, known), true);
+  const child = movable(ui.explorerDragItem(folderItem(b)));
   assert.equal(accepts(folderItem(a), child, known), false);
 });
 
 test("only a drag that started in this page is accepted and dropped", () => {
   const { a, c, doc, known } = tree();
-  const drag = ui.explorerDragItem({
-    kind: "document",
-    id: doc.id,
-    listing: doc,
-    draft: doc,
-  });
+  const drag = movable(
+    ui.explorerDragItem({
+      kind: "document",
+      id: doc.id,
+      listing: doc,
+      draft: doc,
+    }),
+  );
   // 1. A foreign drag has no in-page drag: dragover refuses it and a drop acts on nothing,
   //    even when its payload is a well-formed row of ours.
   assert.equal(accepts(folderItem(a), null, known), false);

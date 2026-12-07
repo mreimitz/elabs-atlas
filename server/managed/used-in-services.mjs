@@ -295,6 +295,7 @@ export function readChecks(c) {
     authors,
     reach,
     publicationReadable,
+    readablePublication,
     readAccess,
     authorizeTarget,
   });

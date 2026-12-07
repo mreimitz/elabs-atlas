@@ -245,6 +245,19 @@ tool. To pick objects in an order of your own, open the Outline panel: `Enter` o
 that object and goes to the canvas, `Shift` `Enter` adds it to the selection or takes it out and
 stays on the entry. An entry of a locked object only shows its lock.
 
+"Add Atlas asset" is in the tool row and in the board's menu (`Shift` `F10` with nothing
+selected); what is chosen goes to the middle of the visible canvas. While one story is selected,
+`Tab` goes to its "Choose scene…" button first and from there to the next object; `Shift` `Tab`
+and `Esc` go back to the story. An object that `Tab` selects outside the view is brought into it.
+
+An image file (DG-536) comes onto the board with "Image from file…" in the same menu: it goes to the
+middle of the visible canvas, or to where the menu was opened with the pointer. `Mod` `V` places an
+image or text from the clipboard at the last pointer position on the canvas, else in the middle. Text
+becomes one text object with its tabs and line breaks, and so do the cells of a spreadsheet; an image
+wins over any other text beside it. In an open text a paste stays with the text. While an image could not be added and nothing is selected, `Tab`
+goes to its "Try again" and "Remove" buttons first and from there to the first object; `Esc`, and
+`Shift` `Tab` on the first button, go back to the canvas.
+
 | Keys                  | Second binding | What it does                                                                                                           |
 | --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `V`                   |                | The Select tool                                                                                                        |
@@ -256,7 +269,7 @@ stays on the entry. An entry of a locked object only shows its lock.
 | `F`                   |                | The Frame tool (drawn around objects, it takes them in)                                                                |
 | `Space`               |                | Hold for the Hand while another tool is on                                                                             |
 | `Enter`               |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
-| `Enter`               | `F2`           | With the Select tool, type the selected object's text (a double-click does too; Esc leaves it)                         |
+| `Enter`               | `F2`           | With the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)       |
 | `←` `→` `↑` `↓`       |                | Move the selection 8 units (with Shift, 1)                                                                             |
 | `Mod` `←` `→` `↑` `↓` |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                           |
 | `Mod` `A`             |                | Select everything that is not locked                                                                                   |
@@ -264,6 +277,7 @@ stays on the entry. An entry of a locked object only shows its lock.
 | `Shift` `Enter`       |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                             |
 | `Esc`                 |                | Cancel a drag, then go back to the Select tool, then clear the selection                                               |
 | `Mod` `D`             |                | Duplicate the selection, 16 units to the side                                                                          |
+| `Mod` `V`             |                | Place an image or text from the clipboard at the pointer, else in the middle                                           |
 | `Delete`              | `Backspace`    | Delete the selection                                                                                                   |
 | `Mod` `G`             |                | Group the selection                                                                                                    |
 | `Mod` `Shift` `G`     |                | Ungroup the selected groups                                                                                            |

@@ -15,7 +15,9 @@ import {
   insertObjects,
   sessionBoard,
   ungroup,
+  updateObjects,
 } from "../../src/spec/whiteboard-edit.mjs";
+import { isMediaId } from "./whiteboard-media.mjs";
 
 /**
  * DG-533 (MCP slice): structured changes to one whiteboard text, applied in
@@ -70,6 +72,30 @@ import {
  *   `id`, or makes a new one (box required).
  * - `{op: "connect", from, to, style?, ref?}`: a new connector on top; an end
  *   is an object ID (or ref), `{object, anchor?}` or `{point: {x, y}}`.
+ *
+ * DG-537 adds `{op: "place", assetId, part?, box? | at?, frameId?, ref?}`: a
+ * placement of a saved document (or, with `part`, of one part of it) on top,
+ * always `resolution: live`. Exactly one of `box` and `at` (`{x, y}`, the
+ * top-left corner; the size is the kind's default, `placementSize`). Whether
+ * the caller may read the document and whether it has the part is checked by
+ * the caller of this module, for `place` and for an `insert` of a placement
+ * alike (`placedSource` names what to check); the kinds it found come back in
+ * as `options.kinds`.
+ *
+ * DG-536 adds `image`, the pictures of the board's own Media (`mediaId` is the
+ * `assetId` of the `media` tool):
+ *
+ * - `{op: "image", mediaId, box? | at?, alt?, frameId?, ref?}`: a new image
+ *   object on top. Exactly one of `box` and `at`; with `at` it is 480x360: the
+ *   server stores no picture's pixel size, so a caller who knows it gives a
+ *   `box`. `alt` defaults to the picture's name, as in the browser.
+ * - `{op: "image", mediaId, replace, alt?}`: shows another picture in the image
+ *   object `replace`, which keeps its ID, box, layer and, without `alt`, its
+ *   alt text. A locked object is refused.
+ *
+ * Whether the board may show the picture is decided by the save that follows,
+ * for every way to write one; `options.alts` holds the alt texts the caller of
+ * this module made from the pictures' names.
  */
 
 /** The most operations one write or validate applies. */
@@ -93,6 +119,8 @@ export const WHITEBOARD_OPERATION_NAMES = Object.freeze([
   "ungroup",
   "frame",
   "connect",
+  "place",
+  "image",
 ]);
 /** The lists an operation adds to. */
 export const WHITEBOARD_LISTS = Object.freeze(["objects", "areas", "steps"]);
@@ -260,6 +288,8 @@ const TYPED_KEYS = {
   ungroup: ["ids"],
   frame: ["id", "title", "box", "members", "ref"],
   connect: ["from", "to", "style", "ref"],
+  place: ["assetId", "part", "box", "at", "frameId", "ref"],
+  image: ["mediaId", "box", "at", "alt", "frameId", "ref", "replace"],
 };
 /** Types `insert` makes; frames, groups and connectors have their own operations. */
 const INSERT_TYPES = OBJECT_TYPES.filter(
@@ -267,6 +297,81 @@ const INSERT_TYPES = OBJECT_TYPES.filter(
 );
 /** The key `text` writes, per type. */
 const TEXT_KEY = { sticky: "text", text: "text", shape: "label" };
+
+/** Default sizes of a placed document by kind, in board units; every other kind is a card. */
+const PLACEMENT_SIZES = Object.freeze({
+  diagram: { w: 480, h: 320 },
+  chart: { w: 720, h: 480 },
+  doc: { w: 360, h: 240 },
+  story: { w: 320, h: 200 },
+  // The box an image fits in: Atlas stores no picture size to take its shape from.
+  image: { w: 480, h: 360 },
+});
+const CARD_SIZE = Object.freeze({ w: 280, h: 96 });
+/** The size a placement of a document of `kind` gets when the caller gives none. */
+export const placementSize = (kind) =>
+  Object.hasOwn(PLACEMENT_SIZES, kind) ? PLACEMENT_SIZES[kind] : CARD_SIZE;
+
+/** Alt text made from a name is at most this many characters. */
+const ALT_MAX = 80;
+/**
+ * The alt text a picture named `name` in the Media gets, as the browser makes it from a name
+ * (`altTextOf`, src/managed/document-assets.ts): without brackets, parentheses, backslashes and
+ * control characters; "image" when nothing is left.
+ */
+export function pictureAlt(name) {
+  const cleaned = [...(name ?? "")]
+    // eslint-disable-next-line no-control-regex -- control characters are removed on purpose.
+    .filter((c) => !/[[\]()\\\u0000-\u001f\u007f-\u009f]/.test(c))
+    .slice(0, ALT_MAX)
+    .join("")
+    .trim();
+  return cleaned || "image";
+}
+
+/**
+ * DG-536: the ID of the picture the operation `op` adds without an `alt`, whose name its caller
+ * looks up; null when there is nothing to look up, or `op` names the picture in a shape the
+ * operation itself refuses.
+ */
+export function unnamedPicture(op) {
+  if (op?.op !== "image" || op.replace !== undefined || op.alt !== undefined)
+    return null;
+  const mediaId =
+    typeof op.mediaId === "string" ? op.mediaId.toLowerCase() : "";
+  return isMediaId(mediaId) ? mediaId : null;
+}
+
+/**
+ * DG-537: the document and part the typed operation `op` places, `{asset,
+ * part}` (part null for the whole document), or null when it places none or
+ * names them in a shape the operation itself refuses.
+ */
+export function placedSource(op) {
+  const source =
+    op?.op === "place"
+      ? { asset: op.assetId, part: op.part }
+      : op?.op === "insert" && op.type === "placement"
+        ? { asset: op.style?.asset, part: op.style?.part }
+        : null;
+  return typeof source?.asset === "string"
+    ? { asset: source.asset, part: source.part ?? null }
+    : null;
+}
+
+/** Refuses an operation that does not give exactly one of `box` and a well-formed `at`. */
+function requirePlace(op) {
+  if ((op.box === undefined) === (op.at === undefined))
+    refuse("bad-argument", "Give exactly one of box or at.");
+  if (
+    op.at !== undefined &&
+    (!isPlainObject(op.at) ||
+      Object.keys(op.at).sort().join() !== "x,y" ||
+      !Number.isFinite(op.at.x) ||
+      !Number.isFinite(op.at.y))
+  )
+    refuse("bad-argument", "at must be {x, y}, the top-left corner.");
+}
 
 /** Remembers every ID an `item` of the call declares (a layout's cells too). */
 const see = (call, item) => {
@@ -345,6 +450,83 @@ function typed(name, text, op, call) {
       });
       break;
     }
+    case "place": {
+      if (typeof op.assetId !== "string" || op.assetId === "")
+        refuse("bad-argument", "assetId must be a document's ID.");
+      if (op.part != null && (typeof op.part !== "string" || op.part === ""))
+        refuse("bad-argument", "part must be a story scene's key.");
+      requirePlace(op);
+      const asset = op.assetId.toLowerCase();
+      result = insertObjects(
+        text,
+        [
+          {
+            type: "placement",
+            asset,
+            ...(op.part == null ? {} : { part: op.part }),
+            resolution: "live",
+            box: op.box ?? {
+              ...op.at,
+              ...placementSize(call.kinds.get(asset)),
+            },
+          },
+        ],
+        {
+          ...options,
+          ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),
+        },
+      );
+      break;
+    }
+    case "image": {
+      const media =
+        typeof op.mediaId === "string" ? op.mediaId.toLowerCase() : null;
+      if (!isMediaId(media))
+        refuse(
+          "bad-argument",
+          "mediaId must be a picture's assetId, as the media tool answers it.",
+        );
+      if (op.alt !== undefined && typeof op.alt !== "string")
+        refuse("bad-argument", "alt must be text.");
+      if (op.replace !== undefined) {
+        for (const key of ["box", "at", "frameId", "ref"])
+          if (op[key] !== undefined)
+            refuse(
+              "bad-argument",
+              `replace keeps the object where it is; leave ${key} out.`,
+            );
+        const id = requireId(named(op.replace));
+        const board = sessionBoard(text, call.session);
+        if (!board.ok) refuse(board.reason, board.detail);
+        const objects = board.value?.objects;
+        const object = Array.isArray(objects)
+          ? objects.find((o) => o?.id === id)
+          : undefined;
+        if (object && object.type !== "image")
+          refuse("wrong-type", `"${id}" is not an image object.`);
+        const alt = op.alt === undefined ? {} : { alt: op.alt };
+        // An unknown ID is the command's own not-found.
+        result = updateObjects(text, [{ id, set: { media, ...alt } }], options);
+        break;
+      }
+      requirePlace(op);
+      result = insertObjects(
+        text,
+        [
+          {
+            type: "image",
+            media,
+            box: op.box ?? { ...op.at, ...placementSize("image") },
+            alt: op.alt ?? call.alts.get(media) ?? pictureAlt(),
+          },
+        ],
+        {
+          ...options,
+          ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),
+        },
+      );
+      break;
+    }
     case "arrange":
       if (!ARRANGE_TARGETS.includes(op.to))
         refuse(
@@ -411,7 +593,8 @@ function typed(name, text, op, call) {
   if (!result.ok) refuse(result.reason, result.detail);
   // What the operation made: ungroup's ids are released members, an existing frame's its own.
   const made =
-    ["insert", "connect", "group"].includes(name) ||
+    ["insert", "connect", "group", "place"].includes(name) ||
+    (name === "image" && op.replace === undefined) ||
     (name === "frame" && op.id === undefined)
       ? (result.ids ?? [])
       : [];
@@ -431,7 +614,9 @@ function typed(name, text, op, call) {
  * `options.avoidIds`: IDs no new object of a typed operation receives, nor a
  * lower number with the same prefix (getRevision's `highestRetiredIds`). An ID
  * the caller writes itself (`add`) is checked against the board's whole history
- * by the save that follows, not here. `options.session`: the edit session to use, whose `reads`
+ * by the save that follows, not here. `options.kinds`: the placed documents' kinds by ID, for the
+ * default size of `place` with `at`. `options.alts`: the alt texts of the pictures
+ * `image` adds without one, by ID. `options.session`: the edit session to use, whose `reads`
  * and `characters` then tell how often and how much the call read again (tests).
  */
 export function applyWhiteboardOperations(text, operations, options = {}) {
@@ -472,6 +657,8 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
   );
   const call = {
     refs: new Map(),
+    kinds: options.kinds ?? new Map(),
+    alts: options.alts ?? new Map(),
     seen: declaredIds(first),
     // The call's refs too, the later ones included: no new ID may equal one.
     avoidIds: [

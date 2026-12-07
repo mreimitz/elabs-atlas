@@ -691,7 +691,8 @@ export function mcpAdapter({
       !hasMethods(templateImports, TEMPLATE_IMPORT_METHODS)) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
-    (whiteboards !== undefined && !hasMethods(whiteboards, ["resolve"])) ||
+    (whiteboards !== undefined &&
+      !hasMethods(whiteboards, ["resolve", "sources"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
     (skills !== undefined &&

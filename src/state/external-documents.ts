@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { createStore } from "./create-store";
+import { stopUploads } from "./document-uploads";
 import { isManagedPath } from "./managed-path";
 
 export interface ExternalDocument {
@@ -69,6 +70,7 @@ export function dropExternalTab(path: string): void {
  * be saved, and must not hold up opening another document), and its tab leaves the strip.
  */
 export function forgetExternalDocument(path: string): void {
+  stopUploads(path);
   externalActionsFor(path)?.discard(path);
   dropExternalTab(path);
   updateExternalDocument(path, {

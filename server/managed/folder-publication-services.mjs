@@ -1776,8 +1776,8 @@ export function createFolderPublicationServices(config) {
             revision,
             audit: docAudit,
           });
-      // A Markdown document's pictures go into its copy's Media.
-      if (assetKind(item.kind)?.references === "follow" && r.assetIds.length) {
+      // A Markdown document's or a whiteboard's pictures go into its copy's Media.
+      if (assetKind(item.kind)?.ownedMedia && r.assetIds.length) {
         const filed = new Set(
           (
             await tx.documentMedia.items(

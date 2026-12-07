@@ -1559,6 +1559,39 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     sql132,
     /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
   );
+  // DG-537: migration 135, the newest edge kind CHECK, admits every stored
+  // kind (a whiteboard can place each of them; a component is stored as a
+  // diagram and the catalog is no placement), and widens no other list.
+  const sql135 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/135-whiteboard-placements.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql135, /^-- rollback: add-only\n/);
+  const kinds135 = [
+    ...sql135.matchAll(/ADD CONSTRAINT (\w+) CHECK \(kind IN \(([^)]*)\)\)/g),
+  ];
+  assert.deepEqual(
+    kinds135.map((m) => m[1]),
+    ["reference_edges_kind_check"],
+  );
+  assert.deepEqual(
+    kinds135[0][2]
+      .split(",")
+      .map((v) => v.trim().replace(/^'|'$/g, ""))
+      .sort(),
+    KNOWN.filter((k) => k !== "component" && k !== "catalog").sort(),
+  );
+  // One row per placement: the object's ID is part of the key, '' for a pin.
+  assert.match(sql135, /ADD COLUMN source_object_id text NOT NULL DEFAULT ''/);
+  assert.match(
+    sql135,
+    /PRIMARY KEY \(source_document_id, role, target_document_id, source_object_id\)/,
+  );
+  assert.match(sql135, /'rect','scene','part'\)/);
+  assert.doesNotMatch(sql135, /DROP COLUMN|UPDATE public|GRANT /);
 });
 
 // DG-554: the registry's byte limit for a chart is the chart format's own, so a chart the

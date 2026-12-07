@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-07T14:15:06Z"
-status: "planned"
+timestamp: "2026-12-07T17:40:00Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -23,16 +23,20 @@ Boards earn their place in Atlas by reusing governed content rather than screens
 
 - [ ] Add Atlas asset through the shared reference picker; Explorer drops and pasted Atlas links use the same governed insert path in board coordinates
 - [ ] Fixed-size placements load previews in visible batches with deduplicated source reads; layout stays stable when a preview or new source version arrives
+- [x] Charts and single story scenes can be placed; a scene shows a flat picture of that scene, never a player
 - [ ] Live and approved resolution per placement; multiple placements and excerpts of one source
 - [ ] A reader without source access sees a placeholder, and no title, preview, search hit or MCP read reveals derived protected content
 - [ ] Open asset opens the source when the reader may; existing picker callers still work
-- [ ] Placement edges recorded at save in the part-level reference table of DG-533, so that Used in can list them
+- [x] Placement edges recorded at save in the part-level reference table of DG-533, so that Used in can list them
 - [ ] MCP: place by asset and part ID at coordinates or a layout cell; read returns placement resolution and access state
 - [ ] Craft review: a named reviewer checks tiles, loading, placeholder and the picker against the mocks in Light and Dark before READY
 
 ## Scope
 
-- Asset placement through the shared picker, Explorer drags and pasted Atlas links; readable previews for diagrams, illustrations, document excerpts and images; Story covers and typed cards; live and approved resolution; placeholders; Open asset; MCP placement.
+- Asset placement through the shared picker, Explorer drags and pasted Atlas links; readable previews for diagrams, charts, illustrations, document excerpts, images and single story scenes; Story covers and typed cards; live and approved resolution; placeholders; Open asset; MCP placement.
+
+- **First part, needed for rc.5 (owner 2026-12-07):** picker, Explorer drag, real previews, the access rule and MCP placement, for charts, diagrams, documents, stories, single scenes and images. A placement shows the latest version the reader may see.
+- **Second part, after rc.5:** pasted Atlas links and the choice between latest and approved version (browser and MCP). The item stays open for it.
 
 ## Dependencies
 
@@ -66,7 +70,7 @@ experience-engineer for tiles and drops; platform-engineer for resolution, acces
 ## Proposed defaults
 
 - Flat previews only: no recursive board or Story players inside a tile. A board placed on a board shows its cover and title as a typed card.
-- Default tile sizes in board units: diagram and illustration 480×320, document excerpt 360×240, image at its aspect within 480×360, Story cover 320×200, typed card 280×96.
+- Default tile sizes in board units: chart 720×480, diagram and illustration 480×320, document excerpt 360×240, image at its aspect within 480×360, Story cover 320×200, typed card 280×96.
 - Previews load for tiles within one viewport of the visible area, at most 6 requests in flight, one request per distinct source and revision.
 - New placements are live; "Use approved version" is a per-tile choice.
 
@@ -93,11 +97,12 @@ Extra fixtures: `src-diagram`, `src-doc`, `src-image`, `src-story` in a folder A
 | A9 | `wb-placed`, then `src-image` is moved to trash | Author | Reload | The tile shows "This item is no longer available." and keeps its box; "Remove" deletes the placement | Walk |
 | A10 | `wb-placed` | Author; Reader | "Open asset" on an accessible and on the restricted tile | Opens the source; on the restricted tile the action is absent | Walk |
 | A11 ◆ | `wb-small` | Author in two pages | Page 2 saves; page 1 places an asset | Conflict banner; "Keep mine" stores one placement | Walk |
-| A12 | `wb-small` | Author's key; Reader's key | `place` with `assetId`, `part`, `resolution`, `box`; repeat with the same retry key; `place` naming `src-restricted` with Reader's key and with a key of an author who cannot read it | One placement after the repeat; Reader refused; the author who cannot read the source is refused with the same not-found as for a missing asset | DB suite |
+| A12 | `wb-small` | Author's key; Reader's key | `place` with `assetId`, `part`, `box` (second part: also `resolution`); repeat with the same retry key; `place` naming `src-restricted` with Reader's key and with a key of an author who cannot read it | One placement after the repeat; Reader refused; the author who cannot read the source is refused with the same not-found as for a missing asset | DB suite |
 | A13 | `wb-placed` | n/a | Read `reference_edges` after the save | One edge per placement with its part target | DB suite |
-| A14 | `wb-placed` | Reader at 390×844 | Open the board | Tiles readable; tapping an accessible tile offers "Open asset"; placeholder as on desktop | Walk, phone part |
+| A14 | `wb-placed` | Reader at 390×844 | Open the board | Tiles readable; tapping an accessible tile offers "Open asset"; the placeholder is the lock on its hatching, with its sentence once the tile is large enough on screen | Walk, phone part |
 | A15 | the eight existing picker callers | Author | Run their walk steps | All pass unchanged; their kind list has not grown | Existing walk steps named above |
 | A16 | `wb-representative` | Author | Scripted pan across 20 tiles | Frame-interval threshold of DG-532 met while previews arrive | `whiteboard-timing.mjs` |
+| A17 | `wb-small`, a story with two scenes, a line chart and a combined chart | Author | Drag the story to the board and use "Choose scene…" on its tile; add another scene with "Add Atlas asset"; place both charts | Each scene tile shows that scene as a flat picture without playback controls; each chart tile is 720×480 and has the colours of the chart's own page in the same theme | Walk; hosted comparison of tile and page |
 
 - Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.
 - The log of A6 to A8 is searched for the restricted title and finds nothing.
@@ -106,7 +111,7 @@ Proof needed: walk step `whiteboardPlacementWalk`, DB suite `managed-whiteboard-
 
 ## MCP slice
 
-- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, `resolution`: live or approved, and either `box`, `at` or `cell`: `{layoutId, cellId}` once [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md) has landed), `update` on a placement (`box`, `resolution`), `remove`.
+- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, and either `box`, `at` or `cell`: `{layoutId, cellId}` once [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md) has landed), `update` on a placement (`box`), `remove`. For rc.5 a placement is always live; the second part adds an optional `resolution` (live or approved) to `place` and `update` without changing the calls that leave it out.
 - **`read`** answers each placement with `assetId`, `part`, `resolution`, `resolvedRevisionId`, `access`; for `restricted` only `id`, `box` and `access`.
 - **A caller who cannot read the source cannot place it:** same not-found as for a missing asset, so placement is not an existence oracle.
 - **Docs rows:** operation, the access states and the negative cases in `docs/managed-mcp.md`, regenerated.
@@ -125,13 +130,13 @@ Tokens, components, save states and the base keyboard map are those of [DG-534](
 
 | State | What shows |
 | --- | --- |
-| Loading | Surface-colored tile of the final size with the kind icon and the asset's title; a thin progress line at the top edge |
-| Ready | The preview fitted inside the tile; a title bar under it with the kind icon and name; on hover or focus an "Open asset" button at the top right |
+| Loading | A soft area of the final size, without an outline, with the kind icon and the asset's title; a thin progress line at the top edge |
+| Ready | The content directly on the board, filling its box: no card, outline or title bar. A document shows its title above its text. On hover or focus an "Open asset" button at the top right |
 | Partial | Text of a document excerpt shows before its pictures; missing pictures are grey blocks of the right size |
-| Error | The tile with a warning icon, "This preview could not be loaded." and "Try again" |
+| Error | A soft area with a warning icon, the asset's title, "This preview could not be loaded." and "Try again" |
 | Updated | When a live source changes while the board is open, the preview swaps without moving anything; no toast |
-| Approved | A small "Approved version" mark in the title bar |
-| Restricted | A hatched surface tile with a lock icon and "You do not have access to this item." No title, no kind, no preview |
+| Approved | A small "Approved version" mark beside the kind on a typed card; its place on a tile with a preview is open and comes with the approved-version choice |
+| Restricted | A hatched surface tile with a lock icon and "You do not have access to this item."; too small on screen for words, only the lock. No title, no kind, no preview |
 | Missing | "This item is no longer available." with "Remove" for authors |
 | Read-only board | Tiles as above; no resize handles |
 

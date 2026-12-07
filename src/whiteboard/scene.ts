@@ -17,6 +17,7 @@ import {
   type WhiteboardBoard,
   type WhiteboardObject,
 } from "../spec/whiteboard-source.mjs";
+import type { TileSource } from "./tiles/tile-model";
 
 /** The stroke (and text) colour of a colour role, as a CSS value of theme tokens. */
 export function roleStroke(role: string): string {
@@ -48,6 +49,17 @@ export function roleFill(role: string): string {
   return `color-mix(in oklab, ${roleStroke(role)} ${share}%, var(--card))`;
 }
 
+/**
+ * A frame's area: soft and without an outline (owner, 2026-12-07). Every frame has a gray tint that
+ * is seen on the paper; a colour goes on top of it, because a pale one alone is not.
+ */
+export function frameFill(role: string): string {
+  const [family] = splitRole(role);
+  const plain = family === "neutral" || family === "ink";
+  const gray = `color-mix(in oklab, ${plain ? roleStroke(role) : "var(--muted-foreground)"} 5%, transparent)`;
+  return plain ? gray : `color-mix(in oklab, ${roleStroke(role)} 10%, ${gray})`;
+}
+
 function splitRole(role: string): [string, number] {
   const match = /^(ink|accent|note)-([1-6])$/.exec(role);
   if (match) return [match[1] as string, Number(match[2])];
@@ -62,7 +74,6 @@ export type SceneItem =
       id: string;
       box: Rect;
       title: string;
-      stroke: string;
       fill: string;
     }
   | {
@@ -115,6 +126,8 @@ export type SceneItem =
       id: string;
       box: Rect;
       label: string;
+      /** DG-537: what the tile shows where the board's previews are loaded (`tiles/`). */
+      source: TileSource;
     };
 
 export interface Scene {
@@ -178,8 +191,7 @@ function itemOf(
         id: object.id,
         box: object.box,
         title: object.title,
-        stroke: roleStroke(object.color),
-        fill: `color-mix(in oklab, ${roleFill(object.color)} 45%, transparent)`,
+        fill: frameFill(object.color),
       };
     case "layout":
       return {
@@ -261,6 +273,7 @@ function itemOf(
         id: object.id,
         box: object.box,
         label: object.alt,
+        source: { type: "image", media: object.media },
       };
     case "placement":
       return {
@@ -268,6 +281,12 @@ function itemOf(
         id: object.id,
         box: object.box,
         label: object.part ? `${object.asset} · ${object.part}` : object.asset,
+        source: {
+          type: "placement",
+          asset: object.asset,
+          part: object.part,
+          resolution: object.resolution,
+        },
       };
     case "group":
       return null;

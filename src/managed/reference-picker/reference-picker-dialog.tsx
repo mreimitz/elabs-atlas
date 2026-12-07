@@ -92,7 +92,7 @@ import {
   useKnownFolders,
   useManagedNav,
 } from "../store";
-import { ChoosePreview } from "./choose-preview";
+import { ChoosePreview, type SceneChoice } from "./choose-preview";
 import {
   boundProducts,
   catalogPick,
@@ -119,6 +119,7 @@ import {
   withProductCatalog,
   type ChooseRule,
   type ChosenPick,
+  type WsPick,
   type DirectiveSpec,
   type EmbedForm,
   type KindFilter,
@@ -236,7 +237,24 @@ export interface BlankEntry {
 /** A choose-only picker: what it offers, its title, and where the chosen document goes. */
 export interface ChooseOptions extends ChooseRule {
   title?: string;
-  onChoose: (pick: ChosenPick) => void;
+  /** DG-537: the caller's own words; each one left out is `CHOOSE_LABELS`'s. */
+  labels?: { description?: string; search?: string; choose?: string };
+  /**
+   * DG-537: a document found in the search modal becomes the choice, with its preview and the
+   * focus on the confirming button, instead of being chosen at once.
+   */
+  review?: boolean;
+  /** DG-537: a story offers itself whole or one of its scenes; the answer's second value. */
+  scenes?: boolean;
+  /**
+   * DG-537: only the scene of this story is chosen: nothing else is offered, and the choice
+   * starts at `scene` (null: the whole story). With `scenes`.
+   */
+  story?: { pick: WsPick; scene: string | null };
+  /** DG-537: a document became the choice; nothing is confirmed yet. */
+  onSelect?: (pick: ChosenPick) => void;
+  /** `scene` is the chosen scene's id with `scenes`; null is the whole document. */
+  onChoose: (pick: ChosenPick, scene: string | null) => void;
 }
 
 /** A section's icon: Recent's, a locked folder's, and each side bar area's own. */
@@ -538,6 +556,9 @@ export function ReferencePickerPanel({
   identity,
   onPicked,
   onChooseNow,
+  onFound,
+  searchLabel: ownSearchLabel,
+  scenes,
   slide = false,
 }: {
   /** The document being edited; never offered. */
@@ -562,6 +583,12 @@ export function ReferencePickerPanel({
   onChosen?: (pick: ChosenPick | null) => void;
   /** DG-485: a choose-only panel's document chosen in the search modal: chosen now. */
   onChooseNow?: (pick: ChosenPick) => void;
+  /** DG-537: without `onChooseNow`, the document found in the search modal is now the choice. */
+  onFound?: () => void;
+  /** DG-537: a choose-only panel's own name for its search field. */
+  searchLabel?: string;
+  /** DG-537: a choose-only panel's scene of the chosen story (null: the whole story). */
+  scenes?: SceneChoice;
   /**
    * DG-285 (RS-24): a narrow holder shows one step at a time: the list (`choose`), then the
    * preview and settings (`configure`). Both stay mounted, so the query, the open folders and
@@ -971,7 +998,9 @@ export function ReferencePickerPanel({
     const part = rows.picks.get(id);
     if (part) select(part);
   };
-  const searchLabel = rule ? CHOOSE_LABELS.search : t.search;
+  const searchLabel = rule
+    ? (ownSearchLabel ?? CHOOSE_LABELS.search)
+    : t.search;
   // DG-485: the views whose question the search modal answers (insert mode): every workspace
   // view of the insert picker and of an unlocked choose-only one. The catalog and icon views
   // and an identity picker search on here (catalog entries are no
@@ -995,7 +1024,10 @@ export function ReferencePickerPanel({
     if (!found) return;
     if (rule) {
       if (onChooseNow) onChooseNow(found.pick);
-      else select(found.pick);
+      else {
+        select(found.pick);
+        onFound?.();
+      }
       return;
     }
     setPick(found.pick);
@@ -1206,7 +1238,7 @@ export function ReferencePickerPanel({
         >
           {rule ? (
             chosen ? (
-              <ChoosePreview pick={chosen} />
+              <ChoosePreview pick={chosen} scenes={scenes} />
             ) : (
               <StatePanel kind="empty" title={t.nothingChosen} />
             )
@@ -1231,6 +1263,7 @@ export function ReferencePickerDialog({
   open,
   selfId,
   onClose,
+  onCloseAutoFocus,
   onInsert,
   choose,
   chooseReference,
@@ -1240,6 +1273,11 @@ export function ReferencePickerDialog({
   /** The document being edited; never offered. */
   selfId: string | null;
   onClose: () => void;
+  /**
+   * DG-537: where the focus goes once the dialog has closed (`preventDefault` and focus). Left to
+   * itself the dialog gives it to its trigger, and this one has none.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
   /** DG-224: inserting into a presentation's slide: a diagram offers "How it appears". */
   slide?: boolean;
 } & (
@@ -1267,7 +1305,7 @@ export function ReferencePickerDialog({
   const narrow = useIsMobile(REFERENCE_STEPS_BELOW_PX);
   const [step, setStep] = useState<PickerStep>("choose");
   const [pickState, setPickState] = useState({ icons: false, picked: false });
-  const stepped = narrow && !pickState.icons;
+  const stepped = narrow && !pickState.icons && !choose?.story;
   const content = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const goTo = (next: PickerStep) => {
@@ -1292,6 +1330,35 @@ export function ReferencePickerDialog({
     target?.focus();
   }, [step]);
   const [part, setPart] = useState<PartPick | null>(null);
+  // DG-537: the scene chosen of one story; another story starts whole again.
+  const story = choose?.story;
+  const [sceneOf, setSceneOf] = useState<{
+    id: string;
+    scene: string | null;
+  } | null>(null);
+  const picked = story?.pick ?? chosen;
+  const pickedId = picked?.source === "ws" ? picked.documentId : null;
+  const scene =
+    sceneOf && sceneOf.id === pickedId ? sceneOf.scene : (story?.scene ?? null);
+  const scenes: SceneChoice | undefined = choose?.scenes
+    ? {
+        scene,
+        onScene: (next) =>
+          setSceneOf(pickedId ? { id: pickedId, scene: next } : null),
+      }
+    : undefined;
+  // DG-537 (`review`): after the search modal has gone and handed the focus back, the button that
+  // confirms takes it: Enter confirms what was found.
+  const [found, setFound] = useState(0);
+  useEffect(() => {
+    if (found === 0) return;
+    const timer = setTimeout(() =>
+      content.current
+        ?.querySelector<HTMLElement>('[data-slot="reference-choose"]')
+        ?.focus(),
+    );
+    return () => clearTimeout(timer);
+  }, [found]);
   // The folders opened in the tree stay open the next time the dialog opens.
   const [expanded, setExpanded] = useState<string[]>(PICKER_OPEN_SECTIONS);
   const t = PICKER_LABELS;
@@ -1302,6 +1369,8 @@ export function ReferencePickerDialog({
     setIcon(null);
     setStep("choose");
     setPart(null);
+    setSceneOf(null);
+    setFound(0);
     onClose();
   };
   const insertSpec = (spec: DirectiveSpec) => {
@@ -1315,8 +1384,8 @@ export function ReferencePickerDialog({
     if (choice) insertSpec(choice);
   };
   const confirm = () => {
-    if (!chosen || !choose) return;
-    choose.onChoose(chosen);
+    if (!picked || !choose) return;
+    choose.onChoose(picked, scene);
     close();
   };
   // DG-286: the chosen part goes to the caller as the element's identity.
@@ -1329,6 +1398,7 @@ export function ReferencePickerDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         ref={content}
         className={cn(
           WIDE_DIALOG_CLASS,
@@ -1351,46 +1421,70 @@ export function ReferencePickerDialog({
           </DialogTitle>
           <DialogDescription>
             {choose
-              ? choose.scope
-                ? CHOOSE_LABELS.scopedDescription
-                : CHOOSE_LABELS.description
+              ? (choose.labels?.description ??
+                (choose.scope
+                  ? CHOOSE_LABELS.scopedDescription
+                  : CHOOSE_LABELS.description))
               : chooseReference
                 ? CHOOSE_REFERENCE_LABELS.description
                 : t.description}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
-          <ReferencePickerPanel
-            selfId={selfId}
-            onChoice={setChoice}
-            expandedIds={expanded}
-            onExpandedChange={setExpanded}
-            onPickState={setPickState}
-            {...(stepped ? { step } : {})}
-            {...(choose
-              ? {
-                  choose,
-                  onChosen: setChosen,
-                  onChooseNow: (pick: ChosenPick) => {
-                    choose.onChoose(pick);
-                    close();
-                  },
-                }
-              : chooseReference
+          {story ? (
+            <div
+              className="flex min-h-0 flex-1 flex-col"
+              data-slot="reference-step-configure"
+            >
+              <ChoosePreview pick={story.pick} scenes={scenes} />
+            </div>
+          ) : (
+            <ReferencePickerPanel
+              selfId={selfId}
+              onChoice={setChoice}
+              expandedIds={expanded}
+              onExpandedChange={setExpanded}
+              onPickState={setPickState}
+              {...(stepped ? { step } : {})}
+              {...(choose
                 ? {
-                    identity: {
-                      blank: chooseReference.blank && {
-                        ...chooseReference.blank,
-                        onChoose: () => {
-                          chooseReference.blank?.onChoose();
-                          close();
+                    choose,
+                    onChosen: (pick: ChosenPick | null) => {
+                      setChosen(pick);
+                      if (pick) choose.onSelect?.(pick);
+                    },
+                    scenes,
+                    searchLabel: choose.labels?.search,
+                    ...(choose.review
+                      ? {
+                          onFound: () => {
+                            if (narrow) setStep("configure");
+                            setFound((n) => n + 1);
+                          },
+                        }
+                      : {
+                          onChooseNow: (pick: ChosenPick) => {
+                            choose.onChoose(pick, null);
+                            close();
+                          },
+                        }),
+                  }
+                : chooseReference
+                  ? {
+                      identity: {
+                        blank: chooseReference.blank && {
+                          ...chooseReference.blank,
+                          onChoose: () => {
+                            chooseReference.blank?.onChoose();
+                            close();
+                          },
                         },
                       },
-                    },
-                    onPicked: setPart,
-                  }
-                : { onUse: insertSpec, onIcon: setIcon, slide })}
-          />
+                      onPicked: setPart,
+                    }
+                  : { onUse: insertSpec, onIcon: setIcon, slide })}
+            />
+          )}
         </DialogBody>
         <DialogFooter>
           {icon ? (
@@ -1436,10 +1530,10 @@ export function ReferencePickerDialog({
             <Button
               type="button"
               onClick={confirm}
-              disabled={!chosen}
+              disabled={!picked}
               data-slot="reference-choose"
             >
-              {CHOOSE_LABELS.choose}
+              {choose.labels?.choose ?? CHOOSE_LABELS.choose}
             </Button>
           ) : chooseReference ? (
             <Button

@@ -28,6 +28,7 @@
  */
 import {
   memo,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -51,7 +52,17 @@ import { useAssetBarSlot } from "../shell/asset-bar-slot";
 import { WithTooltip } from "../shell/with-tooltip";
 import { BOARD_INK } from "./board-style";
 import { EDITOR_LABELS } from "./editor/editor-labels";
-import { outlineTree, type OutlineEntry } from "./outline-tree";
+import {
+  outlineTree,
+  type OutlineEntry,
+  type OutlineTileNames,
+} from "./outline-tree";
+import {
+  BoardTilesContext,
+  tileSourceOf,
+  useBoardTiles,
+  useTilesVersion,
+} from "./tiles/tiles-context";
 
 // ── Open or closed, for the session ───────────────────────────────────────────────────
 
@@ -183,6 +194,36 @@ function useNarrow(panel: { current: HTMLElement | null }): boolean {
   return narrow;
 }
 
+/**
+ * DG-537: the names of the board's tiles while the outline is open. It asks for the sources that
+ * are not near the viewport too; a new answer gives a new function, so the list is built again.
+ */
+function useTileNames(
+  board: WhiteboardBoard | null,
+): OutlineTileNames | undefined {
+  const loader = useContext(BoardTilesContext)?.loader;
+  const tiles = useBoardTiles();
+  const version = useTilesVersion(board !== null);
+  useEffect(() => {
+    if (!loader || !board) return;
+    for (const object of board.objects) {
+      const source = tileSourceOf(object);
+      if (source) loader.identify(object.id, source);
+    }
+  }, [loader, board]);
+  return useMemo(() => {
+    if (!tiles || !loader) return undefined;
+    return (object) => {
+      const name = tiles.nameOf(object);
+      const source = tileSourceOf(object);
+      if (name === null || source === null) return null;
+      const { status } = loader.view(source);
+      return { name, drawn: status !== "restricted" && status !== "missing" };
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `version`: the names it reads
+  }, [tiles, loader, version]);
+}
+
 export interface WhiteboardOutlineProps {
   /** The board the outline lists; null lists nothing. */
   readonly board: WhiteboardBoard | null;
@@ -211,9 +252,10 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
   const phone = useNarrow(panel);
   useDetailsCloseOutline(boardKey);
   // Built only while open: a closed outline costs an edit nothing.
+  const names = useTileNames(open ? board : null);
   const entries = useMemo(
-    () => (open && board ? outlineTree(board) : []),
-    [open, board],
+    () => (open && board ? outlineTree(board, names) : []),
+    [open, board, names],
   );
   const current = useMemo(() => new Set(selection), [selection]);
   const pick = (id: string) => {

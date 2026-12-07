@@ -25,8 +25,9 @@ export const DROP_HIGHLIGHT =
 /**
  * Whether a folder target takes a dragged item (`useFolderDrop`'s rule, kept pure so tests pin
  * the runtime path): `null` takes nothing; no item (a drag that did not start in this page, whose
- * `currentDrag()` is null) is not taken; otherwise never onto itself, its own subtree or where
- * it already is (`dropAllowed`).
+ * `currentDrag()` is null) is not taken, nor is a row this person may not move (DG-537: it is
+ * dragged to be placed on a whiteboard); otherwise never onto itself, its own subtree or where it
+ * already is (`dropAllowed`).
  */
 export function folderDropAccepts(
   folder: ManagedFolder | null,
@@ -71,8 +72,8 @@ export function droppingFiles(data: Pick<DataTransfer, "types">): boolean {
 /**
  * A folder row as a drop target, like the removed local tree's folders: it highlights while a row that
  * could go here is over it, and a drop hands that row to `actions.drop`. A drop onto itself, a
- * descendant or the row's current parent is ignored, as is a drag that did not start in this
- * page; `null` accepts nothing.
+ * descendant or the row's current parent is ignored, as is a row this person may not move and a
+ * drag that did not start in this page; `null` accepts nothing.
  */
 export function useFolderDrop(
   folder: ManagedFolder | null,

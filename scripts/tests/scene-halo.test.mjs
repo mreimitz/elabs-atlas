@@ -43,12 +43,22 @@ test("sceneHaloRects gives a box per item: frame, member, connector and stroke",
     ],
   };
   assert.deepEqual(sceneHaloRects(scene), [
-    { x: 0, y: 0, width: 300, height: 200 },
+    { x: 0, y: 0, width: 300, height: 200, clear: true },
     { x: 400, y: 10, width: 50, height: 60 },
     { x: 10, y: 5, width: 80, height: 35 },
     { x: -20, y: -9, width: 25, height: 39 },
   ]);
   assert.deepEqual(sceneHaloRects({ ...scene, items: [] }), []);
+});
+
+test("the dots stop at what has no ground of its own: frames, text and placed content (DG-537)", () => {
+  const box = { x: 0, y: 0, w: 30, h: 20 };
+  const cleared = (kind) =>
+    sceneHaloRects({ items: [{ kind, id: "a", box }] })[0].clear === true;
+  for (const kind of ["frame", "text", "placeholder"])
+    assert.ok(cleared(kind), kind);
+  for (const kind of ["sticky", "shape", "layout"])
+    assert.ok(!cleared(kind), kind);
 });
 
 test("a stroke of 200,000 points has its box, for the paper and for the scene's bounds", () => {

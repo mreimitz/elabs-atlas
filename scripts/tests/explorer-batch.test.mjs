@@ -308,6 +308,9 @@ test("a batch action is offered only when every item offers the single one", () 
   // A library entry the person only reads moves nowhere.
   const read = { ...own, draft: null };
   assert.equal(ui.batchOffer([own, read], all).move, null);
+  // Nor does a colleague's draft the person only reads (DG-537: a drag carries who may move).
+  const reading = DOCUMENT_ITEM({ ...fixture.colleagues, canEdit: false });
+  assert.equal(ui.batchOffer([own, reading], all).move, null);
 });
 
 test("batch Move offers only the destinations every item may go to", () => {
@@ -530,12 +533,14 @@ test("a dragged selection drops only where every item may go", () => {
     id: fixture.own.id,
     name: "Accounts",
     currentFolderId: team.id,
+    movable: true,
   };
   const moving = {
     kind: "folder",
     id: mine.id,
     name: "Payments",
     currentFolderId: team.id,
+    movable: true,
   };
   ui.setDragging(doc, [doc, moving]);
   assert.deepEqual(ui.currentDragGroup(), [doc, moving]);

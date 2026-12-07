@@ -194,7 +194,10 @@ export function paintGround(
     },
     boxes(next) {
       const nextKey = next
-        .map((r) => `${r.x},${r.y},${r.width},${r.height}`)
+        .map(
+          (r) =>
+            `${r.x},${r.y},${r.width},${r.height}${r.clear ? ",clear" : ""}`,
+        )
         .join(";");
       if (nextKey === key) return;
       key = nextKey;

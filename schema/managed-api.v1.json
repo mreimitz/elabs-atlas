@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.73.0",
+    "version": "1.75.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -10634,7 +10634,7 @@
       "post": {
         "operationId": "uploadMedia",
         "summary": "upload Media picture",
-        "description": "DG-157: files one picture into the document's Media, at the top level or in folderId. One picture per request: the browser sends several files as several requests, one at a time, each with its own progress, failure and retry. Order: session (401), Media services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match refused (400), then asset.write on the document decided before the body is read (a reader, a non-member and an unknown document are the same 404 and their body is discarded unread), then the multipart body: exactly the parts file, contentType and name, and optionally folderId (a canonical UUID; any other part, a repeated part or a field over 400 bytes is 400). No document If-Match and no expectedRevisionId: the server reads the head inside its transaction and locks the document FOR SHARE, so uploads do not wait for each other or for the browser's autosave, while a save still excludes them. The picture is validated as uploadAsset validates it (400 for the declared type, 422 for the content, 413 past limits.maxPictureBytes). A name already taken in the folder gets \" (2)\", \" (3)\" and so on appended; it is never refused. A folderId that is not a folder of this document's Media is 404. 409 media-full when the Media already holds limits.maxItems pictures; 409 conflict for a concurrent change (retry). 201 with the MediaItem and its ETag. The bytes, the picture's Media row, its staging row and the audit row (asset.write) commit together; a refusal writes nothing. Not idempotent: a retried upload after a lost answer files a second picture.",
+        "description": "DG-157: files one picture into the Media of a Markdown document or (DG-536, 1.75.0) a whiteboard, at the top level or in folderId; any other kind is 400. One picture per request: the browser sends several files as several requests, one at a time, each with its own progress, failure and retry. Order: session (401), Media services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match refused (400), then asset.write on the document decided before the body is read (a reader, a non-member and an unknown document are the same 404 and their body is discarded unread), then the multipart body: exactly the parts file, contentType and name, and optionally folderId (a canonical UUID; any other part, a repeated part or a field over 400 bytes is 400). No document If-Match and no expectedRevisionId: the server reads the head inside its transaction and locks the document FOR SHARE, so uploads do not wait for each other or for the browser's autosave, while a save still excludes them. The picture is validated as uploadAsset validates it (400 for the declared type, 422 for the content, 413 past limits.maxPictureBytes). A name already taken in the folder gets \" (2)\", \" (3)\" and so on appended; it is never refused. A folderId that is not a folder of this document's Media is 404. 409 media-full when the Media already holds limits.maxItems pictures; 409 conflict for a concurrent change (retry). 201 with the MediaItem and its ETag. The bytes, the picture's Media row, its staging row and the audit row (asset.write) commit together; a refusal writes nothing. Not idempotent for a Markdown document: a retried upload after a lost answer files a second picture. Safe to repeat for a whiteboard (DG-536): bytes its Media already holds answer 201 with that picture, its present name and folder, and nothing is stored, filed or audited.",
         "security": [
           {
             "managedSession": []
@@ -15006,7 +15006,7 @@
             "name": "partTypes",
             "in": "query",
             "required": false,
-            "description": "DG-480: with objective reference only, a comma list of the part types to find (element, flow, step, section, slide, scene, route, card, asset); default all. DG-515: asset finds whole documents of the kinds a reference may point at (diagram, component, doc, project, product, story) and Image assets, each one item without part, matched on its named text.",
+            "description": "DG-480: with objective reference only, a comma list of the part types to find (element, flow, step, section, slide, scene, route, card, asset); default all. DG-515: asset finds whole documents of the kinds a reference may point at (diagram, component, doc, project, product, story), Image assets and (1.74.0) charts, each one item without part, matched on its named text.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -22621,6 +22621,81 @@
           }
         },
         "description": "The documents whose latest version or current publication uses this document, filtered for the caller. The target is authorized as reading the document (its head or its current publication); an unknown, trashed or unreadable target is the same 404. An entry is listed only when the caller may read the source's head revision that uses the target (latest) or its current publication that uses the target (published); trashed sources and sources the caller may not read are neither listed nor counted. Title is the head's title for a latest entry, otherwise the publication's recorded title. Ordered by lowercase title, then document id. A page examines a bounded number of candidates, so it may hold fewer than limit entries (even none) while nextCursor is set; nextCursor is null only when no candidates remain. Only cursor and limit are accepted; a bad, foreign, expired or stale cursor is 400 invalid-cursor. Reads only: no CSRF, If-Match, ETag or audit."
+      }
+    },
+    "/api/v1/documents/{documentId}/placements": {
+      "get": {
+        "operationId": "getWhiteboardPlacements",
+        "summary": "getWhiteboardPlacements",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-537",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardPlacements"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-537 (1.74.0): what the caller may see of each document placed on a whiteboard, for the revision of the board the caller reads (revisionId), one entry per placement in board order. The board is authorized as reading the document (its head or its current publication); an unknown, trashed or unreadable board, and a document of another kind, are the same 404. access is ok when the caller reads the source by that same rule, missing when the source is in the Trash and the caller may see it there (document.deleted.read), and restricted for everything else: an unreadable source and an unknown ID are one answer with the same fields, and so is a source too large for the read budget of one document. 429 is only a budget the board's own read or the sources' shared read ran out of. resolvedRevisionId comes only with ok: the revision the placement shows this caller (live: the head for a person who may edit the source, else its current publication's; approved: the current publication's, absent while there is none). The answer names no source: no document ID, title or kind. No query key is accepted. Reads only: no CSRF, If-Match, ETag or audit."
       }
     },
     "/api/v1/me/activity": {
@@ -39994,7 +40069,7 @@
       },
       "SearchReference": {
         "type": "object",
-        "description": "DG-480 (RS-38 contract 3): one item of objective reference, a part by name to insert: the document, the part that matched, the reference and the directive that insert it (absent when the grammar cannot carry it) and how many documents in the caller's scope already reference it. DG-515 (contract 1.60.0): the directive is the line the reference picker writes for the same choice, byte for byte: an element ::element with node (an id without a dot), a diagram story step ::story with step, a doc's section ::include with section, a story's section ::section with section, a scene ::scene with scene; a part type with no form of its own (flow, card, route, slide) and a whole document write the document's line (a diagram or component ::diagram, a doc ::include, a story ::section, a project ::project, a product ::product, an Image asset its Markdown image); a part whose own line cannot be written (no id, or one the grammar refuses) carries none.",
+        "description": "DG-480 (RS-38 contract 3): one item of objective reference, a part by name to insert: the document, the part that matched, the reference and the directive that insert it (absent when the grammar cannot carry it) and how many documents in the caller's scope already reference it. DG-515 (contract 1.60.0): the directive is the line the reference picker writes for the same choice, byte for byte: an element ::element with node (an id without a dot), a diagram story step ::story with step, a doc's section ::include with section, a story's section ::section with section, a scene ::scene with scene; a part type with no form of its own (flow, card, route, slide) and a whole document write the document's line (a diagram or component ::diagram, a doc ::include, a story ::section, a project ::project, a product ::product, a chart ::chart-asset, an Image asset its Markdown image); a part whose own line cannot be written (no id, or one the grammar refuses) carries none.",
         "properties": {
           "id": { "type": "string", "format": "uuid", "maxLength": 36 },
           "title": {
@@ -47390,6 +47465,47 @@
         "required": ["items", "nextCursor"],
         "additionalProperties": false
       },
+      "WhiteboardPlacementState": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "access": {
+            "type": "string",
+            "enum": ["ok", "restricted", "missing"]
+          },
+          "resolvedRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": ["id", "access"],
+        "additionalProperties": false
+      },
+      "WhiteboardPlacements": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "placements": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardPlacementState"
+            }
+          }
+        },
+        "required": ["revisionId", "placements"],
+        "additionalProperties": false
+      },
       "UsedInEntry": {
         "type": "object",
         "properties": {
@@ -51940,7 +52056,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.45.0"
+      "version": "4.47.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52756,7 +52872,10 @@
           "getRevision",
           "getPublishedDocument",
           "createDocument",
-          "saveRevision"
+          "saveRevision",
+          "getWhiteboardPlacements",
+          "getStoryManifest",
+          "listMedia"
         ],
         "actions": [
           "mcp.connect",
@@ -52766,7 +52885,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); a placement whose document the person may not read answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids."
+        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); each placement carries its access by the rule of getWhiteboardPlacements (contract 4.46.0): one whose document the person may not read, or that does not exist, answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. A document that operation place, or insert of a placement, names is first read by the same rule: unreadable and unknown are the same not-found; a part must be a scene of the story (getStoryManifest). Operation image (DG-536, 4.47.0) reads the picture's name with listMedia as the person; whether the board may show the picture is saveRevision's decision, so a picture the person may not use here and an unknown one are the same validation-failed. reviewBasePublicationId goes to saveRevision, which decides publication.read on it, at the commit too."
       },
       {
         "name": "chart",
@@ -52946,7 +53065,7 @@
           "asset.write",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes). Retry: optional idempotencyKey on the write verbs upload, update-item, delete-item, create-folder, update-folder, delete-folder and stage (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete-item and delete-folder: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the DG-157 document Media, of a Markdown document or (DG-536, 4.47.0) a whiteboard; promote stays with Markdown documents and profile files: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes). Retry: optional idempotencyKey on the write verbs upload, update-item, delete-item, create-folder, update-folder, delete-folder and stage (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete-item and delete-folder: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "people",

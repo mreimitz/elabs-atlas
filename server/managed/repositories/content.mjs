@@ -20,6 +20,7 @@ import {
   reusedWhiteboardIdProblems,
   whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
+import { placementIndex } from "../whiteboard-placement-index.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
 import { requireUuid } from "../facts.mjs";
@@ -95,6 +96,8 @@ export function contentRepositories(tx) {
     );
     // DG-533: a whiteboard's ever-seen IDs stay inside the store (`revisions.whiteboardIds`).
     delete value.whiteboardIds;
+    // DG-537: and so do its placements (the reference index reads them).
+    delete value.whiteboardPlacements;
     value.catalogSource = await tx.catalogs.descriptor(value.documentId);
     value.manifest = await tx.catalogs.manifest(id);
     value.manifestVersion = value.manifest.version;
@@ -273,9 +276,14 @@ export function contentRepositories(tx) {
       : null;
     const whiteboardIds = boardIds?.everSeen ?? null;
     if (boardIds) writtenRetiredIds.set(id, boardIds.retired);
+    // DG-537: its placements too, from which the reference index derives the
+    // board's edges at this transaction's commit (migration 135).
+    const placements = board
+      ? JSON.stringify(placementIndex(bytes.toString("utf8")))
+      : null;
     await tx.query(
       kindColumn
-        ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[]" : ""})`
+        ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids,whiteboard_placements" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[],$17::jsonb" : ""})`
         : "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)",
       [
         id,
@@ -293,7 +301,7 @@ export function contentRepositories(tx) {
         targetId,
         base,
         ...(kindColumn ? [revisionKind] : []),
-        ...(kindColumn && whiteboardIds ? [whiteboardIds] : []),
+        ...(kindColumn && whiteboardIds ? [whiteboardIds, placements] : []),
       ],
     );
     // A manifest's catalog pins live in its snapshots; its ordinary pins are exact sources

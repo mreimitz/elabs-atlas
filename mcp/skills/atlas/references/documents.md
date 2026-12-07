@@ -111,8 +111,8 @@ heading, box or step that matched, with a short snippet and, where one inserts i
 `partTypes` (for example `["section"]`) lists the matching parts themselves, one item per part.
 When you search for something to insert into a document, also give `target` (that document's id): the
 answer then leaves out the document itself and every document that already includes it, so the
-directive you get never makes an include cycle. `partTypes: ["asset"]` finds whole documents and
-images to insert, one item each.
+directive you get never makes an include cycle. `partTypes: ["asset"]` finds whole documents,
+images and charts to insert, one item each.
 When the answer has a `hint`, the search fell back (a corrected spelling, most of the words) or a
 date range (`from`, `to`) kept nothing: read it before searching again. `timeline: true` adds the
 counts per date before the range, also per kind (`byKind`), so you can see where to move the range.

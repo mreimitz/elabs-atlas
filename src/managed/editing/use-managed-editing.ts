@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import { flushAuthoring } from "../../state/authoring-flush";
 import { historyActions, undoneInHistory } from "../../state/history";
 import { createStore } from "../../state/create-store";
+import { anyUploadsPending } from "../../state/document-uploads";
 import { editAccessActions } from "../../state/edit-access";
 import {
   diagramActions,
@@ -120,11 +121,15 @@ function watchPlaceholder(): void {
 /**
  * The tab must not close or reload on edits that are not saved yet: a diagram's text differs
  * from its loaded text, a Markdown document's edits live in the editing session, whose status
- * the shell mirrors into the external-document store (`mirrorIntoShell`).
+ * the shell mirrors into the external-document store (`mirrorIntoShell`). A file still on its way
+ * into a document (DG-536) is in neither.
  */
 export function managedEditsUnsaved(): boolean {
-  return Object.values(externalDocumentStore.get().documents).some(
-    (d) => d.dirty || d.failed,
+  return (
+    anyUploadsPending() ||
+    Object.values(externalDocumentStore.get().documents).some(
+      (d) => d.dirty || d.failed,
+    )
   );
 }
 
@@ -317,7 +322,7 @@ export function keepForSignIn(editing: ManagedEditing): boolean {
   );
   const { text, loadedText, path } = diagramStore.get();
   const diagram = text !== loadedText && path !== own;
-  return kept && !elsewhere && !diagram;
+  return kept && !elsewhere && !diagram && !anyUploadsPending();
 }
 
 /** How long typing pauses before a draft is saved (plan V6). */

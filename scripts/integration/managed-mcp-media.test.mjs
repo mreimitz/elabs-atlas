@@ -7,6 +7,8 @@
  * an unknown document, a forbidden or oversized picture, a short query, a
  * person who does not manage the folder) is the route's code and message,
  * with nothing written; writes over MCP are audited with the API key.
+ * DG-536 (M12, M13): the same facade for a whiteboard, whose pictures
+ * `whiteboard` write's `image` shows.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +37,8 @@ import { createContentCompatibility } from "../../server/managed/content-compati
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
+import { createImageFetch } from "../../server/managed/image-fetch.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import {
   MCP_PATH,
   mcpAdapter,
@@ -394,9 +398,17 @@ test("DG-335 media and people facades match their routes", async (t) => {
       },
     },
   });
+  // One public address answers without a network; the real guard decides on every other.
+  const publicPicture = { url: "https://example.com/plan.png", bytes: png(90) };
+  const { fetchImage: guarded } = createImageFetch();
+  const imageFetch = async (input) =>
+    input.url === publicPicture.url
+      ? { bytes: publicPicture.bytes, contentType: "image/png" }
+      : guarded(input);
   const mcpPort = await serveMcp(t, {
     mcp: mcpAdapter({
       ...composed.dependencies,
+      imageFetch,
       // DG-343 (D4c): the generic retry key's store, as composition passes it.
       retries: createMcpRetries({
         store,
@@ -887,6 +899,269 @@ test("DG-335 media and people facades match their routes", async (t) => {
         searched,
         "no directory search for a refusal",
       );
+    },
+  );
+
+  const BOARD =
+    "title: Ingest review\nwhiteboard: 1\nobjects:\n  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 160, h: 160 }, text: Latency budget }\n";
+  const newBoard = async () => {
+    const response = await send(ada, "POST", "/api/v1/documents", {
+      folderId: desk.id,
+      title: "Ingest review",
+      kind: "whiteboard",
+      yaml: BOARD,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    assert.equal(response.status, 201, response.body);
+    return response.json.id ?? response.json.document.id;
+  };
+  /** The head's pins (etag, expectedRevisionId), its text and the pictures it links. */
+  const headOf = async (documentId) => {
+    const { rows } = await db.query(
+      "SELECT d.version,r.id,convert_from(r.source_bytes,'UTF8') AS text,(SELECT count(*)::int FROM revisions x WHERE x.document_id=d.id) AS revisions,ARRAY(SELECT asset_id::text FROM revision_assets a WHERE a.revision_id=r.id ORDER BY asset_id) AS links FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+      [documentId],
+    );
+    const [{ version, id, ...rest }] = rows;
+    return {
+      ...rest,
+      pins: {
+        etag: aggregateEtag({
+          tenantId,
+          kind: "document",
+          id: documentId,
+          version,
+        }),
+        expectedRevisionId: id,
+      },
+    };
+  };
+  /** What a document's Media stores of each picture, without the IDs. */
+  const storedPictures = async (documentId) =>
+    (
+      await db.query(
+        "SELECT m.name,m.folder_id,m.created_by,o.content_hash,o.byte_length,o.content_type,o.status FROM document_media_items m JOIN asset_objects o ON o.id=m.asset_id WHERE m.document_id=$1 ORDER BY m.name",
+        [documentId],
+      )
+    ).rows;
+  const dataOf = (file) => ({
+    data: file.toString("base64"),
+    mediaType: "image/png",
+  });
+  const answered = (result) => {
+    assert.equal(result.ok, true, JSON.stringify(result.value));
+    return result.value;
+  };
+
+  await t.test(
+    "DG-536 M12: a whiteboard's picture over MCP is stored as the browser's; validate stores nothing, a repeat saves once",
+    async () => {
+      const [web, mine] = [await newBoard(), await newBoard()];
+      const file = png(40);
+      const route = await routeUpload(ada, web, { file, name: "Checkout" });
+      assert.equal(route.status, 201, route.body);
+      const upload = {
+        verb: "upload",
+        documentId: mine,
+        name: "Checkout",
+        ...dataOf(file),
+      };
+      const { assetId } = answered(await tool(ada, "media", upload));
+      assert.deepEqual(await storedPictures(mine), await storedPictures(web));
+      // The same file again, without a retry key: the picture the board holds.
+      const filed = await snapshot();
+      assert.equal(answered(await tool(ada, "media", upload)).assetId, assetId);
+      assert.deepEqual(await snapshot(), filed);
+
+      const operations = [
+        { op: "image", mediaId: assetId, at: { x: 0, y: 400 }, ref: "shot" },
+      ];
+      const start = await headOf(mine);
+      const checked = answered(
+        await tool(ada, "whiteboard", {
+          verb: "validate",
+          documentId: mine,
+          operations,
+        }),
+      );
+      assert.deepEqual([checked.valid, checked.checked], [true, "save"]);
+      assert.deepEqual(await headOf(mine), start);
+      assert.deepEqual(await snapshot(), filed);
+
+      const write = {
+        verb: "write",
+        documentId: mine,
+        ...start.pins,
+        operations,
+        idempotencyKey: randomUUID(),
+      };
+      const { refs } = answered(await tool(ada, "whiteboard", write));
+      assert.equal(
+        answered(await tool(ada, "whiteboard", write)).replayed,
+        true,
+      );
+      const saved = await headOf(mine);
+      assert.equal(saved.revisions, start.revisions + 1);
+      assert.deepEqual(saved.links, [assetId]);
+      const object = loadWhiteboard(saved.text).board.objects.find(
+        ({ id }) => id === refs.shot,
+      );
+      assert.deepEqual(object, {
+        id: refs.shot,
+        type: "image",
+        media: assetId,
+        box: { x: 0, y: 400, w: 480, h: 360 },
+        alt: "Checkout",
+        locked: false,
+      });
+      // The browser saves the same board with its own upload: the same links.
+      const { etag, expectedRevisionId } = (await headOf(web)).pins;
+      const browser = await send(
+        ada,
+        "POST",
+        `/api/v1/documents/${web}/revisions`,
+        {
+          expectedRevisionId,
+          yaml: saved.text.replaceAll(assetId, route.json.assetId),
+          schemaVersion: "1",
+          summary: "Save",
+        },
+        { "If-Match": etag },
+      );
+      assert.equal(browser.status, 201, browser.body);
+      assert.deepEqual((await headOf(web)).links, [route.json.assetId]);
+
+      // stage, then the picture replaced in the same object.
+      const staged = answered(
+        await tool(ada, "media", {
+          verb: "stage",
+          documentId: mine,
+          ...saved.pins,
+          ...dataOf(png(41)),
+          fileName: "after.png",
+        }),
+      );
+      answered(
+        await tool(ada, "whiteboard", {
+          verb: "write",
+          documentId: mine,
+          etag: staged.etag,
+          expectedRevisionId: saved.pins.expectedRevisionId,
+          operations: [
+            { op: "image", mediaId: staged.asset.id, replace: refs.shot },
+          ],
+        }),
+      );
+      const replaced = await headOf(mine);
+      assert.deepEqual(replaced.links, [staged.asset.id]);
+      assert.equal(
+        replaced.text,
+        saved.text.replaceAll(assetId, staged.asset.id),
+      );
+    },
+  );
+
+  await t.test(
+    "DG-536: a whiteboard's picture by url goes through the shared download and its address guard",
+    async () => {
+      const mine = await newBoard();
+      const upload = { verb: "upload", documentId: mine, name: "Plan" };
+      const before = await snapshot();
+      for (const url of ["https://10.0.0.1/a.png", "https://127.0.0.1/a.png"]) {
+        const refused = await tool(ada, "media", { ...upload, url });
+        assert.deepEqual(
+          [refused.ok, refused.value.code],
+          [false, "invalid-request"],
+          url,
+        );
+      }
+      assert.deepEqual(await snapshot(), before);
+      answered(await tool(ada, "media", { ...upload, url: publicPicture.url }));
+      const [picture, ...more] = await storedPictures(mine);
+      assert.equal(more.length, 0);
+      assert.equal(picture.content_hash, `sha256:${sha(publicPicture.bytes)}`);
+    },
+  );
+
+  await t.test(
+    "DG-536 M13: a reader's and an outsider's calls on a whiteboard are refused, nothing stored",
+    async () => {
+      const mine = await newBoard();
+      const { assetId } = answered(
+        await tool(ada, "media", {
+          verb: "upload",
+          documentId: mine,
+          name: "Shot",
+          ...dataOf(png(50)),
+        }),
+      );
+      const head = await headOf(mine);
+      const before = await snapshot();
+      const operations = [
+        { op: "image", mediaId: assetId, at: { x: 0, y: 400 } },
+      ];
+      for (const who of [rita, otto])
+        for (const [name, args] of [
+          ["media", { verb: "upload", name: "P", ...dataOf(png(51)) }],
+          ["media", { verb: "upload", name: "P", url: publicPicture.url }],
+          ["media", { verb: "stage", ...head.pins, ...dataOf(png(51)) }],
+          ["whiteboard", { verb: "validate", operations }],
+          ["whiteboard", { verb: "write", ...head.pins, operations }],
+        ]) {
+          const refused = await tool(who, name, { ...args, documentId: mine });
+          assert.deepEqual(
+            [refused.ok, refused.value.code],
+            [false, "not-found"],
+            `${who.name} ${name} ${args.verb}`,
+          );
+        }
+      assert.deepEqual(await snapshot(), before);
+      assert.deepEqual(await headOf(mine), head);
+    },
+  );
+
+  await t.test(
+    "DG-536: another document's picture, readable or not, is refused on a whiteboard as an unknown one, nothing stored",
+    async () => {
+      const mine = await newBoard();
+      // A document in Olga's own Personal area, which Ada cannot read, with a picture.
+      const closed = await send(olga, "POST", "/api/v1/documents", {
+        folderId: home.json.root.id,
+        title: "Closed notes",
+        kind: "doc",
+        yaml: "# Closed notes\n",
+        schemaVersion: "1",
+        dependencySelections: [],
+      });
+      assert.equal(closed.status, 201, closed.body);
+      const closedId = closed.json.id ?? closed.json.document.id;
+      const theirs = await routeUpload(olga, closedId, { file: png(60) });
+      assert.equal(theirs.status, 201, theirs.body);
+      const unread = await send(ada, "GET", `/api/v1/documents/${closedId}`);
+      assert.equal(unread.status, 404, unread.body);
+      const head = await headOf(mine);
+      const before = await snapshot();
+      const answers = [];
+      for (const mediaId of [item.assetId, theirs.json.assetId, randomUUID()]) {
+        const refused = await tool(ada, "whiteboard", {
+          verb: "write",
+          documentId: mine,
+          ...head.pins,
+          operations: [{ op: "image", mediaId, at: { x: 0, y: 400 } }],
+        });
+        assert.equal(refused.ok, false, JSON.stringify(refused.value));
+        const { code, error, diagnostics } = refused.value;
+        assert.equal(code, "validation-failed");
+        assert.equal(diagnostics[0].code, "ref-missing");
+        answers.push(
+          JSON.stringify({ code, error, diagnostics }).replaceAll(mediaId, "?"),
+        );
+      }
+      const [readable, unreadable, unknownPicture] = answers;
+      assert.equal(readable, unknownPicture);
+      assert.equal(unreadable, unknownPicture);
+      assert.deepEqual(await snapshot(), before);
+      assert.deepEqual(await headOf(mine), head);
     },
   );
 });

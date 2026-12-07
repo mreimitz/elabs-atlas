@@ -45,16 +45,20 @@ import {
 } from "../../spec/whiteboard-edit.mjs";
 import {
   boundsOf,
+  topmostAt,
   unitBounds,
   unitOf,
 } from "../../spec/whiteboard-geometry.mjs";
 import { declaredThings } from "../../spec/whiteboard-ids.mjs";
-import type {
-  Point,
-  Rect,
-  ShapeKind,
-  WhiteboardBoard,
+import {
+  WHITEBOARD_LIMITS,
+  type Point,
+  type Rect,
+  type ShapeKind,
+  type WhiteboardBoard,
+  type WhiteboardObject,
 } from "../../spec/whiteboard-source.mjs";
+import { fieldBreaks, labelBox } from "../board-text";
 import { createHistory, type History } from "../history";
 import { noteThings } from "../returned-things";
 import {
@@ -107,8 +111,18 @@ import {
   resizePlan,
   type ResizePlan,
 } from "./editor-commands";
+import type { BoardTiles } from "../tiles/tiles-context";
+import type { BoardAssets } from "./board-assets";
 import { EDITOR_LABELS } from "./editor-labels";
-import type { EditorStore } from "./editor-store";
+import {
+  freePoint,
+  pastedTextSize,
+  spanOfBoxes,
+  tileRow,
+  tileSize,
+  type PlacedAsset,
+} from "./placement";
+import type { EditingSnapshot, EditorStore } from "./editor-store";
 
 /** One pointer event as the controller reads it. */
 export interface PointerInput {
@@ -162,7 +176,19 @@ export interface EditorHost {
   timer?(callback: () => void, ms: number): () => void;
   /** A long-press asks for the context menu at `screen` (canvas pixels), over board `point`. */
   openMenu?(screen: Point, point: Point): void;
+  /** DG-537: what is known about the Atlas assets on the board. */
+  assets?: BoardAssets;
+  /** DG-537: the board's tiles, which know what this person may read; null where nothing loads them. */
+  tiles?: Pick<BoardTiles, "canOpen" | "openAsset" | "kindOf"> | null;
+  /** DG-537: opens the asset picker (`assets.Picker`) for `request`. */
+  openPicker?(request: PickerRequest): void;
+  /** DG-536: asks for image files for board point `at`; absent where the board takes none. */
+  readonly chooseImages?: (at: Point) => void;
 }
+
+/** DG-537: an asset to place at a board point (null: the view's centre), or a story's scene. */
+export type PickerRequest =
+  { kind: "add"; at: Point | null } | { kind: "scene"; id: string };
 
 type Gesture =
   | {
@@ -233,6 +259,8 @@ export interface BoardMenuTarget {
 /** The context menu's entries (`EDITOR_LABELS.menu` names them, `BOARD_MENU` orders them). */
 export type BoardMenuCommand =
   | "edit-text"
+  | "open-asset"
+  | "choose-scene"
   | "duplicate"
   | "delete"
   | "group"
@@ -245,6 +273,8 @@ export type BoardMenuCommand =
   | "unlock"
   | "add-sticky"
   | "add-text"
+  | "add-asset"
+  | "add-image"
   | "select-all"
   | "fit";
 
@@ -278,7 +308,11 @@ const union = (a: readonly string[], b: readonly string[]) => [
 
 export class EditorController {
   readonly history: History = createHistory();
-  private gesture: Gesture | null = null;
+  private held: Gesture | null = null;
+  /** What waits for the gesture in progress to end (`whenIdle`). */
+  private waiting: (() => void)[] = [];
+  /** Reads the open text field (`readTyped`). */
+  private typed: (() => string | null) | null = null;
   /** Locked units the last marquee or Select all left out (they are named after a move). */
   private leftLocked: readonly string[] = [];
   /** Every ID any text in this session declared (`declaredIds`): new IDs never reuse one. */
@@ -301,6 +335,35 @@ export class EditorController {
 
   setHost(host: EditorHost): void {
     this.host = host;
+  }
+
+  /** The gesture in progress. */
+  private get gesture(): Gesture | null {
+    return this.held;
+  }
+
+  private set gesture(next: Gesture | null) {
+    this.held = next;
+    // In a microtask: the gesture's own command is written first.
+    if (!next && this.waiting.length > 0) queueMicrotask(() => this.settle());
+  }
+
+  private settle(): void {
+    while (!this.held && this.waiting.length > 0) this.waiting.shift()!();
+  }
+
+  /**
+   * Runs `callback` now, or once the gesture in progress has ended: a change to the board that no
+   * hand asked for at this moment (an upload that finished) never takes a drag out of it.
+   */
+  whenIdle(callback: () => void): void {
+    if (this.held) this.waiting.push(callback);
+    else callback();
+  }
+
+  /** DG-537: what is known about the Atlas assets on the board (the host's). */
+  get assets(): BoardAssets | undefined {
+    return this.host.assets;
   }
 
   // ── Tools ────────────────────────────────────────────────────────────────
@@ -453,7 +516,9 @@ export class EditorController {
 
   /**
    * Mod+0: the board fits, the viewport animating over `--t-slow` (instant under reduced motion
-   * or without animation frames). The end camera is remembered; a later gesture stops it.
+   * or without animation frames). The end camera is remembered. What takes the camera stops it:
+   * the wheel, a zoom key or button, another glide, the Hand's or a finger's pan and a pinch. A
+   * press, a drag, a marquee and the middle button's pan do not.
    */
   zoomToFit(): void {
     const size = this.host.viewport?.();
@@ -553,7 +618,7 @@ export class EditorController {
   }
 
   /** The middle of the visible canvas, in board units. */
-  private viewCentre(): Point {
+  viewCentre(): Point {
     const size = this.host.viewport?.() ?? { width: 0, height: 0 };
     return this.toBoard({ x: size.width / 2, y: size.height / 2 });
   }
@@ -800,7 +865,7 @@ export class EditorController {
           gesture.units,
           gesture.handle,
           delta,
-          aspectFor(board, gesture.units, input.shift),
+          aspectFor(board, gesture.units, input.shift, this.kindOf),
         );
         this.store.preview(gesture.plan?.patches ?? null);
         return;
@@ -1077,6 +1142,13 @@ export class EditorController {
       this.beginText(target);
       return;
     }
+    // An Atlas asset opens its source; it has no text of its own to type.
+    // In a group the double-click is the group's, as Enter is.
+    const asset = topmostAt(board, point, { labelBox });
+    const grouped = board.objects.some(
+      (o) => o.type === "group" && o.members.some((id) => id === asset),
+    );
+    if (asset && !grouped && this.openAsset(asset)) return;
     const hit = clickSelection(board, point);
     const unit = hit.ids[0];
     const empty =
@@ -1096,8 +1168,17 @@ export class EditorController {
         : tool === "text"
           ? { type: "text", box, text: "" }
           : { type: "sticky", box };
+    return this.inserted(board, [object], box);
+  }
+
+  /** New objects that take up `box` together; the unlocked frame that holds it whole takes them. */
+  private inserted(
+    board: WhiteboardBoard,
+    objects: readonly NewObject[],
+    box: Rect,
+  ): EditResult {
     const frame = frameFor(board, box);
-    return insertObjects(this.store.text, [object], {
+    return insertObjects(this.store.text, objects, {
       ...this.options(),
       ...(frame ? { frame } : {}),
     });
@@ -1154,7 +1235,254 @@ export class EditorController {
     return connect(this.store.text, ends, this.options());
   }
 
+  // ── Atlas assets (DG-537) ────────────────────────────────────────────────
+
+  /**
+   * Puts one Atlas asset on the board, its tile centred on `at` (board units). The drag and the
+   * picker both come here (the drag through `placeAssets`), so they write the same fields. `at`
+   * null is the view's centre; there, and with `free`, the tile steps past one that already has
+   * its exact place. Returns the new placement's ID, or null when it was refused.
+   */
+  placeAsset({
+    at,
+    free = at === null,
+    ...item
+  }: PlacedAsset & { at: Point | null; free?: boolean }): string | null {
+    const board = this.store.board;
+    if (!board) return null;
+    const centre = at ?? this.viewCentre();
+    const point = free
+      ? freePoint(board, [this.tileSizeOf(item)], centre)
+      : centre;
+    return this.placeAssets([item], point)[0] ?? null;
+  }
+
+  /**
+   * Puts `items` on the board in a row centred on `at`, as one history step: the one insert path
+   * for Atlas assets. Each is a live placement. The row joins the unlocked frame that holds it
+   * whole, as any new object does; the new tiles are selected and the tool goes back to Select.
+   * Past the limit, or with the board itself among them, nothing is placed and the status says why.
+   * A text still open is written first, so the first undo takes back the tiles.
+   */
+  placeAssets(items: readonly PlacedAsset[], at: Point): string[] {
+    if (items.length === 0) return [];
+    this.cancel();
+    this.finishText(this.typed?.() ?? null);
+    const board = this.store.board;
+    if (!board) return [];
+    const { assets } = this.host;
+    if (assets?.selfId && items.some((i) => i.assetId === assets.selfId)) {
+      this.store.setStatus(EDITOR_LABELS.placeSelf);
+      return [];
+    }
+    const have = board.objects.filter((o) => o.type === "placement").length;
+    const limit = WHITEBOARD_LIMITS.placements;
+    if (have + items.length > limit) {
+      this.store.setStatus(EDITOR_LABELS.placeLimit(have, limit));
+      return [];
+    }
+    const boxes = tileRow(
+      items.map((item) => this.tileSizeOf(item)),
+      at,
+    );
+    const result = this.inserted(
+      board,
+      items.map(({ assetId, part }, i): NewObject => ({
+        type: "placement",
+        asset: assetId,
+        ...(part ? { part } : {}),
+        resolution: "live",
+        box: boxes[i]!,
+      })),
+      spanOfBoxes(boxes),
+    );
+    const ids = result.ok ? [...(result.ids ?? [])] : [];
+    this.store.setTool({ tool: "select" });
+    this.store.markFresh(ids);
+    return this.run(EDITOR_LABELS.placeAssets(items.length), result, ids)
+      ? ids
+      : [];
+  }
+
+  private kindOf = (object: WhiteboardObject) =>
+    this.host.tiles?.kindOf(object) ?? null;
+
+  private tileSizeOf({ assetId, kind }: PlacedAsset) {
+    return tileSize(kind, this.host.assets?.aspectOf(assetId) ?? null);
+  }
+
+  /** The placement with this ID on the committed board, or null for any other object. */
+  placementOf(id: string) {
+    const object = this.store.board?.objects.find((o) => o.id === id);
+    return object?.type === "placement" ? object : null;
+  }
+
+  /** The canvas's visible part, as the host measures it. */
+  get viewport(): { width: number; height: number } | undefined {
+    return this.host.viewport?.();
+  }
+
+  /** Whether the host has the asset picker. */
+  get canPick(): boolean {
+    return !!this.host.openPicker && !!this.host.assets?.Picker;
+  }
+
+  /** "Add Atlas asset": the picker, then the chosen asset at `at` (null: the view's centre). */
+  addAsset(at: Point | null): boolean {
+    if (!this.canPick) return false;
+    this.cancel();
+    this.host.openPicker?.({ kind: "add", at });
+    return true;
+  }
+
+  /** Whether `id` is an unlocked story on the board that this person may read. */
+  canChooseScene(id: string): boolean {
+    const placement = this.placementOf(id);
+    return (
+      this.canPick &&
+      !!placement &&
+      !placement.locked &&
+      this.kindOf(placement) === "story"
+    );
+  }
+
+  /** "Choose scene…": the picker at that story alone; `setScene` takes the answer. */
+  chooseScene(id: string): boolean {
+    if (!this.canChooseScene(id)) return false;
+    this.cancel();
+    this.host.openPicker?.({ kind: "scene", id });
+    return true;
+  }
+
+  /** Shows one scene of a placed story (null: the whole story), as one history step. */
+  setScene(id: string, scene: string | null): boolean {
+    const placement = this.placementOf(id);
+    if (!placement || (placement.part ?? null) === scene) return false;
+    const result = updateObjects(
+      this.store.text,
+      [{ id, set: { part: scene } }],
+      this.options(),
+    );
+    return this.run(EDITOR_LABELS.changeScene, result, [id]);
+  }
+
+  /** Opens a placed asset's source (Enter, a double-click, "Open asset"); false when it cannot. */
+  openAsset(id: string): boolean {
+    const placement = this.placementOf(id);
+    return !!placement && !!this.host.tiles?.openAsset(placement);
+  }
+
+  // ── Pasted text (DG-536) ─────────────────────────────────────────────────
+
+  /**
+   * Puts `pasted` on the board as one text object centred on `at` (null: the view's centre), as one
+   * history step, selected; Enter opens it for typing. Its words are kept as they are, with tabs and
+   * line breaks. Text of spaces alone adds nothing; text the board has no room for is refused whole
+   * and the status says why. Returns the new object's ID, or null.
+   */
+  placeText(pasted: string, at: Point | null): string | null {
+    const text = fieldBreaks(pasted);
+    if (text.trim() === "") return null;
+    this.cancel();
+    this.finishText(this.typed?.() ?? null);
+    const board = this.store.board;
+    if (!board) return null;
+    const tooLong = (source: string) =>
+      new TextEncoder().encode(source).length > WHITEBOARD_LIMITS.bytes;
+    const refuse = () => {
+      this.store.setStatus(EDITOR_LABELS.pasteTooLong);
+      return null;
+    };
+    // Before its lines are measured: this one can have any length.
+    if (tooLong(text)) return refuse();
+    const size = pastedTextSize(text);
+    const centre = freePoint(board, [size], at ?? this.viewCentre());
+    const box = tileRow([size], centre)[0]!;
+    const result = this.inserted(board, [{ type: "text", box, text }], box);
+    if (result.ok && tooLong(result.text)) return refuse();
+    const id = result.ok ? (result.ids?.[0] ?? null) : null;
+    this.store.setTool({ tool: "select" });
+    if (id) this.store.markFresh([id]);
+    return this.run(EDITOR_LABELS.pasteText, result, id ? [id] : undefined)
+      ? id
+      : null;
+  }
+
+  // ── Images (DG-536) ──────────────────────────────────────────────────────
+
+  /**
+   * Puts one stored picture on the board in `box`, as one history step, and returns null; or
+   * changes nothing and returns the sentence that says why. `refuse` sees the text that would be
+   * written and the distinct pictures it would show.
+   *
+   * It comes when an upload ends, not when a hand asks for it, so it takes nothing away: the tool,
+   * the selection, the focus and an open text field stay. What is typed there so far is written
+   * first, as its own step. `select` selects the picture, when nothing else is in hand.
+   * Call it from `whenIdle`.
+   */
+  placeImage(
+    { media, alt, box }: { media: string; alt: string; box: Rect },
+    {
+      refuse,
+      select = false,
+    }: {
+      refuse?: (text: string, media: ReadonlySet<string>) => string | null;
+      select?: boolean;
+    } = {},
+  ): string | null {
+    this.keepTyped();
+    const board = this.store.board;
+    if (!board) return EDITOR_LABELS.imagesUnreadable;
+    const result = this.inserted(
+      board,
+      [{ type: "image", media, box, alt }],
+      box,
+    );
+    if (!result.ok) return result.detail;
+    const shown = new Set([media]);
+    for (const object of board.objects)
+      if (object.type === "image") shown.add(object.media);
+    const refused = refuse?.(result.text, shown) ?? null;
+    if (refused !== null) return refused;
+    const free =
+      select &&
+      this.tool === "select" &&
+      !this.store.getEditing() &&
+      this.store.getSelection().length === 0;
+    this.run(EDITOR_LABELS.addImage, result, free ? result.ids : undefined);
+    return null;
+  }
+
   // ── Text editing ─────────────────────────────────────────────────────────
+
+  /**
+   * The open text field says how to read it: its text as typed so far, or null while it is as it
+   * was opened. Returns the function that takes the reader away.
+   */
+  readTyped(read: () => string | null): () => void {
+    this.typed = read;
+    return () => {
+      if (this.typed === read) this.typed = null;
+    };
+  }
+
+  /** Writes what is typed so far as its own history step; the field stays open and goes on. */
+  private keepTyped(): void {
+    const editing = this.store.getEditing();
+    const value = editing ? (this.typed?.() ?? null) : null;
+    if (!editing || value === null) return;
+    if (this.writeText(editing, value))
+      this.store.setEditing({ ...editing, initial: value });
+  }
+
+  private writeText({ id, field }: EditingSnapshot, value: string): boolean {
+    const result = updateObjects(
+      this.store.text,
+      [{ id, set: { [field]: value } }],
+      this.options(),
+    );
+    return this.run(EDITOR_LABELS.editText, result, [id]);
+  }
 
   /** The object whose text a double-click at `point` edits, or null. */
   textTargetAt(point: Point): string | null {
@@ -1188,12 +1516,7 @@ export class EditorController {
     if (!editing) return;
     this.store.setEditing(null);
     if (value === null || value === editing.initial) return;
-    const result = updateObjects(
-      this.store.text,
-      [{ id: editing.id, set: { [editing.field]: value } }],
-      this.options(),
-    );
-    this.run(EDITOR_LABELS.editText, result, [editing.id]);
+    this.writeText(editing, value);
   }
 
   // ── Context menu ─────────────────────────────────────────────────────────
@@ -1280,10 +1603,16 @@ export class EditorController {
     if (
       command === "add-sticky" ||
       command === "add-text" ||
+      command === "add-asset" ||
+      command === "add-image" ||
       command === "select-all" ||
       command === "fit"
     )
-      return target.kind === "board-canvas";
+      return (
+        target.kind === "board-canvas" &&
+        (command !== "add-asset" || this.canPick) &&
+        (command !== "add-image" || !!this.host.chooseImages)
+      );
     const objects = target.ids
       .map((id) => board.objects.find((o) => o.id === id))
       .filter((o) => o !== undefined);
@@ -1291,6 +1620,13 @@ export class EditorController {
     switch (command) {
       case "edit-text":
         return objects.length === 1 && textFieldOf(objects[0]) !== null;
+      case "open-asset": {
+        const placement =
+          objects.length === 1 ? this.placementOf(objects[0]!.id) : null;
+        return !!placement && !!this.host.tiles?.canOpen(placement);
+      }
+      case "choose-scene":
+        return objects.length === 1 && this.canChooseScene(objects[0]!.id);
       case "group":
         return objects.length >= 2;
       case "ungroup":
@@ -1316,6 +1652,15 @@ export class EditorController {
     switch (command) {
       case "edit-text":
         return this.beginText(target.ids[0]!);
+      case "open-asset":
+        return this.openAsset(target.ids[0]!);
+      case "choose-scene":
+        return this.chooseScene(target.ids[0]!);
+      case "add-asset":
+        return this.addAsset(target.point);
+      case "add-image":
+        this.host.chooseImages?.(target.point);
+        return true;
       case "lock":
       case "unlock": {
         const on = command === "lock";
@@ -1372,7 +1717,10 @@ export class EditorController {
       }
       if (key === "Enter" || key === "F2") {
         const only = selection.length === 1 ? selection[0]! : null;
-        return only ? this.beginText(only) : false;
+        if (!only) return false;
+        return (
+          this.beginText(only) || (key === "Enter" && this.openAsset(only))
+        );
       }
     }
     if (mod && !alt && !shift && (key === "0" || key === "1")) {
@@ -1463,7 +1811,10 @@ export class EditorController {
         selection,
         "se",
         { x: arrow[0] * by, y: arrow[1] * by },
-        false,
+        // Shift is the fine step here, so a picture of an asset always keeps its shape.
+        selection.length === 1 &&
+          !!this.placementOf(selection[0]!) &&
+          aspectFor(board, selection, false, this.kindOf),
       );
       if (!plan || plan.patches.size === 0) return true;
       const result = resizeCommand(
@@ -1489,7 +1840,10 @@ export class EditorController {
     return false;
   }
 
-  /** Tab and Shift+Tab: the next or previous unit in outline order; past the end, focus leaves. */
+  /**
+   * Tab and Shift+Tab: the next or previous unit in outline order, brought into view; past the end,
+   * focus leaves.
+   */
   private step(direction: 1 | -1): boolean {
     const board = this.store.board;
     if (!board) return false;
@@ -1505,7 +1859,9 @@ export class EditorController {
     const next =
       current === -1 ? (direction > 0 ? 0 : -1) : current + direction;
     if (next < 0 || next >= order.length) return false;
-    this.select([order[next]!]);
+    const unit = order[next]!;
+    this.select([unit]);
+    this.show(board, unit);
     return true;
   }
 }

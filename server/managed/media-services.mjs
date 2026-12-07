@@ -15,7 +15,8 @@ import {
   validateImageUpload,
 } from "./asset-validation.mjs";
 import { newObjectKey } from "./byte-store.mjs";
-import { STAGED_IMAGE_TTL_MS } from "./asset-services.mjs";
+import { STAGED_IMAGE_TTL_MS, repeatedPicture } from "./asset-services.mjs";
+import { assetKind } from "./asset-kinds.mjs";
 import { MEDIA_LIMITS } from "./repositories/document-media.mjs";
 import { boundedMetadata } from "./source-selection.mjs";
 
@@ -33,8 +34,6 @@ export const MEDIA_AUDIT_ACTIONS = Object.freeze({
   updateItem: "media.item.update",
   deleteItem: "media.item.delete",
 });
-
-const DOCUMENT_KIND = "doc";
 
 const full = (limit) => {
   const error = new StoreError("media-full");
@@ -112,7 +111,9 @@ function onPath(folders, items) {
 }
 
 /**
- * DG-157: a Markdown document's Media (RS-13; contract operations listMedia,
+ * DG-157: the Media of a document whose kind owns pictures (asset-kinds.mjs
+ * `ownedMedia`: a Markdown document and, DG-536, a whiteboard; RS-13; contract
+ * operations listMedia,
  * uploadMedia, createMediaFolder, updateMediaFolder, deleteMediaFolder,
  * updateMediaItem, deleteMediaItem), behind `routes/media.mjs`'s
  * `mediaAdapter`. Every call decides policy in its own transaction. Listing
@@ -122,8 +123,8 @@ function onPath(folders, items) {
  * under `document.read` on that revision directly (no publication, one
  * approved from a copy, or someone who reads only a publication: 404). The
  * upload decides `asset.write`, every other write `document.write`. A refusal, an unknown or trashed document, and a folder
- * or picture of another document are all `not-found`; a document of another
- * kind than `doc` is `invalid-input` once the caller is authorized.
+ * or picture of another document are all `not-found`; a document whose kind
+ * owns no pictures is `invalid-input` once the caller is authorized.
  *
  * Each write holds the document row FOR SHARE (so a save, which locks it
  * FOR UPDATE, excludes it and the head it reads stays the head), then the
@@ -134,6 +135,12 @@ function onPath(folders, items) {
  * store and an asset_uploads staging row for the head read in the
  * transaction. Deleting a picture removes only its Media row; older
  * revisions keep it through revision_assets.
+ *
+ * DG-536: an upload to a whiteboard is safe to repeat. The board's Media
+ * never holds the same bytes twice: an upload whose bytes it already holds
+ * answers that picture, with the name and folder it has, and stores, files
+ * and audits nothing (`repeated: true`). A document keeps its rule (each
+ * upload files another picture).
  *
  * `mediaLimits` lowers the item, folder or depth bound (tests only).
  */
@@ -180,7 +187,8 @@ export function createMediaServices(config) {
     etag: etag("media-item", item.id, version),
   });
   const requireKind = (d) => {
-    if (d?.kind !== DOCUMENT_KIND) throw new StoreError("invalid-input");
+    if (assetKind(d?.kind)?.ownedMedia !== true)
+      throw new StoreError("invalid-input");
   };
   const document = (documentId) => ({ kind: "document", id: documentId });
 
@@ -344,6 +352,11 @@ export function createMediaServices(config) {
         !(await tx.documentMedia.folder(documentId, folderId))
       )
         throw notFound();
+      const held = await repeatedPicture(tx, d, checked);
+      if (held) {
+        const value = itemView(held);
+        return { value, etag: value.etag, repeated: true };
+      }
       if ((await tx.documentMedia.counts(documentId)).items >= limits.maxItems)
         throw full("items");
       const objectKey = newObjectKey();

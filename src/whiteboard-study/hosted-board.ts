@@ -83,7 +83,7 @@ export interface HostedBoardApi {
   uploadMediaPicture(
     documentId: string,
     input: { file: Blob; contentType: string; name: string },
-  ): Promise<{ value: { id: string }; etag: string }>;
+  ): Promise<{ value: { assetId: string }; etag: string }>;
 }
 
 /** What the editor last read from, or wrote to, the server. */

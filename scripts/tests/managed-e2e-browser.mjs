@@ -443,6 +443,8 @@ import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mjs";
 import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
+import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs";
+import { whiteboardMediaWalk } from "./helpers/whiteboard-media-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
@@ -103003,6 +103005,50 @@ function walkSteps(origin) {
         personalRootId,
         light: LIGHT,
         dark: DARK,
+      }),
+    ),
+    // DG-537: Atlas assets on a whiteboard. Its story names the corporate design (starter content).
+    step(whiteboardPlacementWalk, async (w) => {
+      await w.ensureStarterContent();
+      return whiteboardPlacementWalk(origin, {
+        ...(await author(w)),
+        ...(await w.admin()),
+        api: apiRaw,
+        check,
+        verify,
+        shot,
+        wearTheme,
+        keepTheme,
+        restoreTheme,
+        revealSidebarFolder,
+        folderPrincipal,
+        ownPrincipal,
+        headOf,
+        personalRootId,
+        light: LIGHT,
+        dark: DARK,
+        phone: PHONE,
+      });
+    }),
+    step(whiteboardMediaWalk, async (w) =>
+      whiteboardMediaWalk(origin, {
+        ...(await author(w)),
+        ...(await w.admin()),
+        api: apiRaw,
+        check,
+        verify,
+        shot,
+        wearTheme,
+        keepTheme,
+        restoreTheme,
+        folderPrincipal,
+        ownPrincipal,
+        headOf,
+        personalRootId,
+        routedFailureHeader: ROUTED_FAILURE_HEADER,
+        light: LIGHT,
+        dark: DARK,
+        phone: PHONE,
       }),
     ),
     admin(chartCreateWalk),

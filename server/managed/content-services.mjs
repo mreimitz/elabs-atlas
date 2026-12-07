@@ -344,6 +344,19 @@ export function createContentServices(config) {
           text,
         })),
       );
+    // DG-536: a new whiteboard owns no picture yet, so each image object it
+    // names is refused (a save derives them: prepareSave).
+    if (documentId === null && assetKind(kind)?.format === "whiteboard")
+      captured.referenceDiagnostics.push(
+        ...(
+          await images.derive(tx, actor, state, {
+            documentId: null,
+            format: "whiteboard",
+            text,
+            sourceBytes: 0,
+          })
+        ).diagnostics,
+      );
     // DG-260: a profile file (a project) follows its references too, but
     // has no includes or images: these budgets are a Markdown document's.
     if (
@@ -441,6 +454,9 @@ export function createContentServices(config) {
       const problems = (data.inspection?.issues ?? [])
         .filter((issue) => issue.severity === "error")
         .map((issue) => whiteboardProblem(issue));
+      // DG-536: and each picture the board does not own, at its object.
+      if (assetKind(kind)?.format === "whiteboard")
+        problems.push(...(error.diagnostics ?? []).map(whiteboardProblem));
       if (problems.length) error.storyProblems = problems;
     }
     return error;
@@ -924,14 +940,8 @@ export function createContentServices(config) {
               (h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id)
             ? h.r.reviewBasePublicationId
             : await tx.documents.publishedAsBase(h.d);
-      const baseDocumentIds = await checkBase(
-        tx,
-        actor,
-        state,
-        h.d,
-        base,
-        explicitBase,
-      );
+      const { documentIds: baseDocumentIds, assetIds: baseAssetIds } =
+        await checkBase(tx, actor, state, h.d, base, explicitBase);
       let inherited = { f: h.f, r: h.r };
       if (options.restoreId) {
         const f = await authorized(tx, actor, state, "history.restore", {
@@ -1048,17 +1058,21 @@ export function createContentServices(config) {
       // DG-139 step 5: a document's images are derived from its text on
       // every save, a restore included (asset-services.mjs). DG-260: a
       // project file links no image object (its pictures are pinned Image
-      // assets), so it keeps none.
+      // assets), so it keeps none. DG-536: a whiteboard's are derived from its
+      // image objects.
+      const { format, ownedMedia } = assetKind(h.d.kind) ?? {};
       const markdown = assetKind(h.d.kind)?.format === "markdown";
       // DG-165: the pictures the block revisions this save pins name (above).
       const blockImageIds = markdown ? blockFacts.imageIds : [];
-      const derived = markdown
+      const derived = ownedMedia
         ? await images.derive(tx, actor, state, {
             documentId: h.d.id,
+            format,
             text: input.yaml,
             sourceBytes: Buffer.byteLength(input.yaml),
             current: h.r,
             inherited: inherited.r,
+            baseAssetIds,
             // A copy's closure includes its source revision (policy traverse).
             lineage: h.d.lineage
               ? (h.f.revisions?.[h.d.lineage.sourceRevisionId] ?? null)
@@ -1151,6 +1165,8 @@ export function createContentServices(config) {
         explicitBase,
         assetIds: [...ids],
         images: derived?.images ?? null,
+        imagesRefused:
+          format === "whiteboard" && derived.diagnostics.length > 0,
         blockImageIds,
         blockViewTargets: blockFacts.viewTargets,
         restore: options.restoreId ? inherited.r : null,
@@ -1172,8 +1188,11 @@ export function createContentServices(config) {
     // reader is sized for nor one breaking the never-reused ID rule, invariant 2).
     // DG-554: a chart is refused whenever it is invalid, a private one included: no reader
     // draws a source `validateChart` refuses, so an invalid chart is never stored.
+    // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
+    // or not that picture exists elsewhere.
     if (
       (initial.h.d.visibility === "shared" ||
+        initial.imagesRefused ||
         assetKind(initial.h.d.kind)?.format === "chart" ||
         inspection.inspection?.issues?.some((issue) =>
           ["capacity-exceeded", "reused-id"].includes(issue.code),
@@ -1245,8 +1264,13 @@ export function createContentServices(config) {
     }
     return returned.filter((id) => !open.has(id));
   }
+  /**
+   * Checks the review base a save names. Answers the documents the commit locks and the pictures
+   * that publication shows: this person reads them there now, so the save may link them. The
+   * commit calls this again, so a publication no longer readable then refuses the save.
+   */
   async function checkBase(tx, actor, state, d, base, explicit) {
-    if (!explicit) return [];
+    if (!explicit) return { documentIds: [], assetIds: [] };
     // A copy is reviewed against its source, a document published into a
     // Public folder (DG-128) against the document that approval created.
     const targetId = d.lineage?.sourceDocumentId ?? d.publishedAs ?? d.id;
@@ -1264,7 +1288,7 @@ export function createContentServices(config) {
     if (base === null) {
       if (d.visibility === "private") throw new StoreError("invalid-input");
       if (target.publicationId !== null) throw new StoreError("stale-base");
-      return [targetId];
+      return { documentIds: [targetId], assetIds: [] };
     }
     const f = await authorized(tx, actor, state, "publication.read", {
         kind: "publication",
@@ -1273,7 +1297,10 @@ export function createContentServices(config) {
       p = f.publications[base];
     if (p.documentId !== targetId) throw new StoreError("invalid-input");
     if (target.publicationId !== base) throw new StoreError("stale-base");
-    return Object.keys(f.documents);
+    return {
+      documentIds: Object.keys(f.documents),
+      assetIds: f.revisions[p.revisionId].assetIds,
+    };
   }
   async function assets(tx, actor, state, ids, current, inherited) {
     if (
@@ -2275,16 +2302,13 @@ export function createContentServices(config) {
         },
         audit: commandAudit(actor, "copy.create", requestId),
       });
-      // DG-157 (owner decision 8): a copy of a Markdown document gets a
+      // DG-157 (owner decision 8), DG-536: a copy of a Markdown document or a whiteboard gets a
       // Media holding exactly the pictures its text links, at the top level,
       // named as the source's Media names them when the copier may see that
       // Media (`sourceMediaNames`: only the pictures this publication links
       // are read), else "Picture N". Sub-folders and unused pictures stay
       // with the source.
-      if (
-        assetKind(target.kind)?.references === "follow" &&
-        r.assetIds.length
-      ) {
+      if (assetKind(target.kind)?.ownedMedia && r.assetIds.length) {
         const named = await sourceMediaNames(tx, c, actor, state, {
           documentId: p.documentId,
           revisionId: p.revisionId,

@@ -339,7 +339,10 @@ test("board entries reach only board targets; diagram and document entries never
 
 test("each keyed entry runs the key's command: the same text, one history step", async () => {
   const keyed = m.BOARD_MENU.filter(
-    (e) => e.keys && !["edit-text", "select-all", "fit"].includes(e.command),
+    // These write nothing (DG-537: "open-asset" is tested with the Atlas assets).
+    (e) =>
+      e.keys &&
+      !["edit-text", "open-asset", "select-all", "fit"].includes(e.command),
   );
   assert.deepEqual(
     keyed.map((e) => e.command),

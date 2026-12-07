@@ -519,6 +519,28 @@ test("Escape mid-drag restores the start geometry and selection and writes nothi
   assert.deepEqual(store.getSelection(), []);
 });
 
+test("Tab brings an object outside the view into it, and moves nothing for one that shows", () => {
+  const controller = new EditorController(new EditorStore(), {
+    onChange: () => {},
+    viewport: () => ({ width: 800, height: 600 }),
+  });
+  controller.load(`title: Far
+whiteboard: 1
+objects:
+  - { id: n1, type: sticky, box: { x: 100, y: 100, w: 160, h: 160 }, text: Near }
+  - { id: n2, type: sticky, box: { x: 5000, y: 100, w: 160, h: 160 }, text: Far }
+`);
+  const { store } = controller;
+  store.setCamera({ x: 0, y: 0, k: 1 });
+  key(controller, "Tab");
+  assert.deepEqual(store.getSelection(), ["n1"]);
+  assert.deepEqual(store.getCamera(), { x: 0, y: 0, k: 1 });
+  key(controller, "Tab");
+  assert.deepEqual(store.getSelection(), ["n2"]);
+  const { x, k } = store.getCamera();
+  assert.ok(5000 * k + x >= 0 && 5160 * k + x <= 800, "n2 is in view");
+});
+
 test("Tab walks units in outline order and lets focus leave at the end; a press under 4 px is a click", () => {
   const { controller, store, changes } = editor();
   // D2c-2: outline order is the Outline panel's (depth first, a frame's members beneath it, each

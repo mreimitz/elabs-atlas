@@ -14,6 +14,7 @@ import { StoreError } from "../../server/managed/store-errors.mjs";
 // editLive; without it a save goes to the person's Personal copy.
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const TENANT = "11111111-1111-4111-8111-111111111111";
 const PUBLIC_ROOT = ID(1);
 const ASSETS = ID(2);
 const SUBFOLDER = ID(3);
@@ -456,6 +457,117 @@ test("the story facade's verb validate checks a Public folder's create at the Pe
     args: { verb: "read", folderId: SUBFOLDER, text: "x" },
     personalTop: undefined,
   });
+});
+
+test("DG-536: a whiteboard write in Public without editLive saves the Personal copy with the publication as its review base, and the next write reuses the copy", async () => {
+  // The real whiteboard tool behind the guard: the guard names the publication only to a tool
+  // that takes reviewBasePublicationId.
+  const w = world();
+  Object.assign(w.documents.get(PUBLIC_DOC), { kind: "whiteboard" });
+  const source = (text) =>
+    `title: Platform\nwhiteboard: 1\nobjects:\n  - { id: n1, type: sticky, box: { x: 0, y: 0, w: 160, h: 160 }, text: ${text} }\n`;
+  const texts = new Map([[HEAD, source("Public")]]);
+  const saves = [];
+  const stub = {};
+  const tools = createManagedTools({
+    reads: {
+      ...w.reads,
+      getRevision: async (input) => ({
+        ...(await w.reads.getRevision(input)),
+        yaml: texts.get(input.revisionId),
+      }),
+      // The person's own documents on one page.
+      tenantId: TENANT,
+      pagination: {
+        begin: () => ({ position: null, limit: 100 }),
+        page: ({ result }) => ({ items: result.items, nextCursor: null }),
+      },
+      listDocuments: async ({ actor }) => ({
+        items: await w.listMine(actor),
+        policyVersion: "1",
+      }),
+    },
+    writes: {
+      async saveRevision({ documentId, input, ifMatch }) {
+        saves.push({ documentId, input, ifMatch });
+        const copy = w.copies.find((c) => c.id === documentId);
+        assert.ok(copy, "only a Personal copy is saved");
+        const id = ID(500 + saves.length);
+        texts.set(id, input.yaml);
+        // As the content service: a save without a base leaves the head without one.
+        Object.assign(copy, {
+          headRevisionId: id,
+          version: copy.version + 1,
+          base: input.reviewBasePublicationId ?? null,
+        });
+        return {
+          value: { id, documentId, yaml: input.yaml },
+          etag: `"copy-${copy.version}"`,
+        };
+      },
+    },
+    copies: {
+      async createCopy(input) {
+        const created = await w.copyAdapter.createCopy(input);
+        const copy = w.copies.at(-1);
+        copy.kind = "whiteboard";
+        texts.set(copy.headRevisionId, texts.get(HEAD));
+        return created;
+      },
+    },
+    proposals: w.proposals,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    moves: stub,
+  });
+  const whiteboard = tools.find(({ name }) => name === "whiteboard");
+  const now = Date.now();
+  const reader = {
+    ...READER,
+    tenantId: TENANT,
+    objectId: ID(900),
+    sessionId: ID(901),
+    sessionVersion: "1",
+    identityVersion: "1",
+    verifiedAt: now - 1,
+    expiresAt: now + 3600000,
+    writableUntil: now + 3600000,
+    eligible: true,
+    complete: true,
+    groupIds: [],
+  };
+  const write = (text) =>
+    whiteboard.run(
+      context(reader, {
+        verb: "write",
+        documentId: PUBLIC_DOC,
+        etag: AS_READER.etag,
+        expectedRevisionId: HEAD,
+        operations: [{ op: "update", id: "n1", set: { text } }],
+      }),
+    );
+  const first = await write("Mine");
+  const [copy] = w.copies;
+  assert.equal(saves[0].documentId, copy.id);
+  assert.equal(saves[0].ifMatch, '"copy-1"');
+  assert.equal(saves[0].input.reviewBasePublicationId, PUBLICATION);
+  assert.match(saves[0].input.yaml, /text: Mine/);
+  assert.equal(first.live, false);
+  assert.equal(first.reusedCopy, false);
+  assert.deepEqual(first.next, {
+    tool: "proposal_submit",
+    targetDocumentId: PUBLIC_DOC,
+    submittedDocumentId: copy.id,
+    submittedRevisionId: ID(501),
+    expectedPublicationId: PUBLICATION,
+  });
+  const second = await write("Mine again");
+  assert.equal(second.reusedCopy, true);
+  assert.equal(w.copies.length, 1);
+  assert.equal(saves[1].documentId, copy.id);
+  assert.equal(saves[1].input.reviewBasePublicationId, PUBLICATION);
+  assert.equal(texts.get(HEAD), source("Public"));
 });
 
 test("document_copy and the guard are wired into the tool list", () => {

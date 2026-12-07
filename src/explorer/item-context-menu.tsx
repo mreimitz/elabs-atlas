@@ -9,9 +9,9 @@
  * (`catalogMenuEntries`), and an entry a product may be made from "Create product from this
  * entry" to those who create products in Public › Products (DG-259).
  *
- * Dragging an item and dropping onto a folder item (§6.7) follow the same menus: an item is
- * dragged only when its menu offers Move, and a folder item takes a drop through the tree's own
- * hook (`useFolderDrop`). Catalog items are never dragged and take no drop.
+ * Dragging an item and dropping onto a folder item (§6.7) follow the same menus: a folder takes
+ * an item only when the item's menu offers Move, through the tree's own hook (`useFolderDrop`).
+ * Catalog items are never dragged and take no drop.
  */
 import {
   createContext,
@@ -24,13 +24,10 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  useIsMobile,
 } from "@elabs-ai/components-ui";
 import { mayBePersonalRoot } from "../managed/areas";
-import {
-  MANAGED_DRAG_TYPE,
-  encodeDrag,
-  setDragging,
-} from "../managed/drop-move";
+import { setDragging, startDrag, type DragItem } from "../managed/drop-move";
 import { useFolderDrop } from "../managed/folder-drop";
 import {
   documentAudienceBeforeOpen,
@@ -510,8 +507,9 @@ export function useItemEntries(
 }
 
 /**
- * An item's drag and drop (§6.7): it is dragged when its menu offers Move (the Personal root
- * never is), and a folder item takes a drop as the tree's folder rows do.
+ * An item's drag and drop (§6.7): a folder takes it when its menu offers Move (the Personal root
+ * never is), and a folder item takes a drop as the tree's folder rows do. DG-537: a document is
+ * dragged without Move too, to be placed on a whiteboard, except on a phone.
  */
 export function useItemDrag(item: ExplorerItem) {
   const session = useManagedSession();
@@ -521,6 +519,7 @@ export function useItemDrag(item: ExplorerItem) {
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
   const selectionDrag = useContext(SelectionDragContext);
+  const isMobile = useIsMobile();
   const featuredIds = useHomeFeaturedIds(session);
   const { entries, actions } = itemMenu(
     item,
@@ -570,20 +569,29 @@ export function useItemDrag(item: ExplorerItem) {
   const movable =
     drag !== null &&
     entries.some((entry) => entry.id === "move") &&
+    // A colleague's draft this person only reads is listed with its Move.
+    !(item.kind === "document" && item.draft?.canEdit === false) &&
     !(item.kind === "folder" && mayBePersonalRoot(item.folder));
-  const dragProps = movable
-    ? {
-        draggable: true as const,
-        onDragStart(event: DragEvent<HTMLElement>) {
-          event.dataTransfer.setData(MANAGED_DRAG_TYPE, encodeDrag(drag));
-          event.dataTransfer.effectAllowed = "move";
-          setDragging(drag, selectionDrag(item.id));
-        },
-        onDragEnd() {
-          setDragging(null);
-        },
-      }
-    : {};
+  const placeable = drag?.kind === "document" && !isMobile;
+  const dragProps =
+    drag && (movable || placeable)
+      ? {
+          draggable: true as const,
+          onDragStart(event: DragEvent<HTMLElement>) {
+            if (!movable) return startDrag(event.dataTransfer, drag);
+            // `selectionDrag` answers only for a selection whose every item may be moved.
+            const mark = (entry: DragItem) => ({ ...entry, movable: true });
+            startDrag(
+              event.dataTransfer,
+              mark(drag),
+              selectionDrag(item.id)?.map(mark) ?? null,
+            );
+          },
+          onDragEnd() {
+            setDragging(null);
+          },
+        }
+      : {};
   return { dragProps, dropping, dropProps };
 }
 

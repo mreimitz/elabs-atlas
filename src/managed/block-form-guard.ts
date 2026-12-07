@@ -1,6 +1,6 @@
 /**
  * DG-165 part 6: the block page's unsaved-changes guard, kept apart from React so it is testable
- * with a stand-in window.
+ * with a stand-in window. DG-536: a whiteboard with images on their way arms it too.
  *
  * While the draft is unsaved (`dirty()`), a move to another route of this page is held before it
  * happens, and `ask(target)` lets the page offer Keep editing or Discard:
@@ -105,19 +105,22 @@ function followedLink(event: Event): string | null {
 export function armLeaveGuard({
   win,
   here,
+  within = (target) => target === here,
   dirty,
   ask,
 }: {
   win: LeaveGuardWindow;
-  /** The block page's own hash. */
+  /** The guarded page's own hash. */
   here: string;
+  /** DG-536: the moves that stay on the page, when there are others than `here`. */
+  within?: (target: string) => boolean;
   dirty: () => boolean;
   ask: (target: string) => void;
 }): LeaveGuard {
   let allowed: string | null = null;
   /** Whether a move to `target` is held (and asked about). */
   const holds = (target: string | null): target is string =>
-    target !== null && target !== here && dirty();
+    target !== null && !within(target) && dirty();
 
   const onClick = (event: Event) => {
     const href = followedLink(event);

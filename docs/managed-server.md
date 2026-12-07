@@ -945,6 +945,16 @@ indexed (a `catalog` pin names a catalog entry, not a document). Several pins of
 target are one row, which records the pinning head revision or publication. Rows stay while the
 source is in the trash; readers filter `documents.deleted_at`.
 
+Migration 135 (DG-537) adds a whiteboard's placements, which are no pins: one row per placement of
+an existing document, so two placements of one document are two rows. `source_object_id` holds the
+placement's object ID (`''` for a pin) and belongs to the primary key; `target_scope` and
+`target_scope_ref` name the placed part (`scene` for a story's scene, `part` for a part of another
+kind, both null for the whole document). `placement_edges_of(document)` derives the rows from
+`revisions.whiteboard_placements`, which the server writes with each saved board. A board saved
+before 135 gets its rows at its next save. Used in and the search's `usedIn` count leave whiteboards
+out until DG-541. Details:
+[managed-storage.md](managed-storage.md#reference-index-schema-27).
+
 The server never writes the table. Deferred constraint triggers (`refresh_reference_edges`,
 SECURITY DEFINER, owned by the migration owner) recompute a source's rows at the commit of every
 transaction that changes its head, its current publication or their pins, so the table equals the

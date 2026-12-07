@@ -620,6 +620,7 @@ test("E10: editing stopped turns the canvas read-only in place; the download hol
     assert.equal(has("whiteboard-selection"), false, "no handles");
     assert.ok(q("whiteboard-view"), "the read-only view shows");
     assert.equal(text(), edited, "nothing is discarded");
+    assert.equal(has("whiteboard-images-lost"), false, "no image was sent");
     await press(q("whiteboard-view"), "ArrowRight");
     await press(q("whiteboard-view"), "Delete");
     assert.equal(text(), edited, "keys no longer edit the board");
@@ -632,6 +633,68 @@ test("E10: editing stopped turns the canvas read-only in place; the download hol
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
     window.HTMLAnchorElement.prototype.click = click;
+    await page.close();
+  }
+});
+
+test("DG-536 M10: losing edit access stops an image on its way, and its late answer adds nothing", async () => {
+  // jsdom decodes no picture: a stand-in for the browser's.
+  const NativeImage = globalThis.Image;
+  globalThis.Image = class {
+    naturalWidth = 800;
+    naturalHeight = 400;
+    set src(_) {
+      queueMicrotask(() => this.onload());
+    }
+  };
+  const page = await openPage();
+  const sent = [];
+  ui.configureManaged({
+    client: ui.createManagedClient(
+      page.fetcher,
+      (request) =>
+        new Promise((resolve) => sent.push({ ...request, answer: resolve })),
+    ),
+  });
+  try {
+    const drop = new window.MouseEvent("drop", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 400,
+      clientY: 300,
+    });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        types: ["Files"],
+        files: [new File(["x"], "plan.png", { type: "image/png" })],
+        getData: () => "",
+      },
+    });
+    await act(async () => editor().dispatchEvent(drop));
+    await settle();
+    assert.equal(sent.length, 1, "the hosted page sends the file");
+    assert.equal(
+      sent[0].url,
+      `/api/v1/documents/${page.document.id}/media/items`,
+    );
+    assert.equal(q("whiteboard-upload").dataset.state, "uploading");
+
+    const edited = await editBoard();
+    page.faults.push(403);
+    await fireSaves();
+    assert.equal(status().kind, "read-only");
+    assert.equal(sent[0].signal.aborted, true, "the upload is stopped");
+    assert.equal(has("whiteboard-upload"), false);
+    assert.equal(
+      q("whiteboard-images-lost").textContent,
+      "This image was not added.",
+    );
+    await act(async () => sent[0].answer(respond(404, errorBody("not-found"))));
+    await settle();
+    assert.equal(text(), edited, "nothing arrives later");
+    assert.equal(page.server.stored.length, 0);
+  } finally {
+    globalThis.Image = NativeImage;
     await page.close();
   }
 });
@@ -920,6 +983,33 @@ test("DG-534: an answer that comes after Done and Edit still keeps its deleted I
     // A save still waiting would hold up the tests after this one.
     for (const answer of answers) answer();
     await settle();
+    await page.close();
+  }
+});
+
+// A guard: it fails when `WhiteboardEditor` no longer gives the saved text's IDs to `rememberIds`.
+test("DG-534: a kept draft that comes back never gives a new object the ID of what it deleted", async () => {
+  const page = await openAppPage(TWO_NOTES);
+  window.sessionStorage.clear();
+  ui.setStorageAccount({ tenantId: "tenant-1", id: "author-1" });
+  try {
+    // Deleted and not saved: the head still holds n2 when the draft comes back.
+    await deleteLastNote();
+    assert.equal(ui.keepForSignIn(ui.managedEditing()), true);
+    ui.managedEditing().discard();
+    held.clear();
+    await page.show(false);
+    ui.managedEditing().open({
+      document: page.server.document,
+      etag: page.server.etag,
+      head: page.server.head,
+    });
+    await page.show(true);
+    assert.deepEqual(boardIds(text()), ["n1"], "the draft is back");
+    await addNote();
+    assert.deepEqual(boardIds(text()), ["n1", "n3"]);
+  } finally {
+    ui.setStorageAccount(null);
     await page.close();
   }
 });

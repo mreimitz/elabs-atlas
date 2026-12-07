@@ -10,6 +10,8 @@ export interface HaloRect {
   y: number;
   width: number;
   height: number;
+  /** No dot behind this box, only around it: what stands in it has no ground of its own. */
+  clear?: true;
 }
 
 /** Where the mask sits on the flow plane and how coarse its pixels are. */

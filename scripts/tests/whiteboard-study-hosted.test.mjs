@@ -70,7 +70,7 @@ function fakeServer(board = WB_SMALL) {
       return { value: { id: head().id }, etag: etag() };
     },
     async uploadMediaPicture() {
-      return { value: { id: "m1" }, etag: '"m"' };
+      return { value: { id: "entry1", assetId: "m1" }, etag: '"m"' };
     },
   };
   /** Another tab's save on the current head. */
@@ -578,7 +578,10 @@ test("the editor: Discard my changes also drops a failed upload and records its 
     async uploadMediaPicture() {
       uploads += 1;
       if (uploads === 2) throw new ApiError(0, "network");
-      return { value: { id: `m${uploads}` }, etag: '"m"' };
+      return {
+        value: { id: `entry${uploads}`, assetId: `m${uploads}` },
+        etag: '"m"',
+      };
     },
   };
   const base = await openHostedBoard(api, "doc");
@@ -742,7 +745,10 @@ test("the editor: Cancel after a failed second upload places nothing and records
     async uploadMediaPicture() {
       uploads += 1;
       if (uploads === 2) throw new ApiError(0, "network");
-      return { value: { id: `m${uploads}` }, etag: '"m"' };
+      return {
+        value: { id: `entry${uploads}`, assetId: `m${uploads}` },
+        etag: '"m"',
+      };
     },
   };
   const base = await openHostedBoard(api, "doc");

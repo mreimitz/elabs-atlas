@@ -4498,6 +4498,9 @@ export function createManagedTools({
       writes,
       proposals,
       whiteboards,
+      stories,
+      // DG-536: the name of a picture the operation image adds.
+      media,
       personalRootId,
     }),
   );

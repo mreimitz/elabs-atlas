@@ -13,6 +13,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";
 import { flushAuthoring } from "../state/authoring-flush";
+import {
+  stopUploads,
+  uploadCount,
+  uploadFailures,
+  uploadsPending,
+  uploadSteps,
+} from "../state/document-uploads"; // DG-536
 import { diagramStore, editActions, useDiagram } from "../state/diagram-store";
 import { docKey } from "../state/override-key";
 import { provideCurrentMode, type DocMode } from "../state/current-mode"; // DG-219
@@ -29,7 +36,13 @@ import {
   setExternalTabDropper,
   useExternalDocuments,
 } from "../state/external-documents";
-import { navigate, parseRoute, useRoute, type Route } from "../routes/use-hash";
+import {
+  navigate,
+  parseRoute,
+  toHash,
+  useRoute,
+  type Route,
+} from "../routes/use-hash";
 import { focusWorkspace } from "./focus"; // DG-22 review
 import { currentSavePending, hasUnsavedChanges } from "./save-pending";
 import { viewOverrideActions } from "./view-overrides-store"; // view mode overrides (maintainer 2026-09-27)
@@ -136,8 +149,21 @@ export interface ModeState {
   pendingOpenMode: DocMode | null;
   /** `requestClose` is waiting for a confirmation (the tab's autosave failed). */
   pendingClose: string | null;
-  /** `setMode("view")` is waiting for "Discard changes" (a managed document's edits cannot be saved). */
+  /**
+   * `setMode("view")` is waiting for "Discard changes" (a managed document's edits cannot be
+   * saved), or for "Leave" (files on their way, `pendingUploads`).
+   */
   pendingLeave: string | null;
+  /** DG-536: the address `pendingLeave` goes to (`askLeave`); null when it only leaves edit mode. */
+  pendingLeaveTo: string | null;
+  /**
+   * DG-536: what the answer to `pendingLeave` or `pendingClose` drops: the number of files on their
+   * way, and whether the unsaved text goes too. Set with the question, so a save that fails while
+   * it is open never turns "Leave" into dropping text, and kept after the answer, so the words do
+   * not change while the dialog fades out.
+   */
+  pendingUploads: number;
+  pendingDiscard: boolean;
   /**
    * DG-186: Escape in edit mode with unsaved changes asks "Keep editing / Leave" first; the
    * document whose question is open.
@@ -198,13 +224,21 @@ export const modeStore = createStore<ModeState>({
   pendingOpenMode: null,
   pendingClose: null,
   pendingLeave: null,
+  pendingLeaveTo: null,
+  pendingUploads: 0,
+  pendingDiscard: false,
   pendingEscape: null,
   finishing: null,
   locks: {},
 });
 
-/** How long Done waits for the last save before giving up (the button stays usable). */
+/**
+ * How long Done waits for the last save before giving up (the button stays usable), and for a file
+ * on its way of which nothing is heard.
+ */
 const FINISH_WAIT_MS = 15_000;
+/** Counts the waits: one that is no longer the newest has ended. */
+let finishRun = 0;
 
 /** Read one slice (a field or a primitive, never a new object: see `useDiagram`). */
 export function useMode<T>(select: (state: ModeState) => T): T {
@@ -358,25 +392,64 @@ function setTabs(openPaths: string[]) {
 }
 
 /**
+ * DG-536: ends a Done, `E` or Escape still waiting for `path`, because a question about leaving it
+ * opens now. Its answer decides alone: "Keep editing" must not leave later by itself, and the wait
+ * must not put its own question over this one.
+ */
+function endFinishWait(path: string) {
+  if (modeStore.get().finishing !== docKey(path)) return;
+  finishRun += 1;
+  modeStore.set({ finishing: null });
+}
+
+/**
  * Done, `E` and Escape: when a save of `path` is still on its way, send it now and wait until it
  * is acknowledged (or fails, or `FINISH_WAIT_MS` passes). False when the caller should do
  * nothing more: another finish is already waiting, or a different document is shown now.
+ * DG-536: files being sent into the document, also those added meanwhile, are waited for as long as
+ * they move, then the save of the change they made. One that fails ends the wait: the person stays
+ * and sees which. `setMode` asks when one waits for a connection, when nothing is heard of them for
+ * `FINISH_WAIT_MS`, and at once when Done, `E` or Escape is pressed again.
  */
 async function waitForPendingSave(path: string | null): Promise<boolean> {
   if (!currentSavePending()) return true;
   const key = docKey(path);
-  if (modeStore.get().finishing === key) return false;
+  if (modeStore.get().finishing === key) {
+    if (path === null || uploadsPending(path) !== "sending") return false;
+    endFinishWait(path);
+    return true;
+  }
+  const run = (finishRun += 1);
   modeStore.set({ finishing: key });
   if (path !== null && isManagedPath(path)) externalActionsFor(path)?.saveNow();
-  const deadline = Date.now() + FINISH_WAIT_MS;
+  const failures = uploadFailures(path);
+  const uploadFailed = () => uploadFailures(path) !== failures;
+  let steps = uploadSteps(path);
+  let deadline = Date.now() + FINISH_WAIT_MS;
   while (
+    run === finishRun &&
     currentSavePending() &&
+    !uploadFailed() &&
+    uploadsPending(path) !== "waiting" &&
     diagramStore.get().path === path &&
     Date.now() < deadline
-  )
+  ) {
+    const sending = uploadsPending(path) === "sending";
     await new Promise((resolve) => setTimeout(resolve, 100));
+    if (uploadSteps(path) === steps) continue;
+    steps = uploadSteps(path);
+    deadline = Date.now() + FINISH_WAIT_MS;
+    if (
+      sending &&
+      uploadsPending(path) === null &&
+      run === finishRun &&
+      diagramStore.get().path === path
+    )
+      externalActionsFor(path)?.saveNow();
+  }
+  if (run !== finishRun) return false;
   if (modeStore.get().finishing === key) modeStore.set({ finishing: null });
-  return diagramStore.get().path === path;
+  return diagramStore.get().path === path && !uploadFailed();
 }
 
 export const modeActions = {
@@ -409,21 +482,39 @@ export const modeActions = {
     // DG-204: another person is editing; the lock banner offers Ask to take over instead.
     if (mode === "edit" && editBlockedByLock(managedDocumentId(key))) return;
     if (mode === "view" && !flushAuthoring()) return;
+    const { modes } = modeStore.get();
+    const leaves =
+      mode === "view" &&
+      !options.keepDraft &&
+      (modes[key] ?? "view") === "edit" &&
+      isManagedPath(key);
+    // DG-536: files are still on their way, and the wait for them has ended: ask now, also while the
+    // text waits for the same connection. Text that cannot be saved has its own question below.
+    if (
+      leaves &&
+      !externalDocument(key).failed &&
+      uploadsPending(key) !== null
+    ) {
+      modeStore.set({
+        pendingLeave: key,
+        pendingLeaveTo: null,
+        pendingUploads: uploadCount(key),
+        pendingDiscard: false,
+      });
+      return;
+    }
     // Flushing a deferred editor can itself create a pending save. Done, E, Escape and
     // resizing the editor shut all wait until the latest text has been acknowledged.
     if (mode === "view" && !options.keepDraft && currentSavePending()) return;
-    const { modes } = modeStore.get();
     // QA 2026-10-07: Done on a shared diagram whose edits cannot be saved (it has problems)
     // would hide them; the text stays in the editor until the person confirms discarding it.
-    if (
-      mode === "view" &&
-      !options.confirmed &&
-      !options.keepDraft &&
-      (modes[key] ?? "view") === "edit" &&
-      isManagedPath(key) &&
-      externalDocument(key).failed
-    ) {
-      modeStore.set({ pendingLeave: key });
+    if (leaves && !options.confirmed && externalDocument(key).failed) {
+      modeStore.set({
+        pendingLeave: key,
+        pendingLeaveTo: null,
+        pendingUploads: uploadCount(key),
+        pendingDiscard: true,
+      });
       return;
     }
     if ((modes[key] ?? "view") !== mode) {
@@ -436,15 +527,51 @@ export const modeActions = {
     if (mode === "view") editActions.setInspectorOpen(false);
   },
   cancelLeave() {
-    modeStore.set({ pendingLeave: null });
+    heldOpen = null;
+    modeStore.set({ pendingLeave: null, pendingLeaveTo: null });
   },
-  /** "Discard changes": drop the unsaved text in memory, then leave edit mode. */
-  confirmLeave() {
-    const path = modeStore.get().pendingLeave;
-    modeStore.set({ pendingLeave: null });
-    if (path === null) return;
+  /** DG-536: a move to `target` (a hash) would drop files still on their way into `path`. */
+  askLeave(path: string, target: string) {
+    endFinishWait(path);
+    heldOpen = null;
+    modeStore.set({
+      pendingClose: null, // One question at a time: the last move asked for.
+      pendingLeave: path,
+      pendingLeaveTo: target,
+      pendingUploads: uploadCount(path),
+      pendingDiscard: false,
+    });
+  },
+  /**
+   * "Discard changes": drop the unsaved text in memory and any file on its way, then leave edit
+   * mode. True when it did. "Leave" (DG-536, not `pendingDiscard`) is false: only the files are
+   * dropped. The text stays in memory and is saved as after any other move or Done, and the held
+   * move goes on.
+   */
+  confirmLeave(): boolean {
+    const {
+      pendingLeave: path,
+      pendingLeaveTo: target,
+      pendingDiscard: discard,
+    } = modeStore.get();
+    const open = heldOpen;
+    modeActions.cancelLeave();
+    if (path === null) return false;
+    if (target === null && !discard) {
+      modeActions.setMode("view", { keepDraft: true });
+      // A conflict found meanwhile holds edit mode: the person stays, and so do the files.
+      if (modeStore.get().modes[path] !== "edit") stopUploads(path);
+      return false;
+    }
+    stopUploads(path);
+    if (target !== null) {
+      if (open) open();
+      else window.location.hash = target;
+      return false;
+    }
     externalActionsFor(path)?.discard(path);
     modeActions.setMode("view", { confirmed: true });
+    return true;
   },
   /**
    * DG-186 — Escape in edit mode (owner decision 2026-10-24): a change that could not be saved
@@ -455,6 +582,8 @@ export const modeActions = {
   async escapeEditing() {
     const { path } = diagramStore.get();
     if (path === null || currentMode() !== "edit") return;
+    // DG-536: "Leave" keeps the text as the draft, but not a file still on its way.
+    if (uploadsPending(path) !== null) return modeActions.finishEditing();
     if (!flushAuthoring()) return;
     const ask = () => {
       if (hasUnsavedChanges(path)) {
@@ -633,6 +762,7 @@ export const modeActions = {
     const index = openPaths.indexOf(path);
     if (index < 0) return;
     const external = externalActionsFor(path);
+    stopUploads(path); // Asked about before (`requestClose`), or the document goes.
     if (options.discard && isManagedPath(path)) external?.discard(path);
     const next = openPaths.filter((p) => p !== path);
     const { [path]: _closed, ...kept } = modes;
@@ -668,19 +798,35 @@ export const modeActions = {
 
   /**
    * ⌘W, the tab's ×, middle-click. Asks first only when the shown document's autosave failed
-   * or is held by a disk conflict (plan V6: the file is the truth, so a saved tab just closes).
+   * or is held by a disk conflict (plan V6: the file is the truth, so a saved tab just closes),
+   * or files are still on their way into it (DG-536).
    */
   requestClose(path: string) {
     if (!flushAuthoring()) return;
-    const unsaved =
-      isManagedPath(path) &&
-      diagramStore.get().path === path &&
-      externalDocument(path).failed;
-    if (unsaved) modeStore.set({ pendingClose: path });
-    else modeActions.closeTab(path);
+    const shown = isManagedPath(path) && diagramStore.get().path === path;
+    const failed = shown && externalDocument(path).failed;
+    const uploads = shown ? uploadCount(path) : 0;
+    if (failed || uploads > 0) {
+      endFinishWait(path);
+      modeActions.cancelLeave();
+      modeStore.set({
+        pendingClose: path,
+        pendingUploads: uploads,
+        pendingDiscard: failed,
+      });
+    } else modeActions.closeTab(path);
   },
   cancelClose() {
     modeStore.set({ pendingClose: null });
+  },
+  /**
+   * "Close without saving". DG-536: "Close", asked only for files on their way, keeps the text and
+   * saves it as when any tab closes.
+   */
+  confirmClose() {
+    const { pendingClose: path, pendingDiscard: discard } = modeStore.get();
+    if (path === null) return;
+    modeActions.closeTab(path, { discard });
   },
 
   /** ⌘⇧] / ⌘⇧[: the next or previous shell tab, wrapping. */
@@ -784,7 +930,21 @@ export function takeDocumentOpenIntent(
   return pending?.path === path ? pending.intent : null;
 }
 
+/** DG-536: the opening that the question of `askLeave` holds; "Leave" goes on with it. */
+let heldOpen: (() => void) | null = null;
+
 function show(path: string, mode?: DocMode, restorePlace = false) {
+  const place = restorePlace ? modeStore.get().tabPlaces[path] : undefined;
+  const route: Route = place?.story ?? { kind: "doc", path, ...place };
+  // DG-536: files on their way into the shown document hold the opening. Asked here, before the
+  // tab and its mode exist: "Keep editing" must not leave a tab for a document never opened.
+  const here = routeTabPath(parseRoute(window.location.hash));
+  if (here !== null && here !== path && uploadsPending(here) !== null) {
+    if (!flushAuthoring()) return;
+    modeActions.askLeave(here, toHash(route));
+    heldOpen = () => show(path, mode, restorePlace);
+    return;
+  }
   pendingDocumentIntent = { path, intent: { mode, restorePlace } };
   modeActions.addTab(path);
   if (mode) {
@@ -792,11 +952,9 @@ function show(path: string, mode?: DocMode, restorePlace = false) {
     modeStore.set({ modes: { ...modes, [path]: mode } });
   }
   if (mode === "view") editActions.setInspectorOpen(false);
-  const place = restorePlace ? modeStore.get().tabPlaces[path] : undefined;
   // DG-310: its canvas takes back the camera the person left it with (`tab-camera.ts`).
   if (restorePlace) tabCameras.arm(path);
-  if (place?.story) navigate(place.story);
-  else navigate({ kind: "doc", path, ...place });
+  navigate(route);
 }
 
 /**

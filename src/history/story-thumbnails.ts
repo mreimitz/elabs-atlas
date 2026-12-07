@@ -31,13 +31,19 @@ export type ThumbnailState =
 
 export const THUMBNAIL_LIMIT = 2;
 
-/** The route's address for one request. */
-export function thumbnailPath(request: ThumbnailRequest): string {
+/**
+ * The route's address for one request. Without a revision it names the story's current
+ * publication, the only version a person who may not author the story can ask for.
+ */
+export function thumbnailPath(
+  request: Omit<ThumbnailRequest, "revisionId"> & { revisionId?: string },
+): string {
   const query = new URLSearchParams({
     scene: request.scene,
     width: String(Math.min(960, Math.max(320, Math.round(request.width)))),
-    revision: request.revisionId.toLowerCase(),
   });
+  if (request.revisionId !== undefined)
+    query.set("revision", request.revisionId.toLowerCase());
   return `/api/v1/stories/${encodeURIComponent(request.documentId)}/thumbnail?${query}`;
 }
 

@@ -157,11 +157,13 @@ const DOCUMENT_ROW_BYTES = 2000000;
 const keyOf = (sql, values) => `${sql}\u0000${JSON.stringify(values)}`;
 // Every column of `documents` and `revisions` (the integration test
 // managed-listing-cost compares them with the live schema). One-by-one and
-// batched reads select these, never `*`. The one exception is
-// `revisions.whiteboard_ids` (DG-533, migration 130): it is store-internal,
-// read only by the whiteboard paths of content.mjs (`whiteboardChain`,
-// `revisions.whiteboardIds`) and stripped from revision values there, so
-// these reads leave it out.
+// batched reads select these, never `*`. The exceptions are
+// `revisions.whiteboard_ids` (DG-533, migration 130), read only by the
+// whiteboard paths of content.mjs (`whiteboardChain`,
+// `revisions.whiteboardIds`), and `revisions.whiteboard_placements` (DG-537,
+// migration 135), read only by the reference index's `placement_edges_of()`:
+// both are store-internal and stripped from revision values there, so these
+// reads leave them out.
 export const DOCUMENT_COLUMNS =
     "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id",
   REVISION_COLUMNS =

@@ -12,13 +12,16 @@
  */
 import { Button, StatePanel } from "@elabs-ai/components-ui";
 import {
+  memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type UIEvent,
 } from "react";
 import type { Point, Rect } from "../spec/whiteboard-source.mjs";
 import { unitBounds } from "../spec/whiteboard-geometry.mjs";
@@ -77,6 +80,10 @@ import {
   ZOOM_STEP,
   type ViewTransform,
 } from "./view-transform";
+import { BoardTile } from "./tiles/board-tile";
+import { createPressGuard } from "./tiles/board-press";
+import { TileOverlay } from "./tiles/tile-overlay";
+import { BoardTilesContext, useBoardTiles } from "./tiles/tiles-context";
 import { ZoomControl, zoomPercent } from "./zoom-control";
 
 export type WhiteboardViewState =
@@ -188,6 +195,18 @@ function WhiteboardCanvas({
     },
     [],
   );
+  // DG-537: the tile the mouse is over, and the place a tap started.
+  const tiles = useBoardTiles();
+  const spots = useMemo(
+    () => scene.items.filter((item) => item.kind === "placeholder"),
+    [scene],
+  );
+  const [hovered, setHovered] = useState<string | null>(null);
+  const tap = useRef<Point | null>(null);
+  const openTile = (id: string | null): boolean => {
+    const object = scene.board?.objects.find((entry) => entry.id === id);
+    return Boolean(object && tiles?.openAsset(object));
+  };
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{
     start: ViewTransform;
@@ -233,6 +252,7 @@ function WhiteboardCanvas({
   // under reduced motion) and focuses the board; Escape on the board clears the selection. The
   // view edits nothing: the selection is drawn only, with the board ink.
   const [selected, setSelected] = useState<string | null>(null);
+  const [pressGuard] = useState(createPressGuard);
   const selection = useMemo(() => (selected ? [selected] : []), [selected]);
   const selectedBox = useMemo(
     () => (selected && scene.board ? unitBounds(scene.board, selected) : null),
@@ -325,6 +345,26 @@ function WhiteboardCanvas({
     );
     const pair = twoFingers();
     gesture.current = pair ? { start: transform, ...pair } : null;
+    tap.current =
+      pointers.current.size === 1 && event.button === 0
+        ? { x: event.clientX, y: event.clientY }
+        : null;
+  };
+
+  /** A tap or a click selects the tile under it, which offers "Open asset"; beside one, none. */
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const from = tap.current;
+    tap.current = null;
+    onPointerEnd(event);
+    if (
+      !tiles ||
+      !from ||
+      Math.hypot(event.clientX - from.x, event.clientY - from.y) > TAP_PX
+    )
+      return;
+    const id = tileAt(event.clientX, event.clientY);
+    if (id) setSelected(id);
+    else if (spots.some((spot) => spot.id === selected)) setSelected(null);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -364,6 +404,10 @@ function WhiteboardCanvas({
       "-": () => zoomAt(transform, centre, 1 / ZOOM_STEP),
       "0": () => fitTransform(scene.home, width, height),
     };
+    if (event.key === "Enter" && event.target === event.currentTarget) {
+      if (openTile(selected)) event.preventDefault();
+      return;
+    }
     if (event.key === "Escape" && selected !== null) {
       event.preventDefault();
       setSelected(null);
@@ -373,6 +417,16 @@ function WhiteboardCanvas({
     if (!next || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     move(next());
+  };
+
+  // Focus on a tile's button off the screen scrolls the host: the camera moves there instead.
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    const { scrollLeft, scrollTop } = element;
+    if (!scrollLeft && !scrollTop) return;
+    element.scrollLeft = 0;
+    element.scrollTop = 0;
+    move((t) => panBy(t, -scrollLeft, -scrollTop));
   };
 
   // The zoom control's moves are a person's, as the keys' are: the camera is remembered. Stable, so
@@ -411,11 +465,21 @@ function WhiteboardCanvas({
         data-selected={selected ?? undefined}
         className="relative isolate h-full min-w-0 flex-1 touch-none select-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-(--wb-selection) focus-visible:ring-inset"
         style={{ ...BOARD_INK, touchAction: "none" }}
+        {...pressGuard}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
+        onPointerUp={onPointerUp}
         onPointerCancel={onPointerEnd}
+        onPointerOver={(event) => {
+          if (tiles && event.pointerType === "mouse")
+            setHovered(tileOf(event.target));
+        }}
+        onPointerLeave={() => setHovered(null)}
+        onDoubleClick={(event) =>
+          void openTile(tileAt(event.clientX, event.clientY))
+        }
         onKeyDown={onKeyDown}
+        onScroll={onScroll}
       >
         <DotPaper ref={paper} gap={16} size={1.25} />
         {empty ? (
@@ -437,7 +501,7 @@ function WhiteboardCanvas({
             transform={transformAttribute(transform)}
           >
             {scene.items.map((item) => (
-              <SceneShape key={item.id} item={item} />
+              <ViewShape key={item.id} item={item} />
             ))}
           </g>
         </svg>
@@ -453,6 +517,9 @@ function WhiteboardCanvas({
               height: selectedBox.h * transform.k + 2 * SELECTION_GAP,
             }}
           />
+        ) : null}
+        {tiles ? (
+          <TileOverlay tiles={spots} active={hovered ?? selected} />
         ) : null}
       </div>
       <WhiteboardOutline
@@ -479,6 +546,22 @@ const VIEW_ZOOM_KEYS = { fit: "0", out: "-", in: "+" } as const;
 
 /** Screen pixels between an object and the view's selection outline. */
 const SELECTION_GAP = 4;
+
+/** How far a pointer may move and still be a tap. */
+const TAP_PX = 6;
+
+/** The tile an element of the drawing belongs to. */
+function tileOf(target: EventTarget | null): string | null {
+  const tile =
+    target instanceof Element
+      ? target.closest('[data-whiteboard-item="tile"]')
+      : null;
+  return tile?.getAttribute("data-id") ?? null;
+}
+
+/** The tile at a place on the screen (a captured pointer names only the board). */
+const tileAt = (clientX: number, clientY: number): string | null =>
+  tileOf(document.elementFromPoint(clientX, clientY));
 
 function local(element: HTMLElement, clientX: number, clientY: number): Point {
   const rect = element.getBoundingClientRect();
@@ -575,6 +658,9 @@ function arrowHead(tip: Point, from: Point, size = 12): string {
   return `${tip.x},${tip.y} ${at(left)} ${at(right)}`;
 }
 
+/** The view renders with every camera move; its objects do not (DG-537). */
+const ViewShape = memo(SceneShape);
+
 /** One scene item as SVG by role tokens; the editor draws with it too (DG-534). */
 export function SceneShape({ item }: { item: SceneItem }) {
   switch (item.kind) {
@@ -587,7 +673,7 @@ export function SceneShape({ item }: { item: SceneItem }) {
             width={item.box.w}
             height={item.box.h}
             rx={12}
-            style={{ fill: item.fill, stroke: item.stroke, strokeWidth: 1.5 }}
+            style={{ fill: item.fill }}
           />
           {item.title ? <FrameTitle box={item.box} title={item.title} /> : null}
         </g>
@@ -774,29 +860,48 @@ export function SceneShape({ item }: { item: SceneItem }) {
         />
       );
     case "placeholder":
-      return (
-        <g data-whiteboard-item="placeholder" data-id={item.id}>
-          <rect
-            x={item.box.x}
-            y={item.box.y}
-            width={item.box.w}
-            height={item.box.h}
-            rx={8}
-            style={{
-              fill: "var(--surface-muted)",
-              stroke: "var(--border)",
-              strokeWidth: 1,
-              strokeDasharray: "6 4",
-            }}
-          />
-          <Lines
-            box={item.box}
-            text={item.label}
-            color="var(--muted-foreground)"
-            centred
-            size={14}
-          />
-        </g>
-      );
+      return <Placeholder item={item} />;
   }
+}
+
+/** DG-537: the tile of a placement or a picture; neutral where no previews are loaded. */
+function Placeholder({
+  item,
+}: {
+  item: Extract<SceneItem, { kind: "placeholder" }>;
+}) {
+  const tiles = useContext(BoardTilesContext);
+  if (tiles)
+    return (
+      <BoardTile
+        id={item.id}
+        box={item.box}
+        source={item.source}
+        alt={item.source.type === "image" ? item.label : ""}
+      />
+    );
+  return (
+    <g data-whiteboard-item="placeholder" data-id={item.id}>
+      <rect
+        x={item.box.x}
+        y={item.box.y}
+        width={item.box.w}
+        height={item.box.h}
+        rx={8}
+        style={{
+          fill: "var(--surface-muted)",
+          stroke: "var(--border)",
+          strokeWidth: 1,
+          strokeDasharray: "6 4",
+        }}
+      />
+      <Lines
+        box={item.box}
+        text={item.label}
+        color="var(--muted-foreground)"
+        centred
+        size={14}
+      />
+    </g>
+  );
 }

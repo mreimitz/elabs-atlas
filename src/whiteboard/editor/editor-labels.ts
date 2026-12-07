@@ -27,6 +27,49 @@ export const EDITOR_LABELS = Object.freeze({
   create: (tool: string) =>
     `Add ${tool === "connector" ? "a connector" : tool === "text" ? "a text" : `a ${tool}`}`,
   editText: "Edit text",
+  /** DG-537: Atlas assets on the board. */
+  placeAssets: (n: number) =>
+    n === 1 ? "Add an Atlas asset" : `Add ${n} Atlas assets`,
+  placeSelf: "A whiteboard cannot be placed on itself.",
+  placeLimit: (have: number, limit: number) =>
+    `A whiteboard holds at most ${limit} Atlas assets and this one has ${have}. Nothing was added.`,
+  /** DG-536: text pasted on the board: the history's name, then the refusal. */
+  pasteText: "Paste a text",
+  pasteTooLong:
+    "The text was not added: a whiteboard holds at most 2 MB of text.",
+  /** DG-536: image files on the board. The history's name, then the menu's entry. */
+  addImage: "Add an image",
+  imageFile: "Image from file…",
+  dropImage: "Drop to place the image here",
+  imageUploading: "Adding the image",
+  imageFailed: "This image was not added.",
+  imagesLost: (n: number) =>
+    n === 1 ? "This image was not added." : `${n} images were not added.`,
+  imagesUnreadable:
+    "No image was added, because this whiteboard's text cannot be read.",
+  imageRetry: "Try again",
+  imageRemove: "Remove",
+  imagesWaiting: (n: number) =>
+    n === 1 ? "Waiting to upload 1 image" : `Waiting to upload ${n} images`,
+  imagesTooLarge:
+    "This board's images are larger than 12 MB together. Remove an image or use a smaller one.",
+  imagesTooMany: "A whiteboard can show at most 500 different images.",
+  /** The tool row's button and the menu's entry. */
+  addAsset: "Add Atlas asset",
+  assetPicker: {
+    title: "Add Atlas asset",
+    description: "Choose what to place on the board.",
+    search: "Search Atlas assets…",
+    choose: "Place on board",
+  },
+  /** The selected story tile's button and the menu's entry; also the history name. */
+  chooseScene: "Choose scene…",
+  changeScene: "Choose a scene",
+  scenePicker: {
+    title: "Choose scene",
+    description: "Show the whole story or one of its scenes on the board.",
+    choose: "Choose",
+  },
   group: (n: number) => `Group ${n} objects`,
   ungroup: (n: number) => (n === 1 ? "Ungroup" : `Ungroup ${n} groups`),
   arrange: (to: string) =>
@@ -111,6 +154,18 @@ export const BOARD_MENU: readonly {
     keymap: "whiteboard-edit-text",
   },
   {
+    command: "open-asset",
+    group: "edit",
+    label: "Open asset",
+    keys: ["Enter"],
+    keymap: "whiteboard-edit-text",
+  },
+  {
+    command: "choose-scene",
+    group: "edit",
+    label: EDITOR_LABELS.chooseScene,
+  },
+  {
     command: "duplicate",
     group: "edit",
     label: "Duplicate",
@@ -140,6 +195,8 @@ export const BOARD_MENU: readonly {
   },
   { command: "add-sticky", group: "edit", label: "Add sticky here" },
   { command: "add-text", group: "edit", label: "Add text here" },
+  { command: "add-asset", group: "edit", label: EDITOR_LABELS.addAsset },
+  { command: "add-image", group: "edit", label: EDITOR_LABELS.imageFile },
   {
     command: "forward",
     group: "arrange",

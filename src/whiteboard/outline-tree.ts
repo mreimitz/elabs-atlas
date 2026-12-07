@@ -14,6 +14,8 @@
  *   kind and ID.
  * - An entry's name is the object's words (text, label or title; the first line), otherwise its
  *   kind and ID ("Rectangle r3", "Connector c-free").
+ * - DG-537: where the board's tiles are loaded, a placement is named by its source's title; one
+ *   this person may not read only by the sentence its tile shows, never by its kind or title.
  */
 import type {
   WhiteboardBoard,
@@ -73,8 +75,19 @@ function membersOf(object: WhiteboardObject): readonly string[] {
   return [];
 }
 
+/**
+ * DG-537: what the board's tiles know of an image or a placement: its name, and whether its
+ * content is shown (a restricted or missing source is not). Null: today's kind and ID.
+ */
+export type OutlineTileNames = (
+  object: WhiteboardObject,
+) => Pick<OutlineEntry, "name" | "drawn"> | null;
+
 /** The board's outline: top-level entries, each with its members beneath it. */
-export function outlineTree(board: WhiteboardBoard): OutlineEntry[] {
+export function outlineTree(
+  board: WhiteboardBoard,
+  tileNames?: OutlineTileNames,
+): OutlineEntry[] {
   const position = new Map<string, number>();
   board.objects.forEach((object, index) => position.set(object.id, index));
   const parent = new Map<string, string>();
@@ -125,8 +138,10 @@ export function outlineTree(board: WhiteboardBoard): OutlineEntry[] {
     return {
       id,
       type: object.type,
-      name: outlineName(object),
-      drawn: !UNDRAWN.has(object.type),
+      ...((UNDRAWN.has(object.type) && tileNames?.(object)) || {
+        name: outlineName(object),
+        drawn: !UNDRAWN.has(object.type),
+      }),
       children: (children.get(id) ?? [])
         .map(build)
         .filter((entry): entry is OutlineEntry => entry !== null),

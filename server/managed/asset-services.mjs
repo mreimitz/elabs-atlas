@@ -17,6 +17,7 @@ import { createReadSlots } from "./read-slots.mjs";
 import { INFRASTRUCTURE } from "./source-selection.mjs";
 import { referenceDiagnostic, referenceRefusal } from "./document-pins.mjs";
 import { documentImageReferences } from "./document-assets.mjs";
+import { isMediaId, whiteboardImageReferences } from "./whiteboard-media.mjs";
 import { MEDIA_NAME_CHARACTERS } from "./repositories/document-media.mjs";
 
 /** How long a staged image stays usable for its uploader's next save. */
@@ -32,6 +33,58 @@ export const IMAGE_MESSAGES = Object.freeze({
   tooLarge:
     "This image would make the document larger than the server allows: use a smaller image.",
 });
+
+/** DG-536: the texts for a whiteboard's image objects; `tooLarge` is the browser editor's sentence. */
+export const WHITEBOARD_IMAGE_MESSAGES = Object.freeze({
+  missing:
+    "This image is not available to this whiteboard: upload it again in this whiteboard.",
+  tooMany: `A whiteboard can show at most ${MAX_DOCUMENT_IMAGES} different images.`,
+  tooLarge:
+    "This board's images are larger than 12 MB together. Remove an image or use a smaller one.",
+});
+
+/**
+ * How a source of each format that owns pictures (asset-kinds.mjs
+ * `ownedMedia`) names them, and the texts of its refusals.
+ */
+const IMAGE_SOURCES = Object.freeze({
+  markdown: {
+    references: documentImageReferences,
+    messages: IMAGE_MESSAGES,
+    // DG-331: the refusal quotes the reference as written and names the finder call (an
+    // Image asset is the shareable alternative to an upload).
+    missing: ({ id }) =>
+      referenceRefusal(IMAGE_MESSAGES.missing, {
+        image: true,
+        reference: `asset:${id}`,
+      }),
+    tooLarge: () => IMAGE_MESSAGES.tooLarge,
+  },
+  whiteboard: {
+    references: whiteboardImageReferences,
+    messages: WHITEBOARD_IMAGE_MESSAGES,
+    missing: ({ label }) => `${label}: ${WHITEBOARD_IMAGE_MESSAGES.missing}`,
+    tooLarge: ({ label }) => `${label}: ${WHITEBOARD_IMAGE_MESSAGES.tooLarge}`,
+  },
+});
+
+/**
+ * DG-536: the picture of whiteboard `document`'s Media that already holds
+ * the validated upload `checked`, or null; always null for another kind. The
+ * upload routes take no idempotency key, so this is what makes an upload to
+ * a board safe to repeat after a lost answer. Takes the board's Media lock
+ * first (the caller holds the document row), so of two equal uploads at once
+ * the second finds the first's picture.
+ */
+export async function repeatedPicture(tx, document, checked) {
+  if (assetKind(document.kind)?.format !== "whiteboard") return null;
+  await tx.documentMedia.lock(document.id);
+  return tx.documentMedia.itemByContent(
+    document.id,
+    document.headRevisionId,
+    checked,
+  );
+}
 
 // A policy refusal, never an infrastructure failure: a raw database or Node
 // error (57014, 55P03, 40001, 25P02, ERR_*) is not a StoreError and is
@@ -59,10 +112,14 @@ const byteCount = (value) => {
  * 1. staged for this document by the saver and not expired
  *    (asset_uploads), or
  * 2. linked to the current head or to the restored revision, or
- * 3. linked to an earlier revision of this document the saver may read
- *    (content-services' `assets` check, passed in as `linkedEarlier`), or
+ * 3. shown by the publication the save names as its review base
+ *    (`baseAssetIds`, DG-536; content-services' `checkBase` authorizes reading
+ *    it, here and at the commit), so a copy can start from its updated
+ *    original, or
  * 4. filed in this document's Media (DG-157), whoever uploaded it, so a
- *    second writer may save a picture the first uploaded into Media.
+ *    second writer may save a picture the first uploaded into Media, or
+ * 5. linked to an earlier revision of this document the saver may read
+ *    (content-services' `assets` check, passed in as `linkedEarlier`).
  *
  * Every other id (unknown, uploaded for another document, staged by someone
  * else and not filed here, expired, or linked only elsewhere) gets the same
@@ -76,30 +133,40 @@ const byteCount = (value) => {
  *
  * DG-165: `blockImageIds` (the pictures the block revisions the save pins
  * name, block-pins.mjs `pinnedBlockImageIds`) follow the text's ids in
- * `order` and are admitted by the same four rules and limits; one that is
+ * `order` and are admitted by the same five rules and limits; one that is
  * not admitted, or past a limit, is left unlinked with no diagnostic (a
  * block's definition is not part of the saved text, so it never makes a
  * save fail).
  *
- * The classes are tried in that order, so an id is accepted only through
- * the Media (`images.media`) when no other rule admits it: that is the one
- * class a Media delete can take away before the commit (`recheck`, 412).
- * An id of the first three classes that the Media no longer holds is filed
- * again at the commit (`fileMissingPictures`, owner decision 10).
+ * DG-536: a whiteboard's images are derived the same way (`format:
+ * "whiteboard"`) from the `media` of its image objects (whiteboard-media.mjs).
+ * A name that is no picture id is missing like an unknown one. Its diagnostics
+ * name the object, and any of them refuses the save (content-services.mjs).
+ *
+ * The classes are tried in that order. The Media comes before the earlier
+ * revisions (DG-536): it is one lookup, while that search reads every
+ * revision linking the picture and is refused past the request's read budget.
+ * A Media delete can take an id the Media admitted (`images.media`) away
+ * before the commit (`recheck`, 412; the next save tries class 5). An id of
+ * any other class that the Media no longer holds is filed again at the commit
+ * (`fileMissingPictures`, owner decision 10).
  */
 export function createDocumentImages(c) {
   async function derive(tx, actor, state, input) {
     const {
       documentId,
+      format = "markdown",
       text,
       sourceBytes,
       current,
       inherited,
+      baseAssetIds = [],
       linkedEarlier,
       lineage,
       blockImageIds = [],
     } = input;
-    const references = documentImageReferences(text);
+    const source = IMAGE_SOURCES[format];
+    const references = source.references(text);
     const order = [];
     const at = new Map();
     const diagnostics = [];
@@ -112,7 +179,7 @@ export function createDocumentImages(c) {
               referenceDiagnostic(
                 "out-of-range",
                 "error",
-                IMAGE_MESSAGES.tooMany,
+                source.messages.tooMany,
                 reference.range,
               ),
             );
@@ -122,7 +189,7 @@ export function createDocumentImages(c) {
         order.push(reference.id);
         at.set(reference.id, []);
       }
-      at.get(reference.id).push(reference.range);
+      at.get(reference.id).push(reference);
     }
     // DG-165: then the pictures the pinned block revisions name, after the
     // text's own, under the same rules and limits but without a diagnostic:
@@ -138,26 +205,34 @@ export function createDocumentImages(c) {
     const report = (id, message, code = "ref-missing") => {
       if (!quiet.has(id))
         diagnostics.push(
-          referenceDiagnostic(code, "error", message, at.get(id)[0]),
+          referenceDiagnostic(
+            code,
+            "error",
+            message(at.get(id)[0]),
+            at.get(id)[0].range,
+          ),
         );
     };
+    // Only a picture id is ever looked up; a board may name anything else.
+    const ids = order.filter(isMediaId);
     const staged = new Set(
       documentId === null
         ? []
         : await tx.assetUploads.listUsable({
             documentId,
             subjectId: actor.id,
-            assetIds: order,
+            assetIds: ids,
             now: new Date(state.now).toISOString(),
           }),
     );
     const own = (id) =>
       staged.has(id) ||
       current?.assetIds.includes(id) ||
-      inherited?.assetIds.includes(id);
+      inherited?.assetIds.includes(id) ||
+      baseAssetIds.includes(id);
     // One statement for every other id: only an id some revision of this
     // document links can be linked earlier, so made-up ids cost no check each.
-    const rest = order.filter((id) => !own(id));
+    const rest = ids.filter((id) => !own(id));
     const known = new Set(
       documentId === null || rest.length === 0
         ? []
@@ -181,6 +256,11 @@ export function createDocumentImages(c) {
         linked.push(id);
         continue;
       }
+      if (filed.has(id)) {
+        linked.push(id);
+        media.push(id);
+        continue;
+      }
       if (documentId !== null && known.has(id)) {
         try {
           const ids = await linkedEarlier([id]);
@@ -192,20 +272,7 @@ export function createDocumentImages(c) {
           if (!refusal(error)) throw error;
         }
       }
-      if (filed.has(id)) {
-        linked.push(id);
-        media.push(id);
-        continue;
-      }
-      // DG-331: the refusal quotes the reference as written and names the finder call (an
-      // Image asset is the shareable alternative to an upload).
-      report(
-        id,
-        referenceRefusal(IMAGE_MESSAGES.missing, {
-          image: true,
-          reference: `asset:${id}`,
-        }),
-      );
+      report(id, source.missing);
     }
     // The revision's closure as the policy counts it: its own source bytes,
     // a copy's source revision with its images, and every linked image, each
@@ -230,7 +297,7 @@ export function createDocumentImages(c) {
         bytes + length >
         (c.settings.limits ?? FACTS_LIMITS).maxClosureBytes
       ) {
-        report(id, IMAGE_MESSAGES.tooLarge, "out-of-range");
+        report(id, source.tooLarge, "out-of-range");
         continue;
       }
       bytes += length;
@@ -249,9 +316,10 @@ export function createDocumentImages(c) {
   }
   /**
    * At the commit, under the save's document lock: the same staged uploads
-   * still usable, the Media still holding every picture only the Media
-   * admitted (a delete that committed first is 412, and the next prepare
-   * reports the id missing), the earlier links re-authorized.
+   * still usable, the Media still holding every picture the Media admitted
+   * (a delete that committed first is 412, and the next prepare admits the
+   * id through an earlier revision or reports it missing), the earlier links
+   * re-authorized.
    */
   async function recheck(tx, actor, state, documentId, images, linkedEarlier) {
     const usable = await tx.assetUploads.listUsable({
@@ -488,8 +556,10 @@ export function createAssetServices(config) {
    * the declared type, 413, 422 for the content), then in one transaction:
    * the session, `asset.write` on the document (the saveRevision rule: a
    * reader, a non-member and an unknown document are all 404), the locked
-   * document's If-Match (412) and head (409), the kind (only a document whose
-   * references follow, a Markdown document, takes images: else 400), then the
+   * document's If-Match (412) and head (409), the kind (one that owns
+   * pictures, asset-kinds.mjs `ownedMedia`, or a profile file: else 400; a
+   * whiteboard that already holds these bytes answers that picture and stores
+   * nothing, DG-536 `repeatedPicture`), then the
    * asset_objects row, its bytes, the staging row, the picture filed at the
    * top of the document's Media (DG-157, named from `fileName` as the Media
    * upload names it, " (2)" on a taken name; a full Media is 409
@@ -554,11 +624,41 @@ export function createAssetServices(config) {
       if (locked.headRevisionId !== expectedRevisionId)
         throw new StoreError("conflict");
       // DG-288: a story follows its references but links no picture object.
+      const kind = assetKind(locked.kind);
       if (
-        assetKind(locked.kind)?.references !== "follow" ||
-        assetKind(locked.kind)?.format === "story"
+        kind?.ownedMedia !== true &&
+        (kind?.references !== "follow" || kind.format === "story")
       )
         throw new StoreError("invalid-input");
+      const answer = (assetId, stagedAt, expiresAt) => ({
+        value: {
+          id: assetId,
+          documentId,
+          expectedRevisionId,
+          contentType: checked.contentType,
+          byteLength: checked.byteLength,
+          contentHash: checked.contentHash,
+          createdAt: new Date(stagedAt).toISOString(),
+          expiresAt: new Date(expiresAt).toISOString(),
+          status: "validated",
+        },
+        etag: preconditions.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: documentId,
+          version: String(locked.version),
+        }),
+      });
+      const held = await repeatedPicture(tx, locked, checked);
+      if (held)
+        return {
+          ...answer(
+            held.assetId,
+            held.createdAt,
+            state.now + STAGED_IMAGE_TTL_MS,
+          ),
+          repeated: true,
+        };
       const objectKey = newObjectKey();
       const asset = await tx.assets.createValidated({
         objectKey,
@@ -600,25 +700,7 @@ export function createAssetServices(config) {
           folderId: null,
         },
       });
-      return {
-        value: {
-          id: asset.id,
-          documentId,
-          expectedRevisionId,
-          contentType: checked.contentType,
-          byteLength: checked.byteLength,
-          contentHash: checked.contentHash,
-          createdAt: new Date(staged.createdAt).toISOString(),
-          expiresAt: new Date(staged.expiresAt).toISOString(),
-          status: "validated",
-        },
-        etag: preconditions.aggregateEtag({
-          tenantId: c.settings.tenantId,
-          kind: "document",
-          id: documentId,
-          version: String(locked.version),
-        }),
-      };
+      return answer(asset.id, staged.createdAt, staged.expiresAt);
     });
   }
 

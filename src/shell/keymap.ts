@@ -221,7 +221,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: ["Enter"],
     alt: ["F2"],
     label:
-      "Whiteboard: with the Select tool, type the selected object's text (a double-click does too; Esc leaves it)",
+      "Whiteboard: with the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)",
   },
   {
     id: "whiteboard-move",
@@ -261,6 +261,13 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "whiteboard-duplicate",
     keys: ["Mod", "D"],
     label: "Whiteboard: duplicate the selection, 16 units to the side",
+  },
+  // The browser's own paste, heard as an event; nothing binds the key.
+  {
+    id: "whiteboard-paste",
+    keys: ["Mod", "V"],
+    label:
+      "Whiteboard: place an image or text from the clipboard at the pointer, else in the middle",
   },
   {
     id: "whiteboard-delete",
@@ -473,6 +480,8 @@ export function onShellKeyDown(event: KeyboardEvent): void {
     const path = routeTabPath(route);
     if (path === null || (route.kind === "doc" && route.present)) return;
     event.preventDefault();
+    // DG-536: not under an open dialog, as for the tab keys below: one question at a time.
+    if (modalOverlayOpen(undefined, EXPLORER_DIALOG)) return;
     modeActions.requestClose(path);
     return;
   }

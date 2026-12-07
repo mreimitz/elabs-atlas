@@ -1,13 +1,14 @@
 /**
  * DG-158: a jsdom window as the global scope, enough for Milkdown and ProseMirror to mount a
- * view in a Node test. Returns the window; `close()` it when the test file ends.
+ * view in a Node test. Returns the window; `close()` it when the test file ends. Without a `url` the
+ * page is `about:blank`, whose history takes no new address.
  */
 import { JSDOM } from "jsdom";
 
-export function installEditorDom() {
+export function installEditorDom({ url } = {}) {
   const dom = new JSDOM(
     "<!doctype html><html><body><div id=root></div></body></html>",
-    { pretendToBeVisual: true },
+    { pretendToBeVisual: true, url },
   );
   const { window } = dom;
   for (const key of [

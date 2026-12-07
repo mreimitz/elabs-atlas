@@ -280,6 +280,55 @@ export async function actualSize(page, canvas) {
     throw new Error(`not at 100%: ${await camera(page)}`);
 }
 
+/**
+ * The view and every placement and picture as the editor draws it, for `judgePreviews`: `state`,
+ * `kind` and `small` as the tile says them, and what is really in it: a picture with an address and
+ * a size, the number of characters of a document's or a scene's text, and whatever stands in for a
+ * preview (`instead`: a name card, a message, the loading bar).
+ */
+export const readTiles = (page) =>
+  page.evaluate(
+    ({ EDITOR, CAMERA }) => {
+      const camera = document.querySelector(CAMERA);
+      const canvas = camera.closest("svg").getBoundingClientRect();
+      const [x, y, k] = camera
+        .getAttribute("transform")
+        .match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g)
+        .map(Number);
+      const tiles = [
+        ...document.querySelectorAll(`${EDITOR} [data-whiteboard-item="tile"]`),
+      ].map((tile) => {
+        const pictures = [...tile.querySelectorAll("image[data-tile-preview]")];
+        const instead = ["card", "message", "hatch", "progress"].find((name) =>
+          tile.querySelector(`[data-tile-${name}]`),
+        );
+        return {
+          id: tile.getAttribute("data-id"),
+          state: tile.getAttribute("data-tile-state"),
+          kind: tile.getAttribute("data-tile-kind"),
+          small: tile.getAttribute("data-tile-size") === "small",
+          picture: pictures.some((picture) => {
+            const { width, height } = picture.getBoundingClientRect();
+            return !!picture.getAttribute("href") && width > 0 && height > 0;
+          }),
+          text: [...tile.querySelectorAll("[data-tile-text]")]
+            .map((text) => text.textContent.trim())
+            .join("").length,
+          instead: instead ? `its ${instead}` : null,
+        };
+      });
+      return {
+        view: {
+          camera: { x, y, k },
+          width: canvas.width,
+          height: canvas.height,
+        },
+        tiles,
+      };
+    },
+    { EDITOR, CAMERA },
+  );
+
 /** Undoes until the board draws `count` objects again. */
 export async function undoTo(page, node, count) {
   for (let n = 0; n < 4; n += 1) {

@@ -279,7 +279,7 @@ function ChartPreview({ entry }: { entry: EmbedEntry }) {
 }
 
 /** DG-224 (S23): the entry a story part draws from, as the document will. */
-function storyEntryFor(
+export function storyEntryFor(
   loaded: Loaded,
   form: Extract<EmbedForm, { form: "scene" | "section" }>,
 ): EmbedEntry {

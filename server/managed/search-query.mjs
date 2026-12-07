@@ -779,7 +779,8 @@ export function evidenceStatement(hits, query) {
 /**
  * DG-515 (contract 3, section 3): the kinds a whole-document item of part
  * type `asset` may have: the kinds a reference may point at (the picker's
- * `PICKABLE`, src/managed/reference-picker/model.ts) and Image assets.
+ * `PICKABLE`, src/managed/reference-picker/model.ts), Image assets and
+ * charts (DG-537: a whiteboard's picker finds them).
  */
 export const ASSET_KINDS = Object.freeze([
   "diagram",
@@ -789,6 +790,7 @@ export const ASSET_KINDS = Object.freeze([
   "product",
   "story",
   "image",
+  "chart",
 ]);
 
 /**
@@ -798,14 +800,16 @@ export const ASSET_KINDS = Object.freeze([
  * publication's pins), directly or through other documents, the include
  * cycle a save would refuse. One recursive walk up the reverse index
  * (`reference_edges_target`), each document once, so a cycle in the edges
- * ends it. `target` is the placed parameter.
+ * ends it. A whiteboard never extends it (DG-537): it places documents, which
+ * no save refuses as an include. `target` is the placed parameter.
  */
 const reachingTargetSql = (target) => `reach(id) AS (
        SELECT ${target}::uuid
        UNION
        SELECT e.source_document_id FROM reach r
        JOIN reference_edges e ON e.target_document_id=r.id
-       JOIN documents s ON s.id=e.source_document_id AND s.deleted_at IS NULL)`;
+       JOIN documents s ON s.id=e.source_document_id AND s.deleted_at IS NULL
+       WHERE s.kind<>'whiteboard')`;
 
 /**
  * Objective `reference` (contract 3, section 1): parts by name, in the
@@ -891,6 +895,7 @@ export function referenceStatement({
  * `usedIn` of objective `reference`: per target document the number of
  * distinct documents in the caller's scope whose head or publication
  * references it (never a count of documents the caller cannot reach).
+ * Whiteboards are not counted, as "Used in" does not list them yet (DG-541).
  */
 export function usedInStatement(ids, scope) {
   const p = parameters([ids]);
@@ -899,7 +904,7 @@ export function usedInStatement(ids, scope) {
   return [
     `SELECT e.target_document_id AS id, count(DISTINCT e.source_document_id)::int AS n
      FROM reference_edges e JOIN documents d ON d.id=e.source_document_id
-     WHERE e.target_document_id=ANY($1::uuid[]) AND d.deleted_at IS NULL
+     WHERE e.target_document_id=ANY($1::uuid[]) AND d.deleted_at IS NULL AND d.kind<>'whiteboard'
        AND ((e.role='head' AND d.folder_id=ANY(${shared}::uuid[]))
          OR (e.role='publication' AND e.publication_id=d.publication_id AND d.folder_id=ANY(${readable}::uuid[])))
      GROUP BY e.target_document_id`,

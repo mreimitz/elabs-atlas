@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T15:17:30Z"
+timestamp: "2026-12-07T15:23:16Z"
 status: "active"
 ---
 
@@ -78,8 +78,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `planned`
-* [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `planned`
-* [DG-537-whiteboard-asset-placement](DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `planned`
+* [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
+* [DG-537-whiteboard-asset-placement](DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `active`
 * [DG-538-whiteboard-layouts](DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `planned`
 * [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`

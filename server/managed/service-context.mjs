@@ -466,12 +466,12 @@ export function requireDecision(decision, { tombstone = false } = {}) {
             ? "unavailable"
             : "not-found";
   if (code !== "unavailable") throw new StoreError(code);
-  // A fail-closed decision keeps what failed (the decision code and the
-  // policy's own failure, if any) for the request-failed log (DG-61).
+  // A fail-closed decision keeps what failed (the policy's own failure, if
+  // any, else the decision code) for the request-failed log (DG-61).
   const error = new StoreError(code, {
     cause: {
       name: decision.failure?.name ?? "PolicyDecision",
-      code: decision.code,
+      code: decision.failure?.code ?? decision.code,
       site: decision.failure?.site,
     },
   });

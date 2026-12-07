@@ -100,7 +100,8 @@ const LATER_KINDS = [
  * product pins to the dependency checks and the reference index (the
  * presentation pin by its name after 078, `story`); 130 and 132 their kinds
  * to the reference index; 134 (DG-554) the chart pin to the dependency
- * checks and the `chart-asset` part to the export part names.
+ * checks and the `chart-asset` part to the export part names; 135 (DG-537)
+ * every other stored kind to the reference index (a whiteboard places any).
  */
 const LATER_ADDS = {
   documents_kind_check: LATER_KINDS,
@@ -108,7 +109,16 @@ const LATER_ADDS = {
   publication_display_metadata_kind_check: LATER_KINDS,
   revision_dependencies_kind_check: ["story", "product", "chart"],
   publication_dependencies_kind_check: ["story", "product", "chart"],
-  reference_edges_kind_check: ["story", "product", "whiteboard", "chart"],
+  reference_edges_kind_check: [
+    "story",
+    "product",
+    "whiteboard",
+    "chart",
+    "catalog-entry",
+    "story-template",
+    "theme",
+    "document-design",
+  ],
   export_parts_name_check: ["product", "chart-asset"],
 };
 /** Every kind check 048 widens: table, column, constraint, values before. */

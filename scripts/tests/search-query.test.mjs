@@ -903,7 +903,7 @@ test("DG-515: a reference target leaves out itself and every document that inclu
   // deleted includer; UNION ends it on a cycle.
   assert.match(sql, /^WITH RECURSIVE reach\(id\) AS \(/);
   const walk =
-    /SELECT \$(\d+)::uuid\s+UNION\s+SELECT e\.source_document_id FROM reach r\s+JOIN reference_edges e ON e\.target_document_id=r\.id\s+JOIN documents s ON s\.id=e\.source_document_id AND s\.deleted_at IS NULL\)/.exec(
+    /SELECT \$(\d+)::uuid\s+UNION\s+SELECT e\.source_document_id FROM reach r\s+JOIN reference_edges e ON e\.target_document_id=r\.id\s+JOIN documents s ON s\.id=e\.source_document_id AND s\.deleted_at IS NULL\s+WHERE s\.kind<>'whiteboard'\)/.exec(
       sql,
     );
   assert.ok(walk, "the walk from the target");
@@ -911,7 +911,7 @@ test("DG-515: a reference target leaves out itself and every document that inclu
   // Both part rows and whole documents are left out.
   assert.match(sql, /x\.document_id NOT IN \(SELECT id FROM reach\)/);
   assert.match(sql, /t\.document_id NOT IN \(SELECT id FROM reach\)/);
-  // `asset` answers whole documents of every pickable kind and images.
+  // `asset` answers whole documents of every pickable kind, images and charts.
   assert.deepEqual(searchQuery.ASSET_KINDS, [
     "diagram",
     "component",
@@ -920,6 +920,7 @@ test("DG-515: a reference target leaves out itself and every document that inclu
     "product",
     "story",
     "image",
+    "chart",
   ]);
   assert.ok(
     values.some(
@@ -954,4 +955,13 @@ test("DG-485: `asset` alone asks for whole documents only, never parts", () => {
   assert.deepEqual(partTypesOf([...searchQuery.PART_TYPES]), [
     ...searchQuery.PART_TYPES.filter((type) => type !== "asset"),
   ]);
+});
+
+test("DG-537: the `usedIn` count leaves whiteboards out", () => {
+  const [sql] = searchQuery.usedInStatement([DOC], scope);
+  // Every counted row is a join of the source document, whose kind is checked for both roles.
+  assert.match(
+    sql,
+    /JOIN documents d ON d\.id=e\.source_document_id\s+WHERE e\.target_document_id=ANY\(\$1::uuid\[\]\) AND d\.deleted_at IS NULL AND d\.kind<>'whiteboard'\s+AND \(\(e\.role='head'/,
+  );
 });

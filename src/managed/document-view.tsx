@@ -31,13 +31,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import {
-  Button,
-  ConfirmDialog,
-  StatePanel,
-  cn,
-  useIsMobile,
-} from "@elabs-ai/components-ui";
+import { Button, StatePanel, cn, useIsMobile } from "@elabs-ai/components-ui";
 import { focusFileMenu } from "../io/document-controls";
 import type { Route } from "../routes/use-hash";
 import { StoryRoute } from "../story-player/page/story-route";
@@ -94,6 +88,7 @@ import {
 } from "../state/external-documents";
 import { managedDocumentId, managedPath } from "../state/managed-path";
 import { leaveManagedDocument } from "./document-leave";
+import { LeaveDialog } from "./leave-dialog";
 import {
   bundlePlaceOf,
   navigate,
@@ -220,6 +215,7 @@ import {
 import { useLoadPhase } from "./load-phase"; // DG-285
 import { WhiteboardView } from "../whiteboard/whiteboard-view"; // DG-533
 import { ManagedWhiteboard } from "../whiteboard/editor/managed-whiteboard"; // DG-534
+import { TileProvider } from "../whiteboard/tiles/tile-provider"; // DG-537
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
@@ -428,7 +424,6 @@ export function ManagedDocumentPage({
     // Only initial entry; subsequent explicit Edit is handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
-  const leaving = useMode((s) => s.pendingLeave === path);
   const latest = useRef(state);
   latest.current = state;
   const canRefresh = state.kind === "ready";
@@ -1264,20 +1259,11 @@ export function ManagedDocumentPage({
   );
 
   const leaveDialog = (
-    <ConfirmDialog
-      open={leaving}
-      onOpenChange={(open) => {
-        if (!open) modeActions.cancelLeave();
-      }}
-      tone="destructive"
-      title={DOCUMENT_LABELS.leaveTitle}
-      description={labels.leaveDescription}
-      confirmLabel={DOCUMENT_LABELS.leaveConfirm}
-      cancelLabel={DOCUMENT_LABELS.leaveKeep}
-      onConfirm={() => {
-        // Drop the unsaved text, leave edit mode, and re-read the saved diagram.
+    <LeaveDialog
+      path={path}
+      labels={labels}
+      onDiscarded={() => {
         discard.current = true;
-        modeActions.confirmLeave();
         setAttempt((n) => n + 1);
       }}
     />
@@ -1443,20 +1429,23 @@ export function ManagedDocumentPage({
             className="relative flex min-h-0 min-w-0 flex-1"
           >
             {shownHere && head ? (
-              <ManagedWhiteboard
-                path={path}
-                savedText={head.yaml}
-                highestRetiredIds={head.highestRetiredIds}
-                editing={
-                  mode === "edit" &&
-                  Boolean(permissions?.edit) &&
-                  readOnlyReason === null &&
-                  !published &&
-                  !phone
-                }
-                title={document?.title}
-                onRetry={() => setAttempt((n) => n + 1)}
-              />
+              // DG-537: the previews of what the board places, for the view and the editor.
+              <TileProvider boardId={id} publicationId={published?.id}>
+                <ManagedWhiteboard
+                  path={path}
+                  savedText={head.yaml}
+                  highestRetiredIds={head.highestRetiredIds}
+                  editing={
+                    mode === "edit" &&
+                    Boolean(permissions?.edit) &&
+                    readOnlyReason === null &&
+                    !published &&
+                    !phone
+                  }
+                  title={document?.title}
+                  onRetry={() => setAttempt((n) => n + 1)}
+                />
+              </TileProvider>
             ) : state.kind === "error" && state.failure === "failed" ? (
               <WhiteboardView
                 state={{ status: "failed" }}

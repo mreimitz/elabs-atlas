@@ -53,6 +53,9 @@ const SKIPPED = new Set([
 /** Blocks that are one line of the miniature each. */
 const LINES = new Set(["heading", "paragraph", "tableCell"]);
 
+/** The id a save writes at a heading's end (`## Next {#s-a1b}`): an address, not words. */
+const HEADING_ID = /\s*\{#[a-z][a-z0-9-]{0,63}\}\s*$/;
+
 function bodyOf(text: string): string {
   let start = 0;
   try {
@@ -134,17 +137,25 @@ function inlineText(node: Node): string {
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 
-function linesOf(root: Node, max: number): string[] {
-  const lines: string[] = [];
+interface Line {
+  text: string;
+  heading: boolean;
+}
+
+function linesOf(root: Node, max: number): Line[] {
+  const lines: Line[] = [];
   let length = 0;
   const stack: Node[] = [...(root.children ?? [])].reverse();
   while (stack.length > 0 && length < max) {
     const node = stack.pop() as Node;
     if (SKIPPED.has(node.type)) continue;
     if (LINES.has(node.type)) {
+      const end = node.children?.at(-1);
+      if (node.type === "heading" && end?.type === "text")
+        end.value = end.value?.replace(HEADING_ID, "");
       const line = inlineText(node);
       if (line) {
-        lines.push(line);
+        lines.push({ text: line, heading: node.type === "heading" });
         length += line.length;
       }
       continue;
@@ -165,16 +176,27 @@ function linesOf(root: Node, max: number): string[] {
  */
 export function markdownExcerpt(
   text: string,
-  { title, max = EXCERPT_CHARS }: { title?: string; max?: number } = {},
+  options: { title?: string; max?: number } = {},
 ): string {
+  return markdownExcerptLines(text, options).text;
+}
+
+/** `markdownExcerpt` with the numbers of its lines that are headings. */
+export function markdownExcerptLines(
+  text: string,
+  { title, max = EXCERPT_CHARS }: { title?: string; max?: number } = {},
+): { text: string; headings: number[] } {
   const root = parse(text);
-  if (!root) return "";
+  if (!root) return { text: "", headings: [] };
   const lines = linesOf(root, max + (title?.length ?? 0) + 1);
   const same = (a: string, b: string) =>
     a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
-  if (title && lines[0] !== undefined && same(lines[0], title.trim()))
+  if (title && lines[0] !== undefined && same(lines[0].text, title.trim()))
     lines.shift();
-  const joined = lines.join("\n");
-  if (joined.length <= max) return joined;
-  return `${joined.slice(0, max).trimEnd()}…`;
+  const headings = lines.flatMap((line, i) => (line.heading ? [i] : []));
+  const joined = lines.map((line) => line.text).join("\n");
+  if (joined.length <= max) return { text: joined, headings };
+  const cut = `${joined.slice(0, max).trimEnd()}…`;
+  const last = cut.split("\n").length;
+  return { text: cut, headings: headings.filter((line) => line < last) };
 }

@@ -18,6 +18,8 @@
  * The tool channel carries the active tool, the shape it makes and whether the hand is held (the
  * tool row and the cursor read it); the editing channel the one object whose text is being typed.
  * Neither reaches an object, except the edited one (it hides its own text under the field).
+ * The drop channel (DG-537) carries the outline of a drag from outside the canvas, which one layer
+ * of its own draws: a drag over the board renders no object and not the overlay.
  */
 import {
   boundsOf as boundsOfIds,
@@ -34,6 +36,7 @@ import type { Point, ShapeKind } from "../../spec/whiteboard-source.mjs";
 import { sceneOf, type SceneItem } from "../scene";
 import { IDENTITY, type ViewTransform } from "../view-transform";
 import { resizePlan } from "./editor-commands";
+import type { DropPreview } from "./board-drop";
 import type { EditorTool, TextField } from "./editor-tools";
 
 /** What the persistent overlay draws; a new object whenever any part changes. */
@@ -151,6 +154,7 @@ export class EditorStore {
     touchMarquee: false,
   };
   private editing: EditingSnapshot | null = null;
+  private drop: DropPreview | null = null;
   /** Objects just created: each fades in once when it mounts. */
   private fresh = new Set<string>();
 
@@ -163,6 +167,7 @@ export class EditorStore {
   private toolListeners = new Set<Listener>();
   private editingListeners = new Set<Listener>();
   private boardListeners = new Set<Listener>();
+  private dropListeners = new Set<Listener>();
 
   // ── Subscriptions ────────────────────────────────────────────────────────
 
@@ -186,6 +191,8 @@ export class EditorStore {
   subscribeBoard = (listener: Listener) => add(this.boardListeners, listener);
   subscribeEditing = (listener: Listener) =>
     add(this.editingListeners, listener);
+  /** DG-537: what a drag from outside the canvas would drop changed. */
+  subscribeDrop = (listener: Listener) => add(this.dropListeners, listener);
 
   // ── Snapshots ────────────────────────────────────────────────────────────
 
@@ -204,6 +211,7 @@ export class EditorStore {
   }
   getTool = (): ToolSnapshot => this.toolSnapshot;
   getEditing = (): EditingSnapshot | null => this.editing;
+  getDrop = (): DropPreview | null => this.drop;
   isEditing(id: string): boolean {
     return this.editing?.id === id;
   }
@@ -404,11 +412,23 @@ export class EditorStore {
   /** Starts or ends typing into one object; only that object (and the old one) is notified. */
   setEditing(editing: EditingSnapshot | null): void {
     const before = this.editing;
-    if (before?.id === editing?.id && before?.field === editing?.field) return;
+    if (
+      before?.id === editing?.id &&
+      before?.field === editing?.field &&
+      before?.initial === editing?.initial
+    )
+      return;
     this.editing = editing;
-    if (before) this.emitItem(before.id);
+    if (before && before.id !== editing?.id) this.emitItem(before.id);
     if (editing && editing.id !== before?.id) this.emitItem(editing.id);
     for (const listener of [...this.editingListeners]) listener();
+  }
+
+  /** DG-537: what a drop would do now; null when nothing is dragged over the canvas. */
+  setDrop(drop: DropPreview | null): void {
+    if (drop === this.drop) return;
+    this.drop = drop;
+    for (const listener of [...this.dropListeners]) listener();
   }
 
   markFresh(ids: Iterable<string>): void {

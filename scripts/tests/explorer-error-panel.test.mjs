@@ -33,6 +33,13 @@ globalThis.Event = window.Event;
 globalThis.MouseEvent = window.MouseEvent;
 globalThis.KeyboardEvent = window.KeyboardEvent;
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+// jsdom has none; an item asks whether this is a phone (DG-537: no drag onto a board there).
+window.matchMedia = (query) => ({
+  media: query,
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+});
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const storage = new Map();
 globalThis.localStorage = {

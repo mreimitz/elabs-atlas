@@ -396,14 +396,18 @@ validate again before saving.
 | `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.                      |
 | `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                                |
 
+## Placing a chart
+
+- A whiteboard places a saved chart as a live tile, never pinned to a revision: `whiteboard` verb
+  `write`, operation `place` with the chart's ID and a `box`, or `at` for the default size of 720×480.
+- A Markdown document and a story's slide place a saved chart with
+  `::chart-asset{ref=ws/<chart id>}`, pinned to its revision at save ([documents](documents.md),
+  "Charts in a document"). A document's own chart block (`document_block_put` kind `chart`) is a
+  separate, older format that does not reference a chart asset.
+
 ## Not possible yet
 
-- Placing a chart on a whiteboard is coming and is not available yet. A Markdown document and a
-  story's slide place a saved chart with `::chart-asset{ref=ws/<chart id>}`, pinned to its
-  revision at save ([documents](documents.md), "Charts in a document"). On a slide the chart is
-  drawn static: its walkthrough steps do not play as story beats yet. A document's own chart block
-  (`document_block_put` kind `chart`) is a separate, older format that does not reference a chart
-  asset.
+- On a slide the chart is drawn static: its walkthrough steps do not play as story beats yet.
 - No live data, data connections, filters or refresh: new numbers are a new revision.
 - `donut` and `key-figure` are accepted but not drawn yet; several catalogue forms (`slope`,
   `dot-plot`, `gauge` and others) are listed as coming and are refused (`form-not-buildable`).

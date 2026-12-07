@@ -252,6 +252,31 @@ test("a board draws each object as SVG, keyboard reachable, with no edit control
   assert.doesNotMatch(html, /fill:#|stroke:#/i);
 });
 
+test("a frame is a soft area without an outline, in every colour (DG-537)", () => {
+  const html = render({ state: { status: "ready", text: small } });
+  const frames = [
+    ...html.matchAll(/data-whiteboard-item="frame"[^>]*><rect ([^>]*)>/g),
+  ].map(([, rect]) => rect);
+  assert.equal(frames.length, 2);
+  for (const rect of frames) {
+    assert.doesNotMatch(rect, /stroke/);
+    assert.match(rect, /fill:color-mix\(in oklab, /);
+  }
+  // A pale colour alone is not seen on the paper: each colour lies on a gray frame's tint.
+  const tint = (color) => `color-mix(in oklab, ${color} 5%, transparent)`;
+  const gray = tint("var(--muted-foreground)");
+  for (const role of COLOR_ROLES) {
+    const stroke = scene.roleStroke(role);
+    assert.equal(
+      scene.frameFill(role),
+      /^(neutral|ink)/.test(role)
+        ? tint(stroke)
+        : `color-mix(in oklab, ${stroke} 10%, ${gray})`,
+      role,
+    );
+  }
+});
+
 test("text wraps by width and cuts an overlong note with an ellipsis", () => {
   assert.deepEqual(words.wrapLines("one two three four", 90, 16), [
     "one two",

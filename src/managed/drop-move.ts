@@ -12,8 +12,12 @@
  */
 import type { MoveKind } from "./client";
 import { descendantIds } from "./areas";
-import type { ManagedFolder, MovePreview } from "./guards";
-import type { MoveTarget } from "./move-destinations";
+import {
+  DOCUMENT_KINDS,
+  type DocumentKind,
+  type ManagedFolder,
+  type MovePreview,
+} from "./guards";
 import { isCanonicalUuid } from "./uuid";
 
 /** `dataTransfer` type of a dragged managed row. */
@@ -26,6 +30,14 @@ export interface DragItem {
   name: string;
   /** The folder it is in now (a document's folder, a folder's parent). */
   currentFolderId: string | null;
+  /** DG-537: a document's kind (a whiteboard sizes its outline by it); a move never reads it. */
+  documentKind?: DocumentKind;
+  /**
+   * DG-537: this person may move the row. Every document row can be dragged onto a whiteboard,
+   * which places it and moves nothing, so a drag alone no longer means a move: only `true` does,
+   * and a target that moves refuses a row without it.
+   */
+  movable?: boolean;
 }
 
 export function encodeDrag(item: DragItem): string {
@@ -42,24 +54,34 @@ export function decodeDrag(raw: string): DragItem | null {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return null;
-  const { kind, id, name, currentFolderId } = value as Record<string, unknown>;
+  const { kind, id, name, currentFolderId, documentKind, movable } =
+    value as Record<string, unknown>;
   if (kind !== "document" && kind !== "folder") return null;
   if (!isCanonicalUuid(id)) return null;
   if (typeof name !== "string") return null;
   if (currentFolderId !== null && !isCanonicalUuid(currentFolderId))
     return null;
-  return { kind, id, name, currentFolderId };
+  const known = DOCUMENT_KINDS.find((entry) => entry === documentKind);
+  return {
+    kind,
+    id,
+    name,
+    currentFolderId,
+    ...(kind === "document" && known ? { documentKind: known } : {}),
+    ...(movable === true ? { movable } : {}),
+  };
 }
 
 /**
- * Whether `item` may be dropped on `targetId`: not onto itself, not into its own subtree and
- * not where it already is.
+ * Whether `item` may be dropped on `targetId`: only a row this person may move, not onto itself,
+ * not into its own subtree and not where it already is.
  */
 export function dropAllowed(
   item: DragItem,
   targetId: string,
   folders: readonly ManagedFolder[],
 ): boolean {
+  if (item.movable !== true) return false;
   if (targetId === item.currentFolderId) return false;
   if (item.kind === "folder") {
     if (targetId === item.id) return false;
@@ -117,20 +139,38 @@ export function groupDropAllowed(
  */
 let dragging: DragItem | null = null;
 /** DG-154: the multi-selection the dragged row belongs to, which moves with it. */
-let draggingGroup: readonly MoveTarget[] | null = null;
+let draggingGroup: readonly DragItem[] | null = null;
 
 export function setDragging(
   item: DragItem | null,
-  group: readonly MoveTarget[] | null = null,
+  group: readonly DragItem[] | null = null,
 ): void {
   dragging = item;
   draggingGroup = item && group && group.length > 1 ? group : null;
+}
+
+/**
+ * A row's drag begins. With a document in it a whiteboard may take it as a copy and a folder as
+ * a move, so both are allowed and each target names its own (`dropEffect`); folders only move.
+ */
+export function startDrag(
+  transfer: Pick<DataTransfer, "setData" | "effectAllowed">,
+  item: DragItem,
+  group: readonly DragItem[] | null = null,
+): void {
+  transfer.setData(MANAGED_DRAG_TYPE, encodeDrag(item));
+  transfer.effectAllowed = [item, ...(group ?? [])].some(
+    (entry) => entry.kind === "document",
+  )
+    ? "copyMove"
+    : "move";
+  setDragging(item, group);
 }
 
 export function currentDrag(): DragItem | null {
   return dragging;
 }
 
-export function currentDragGroup(): readonly MoveTarget[] | null {
+export function currentDragGroup(): readonly DragItem[] | null {
   return draggingGroup;
 }

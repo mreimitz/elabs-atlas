@@ -2,6 +2,7 @@ import { StoreError } from "./store-errors.mjs";
 import { createServiceContext } from "./service-context.mjs";
 import { readChecks } from "./used-in-services.mjs";
 import { requireUuid } from "./facts.mjs";
+import { createWhiteboardPlacements } from "./whiteboard-placements.mjs";
 import {
   ID_PATTERN,
   loadWhiteboard,
@@ -270,6 +271,7 @@ export function resolveWhiteboardScope(board, scope) {
 export function createWhiteboardScopes(config) {
   const c = config.context ?? createServiceContext(config);
   const checks = readChecks(c);
+  const placed = createWhiteboardPlacements({ ...config, context: c });
 
   /**
    * The readable revision: the head for an author, else the current
@@ -284,6 +286,9 @@ export function createWhiteboardScopes(config) {
   }
 
   return Object.freeze({
+    // DG-537: which placements the caller may see (whiteboard-placements.mjs).
+    placements: placed.placements,
+    sources: placed.sources,
     /**
      * `{ actor, documentId, scope }`: the scope's stored geometry on the
      * revision the caller reads, or the typed `target-missing` answer.

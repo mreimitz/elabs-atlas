@@ -92,8 +92,18 @@ assert.ok(ASSET_KIND_IDS.includes("story"));
  */
 const LATER_KINDS = ["theme", "document-design", "whiteboard", "chart"];
 for (const kind of LATER_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
-/** The kinds 130 and 132 also add to the reference index. */
-const LATER_EDGES = ["whiteboard", "chart"];
+/**
+ * The kinds 130 and 132 also add to the reference index, and those 135
+ * (DG-537) adds there, since a whiteboard places any stored kind.
+ */
+const LATER_EDGES = [
+  "whiteboard",
+  "chart",
+  "catalog-entry",
+  "story-template",
+  "theme",
+  "document-design",
+];
 /**
  * What 134 (DG-554) adds: the chart pin to the dependency checks, the
  * reference index triggers and reference_edges_of(), and the `chart-asset`

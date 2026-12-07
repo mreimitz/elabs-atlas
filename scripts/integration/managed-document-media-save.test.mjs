@@ -664,6 +664,44 @@ test("document Media on PostgreSQL: saves, reads, the older upload, Promote and 
         assert.deepEqual(await row(doc.id), before);
         assert.deepEqual(await mediaOf(doc.id), {});
       }
+      // The same race for a picture an earlier revision links: the 412 wrote
+      // nothing, so the same request sent again is valid. It finds the picture
+      // through that revision, links it and files it again.
+      {
+        const doc = await create("Media, then earlier");
+        const picture = await uploaded(author, doc.id, { file: png(11) });
+        await saved(author, doc.id, linking(picture.assetId));
+        await saved(author, doc.id, "# Doc\n\nNo picture.\n");
+        const before = await row(doc.id);
+        const sendSave = () => save(second, doc.id, linking(picture.assetId));
+        await locker.query("BEGIN");
+        await locker.query(
+          `SELECT pg_advisory_xact_lock(${MEDIA_LOCK_CLASS}, hashtext($1))`,
+          [doc.id],
+        );
+        const deleting = deleteItem(author, doc.id, picture);
+        await waiting(1);
+        const saving = sendSave();
+        await waiting(2);
+        await locker.query("COMMIT");
+        const [deleted, refused] = await Promise.all([deleting, saving]);
+        assert.equal(deleted.status, 204, deleted.body);
+        assertError(refused, 412, "precondition-failed");
+        assert.deepEqual(await row(doc.id), before);
+        assert.deepEqual(await mediaOf(doc.id), {});
+        const again = await sendSave();
+        assert.equal(again.status, 201, again.body);
+        assert.equal(again.json.valid, true, again.body);
+        const head = (await row(doc.id)).head_revision_id;
+        assert.notEqual(head, before.head_revision_id);
+        assert.deepEqual(await links(head), [picture.assetId]);
+        assert.deepEqual(await mediaOf(doc.id), {
+          [picture.assetId]: [null, "Picture 1", second.actor.id],
+        });
+        const shown = await bytesOf(second, picture.assetId, head);
+        assert.equal(shown.status, 200, shown.body);
+        assert.deepEqual(shown.bytes, png(11));
+      }
       // Unforced: several rounds at once; either outcome (the forced orders
       // above cover each one), never a head linking a picture absent from
       // the Media.

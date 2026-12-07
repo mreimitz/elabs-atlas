@@ -128,12 +128,7 @@ import {
   readerSuggests,
   type SearchHit,
 } from "./library-collections";
-import {
-  MANAGED_DRAG_TYPE,
-  encodeDrag,
-  setDragging,
-  type DragItem,
-} from "./drop-move";
+import { setDragging, startDrag } from "./drop-move";
 import {
   documentRequests,
   folderRequests,
@@ -1264,15 +1259,13 @@ function FolderNode({
                 if (arranged)
                   startSharedDrag(event, { kind: "item", id: folder.id });
                 if (!draggable) return;
-                const item: DragItem = {
+                startDrag(event.dataTransfer, {
                   kind: "folder",
                   id: folder.id,
                   name: folder.name,
                   currentFolderId: folder.parentId,
-                };
-                event.dataTransfer.setData(MANAGED_DRAG_TYPE, encodeDrag(item));
-                event.dataTransfer.effectAllowed = "move";
-                setDragging(item);
+                  movable: true,
+                });
               }}
               onDragEnd={() => {
                 setDragging(null);
@@ -1443,6 +1436,13 @@ function FolderContents({
         // A library entry is a published document the person reads but may not author: it
         // opens, and offers no authoring action (access, rename, move, delete).
         const draft = isDraftListing(doc) ? doc : null;
+        // DG-537: any row can be dragged onto a whiteboard, which only places it; a folder takes
+        // the rows this person may move, never a colleague's draft they only read
+        // (`canEdit: false`). A phone has no such drag.
+        const movable = Boolean(
+          actions.moveDocument && draft && draft.canEdit !== false,
+        );
+        const draggable = movable || !isMobile;
         // DG-315: the row offers what the explorer, the Home cards and the File menu offer.
         const docItems = listedDocumentItems(
           session,
@@ -1516,21 +1516,17 @@ function FolderContents({
                   data-managed-document={doc.id}
                   aria-current={active ? "page" : undefined}
                   title={doc.title}
-                  draggable={actions.moveDocument && draft ? true : undefined}
+                  draggable={draggable || undefined}
                   onDragStart={(event) => {
-                    if (!draft) return;
-                    const item: DragItem = {
+                    if (!draggable) return;
+                    startDrag(event.dataTransfer, {
                       kind: "document",
                       id: doc.id,
                       name: doc.title,
                       currentFolderId: doc.folderId,
-                    };
-                    event.dataTransfer.setData(
-                      MANAGED_DRAG_TYPE,
-                      encodeDrag(item),
-                    );
-                    event.dataTransfer.effectAllowed = "move";
-                    setDragging(item);
+                      documentKind: doc.kind,
+                      ...(movable ? { movable } : {}),
+                    });
                   }}
                   onDragEnd={() => setDragging(null)}
                   onClick={() => isMobile && setOpenMobile(false)}

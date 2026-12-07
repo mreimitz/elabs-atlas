@@ -184,8 +184,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // (home featured, home announcement); 129 is DG-486's (comment search
   // indexes); 130 and 131 are DG-533's (the whiteboard kind, the
   // whiteboards tool group on API keys); 132, 133 and 134 are DG-554's (the
-  // chart kind, the charts tool group on API keys, chart pins).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 134);
+  // chart kind, the charts tool group on API keys, chart pins); 135 is
+  // DG-537's (whiteboard placements in the reference index).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 135);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

@@ -70,8 +70,8 @@ import {
  * 404 for an unknown, trashed or unreadable document, a caller without the
  * method's permission (a reader's write included), and a folder or item that
  * is unknown or belongs to another document; `invalid-input` 400 (a request
- * that fails its schema, a malformed `If-Match`, a document that is not of
- * kind `doc`); `precondition-failed` 412 (stale `If-Match`); `conflict` or
+ * that fails its schema, a malformed `If-Match`, a document whose kind owns
+ * no pictures: only `doc` and `whiteboard` do); `precondition-failed` 412 (stale `If-Match`); `conflict` or
  * `stale-base` 409 (a concurrent change; retry); `capacity-exceeded` 429.
  * An `IdentityError` (for example `session-read-only` during
  * directory-outage grace, before anything is written) passes through.
@@ -84,13 +84,15 @@ import {
  *   parent then name, items by folder then name, ignoring case).
  * @property {(input: {actor: object, documentId: string}) => Promise<void>} authorizeUpload
  *   The upload's read-only `asset.write` decision before the body is read.
- * @property {(input: {actor: object, documentId: string, folderId: string | null, name: string, contentType: string, bytes: Buffer, requestId: string}) => Promise<{value: MediaItem, etag: string}>} upload
+ * @property {(input: {actor: object, documentId: string, folderId: string | null, name: string, contentType: string, bytes: Buffer, requestId: string}) => Promise<{value: MediaItem, etag: string, repeated?: true}>} upload
  *   Validates the picture first (`invalid-upload` carrying the validator's
  *   `{status, code, message}` in `error.upload`: 400, 413 or 422), then in
  *   one transaction repeats `asset.write`, reads the head and locks the
  *   document `FOR SHARE`, checks `folderId` (404), files the picture under
  *   `name` (a taken name gets " (2)", " (3)", ... and is never refused) and
- *   audits. `media-full` (`error.limit: "items"`) past the item cap.
+ *   audits. `media-full` (`error.limit: "items"`) past the item cap. DG-536:
+ *   bytes a whiteboard's Media already holds answer that picture with
+ *   `repeated: true`; nothing is stored, filed or audited.
  * @property {(input: {actor: object, documentId: string, input: object, requestId: string}) => Promise<{value: MediaFolder, etag: string}>} createFolder
  *   `input` is the raw JSON body (`CreateMediaFolder`, `{name, parentId}`).
  *   `media-name-taken`; `media-full` with `error.limit` `"folders"` or
@@ -240,7 +242,8 @@ async function listMedia({ req, res, params = {}, dependencies }) {
  * `asset.write` decision (404, the body discarded unread), then the
  * streamed multipart body capped at the route's limit (413) holding exactly
  * `file`, `contentType`, `name` and optionally `folderId` (a canonical UUID;
- * else 400). One picture per request. 201 MediaItem with the item's ETag.
+ * else 400). One picture per request. 201 MediaItem with the item's ETag,
+ * also for a repeat on a whiteboard (the picture its Media already holds).
  */
 async function uploadMedia({
   req,
@@ -287,7 +290,7 @@ async function uploadMedia({
     const folderId = form.fields.folderId ?? null;
     if (folderId !== null && !UUID.test(folderId)) throw invalid();
     const auditRequestId = randomUUID();
-    const { value, etag } = await media.upload({
+    const { value, etag, repeated } = await media.upload({
       actor,
       documentId: params.documentId,
       folderId,
@@ -296,7 +299,8 @@ async function uploadMedia({
       bytes: form.file,
       requestId: auditRequestId,
     });
-    if (logger)
+    // A repeat on a whiteboard (DG-536) wrote no audit row.
+    if (logger && !repeated)
       logSafely(logger, {
         event: "command-audited",
         requestId,

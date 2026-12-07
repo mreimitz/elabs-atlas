@@ -6,7 +6,6 @@
  */
 import { isAbort, managedErrorMessage } from "../client";
 import {
-  MEDIA_NAME_MAX,
   buildMediaTree,
   type MediaFolder,
   type MediaItem,
@@ -14,7 +13,7 @@ import {
   type MediaTreeNode,
 } from "../document-media";
 import { isAssetContentType } from "../document-assets";
-import { IMAGE_LABELS } from "./images";
+import { DEFAULT_PICTURE_NAME, IMAGE_LABELS, defaultMediaName } from "./images";
 
 /** What the queue needs to know of a file. */
 export interface QueuedFile {
@@ -57,26 +56,7 @@ export type MediaUploadFn<F extends QueuedFile = File> = (
   options: MediaUploadOptions,
 ) => Promise<MediaItem>;
 
-export const DEFAULT_PICTURE_NAME = "Picture";
-
-/**
- * The name a file is filed under: its file name without the extension, trimmed and cut to 100
- * characters; "Picture" when nothing is left.
- */
-export function defaultMediaName(fileName: string): string {
-  const dot = fileName.lastIndexOf(".");
-  const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
-  // Bidi embedding, override and isolate controls are dropped (a file name could otherwise show
-  // reversed); other format characters such as zero-width joiners stay. Control characters (a
-  // tab, a newline) become spaces; runs of whitespace collapse.
-  const clean = stem
-    .replace(/[\u202A-\u202E\u2066-\u2069]/gu, "")
-    .replace(/\p{Cc}/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
-  const cut = [...clean].slice(0, MEDIA_NAME_MAX).join("").trim();
-  return cut || DEFAULT_PICTURE_NAME;
-}
+export { DEFAULT_PICTURE_NAME, defaultMediaName };
 
 /** The sentence a failed upload shows: the server's own refusal, else the generic one. */
 export function uploadFailureMessage(error: unknown): string {

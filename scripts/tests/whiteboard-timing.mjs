@@ -28,12 +28,36 @@
  * bound). A feedback action there must show its effect too, or its sample is dropped; one with no
  * feedback in 10 s counts as 10 s. `--hold-previews` is the study's alone.
  *
+ * The editor's boards hold real content (DG-537). A placement loads its source, so one that names
+ * no document is an empty box, and empty boxes are fast. Before a board is stored, the harness makes
+ * one asset per asset the fixture names, as the signed-in person and by the app's own routes:
+ * diagrams, charts (every fourth diagram), documents, saved images, and stories, the first placed as
+ * a single scene. A story needs a published design, so the test administrator first adds the starter
+ * content. The placements show them live; objects, boxes and order stay the fixture's. A board
+ * may name only pictures of its own, so a board with image objects (`stress-v2`) is made empty, its
+ * pictures are filed with it, and then it is saved with them, for the study's stored boards too.
+ *
+ * The run stops, with the number of previews expected and drawn, when one is not drawn 60 s after
+ * the view is at 100%: before anything of a board is measured, before its gestures and before its
+ * feedback. Expected are the placements and images within one screen of what 100% shows, worked
+ * out from the stored board: those are the ones the editor loads there, and the view every gesture
+ * starts from. Drawn is a tile that is `ready`, is not a small one and has its picture (a document
+ * its text, a story its scene) on the page; restricted, missing, failed and loading tiles are not.
+ * The counts are in the JSON under `results.previews`, also when the run stops. `drawnAfterMs` there
+ * is the time from 100% until all were drawn: information, not a check. The cold opens wait for no
+ * preview; they show the whole board, where the tiles of a large board are too small to have one.
+ *
+ * `hover` is the editor's alone: the mouse moves over tiles and empty space with no button pressed.
+ * A run counts only when "Open asset" appeared over a tile (on a board without placements, when an
+ * object was outlined) and went away again over empty space. The scenes are drawn without a render
+ * service, so a story's tile shows the scene's own words.
+ *
  *   node scripts/tests/whiteboard-timing.mjs [options]
  *     --surface study|editor                           what is measured (default study)
  *     --fixture wb-small,representative-v2,stress-v2   boards (default representative-v2)
  *     --theme light,dark                               themes (default light)
  *     --zoom 0.25,1,4                                  gesture zoom levels (default 1)
- *     --gestures pan,zoom,drag,marquee,resize          (default all five)
+ *     --gestures pan,zoom,drag,marquee,resize,hover    (default all; the study has no hover)
  *     --reps 5               gesture runs per fixture, theme, zoom and gesture (default 5)
  *     --gesture-ms 3600      length of one gesture (200 frames at 60 Hz need 3333 ms)
  *     --opens 40             cold opens per fixture and theme (default 40)
@@ -42,7 +66,9 @@
  *     --rtt-scope all|api    all requests (default) or only /api/ requests (a routed delay)
  *     --delay GET:/api/v1/documents:1500   routed delay (repeatable); the planted open regression
  *     --plant busy100|snap-offset          add `&wb-plant=` to the study URL (planted regression);
- *                            on the editor busy100 alone: 100 ms of work per pointer or key event
+ *                            on the editor busy100: 100 ms of work per pointer or key event; or
+ *                            lost-asset: the asset placed nearest the middle is moved to the trash
+ *                            before the board is opened, so the run must stop
  *     --hold-previews 20     S3: hold the preview reads of the board's first 20 placements
  *                            unresolved (a routed hold) for the page's life (default 0; the
  *                            feedback run stops if fewer tiles than that are loading)
@@ -64,7 +90,8 @@
  *
  * Output: `harness-<label>.json` (meta: device, browser, viewport, refresh rate, commit, round trip;
  * every sample; the checks) and a summary on stdout. Exit 0 when every check passes, 1 when any
- * fails, 3 when none fails but one lacks samples.
+ * fails, 3 when none fails but one lacks samples. A run stopped for its previews exits 1; its JSON
+ * has the reason under `stopped`.
  */
 import { cpus, loadavg, platform, release, totalmem, arch } from "node:os";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -78,13 +105,29 @@ import {
   parseHoldPreviews,
   withUuidAssets,
 } from "./helpers/whiteboard-hold-previews.mjs";
-import { whiteboardYaml } from "./fixtures/whiteboard-boards.mjs";
+import {
+  addStarterContent,
+  apiOf,
+  expectedPreviews,
+  gesturesFor,
+  hoverMissed,
+  hoverPath,
+  judgePreviews,
+  makeAssets,
+  middlePlacement,
+  placeAssets,
+  planAssets,
+  previewStop,
+  storeBoard,
+  trashDocument,
+} from "./helpers/whiteboard-timing-content.mjs";
 import {
   actualSize,
   buildFrontend,
   coldOpen,
   openEditor,
   plantBusy,
+  readTiles,
   serveFrontend,
   SURFACES,
   undoTo,
@@ -118,7 +161,7 @@ const { values } = parseArgs({
     fixture: { type: "string", default: "representative-v2" },
     theme: { type: "string", default: "light" },
     zoom: { type: "string", default: "1" },
-    gestures: { type: "string", default: "pan,zoom,drag,marquee,resize" },
+    gestures: { type: "string" },
     reps: { type: "string", default: "5" },
     "gesture-ms": { type: "string", default: "3600" },
     opens: { type: "string", default: "40" },
@@ -150,7 +193,7 @@ const config = {
   fixtures: list(values.fixture),
   themes: list(values.theme),
   zooms: list(values.zoom).map(Number),
-  gestures: list(values.gestures),
+  gestures: gesturesFor(values.surface, values.gestures),
   reps: Number(values.reps),
   gestureMs: Number(values["gesture-ms"]),
   opens: Number(values.opens),
@@ -175,8 +218,8 @@ if (editor) {
     throw new Error("--surface editor opens cold only");
   if (config.zooms.some((zoom) => zoom !== 1))
     throw new Error("--surface editor measures at --zoom 1 only");
-  if (config.plant && config.plant !== "busy100")
-    throw new Error("--surface editor plants busy100 only");
+  if (config.plant && !["busy100", "lost-asset"].includes(config.plant))
+    throw new Error("--surface editor plants busy100 or lost-asset only");
 }
 const MIN = { runs: 5, frames: 200, opens: 40, feedback: 50 };
 const targetFrame = (fixture) =>
@@ -199,10 +242,17 @@ const addCheck = (check) => {
 /** A run is `loaded` when the 1-minute load average is over this at the start or the end. */
 export const LOADED_ABOVE = 4;
 
+/** How long the previews near the screen may take to be drawn, in ms. */
+const PREVIEW_LIMIT = 60000;
+
+/** The run ends here: its board does not show what it should. */
+class PreviewsMissing extends Error {}
+
 async function main() {
   // Before the build: the one-minute average would still carry the build's own load after it.
   const loadAtStart = round(loadavg()[0]);
   const results = { opens: [], gestures: [], feedback: [] };
+  if (editor) results.previews = [];
   let meta;
   // What is to be released, pushed as it is acquired: a start that fails halfway leaves nothing.
   const releases = [];
@@ -229,19 +279,48 @@ async function main() {
     const home = await signIn(setup, server.origin, person.displayName);
     const docId = await firstDocumentId(home);
     const storageState = await setup.storageState();
-    // S3 (`--hold-previews`): each fixture as a hosted whiteboard whose assets are UUIDs, so its
-    // preview reads are sent and can be held (see the helper's note).
+    // The editor's boards show real assets. S3 (`--hold-previews`): each fixture as a hosted
+    // whiteboard whose assets are UUIDs, so its preview reads are sent and can be held (see the
+    // helper's note).
     const hosted = new Map();
+    const api = apiOf(home);
+    const plans = new Map(
+      editor
+        ? config.fixtures.map((f) => [f, planAssets(fixtureBoard(f))])
+        : [],
+    );
+    if ([...plans.values()].flat().some((asset) => asset.kind === "story")) {
+      const office = await browser.newContext();
+      const alex = server.users.find((u) => u.key === "alex");
+      await addStarterContent(
+        apiOf(await signIn(office, server.origin, alex.displayName)),
+      );
+      await office.close();
+    }
     for (const fixture of editor || config.holdPreviews
       ? config.fixtures
       : []) {
-      const board = withUuidAssets(fixtureBoard(fixture));
-      const id = await storeWhiteboard(
-        home,
+      const plain = fixtureBoard(fixture);
+      const assets = editor ? await makeAssets(api, plans.get(fixture)) : [];
+      const { id, board } = await storeBoard(
+        api,
         `${fixture} ${editor ? "timing" : "held previews"}`,
-        board,
+        editor ? placeAssets(plain, assets) : withUuidAssets(plain),
       );
-      hosted.set(fixture, { id, board });
+      const kindOf = new Map(assets.map((asset) => [asset.id, asset.kind]));
+      const kinds = new Map(
+        board.objects
+          .filter((o) => o.type === "placement")
+          .map((o) => [o.id, kindOf.get(o.asset)]),
+      );
+      hosted.set(fixture, { id, board, kinds });
+      if (config.plant === "lost-asset") {
+        const lost = middlePlacement(board);
+        await trashDocument(api, lost.asset);
+        console.log(
+          `planted: the ${kinds.get(lost.id)} of ${lost.id} is in the trash`,
+        );
+      }
     }
     await setup.close();
 
@@ -302,7 +381,7 @@ async function main() {
       const held = await routes(page, fixture);
       if (editor) {
         await openEditor(page, appOrigin, hosted.get(fixture).id);
-        if (config.plant) await plantBusy(page);
+        if (config.plant === "busy100") await plantBusy(page);
         await frames(page, 5);
         return { context, page, marks: {}, held };
       }
@@ -356,6 +435,47 @@ async function main() {
         times.sort((a, b) => a - b);
         return times[Math.floor(times.length / 2)];
       });
+
+    /**
+     * Stops the run unless every preview near the screen is drawn in this view (100%) within
+     * `PREVIEW_LIMIT`. The counts go into the results either way.
+     */
+    async function requirePreviews(page, fixture, theme, before) {
+      const { board, kinds } = hosted.get(fixture);
+      const start = Date.now();
+      let found;
+      for (;;) {
+        const { view, tiles } = await readTiles(page);
+        found = judgePreviews(expectedPreviews(board, view), tiles, kinds);
+        if (found.missing.length === 0 || Date.now() - start > PREVIEW_LIMIT)
+          break;
+        await page.waitForTimeout(100);
+      }
+      const allDrawn = found.missing.length === 0;
+      results.previews.push({
+        fixture,
+        theme,
+        before,
+        ...found,
+        drawnAfterMs: allDrawn ? Date.now() - start : null,
+      });
+      const where = `previews before ${before} ${fixture} ${theme}`;
+      const content = board.objects.filter(
+        (o) => o.type === "placement" || o.type === "image",
+      ).length;
+      const stop = previewStop(found, content, where);
+      if (stop) throw new PreviewsMissing(stop);
+      console.log(`${where}: ${found.expected} expected, ${found.drawn} drawn`);
+    }
+
+    // A board is looked at once before anything of it is measured, its opens too.
+    for (const fixture of editor ? config.fixtures : []) {
+      const [theme] = config.themes;
+      const { context, page } = await openPage(fixture, theme);
+      await actualSize(page, page.locator(SURFACE.canvas));
+      await requirePreviews(page, fixture, theme, "measuring");
+      await context.close();
+    }
 
     const addOpen = ({ fixture, theme, mode }, times) => {
       results.opens.push({ fixture, theme, mode, times });
@@ -480,6 +600,8 @@ async function main() {
               objects.includes(id),
             ) ?? objects[0]);
 
+        if (editor && config.only.includes("gesture"))
+          await requirePreviews(page, fixture, theme, "gestures");
         if (config.only.includes("gesture"))
           for (const zoom of config.zooms) {
             const tracePath = join(
@@ -497,6 +619,7 @@ async function main() {
                   gesture,
                   zoom,
                   subject,
+                  hosted.get(fixture)?.kinds,
                 );
                 runs.push(run);
                 if (run.skipped) break;
@@ -548,6 +671,7 @@ async function main() {
         if (config.only.includes("feedback")) {
           // The gestures leave the view wherever they ended: start from the subject in the middle.
           await prepare(page, canvas, 1, subject);
+          if (editor) await requirePreviews(page, fixture, theme, "feedback");
           if (config.holdPreviews) {
             // S3: the previews are still held when the actions are measured.
             const loading = await page
@@ -650,6 +774,17 @@ async function main() {
       );
     console.log(`wrote ${file}`);
     process.exitCode = failed.length ? 1 : lacking.length ? 3 : 0;
+  } catch (error) {
+    if (!(error instanceof PreviewsMissing)) throw error;
+    const file = join(values.out, `harness-${label}.json`);
+    const stopped = error.message;
+    meta = { ...meta, ...runFacts(), config };
+    await writeFile(
+      file,
+      `${JSON.stringify({ stopped, meta, checks, results }, null, 1)}\n`,
+    );
+    console.error(`STOPPED ${stopped}\nwrote ${file}`);
+    process.exitCode = 1;
   } finally {
     for (const release of releases.reverse())
       try {
@@ -676,9 +811,21 @@ async function installRecorders(page) {
       fbResult: null,
       fbWatching: false,
       fbMoveOnly: false,
+      hover: null,
     });
     const tick = (t) => {
       rec.frames.push(t);
+      if (rec.hover) {
+        const open = document.querySelector(
+          '[data-slot="whiteboard-tile-open"]',
+        );
+        const outline = document.querySelector(
+          '[data-slot="whiteboard-hover"]:not([style*="hidden"])',
+        );
+        if (open) rec.hover.open += 1;
+        if (outline) rec.hover.outline += 1;
+        if (!open && !outline) rec.hover.clear += 1;
+      }
       if (rec.frames.length > 20000) rec.frames.splice(0, 10000);
       requestAnimationFrame(tick);
     };
@@ -901,7 +1048,7 @@ function noEffect(gesture, before, during, after) {
 }
 
 /** One scripted gesture; one pointer or wheel event per animation frame for `gestureMs`. */
-async function runGesture(page, canvas, gesture, zoom, subject) {
+async function runGesture(page, canvas, gesture, zoom, subject, kinds) {
   const at = await prepare(page, canvas, zoom, subject);
   if (!at) return { skipped: `object ${subject} is not drawn` };
   let start = at;
@@ -927,6 +1074,23 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
     if (!box) return { skipped: "no resize handle (object not selected)" };
     start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
+  let hover = null;
+  if (gesture === "hover") {
+    // Up to four placements in view, or other objects where there are none.
+    const inView = await clickableObjects(page);
+    const tiles = inView.filter((o) => kinds.has(o.id));
+    if (kinds.size && !tiles.length)
+      return { skipped: "no placement in view to point at" };
+    const stops = (tiles.length ? tiles : inView).slice(0, 4);
+    if (!stops.length) return { skipped: "no object in view to point at" };
+    const empty = await panePoint(page);
+    hover = {
+      at: hoverPath(stops, empty),
+      wants: { placements: tiles.length > 0, empty: empty !== null },
+    };
+    start = hover.at(0);
+    press = false;
+  }
   const radius = 90;
   const ms = config.gestureMs;
   const before = await probe(page, subject);
@@ -942,8 +1106,13 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
     rec.last = null;
     rec.armed = true;
   });
+  if (hover)
+    await page.evaluate(() => {
+      window.__wb.hover = { open: 0, outline: 0, clear: 0 };
+    });
   const t0 = Date.now();
   const place = (t) => {
+    if (hover) return hover.at(t);
     const a = (t / 1200) * 2 * Math.PI;
     if (gesture === "marquee")
       return {
@@ -987,14 +1156,17 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
       await look(Date.now() - t0);
     }
     end = await probe(page, subject);
-    await page.mouse.up({ button: "left" });
+    if (press) await page.mouse.up({ button: "left" });
     await after();
   }
   const data = await page.evaluate(() => {
     const rec = window.__wb;
     rec.armed = false;
     const inWindow = rec.frames.filter((t) => t >= rec.first && t <= rec.last);
+    const hover = rec.hover;
+    rec.hover = null;
     return {
+      hover,
       first: rec.first,
       last: rec.last,
       frames: inWindow,
@@ -1012,11 +1184,14 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
   await frames(page, 2);
   if (data.first === null)
     return { skipped: "the gesture sent no pointer or wheel event" };
-  const missed = noEffect(gesture, before, during ?? end, end);
+  const missed = hover
+    ? hoverMissed(data.hover, hover.wants)
+    : noEffect(gesture, before, during ?? end, end);
   if (missed) return { skipped: missed };
   const gaps = data.frames.slice(1).map((t, i) => t - data.frames[i]);
   return {
     windowMs: round(data.last - data.first),
+    ...(hover ? { framesShowing: data.hover } : {}),
     gaps: gaps.map(round),
     longTasks: data.tasks.map((t) => ({
       start: round(t.start),
@@ -1025,39 +1200,6 @@ async function runGesture(page, canvas, gesture, zoom, subject) {
     studyMarkGestureMs:
       data.gestureMark === undefined ? null : round(data.gestureMark),
   };
-}
-
-/** Stores `board` as a hosted whiteboard in the person's Personal space; returns its ID. */
-async function storeWhiteboard(page, title, board) {
-  const made = await page.evaluate(
-    async ({ title, yaml }) => {
-      const csrf = (
-        await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
-      ).token;
-      const root = (
-        await (await fetch("/api/v1/personal", { cache: "no-store" })).json()
-      ).root.id;
-      const response = await fetch("/api/v1/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          folderId: root,
-          title,
-          kind: "whiteboard",
-          yaml,
-          schemaVersion: "1",
-          dependencySelections: [],
-        }),
-      });
-      return { status: response.status, body: await response.json() };
-    },
-    { title, yaml: whiteboardYaml(board) },
-  );
-  if (made.status !== 201)
-    throw new Error(
-      `storing the board failed: ${made.status} ${made.body?.code ?? ""}`,
-    );
-  return made.body.id;
 }
 
 /** The objects in view whose centres are really theirs (not covered by a frame). */

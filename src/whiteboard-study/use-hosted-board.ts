@@ -184,7 +184,8 @@ export function useHostedBoard({
             contentType: file.type,
             name: file.name || "picture",
           });
-          pending.ids[i] = filed.value.id;
+          // A board names the stored picture, not its Media entry.
+          pending.ids[i] = filed.value.assetId;
         }
       } catch {
         setUpload(pending);

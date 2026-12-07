@@ -34,6 +34,25 @@ export const DOCUMENT_LABELS = {
   leaveKeep: "Keep editing",
 } as const;
 
+/**
+ * DG-536: the question before a whiteboard is left, or its tab closed, while `count` images are on
+ * their way onto it. Only those are dropped: the text is kept and saved.
+ */
+export function uploadQuestion(verb: "Leave" | "Close", count: number) {
+  const one = count === 1;
+  return {
+    title: `${verb} without the ${one ? "image" : "images"}?`,
+    description: `${one ? "1 image is" : `${count} images are`} still being added to this whiteboard. If you ${verb.toLowerCase()} now, ${one ? "it" : "they"} will not be added. Nothing else is dropped.`,
+    confirm: verb,
+  };
+}
+
+/** DG-536: what the question about unsaved text adds while `count` images are on their way. */
+export const uploadsLostToo = (count: number) =>
+  count === 0
+    ? ""
+    : ` ${count === 1 ? "1 image is" : `${count} images are`} still being added and will also be lost.`;
+
 /** DG-136: the strings that name what a Markdown document is, where they differ. */
 export const MARKDOWN_DOCUMENT_LABELS = {
   ...DOCUMENT_LABELS,

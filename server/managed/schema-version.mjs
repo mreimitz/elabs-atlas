@@ -8,7 +8,7 @@
  * own import-free module so the backup does not load the runtime store and
  * its repositories.
  */
-export const SUPPORTED_SCHEMA_VERSION = 134;
+export const SUPPORTED_SCHEMA_VERSION = 135;
 
 /**
  * The rollback marks a migration may carry on its first line, as

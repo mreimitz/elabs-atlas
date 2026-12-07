@@ -106,6 +106,10 @@
  *   (`embeds-resolved`: the source with every embed resolved to text), or
  *   null when the registry declares none; document_read_flattened keeps its
  *   own rule. No reader serves a story's yet (DG-227).
+ * - `ownedMedia` (DG-536): a document of the kind owns uploaded pictures (its
+ *   Media): the Media operations accept it, and every create and save derives
+ *   the revision's linked images from the pictures its source names. Set for
+ *   a Markdown document and a whiteboard; absent means false.
  *
  * A new kind is one more entry; the consumers stay unchanged unless the kind
  * brings a new `format` or `compare` mode.
@@ -226,6 +230,7 @@ const ENTRIES = [
     // ::include may pin it.
     dependencies: true,
     references: "follow",
+    ownedMedia: true,
     dependencySource: "doc",
     schemaVersion: "1",
     compare: "text",
@@ -428,8 +433,8 @@ const ENTRIES = [
   {
     // DG-533 (RS-40 whiteboard concept): a whiteboard, one YAML board of
     // objects, frames, layouts, areas and steps (src/spec/whiteboard-source.mjs).
-    // It carries no pins and is never pinned; its part-level links are the
-    // scope deliverable's (reference_edges.target_scope, migration 130). It
+    // It carries no pins and is never pinned. DG-537: each placement is a row
+    // of the reference index with its part (migration 135), not a pin. It
     // goes where a Markdown document goes: anywhere but the Catalog area.
     id: "whiteboard",
     mediaType: "application/yaml",
@@ -441,6 +446,8 @@ const ENTRIES = [
     dependencySource: null,
     schemaVersion: "1",
     compare: "whiteboard",
+    // DG-536: its image objects name pictures of its own Media.
+    ownedMedia: true,
     exportRoot: "whiteboards",
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
@@ -485,6 +492,7 @@ export const ASSET_KINDS = Object.freeze(
       refusedSlots: Object.freeze([...entry.refusedSlots]),
       refusedOwnSlots: Object.freeze([...(entry.refusedOwnSlots ?? [])]),
       fragments: entry.fragments && Object.freeze([...entry.fragments]),
+      ownedMedia: entry.ownedMedia === true,
     }),
   ),
 );

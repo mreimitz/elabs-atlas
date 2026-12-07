@@ -291,10 +291,11 @@ test("actions the session does not grant are not offered", () => {
     granted,
     /data-menu-items="[^"]*(move|delete|rename|new-|import-)/,
   );
-  // Nothing may be moved, so no row is draggable but the Shared item in that tree.
-  const draggable = [...html.matchAll(/<[^>]*draggable="true"[^>]*>/g)].map(
-    ([tag]) => tag,
-  );
+  // Nothing may be moved, so no row is draggable but the Shared item in that tree, and the
+  // documents, which a whiteboard takes and no folder does (DG-537, board-row-drag test).
+  const draggable = [...html.matchAll(/<[^>]*draggable="true"[^>]*>/g)]
+    .map(([tag]) => tag)
+    .filter((tag) => !/^<a [^>]*data-managed-document="/.test(tag));
   assert.equal(draggable.length, 1);
   assert.match(draggable[0], new RegExp(`data-managed-folder="${team.id}"`));
 });

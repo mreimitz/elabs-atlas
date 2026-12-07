@@ -286,9 +286,11 @@ function Track({ visual, title }: VisualProps<TrackVisual>) {
   return (
     <div className="grid gap-2">
       <div role="img" aria-label={visual.alt}>
-        <div aria-hidden="true" className="relative" style={{ height: 22 }}>
+        {/* The marker reaches 4 px above the track; the value ends 2 px above the marker. */}
+        <div aria-hidden="true" className="relative" style={{ height: 24 }}>
           <span
-            className="absolute bottom-0 flex flex-col items-center text-xs leading-4 font-semibold whitespace-nowrap tabular-nums"
+            data-part="card-track-value"
+            className="absolute bottom-1.5 flex flex-col items-center text-xs leading-4 font-semibold whitespace-nowrap tabular-nums"
             style={inwards(marker.at)}
           >
             {marker.text}

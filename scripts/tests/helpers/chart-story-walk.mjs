@@ -375,6 +375,17 @@ async function runTrackCard(
       }).toPass({ timeout: 15000 });
     },
   );
+  await verify(
+    `${who}: the value over a card's track stands clear of its marker`,
+    async () => {
+      const gap = await box.evaluate((node) => {
+        const at = (part) =>
+          node.querySelector(`[data-part="${part}"]`).getBoundingClientRect();
+        return at("card-track-marker").top - at("card-track-value").bottom;
+      });
+      expect(gap).toBeGreaterThan(0);
+    },
+  );
   await shot(author, "chart-story-track-card");
   if (viewport) await author.setViewportSize(viewport);
 }

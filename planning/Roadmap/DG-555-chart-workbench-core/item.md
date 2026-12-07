@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart workbench"
 description: "A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable."
 tags: ["roadmap", "DG-555"]
-timestamp: "2026-12-05T15:40:24Z"
+timestamp: "2026-12-07T09:00:00Z"
 status: "active"
 depends_on: ["DG-554"]
 mcp: "in-item"
@@ -35,3 +35,20 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
 
 - [RS-42](/Research/RS-42-chart-studio-charts-as/topic.md)
 - RS-42 output: [Chart Studio verdict and concept](/Research/RS-42-chart-studio-charts-as/outputs/2026-12-05-chart-studio-concept.md)
+
+## Log
+
+- 2026-12-07: Faults fixed before the chart stack lands (two of them named by the supervisor's review), and one walk that creates and then edits the same chart.
+  - Unfinished source text was lost. While the Source view held a text that is not a chart yet, the page counted nothing as unsaved: Done left without a question and the typed lines were gone. The typed text now counts as unsaved, so Done and a reload ask first, Keep editing keeps it and Discard goes back to the saved chart. Proof: with the fix reverted, `chartEditWalk` fails at "reloading with a source that is not a chart would ask first".
+  - Labels under a card's track stood in the wrong zone on a scaled slide (DG-554's placement). The label widths were measured on the screen, the zones in the slide's own size. Both are now in the slide's own size. Proof: at a slide scale of 0.60, "On track" stood at 630 px while its zone starts at 727 px; `chartStoryWalk` now checks this in a low window and fails with the fix reverted.
+  - A stacked area did not agree with its value axis: the bands were drawn on a scale of their own. The axis now spans the stack and the bands are drawn on that axis. This also corrects charts written directly in documents, which have had the fault since before chart assets. It needs a small patch of the charts package (`patches/`), so a checkout needs `pnpm install`. Proof: 9 tests mount the real library; 8 fail without the patch, 6 without the axis range.
+  - Adding a second value column dropped the comments of the chart's text; they stay now.
+  - `chartCreateWalk` creates a chart in the Create dialog, opens that chart with Edit, changes the headline and a cell, presses Done and reloads it.
+  - Known limits: a document area chart set to "percent" is drawn as amounts on each other; a stream chart has a scale of its own beside an axis made for single values (from reading the code); on a threshold card the marker touches the value above it.
+  - Report for the charts package, written here only (nothing was posted or changed in its repository):
+    - Package and version: components-charts 6.0.0, `Area` with a `stackConfig`.
+    - Fault: `Area` builds `stackScale` from `areaStackExtent(stackBands)`, separately from the chart's `yScale`. The chart's value axis, grid and marks use `yScale`, whose domain comes from the single values. For values 10, 20 and 30 in one stack the axis ends near 30 while the top of the stack stands for 60.
+    - Setting `axes.y.domain` to the stack's range does not help, because the bands ignore `yScale`.
+    - Atlas patch: with `offset: "none"`, return `yScale` when its domain contains the stack's range; otherwise keep the old scale.
+    - Better in the package: let the value axis take its automatic domain from the stack, for every offset that has a readable axis, and draw bands and axis on one scale.
+    - Also seen: `AutoChart` does not pass the series name to `Scatter`, and the read-out of an area's data point uses the field instead of the series' name.

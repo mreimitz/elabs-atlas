@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story PDF draws what is placed on a slide"
 description: "A story's PDF draws the charts, diagrams and other assets placed on its slides, as the player shows them, instead of only their captions. Each is drawn at the revision the story pins, and only when the person who asked for the PDF may read it."
 tags: ["roadmap", "DG-575"]
-timestamp: "2026-12-07T09:16:41Z"
+timestamp: "2026-12-07T13:10:34Z"
 status: "planned"
 depends_on: ["DG-554"]
 mcp: "n/a: no new capability, the story's existing PDF export draws more"
@@ -23,7 +23,7 @@ Stories are handed out as PDF. Today a chart or diagram placed on a slide is mis
 
 - [ ] The PDF render service may read the assets a story's slides place, at the pinned revision and with the rights of the person who asked for the PDF; an asset that person may not read prints as the neutral restricted placeholder
 - [ ] The print page draws every kind that can be placed on a slide, charts with their sheet and diagrams with the figure renderer, and is ready only after all of them are drawn
-- [ ] A hosted browser check exports a story with a placed chart and a placed diagram to PDF and finds both drawn; a check with a reader without access finds no title or data
+- [ ] A hosted browser check exports a story with a placed chart and a placed diagram to PDF and finds both drawn; a check with a reader without access finds no title or data; a diagram placed on a slide prints with its own theme's picture (added to `themedDiagramWalk`, from [DG-569](/Roadmap/DG-569-design-pictures-resolve-through/item.md))
 
 ## Linked research
 

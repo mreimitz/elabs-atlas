@@ -25,7 +25,7 @@ import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import type { DocumentKind, ManagedRevision, RenderSnapshot } from "./guards";
 import { ImageAssetPicture } from "./image-asset-preview";
 import { markdownBody } from "./markdown-source";
-import { RevisionBody } from "./revision-body";
+import { RevisionBody, RevisionFrameDefault } from "./revision-body";
 import { COMPARE_MARK_CLASS } from "../history/compare/compare-marks";
 import { formatWhen } from "./session";
 import { managedClient } from "./store";
@@ -234,11 +234,14 @@ function MarkdownRevisionPreview({
         className="min-w-0"
       >
         <PreviewBoundary>
-          <DocumentationMarkdown
-            text={body}
-            extensions={extensions}
-            variant="document"
-          />
+          {/* DG-569: the pictures (and diagram frame) of this revision's own design. */}
+          <RevisionFrameDefault text={revision.yaml}>
+            <DocumentationMarkdown
+              text={body}
+              extensions={extensions}
+              variant="document"
+            />
+          </RevisionFrameDefault>
         </PreviewBoundary>
       </section>
     );
@@ -263,11 +266,14 @@ function MarkdownRevisionPreview({
         className="h-80 min-w-0 overflow-auto rounded-md border border-border p-4 focus-ring"
       >
         <PreviewBoundary>
-          <DocumentationMarkdown
-            text={body}
-            extensions={extensions}
-            variant="document"
-          />
+          {/* DG-569: the pictures (and diagram frame) of this revision's own design. */}
+          <RevisionFrameDefault text={revision.yaml}>
+            <DocumentationMarkdown
+              text={body}
+              extensions={extensions}
+              variant="document"
+            />
+          </RevisionFrameDefault>
         </PreviewBoundary>
       </div>
     </section>

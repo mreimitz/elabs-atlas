@@ -170,7 +170,10 @@ import {
   BRAND_BLOCK_INSERTS,
   insertBrandBlock,
 } from "./blocks/brand-block-insert";
-import { designPieces } from "../catalog/design-catalog";
+import {
+  contentDesignPieces,
+  type ContentArtwork,
+} from "../catalog/design-overrides";
 import { DesignPieceIcon } from "./toolbar/design-piece-icon";
 import {
   bandPreview,
@@ -618,8 +621,15 @@ function ratioChoice(ratio: string | null, label: string) {
   };
 }
 
-/** The document's tool groups; `groups.flatMap(g => g.tools)` lists every tool once. */
-export function documentToolGroups(): ToolGroup<DocumentToolContext>[] {
+/**
+ * The document's tool groups; `groups.flatMap(g => g.tools)` lists every tool once. DG-569: `own`
+ * is the document's own design artwork (`ContentArtworkContext`): the Insert menu lists that
+ * design's pieces (its theme's added ones in, its retired ones out) before the tenant default
+ * theme's.
+ */
+export function documentToolGroups(
+  own?: ContentArtwork,
+): ToolGroup<DocumentToolContext>[] {
   const t = DOCUMENT_TOOL_LABELS;
   const writable = (c: DocumentToolContext) => !c.readOnly;
   const inText = (c: DocumentToolContext) =>
@@ -1405,8 +1415,8 @@ export function documentToolGroups(): ToolGroup<DocumentToolContext>[] {
                 dispatch(c, insertWhitepaperBlock(c.state, insert.id)),
             })),
             // DG-178: the tenant's current design pieces (added ones in, retired ones out), each
-            // with its picture.
-            ...designPieces().map((piece) => ({
+            // with its picture. DG-569: the document's own design's pieces first.
+            ...contentDesignPieces(own).map((piece) => ({
               id: `design-${piece.slug}`,
               label: piece.label,
               icon: DesignPieceIcon(piece.slug, piece.tone),

@@ -1206,6 +1206,7 @@ function composeWith({
         loadEngine,
         publisher: () => catalogPublisher,
         onChange: () => provider.invalidate(),
+        logger: (event) => logSafely(logger ?? (() => {}), event),
       });
       catalogChanged = () => provider.invalidate();
       seedCatalog = async () => {

@@ -30,6 +30,11 @@ import type {
   MarkdownNode,
 } from "../../documentation/documentation-markdown";
 import { documentKind } from "../../../server/managed/document-kinds.mjs";
+import { decorationMarker } from "../../../server/managed/design-catalog.mjs";
+import {
+  contentDesignPieces,
+  type ContentArtwork,
+} from "../../catalog/design-overrides";
 import type { HeroModel } from "../../document-editor/blocks/brand-blocks";
 import type { StructureBlock } from "../document-embeds";
 import { coverFields } from "../document-export/cover-fields";
@@ -459,6 +464,7 @@ function drawHeroes(
   body: WebBody,
   frontMatter: Record<string, unknown> | null,
   meta: WebHeroMeta | null | undefined,
+  own: ContentArtwork,
 ): MarkdownNode[] {
   const blockAt = new Map(body.blocks.map((b) => [b.offset, b]));
   const blockOf = (node: MarkdownNode): WebBlock | undefined => {
@@ -490,12 +496,19 @@ function drawHeroes(
         } else {
           // Nothing but art is left: the picture fills the hero, the decoration markers stay.
           dekBackground = rest.find((k) => k.type === "atlasBackground");
-          const marker = (
-            rest.find((k) => k.type === "atlasDecoration") as
-              | (MarkdownNode & { marker: { src: string; at: string } | null })
-              | undefined
-          )?.marker;
-          const src = marker ? resolveArtSource(marker.src) : null;
+          const art = rest.find((k) => k.type === "atlasDecoration") as
+            | (MarkdownNode & {
+                marker: { src: string; at: string } | null;
+                attributes?: Readonly<Record<string, string | undefined>>;
+              })
+            | undefined;
+          // DG-569: placed again among the pieces of the document's own design, as
+          // `DecorationMarkerView` does, so one its theme adds is drawn and one it retires is not.
+          const marker =
+            own && art?.attributes
+              ? decorationMarker(art.attributes, contentDesignPieces(own))
+              : art?.marker;
+          const src = marker ? resolveArtSource(marker.src, own) : null;
           if (marker && src)
             dekArt = {
               type: "atlasWebHeroArt",
@@ -704,13 +717,15 @@ function drawHeroes(
 
 /**
  * The Web presentation of `text` (the text the renderer is given, front matter included);
- * `meta` is what a synthesised main hero reads from the page.
+ * `meta` is what a synthesised main hero reads from the page. DG-569: `own` is the artwork of the
+ * document's design, which the hero's picture resolves through first.
  */
 export function webLayoutExtension(
   text: string,
   meta?: WebHeroMeta | null,
+  own?: ContentArtwork,
 ): MarkdownExtension {
-  return layoutExtension(text, meta, readWebBody, true);
+  return layoutExtension(text, meta, readWebBody, true, own);
 }
 
 /**
@@ -751,6 +766,7 @@ function layoutExtension(
   read: (text: string) => WebBody,
   /** DG-378: the page's own text (its end matter, its section links); an include is not. */
   page = false,
+  own: ContentArtwork = null,
 ): MarkdownExtension {
   return {
     transform: (tree) => {
@@ -767,7 +783,7 @@ function layoutExtension(
       const wrapped = footnoteCopies(
         titled(
           wrap(
-            drawHeroes(tree.children ?? [], body, frontMatter, meta),
+            drawHeroes(tree.children ?? [], body, frontMatter, meta, own),
             byOffset(narrow.placements, wide.placements, lane.placements),
           ),
         ),

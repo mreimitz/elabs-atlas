@@ -441,3 +441,44 @@ test("DG-338: the design state reads its generation first and skips the state on
   await assert.rejects(refused.readDesign({ actor, ifNoneMatch: first.etag }));
   assert.deepEqual(calls, []);
 });
+
+test("DG-569: a design picture is answered only with the bytes its hash names", async () => {
+  const bytes = Buffer.from("<svg/>");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const tenantId = "00000000-0000-4000-8000-000000000001";
+  const read = async ({ frozen = null, stored = null, logger }) => {
+    const tx = {
+      designChanges: { artBytes: async () => frozen },
+      themeArtwork: { get: async () => stored },
+    };
+    return createDesignChangeOperations({
+      store: { read: (step) => step(tx) },
+      tenantId,
+      context: { authenticate: async () => ({ now: 0 }) },
+      ...(logger ? { logger } : {}),
+    }).readDesignArt({ actor: { id: "a" }, slug: REPLACED, revision: hash });
+  };
+  const logs = [];
+  const logger = (entry) => logs.push(entry);
+  const good = { mediaType: "image/svg+xml", bytes, revision: hash };
+  const wrong = { ...good, bytes: Buffer.from("<svg>other</svg>") };
+  assert.deepEqual(await read({ frozen: good, logger }), good);
+  assert.deepEqual(logs, []);
+  // A frozen row whose bytes are not the hash's: not served, and one line says why.
+  assert.equal(await read({ frozen: wrong, logger }), null);
+  assert.deepEqual(logs, [
+    { event: "design-art-mismatch", slug: REPLACED, expected: hash },
+  ]);
+  // The theme artwork of that hash still answers; a failing logger changes nothing.
+  assert.deepEqual(
+    await read({
+      frozen: wrong,
+      stored: { mediaType: "image/svg+xml", bytes },
+      logger: () => {
+        throw new Error("log sink down");
+      },
+    }),
+    good,
+  );
+  assert.equal(await read({ frozen: wrong }), null);
+});

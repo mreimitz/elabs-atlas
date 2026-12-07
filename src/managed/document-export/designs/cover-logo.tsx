@@ -43,7 +43,8 @@ import { useState } from "react";
 import { organizationName } from "../../../pack/wording";
 import { BrandLogo as BaseLockup } from "../../../shell/brand-logo";
 import { designLogoSrc } from "../../../../server/managed/design-files.mjs";
-import { resolveArtSource } from "./page-art";
+import { useContentArtwork } from "../../../catalog/content-artwork";
+import { resolveArtSource, type OwnArtwork } from "./page-art";
 
 /** A zone's `rect`: its top-left corner and size as shares of the page box. */
 export interface ZoneRect {
@@ -96,20 +97,25 @@ const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
  * The decoration marker that paints the cover logo at `rect` on the page box (the page-art
  * contract, `decorationMarker`): centred on the rect at its width, as `zonePlacement` places an
  * art zone's rect. Null when there is no picture to paint (an invalid slug, or the lockup of a
- * pack that names no logo piece).
+ * pack that names no logo piece). DG-569: `own`, the document's own design artwork, resolves
+ * the pictures first (a logo piece its theme retires paints nothing).
  */
 export function coverLogoMarker(
   logo: string | null,
   rect: ZoneRect,
   inverse = false,
+  own?: OwnArtwork,
 ): Record<string, string> | null {
   const pack = packLogoSrc(inverse);
   const src = logo ? `design/${logo}` : pack;
-  const drawn = resolveArtSource(src);
+  const drawn = resolveArtSource(src, own);
   if (!src || !drawn) return null;
   // The pack's piece of the role, drawn when an artwork logo's file does not load (G1).
   const fallback =
-    logo && pack && resolveArtSource(pack) && resolveArtSource(pack) !== drawn
+    logo &&
+    pack &&
+    resolveArtSource(pack, own) &&
+    resolveArtSource(pack, own) !== drawn
       ? pack
       : null;
   return {
@@ -138,9 +144,11 @@ function LogoPicture({
   // The pictures of the role, first match first: the artwork logo, then (an inverse zone) the
   // pack's piece for dark grounds; the base lockup after them (G4: as the editor draws it).
   const dark = inverse ? designLogoSrc(true) : null;
+  // DG-569: the document's own design artwork first.
+  const own = useContentArtwork();
   const sources = [
-    logo ? { src: resolveArtSource(`design/${logo}`), name: logo } : null,
-    dark ? { src: resolveArtSource(dark), name: "lockup" } : null,
+    logo ? { src: resolveArtSource(`design/${logo}`, own), name: logo } : null,
+    dark ? { src: resolveArtSource(dark, own), name: "lockup" } : null,
   ].filter(
     (one): one is { src: string; name: string } => one !== null && !!one.src,
   );
@@ -180,7 +188,8 @@ export function CoverLogo({
   inverse?: boolean | undefined;
   className?: string;
 }) {
-  const marker = rect ? coverLogoMarker(logo, rect, inverse) : null;
+  const own = useContentArtwork();
+  const marker = rect ? coverLogoMarker(logo, rect, inverse, own) : null;
   if (!marker)
     return <LogoPicture logo={logo} inverse={inverse} className={className} />;
   return (

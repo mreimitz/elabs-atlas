@@ -12,11 +12,16 @@ import {
   documentBodyStart,
   parseDocumentBody,
 } from "../../../server/managed/document-references.mjs";
-import { decorationMarkerAttributes } from "../../../server/managed/design-catalog.mjs";
+import {
+  decorationMarker,
+  decorationMarkerAttributes,
+} from "../../../server/managed/design-catalog.mjs";
 import {
   decorationMarkerOf,
   type DecorationMarker,
 } from "../../catalog/design-catalog";
+import { useContentArtwork } from "../../catalog/content-artwork";
+import { contentDesignPieces } from "../../catalog/design-overrides";
 
 /**
  * The decorations of a document text, keyed by each directive's start offset (as the Atlas
@@ -34,17 +39,45 @@ export function documentDecorations(
   return out;
 }
 
-/** The decoration marker: an empty, hidden span carrying the placement. */
+/**
+ * DG-569: the attributes of a document text's decorations, keyed like `documentDecorations`, so a
+ * view can place each again with the pieces of the document's own design artwork.
+ */
+export function documentDecorationAttributes(
+  text: string,
+): Map<number, Readonly<Record<string, string | undefined>>> {
+  const out = new Map<number, Readonly<Record<string, string | undefined>>>();
+  if (!text.includes("::decoration")) return out;
+  const parsed = parseDocumentBody(text, documentBodyStart(text));
+  for (const directive of parsed.directives)
+    if (directive.name === "decoration" && !directive.container)
+      out.set(directive.range[0], directive.attributes);
+  return out;
+}
+
+/**
+ * The decoration marker: an empty, hidden span carrying the placement. DG-569: with
+ * `attributes` and the document's own design artwork (`ContentArtworkContext`), the piece is
+ * looked up among that artwork's pieces first, so a piece its theme adds is placed and one it
+ * retires is not; without that artwork, `marker` (the tenant's current pieces) stands.
+ */
 export function DecorationMarkerView({
   marker,
+  attributes,
   offset,
 }: {
   marker: DecorationMarker | null;
+  attributes?: Readonly<Record<string, string | undefined>>;
   offset?: number;
 }) {
-  return marker ? (
+  const own = useContentArtwork();
+  const placed =
+    own && attributes
+      ? decorationMarker(attributes, contentDesignPieces(own))
+      : marker;
+  return placed ? (
     <span
-      {...decorationMarkerAttributes(marker)}
+      {...decorationMarkerAttributes(placed)}
       data-offset={offset === undefined ? undefined : String(offset)}
     />
   ) : null;

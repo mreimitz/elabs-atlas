@@ -94,6 +94,28 @@ export function themeArtworkRepositories(tx) {
           : null;
       },
       /**
+       * DG-569: the tenant's frozen DG-178 picture whose bytes have this hash, under any slug,
+       * or null: the fold names it in the default theme and copies no bytes. The database checks
+       * only the shape of a frozen `revision`, so the query hashes the bytes itself.
+       */
+      async frozen({ tenantId, hash: contentHash }) {
+        uuid(tenantId);
+        hash(contentHash);
+        const found = (
+          await tx.query(
+            "SELECT media_type,image_bytes FROM (SELECT media_type,image_bytes FROM hosted_design_art WHERE tenant_id=$1 AND revision=$2 UNION ALL SELECT media_type,image_bytes FROM hosted_design_pieces WHERE tenant_id=$1 AND revision=$2) held WHERE encode(sha256(image_bytes),'hex')=$2 LIMIT 1",
+            [tenantId, contentHash],
+          )
+        ).rows[0];
+        return found
+          ? {
+              mediaType: found.media_type,
+              bytes: Buffer.from(found.image_bytes),
+              hash: contentHash,
+            }
+          : null;
+      },
+      /**
        * The subset of `hashes` the tenant holds a picture for: stored theme artwork, or a frozen
        * DG-178 picture (a folded theme names those by the same hash).
        */

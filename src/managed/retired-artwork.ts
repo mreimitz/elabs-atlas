@@ -24,12 +24,17 @@ import { documentChosenDesign } from "../../server/managed/document-kinds.mjs";
 import { contentLinks } from "../spec/theme-resolution.mjs";
 import { DESIGN_PIECES } from "../catalog/design-catalog";
 import {
+  contentRetiredSlugs,
   designOverrides,
   designPlacementsOf,
+  type ContentArtwork,
 } from "../catalog/design-overrides";
 import { catalogSession } from "../catalog/catalog-source";
 import type { DesignPlacement } from "./document-export/designs/types";
-import type { DocumentDesignReader } from "./document-export/designs/zones";
+import type {
+  DocumentDesignReader,
+  loadDocumentTheme,
+} from "./document-export/designs/zones";
 import type { defaultDesignName } from "./design-default";
 import {
   frontMatterRange,
@@ -40,9 +45,13 @@ import {
 /** The code of a design zone's flag (a decoration's keeps the server's `bad-ref`). */
 export const RETIRED_ART_CODE = "retired-art";
 
-/** The slugs the design state lists as retired (none until it loads). */
-export function retiredSlugs(): ReadonlySet<string> {
-  return new Set(designOverrides.state.retired.keys());
+/**
+ * The slugs the design state lists as retired (none until it loads). DG-569: with `own`, the
+ * artwork of the document's own design (its theme chain), that artwork decides first: a slug it
+ * retires is retired, a slug it sets is not.
+ */
+export function retiredSlugs(own?: ContentArtwork): ReadonlySet<string> {
+  return contentRetiredSlugs(own);
 }
 
 /**
@@ -107,6 +116,11 @@ export interface DocumentDesignArt {
    * null: none chosen, or no published design read.
    */
   diagramFrame: DiagramFrame | null;
+  /**
+   * DG-569: the artwork its theme chain sets (the published design's theme, resolved), which its
+   * pictures resolve through before the tenant default theme; null: none read.
+   */
+  artwork: ContentArtwork;
 }
 
 /** The offsets of the front matter's top-level `field` line, or null when it is not written. */
@@ -129,7 +143,7 @@ function fieldRange(text: string, field: string): [number, number] | null {
 export function designArtIssues(
   text: string,
   art: DocumentDesignArt | null,
-  retired: ReadonlySet<string> = retiredSlugs(),
+  retired: ReadonlySet<string> = retiredSlugs(art?.artwork),
   nameOf: (slug: string) => string = pieceName,
 ): {
   stage: "dialect";
@@ -162,6 +176,12 @@ export function designArtIssues(
 export type DocumentDesignArtReader = DocumentDesignReader &
   Parameters<typeof defaultDesignName>[0];
 
+/** DG-569: the theme read of each published design read (`loadDocumentDesignArt`). */
+const designThemes = new WeakMap<
+  object,
+  ReturnType<typeof loadDocumentTheme>
+>();
+
 /**
  * The document design `text` draws with and its placements, as the print view resolves them
  * (`print-document.tsx`): the front matter's design, else the tenant's default; its published
@@ -185,22 +205,44 @@ export async function loadDocumentDesignArt(
   const tenantDefault = documentChosenDesign(frontMatter)
     ? null
     : await design.defaultDesignName(client, "document-design");
-  const chosen = designs.documentDesign(
-    cover.designOf(frontMatter, tenantDefault),
-  );
+  // The name selects the published design; only its family selects code (`loadPrintDesign`). A
+  // design with a name of its own is not the built-in plain one.
+  const name = cover.designOf(frontMatter, tenantDefault);
   const link = contentLinks("document", frontMatter).design;
-  const pin = link?.name === chosen.id ? link.pin : null;
+  const pin = link?.name === name ? link.pin : null;
   const published = await zones
-    .loadPublishedDocumentDesign(client, chosen.id, pin)
+    .loadPublishedDocumentDesign(client, name, pin)
     .catch(() => null);
+  const chosen = designs.resolvedDocumentDesign(
+    name,
+    published?.manifest ?? null,
+  );
+  const ownLabel = published?.manifest.label;
+  // DG-569: the design's own theme chain, which its pictures resolve through first. One read per
+  // published design read (that one is kept for a minute), so the hooks share it.
+  let theme: ReturnType<typeof zones.loadDocumentTheme> | null = null;
+  if (published) {
+    theme = designThemes.get(published) ?? null;
+    if (!theme) {
+      theme = zones.loadDocumentTheme(client, published.manifest);
+      designThemes.set(published, theme);
+      theme.catch(() => designThemes.delete(published));
+    }
+  }
+  const effective = theme ? await theme.catch(() => null) : null;
   return {
-    label: chosen.label,
+    label: Object.hasOwn(designs.DOCUMENT_DESIGNS, name)
+      ? chosen.label
+      : typeof ownLabel === "string"
+        ? ownLabel
+        : name,
     placements: designPlacementsOf(
-      chosen.id,
+      name,
       chosen.placements,
       published?.placements ?? null,
     ),
     diagramFrame: designDiagramFrame(published?.manifest),
+    artwork: effective?.artwork ?? null,
   };
 }
 

@@ -37,6 +37,7 @@ import {
 } from "react";
 import { artUrl } from "./art-source";
 import { useDesignOverrides } from "../../catalog/design-overrides";
+import { useContentArtwork } from "../../catalog/content-artwork";
 import { buildChildren, rootAttributes } from "./build-dom";
 import { iconArtUrl, iconTreeFromText } from "./icon-art";
 import { IllustrationPartCard, type IllustrationPartInfo } from "./part-card";
@@ -525,7 +526,9 @@ export function ArtMark({
 }) {
   // DG-178: a design piece's picture follows the tenant's changes (replaced, added, retired).
   useDesignOverrides();
-  const text = useSvgText(artUrl(art));
+  // DG-569: through the content's own design artwork first.
+  const own = useContentArtwork();
+  const text = useSvgText(artUrl(art, own));
   const ok = useMemo(
     () => (text ? sanitiseIllustration(text) !== null : false),
     [text],

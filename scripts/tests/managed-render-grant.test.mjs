@@ -1405,3 +1405,113 @@ test("server: theme artwork grants read exact scoped bytes as the person", async
   assert.equal(refused.status, 403);
   assert.deepEqual(fixture.calls, ["themeArtwork.read"]);
 });
+
+test("server: a diagram's own design picture is read under a grant only by a hash the grant carries (DG-569)", async (t) => {
+  const fixture = serverFixture();
+  const hash = "a".repeat(64);
+  const other = "b".repeat(64);
+  const reads = [];
+  for (const name of [
+    "readDesign",
+    "writeDesignArt",
+    "writeDesignLayout",
+    "addDesignPiece",
+    "retireDesignPiece",
+    "undoDesign",
+  ])
+    fixture.dependencies.catalog[name] = async () => {
+      throw new Error(`${name} is never reached with a grant`);
+    };
+  fixture.dependencies.catalog.readDesignArt = async ({
+    actor,
+    slug,
+    revision,
+  }) => {
+    assert.equal(actor.id, fixture.actor.id);
+    assert.ok(actor.writableUntil < Date.now(), "read-only actor");
+    reads.push(`${slug}/${revision}`);
+    return {
+      mediaType: "image/svg+xml",
+      revision,
+      bytes: Buffer.from("<svg/>"),
+    };
+  };
+  const { port } = await startServer(t, fixture.dependencies);
+  const mint = (themeArtwork) => ({
+    "X-Atlas-Render-Grant": fixture.grants.mint({
+      jobId: randomUUID(),
+      actor: fixture.actor,
+      manifest: { ...manifest, ...(themeArtwork ? { themeArtwork } : {}) },
+    }).grant,
+  });
+  const headers = mint([hash]);
+  const target = `/api/catalog/design-art/streak-light/${hash}.svg`;
+  const read = await call(port, target, { headers });
+  assert.equal(read.status, 200, read.text);
+  assert.equal(read.text, "<svg/>");
+  assert.equal(read.headers["content-type"], "image/svg+xml");
+  assert.equal(read.headers["x-atlas-render"], "grant");
+  for (const refused of [
+    target.replace(hash, other),
+    `${target}?x=1`,
+    target.replace(".svg", ".gif"),
+    target.replace("streak-light", "Streak"),
+    target.replace("streak-light", "a/b"),
+    "/api/catalog/design",
+    "/api/catalog/all",
+  ])
+    assert.equal(
+      (await call(port, refused, { headers })).status,
+      403,
+      `${refused} is outside the grant`,
+    );
+  // Encoded slashes and dot segments: outside the grant, whether the server refuses the path
+  // first (400) or the grant does (403).
+  for (const path of [
+    target.replace("streak-light", "a%2Fb"),
+    target.replace("streak-light", "a%2fb"),
+    target.replace("streak-light", "a%5Cb"),
+    target.replace("streak-light", ".."),
+    target.replace("streak-light", "%2e%2e"),
+    target.replace("streak-light/", "streak-light/../streak-light/"),
+    target.replace("streak-light/", "streak-light/./"),
+    target.replace("streak-light/", "streak-light//"),
+  ]) {
+    await assert.rejects(
+      fixture.grants.verify({
+        ...verifyInput(headers["X-Atlas-Render-Grant"]),
+        target: path,
+      }),
+      refusedWith("path", 403),
+      path,
+    );
+    const { status } = await call(port, path, { headers });
+    assert.ok([400, 403].includes(status), `${path}: ${status}`);
+  }
+  assert.equal(
+    (await call(port, target, { headers, method: "POST" })).status,
+    403,
+  );
+  // A story whose design sets no picture carries no hash, so nothing opens.
+  assert.equal((await call(port, target, { headers: mint(null) })).status, 403);
+  assert.deepEqual(reads, [`streak-light/${hash}`]);
+});
+
+test("an expired grant reads no design picture, whatever hash it carries (DG-569)", async () => {
+  const actor = person();
+  let now = Date.now();
+  const { grants } = grantsFor(actor, { clock: () => now });
+  const hash = "a".repeat(64);
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: { ...manifest, themeArtwork: [hash] },
+  });
+  const read = {
+    ...verifyInput(grant),
+    target: `/api/catalog/design-art/streak-light/${hash}.svg`,
+  };
+  await grants.verify(read);
+  now += RENDER_GRANT_TTL_MS;
+  await assert.rejects(grants.verify(read), refusedWith("expired", 401));
+});

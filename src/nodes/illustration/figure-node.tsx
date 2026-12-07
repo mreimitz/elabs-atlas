@@ -18,6 +18,7 @@ import { IllustrationStoryContext } from "../../illustration/runtime/story-conte
 import type { IllustrationFigureData } from "../../spec/flow-spec/illustration";
 import { ILLUSTRATION_FIGURE_TYPE } from "../../spec/flow-spec/illustration";
 import { loadFigureMarks, type FigureMarks } from "./figure-loads";
+import { useContentArtwork } from "../../catalog/content-artwork";
 import { pickPart } from "../../state/part-pick";
 import {
   livePlateFits,
@@ -33,7 +34,9 @@ export type IllustrationFigureNode = Node<
 const NONE: FigureMarks = { icons: new Map(), arts: new Map() };
 
 function useFigureMarks(data: IllustrationFigureData): FigureMarks {
-  const key = JSON.stringify([data.icons, data.arts]);
+  // DG-569: art resolves through the content's own design artwork first.
+  const own = useContentArtwork();
+  const key = JSON.stringify([data.icons, data.arts, own ?? null]);
   const [state, setState] = useState<{ key: string; marks: FigureMarks }>({
     key: "",
     marks: NONE,
@@ -41,12 +44,13 @@ function useFigureMarks(data: IllustrationFigureData): FigureMarks {
   useEffect(() => {
     let live = true;
     const [icons, arts] = JSON.parse(key) as [string[], string[]];
-    void loadFigureMarks(icons ?? [], arts ?? []).then((marks) => {
+    void loadFigureMarks(icons ?? [], arts ?? [], own).then((marks) => {
       if (live) setState({ key, marks });
     });
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- own: its value is part of key
   }, [key]);
   return state.key === key ? state.marks : NONE;
 }

@@ -15,6 +15,7 @@ import type {
   MarkdownExtension,
   MarkdownNode,
 } from "../../documentation/documentation-markdown";
+import type { ContentArtwork } from "../../catalog/design-overrides";
 import { coverFields } from "../document-export/cover-fields";
 import { readFrontMatter } from "../document-front-matter";
 import { DocumentHero } from "./document-hero";
@@ -229,15 +230,17 @@ function WebMasthead({
 /**
  * The Web presentation of `text` with its masthead; `meta` is what the synthesised hero reads
  * from the page (`webLayoutExtension`), `facts` what its trust strip says, `place` the page's
- * document path (the key its masthead's height is remembered under).
+ * document path (the key its masthead's height is remembered under), `own` the artwork of the
+ * document's design (DG-569).
  */
 export function readerWebLayoutExtension(
   text: string,
   meta?: WebHeroMeta | null,
   facts?: MastheadFacts | null,
   place?: string | null,
+  own?: ContentArtwork,
 ): MarkdownExtension {
-  const inner = webLayoutExtension(text, meta);
+  const inner = webLayoutExtension(text, meta, own);
   const frontMatter = readFrontMatter(text).value;
   if (chosenVariant(frontMatter)) return inner;
   let words: number | null = null;

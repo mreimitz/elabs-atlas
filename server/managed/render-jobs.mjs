@@ -556,7 +556,8 @@ export async function runRenderJob({
  * origin. Allowed: the story's own manifest; for every readable scene and section, the
  * publication it was read through (and that publication's assets) or else its revision; the
  * template contract (`/api/v1/story-contract`) and the one template publication the manifest
- * names (`template.publicationId`, with its assets); a revision-pinned or live asset's content.
+ * names (`template.publicationId`, with its assets); a revision-pinned or live asset's content;
+ * the theme's pictures by hash (`manifest.themeArtwork`), at both addresses that serve them.
  * Everything else, including view recording (`/visit`, `/views`), sessions and `/mcp`, is denied.
  */
 export function renderReadAllowlist(manifest, { origin = null } = {}) {
@@ -608,6 +609,15 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
   const shapes = [
     [
       /^\/api\/v1\/theme-artwork\?image=sha256(?:%3A|:)([a-f0-9]{64})$/,
+      ([hash]) => artwork.has(hash),
+    ],
+    [
+      // DG-569: the same pictures at the address a diagram draws them from. The hash alone
+      // decides, whatever the slug: `readDesignArt` answers only bytes with that SHA-256, so
+      // another slug yields the same picture or nothing. The hashes are those of the story's
+      // theme and the tenant's default theme (story-exports.mjs `readPlan`), which this person
+      // sees on screen; never from the request or from a diagram's text.
+      /^\/api\/catalog\/design-art\/[a-z0-9][a-z0-9-]{0,63}\/([a-f0-9]{64})\.(?:svg|png)$/,
       ([hash]) => artwork.has(hash),
     ],
     [

@@ -6,6 +6,7 @@
  */
 import { cn } from "@elabs-ai/components-ui";
 import type { CSSProperties } from "react";
+import { useContentArtwork } from "../../catalog/content-artwork";
 import { designPictureUrl } from "../../catalog/design-overrides";
 import {
   BAND_FILL_DARK,
@@ -75,6 +76,8 @@ export function designPiecePreview(
   let preview = pieces.get(key);
   if (!preview) {
     preview = function PiecePreview({ className }: ToolIconProps) {
+      // DG-569: the picture of the document's own design first.
+      const own = useContentArtwork();
       return (
         <span
           aria-hidden
@@ -87,7 +90,7 @@ export function designPiecePreview(
           )}
         >
           <img
-            src={designPictureUrl(slug)}
+            src={designPictureUrl(slug, own)}
             alt=""
             draggable={false}
             loading="lazy"

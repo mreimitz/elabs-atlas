@@ -26,11 +26,10 @@ import {
   decorationSize,
 } from "../../../server/managed/document-references.mjs";
 import {
-  decorationMarkerOf,
-  designPiece,
-  designPieces,
-} from "../../catalog/design-catalog";
-import { designSlugOf } from "../../../server/managed/design-catalog.mjs";
+  decorationMarker,
+  designSlugOf,
+} from "../../../server/managed/design-catalog.mjs";
+import { useContentArtwork } from "../../catalog/content-artwork";
 import {
   pieceName,
   retiredDecorationMessage,
@@ -38,8 +37,10 @@ import {
 } from "../../managed/retired-artwork";
 import { DECORATION_ANCHOR_LABELS } from "../../catalog/design-labels";
 import {
+  contentDesignPieces,
   designPictureUrl,
   useDesignOverrides,
+  type ContentArtwork,
 } from "../../catalog/design-overrides";
 import { DesignPagePreview } from "../../catalog/design-preview";
 import type { DirectiveAttributes } from "../engine/schema";
@@ -61,12 +62,15 @@ const L = DECORATION_VIEW_LABELS;
  * design retired names it (the chip's short label, the form's full problems-list message); any
  * other ref keeps "No design piece by this name".
  */
-export function unknownPieceText(ref: string | undefined): {
+export function unknownPieceText(
+  ref: string | undefined,
+  own?: ContentArtwork,
+): {
   chip: string;
   message: string;
 } {
   const slug = designSlugOf(ref);
-  if (slug && retiredSlugs().has(slug)) {
+  if (slug && retiredSlugs(own).has(slug)) {
     const name = pieceName(slug);
     return {
       chip: `${name} is retired from the theme's artwork: nothing is drawn`,
@@ -102,15 +106,18 @@ export function DecorationForm({
   onChange(next: DirectiveAttributes): void;
   fields?: readonly DecorationField[];
 }) {
-  // DG-178: the pieces an administrator added or retired show at once.
+  // DG-178: the pieces an administrator added or retired show at once. DG-569: the document's
+  // own design artwork decides first.
   useDesignOverrides();
-  const piece = designPiece(attrs.ref);
-  const marker = decorationMarkerOf(attrs);
+  const own = useContentArtwork();
+  const pieces = contentDesignPieces(own);
+  const piece = pieces.find((entry) => entry.name === attrs.ref);
+  const marker = decorationMarker(attrs, pieces);
   const id = useId();
   if (!piece || !marker)
     return fields.includes("piece") ? (
       <p className="text-caption text-muted-foreground">
-        {unknownPieceText(attrs.ref).message}
+        {unknownPieceText(attrs.ref, own).message}
       </p>
     ) : null;
   const set = (key: string, value: string, fallback: string) =>
@@ -134,7 +141,7 @@ export function DecorationForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {designPieces().map((entry) => (
+              {pieces.map((entry) => (
                 <SelectItem key={entry.slug} value={entry.slug}>
                   {entry.label}
                 </SelectItem>
@@ -216,10 +223,12 @@ export function DecorationView() {
   const { node, selected } = useNodeViewContext();
   const attrs = (node.attrs.attributes ?? {}) as DirectiveAttributes;
   // DG-178: the chip shows the piece's current picture (a replaced one included), and a piece
-  // an administrator retired as no piece.
+  // an administrator retired as no piece. DG-569: through the document's own design artwork first.
   useDesignOverrides();
-  const piece = designPiece(attrs.ref);
-  const marker = decorationMarkerOf(attrs);
+  const own = useContentArtwork();
+  const pieces = contentDesignPieces(own);
+  const piece = pieces.find((entry) => entry.name === attrs.ref);
+  const marker = decorationMarker(attrs, pieces);
   return (
     <div
       data-slot="atlas-directive-leaf"
@@ -233,7 +242,7 @@ export function DecorationView() {
     >
       {piece && marker ? (
         <DesignPagePreview
-          src={designPictureUrl(piece.slug)}
+          src={designPictureUrl(piece.slug, own)}
           at={marker.at}
           size={Number(marker.size)}
           bleed={marker.bleed}
@@ -251,7 +260,9 @@ export function DecorationView() {
         {piece ? (
           <span className="truncate text-muted-foreground">{piece.label}</span>
         ) : (
-          <span className="truncate">{unknownPieceText(attrs.ref).chip}</span>
+          <span className="truncate">
+            {unknownPieceText(attrs.ref, own).chip}
+          </span>
         )}
       </div>
     </div>

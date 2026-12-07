@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design pictures resolve through their own theme"
 description: "A design/<slug> picture in a story, a document zone or a decoration resolves through the theme of the design that names it first, then the tenant default theme, then the release, so changing the default theme never blanks another design's pictures."
 tags: ["roadmap", "DG-569"]
-timestamp: "2026-12-06T18:23:15Z"
-status: "planned"
+timestamp: "2026-12-07T13:10:34Z"
+status: "active"
 mcp: "n/a: fixes how existing design pictures resolve; no new hosted capability"
 ---
 
@@ -20,14 +20,15 @@ Found on rc.4 production by the partner edition (2026-12-06): pictures resolve o
 
 ## Milestones
 
-- [ ] Failing test: a story and a document on a non-default design lose their pictures when the default theme changes
-- [ ] Resolution order own theme chain, then default theme, then release, in the browser, the PDF and the published viewer
+- [x] Failing test: a story and a document on a non-default design lose their pictures when the default theme changes
+- [x] Resolution order own theme chain, then default theme, then release, in the browser, the PDF and the hosted published view of a document and a story. The PDF part covers everything the PDF draws today; diagrams placed on slides are [DG-575](/Roadmap/DG-575-story-pdf-slide-embeds/item.md)'s
 - [ ] The Web reader hero picture and the MCP document check follow the same order, after DG-568 and DG-546 land (their files)
 
 ## Scope
 
 - Resolution order for every `design/<slug>`: the theme chain of the design that names it (story design, document design, decoration), then the tenant default theme, then the release file. A retired piece still draws nothing.
-- Same order in the browser canvas, the paged document view, the server PDF and the published viewer.
+- Same order in the browser canvas, the paged document view, the document's PDF, the story's server PDF and scene pictures, and the hosted published view of a document and a story.
+- Not the exported HTML file: it holds no design pictures and draws a tile's icon instead, which is its contract (`docs/dialect-v2.md`, sections 13 and 14; product call 2026-12-07).
 - [DG-547](/Roadmap/DG-547-theme-package/item.md) keeps this order for packages.
 
 ## Affected interfaces
@@ -43,7 +44,7 @@ Read on 2026-12-06.
 | --- | --- | --- | --- |
 | R1 ◆ | Story and document on design B (theme B); the tenant default switches from theme B to theme A | Their pictures still show theme B's pieces | Unit and DB suite; fails without the fix |
 | R2 | A piece theme B lacks | Falls back to the default theme, then to the release file | Unit |
-| R3 | Same content in the server PDF and the published viewer | Same pictures as on screen | DB suite and walk step |
+| R3 | Same content in the server PDF and the hosted published view | Same pictures as on screen | DB suite and walk step |
 | R4 | A retired piece | Draws nothing, as today | Unit |
 
 ## Test / gate

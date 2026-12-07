@@ -11,6 +11,7 @@ import {
   resolvePublications,
 } from "./design-resolution.mjs";
 import { createTemplateReviewServices } from "./template-review-services.mjs";
+import { defaultThemeArtwork } from "./design-change-services.mjs";
 import { createDesignImpactServices } from "./design-impact-services.mjs";
 
 /**
@@ -120,7 +121,17 @@ export function createPresentationContractServices(config) {
                 tenantId: c.settings.tenantId,
               })
             ).get(found.publicationId);
-            effective = resolved ? presentResolution(resolved) : null;
+            // DG-569: the slugs the template's theme chain does not set take the tenant
+            // default theme's pieces, so the story's pictures and its PDF's grant follow
+            // the same order as the screen (own theme chain, default theme, release).
+            effective = resolved
+              ? presentResolution(resolved, {
+                  artworkFallback: await defaultThemeArtwork(
+                    tx,
+                    c.settings.tenantId,
+                  ),
+                })
+              : null;
           }
           return {
             template: found.name,

@@ -159,7 +159,7 @@ const imageIcon = (image) => [
 
 /**
  * `createHostedCatalogServices({ store, tenantId, clock?, administratorEvidence?, loadEngine,
- * publisher?, onChange?, merge? })`. `loadEngine` yields the private content engine
+ * publisher?, onChange?, merge?, logger? })`. `loadEngine` yields the private content engine
  * (`ICON_INDEX`, `ICON_NAMES`, `RELEASE_CATALOG`); `publisher()` yields the catalog publisher
  * (null refuses text writes as unavailable); `onChange()` runs after a write commits. `merge`
  * is `mergeCatalog` (a test seam: DG-245 merges once per exact input, `catalog-cache.mjs`).
@@ -171,6 +171,7 @@ export function createHostedCatalogServices(config) {
     publisher = () => null,
     onChange,
     merge,
+    logger,
     ...serviceConfig
   } = config;
   const c = createServiceContext({ ...serviceConfig, administratorEvidence }),
@@ -500,6 +501,7 @@ export function createHostedCatalogServices(config) {
       guard,
       unwrap,
       onChange: () => onChange?.(),
+      logger,
     });
   /** One planned source change: `text` replaces `current` (null: a new file). */
   const write = (role, vendor, current, text) => ({

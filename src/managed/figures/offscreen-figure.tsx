@@ -51,6 +51,7 @@ import type { ResolvedStoryStep } from "../../story/types";
 import { edgePath } from "../../story/use-story-camera";
 import { appThemes, themeName } from "../../themes/app-theme";
 import { ContentThemeScope } from "../../themes/content-theme-context";
+import { ContentArtworkContext } from "../../catalog/content-artwork";
 import { IllustrationSurfaceContext } from "../../illustration/kind/surface-context";
 import { LiveFiguresContext } from "../../nodes/illustration/use-live-figure"; // DG-474
 import {
@@ -64,6 +65,7 @@ import { withoutGround } from "./diagram-frame";
 import {
   FigureDrawError,
   FigureUnsupportedError,
+  figureArtwork,
   type FigureAudience,
   type FigureLook,
   type FigurePart,
@@ -465,23 +467,25 @@ async function drawPicture(
             >
               {/* DG-474: a picture is the still; no live figure starts off screen. */}
               <LiveFiguresContext.Provider value={false}>
-                <ReactFlowProvider>
-                  <FlowProbe into={flow} />
-                  {visual ? (
-                    <VisualLiveCanvas
-                      ast={visual.ast}
-                      sources={visual.sources}
-                      headingLevel={2}
-                    />
-                  ) : (
-                    <LiveCanvas
-                      compiled={compiled}
-                      headingLevel={2}
-                      picture
-                      {...(step ? { storyStep: step } : {})}
-                    />
-                  )}
-                </ReactFlowProvider>
+                <ContentArtworkContext.Provider value={figureArtwork(request)}>
+                  <ReactFlowProvider>
+                    <FlowProbe into={flow} />
+                    {visual ? (
+                      <VisualLiveCanvas
+                        ast={visual.ast}
+                        sources={visual.sources}
+                        headingLevel={2}
+                      />
+                    ) : (
+                      <LiveCanvas
+                        compiled={compiled}
+                        headingLevel={2}
+                        picture
+                        {...(step ? { storyStep: step } : {})}
+                      />
+                    )}
+                  </ReactFlowProvider>
+                </ContentArtworkContext.Provider>
               </LiveFiguresContext.Provider>
             </IllustrationSurfaceContext.Provider>
           </div>

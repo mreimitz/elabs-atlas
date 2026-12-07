@@ -37,6 +37,8 @@ import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import {
   FigureUnsupportedError,
   type Figure,
+  themeArtwork,
+  type FigureArtwork,
   type FigureLens,
   type FigureLook,
   type FigurePart,
@@ -93,6 +95,8 @@ export const REGION_FIGURE_LOOK: FigureLook = {
 export interface LiveEmbedSource {
   source: FigureSource;
   lens: FigureLens;
+  /** DG-569: the story design's artwork; the canvas draws its `design/<slug>` pictures from it. */
+  artwork?: FigureArtwork;
 }
 
 export interface SlideEmbedFigureOptions {
@@ -290,6 +294,7 @@ export async function drawSlideEmbeds(
         sources.set(liveKey(ref, lens), {
           source: await options.source(part, signal),
           lens,
+          artwork: themeArtwork(options.contentTheme),
         });
     } catch (error) {
       if (signal?.aborted) {

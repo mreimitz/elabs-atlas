@@ -60,17 +60,25 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ICON_PATH =
   /^\/icons\/(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_.-]*\.(?:svg|png|jpe?g|webp)$/i;
 
-const releaseArt = (slug: string) => designSrc(slug);
-let designArt: (slug: string) => string | null = releaseArt;
+/**
+ * DG-569: the artwork the content's own design sets by slug (its theme chain's effective
+ * `artwork`), handed to the registered resolver, which tries it before the tenant default.
+ */
+export type OwnArtwork = Readonly<Record<string, unknown>> | null | undefined;
+type ArtResolver = (slug: string, own?: OwnArtwork) => string | null;
+
+const releaseArt: ArtResolver = (slug, own) =>
+  own && Object.hasOwn(own, slug) && own[slug] === null
+    ? null
+    : designSrc(slug);
+let designArt: ArtResolver = releaseArt;
 
 /**
  * DG-178: where `design/<slug>` is drawn from (the hosted design changes register theirs; it
  * must answer a same-origin path, or null for a retired piece, which draws nothing). Null
  * restores the release's file (`designSrc`).
  */
-export function setDesignArtResolver(
-  resolve: ((slug: string) => string | null) | null,
-): void {
+export function setDesignArtResolver(resolve: ArtResolver | null): void {
   designArt = resolve ?? releaseArt;
 }
 
@@ -78,15 +86,17 @@ export function setDesignArtResolver(
  * The URL a decoration's art is drawn from: `design/<slug>` is the piece's picture (the
  * registered resolver's, else the release's file, `designSrc`); an image path under `/icons/` stays
  * as it is; anything else (another origin, a script, a path out of `/icons/`) is null and
- * nothing is drawn.
+ * nothing is drawn. DG-569: `own`, the content's own design artwork, goes first (the order is
+ * the resolver's: own theme chain, then the tenant default theme, then the release).
  */
 export function resolveArtSource(
   src: string | null | undefined,
+  own?: OwnArtwork,
 ): string | null {
   const value = (src ?? "").trim();
   if (value.startsWith("design/")) {
     const slug = value.slice("design/".length);
-    return SLUG.test(slug) ? designArt(slug) : null;
+    return SLUG.test(slug) ? designArt(slug, own) : null;
   }
   if (ICON_PATH.test(value) && !value.includes("..")) return value;
   return null;
@@ -606,6 +616,11 @@ export function paintPageArt(
     }
   }
 
+  // The document's own pictures first (null: its theme retires the piece), then the resolver's.
+  const source = (src: string | null | undefined) =>
+    src && Object.hasOwn(sources, src)
+      ? (sources[src] ?? null)
+      : resolveArtSource(src);
   const repeated = everyPagePlacements(
     Number(page.dataset.pageNumber),
     placements,
@@ -631,10 +646,7 @@ export function paintPageArt(
         y: marker.getAttribute("data-y"),
         flip: marker.getAttribute("data-flip"),
       },
-      (src) =>
-        src && Object.hasOwn(sources, src)
-          ? (sources[src] ?? null)
-          : resolveArtSource(src),
+      source,
     );
     if (!decoration) continue;
     const band = marker.closest<HTMLElement>('[data-print-bleed="band"]');
@@ -663,9 +675,13 @@ export function paintPageArt(
           if (value !== null) art.setAttribute(name, value);
         }
         art.decoding = "async";
-        art.addEventListener("error", () => pictureFailed(art, marker), {
-          once: true,
-        });
+        art.addEventListener(
+          "error",
+          () => pictureFailed(art, marker, source),
+          {
+            once: true,
+          },
+        );
         for (const [name, value] of Object.entries(bandArtStyle(decoration)))
           art.style.setProperty(name, value);
         // A hand-placed centre is a share of the page box; the band is the containing block.
@@ -722,9 +738,13 @@ export function paintPageArt(
     }
     image.decoding = "async";
     // A missing file draws nothing and holds nothing up; a cover logo draws its fallback.
-    image.addEventListener("error", () => pictureFailed(image, marker), {
-      once: true,
-    });
+    image.addEventListener(
+      "error",
+      () => pictureFailed(image, marker, source),
+      {
+        once: true,
+      },
+    );
     // DG-179: a design rule's foot art yields to text (owner report 2026-10-19: the chapter
     // data-lines ran through a page of numbered steps); the document's own decorations stay
     // where the author put them.
@@ -756,11 +776,16 @@ export function paintPageArt(
  * `coverLogoMarker`) is never left as an empty place: its pack piece (`data-fallback`) is swapped
  * in once; when there is none, or it fails too, the picture goes and the base lockup its
  * placeholder holds (`data-logo-fallback`) shows in the family's place. A picture swaps at most
- * once (`data-logo-fell-back`), so a failing fallback cannot loop.
+ * once (`data-logo-fell-back`), so a failing fallback cannot loop. `source` is the page's own
+ * lookup, so the fallback too is the document's picture before the tenant default theme's.
  */
-function pictureFailed(image: HTMLImageElement, marker: HTMLElement): void {
+function pictureFailed(
+  image: HTMLImageElement,
+  marker: HTMLElement,
+  source: typeof resolveArtSource,
+): void {
   if (marker.hasAttribute("data-logo")) {
-    const fallback = resolveArtSource(marker.getAttribute("data-fallback"));
+    const fallback = source(marker.getAttribute("data-fallback"));
     if (
       fallback &&
       !image.hasAttribute("data-logo-fell-back") &&
@@ -768,9 +793,13 @@ function pictureFailed(image: HTMLImageElement, marker: HTMLElement): void {
     ) {
       image.setAttribute("data-logo-fell-back", "");
       image.setAttribute("data-src", marker.getAttribute("data-fallback")!);
-      image.addEventListener("error", () => pictureFailed(image, marker), {
-        once: true,
-      });
+      image.addEventListener(
+        "error",
+        () => pictureFailed(image, marker, source),
+        {
+          once: true,
+        },
+      );
       image.src = fallback;
       return;
     }

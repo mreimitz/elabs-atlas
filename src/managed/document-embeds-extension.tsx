@@ -74,6 +74,7 @@ import {
 import {
   DecorationMarkerView,
   documentDecorations,
+  documentDecorationAttributes,
 } from "./figures/decoration";
 import type { DecorationMarker } from "../catalog/design-catalog";
 import { documentBlocksOf } from "../document-editor/blocks/block-assets";
@@ -112,6 +113,8 @@ function documentBlockNode(
 interface DecorationNode extends MarkdownNode {
   type: "atlasDecoration";
   marker: DecorationMarker | null;
+  /** DG-569: its attributes, placed again with the document's own design artwork. */
+  attributes?: Readonly<Record<string, string | undefined>>;
   /** DG-178: the directive's start offset, so the paged view's edit layer can write it back. */
   offset: number;
 }
@@ -506,6 +509,7 @@ function embedsExtension(
   const brandBlocks = brandBlocksOf(text);
   // DG-168: decorations, drawn as their hidden marker on every surface.
   const decorations = documentDecorations(text);
+  const decorationAttributes = documentDecorationAttributes(text);
   // DG-165: document blocks, read and drawn where the embeds are (not where they keep the
   // renderer's own drawing: no references, so no document to read the block from).
   const documentBlocks = embeds ? documentBlocksOf(text) : new Map();
@@ -630,6 +634,7 @@ function embedsExtension(
           return placed({
             type: "atlasDecoration",
             marker: decorations.get(at) ?? null,
+            attributes: decorationAttributes.get(at),
             offset: at,
           } as DecorationNode);
         const block = at === undefined ? undefined : structure.get(at);
@@ -831,6 +836,7 @@ function embedsExtension(
         <DecorationMarkerView
           key={key}
           marker={(node as DecorationNode).marker}
+          attributes={(node as DecorationNode).attributes}
           offset={(node as DecorationNode).offset}
         />
       ),

@@ -47,10 +47,13 @@
  *     lost is refused when drawn (`step`), so a number never draws a different step.
  *
  * Cost: one off-screen layout at a time; at most `FIGURE_CACHE_LIMIT` figures in memory, keyed
- * by (publication or revision, lens, step, audience, theme), least recently used evicted.
+ * by (publication or revision, lens, step, audience, theme, the host design's pictures), least
+ * recently used evicted.
  * Nothing is cached on the server or in browser storage. `figure-renderer.ts` holds the logic;
  * `offscreen-figure.tsx` the browser work, loaded on first use.
  */
+import { useContentArtwork } from "../../catalog/content-artwork";
+import { useDepartingArtwork } from "../../catalog/design-overrides";
 import {
   useEffect,
   useRef,
@@ -199,6 +202,8 @@ export function useFigure(
   const renderer = figureRenderer();
   // DG-324: a figure takes the theme of the content it is embedded in (owner decision H12).
   const hostTheme = useContentTheme();
+  // DG-569: and the pictures of its design, as far as they differ from the default theme's.
+  const hostArtwork = useDepartingArtwork(useContentArtwork());
   // DG-141: a print surface draws for its audience and in its own theme (`figure-display.ts`).
   // A customer surface draws for the customer whatever the request asks.
   const themed = request
@@ -213,6 +218,9 @@ export function useFigure(
           : {}),
         ...(request.contentTheme === undefined && hostTheme
           ? { contentTheme: hostTheme }
+          : {}),
+        ...(request.artwork === undefined && hostArtwork
+          ? { artwork: hostArtwork }
           : {}),
       }
     : null;

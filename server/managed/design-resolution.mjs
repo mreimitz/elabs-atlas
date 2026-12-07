@@ -39,7 +39,8 @@
  * - `resolveSubject(subject, loaded, { view, chainOnly })` one subject against a loaded index.
  * - `resolvePublications(tx, { publicationIds, view, readable, tenantId })` a Map from
  *   publication id to `EffectiveTheme` (see `presentResolution`), in one batch.
- * - `presentResolution(resolution)` the contract form (no manifests).
+ * - `presentResolution(resolution, { artworkFallback })` the contract form (no manifests);
+ *   `artworkOverDefault(own, fallback)` the DG-569 picture order it applies.
  * - `recordApprovalDesigns(tx, {...})` the as-approved theme and document design records (and
  *   the default story design of a story that names none).
  * - `forgetPublication(publicationId)` drops what is cached of one publication.
@@ -604,22 +605,61 @@ export function resolveSubject(
   return { ...result, defaults: used };
 }
 
+/** The most artwork pieces an effective theme lists (`EffectiveTheme.effective.artwork`). */
+export const MAX_EFFECTIVE_ARTWORK = 200;
+
+/**
+ * DG-569: the order a `design/<slug>` picture resolves in. The artwork the design's own theme
+ * chain sets (`own`, by slug) comes first, a null piece included (retired: nothing is drawn);
+ * a slug it does not set takes the tenant default theme's piece (`fallback`); a slug neither
+ * sets is the release's file, which the caller draws. Changing the default theme therefore
+ * never takes a piece away from a design whose own theme sets it. At most `max` slugs: every
+ * own one, then the default's in their order.
+ */
+export function artworkOverDefault(own, fallback, max = Infinity) {
+  const mine = own && typeof own === "object" ? own : {};
+  const out = { ...mine };
+  let count = Object.keys(out).length;
+  if (fallback && typeof fallback === "object")
+    for (const [slug, piece] of Object.entries(fallback)) {
+      if (Object.hasOwn(out, slug)) continue;
+      if (count >= max) break;
+      out[slug] = piece;
+      count += 1;
+    }
+  return out;
+}
+
 /**
  * The contract form of a resolution (`EffectiveTheme` in schema/managed-api.v1.json): the
  * effective theme, its content-root CSS (`data-atlas-theme` and the inline custom properties
  * per scheme), the nearest theme, the design (without its manifest), the chain nearest first,
  * the problems and the defaults used.
+ *
+ * DG-569: `artworkFallback`, the tenant default theme's effective artwork, fills the slugs the
+ * resolved chain does not set (`artworkOverDefault`), so a reader drawing only this answer (the
+ * render page of a story PDF, which cannot read the design state) draws what the screen draws.
  */
-export function presentResolution(resolution) {
+export function presentResolution(resolution, { artworkFallback = null } = {}) {
   const { manifest: _manifest, ...design } = resolution.design ?? {};
+  const effective = artworkFallback
+    ? {
+        ...resolution.effective,
+        artwork: artworkOverDefault(
+          resolution.effective?.artwork,
+          artworkFallback,
+          MAX_EFFECTIVE_ARTWORK,
+        ),
+      }
+    : resolution.effective;
   return {
     theme: { ...resolution.theme },
     design: resolution.design ? design : null,
     chain: resolution.chain.map((link) => ({ ...link })),
     problems: resolution.problems.map((p) => ({ ...p })),
     defaults: [...resolution.defaults],
-    effective: resolution.effective,
-    root: emitThemeRoot(resolution.effective),
+    effective,
+    root: emitThemeRoot(effective),
   };
 }
 

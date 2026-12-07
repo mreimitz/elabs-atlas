@@ -7,6 +7,7 @@ import {
   DESIGN_TONES,
 } from "./design-catalog.mjs";
 import { isDocumentDesign } from "./design-layouts.mjs";
+import { logSafely } from "./http.mjs";
 import { loadVisitedIndex, resolveSubject } from "./design-resolution.mjs";
 import { changeStack } from "./repositories/design-changes.mjs";
 
@@ -268,16 +269,73 @@ async function piecesOfRows(tx, tenantId) {
 }
 
 /**
+ * DG-569: the tenant default theme's effective artwork once the tenant is folded, else null (the
+ * frozen rows still answer the design state). What a contract answer fills the slugs of a
+ * design's own theme chain with (`presentResolution`'s `artworkFallback`).
+ */
+export async function defaultThemeArtwork(tx, tenantId) {
+  // A store without the design change repository (a test double) has no fold to read.
+  if (typeof tx.designChanges?.fold !== "function") return null;
+  return foldedArtworkOf(tx, tenantId, null);
+}
+
+/**
+ * DG-569: the artwork the theme chain of `subject` (a stored subject, design-resolution.mjs:
+ * `{ kind: "doc", data: frontMatter }` names the document's design) sets, or null when that
+ * chain is the tenant default theme's own (the design state already answers it). Designs and
+ * themes `readable` refuses contribute nothing, as for any resolution.
+ */
+async function ownArtworkOf(tx, tenantId, subject, readable) {
+  const loaded = await loadVisitedIndex(tx, {
+    readable,
+    tenantId,
+    subjects: [subject],
+  });
+  const resolved = resolveSubject(subject, loaded);
+  if (!resolved || resolved.defaults?.includes("theme")) return null;
+  const artwork = resolved.effective?.artwork;
+  return artwork && typeof artwork === "object" ? artwork : null;
+}
+
+/**
  * The slugs of a tenant's current design pieces (the release's, without the retired ones, with
  * the added ones; from the default theme once folded), as `decorationDiagnostics` checks a
  * document's `::decoration` lines against them: the saved diagnostics (source-selection.mjs)
  * and MCP's `document_validate` flag a decoration exactly as the client does.
+ *
+ * DG-569: with `subject`, the pieces of the content it names first (design-resolution.mjs
+ * `artworkOverDefault`, the same order): its
+ * design's own theme chain sets a piece live (a release slug, or an added one with a picture)
+ * or retired (null); every slug it does not set keeps the default's state. `readable` is the
+ * caller's `publication.read` decision for the design layers (default: the server's authority).
  */
-export async function currentDesignSlugs(tx, tenantId) {
-  return [...(await tenantPieces(tx, tenantId)).live.keys()];
+export async function currentDesignSlugs(
+  tx,
+  tenantId,
+  { subject = null, readable = everyone } = {},
+) {
+  const live = new Set((await tenantPieces(tx, tenantId)).live.keys());
+  const own = subject
+    ? await ownArtworkOf(tx, tenantId, subject, readable)
+    : null;
+  if (!own) return [...live];
+  for (const [slug, piece] of Object.entries(own)) {
+    if (piece === null) live.delete(slug);
+    else if (
+      DESIGN_SLUGS.includes(slug) ||
+      HASH.test(typeof piece?.image === "string" ? piece.image : "")
+    )
+      live.add(slug);
+  }
+  return [...live];
 }
 
-export function createDesignChangeOperations({ store, tenantId, context: c }) {
+export function createDesignChangeOperations({
+  store,
+  tenantId,
+  context: c,
+  logger = () => {},
+}) {
   /** This instance's (one tenant's) positive fold memo (`foldedArtworkOf`). */
   const memo = { folded: false };
   /**
@@ -428,6 +486,12 @@ export function createDesignChangeOperations({ store, tenantId, context: c }) {
      * GET /api/catalog/design-art/<slug>/<revision>.<ext>: a stored picture, or null. A frozen
      * DG-178 picture of that piece first; otherwise the theme artwork stored under that hash
      * (DG-328), since the client draws a theme's pieces through this path whatever stored them.
+     *
+     * DG-569: the bytes answered always have the SHA-256 asked for. A render grant opens this
+     * path by hash alone (render-jobs.mjs `renderScopeAllowlist`), so the hash must name the
+     * bytes. The database holds `theme_artwork` to that; a frozen row's `revision` it checks
+     * only for its shape, so its bytes are hashed here. A row that does not match is not
+     * served, to anyone, and leaves one log line (no bytes) that explains the missing picture.
      */
     readDesignArt: ({ actor, slug, revision }) =>
       store.read(async (tx) => {
@@ -437,7 +501,18 @@ export function createDesignChangeOperations({ store, tenantId, context: c }) {
           slug,
           revision,
         });
-        if (frozen || !tx.themeArtwork) return frozen;
+        if (frozen) {
+          const actual = createHash("sha256")
+            .update(frozen.bytes)
+            .digest("hex");
+          if (actual === revision) return frozen;
+          logSafely(logger, {
+            event: "design-art-mismatch",
+            slug,
+            expected: revision,
+          });
+        }
+        if (!tx.themeArtwork) return null;
         const stored = await tx.themeArtwork.get({ tenantId, hash: revision });
         return stored
           ? { mediaType: stored.mediaType, bytes: stored.bytes, revision }

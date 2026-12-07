@@ -37,6 +37,7 @@ import {
 } from "./document-overrides.mjs";
 import { documentWorkspaceImages } from "./document-assets.mjs";
 import { currentDesignSlugs } from "./design-change-services.mjs";
+import { subjectData } from "./design-resolution.mjs";
 import {
   mayNameDocumentDesign,
   publishedDesignNames,
@@ -2343,7 +2344,21 @@ export function createSourceSelection(config) {
       (typeof completion?.yamlText !== "string" ||
         completion.yamlText.includes("::decoration"))
         ? {
-            designSlugs: await currentDesignSlugs(tx, c.settings.tenantId),
+            // DG-569: the pieces of the document's own design first (its theme chain), so a
+            // piece that design's theme sets is current whatever the tenant default theme is.
+            designSlugs: await currentDesignSlugs(
+              tx,
+              c.settings.tenantId,
+              typeof completion?.yamlText === "string"
+                ? {
+                    subject: {
+                      kind: "doc",
+                      data: subjectData("doc", completion.yamlText) ?? {},
+                    },
+                    readable: readablePublication(tx, actor, state),
+                  }
+                : undefined,
+            ),
           }
         : {}),
       // DG-323: a front matter's `design` is checked against the tenant's published document

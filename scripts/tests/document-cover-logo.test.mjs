@@ -366,12 +366,12 @@ const HEAD =
  * The cover laid out on a Paged.js page and painted by the page handler (`paintPageArt`), as the
  * paged view and the PDF do: the cover sits in the page's content area, inside the page box.
  */
-function paintedCover(markup, module = M) {
+function paintedCover(markup, module = M, sources = undefined) {
   const { window } = new JSDOM("<!doctype html><body></body>");
   const { document } = window;
   document.body.innerHTML = `<div class="pagedjs_page"><div class="pagedjs_pagebox"><div class="pagedjs_area"><div class="pagedjs_page_content"><div data-slot="document-print" data-design="whitepaper">${markup}</div></div></div></div></div>`;
   const page = document.querySelector(".pagedjs_page");
-  module.paintPageArt(page);
+  module.paintPageArt(page, [], sources);
   page.fail = (image) => image.dispatchEvent(new window.Event("error"));
   return page;
 }
@@ -660,6 +660,28 @@ test("picture: a placed logo that does not load swaps in the pack's logo piece o
   const [decoration] = plain.querySelectorAll("img.atlas-page-art");
   plain.fail(decoration);
   assert.equal(decoration.isConnected, false);
+});
+
+test("DG-569: a failing cover logo's fallback is the document's own picture; one its theme retires shows the lockup", () => {
+  const rect = { x: 0.6, y: 0.05, w: 0.2, h: 0.05 };
+  const markup = renderToStaticMarkup(
+    h(P.CoverLogo, { logo: "theme-mark", rect }),
+  ).replace(/data-fallback="[^"]*"/, 'data-fallback="design/house-mark"');
+  assert.match(markup, /data-fallback="design\/house-mark"/);
+  const own = "/api/v1/theme-artwork?image=own";
+  const page = paintedCover(markup, P, { "design/house-mark": own });
+  const [image] = page.querySelectorAll("img.atlas-page-art");
+  page.fail(image);
+  assert.equal(image.getAttribute("src"), own);
+
+  const retired = paintedCover(markup, P, { "design/house-mark": null });
+  const [gone] = retired.querySelectorAll("img.atlas-page-art");
+  retired.fail(gone);
+  assert.equal(gone.isConnected, false);
+  assert.equal(
+    retired.querySelector("[data-logo-fallback]").hasAttribute("hidden"),
+    false,
+  );
 });
 
 test("print wait: a logo that fails while the print waits is waited for again, through its fallback (review F2)", async () => {

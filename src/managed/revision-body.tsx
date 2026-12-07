@@ -10,6 +10,7 @@ import {
   TabsTrigger,
   Text,
 } from "@elabs-ai/components-ui";
+import { ContentArtworkContext } from "../catalog/content-artwork";
 import { ReactFlowProvider } from "../compat/flow";
 import { LiveCanvas } from "../panes/live-view";
 import { compileText } from "../state/compile-text";
@@ -129,7 +130,9 @@ function SourceText({ label, text }: { label: string; text: string }) {
 /**
  * DG-467: the document design's default frame for the diagram embeds a revision draws without their
  * own, read as the live preview reads it (`LivePreview`): null until read, or none chosen. The
- * revision's own design decides, never a frame default of the view around it.
+ * revision's own design decides, never a frame default of the view around it. DG-569: the same
+ * for its `design/<slug>` pictures: the artwork of the revision's own design
+ * (`ContentArtworkContext`), never the artwork of the view around it.
  */
 export function RevisionFrameDefault({
   text,
@@ -138,10 +141,13 @@ export function RevisionFrameDefault({
   text: string;
   children: ReactNode;
 }) {
-  const diagramFrame = useDocumentDesignArt(text, true)?.diagramFrame ?? null;
+  const art = useDocumentDesignArt(text, true);
+  const diagramFrame = art?.diagramFrame ?? null;
   return (
     <DiagramFrameDefaultContext.Provider value={diagramFrame}>
-      {children}
+      <ContentArtworkContext.Provider value={art?.artwork ?? null}>
+        {children}
+      </ContentArtworkContext.Provider>
     </DiagramFrameDefaultContext.Provider>
   );
 }

@@ -21,6 +21,8 @@ import { StoreError } from "./store-errors.mjs";
  *   Everyone signed in reads the Design tree (DG-320), so a picture a published theme names is
  *   theirs to see; the hash is a content address nobody guesses. A picture named only by an
  *   unpublished draft is readable by anyone who learns its hash (stated in the contract).
+ *   DG-569: it answers every picture the save check accepts, so a frozen DG-178 picture the fold
+ *   named in a theme too, when its bytes have that hash.
  * - Save check (`themeArtworkDiagnostics`): a theme's text may name only pictures the tenant
  *   holds (this store, or a frozen DG-178 picture the fold named). Any other hash is an error
  *   diagnostic, so a shared theme refuses the save and a private draft saves invalid, which
@@ -190,7 +192,10 @@ export function createThemeArtworkServices(config) {
       return store.read(async (tx) => {
         await c.authenticate(tx, actor);
         if (!tx.themeArtwork) throw new StoreError("unavailable");
-        return tx.themeArtwork.get({ tenantId, hash: match[1] });
+        const wanted = { tenantId, hash: match[1] };
+        return (
+          (await tx.themeArtwork.get(wanted)) ?? tx.themeArtwork.frozen(wanted)
+        );
       });
     },
   });

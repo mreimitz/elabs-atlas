@@ -268,6 +268,73 @@ test("DG-467: the published design's figures.diagram-frame reaches the design ar
   assert.equal(art.diagramFrame, "none");
 });
 
+test("DG-569: a design with a name of its own is read by that name, with its own theme's artwork", async () => {
+  await install(stateRetiring("swoosh"));
+  const design = JSON.parse(JSON.stringify(WHITEPAPER_DOCUMENT_DESIGN));
+  Object.assign(design, {
+    design: "field-report",
+    label: "Field report",
+    theme: "field",
+    figures: { "diagram-frame": "none" },
+  });
+  delete design["theme-version"];
+  design.zones["cover-art"].content = { art: "swoosh" };
+  const image = `sha256:${"d".repeat(64)}`;
+  const texts = {
+    "doc-field-report": design,
+    "doc-field": {
+      theme: "field",
+      version: "1.0.0",
+      artwork: { "streak-light": { image, format: "svg" } },
+    },
+  };
+  const client = {
+    getDesignArea: async () => ({
+      value: {
+        children: {
+          items: [
+            { id: "designs", slot: "design-documents" },
+            { id: "themes", slot: "design-themes" },
+          ],
+          nextCursor: null,
+        },
+      },
+    }),
+    listLibrary: async ({ folderId }) => ({
+      items:
+        folderId === "designs"
+          ? [{ id: "doc-field-report", kind: "document-design" }]
+          : [{ id: "doc-field", kind: "theme" }],
+      nextCursor: null,
+    }),
+    getPublishedDocument: async (id) => ({
+      document: { id },
+      publication: { id: `pub-${id}`, createdAt: "2026-12-07T10:00:00.000Z" },
+      snapshot: { root: { yaml: stringify(texts[id]) } },
+    }),
+    listPublications: async () => ({ items: [], nextCursor: null }),
+    getPublicationSnapshot: async () => {
+      throw new Error("no pin");
+    },
+  };
+  const { loadDocumentDesignArt } = await server.ssrLoadModule(
+    "/src/managed/retired-artwork.ts",
+  );
+  const art = await loadDocumentDesignArt(
+    "---\ndesign: field-report\n---\n# Report\n",
+    client,
+  );
+  assert.equal(art.artwork?.["streak-light"]?.image, image);
+  assert.equal(art.label, "Field report");
+  assert.equal(art.diagramFrame, "none");
+  assert.ok(
+    art.placements.some(
+      (one) => one.on === "cover" && one.art === "design/swoosh",
+    ),
+    "its own zones, not the plain design's",
+  );
+});
+
 test("an added piece the approved theme retires is flagged too, by its reference", async () => {
   // The default theme's effective artwork after an approved version retired the added
   // night-sky (and the release's swoosh); 3d-wave is an added piece still in use.

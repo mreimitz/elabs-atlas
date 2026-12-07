@@ -367,7 +367,7 @@ import { mkdtemp } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
 import { parse as parseYaml, parseDocument } from "yaml";
 import {
@@ -643,10 +643,17 @@ const yamlTitle = (file) =>
   file ? parseYaml(readFileSync(file, "utf8"))?.title : undefined;
 const USAGE =
   "Usage: node scripts/tests/managed-e2e-browser.mjs [--evidence <dir>] [--origin <url>]" +
-  " [--only <step>[,<step>...] | --from <step>]";
+  " [--only <step>[,<step>...] | --from <step>] [--render]\n" +
+  "  --render  Start the walk's own server with the private render service (story PDF, thumbnails)";
 
 function parseArgs(argv) {
-  const options = { evidence: null, origin: null, only: [], from: null };
+  const options = {
+    evidence: null,
+    origin: null,
+    only: [],
+    from: null,
+    render: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s, 2);
     const value = () => {
@@ -664,11 +671,14 @@ function parseArgs(argv) {
           .filter(Boolean),
       );
     else if (flag === "--from") options.from = value();
+    else if (flag === "--render") options.render = true;
     else if (flag === "--help" || flag === "-h") {
       console.log(USAGE);
       process.exit(0);
     } else throw new Error(`Unknown option ${argv[i]}.\n${USAGE}`);
   }
+  if (options.render && options.origin)
+    throw new Error("--render is for the server this script starts itself.");
   if (options.origin) {
     const url = new URL(options.origin);
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
@@ -1190,10 +1200,12 @@ const opened = [];
 let currentStep = null;
 
 /** Whether the walk's server has the private render service (see storyExportWalk). */
-const RENDER_SERVICE_CONFIGURED = Boolean(
-  process.env.ATLAS_RENDER_SERVICE_URL &&
-  process.env.ATLAS_RENDER_SERVICE_TOKEN,
-);
+const RENDER_SERVICE_CONFIGURED =
+  options.render ||
+  Boolean(
+    process.env.ATLAS_RENDER_SERVICE_URL &&
+    process.env.ATLAS_RENDER_SERVICE_TOKEN,
+  );
 const RENDER_ROUTE = /^\/api\/v1\/stories\/[^/]+\/(?:pdf|thumbnail)$/;
 
 /** A fresh browser profile (cookies and storage of its own) for one person. */
@@ -85807,6 +85819,458 @@ async function publicEditWalk(
   );
 }
 
+/** How many pixels of `png` (a screenshot or a thumbnail) are the colour #FF00FF, within a step of blending. */
+const magentaPixels = (page, png) =>
+  page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let found = 0;
+    for (let at = 0; at < px.length; at += 4)
+      if (px[at] > 235 && px[at + 1] < 40 && px[at + 2] > 235) found += 1;
+    return found;
+  }, png.toString("base64"));
+
+/**
+ * DG-569: a design picture resolves through the theme of the document or story that draws it, in
+ * every view. `artwork.hash` names one flat magenta picture that only the walk's theme holds, as
+ * `streak-light` and `streak-on-dark`; the tenant's default theme and the release draw those
+ * pieces in other colours. So magenta in a view proves the own theme's picture, and none in the
+ * same diagram opened alone proves that the diagram did not bring it.
+ *
+ * One published document (its design names the theme) draws the picture on its cover, in its Web
+ * hero, as a decoration and inside an embedded diagram; one published story draws the diagram as a
+ * scene and on a slide. Read: the published document and its figure, the paged view, the PDF's
+ * print surface, the published story, the story's print page and, with a render service
+ * (`--render`), the scene's thumbnail and the server PDF, which read the picture under the render
+ * grant. The printed views are read for the diagram scene only: the print page draws no diagram
+ * placed on a slide, whatever its pictures (DG-575 draws them and adds the slide to these checks).
+ * Ids go to `made`, which the caller deletes.
+ */
+async function ownThemeArtworkChecks(
+  origin,
+  { admin, reader },
+  { who, suffix, designName, paperName, artwork, made, open },
+) {
+  const publicArea = await api(admin, "GET", "/api/v1/public?limit=50");
+  const folderId = publicArea.body?.children?.items?.find(
+    (folder) => folder.slot === "public-documents",
+  )?.id;
+  const create = async (path, body) => {
+    const created = await api(admin, "POST", path, { folderId, ...body });
+    if (created.status !== 201) return { created, publicationId: null };
+    made.push(created.body.id);
+    const { publicationId } = await publicationBySave(admin, created.body.id);
+    return { created, id: created.body.id, publicationId };
+  };
+  const tile = await create("/api/v1/documents", {
+    title: `Own picture diagram ${suffix}`,
+    kind: "diagram",
+    yaml: [
+      'diagram: "1"',
+      `title: Own picture diagram ${suffix}`,
+      "direction: LR",
+      "nodes:",
+      "  - { id: mark, title: Mark, art: design/streak-light }",
+      "  - { id: client, icon: lucide/monitor, title: Client }",
+      "flows:",
+      "  - client -> mark",
+      "",
+    ].join("\n"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const paper = await create("/api/v1/documents", {
+    title: `Own picture document ${suffix}`,
+    kind: "doc",
+    yaml: [
+      "---",
+      `design: ${paperName}`,
+      `title: "Own picture document ${suffix}"`,
+      "---",
+      "",
+      ":::band{tone=dark}",
+      "::decoration{ref=design/streak-on-dark at=top-right size=0.6 bleed=true}",
+      "",
+      ":::lead",
+      "Every picture on this page comes from the document's own theme.",
+      ":::",
+      ":::",
+      "",
+      "# Pictures of its own theme",
+      "",
+      `::diagram{ref="ws/${tile.id}" caption="The figure ${suffix}"}`,
+      "",
+      "# The decoration",
+      "",
+      '::decoration{ref="design/streak-light" at="bottom-right"}',
+      "",
+      "A page with a placed picture.",
+      "",
+    ].join("\n"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const story = await create("/api/v1/stories", {
+    title: `Own picture story ${suffix}`,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      `template: ${designName}`,
+      'title: "A story with its own pictures"',
+      "customer: Walk",
+      "story:",
+      "  scenes:",
+      "    - type: slide",
+      "      id: s-embed",
+      '      explanation: "The diagram on a slide."',
+      "    - type: diagram",
+      "      id: sc-mark",
+      '      title: "The diagram"',
+      `      ref: ws/${tile.id}`,
+      '      explanation: "The diagram as a scene."',
+      '      fallback: "The diagram as a picture"',
+      "  connections:",
+      "    - { id: cn-mark, from: s-embed, to: sc-mark, meaning: continue }",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-embed, sc-mark]",
+      "---",
+      "",
+      "--- {#s-embed layout=title-content}",
+      "# The diagram on a slide",
+      "",
+      `::diagram{ref="ws/${tile.id}" lens="technical"}`,
+      "",
+    ].join("\n"),
+  });
+  check(
+    `Setup: ${who}: a diagram, a document and a story that draw a design picture are published`,
+    [tile, paper, story].every((item) => item.publicationId),
+    [tile, paper, story]
+      .map(
+        (item) =>
+          `${item.created.status} ${item.created.body?.code ?? ""} ${item.publicationId ?? "no publication"}`,
+      )
+      .join("; "),
+  );
+
+  // One measure for every view: the picture's colour in what the view paints.
+  const painted = async (target) => {
+    await target.scrollIntoViewIfNeeded({ timeout: 10000 });
+    return magentaPixels(admin, await target.screenshot());
+  };
+  /** The same measure with nothing else of the page painted: page art can lie behind a figure. */
+  const paintedAlone = async (target) => {
+    const MARK = "data-e2e-alone";
+    await target.evaluate((element, mark) => {
+      element.setAttribute(mark, "");
+      const style = document.createElement("style");
+      style.id = mark;
+      style.textContent = `.pagedjs_page * { visibility: hidden !important; } .pagedjs_page [${mark}], .pagedjs_page [${mark}] * { visibility: visible !important; }`;
+      document.head.append(style);
+    }, MARK);
+    try {
+      return await painted(target);
+    } finally {
+      await admin.evaluate((mark) => {
+        document.getElementById(mark)?.remove();
+        for (const element of document.querySelectorAll(`[${mark}]`))
+          element.removeAttribute(mark);
+      }, MARK);
+    }
+  };
+  /** `target` (a locator) paints the own picture: at least `ENOUGH` pixels of its colour. */
+  const ENOUGH = 60;
+  const paints = async (what, target, name, measure = painted) => {
+    let found = 0;
+    await expect
+      .poll(
+        async () => {
+          found = await measure(target);
+          return found;
+        },
+        { timeout: 60000, intervals: [500, 1000, 2000] },
+      )
+      .toBeGreaterThan(ENOUGH)
+      .catch((error) => {
+        // The last count says what was painted; only a missing element has its own message.
+        if (found === 0) console.log(String(error?.message ?? error));
+      });
+    await shot(target.page(), `own-theme-picture-${name}`);
+    record(
+      `${who}: ${what} draws its own theme's picture (DG-569)`,
+      found > ENOUGH,
+      `${found} pixels`,
+    );
+  };
+
+  // Control first: the diagram alone has no design of its own, so it draws the default's picture,
+  // or the node's icon where that picture is no drawing a node takes.
+  const NODE = '.react-flow__node[data-id$="mark"] [data-slot="arch-mark"]';
+  await open(`#m/doc/${tile.id}`, NODE, "light");
+  await admin.waitForLoadState("networkidle").catch(() => {});
+  const aloneMark = admin.locator(NODE).first();
+  const alone = await painted(aloneMark);
+  const aloneDraws = await aloneMark.locator("svg, img").count();
+  await shot(admin, "own-theme-picture-alone");
+  record(
+    `${who}: the same diagram alone does not draw that theme's picture (DG-569)`,
+    alone === 0 && aloneDraws > 0,
+    `${alone} pixels, ${aloneDraws} drawings in the node`,
+  );
+
+  // The published document as a colleague reads it: its hero and the diagram in its text.
+  await preferTheme(reader, LIGHT);
+  await reader.goto("about:blank");
+  await reader.goto(`${origin}/#m/doc/${paper.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  // Atlas remembers Web or Pages per person, and designChangesWalk leaves this reader on Pages.
+  const webView = reader.getByRole("radio", { name: "Web", exact: true });
+  await expect(webView).toBeVisible({ timeout: 60000 });
+  if ((await webView.getAttribute("aria-checked")) !== "true")
+    await webView.click();
+  const published = reader.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  await expect(published).toBeVisible({ timeout: 60000 });
+  const heroArt = published.locator(
+    '.atlas-web-hero[data-variant="masthead"] > [data-part="decoration"] img',
+  );
+  await paints("a published document's hero", heroArt, "published-hero");
+  const figure = published
+    .locator('[data-web-block][data-role="diagram"]')
+    .first();
+  await figure.scrollIntoViewIfNeeded({ timeout: 60000 });
+  await paints(
+    "a diagram in a published document",
+    figure.locator('img[data-slot="web-figure-picture"]:visible').first(),
+    "published-figure",
+  );
+
+  // The same document on pages, and on the surface its PDF is printed from.
+  const viewsBefore = await keepPreviewViews(admin);
+  try {
+    await open(
+      `#m/doc/${paper.id}`,
+      '[data-slot="markdown-document-workspace"]',
+      "light",
+    );
+    await openDocumentEditor(admin);
+    await admin.getByRole("radio", { name: "Pages" }).click();
+    await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+      "data-status",
+      "ready",
+      { timeout: 60000 },
+    );
+    const pageArt = (root) =>
+      admin
+        .locator(`${root} img.atlas-page-art`)
+        .evaluateAll(async (images) => {
+          await Promise.all(
+            images.map((image) => image.decode().catch(() => {})),
+          );
+          return images.map((image) => ({
+            cover: image.closest(".pagedjs_page")?.matches(":first-child"),
+            src: image.getAttribute("src") ?? "",
+            loaded: image.complete && image.naturalWidth > 0,
+          }));
+        });
+    const pageChecks = (where, art) =>
+      record(
+        `${who}: the cover and a later page of ${where} carry its own theme's picture, loaded (DG-569)`,
+        [true, false].every((cover) =>
+          art.some(
+            (image) =>
+              Boolean(image.cover) === cover &&
+              image.loaded &&
+              image.src.includes(artwork.hash),
+          ),
+        ),
+        JSON.stringify(art),
+      );
+    pageChecks("the paged view", await pageArt('[data-slot="paged-view"]'));
+    await paints(
+      "a diagram on a page of the paged view",
+      admin
+        .locator('[data-slot="paged-view"] .pagedjs_page')
+        .filter({ hasText: `The figure ${suffix}` })
+        .locator("figure")
+        .first(),
+      "paged-figure",
+      paintedAlone,
+    );
+    await admin.evaluate(() => {
+      const printBefore = window.print;
+      window.__e2eOwnPicture = { printBefore, printed: 0 };
+      window.print = () => {
+        window.__e2eOwnPicture.printed += 1;
+      };
+    });
+    const toolbarExport = admin
+      .locator('[data-slot="diagram-toolbar"]')
+      .getByRole("button", { name: "Export", exact: true });
+    if (await toolbarExport.isVisible()) await toolbarExport.click();
+    else {
+      await admin.getByRole("button", { name: "Document options" }).click();
+      await admin
+        .getByRole("menuitem", { name: "Export", exact: true })
+        .click();
+    }
+    const pdf = admin.getByRole("menuitem", { name: "PDF", exact: true });
+    await expect(pdf).toBeEnabled({ timeout: 60000 });
+    await pdf.click();
+    await admin.waitForFunction(
+      () => window.__e2eOwnPicture.printed === 1,
+      null,
+      { timeout: 120000 },
+    );
+    pageChecks(
+      "the document's PDF",
+      await pageArt('[data-slot="document-print-surface"]'),
+    );
+    await admin.emulateMedia({ media: "print" });
+    await paints(
+      "a diagram in the document's PDF",
+      admin
+        .locator('[data-slot="document-print-surface"] .pagedjs_page')
+        .filter({ hasText: `The figure ${suffix}` })
+        .locator("figure:visible")
+        .first(),
+      "pdf-figure",
+      paintedAlone,
+    );
+    await admin.emulateMedia({ media: null });
+    await admin.evaluate(() => {
+      window.dispatchEvent(new Event("afterprint"));
+      window.print = window.__e2eOwnPicture.printBefore;
+      delete window.__e2eOwnPicture;
+    });
+  } finally {
+    await admin.emulateMedia({ media: null });
+    await restorePreviewViews(admin, viewsBefore);
+  }
+
+  // The published story: the diagram as a scene and on a slide, then the scene on the print page.
+  await open(`#story/${story.id}/sc-mark`, NODE, "light");
+  await paints(
+    "a diagram scene of a published story",
+    admin.locator(NODE).first(),
+    "story-scene",
+  );
+  const EMBED = '[data-embed="diagram"]';
+  await open(`#story/${story.id}/s-embed`, EMBED, "light");
+  await paints(
+    "a diagram on a slide of a published story",
+    admin.locator(EMBED).first(),
+    "story-slide",
+  );
+  await open(`#story/${story.id}&print-pdf`, "[data-render-page]", "light");
+  await paints(
+    "the diagram scene's sheet on the story's print page",
+    admin.locator(
+      '[data-render-page][data-scene="sc-mark"] [data-slot="story-print-fallback-image"]',
+    ),
+    "story-print-scene",
+  );
+
+  if (!RENDER_SERVICE_CONFIGURED) {
+    const skipped = `${who}: a story's server PDF and thumbnail draw its own theme's picture (DG-569): the walk's server has no render service; run this step with --render`;
+    report.skipped.push(skipped);
+    console.log(`SKIP ${skipped}`);
+    return;
+  }
+  // The render service reads as the person, under a grant that names the theme's pictures.
+  await open("#m/home", "body", "light");
+  const fetched = (path, body) =>
+    admin.evaluate(
+      async ({ path, body }) => {
+        const csrf = body
+          ? (
+              await (
+                await fetch("/api/auth/csrf", { cache: "no-store" })
+              ).json()
+            ).token
+          : null;
+        const response = await fetch(path, {
+          cache: "no-store",
+          ...(body
+            ? {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-CSRF-Token": csrf,
+                },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        });
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = "";
+        for (let at = 0; at < bytes.length; at += 0x8000)
+          binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+        return {
+          status: response.status,
+          type: response.headers.get("content-type") ?? "",
+          base64: btoa(binary),
+        };
+      },
+      { path, body },
+    );
+  const picture = await fetched(
+    `/api/v1/stories/${story.id}/thumbnail?scene=sc-mark&width=960`,
+  );
+  const png = Buffer.from(picture.base64, "base64");
+  const isPng = picture.status === 200 && picture.type.startsWith("image/png");
+  const inPicture = isPng ? await magentaPixels(admin, png) : 0;
+  if (isPng) writeFileSync(join(out, "own-theme-picture-thumbnail.png"), png);
+  record(
+    `${who}: the server's picture of the diagram scene draws the story theme's picture (DG-569)`,
+    inPicture > ENOUGH,
+    `${picture.status} ${picture.type}, ${inPicture} pixels`,
+  );
+  const answer = await fetched(`/api/v1/stories/${story.id}/pdf`, {
+    acknowledgeUngoverned: true,
+  });
+  const file = Buffer.from(answer.base64, "base64");
+  if (answer.status === 200)
+    writeFileSync(join(out, "own-theme-picture-story.pdf"), file);
+  const colours = answer.status === 200 ? pdfMagentaFills(file) : 0;
+  record(
+    `${who}: the story's server PDF draws the story theme's picture in its diagram scene (DG-569)`,
+    answer.status === 200 && pdfPageCount(file) === 2 && colours >= 1,
+    `${answer.status} ${answer.type}, ${colours} magenta fills`,
+  );
+}
+
+/** How often a PDF's drawing instructions set the fill colour #FF00FF (`1 0 1 rg`). */
+function pdfMagentaFills(pdf) {
+  const text = pdf.toString("latin1");
+  let found = 0;
+  for (const match of text.matchAll(/stream\r?\n/g)) {
+    const from = match.index + match[0].length;
+    const to = text.indexOf("endstream", from);
+    if (text.slice(match.index - 3, match.index) === "end" || to < 0) continue;
+    let content;
+    try {
+      content = inflateSync(pdf.subarray(from, to)).toString("latin1");
+    } catch {
+      continue; // Not a compressed stream, or a picture of another filter.
+    }
+    found += content.match(/(?:^|\s)1 0 1 (?:rg|sc|scn)\s/g)?.length ?? 0;
+  }
+  return found;
+}
+
 /**
  * DG-324 (owner decision H12): an embedded drawing takes its story's theme; the same drawing alone
  * does not. The walk writes a theme extending the corporate one with only `brand.accent`
@@ -85814,14 +86278,15 @@ async function publicEditWalk(
  * design with a marketecture and an illustration as scenes. In both schemes the marketecture's hero
  * and the illustration's accent paint the theme's colour in the story and not on their own pages,
  * and a control of the application outside the story's content root keeps the shipped `--primary`
- * (H11). It deletes what it made.
+ * (H11). The theme also holds a picture of its own: `ownThemeArtworkChecks` reads it in every view
+ * of a document and a story (DG-569). The step deletes what it made.
  *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
  * server's store writes them, as storyManifestWalk seeds its stories, and published by their
  * author's approved proposal, the route the seed itself takes. Against `--origin` the step skips.
  */
-async function themedDiagramWalk(origin, { admin }) {
+async function themedDiagramWalk(origin, { admin, reader }) {
   const who = "Themed diagrams";
   if (!ready) {
     const msg = `${who} needs the harness database (a seeded theme); not run against --origin`;
@@ -85835,6 +86300,15 @@ async function themedDiagramWalk(origin, { admin }) {
   const suffix = randomUUID().slice(0, 8);
   const themeName = `walk-event-${suffix}`;
   const designName = `walk-story-${suffix}`;
+  const paperName = `walk-paper-${suffix}`;
+  // DG-569: the theme's own picture, one flat colour no other design draws. `data-part` makes it a
+  // drawing a diagram's node takes; a plain SVG there shows the node's icon.
+  const picture = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect data-part="mark" width="96" height="96" fill="#FF00FF"/></svg>',
+  );
+  const artwork = {
+    hash: createHash("sha256").update(picture).digest("hex"),
+  };
   const ACCENT = { light: [123, 45, 142], dark: [183, 132, 198] };
   const HERO =
     '[data-slot="mk-tile"][data-emphasis="hero"] [data-slot="mk-tile-frame"]';
@@ -85862,7 +86336,8 @@ async function themedDiagramWalk(origin, { admin }) {
   const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
   const slot = (name) =>
     area.body?.children?.items?.find((folder) => folder.slot === name)?.id;
-  const ownerId = (await sessionStatus(admin)).body?.subject?.id;
+  const session = (await sessionStatus(admin)).body?.subject;
+  const ownerId = session?.id;
   const password = JSON.parse(
     readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
   ).databasePassword;
@@ -85945,15 +86420,32 @@ async function themedDiagramWalk(origin, { admin }) {
   };
   try {
     try {
+      // Stored as an upload stores it: a theme may name only a picture the tenant holds (DG-328).
+      await store.transaction((tx) =>
+        tx.themeArtwork.put({
+          tenantId: session?.tenantId,
+          mediaType: "image/svg+xml",
+          bytes: picture,
+          actorId: ownerId,
+          requestId: randomUUID(),
+        }),
+      );
+      const piece = (slug, tone) =>
+        `  ${slug}: { image: "sha256:${artwork.hash}", family: streak, anchor: right-middle, bleed: true, size: 0.75, tone: ${tone} }`;
       made.push(
         await seed(
           slot("design-themes"),
           themeName,
           "theme",
-          fixture("tests/fixtures/design/event.theme.yaml").replace(
-            /^theme: event$/m,
-            `theme: ${themeName}`,
-          ),
+          [
+            fixture("tests/fixtures/design/event.theme.yaml")
+              .replace(/^theme: event$/m, `theme: ${themeName}`)
+              .trimEnd(),
+            "artwork:",
+            piece("streak-light", "light"),
+            piece("streak-on-dark", "dark"),
+            "",
+          ].join("\n"),
         ),
       );
       made.push(
@@ -85966,18 +86458,33 @@ async function themedDiagramWalk(origin, { admin }) {
             .replace(/^theme: corporate$/m, `theme: ${themeName}`),
         ),
       );
+      made.push(
+        await seed(
+          slot("design-documents"),
+          paperName,
+          "document-design",
+          fixture("tests/fixtures/design/whitepaper.document-design.yaml")
+            .replace(/^design: whitepaper$/m, `design: ${paperName}`)
+            .replace(/^theme: corporate$/m, `theme: ${themeName}`)
+            .replace(/^theme-version: .*\n/m, ""),
+        ),
+      );
     } finally {
       await store.close();
     }
-    const [themeId, designId] = made;
+    const [themeId, designId, paperId] = made;
     const themePublished = await publishHead(themeId, "The walk's theme.");
     const designPublished = await publishHead(designId, "The walk's design.");
+    const paperPublished = await publishHead(paperId, "The walk's paper.");
+    const publishedAll = [themePublished, designPublished, paperPublished];
     check(
-      `Setup: ${who}: a theme overriding brand.accent and a story design naming it are published`,
-      themePublished.status === 201 && designPublished.status === 201,
-      `${themePublished.status} ${JSON.stringify(themePublished.body?.code ?? "")}, ${designPublished.status} ${JSON.stringify(designPublished.body?.code ?? "")}`,
+      `Setup: ${who}: a theme overriding brand.accent, and a story and a document design naming it, are published`,
+      publishedAll.every((answer) => answer.status === 201),
+      publishedAll
+        .map((a) => `${a.status} ${JSON.stringify(a.body?.code ?? "")}`)
+        .join(", "),
     );
-    if (themePublished.status !== 201 || designPublished.status !== 201) return;
+    if (publishedAll.some((answer) => answer.status !== 201)) return;
 
     const rootId = await personalRootId(admin);
     const drawing = (title, path) =>
@@ -86168,6 +86675,19 @@ async function themedDiagramWalk(origin, { admin }) {
           `${own}`,
         );
       }
+      await ownThemeArtworkChecks(
+        origin,
+        { admin, reader },
+        {
+          who,
+          suffix,
+          designName,
+          paperName,
+          artwork,
+          made,
+          open,
+        },
+      );
       check(
         `${who}: no page error on the way`,
         admin.errors.length === errorsBefore,
@@ -97655,8 +98175,8 @@ async function storyExportButtons(origin, admin, { id, who, configured }) {
  * export record header names the record the file was sent after.
  *
  * The render service is a separate private process. `pnpm dev` starts one by default, the
- * `--ephemeral` server this walk starts only with `--render` (it does not pass that flag). When the
- * walk's environment names one (`ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_SERVICE_TOKEN`, which
+ * `--ephemeral` server this walk starts only with `--render`, which this script takes and passes on.
+ * Then, or when the walk's environment names one (`ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_SERVICE_TOKEN`, which
  * the harness passes on to the server it starts; against `--origin` a server that started its own
  * render service needs only both set to any value, which turns these checks on) every check above
  * runs. When it names none, the contract's answer is asserted instead
@@ -101761,7 +102281,7 @@ function walkSteps(origin) {
     // DG-476 (milestones 1 to 3): figure styles on screen and in print.
     admin(figureStylesWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
-    admin(themedDiagramWalk),
+    adminAndReader(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,
     // in a document and on a slide; a design's fill, outline, arrow and icon classes; the slide fixes.
     admin(deckFidelityWalk),
@@ -109799,7 +110319,7 @@ try {
     fakeGitHub = await startFakeGitHub();
     // DG-388: files are converted by a fake convert service on 127.0.0.1, never a real one.
     fakeConvert = await startFakeConvertService({ token: WALK_CONVERT_TOKEN });
-    harness = startDevManagedHarness([], {
+    harness = startDevManagedHarness(options.render ? ["--render"] : [], {
       logFile: join(out, "server.log"),
       env: {
         ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,

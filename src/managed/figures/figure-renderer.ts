@@ -84,6 +84,11 @@ export interface FigureRequest {
    */
   contentTheme?: ContentThemeInput | null;
   /**
+   * DG-569: the design artwork of the content the figure stands in; a `design/<slug>` picture
+   * resolves through it first. Absent: the artwork of `contentTheme`, if it carries any.
+   */
+  artwork?: FigureArtwork;
+  /**
    * DG-464: `region` draws the picture for a slide region: a marketecture in its Canvas lens
    * (no sheet frame) and no kind's sheet ratio around the drawing. Absent: as before.
    */
@@ -93,6 +98,47 @@ export interface FigureRequest {
    * laid over the file's own `display` before the compile. Absent: the file's display.
    */
   display?: FigureDisplayOverride;
+}
+
+/** DG-569: artwork by slug, as a resolved theme holds it (null: retired). */
+export type FigureArtwork = Readonly<Record<string, unknown>> | null;
+
+/** DG-569: the artwork a resolved theme carries, or null (no theme, none, or an empty set). */
+export function themeArtwork(
+  theme: ContentThemeInput | null | undefined,
+): FigureArtwork {
+  const artwork = (theme as { artwork?: unknown } | null | undefined)?.artwork;
+  return artwork &&
+    typeof artwork === "object" &&
+    !Array.isArray(artwork) &&
+    Object.keys(artwork).length
+    ? (artwork as FigureArtwork)
+    : null;
+}
+
+/** DG-569: the artwork `request` is drawn with: its own, else its theme's. */
+export const figureArtwork = (
+  request: Pick<FigureRequest, "artwork" | "contentTheme">,
+): FigureArtwork => request.artwork ?? themeArtwork(request.contentTheme);
+
+/**
+ * DG-569: artwork as a key segment (`a:<slug>=<image>.<format>,…`, sorted), or none. It holds
+ * everything that decides which file a slug draws, written out, so two sets never share a key.
+ */
+export function artworkKey(artwork: FigureArtwork): string {
+  if (!artwork) return "";
+  const pieces = Object.keys(artwork)
+    .sort()
+    .map((slug) => {
+      const piece = artwork[slug] as {
+        image?: unknown;
+        format?: unknown;
+      } | null;
+      return piece === null
+        ? `${slug}=-`
+        : `${slug}=${String(piece?.image ?? "")}.${String(piece?.format ?? "")}`;
+    });
+  return pieces.length ? `a:${pieces.join(",")}` : "";
 }
 
 /** DG-476: the display keys an embed may set over a figure model's own. */
@@ -217,6 +263,10 @@ export function figureKey(request: FigureRequest, theme: FigureTheme): string {
     // DG-324: only a figure under a theme of its own has the segment.
     ...(contentThemeKey(request.contentTheme)
       ? [`t:${contentThemeKey(request.contentTheme)}`]
+      : []),
+    // DG-569: only a figure under a design's own artwork has the segment.
+    ...(artworkKey(figureArtwork(request))
+      ? [artworkKey(figureArtwork(request))]
       : []),
     // DG-464: only a fitted figure has the segment.
     ...(request.fit ? [`f:${request.fit}`] : []),

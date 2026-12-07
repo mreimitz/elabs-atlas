@@ -14,7 +14,7 @@
  * The tenant's current pieces, the added ones included, are installed as the catalog's piece
  * list (`setDesignPieces`), and a retired piece draws nothing anywhere (its URL is null).
  */
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { designSrc } from "../../server/managed/design-files.mjs";
 import {
   designLayoutProblem,
@@ -24,7 +24,18 @@ import { sharedPollCadence, type PollWake } from "../state/poll-cadence";
 import { setDesignArtResolver } from "../managed/document-export/designs/page-art";
 import type { DesignPlacement } from "../managed/document-export/designs/types";
 import { catalogSession } from "./catalog-source";
-import { DESIGN_PIECES, setDesignPieces, type DesignPiece } from "./design-catalog";
+import {
+  DESIGN_PIECES,
+  designPieces,
+  setDesignPieces,
+  type DesignPiece,
+} from "./design-catalog";
+import {
+  DESIGN_ANCHORS,
+  DESIGN_FAMILIES,
+  DESIGN_TONES,
+} from "../../server/managed/design-catalog.mjs";
+import { ADDED_ARTWORK_DEFAULTS } from "../spec/artwork-splice.mjs";
 
 export interface DesignPieceChange {
   slug: string;
@@ -160,26 +171,148 @@ function install(body: DesignStateBody) {
 }
 
 /**
+ * DG-569: the artwork the theme chain of the design a piece of content draws with sets, by slug
+ * (an effective theme's `artwork`: a piece, or null for a retired one). Null or absent: the
+ * content has none of its own, and the design state (the tenant default theme) answers.
+ */
+export type ContentArtwork = Readonly<Record<string, unknown>> | null | undefined;
+
+const ARTWORK_IMAGE = /^sha256:([a-f0-9]{64})$/;
+
+/**
+ * What `own` says of `slug`: "retired" (it sets null), the picture it names (a stored theme
+ * picture by hash), "release" (it sets the piece but names no picture: the release's file), or
+ * undefined when it does not set the slug (the default theme then answers, then the release).
+ */
+function ownPiece(
+  slug: string,
+  own: ContentArtwork,
+): "retired" | "release" | string | undefined {
+  if (!own || !Object.hasOwn(own, slug)) return undefined;
+  const piece = own[slug];
+  if (piece === null) return "retired";
+  const record = typeof piece === "object" ? (piece as Record<string, unknown>) : {};
+  const hash = ARTWORK_IMAGE.exec(typeof record.image === "string" ? record.image : "");
+  if (!hash) return "release";
+  return storedUrl(slug, hash[1]!, record.format === "png" ? "image/png" : "image/svg+xml");
+}
+
+/**
  * The picture a piece shows now, retired or not (the shelf's card): the tenant's stored
  * replacement, else the picture an added piece was added with, else the release's file.
+ *
+ * DG-569: `own`, the artwork of the content's own design (its theme chain), comes first: the
+ * picture it names, or the release's file for a piece it sets without one. A slug it does not
+ * set resolves as before, through the design state (the tenant default theme), then the release.
  */
-export function designPictureUrl(slug: string): string {
+export function designPictureUrl(slug: string, own?: ContentArtwork): string {
+  const mine = ownPiece(slug, own);
+  if (mine === "release") return designSrc(slug);
+  if (mine !== undefined && mine !== "retired") return mine;
   const piece = state.pieces.get(slug);
   if (piece?.revision && piece.mediaType)
     return storedUrl(slug, piece.revision, piece.mediaType);
-  const own = state.added.get(slug) ?? state.retired.get(slug);
-  if (own?.revision && own.mediaType) return storedUrl(slug, own.revision, own.mediaType);
+  const stored = state.added.get(slug) ?? state.retired.get(slug);
+  if (stored?.revision && stored.mediaType)
+    return storedUrl(slug, stored.revision, stored.mediaType);
   return designSrc(slug);
 }
 
 /**
  * The URL a `design/<slug>` is drawn from (the art resolver): its current picture, or null when
- * the piece is retired, so nothing is drawn.
+ * the piece is retired, so nothing is drawn. DG-569: with `own` (the content's own design
+ * artwork), a piece it retires draws nothing and a piece it sets draws its picture even when the
+ * tenant default theme retired that slug; a slug it does not set follows the design state.
  */
-export function designArtUrl(slug: string): string | null {
+export function designArtUrl(slug: string, own?: ContentArtwork): string | null {
+  const mine = ownPiece(slug, own);
+  if (mine === "retired") return null;
+  if (mine !== undefined) return designPictureUrl(slug, own);
   return state.retired.has(slug) ? null : designPictureUrl(slug);
 }
+
+/**
+ * DG-569: whether `slug` is retired for content drawing with `own`: its own design's theme sets
+ * it null, or it does not set it and the design state (the tenant default theme) retires it.
+ */
+export function designPieceRetired(slug: string, own?: ContentArtwork): boolean {
+  const mine = ownPiece(slug, own);
+  return mine === undefined ? state.retired.has(slug) : mine === "retired";
+}
 setDesignArtResolver(designArtUrl);
+
+/** An added piece of `own` as a catalog entry (the DG-178 add defaults where it sets none). */
+function ownAddedPiece(slug: string, piece: unknown, src: string): DesignPiece {
+  const record = piece && typeof piece === "object" ? (piece as Record<string, unknown>) : {};
+  const d = ADDED_ARTWORK_DEFAULTS;
+  const size = Number(record.size);
+  const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+    allowed.includes(value as T) ? (value as T) : fallback;
+  return {
+    name: `design/${slug}`,
+    slug,
+    label: typeof record.label === "string" && record.label ? record.label : slug,
+    description: typeof record.description === "string" ? record.description : "",
+    family: pick(record.family, DESIGN_FAMILIES, d.family as DesignPiece["family"]),
+    anchor: pick(record.anchor, DESIGN_ANCHORS, d.anchor as DesignPiece["anchor"]),
+    bleed: typeof record.bleed === "boolean" ? record.bleed : d.bleed,
+    size: Number.isFinite(size) && size >= 0.05 && size <= 1 ? size : d.size,
+    tone: pick(record.tone, DESIGN_TONES, d.tone as DesignPiece["tone"]),
+    format: record.format === "png" ? "png" : "svg",
+    source: "Added in the theme",
+    curated: false,
+    tags: [],
+    aliases: [],
+    src,
+  };
+}
+
+/**
+ * DG-569: the pieces content drawing with `own` (its design's theme chain artwork) can name: the
+ * tenant's current pieces (`designPieces()`, the default theme's) without the ones `own` retires,
+ * with a release piece `own` sets again, and with the pieces `own` adds. Without `own`, the
+ * tenant's current pieces.
+ */
+export function contentDesignPieces(own: ContentArtwork): readonly DesignPiece[] {
+  const base = designPieces();
+  if (!own) return base;
+  const out = new Map(base.map((piece) => [piece.slug, piece]));
+  for (const [slug, piece] of Object.entries(own)) {
+    const mine = ownPiece(slug, own);
+    if (mine === "retired") {
+      out.delete(slug);
+      continue;
+    }
+    if (out.has(slug)) continue;
+    const release = DESIGN_PIECES.find((entry) => entry.slug === slug);
+    if (release) out.set(slug, release);
+    else if (mine !== undefined && mine !== "release")
+      out.set(slug, ownAddedPiece(slug, piece, mine));
+  }
+  return [...out.values()];
+}
+
+/** DG-569: the piece `ref` names for content drawing with `own`, or undefined (none, or retired). */
+export function contentDesignPiece(
+  ref: string | undefined,
+  own: ContentArtwork,
+): DesignPiece | undefined {
+  return contentDesignPieces(own).find((piece) => piece.name === ref);
+}
+
+/**
+ * DG-569: the slugs retired for content drawing with `own`: the design state's (the default
+ * theme's) that `own` does not set again, and the ones `own` retires.
+ */
+export function contentRetiredSlugs(own: ContentArtwork): ReadonlySet<string> {
+  const out = new Set(state.retired.keys());
+  if (own)
+    for (const slug of Object.keys(own)) {
+      if (ownPiece(slug, own) === "retired") out.add(slug);
+      else out.delete(slug);
+    }
+  return out;
+}
 
 /**
  * The placements design `id` uses, first match:
@@ -345,6 +478,39 @@ export const designOverrides = {
     };
   },
 };
+
+/**
+ * DG-569: the part of `own` (a content's design artwork) that changes a picture: its slugs whose
+ * picture is not the one the design state gives anyway, sorted, or null when there is none. A
+ * figure kept in memory is keyed by it, so documents on the default theme share their figures,
+ * before and after their design is read.
+ */
+export function departingArtwork(own: ContentArtwork): ContentArtwork {
+  if (!own) return null;
+  const slugs = Object.keys(own)
+    .filter((slug) => designArtUrl(slug, own) !== designArtUrl(slug))
+    .sort();
+  return slugs.length
+    ? Object.fromEntries(slugs.map((slug) => [slug, own[slug]]))
+    : null;
+}
+
+const noSubscription = () => () => undefined;
+
+/**
+ * `departingArtwork` of `own`, following the design state. Content without artwork of its own
+ * subscribes to nothing, so showing it reads and polls nothing new.
+ */
+export function useDepartingArtwork(own: ContentArtwork): ContentArtwork {
+  const version = () => (own ? state.version : 0);
+  const current = useSyncExternalStore(
+    own ? designOverrides.subscribe : noSubscription,
+    version,
+    version,
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `current` stands for the design state
+  return useMemo(() => departingArtwork(own), [own, current]);
+}
 
 /** The changes, loading them on first use. */
 export function useDesignOverrides(): DesignOverridesState {

@@ -112,10 +112,18 @@ import {
   type FrontMatterIssue,
   savedDecorationDiagnostics,
 } from "./document-front-matter";
-import { designPieces } from "../catalog/design-catalog";
-import { useDesignOverrides } from "../catalog/design-overrides";
+import {
+  contentDesignPieces,
+  useDesignOverrides,
+  type ContentArtwork,
+} from "../catalog/design-overrides";
+import {
+  ContentArtworkContext,
+  useContentArtwork,
+} from "../catalog/content-artwork";
 import {
   designArtIssues,
+  retiredSlugs,
   useDocumentDesignArt,
   withRetiredNames,
   type DocumentDesignArt,
@@ -405,15 +413,18 @@ export function diagnosticIssues(
  * message shows once. `computedByClient` decides from the saved text which ones those are; every
  * other server diagnostic (the body parser's, its part diagnostics among them) stays. DG-178: a
  * decoration's warning is the client's when it gives the same one for the saved text with the
- * tenant's current pieces (`designPieces()`), the pieces the server checked it against.
+ * tenant's current pieces (`designPieces()`), the pieces the server checked it against. DG-569:
+ * the server checks them against the saved text's own design artwork first (`own`), so the client
+ * does too (`contentDesignPieces`).
  */
 export function serverIssues(
   diagnostics: readonly Diagnostic[],
   savedText: string,
+  own?: ContentArtwork,
 ): DiagramIssue[] {
   const clientComputed = computedByClient(
     savedText,
-    designPieces().map((piece) => piece.slug),
+    contentDesignPieces(own).map((piece) => piece.slug),
   );
   return diagnosticIssues(
     diagnostics.filter((diagnostic) => !clientComputed(diagnostic)),
@@ -748,20 +759,25 @@ function revealStoryLine(path: string, line: number) {
 }
 
 /**
- * DG-178: the text's `::decoration` lines that name no current design piece (`designPieces()`:
+ * DG-178: the text's `::decoration` lines that name no current design piece (DG-569: of the
+ * document's own design artwork `own` first, then the tenant's pieces, `contentDesignPieces`;
  * the release's pieces with the tenant's added ones, without its retired ones), as the server
  * words them and against the same pieces the server checks (`currentDesignSlugs`); they follow
  * the text being edited, so `computedByClient` leaves out the server's copies of them. DG-328
  * E1: one naming a piece the published default theme retired says so and names the piece.
  */
-export function decorationIssues(text: string): DiagramIssue[] {
+export function decorationIssues(
+  text: string,
+  own?: ContentArtwork,
+): DiagramIssue[] {
   return diagnosticIssues(
     withRetiredNames(
       text,
       savedDecorationDiagnostics(
         text,
-        designPieces().map((piece) => piece.slug),
+        contentDesignPieces(own).map((piece) => piece.slug),
       ),
+      retiredSlugs(own),
     ),
     text,
   );
@@ -807,7 +823,7 @@ export function documentProblems(
     ? savedIssues
     : [
         ...frontMatterLineIssues(text),
-        ...decorationIssues(text),
+        ...decorationIssues(text, designArt?.artwork),
         ...diagnosticIssues(designArtIssues(text, designArt), text),
         ...savedIssues,
       ];
@@ -1228,6 +1244,7 @@ export function LivePreview({
   // DG-247: the Web layout runs last, over the nodes the other extensions drew. DG-249: a main
   // hero drawn from the front matter reads the page's document. DG-373: one drawn by default is
   // the masthead.
+  const ownArtwork = useContentArtwork();
   const layout = useMemo(
     () =>
       web
@@ -1242,9 +1259,10 @@ export function LivePreview({
             },
             masthead,
             paged?.path,
+            ownArtwork,
           )
         : null,
-    [web, shown, paged, masthead],
+    [web, shown, paged, masthead, ownArtwork],
   );
   // DG-377 (RS-33 contract 4): the Web view's archetype, from the kind, the `reader` key and the
   // directory blocks of the text and of the texts its includes draw; and its hub blocks (directory
@@ -2176,6 +2194,27 @@ function WorkspaceProperties({
 }
 
 /**
+ * DG-569: the artwork of the design the edited text draws with (`useDocumentDesignArt`), for the
+ * views inside that draw `design/<slug>` pictures (`ContentArtworkContext`). Its own component, so
+ * typing renders only it, and its children only when the artwork changes.
+ */
+function DocumentArtworkProvider({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  const text = useMarkdownText();
+  const artwork = useDocumentDesignArt(text, active)?.artwork ?? null;
+  return (
+    <ContentArtworkContext.Provider value={active ? artwork : null}>
+      {children}
+    </ContentArtworkContext.Provider>
+  );
+}
+
+/**
  * One Markdown document's content area. `path` is its managed path; `editable` whether the
  * person may write it here; `diagnostics` and `savedText` the head revision's problems and
  * the text they point into. `loading` hides it (the `overlay` says why), as the diagram
@@ -2359,10 +2398,15 @@ export function MarkdownDocumentWorkspace({
   );
   // DG-178: which saved decoration warnings are the client's follows the tenant's pieces.
   const designVersion = useDesignOverrides().version;
+  // DG-569: the saved text's own design artwork, which the server checked its decorations against.
+  const savedArtwork = useDocumentDesignArt(
+    savedText,
+    picture === null && profile === null,
+  )?.artwork;
   const saved = useMemo(
-    () => serverIssues(diagnostics, savedText),
+    () => serverIssues(diagnostics, savedText, savedArtwork),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-    [diagnostics, savedText, designVersion],
+    [diagnostics, savedText, designVersion, savedArtwork],
   );
   // DG-158: which editor Edit shows; an Image asset's descriptor has the source only.
   const { editor, layout } = useEditorPreferences();
@@ -2502,115 +2546,119 @@ export function MarkdownDocumentWorkspace({
               <PreviewReferencesContext.Provider value={preview}>
                 <SinceVisitContext.Provider value={sinceVisit}>
                   <BundlePlaceContext.Provider value={bundle}>
-                    <div
-                      ref={rowRef}
-                      role="region"
-                      aria-label={MARKDOWN_WORKSPACE_LABELS.region}
-                      data-slot="markdown-document-workspace"
-                      data-compare={
-                        layout === "split" && editing && !phone
-                          ? row.docked
-                            ? "docked"
-                            : "alternate"
-                          : undefined
-                      }
-                      data-mode={editing ? "edit" : "view"}
-                      className={cn(
-                        "relative flex min-h-0 min-w-0 flex-1",
-                        (presentation || canvasOnly) && "h-svh",
-                      )}
-                      aria-busy={busy}
-                      data-document-loading={loading || undefined}
+                    <DocumentArtworkProvider
+                      active={picture === null && profile === null && !story}
                     >
                       <div
+                        ref={rowRef}
+                        role="region"
+                        aria-label={MARKDOWN_WORKSPACE_LABELS.region}
+                        data-slot="markdown-document-workspace"
+                        data-compare={
+                          layout === "split" && editing && !phone
+                            ? row.docked
+                              ? "docked"
+                              : "alternate"
+                            : undefined
+                        }
+                        data-mode={editing ? "edit" : "view"}
                         className={cn(
-                          "flex min-h-0 min-w-0 flex-1 transition-none",
-                          loading && "opacity-0",
+                          "relative flex min-h-0 min-w-0 flex-1",
+                          (presentation || canvasOnly) && "h-svh",
                         )}
-                        inert={loading || undefined}
-                        aria-hidden={loading || undefined}
+                        aria-busy={busy}
+                        data-document-loading={loading || undefined}
                       >
-                        {profile && shownProfile ? (
-                          <ProfileContent
-                            profile={profile}
-                            area={shownProfile}
-                            path={path}
-                            editable={editable}
-                            source={source}
-                          />
-                        ) : presentation || canvasOnly ? (
-                          <main
-                            aria-label={MARKDOWN_WORKSPACE_LABELS.preview}
-                            className="relative h-full w-full"
-                          >
-                            <DocumentPreview
-                              list={false}
-                              comments={presentation}
+                        <div
+                          className={cn(
+                            "flex min-h-0 min-w-0 flex-1 transition-none",
+                            loading && "opacity-0",
+                          )}
+                          inert={loading || undefined}
+                          aria-hidden={loading || undefined}
+                        >
+                          {profile && shownProfile ? (
+                            <ProfileContent
+                              profile={profile}
+                              area={shownProfile}
+                              path={path}
+                              editable={editable}
+                              source={source}
                             />
-                            {/* DG-271: a presented document's threads open read-only, as a
+                          ) : presentation || canvasOnly ? (
+                            <main
+                              aria-label={MARKDOWN_WORKSPACE_LABELS.preview}
+                              className="relative h-full w-full"
+                            >
+                              <DocumentPreview
+                                list={false}
+                                comments={presentation}
+                              />
+                              {/* DG-271: a presented document's threads open read-only, as a
                               presented diagram's (DG-218); the canvas-only preview draws none. */}
-                            {presentation && readingOverlay ? (
-                              <CommentsReader />
-                            ) : null}
-                          </main>
-                        ) : (
-                          <EditorHeaderWhenVisual
-                            visual={editing && shownLayout !== "result"}
-                            lead={
-                              sourceShown ? (
-                                <SectionBreadcrumb
+                              {presentation && readingOverlay ? (
+                                <CommentsReader />
+                              ) : null}
+                            </main>
+                          ) : (
+                            <EditorHeaderWhenVisual
+                              visual={editing && shownLayout !== "result"}
+                              lead={
+                                sourceShown ? (
+                                  <SectionBreadcrumb
+                                    path={path}
+                                    name={
+                                      shownDocument?.document.title ||
+                                      MARKDOWN_WORKSPACE_LABELS.region
+                                    }
+                                  />
+                                ) : null
+                              }
+                            >
+                              {story ? (
+                                <StoryArea
                                   path={path}
-                                  name={
-                                    shownDocument?.document.title ||
-                                    MARKDOWN_WORKSPACE_LABELS.region
-                                  }
+                                  editing={editing}
+                                  editable={editable}
+                                  phone={phone}
+                                  source={source}
+                                  layout={shownLayout}
+                                  saved={storySaved}
                                 />
-                              ) : null
-                            }
-                          >
-                            {story ? (
-                              <StoryArea
-                                path={path}
-                                editing={editing}
-                                editable={editable}
-                                phone={phone}
-                                source={source}
-                                layout={shownLayout}
-                                saved={storySaved}
-                              />
-                            ) : (
-                              <SplitArea
-                                editing={editing}
-                                source={source}
-                                layout={shownLayout}
-                              />
-                            )}
-                          </EditorHeaderWhenVisual>
-                        )}
+                              ) : (
+                                <SplitArea
+                                  editing={editing}
+                                  source={source}
+                                  layout={shownLayout}
+                                />
+                              )}
+                            </EditorHeaderWhenVisual>
+                          )}
+                        </div>
+                        {/* The Properties window when no editor pane is open to own it (see the panes). */}
+                        {picture === null &&
+                        profile === null &&
+                        !presentation &&
+                        !canvasOnly &&
+                        !(editing && shownLayout !== "result") ? (
+                          <WorkspaceProperties
+                            readOnly={!editable}
+                            editing={editing}
+                          />
+                        ) : null}
+                        {editing ? (
+                          <PublishedProblems
+                            path={path}
+                            savedIssues={saved}
+                            descriptor={picture !== null || profile !== null}
+                            sourceOnly={picture !== null}
+                            story={story}
+                          />
+                        ) : null}
+                        {overlay}
+                        <FloatingComposer />
                       </div>
-                      {/* The Properties window when no editor pane is open to own it (see the panes). */}
-                      {picture === null &&
-                      profile === null &&
-                      !presentation &&
-                      !canvasOnly &&
-                      !(editing && shownLayout !== "result") ? (
-                        <WorkspaceProperties
-                          readOnly={!editable}
-                          editing={editing}
-                        />
-                      ) : null}
-                      {editing ? (
-                        <PublishedProblems
-                          path={path}
-                          savedIssues={saved}
-                          descriptor={picture !== null || profile !== null}
-                          sourceOnly={picture !== null}
-                          story={story}
-                        />
-                      ) : null}
-                      {overlay}
-                      <FloatingComposer />
-                    </div>
+                    </DocumentArtworkProvider>
                   </BundlePlaceContext.Provider>
                 </SinceVisitContext.Provider>
               </PreviewReferencesContext.Provider>

@@ -24,6 +24,8 @@ import { organizationName } from "../../pack/wording";
 import { useMemo, type ReactElement } from "react";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { useDesignOverrides } from "../../catalog/design-overrides";
+import { ContentArtworkContext } from "../../catalog/content-artwork";
+import type { ContentArtwork } from "../../catalog/design-overrides";
 import {
   DocumentationMarkdown,
   PrintHeadingIdentityContext,
@@ -151,67 +153,74 @@ export function PrintView({
   const drawn = useMemo(() => maskPartHeads(text), [text]);
   // DG-323: the print root carries its theme (paper is light in the Pages view and the PDF).
   const theme = contentThemeRoot("light", design.theme);
+  // DG-569: the body's design pictures resolve through the design's own theme chain first.
+  const artwork =
+    design.theme && "artwork" in design.theme
+      ? (design.theme.artwork as ContentArtwork)
+      : null;
   return (
-    <PrintHeadingIdentityContext.Provider value={true}>
-      <AuthoredContentsContext.Provider value={authoredContents}>
-        <FigureDisplayContext.Provider value={display}>
-          {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
-          <StoryPartPaperContext.Provider value={PaperStoryPart}>
-            <IllustrationPrintContext.Provider value={design.id}>
-              {/* DG-467: the design's default frame for diagram embeds without their own. */}
-              <DiagramFrameDefaultContext.Provider
-                value={design.diagramFrame ?? null}
-              >
-                <div
-                  data-slot="document-print"
-                  data-audience={audience}
-                  data-design={design.id}
-                  data-design-name={design.name ?? design.id}
-                  data-native-lists={design.nativeLists ? "" : undefined}
-                  data-list-markers={
-                    design.variables["--basic-unordered-list-markers"]
-                  }
-                  data-native-contents={
-                    design.nativeContents ||
-                    Object.keys(authoredContents).length > 0
-                      ? ""
-                      : undefined
-                  }
-                  data-atlas-theme={theme["data-atlas-theme"]}
-                  style={theme.style}
-                  // No background of its own: the page paints the paper (`print.css`), and the page
-                  // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
-                  // root hid every decoration except in the margins).
-                  className="flex flex-col text-foreground"
+    <ContentArtworkContext.Provider value={artwork}>
+      <PrintHeadingIdentityContext.Provider value={true}>
+        <AuthoredContentsContext.Provider value={authoredContents}>
+          <FigureDisplayContext.Provider value={display}>
+            {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
+            <StoryPartPaperContext.Provider value={PaperStoryPart}>
+              <IllustrationPrintContext.Provider value={design.id}>
+                {/* DG-467: the design's default frame for diagram embeds without their own. */}
+                <DiagramFrameDefaultContext.Provider
+                  value={design.diagramFrame ?? null}
                 >
-                  <Cover
-                    fields={cover}
-                    placements={design.placements}
-                    logo={design.logo}
-                  />
-                  {design.contents ? (
-                    <PrintContents
-                      entries={contents}
-                      native={design.nativeContents}
-                    />
-                  ) : null}
-                  <article
-                    data-slot="document-print-body"
-                    className="flex min-w-0 flex-col gap-4"
+                  <div
+                    data-slot="document-print"
+                    data-audience={audience}
+                    data-design={design.id}
+                    data-design-name={design.name ?? design.id}
+                    data-native-lists={design.nativeLists ? "" : undefined}
+                    data-list-markers={
+                      design.variables["--basic-unordered-list-markers"]
+                    }
+                    data-native-contents={
+                      design.nativeContents ||
+                      Object.keys(authoredContents).length > 0
+                        ? ""
+                        : undefined
+                    }
+                    data-atlas-theme={theme["data-atlas-theme"]}
+                    style={theme.style}
+                    // No background of its own: the page paints the paper (`print.css`), and the page
+                    // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
+                    // root hid every decoration except in the margins).
+                    className="flex flex-col text-foreground"
                   >
-                    <DocumentationMarkdown
-                      text={drawn}
-                      extensions={extensions}
-                      variant="document"
+                    <Cover
+                      fields={cover}
+                      placements={design.placements}
+                      logo={design.logo}
                     />
-                  </article>
-                </div>
-              </DiagramFrameDefaultContext.Provider>
-            </IllustrationPrintContext.Provider>
-          </StoryPartPaperContext.Provider>
-        </FigureDisplayContext.Provider>
-      </AuthoredContentsContext.Provider>
-    </PrintHeadingIdentityContext.Provider>
+                    {design.contents ? (
+                      <PrintContents
+                        entries={contents}
+                        native={design.nativeContents}
+                      />
+                    ) : null}
+                    <article
+                      data-slot="document-print-body"
+                      className="flex min-w-0 flex-col gap-4"
+                    >
+                      <DocumentationMarkdown
+                        text={drawn}
+                        extensions={extensions}
+                        variant="document"
+                      />
+                    </article>
+                  </div>
+                </DiagramFrameDefaultContext.Provider>
+              </IllustrationPrintContext.Provider>
+            </StoryPartPaperContext.Provider>
+          </FigureDisplayContext.Provider>
+        </AuthoredContentsContext.Provider>
+      </PrintHeadingIdentityContext.Provider>
+    </ContentArtworkContext.Provider>
   );
 }
 

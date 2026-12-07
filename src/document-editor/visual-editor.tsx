@@ -92,6 +92,7 @@ import {
 } from "../links/link-navigation";
 import { gridAt } from "./engine/structure";
 import { Copy, ExternalLink, Unlink } from "lucide-react";
+import { useContentArtwork } from "../catalog/content-artwork";
 import { useDesignOverrides } from "../catalog/design-overrides";
 import { createPortal } from "react-dom";
 import { FixedToolbar } from "./toolbar/fixed-toolbar";
@@ -591,9 +592,14 @@ function Surface({
 
   // DG-178: the Insert menu lists the current design pieces, so it is built again when an
   // administrator adds or retires one.
+  // DG-569: and with the pieces of the document's own design.
   const designVersion = useDesignOverrides().version;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-  const groups = useMemo(() => documentToolGroups(), [designVersion]);
+  const ownArtwork = useContentArtwork();
+  const groups = useMemo(
+    () => documentToolGroups(ownArtwork),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
+    [designVersion, ownArtwork],
+  );
   // DG-161: the media editor, opened by its tool for the selected picture or figure.
   // DG-194: the node toolbar's Replace opens it on its Replace step, its Caption on the empty
   // caption field.

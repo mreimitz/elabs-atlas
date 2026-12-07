@@ -212,7 +212,9 @@ test("DG-323: the DG-178 changes fold into the default theme; the tables freeze 
       throw new IdentityError("identity-unavailable");
     },
   };
+  const logs = [];
   const composed = composeManagedServices({
+    logger: (entry) => logs.push(entry),
     services: {
       store: null,
       identity: { ...configInput, ...long },
@@ -340,6 +342,10 @@ test("DG-323: the DG-178 changes fold into the default theme; the tables freeze 
   }
   assert.equal((await get(null, "/api/catalog/design")).status, 401);
   await bothEffects("before the fold");
+  // DG-569: a frozen picture belongs to its slug; its hash under another slug is not found.
+  const artAt = (slug, hash) =>
+    get(bob, `/api/catalog/design-art/${slug}/${hash}.svg`);
+  assert.equal((await artAt(RETIRED, REVISION)).status, 404);
 
   // DG-338: the design state is version first. Every input moves the tenant's design
   // generation to a value never seen before; the tag stays the SHA-256 of the state's JSON, so
@@ -689,6 +695,37 @@ test("DG-323: the DG-178 changes fold into the default theme; the tables freeze 
     again.design.entries.some((e) => e.name === `design/${RETIRED}`),
     "the theme brought it back",
   );
+
+  // DG-569: the fold names the frozen picture by its hash and copies no bytes, so the picture
+  // still answers under its own slug only.
+  assert.equal((await artAt(RETIRED, REVISION)).status, 404);
+  const own = await artAt(REPLACED, REVISION);
+  assert.equal(own.status, 200, own.body);
+  assert.deepEqual(own.raw, RED);
+  // A frozen row whose bytes are not its hash's (the database checks only the hash's shape)
+  // is never served, and one log line names it. Written past the freeze in this test only.
+  const mismatched = "c".repeat(64);
+  const raw = new pg.Client({ connectionString: url.href });
+  await raw.connect();
+  try {
+    await raw.query("BEGIN");
+    await raw.query("SET LOCAL session_replication_role = replica");
+    await raw.query(
+      "INSERT INTO hosted_design_art(id,tenant_id,slug,media_type,image_bytes,revision,undoes,actor_id) VALUES($1,$2,$3,'image/svg+xml',$4,$5,NULL,$6)",
+      [randomUUID(), tenantId, REPLACED, RED, mismatched, formerAdmin],
+    );
+    await raw.query("COMMIT");
+  } finally {
+    await raw.end();
+  }
+  const mismatches = () =>
+    logs.filter((entry) => entry.event === "design-art-mismatch");
+  assert.deepEqual(mismatches(), []);
+  assert.equal((await artAt(REPLACED, mismatched)).status, 404);
+  assert.deepEqual(mismatches(), [
+    { event: "design-art-mismatch", slug: REPLACED, expected: mismatched },
+  ]);
+  assert.equal((await artAt(REPLACED, REVISION)).status, 200);
 });
 
 /** A theme text a person would publish next: another version, without the fold's changes. */

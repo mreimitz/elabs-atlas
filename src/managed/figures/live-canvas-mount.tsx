@@ -30,6 +30,7 @@ import { ReactFlowProvider } from "../../compat/flow";
 import { LiveCanvas } from "../../panes/live-view";
 import { VisualLiveCanvas } from "../../visual/visual-live-canvas";
 import { appThemes, themeName } from "../../themes/app-theme";
+import { ContentArtworkContext } from "../../catalog/content-artwork";
 import type { LiveEmbedSource } from "../../story-player/slide/slide-embed-figures";
 import type { LiveEmbedMount } from "../../story-player/slide/slide-live-embed";
 import {
@@ -145,25 +146,27 @@ export function mountLiveCanvas(
       attributeTarget={box}
     >
       <div className="relative h-full w-full bg-canvas text-foreground">
-        <ReactFlowProvider>
-          {inputs.visual ? (
-            <VisualLiveCanvas
-              ast={inputs.visual.ast}
-              sources={inputs.visual.sources}
-              headingLevel={2}
-              show="elements"
-              interactive
-            />
-          ) : (
-            <LiveCanvas
-              compiled={inputs.compiled}
-              headingLevel={2}
-              picture
-              show="elements"
-              interactive
-            />
-          )}
-        </ReactFlowProvider>
+        <ContentArtworkContext.Provider value={live.artwork}>
+          <ReactFlowProvider>
+            {inputs.visual ? (
+              <VisualLiveCanvas
+                ast={inputs.visual.ast}
+                sources={inputs.visual.sources}
+                headingLevel={2}
+                show="elements"
+                interactive
+              />
+            ) : (
+              <LiveCanvas
+                compiled={inputs.compiled}
+                headingLevel={2}
+                picture
+                show="elements"
+                interactive
+              />
+            )}
+          </ReactFlowProvider>
+        </ContentArtworkContext.Provider>
       </div>
     </ThemeProvider>,
   );

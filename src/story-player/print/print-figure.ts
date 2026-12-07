@@ -9,12 +9,14 @@
  * - Lens: the scene's authored lens; a part with no visual lens is drawn in its technical one.
  * - Theme: light, the paper's (the print page is light whatever the app's theme).
  * - Audience: internal, as the presenter's pictures.
+ * - Design pictures (DG-569): the story design's, as the scene's canvas draws them.
  * - The figure is held (`hold`) until `release`, so the cache never revokes a URL a sheet shows.
  * - A picture or a story that cannot be read leaves that half out (null picture, no steps); the
  *   sheet then keeps the adapter's text.
  */
 import type {
   Figure,
+  FigureArtwork,
   FigureLens,
   FigurePart,
   FigureRequest,
@@ -35,6 +37,8 @@ export interface PrintFigureDeps {
   render(request: FigureRequest, signal?: AbortSignal): Promise<Figure>;
   story(part: FigurePart, signal?: AbortSignal): Promise<FigureStory>;
   hold(figure: Figure): () => void;
+  /** DG-569: the artwork of the design of the story that owns `scene`; absent or null: none. */
+  artwork?(scene: AdapterScene, signal?: AbortSignal): Promise<FigureArtwork>;
 }
 
 const isAbort = (error: unknown) =>
@@ -57,9 +61,23 @@ export async function printFigure(
     revisionId: scene.revisionId,
     publicationId: scene.publicationId ?? null,
   };
+  const artwork = await Promise.resolve(deps.artwork?.(scene, signal)).catch(
+    (error: unknown) => {
+      if (isAbort(error) || signal?.aborted) throw error;
+      return null;
+    },
+  );
   const draw = async (asked: FigureLens): Promise<Figure | null> => {
     try {
-      return await deps.render({ part, lens: asked, theme: "light" }, signal);
+      return await deps.render(
+        {
+          part,
+          lens: asked,
+          theme: "light",
+          ...(artwork ? { artwork } : {}),
+        },
+        signal,
+      );
     } catch (error) {
       if (isAbort(error) || signal?.aborted) throw error;
       // A part with no visual lens (or one that fails in it) is drawn in its technical one.

@@ -25,6 +25,7 @@ import {
   figureStory,
   renderFigure,
 } from "../../managed/figures/render-figure";
+import { themeArtwork } from "../../managed/figures/figure-renderer";
 import { printFigure } from "./print-figure";
 import {
   clearRenderState,
@@ -72,6 +73,8 @@ export function printSources(sources: SceneSources): PrintSources {
           render: renderFigure,
           story: (part, abort) => figureStory(part, abort),
           hold: (figure) => figureRenderer().hold(figure),
+          artwork: async (asked, abort) =>
+            themeArtwork((await sources.canvas(asked, abort)).contentTheme),
         },
         signal,
       ),

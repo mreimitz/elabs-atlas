@@ -42,6 +42,8 @@
 import { createElement, type ReactNode } from "react";
 import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import { ContentThemeScope } from "../../themes/content-theme-context";
+import { ContentArtworkContext } from "../../catalog/content-artwork";
+import { themeArtwork } from "../../managed/figures/figure-renderer";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -255,7 +257,12 @@ function CanvasSceneView(props: {
     },
     createElement(ContentThemeScope, {
       theme: props.contentTheme,
-      children: createElement(CanvasPane, { storyScene: props.context }),
+      // DG-569: the scene's `design/<slug>` pictures come from the story's design first.
+      children: createElement(
+        ContentArtworkContext.Provider,
+        { value: themeArtwork(props.contentTheme) },
+        createElement(CanvasPane, { storyScene: props.context }),
+      ),
     }),
     props.ready
       ? null

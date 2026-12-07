@@ -5,6 +5,7 @@
  * identity across renders.
  */
 import { cn } from "@elabs-ai/components-ui";
+import { useContentArtwork } from "../../catalog/content-artwork";
 import { designPictureUrl } from "../../catalog/design-overrides";
 import type { ToolIcon, ToolIconProps } from "./tools";
 
@@ -18,6 +19,8 @@ export function DesignPieceIcon(
   let icon = icons.get(key);
   if (!icon) {
     icon = function PieceIcon({ className }: ToolIconProps) {
+      // DG-569: the picture of the document's own design first.
+      const own = useContentArtwork();
       return (
         <span
           aria-hidden
@@ -30,7 +33,7 @@ export function DesignPieceIcon(
           )}
         >
           <img
-            src={designPictureUrl(slug)}
+            src={designPictureUrl(slug, own)}
             alt=""
             draggable={false}
             className="h-full w-full object-contain"

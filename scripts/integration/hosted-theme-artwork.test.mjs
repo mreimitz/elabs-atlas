@@ -2,12 +2,19 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
 import YAML from "yaml";
+import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
+import { foldDesignArtwork } from "../../server/managed/design-fold.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
+import { createRenderGrants } from "../../server/managed/render-grant.mjs";
+import { createStoryExports } from "../../server/managed/story-exports.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import {
+  NAME,
   assertError,
   call,
   templateWorld,
@@ -133,7 +140,20 @@ async function artworkWorld(t) {
       requestId: randomUUID(),
     });
   };
-  return { ...w, erin, theo, nick, theme, upload, read, save };
+  return {
+    ...w,
+    erin,
+    theo,
+    nick,
+    theme,
+    upload,
+    read,
+    save,
+    folders,
+    reads,
+    sections,
+    selection,
+  };
 }
 
 test("the theme's editor uploads a picture once; the same bytes answer the same hash", async (t) => {
@@ -287,6 +307,14 @@ test("the design-art path serves a stored picture under its own type only, same-
     got.headers["cache-control"],
     "private, max-age=31536000, immutable",
   );
+  // DG-569: the hash decides, not the slug: another slug answers the same bytes.
+  const elsewhere = await call(
+    w.port,
+    `/api/catalog/design-art/streak-light/${hash}.svg`,
+    { headers: w.headers(w.nick) },
+  );
+  assert.equal(elsewhere.status, 200, elsewhere.body);
+  assert.equal(elsewhere.body, SVG.toString());
   // An SVG asked for as a PNG, and a hash the tenant does not hold, are not found.
   assertError(await art(w.nick, `${hash}.png`), 404, "not-found");
   assertError(await art(w.nick, `${"0".repeat(64)}.svg`), 404, "not-found");
@@ -406,4 +434,449 @@ test("a private draft naming an unknown picture saves invalid and is never publi
   });
   assertError(await w.approve(w.theo, submitted), 404, "not-found");
   assert.equal((await w.record(w.theme.id)).publicationId, theme.publicationId);
+});
+
+/**
+ * DG-569: a picture resolves through the theme chain of the design that names it first, then the
+ * tenant default theme, then the release. Theme B is the design's own theme (a story design and a
+ * document design name it), theme A becomes the tenant default. Theme B replaces streak-light,
+ * adds b-mark and retires streak-left; theme A replaces streak-light and adds a-mark. The story
+ * contract (what the story player draws from and what the story PDF's grant is built from) and a
+ * document's saved diagnostics (what the editor, the paged view and the server PDF flag) follow
+ * that order after the default switches from theme B to theme A.
+ */
+test("DG-569: content on theme B keeps theme B's pictures when the default switches to theme A", async (t) => {
+  const w = await artworkWorld(t);
+  const picture = (fill) =>
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${fill}"/></svg>`,
+    );
+  const stored = async (bytes) => {
+    const up = await w.upload(w.theo, w.theme.id, { data: dataUrl(bytes) });
+    assert.equal(up.status, 200, up.body);
+    return up.json.image;
+  };
+  const streakA = await stored(picture("#aa0000")),
+    markA = await stored(picture("#aa00aa")),
+    streakB = await stored(picture("#0000bb")),
+    markB = await stored(picture("#00bbbb"));
+  // Theo also owns Document designs, beside the administrator.
+  const documentsId = w.sections["design-documents"].id;
+  await w.folders.setGrants({
+    actor: w.erin.actor,
+    folderId: documentsId,
+    input: {
+      accessMode: "inherited",
+      owners: [w.erin, w.theo].map(w.selection),
+      grants: [w.erin, w.theo].map((who) => ({
+        principal: w.selection(who),
+        role: "folder-owner",
+      })),
+    },
+    ifMatch: (
+      await w.reads.folder({ actor: w.erin.actor, folderId: documentsId })
+    ).etag,
+    requestId: randomUUID(),
+  });
+  const published = async (folderId, kind, title, manifest) => {
+    const doc = (
+      await w.content.createDesign({
+        actor: w.theo.actor,
+        folderId,
+        title,
+        manifest,
+        kind,
+        requestId: randomUUID(),
+      })
+    ).value;
+    const approved = await w.approve(w.theo, await w.propose(w.theo, doc.id));
+    assert.equal(approved.status, 201, approved.body);
+    return doc;
+  };
+  const themesId = w.sections["design-themes"].id;
+  const themeText = (name, label, artwork) =>
+    YAML.stringify({ ...THEME, theme: name, label, version: "1.0.0", artwork });
+  await published(
+    themesId,
+    "theme",
+    "Theme A",
+    themeText("theme-a", "Theme A", {
+      "streak-light": { image: streakA, format: "svg" },
+      "a-mark": { image: markA, format: "svg", label: "A mark" },
+    }),
+  );
+  await published(
+    themesId,
+    "theme",
+    "Theme B",
+    themeText("theme-b", "Theme B", {
+      "streak-light": { image: streakB, format: "svg" },
+      "b-mark": { image: markB, format: "svg", label: "B mark" },
+      "streak-left": null,
+    }),
+  );
+  const designB = readFileSync(
+    new URL(
+      "../../tests/fixtures/design/whitepaper.document-design.yaml",
+      import.meta.url,
+    ),
+    "utf8",
+  )
+    .replace(/^design: .*$/m, "design: design-b")
+    .replace(/^theme: .*$/m, "theme: theme-b")
+    .replace(/^theme-version: .*\n/m, "");
+  await published(documentsId, "document-design", "Design B", designB);
+  // The story design names theme B too.
+  const template = await w.createTemplate(
+    w.author,
+    "Story design B",
+    w.manifest("1.0.0", (m) => {
+      m.theme = "theme-b";
+    }),
+  );
+  const templateApproved = await w.publish(template.id);
+  assert.equal(templateApproved.status, 201, templateApproved.body);
+
+  const defaults = createDesignDefaultServices({
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const setDefaultTheme = (name) =>
+    defaults.setDefault({
+      actor: w.erin.actor,
+      input: { kind: "theme", name },
+      requestId: randomUUID(),
+    });
+  await setDefaultTheme("theme-b");
+  // The tenant's design pieces now come from its default theme (the starter run's fold marker).
+  const fold = await foldDesignArtwork({
+    store: w.store,
+    tenantId,
+    administratorEvidence: w.administratorEvidence,
+    actor: w.erin.actor,
+  });
+  assert.ok(["nothing", "folded"].includes(fold.result), fold.result);
+
+  // A document on design B naming theme B's added piece and the piece theme B retires.
+  const body = (n) =>
+    `---\ntitle: Report\ndesign: design-b\n---\n\n# Report ${n}\n\n::decoration{ref=design/b-mark}\n\n::decoration{ref=design/streak-left}\n`;
+  const doc = (
+    await w.content.create({
+      actor: w.author.actor,
+      input: {
+        folderId: w.brand.id,
+        title: "Report",
+        kind: "doc",
+        yaml: body(1),
+        schemaVersion: "1",
+        dependencySelections: [],
+      },
+      requestId: randomUUID(),
+    })
+  ).value;
+  /** The `bad-ref` decorations of the document's head revision, by the slug they name. */
+  const flagged = async () => {
+    const head = (
+      await w.db.query(
+        "SELECT r.diagnostics, convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+        [doc.id],
+      )
+    ).rows[0];
+    return (head.diagnostics ?? [])
+      .filter((d) => d.code === "bad-ref")
+      .map((d) =>
+        Array.isArray(d.range)
+          ? head.text.slice(d.range[0], d.range[1])
+          : JSON.stringify(d),
+      );
+  };
+  const contractArtwork = async () => {
+    const served = await w.get(
+      w.author,
+      `/api/v1/story-contract?template=${NAME}`,
+    );
+    assert.equal(served.status, 200, served.body);
+    return served.json.theme.effective.artwork;
+  };
+
+  // The default switches from theme B to theme A; the document is saved again under it.
+  await setDefaultTheme("theme-a");
+  await w.save(w.author, doc.id, body(2));
+  // Theme B's added piece is known; the piece theme B retires is flagged, though theme A has it.
+  assert.deepEqual(await flagged(), ["design/streak-left"]);
+
+  // The story's pictures: theme B's first, then theme A's for what theme B does not set.
+  const artwork = await contractArtwork();
+  assert.equal(artwork["streak-light"]?.image, streakB, "theme B's picture");
+  assert.equal(artwork["b-mark"]?.image, markB);
+  assert.equal(artwork["streak-left"], null, "theme B retires it");
+  assert.equal(
+    artwork["a-mark"]?.image,
+    markA,
+    "a piece theme B lacks falls back to default theme A",
+  );
+  assert.ok(
+    !Object.values(artwork).some((piece) => piece?.image === streakA),
+    "never theme A's picture for a piece theme B sets",
+  );
+
+  // The story PDF's grant carries exactly those pictures. A stored picture no theme uses and
+  // another tenant's picture stay closed, though the story's diagram writes both hashes.
+  const loose = (await stored(picture("#00aa00"))).slice(7);
+  const foreignBytes = picture("#654321");
+  await w.store.transaction((tx) =>
+    tx.themeArtwork.put({
+      tenantId: randomUUID(),
+      mediaType: "image/svg+xml",
+      bytes: foreignBytes,
+      actorId: w.theo.actor.id,
+      requestId: "other-tenant",
+    }),
+  );
+  const foreign = sha(foreignBytes);
+  const written = [loose, foreign]
+    .map((hash) => `sha256:${hash} /api/catalog/design-art/mark/${hash}.svg`)
+    .join(" ");
+  const diagram = (
+    await w.content.create({
+      actor: w.author.actor,
+      input: {
+        folderId: w.brand.id,
+        title: "Hashes",
+        kind: "diagram",
+        yaml: YAML.stringify({
+          diagram: "1",
+          title: "Hashes",
+          description: written,
+          nodes: [{ id: "a", type: "service", label: written }],
+        }),
+        schemaVersion: "1",
+        dependencySelections: [],
+      },
+      requestId: randomUUID(),
+    })
+  ).value;
+  const diagramApproved = await w.publish(diagram.id);
+  assert.equal(diagramApproved.status, 201, diagramApproved.body);
+  const story = await w.presentation(
+    w.author,
+    w.brand.id,
+    "Pictures",
+    `---\nkind: customer-pitch\ntemplate: ${NAME}\ntitle: Pictures\ncustomer: Example\n---\n\n--- {#s-a layout=title-content}\n# Pictures\n\n::diagram{ref="ws/${diagram.id}"}\n`,
+  );
+  const storyApproved = await w.publish(story.id);
+  assert.equal(storyApproved.status, 201, storyApproved.body);
+  // As every sign-in stores it: a grant admits only the groups its session holds.
+  await w.db.query(
+    "UPDATE sessions SET eligibility_checked_at=now(),eligibility_identity_version='1',eligibility_group_ids='[]' WHERE id=$1",
+    [w.author.actor.sessionId],
+  );
+  const origin = "https://atlas.example.test";
+  const renderGrants = createRenderGrants({
+    keys: [{ id: "k1", key: Buffer.alloc(32, 7) }],
+    tenantId,
+    origin,
+    store: w.store,
+  });
+  const answers = new Map();
+  const drawn = new Error("the job's reads are checked; nothing is drawn");
+  const exports = createStoryExports({
+    manifests: w.dependencies.storyManifests,
+    presentationContracts: w.dependencies.presentationContracts,
+    renderGrants,
+    records: {},
+    renderService: {
+      run: async ({ grant }) => {
+        for (const hash of [streakB, markB, markA, streakA, loose, foreign].map(
+          (image) => image.replace("sha256:", ""),
+        ))
+          for (const target of [
+            `/api/v1/theme-artwork?image=sha256:${hash}`,
+            `/api/catalog/design-art/streak-light/${hash}.svg`,
+          ])
+            answers.set(
+              target,
+              await renderGrants
+                .verify({
+                  grant,
+                  method: "GET",
+                  target,
+                  host: new URL(origin).host,
+                })
+                .then(
+                  () => 200,
+                  (error) => error.status,
+                ),
+            );
+        throw drawn;
+      },
+    },
+  });
+  await assert.rejects(
+    exports.thumbnail({
+      actor: w.author.actor,
+      storyId: story.id,
+      scene: "s-a",
+      width: 480,
+    }),
+  );
+  const statusOf = (image) =>
+    [...answers]
+      .filter(([target]) => target.includes(image.replace("sha256:", "")))
+      .map(([, status]) => status);
+  for (const [image, label] of [
+    [streakB, "theme B's streak"],
+    [markB, "theme B's mark"],
+    [markA, "default theme A's mark"],
+  ])
+    assert.deepEqual(statusOf(image), [200, 200], label);
+  for (const [image, label] of [
+    [streakA, "theme A's streak, which theme B replaces"],
+    [loose, "a stored picture only the diagram's text names"],
+    [foreign, "another tenant's picture the diagram's text names"],
+  ])
+    assert.deepEqual(statusOf(image), [403, 403], label);
+});
+
+test("DG-569: a slide and a document page draw a folded DG-178 picture their own theme does not set", async (t) => {
+  const w = await artworkWorld(t);
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const load = async (path) =>
+    (
+      await runnerImport(`${root}${path}`, {
+        root,
+        configFile: false,
+        logLevel: "error",
+      })
+    ).module;
+  const { storyArtworkUrl } = await load("src/managed/story-artwork.ts");
+  const { documentThemeArtSources } = await load(
+    "src/managed/document-export/theme-art-sources.ts",
+  );
+  const picture = (fill) =>
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${fill}"/></svg>`,
+    );
+  // Rows as DG-178 wrote them: the tables are frozen (schema 82), so the triggers are off here.
+  const plant = async (sql, values) => {
+    await w.db.query("BEGIN");
+    await w.db.query("SET LOCAL session_replication_role = replica");
+    await w.db.query(sql, values);
+    await w.db.query("COMMIT");
+  };
+  const plantArt = (
+    slug,
+    bytes,
+    { tenant = tenantId, hash = sha(bytes) } = {},
+  ) =>
+    plant(
+      "INSERT INTO hosted_design_art(id,tenant_id,slug,media_type,image_bytes,revision,undoes,actor_id) VALUES($1,$2,$3,'image/svg+xml',$4,$5,NULL,$6)",
+      [randomUUID(), tenant, slug, bytes, hash, w.erin.actor.id],
+    );
+  const published = async (name) => {
+    const doc = (
+      await w.content.createDesign({
+        actor: w.theo.actor,
+        folderId: w.sections["design-themes"].id,
+        title: name,
+        manifest: YAML.stringify({
+          ...THEME,
+          theme: name,
+          label: name,
+          version: "1.0.0",
+          artwork: {},
+        }),
+        kind: "theme",
+        requestId: randomUUID(),
+      })
+    ).value;
+    const approved = await w.approve(w.theo, await w.propose(w.theo, doc.id));
+    assert.equal(approved.status, 201, approved.body);
+  };
+  await published("theme-a");
+  await published("theme-b");
+  await createDesignDefaultServices({
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  }).setDefault({
+    actor: w.erin.actor,
+    input: { kind: "theme", name: "theme-a" },
+    requestId: randomUUID(),
+  });
+  const older = picture("#aa5500");
+  await plantArt("streak-light", older);
+  const fold = await foldDesignArtwork({
+    store: w.store,
+    tenantId,
+    administratorEvidence: w.administratorEvidence,
+    actor: w.erin.actor,
+  });
+  assert.equal(fold.result, "folded");
+  const template = await w.createTemplate(
+    w.author,
+    "Story design B",
+    w.manifest("1.0.0", (m) => {
+      m.theme = "theme-b";
+    }),
+  );
+  const approved = await w.publish(template.id);
+  assert.equal(approved.status, 201, approved.body);
+
+  const served = await w.get(
+    w.author,
+    `/api/v1/story-contract?template=${NAME}`,
+  );
+  assert.equal(served.status, 200, served.body);
+  const theme = served.json.theme.effective;
+  assert.equal(
+    theme.artwork["streak-light"]?.image,
+    `sha256:${sha(older)}`,
+    "theme B lacks the piece, so the default theme's folded picture answers",
+  );
+  // The fold copied no bytes: only the frozen table holds the picture.
+  const copies = await w.db.query(
+    "SELECT count(*)::int AS n FROM theme_artwork WHERE content_hash=$1",
+    [sha(older)],
+  );
+  assert.equal(copies.rows[0].n, 0);
+  // The very addresses a slide and a document page ask for.
+  for (const [address, label] of [
+    [storyArtworkUrl("design/streak-light", theme), "slide"],
+    [documentThemeArtSources(theme)["design/streak-light"], "document page"],
+  ]) {
+    const got = await call(w.port, address, { headers: w.headers(w.nick) });
+    assert.equal(got.status, 200, `${label}: ${address} ${got.body}`);
+    assert.equal(got.body, older.toString(), label);
+    assert.equal(got.headers["content-type"], "image/svg+xml");
+    assert.match(got.headers["content-security-policy"], /sandbox/);
+  }
+
+  // A piece DG-178 added keeps its picture in the other frozen table.
+  const added = picture("#0055aa");
+  await plant(
+    "INSERT INTO hosted_design_pieces(id,tenant_id,slug,entry,media_type,image_bytes,revision,undoes,actor_id) VALUES($1,$2,'added-piece',$3::jsonb,'image/svg+xml',$4,$5,NULL,$6)",
+    [
+      randomUUID(),
+      tenantId,
+      JSON.stringify({ label: "Added piece" }),
+      added,
+      sha(added),
+      w.erin.actor.id,
+    ],
+  );
+  const piece = await w.read(w.nick, `sha256:${sha(added)}`);
+  assert.equal(piece.status, 200, piece.body);
+  assert.equal(piece.body, added.toString());
+
+  // The hash must name the bytes, and another tenant's frozen picture stays closed.
+  const claimed = sha(picture("#111111"));
+  await plantArt("streak-left", picture("#222222"), { hash: claimed });
+  assertError(await w.read(w.nick, `sha256:${claimed}`), 404, "not-found");
+  const foreign = picture("#333333");
+  await plantArt("streak-left", foreign, { tenant: randomUUID() });
+  assertError(await w.read(w.nick, `sha256:${sha(foreign)}`), 404, "not-found");
 });

@@ -12,6 +12,7 @@ import {
   type ConvertedIcon,
 } from "../../illustration/kit/icon-core.mjs";
 import { artUrl, fetchSvgText } from "../../illustration/inline";
+import type { OwnArtwork } from "../../managed/document-export/designs/page-art";
 import { drawingPalette } from "../../themes/drawing-palette.mjs";
 import { libraryImage, resolveIcon } from "../../icons/icon-library";
 import { ICON_INDEX } from "../../icons/register-packs";
@@ -66,14 +67,18 @@ async function loadAll(
   return out;
 }
 
-/** Every icon and art drawing a figure names, loaded and converted (missing ones left out). */
+/**
+ * Every icon and art drawing a figure names, loaded and converted (missing ones left out).
+ * DG-569: `own`, the artwork of the content's own design, resolves `design/<slug>` art first.
+ */
 export async function loadFigureMarks(
   icons: readonly string[],
   arts: readonly string[],
+  own?: OwnArtwork,
 ): Promise<FigureMarks> {
   const [i, a] = await Promise.all([
     loadAll(icons, figureIconUrl),
-    loadAll(arts, (ref) => artUrl(ref)),
+    loadAll(arts, (ref) => artUrl(ref, own)),
   ]);
   return { icons: i, arts: a };
 }

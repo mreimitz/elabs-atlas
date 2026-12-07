@@ -216,8 +216,12 @@ interface TrackMeasure {
   ticks: number[];
 }
 
+/**
+ * An element's width in its own layout, where `left` applies. Not its box on the screen: a story
+ * slide scales the whole chart, and the paged view zooms it. Fractional, unlike `offsetWidth`.
+ */
 const widthOf = (element: Element | null | undefined) =>
-  element ? element.getBoundingClientRect().width : 0;
+  element ? parseFloat(getComputedStyle(element).width) || 0 : 0;
 
 /**
  * Measures the track and its labels, again whenever any of them changes size (a web font

@@ -9,9 +9,13 @@
  * chart revision (a new subheader). The story's pinned view still names the first chart
  * revision, and the story's bar shows the stale-pin notice with Update pins; Update pins saves
  * the story again, the notice is gone and the new story revision pins the chart's new revision.
+ *
+ * A key-figure card with a threshold track on a slide: the slide scales the whole card, and
+ * each label under the track still stands at its own zone.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { CHART_CARD_STARTERS } from "../../../src/spec/chart-card-starters.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 
 /** The headline the default starter (`chart-only`) draws. */
@@ -229,4 +233,134 @@ export async function runChartStoryWalk(
   );
   await play();
   await drawn("after Update pins, the player:", NEW_SUBHEADER);
+
+  await runTrackCard(origin, {
+    author,
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+    stamp,
+  });
+}
+
+/** The labels under a card's track stand at their zones on a slide, which scales the card. */
+async function runTrackCard(
+  origin,
+  { author, who, api, check, verify, shot, folder, stamp },
+) {
+  const card = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Slide card ${stamp}`,
+    kind: "chart",
+    yaml: CHART_CARD_STARTERS["status-threshold"],
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const title = `Card story ${stamp}`;
+  const story = await api(author, "POST", "/api/v1/stories", {
+    folderId: folder.body?.id,
+    title,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${title}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-card]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${title}`,
+      "",
+      "--- {#s-card layout=title-content}",
+      "# On time this week",
+      `::chart-asset{ref=ws/${card.body?.id} caption="On time"}`,
+      "",
+    ].join("\n"),
+  });
+  check(
+    `Setup: ${who} saves a card with a threshold track and a story that places it`,
+    card.status === 201 && story.status === 201,
+    `${card.status} ${story.status} ${JSON.stringify(story.body ?? "").slice(0, 400)}`,
+  );
+  // A low window draws the slide well below its own size; at the walk's usual window the slide
+  // is almost unscaled and a label measured on the screen is only a few pixels off.
+  const viewport = author.viewportSize();
+  await author.setViewportSize({ width: 1440, height: 640 });
+  await author.goto(`${origin}/#story/${story.body?.id}/s-card`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  const box = author.locator(
+    '[data-slot="slide-scene"][data-scene="s-card"] [data-slot="slide-chart"]',
+  );
+  /** The track, its zones and its labels as drawn on the screen, and the card's scale there. */
+  const read = () =>
+    box.evaluate((node) => {
+      const span = (element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right, centre: (left + right) / 2 };
+      };
+      const zones = [...node.querySelectorAll("[data-zone]")];
+      const track = span(zones[0].parentElement);
+      return {
+        scale: node.getBoundingClientRect().width / node.offsetWidth,
+        track,
+        labels: zones.map((zone) => {
+          const label = node.querySelector(
+            `[data-zone-label="${zone.dataset.zone}"]`,
+          );
+          return {
+            key: zone.dataset.zone,
+            shown: !label.hasAttribute("data-dropped"),
+            zone: span(zone),
+            label: span(label),
+          };
+        }),
+      };
+    });
+  await verify(
+    `${who}: on a slide each label under a card's track stands at its zone`,
+    async () => {
+      await expect(box.locator("[data-zone]")).toHaveCount(3, {
+        timeout: 60000,
+      });
+      await expect(async () => {
+        const { scale, track, labels } = await read();
+        const seen = JSON.stringify({ scale, track, labels });
+        // Unscaled, the check would prove nothing.
+        expect(Math.abs(scale - 1), seen).toBeGreaterThan(0.05);
+        const shown = labels.filter((item) => item.shown);
+        expect(shown.length, seen).toBeGreaterThan(0);
+        for (const { zone, label } of shown) {
+          expect(label.left, seen).toBeGreaterThanOrEqual(track.left - 1);
+          expect(label.right, seen).toBeLessThanOrEqual(track.right + 1);
+          // The placement rule: over the zone's centre, or with its own centre in the zone.
+          const covers =
+            label.left <= zone.centre + 1 && label.right >= zone.centre - 1;
+          const inside =
+            label.centre >= zone.left - 1 && label.centre <= zone.right + 1;
+          expect(covers || inside, seen).toBe(true);
+        }
+        // A label with room on both sides is centred under its zone.
+        const widest = shown.reduce((a, b) =>
+          b.zone.right - b.zone.left > a.zone.right - a.zone.left ? b : a,
+        );
+        expect(
+          Math.abs(widest.label.centre - widest.zone.centre),
+          seen,
+        ).toBeLessThanOrEqual(2);
+      }).toPass({ timeout: 15000 });
+    },
+  );
+  await shot(author, "chart-story-track-card");
+  if (viewport) await author.setViewportSize(viewport);
 }

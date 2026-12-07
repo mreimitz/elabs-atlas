@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard precision, line styles and arrange commands"
 description: "Authors place and arrange board objects exactly: grid and object snapping with visible guides, equal gaps, reusable guides, typed position and size, Clean and Sketch line styles with a separate Solid, Dashed and Dotted pattern, and the Add connected item and Tidy selection commands, each with keyboard and pointer paths and one undo step; MCP runs the same geometry code."
 tags: ["roadmap", "DG-545"]
-timestamp: "2026-12-07T14:15:06Z"
-status: "planned"
+timestamp: "2026-12-07T16:50:04Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---

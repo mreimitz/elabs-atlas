@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Chart asset kind"
 description: "A chart is one asset kind with one stored format: it lives in a folder as a shared asset or under a parent document, story or whiteboard, with its own reader, permissions, history, comments, used-in list and pinned placements, and it can be moved to the library or copied locally."
 tags: ["roadmap", "DG-554"]
-timestamp: "2026-12-07T11:55:00Z"
-status: "active"
+timestamp: "2026-12-07T11:51:01Z"
+status: "done"
 mcp: "in-item"
 ---
 

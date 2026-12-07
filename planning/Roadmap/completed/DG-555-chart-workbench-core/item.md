@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart workbench"
 description: "A chart editor in Atlas's own frame replaces the chart dialog: a story-first Chart step in the Create dialog with illustrated chart forms, the chart on a sheet in the centre, settings in the right inspector that follow what is selected on the chart, Chart, Data and Source views in the asset bar, and undo and redo. Every option the chart library supports for the chosen form is reachable."
 tags: ["roadmap", "DG-555"]
-timestamp: "2026-12-07T10:37:17Z"
+timestamp: "2026-12-07T11:51:01Z"
 status: "done"
 depends_on: ["DG-554"]
 mcp: "in-item"
@@ -29,7 +29,7 @@ The owner called the current editor terrible: a small dialog, five tabs, no undo
 
 ## Dependencies
 
-- [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md)
+- [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md)
 
 ## Linked research
 

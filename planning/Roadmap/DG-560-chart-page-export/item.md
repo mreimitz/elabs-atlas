@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart page and downloads"
 description: "A chart can be published as its own self-contained interactive page with a playable walkthrough, and downloaded as PNG, SVG, PDF and CSV; print and PDF match the screen."
 tags: ["roadmap", "DG-560"]
-timestamp: "2026-12-05T15:40:33Z"
+timestamp: "2026-12-07T11:51:01Z"
 status: "planned"
 depends_on: ["DG-554", "DG-558"]
 mcp: "in-item"
@@ -27,7 +27,7 @@ Owner decision 2026-12-05: placements, downloads and a self-contained page; no e
 
 ## Dependencies
 
-- [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md)
+- [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md)
 - [DG-558](/Roadmap/DG-558-chart-walkthrough/item.md)
 
 ## Linked research

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "One-time conversion of existing charts"
 description: "Every chart stored inside a document, in either of today's two forms, is converted once into a chart asset kept under that document; documents render the same before and after, and the two old forms and their code are removed."
 tags: ["roadmap", "DG-557"]
-timestamp: "2026-12-07T10:37:17Z"
+timestamp: "2026-12-07T11:51:01Z"
 status: "planned"
 depends_on: ["DG-554", "DG-555"]
 mcp: "in-item"
@@ -29,7 +29,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 
 ## Dependencies
 
-- [DG-554](/Roadmap/DG-554-chart-asset-kind/item.md)
+- [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md)
 - [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
 
 ## Linked research

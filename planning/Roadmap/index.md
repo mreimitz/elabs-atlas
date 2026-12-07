@@ -62,7 +62,6 @@
 * [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
 * [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
 * [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
-* [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Editing on the chart](DG-556-chart-on-chart-editing/) - Browse editing on the chart.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
 * [Chart walkthrough and Story scene](DG-558-chart-walkthrough/) - Browse chart walkthrough and story scene.

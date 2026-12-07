@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-06T19:29:22Z"
+timestamp: "2026-12-07T11:51:01Z"
 status: "current"
 ---
 
@@ -690,6 +690,22 @@ Completed 2026-12-02. Roadmap item: [DG-515](/Roadmap/completed/DG-515-search-re
 - `server/managed/read-services.mjs`
 - `server/managed/routes/proposals.mjs`
 - `server/managed/mcp/document-tools.mjs`
+
+### DG-554 — Chart asset kind
+
+Completed 2026-12-07. Roadmap item: [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md).
+
+**Shipped:** A chart is an asset of its own: it is created, saved, restored, searched and shared in a folder like other assets, placed in documents and on story slides with a pinned version, listed where it is used, read as a drawing or as a table of its numbers, and created, read and changed over MCP. Hosted proof 2026-12-07: walk step chartEditWalk, 104 of 104 checks, together with the whiteboard editor (DG-534); database suite managed-chart, 11 of 11, at e16509163.
+
+**Planned vs delivered:** A chart owned by a document, story or whiteboard, with Move to library and Make a local copy, moved to DG-574, because it reaches the parents' move, trash, copy, publication and backup rules (product call 2026-12-06).; A chart on a whiteboard is built by DG-537 as the board's own placement of assets.
+
+**Known gaps:** A story's PDF prints only the caption of a chart placed on a slide, as for diagrams (DG-575).; The table groups no thousands; a column's own number format comes with DG-559.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/managed/charts/`
+- `server/managed/`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

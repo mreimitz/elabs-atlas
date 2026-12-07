@@ -26,6 +26,7 @@ import { catalogService } from "../../catalog/catalog-service";
 import type { DirectiveSpec } from "../reference-picker/model";
 import { ReferencePickerDialog } from "../reference-picker/reference-picker-dialog";
 import { afterMenusClose } from "../reference-picker/after-menus";
+import { mayOwnCharts } from "../charts/owned-charts";
 import { ASSET_ACCEPT, isAssetContentType } from "../document-assets";
 import { useShownManagedDocument } from "../document-store";
 import type { DocumentReferences } from "../document-embeds";
@@ -350,6 +351,8 @@ export default function AuthoringAids({
   const blocksOf = shown?.document.kind === "doc" ? selfId : undefined;
   // DG-555: Insert › Chart saves a new chart in the document's folder, opened for the caret's line.
   const chartFolder = shown?.document.folderId;
+  // DG-574: in a document or story the new chart belongs to it.
+  const chartParent = mayOwnCharts(shown?.document.kind) ? selfId : undefined;
   const [chartInsert, setChartInsert] = useState<{
     editor: MonacoCodeEditor;
     line: number;
@@ -631,11 +634,21 @@ export default function AuthoringAids({
         slide={shown?.document.kind === "story"}
         onClose={() => setPicker(null)}
         onInsert={insertPicked}
+        {...(chartFolder && chartParent
+          ? {
+              onNewChart: () => {
+                const at = picker;
+                setPicker(null);
+                if (at) afterMenusClose(() => setChartInsert(at));
+              },
+            }
+          : {})}
       />
       {chartFolder ? (
         <ChartInsertDialog
           open={chartInsert !== null}
           folderId={chartFolder}
+          parentId={chartParent ?? null}
           onClose={() => setChartInsert(null)}
           onCreated={(id) => {
             if (!chartInsert) return;

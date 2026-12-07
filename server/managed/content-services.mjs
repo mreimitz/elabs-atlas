@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
-import { keepsStoredTitle } from "./shown-title.mjs";
+import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { storySaveProblems } from "./story-save-problems.mjs";
 // DG-212: registers the `history.digest` revision hook.
@@ -40,6 +40,8 @@ import {
   namespaceChanged,
 } from "./source-selection.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
+import { MAX_OWNED_CHARTS, OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
+import { lockDocument } from "./owned-chart-cascade.mjs";
 import { catalogLookup } from "./document-flatten.mjs";
 import { editComponentLink } from "./component-edit.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
@@ -93,6 +95,9 @@ class DryRunRollback extends StoreError {
     super("dry-run");
   }
 }
+/** DG-574: one of owned-charts.mjs `OWNED_CHART_REFUSALS`. */
+const ownedChartRefused = (refusal) =>
+  Object.assign(new StoreError("owned-chart-refused"), { refusal });
 const documentDto = (d, facts = null) =>
   projectAuthoringDocument(documentFields(d, facts));
 /**
@@ -488,6 +493,39 @@ export function createContentServices(config) {
     for (const id of ids) hashes.push(await imageObjectHash(tx, id));
     return imageLinkDiagnostics(inspectImageDescriptor(text).asset, hashes);
   }
+  /**
+   * DG-574: where a create puts its document, decided: the folder it names, or
+   * for a chart made in a document, story or whiteboard (`parentDocumentId`)
+   * that parent, which the caller must be allowed to change. The chart takes
+   * the parent's folder, owner and visibility.
+   */
+  async function createPlace(tx, actor, state, input, contentValidated) {
+    const parentId = input.parentDocumentId ?? null;
+    if (parentId === null)
+      return {
+        f: await authorized(
+          tx,
+          actor,
+          state,
+          "document.create",
+          { kind: "folder", id: input.folderId },
+          { contentValidated },
+        ),
+        folderId: input.folderId,
+        ownerId: actor.id,
+        visibility: "shared",
+        parentId,
+      };
+    const { f, d } = await head(tx, actor, state, parentId);
+    if (!mayOwnCharts(d.kind)) throw new StoreError("invalid-input");
+    return {
+      f,
+      folderId: d.folderId,
+      ownerId: d.ownerId,
+      visibility: d.visibility,
+      parentId,
+    };
+  }
   async function prepareCreate(
     { actor, input: request, requestId },
     options = {},
@@ -528,21 +566,14 @@ export function createContentServices(config) {
     commandAudit(actor, "document.create", requestId);
     const catalogKnows = await catalogCheck(actor, input.yaml);
     const captured = await c.store.read(async (tx) => {
-      const state = await c.authenticate(tx, actor);
-      await authorized(
-        tx,
-        actor,
-        state,
-        "document.create",
-        { kind: "folder", id: input.folderId },
-        { contentValidated: true },
-      );
+      const state = await c.authenticate(tx, actor),
+        { folderId } = await createPlace(tx, actor, state, input, true);
       const captured = await sources.capture(tx, {
         actor,
         state,
         selections: input.dependencySelections,
         completion: { kind: input.kind, yamlText: input.yaml },
-        overlay: () => sources.ownArea(tx, actor, state, input.folderId),
+        overlay: () => sources.ownArea(tx, actor, state, folderId),
         catalogKnows,
         candidate: assetKind(input.kind)?.catalog
           ? {
@@ -1395,6 +1426,8 @@ export function createContentServices(config) {
    * after-commit publish is then not scheduled.
    */
   const publicPlace = new WeakMap();
+  /** DG-574: the results of saves of owned charts. */
+  const ownedSaves = new WeakSet();
   /**
    * Owner decision 2026-11-04: what an owner writes in the Public area is
    * readable by every signed-in person. Every committed create or save asks
@@ -1408,34 +1441,65 @@ export function createContentServices(config) {
    * DG-342 (owner decision 2026-11-12): a write whose facts place the
    * document outside Public does not ask; a save that races a folder move
    * into Public is published by the next save there.
+   * DG-574: a chart that belongs to a document is published with that
+   * document, inside this transaction (`config.publishSavedOwned`), never
+   * after it: the save and the publication succeed or fail together.
    */
   async function execute(tx, args) {
     const out = await executeCommand(tx, args);
     const p = prepared.get(args.prepared),
       documentId = p.type === "create" ? out.value?.id : p.documentId;
-    if (
-      typeof config.publishPublic === "function" &&
-      typeof tx.afterCommit === "function" &&
-      documentId &&
-      publicPlace.get(out) !== false
-    )
-      tx.afterCommit(async () => {
-        const published = await config.publishPublic({
-          actor: args.actor,
-          documentId,
-          requestId: p.requestId,
-        });
-        if (!published) return;
+    if (ownedSaves.has(out)) {
+      const published =
+        typeof config.publishSavedOwned === "function" &&
+        publicPlace.get(out) !== false
+          ? await config.publishSavedOwned(tx, {
+              actor: args.actor,
+              documentId,
+              requestId: p.requestId,
+            })
+          : null;
+      if (published)
         out.etag = tags.aggregateEtag({
           tenantId: c.settings.tenantId,
           kind: "document",
           id: documentId,
           version: String(published.version),
         });
-        if (p.type === "create")
-          out.value = { ...out.value, publicationId: published.publicationId };
+      return out;
+    }
+    if (documentId && publicPlace.get(out) !== false)
+      publishAfter(tx, out, {
+        actor: args.actor,
+        documentId,
+        requestId: p.requestId,
+        whole: p.type === "create",
       });
     return out;
+  }
+  /** Publishes `documentId` after the commit if it is in Public; `whole`: `out.value` is it. */
+  function publishAfter(tx, out, { actor, documentId, requestId, whole }) {
+    if (
+      typeof config.publishPublic !== "function" ||
+      typeof tx.afterCommit !== "function"
+    )
+      return;
+    tx.afterCommit(async () => {
+      const published = await config.publishPublic({
+        actor,
+        documentId,
+        requestId,
+      });
+      if (!published) return;
+      out.etag = tags.aggregateEtag({
+        tenantId: c.settings.tenantId,
+        kind: "document",
+        id: documentId,
+        version: String(published.version),
+      });
+      if (whole)
+        out.value = { ...out.value, publicationId: published.publicationId };
+    });
   }
   async function executeCommand(tx, { actor, prepared: handle }) {
     const p = prepared.get(handle);
@@ -1444,35 +1508,42 @@ export function createContentServices(config) {
     const state = await c.authenticate(tx, actor),
       data = sources.get(p.source);
     if (p.type === "create") {
-      await lock(tx, data.documentIds, actor, state);
-      const createFacts = await authorized(
+      const owner = p.input.parentDocumentId ?? null;
+      await lock(
         tx,
+        owner === null ? data.documentIds : [...data.documentIds, owner],
         actor,
         state,
-        "document.create",
-        { kind: "folder", id: p.input.folderId },
-        { contentValidated: data.valid },
       );
+      const {
+        f: createFacts,
+        folderId,
+        ownerId,
+        visibility,
+        parentId,
+      } = await createPlace(tx, actor, state, p.input, data.valid);
+      if (
+        parentId !== null &&
+        (await tx.documents.ownedChartIds(parentId)).length >= MAX_OWNED_CHARTS
+      )
+        throw ownedChartRefused("full");
       await sources.recheck(tx, { actor, state, prepared: p.source });
       // DG-129, DG-299: a catalog entry claims its slot anywhere in the
       // Catalog area and has no place in the Public area.
       const place = assetKind(p.input.kind)?.catalog
-        ? await catalogPlace(tx, c, state, p.input.folderId)
+        ? await catalogPlace(tx, c, state, folderId)
         : null;
       if (place === "public") throw new StoreError("invalid-input");
       // DG-136: a kind is not created below a fixed folder that refuses it;
       // DG-343: the refusal names its rule (the top of Public/Projects),
       // whose slot is read only for a folder that may lie in Public.
-      await requireKindsPlaceable(
-        tx,
-        c,
-        state,
-        p.input.folderId,
-        [p.input.kind],
-        { outsidePublic: !mayBePublic(createFacts, p.input.folderId) },
-      );
+      // DG-574: an owned chart is where its parent is.
+      if (parentId === null)
+        await requireKindsPlaceable(tx, c, state, folderId, [p.input.kind], {
+          outsidePublic: !mayBePublic(createFacts, folderId),
+        });
       // DG-260: a project file only in a project folder of its homes.
-      await profilesPlaceable(tx, c, state, p.input.folderId, [p.input.kind]);
+      await profilesPlaceable(tx, c, state, folderId, [p.input.kind]);
       // DG-327: a new theme's draft, decided again in the transaction that writes it.
       if (p.newTheme) await newThemeAllowed(tx, actor, state, p.newTheme);
       if (p.newDocumentDesign) {
@@ -1487,11 +1558,12 @@ export function createContentServices(config) {
       for (const id of assetIds) await imageObjectHash(tx, id);
       const d = await tx.documents.createWithRevision({
         ...(p.documentId !== undefined ? { id: p.documentId } : {}),
-        folderId: p.input.folderId,
-        ownerId: actor.id,
+        folderId,
+        ownerId,
         title: p.input.title,
         kind: p.input.kind,
-        visibility: "shared",
+        visibility,
+        parentDocumentId: parentId,
         catalogSource: p.input.catalogSource ?? null,
         revision: {
           sourceBytes: exactSource(p.input.yaml),
@@ -1526,7 +1598,11 @@ export function createContentServices(config) {
           version: String(d.version),
         }),
       };
-      publicPlace.set(created, mayBePublic(result.f, result.d.folderId));
+      // DG-574: an owned chart is published with its parent, not by itself.
+      publicPlace.set(
+        created,
+        parentId === null && mayBePublic(result.f, result.d.folderId),
+      );
       return created;
     }
     await lock(
@@ -1541,6 +1617,11 @@ export function createContentServices(config) {
             ? { [p.initial.h.d.lineage.sourceDocumentId]: true }
             : {},
         ),
+        // DG-574: the parent a save in Public publishes again, locked with
+        // the chart in ID order, as an approval of the parent locks both.
+        ...(p.initial.h.d.parentDocumentId
+          ? [p.initial.h.d.parentDocumentId]
+          : []),
       ],
       actor,
       state,
@@ -1694,6 +1775,7 @@ export function createContentServices(config) {
       }),
     };
     publicPlace.set(saved, mayBePublic(result.f, result.d.folderId));
+    if (result.d.parentDocumentId) ownedSaves.add(saved);
     return saved;
   }
   /**
@@ -1753,6 +1835,139 @@ export function createContentServices(config) {
         }),
       };
     });
+  }
+  /**
+   * DG-574, Make a local copy (POST /api/v1/documents/{id}/local-copy): a new
+   * chart of `parentDocumentId` with the title of chart `documentId` and
+   * exactly the text of its revision `revisionId`, for whoever may read that
+   * revision and change that parent. The two charts share nothing afterwards.
+   * `revisionKind`: as for `create` (the hosted MCP passes "mcp").
+   */
+  async function localCopy({
+    actor,
+    documentId,
+    input,
+    requestId,
+    revisionKind,
+  }) {
+    requireUuid(documentId);
+    const { parentDocumentId, revisionId } = validateRequest(
+      "MakeLocalCopy",
+      input,
+    );
+    const { d, r } = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        f = await authorized(tx, actor, state, "document.read", {
+          kind: "document",
+          id: documentId,
+          revisionId,
+        });
+      return { d: f.documents[documentId], r: f.revisions[revisionId] };
+    });
+    if (d.kind !== OWNED_KIND) throw new StoreError("invalid-input");
+    const options = { revisionKind: callerKind(revisionKind) };
+    return settled(
+      actor,
+      () =>
+        prepareCreate(
+          {
+            actor,
+            input: {
+              parentDocumentId,
+              title: shownTitle(d.title),
+              kind: OWNED_KIND,
+              yaml: r.yaml,
+              schemaVersion: r.schemaVersion,
+              dependencySelections: [],
+            },
+            requestId,
+          },
+          options,
+        ),
+      {},
+    );
+  }
+  /**
+   * DG-574, Move to library (POST /api/v1/documents/{id}/move-to-library): the
+   * owned chart becomes a chart of the library in its parent's folder, under
+   * its If-Match, with its ID, history and publications, so every reference
+   * to it still works. It takes the right to change the chart and to add to
+   * that folder. Who reached it only through the parent's own sharing no
+   * longer does, so it is a policy change. In Public it is published after
+   * the commit, as a chart created there is.
+   */
+  async function moveToLibrary({
+    actor,
+    documentId,
+    input,
+    ifMatch,
+    requestId,
+  }) {
+    requireUuid(documentId);
+    validateRequest("MoveToLibrary", input);
+    preconditions.validateIfMatch(ifMatch);
+    const audit = commandAudit(actor, "document.library.move", requestId);
+    return c.store.transaction(
+      async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          { f, d } = await head(tx, actor, state, documentId),
+          parentId = d.parentDocumentId ?? null;
+        if (d.kind !== OWNED_KIND) throw new StoreError("invalid-input");
+        if (parentId === null) throw ownedChartRefused("not-owned");
+        if (d.visibility !== "shared") throw ownedChartRefused("private-copy");
+        try {
+          await authorized(
+            tx,
+            actor,
+            state,
+            "document.create",
+            { kind: "folder", id: d.folderId },
+            { contentValidated: true },
+          );
+        } catch (error) {
+          if (error instanceof StoreError && error.code === "not-found")
+            throw ownedChartRefused("folder");
+          throw error;
+        }
+        await requireKindsPlaceable(tx, c, state, d.folderId, [d.kind], {
+          outsidePublic: !mayBePublic(f, d.folderId),
+        });
+        const locked = await lockDocument(tx, documentId, [parentId]);
+        await c.refresh(tx, actor, state);
+        const expectedVersion = preconditions.requireIfMatch({
+          ifMatch,
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: documentId,
+          lockedVersion: locked.version,
+        });
+        if (await tx.documents.publishedInPair(documentId))
+          throw ownedChartRefused("linked");
+        const value = await tx.documents.leaveParent({
+          id: documentId,
+          expectedVersion,
+          audit: { ...audit, details: { parentDocumentId: parentId } },
+        });
+        const moved = {
+          value: documentDto(await withOwner(tx, c.settings.tenantId, value)),
+          etag: tags.aggregateEtag({
+            tenantId: c.settings.tenantId,
+            kind: "document",
+            id: value.id,
+            version: String(value.version),
+          }),
+        };
+        if (mayBePublic(f, d.folderId))
+          publishAfter(tx, moved, {
+            actor,
+            documentId,
+            requestId,
+            whole: true,
+          });
+        return moved;
+      },
+      { policyMutation: true },
+    );
   }
   /**
    * DG-343 (safe retries): the retry identity of a keyed create or save, or null without a key.
@@ -2344,6 +2559,8 @@ export function createContentServices(config) {
   }
   return {
     designDraft,
+    localCopy,
+    moveToLibrary,
     // `revisionKind` (DG-212) is set by trusted server callers only (the
     // hosted MCP passes "mcp"); no route forwards it.
     // `idempotencyKey` (DG-343): optional; see retryFor. The same key with the same request

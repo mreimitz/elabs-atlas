@@ -5,6 +5,7 @@ import {
   PUBLIC_GUARDED_TOOLS,
   publicEditing,
 } from "../../server/managed/mcp/public-edit.mjs";
+import { toolFailure } from "../../server/managed/mcp/errors.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
 import { DOCUMENT_GUIDE } from "../../server/managed/mcp/document-guide.mjs";
@@ -255,6 +256,22 @@ test("a reader's save of a Public document lands in a new Personal copy", async 
     expectedPublicationId: PUBLICATION,
   });
   assert.match(result.message, /Public is unchanged/);
+});
+
+test("DG-574: a reader's save of a chart that belongs to a Public document says to copy the document", async () => {
+  const w = world();
+  // A publication does not name the document; the copy service refuses.
+  w.copyAdapter.createCopy = async () => {
+    throw new StoreError("owned-by-parent");
+  };
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const ctx = context(READER, AS_READER);
+  const { extra } = await refusal(save.run(ctx), ctx, save);
+  assert.equal(extra.reason, PUBLIC_EDIT_REASONS.required);
+  assert.match(extra.hint, /document_copy/);
+  assert.match(extra.hint, /verb local-copy/);
+  assert.equal(runs.length, 0);
 });
 
 test("a second save reuses the copy based on the current publication", async () => {
@@ -568,6 +585,43 @@ test("DG-536: a whiteboard write in Public without editLive saves the Personal c
   assert.equal(saves[1].documentId, copy.id);
   assert.equal(saves[1].input.reviewBasePublicationId, PUBLICATION);
   assert.equal(texts.get(HEAD), source("Public"));
+});
+
+test("DG-574: a stale save of a Public chart, story or whiteboard answers as an ordinary stale save", async () => {
+  const w = world();
+  const stub = {};
+  const tools = createManagedTools({
+    reads: w.reads,
+    writes: stub,
+    copies: w.copyAdapter,
+    proposals: w.proposals,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    moves: stub,
+    stories: { contract() {}, manifest() {}, createStory() {} },
+  });
+  for (const name of ["chart", "story", "whiteboard"]) {
+    const tool = tools.find((each) => each.name === name);
+    assert.ok(tool, name);
+    for (const [stale, code] of [
+      [{ etag: '"other"' }, "precondition-failed"],
+      [{ expectedRevisionId: ID(99) }, "conflict"],
+    ]) {
+      const { yaml: text, ...pins } = AS_READER;
+      const ctx = context(READER, { verb: "write", ...pins, text, ...stale });
+      const error = await tool.run(ctx).then(
+        () => assert.fail("expected a refusal"),
+        (e) => e,
+      );
+      assert.equal(
+        toolFailure(error, tool.mapErrorFor(ctx.state)).code,
+        code,
+        name,
+      );
+    }
+  }
+  assert.equal(w.copies.length, 0);
 });
 
 test("document_copy and the guard are wired into the tool list", () => {

@@ -770,6 +770,33 @@ test("a replaced picture takes the new file and keeps its other attributes", asy
   await handle.destroy();
 });
 
+test("DG-574: a local copy takes the placement nearest to where it was asked for", async () => {
+  const placed = (id, more = "") => `::chart-asset{ref="ws/${id}"${more}}`;
+  const handle = await open(
+    `${placed("a")}\n\nText.\n\n${placed("a", ' caption="Second"')}\n`,
+  );
+  const view = handle.view();
+  const at = [];
+  view.state.doc.descendants((node, pos) => {
+    if (node.attrs?.name === "chart-asset") at.push(pos);
+  });
+  assert.equal(at.length, 2);
+  // The text moved by a little since: the second one is still the nearest.
+  view.dispatch(
+    nodeTools.replaceChartReference(view.state, at[1] - 2, "ws/a", "ws/b"),
+  );
+  assert.equal(
+    handle.markdown(),
+    `${placed("a")}\n\nText.\n\n${placed("b", ' caption="Second"')}\n`,
+  );
+  assert.equal(
+    nodeTools.replaceChartReference(view.state, at[1], "ws/gone", "ws/b"),
+    null,
+    "no such chart any more: nothing written",
+  );
+  await handle.destroy();
+});
+
 // ── Link popover ─────────────────────────────────────────────────────────────────────────
 
 test("the link tool always opens the popover; it sets, changes and removes the whole link", async () => {

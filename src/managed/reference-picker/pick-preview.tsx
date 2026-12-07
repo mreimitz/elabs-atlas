@@ -147,6 +147,8 @@ export interface Loaded {
   title: string;
   /** DG-195: the folder it lives in, for the block editor's header. */
   folderId: string | null;
+  /** DG-574: the document, story or whiteboard a chart belongs to. */
+  parentDocumentId: string | null;
   /** The document's text (a document or story pick only). */
   text?: string;
 }
@@ -186,6 +188,7 @@ export function useLoadedPart(pick: PartPick | null): {
             kind: document.kind,
             title: document.title,
             folderId: document.folderId,
+            parentDocumentId: document.parentDocumentId ?? null,
           };
           if (document.kind === "doc" || document.kind === "story")
             loaded.text = (
@@ -207,6 +210,8 @@ export function useLoadedPart(pick: PartPick | null): {
             kind: published.document.kind,
             title: published.document.title,
             folderId: published.document.folderId,
+            // Whoever may edit the parent gets the author read above.
+            parentDocumentId: null,
           };
           if (
             published.document.kind === "doc" ||

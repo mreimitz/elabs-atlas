@@ -1,7 +1,10 @@
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { attachRepositories } from "./repositories/index.mjs";
-import { markPolicyWrite } from "./repositories/read-models.mjs";
+import {
+  dropSharedReads,
+  markPolicyWrite,
+} from "./repositories/read-models.mjs";
 import { STORE_SCHEMA } from "./repositories/common.mjs";
 import { measureStatement } from "./request-cost.mjs";
 import { currentCallScope, outsideCallScope } from "./call-scope.mjs";
@@ -47,6 +50,8 @@ const STATEMENT_FAILED = Symbol("statement failed");
 /** Whether `error` is a statement's timeout (PostgreSQL 57014). */
 const statementTimedOut = (error) =>
   error?.code === "57014" || error?.cause?.code === "57014";
+/** DG-574: the savepoint of `tx.attempt`. */
+const ATTEMPT_SAVEPOINT = "atlas_attempt";
 /** DG-480: the savepoint of `tx.bounded`. */
 const BOUNDED_SAVEPOINT = "atlas_bounded";
 /**
@@ -175,6 +180,9 @@ export function createPostgresStore(options = {}) {
     let statementFailed = false;
     // DG-480: whether a `tx.bounded` step is running (one at a time).
     let bounding = false;
+    // DG-574: whether a `tx.attempt` step is running (one at a time).
+    let attempting = false;
+    const staged = [];
     const events = [];
     // DG-479: work registered with `tx.beforeCommit`, run once the callback returned.
     const before = [];
@@ -396,6 +404,66 @@ export function createPostgresStore(options = {}) {
             return { finished: true, value };
           } finally {
             bounding = false;
+          }
+        },
+        /**
+         * DG-574: `snapshot()` is called when an `attempt` starts and returns
+         * the function that puts back what the caller gathered in memory for
+         * this transaction, called when the step is rolled back.
+         */
+        onAttempt(snapshot) {
+          staged.push(snapshot);
+        },
+        /**
+         * DG-574: runs `fn(tx)` inside a savepoint of this write
+         * transaction and returns its value. When `fn` fails, everything it
+         * wrote is rolled back, the events and the `beforeCommit` and
+         * `afterCommit` work it registered are dropped, the shared reads are
+         * read again, and its error is thrown: a caller that catches it goes
+         * on with the transaction as it was before the step. One step at a
+         * time, never inside `bounded`.
+         */
+        async attempt(fn) {
+          write();
+          if (attempting || bounding || typeof fn !== "function")
+            throw new StoreError("invalid-input");
+          attempting = true;
+          const failedBefore = statementFailed,
+            kept = [events, before, after].map((list) => [list, [...list]]),
+            restores = staged.map((snapshot) => snapshot());
+          const own = async (statement) => {
+            pending++;
+            try {
+              return await send(statement);
+            } finally {
+              pending--;
+            }
+          };
+          try {
+            await own(`SAVEPOINT ${ATTEMPT_SAVEPOINT}`);
+            let value;
+            try {
+              value = await fn(tx);
+            } catch (error) {
+              for (const [list, items] of kept)
+                list.splice(0, list.length, ...items);
+              for (const restore of restores) restore();
+              dropSharedReads(tx);
+              try {
+                await own(
+                  `ROLLBACK TO SAVEPOINT ${ATTEMPT_SAVEPOINT};RELEASE SAVEPOINT ${ATTEMPT_SAVEPOINT}`,
+                );
+              } catch {
+                // The transaction is lost; its next statement says so.
+                throw error;
+              }
+              statementFailed = failedBefore;
+              throw error;
+            }
+            await own(`RELEASE SAVEPOINT ${ATTEMPT_SAVEPOINT}`);
+            return value;
+          } finally {
+            attempting = false;
           }
         },
         async query(sql, values = []) {

@@ -142,6 +142,14 @@ export const VISUAL_EDITOR_LABELS = {
   blockHandle: "Drag to move this block; click to select it",
 } as const;
 
+/** DG-574: the placed reference a page's own block menu item acts on. */
+export interface BlockMenuItemProps {
+  handle: AtlasEditorHandle;
+  pos: number;
+  name: string;
+  attributes: DirectiveAttributes;
+}
+
 /** What the page gives the surface for inserts it cannot do alone. */
 export interface VisualEditorHooks {
   insertPicture?: (handle: AtlasEditorHandle) => void;
@@ -178,6 +186,11 @@ export interface VisualEditorHooks {
    * and point the picture at `pos` at it, keeping its other attributes.
    */
   replacePicture?: (handle: AtlasEditorHandle, pos: number) => void;
+  /**
+   * DG-574: the page's own entry in a placed reference's block menu (one menu item, or nothing
+   * for that reference). A component: give one for the editor's life.
+   */
+  BlockMenuItem?: ComponentType<BlockMenuItemProps>;
   /** DG-208: the bubble toolbar's Add comment on the selected text; without it no button shows. */
   addComment?: (handle: AtlasEditorHandle) => void;
 }
@@ -890,6 +903,7 @@ function Surface({
             provider={provider}
             barRef={bar}
             editSettings={(pos) => editRef.current?.(pos)}
+            PageItem={hooks?.BlockMenuItem}
             grip={{
               ref: grip,
               "aria-label": VISUAL_EDITOR_LABELS.blockHandle,

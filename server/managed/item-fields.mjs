@@ -73,6 +73,10 @@ export async function withOwner(tx, tenantId, row) {
 export function documentFields(row, facts = null) {
   return {
     ...Object.fromEntries(DOCUMENT_KEYS.map((k) => [k, row[k]])),
+    // DG-574: the document, story or whiteboard an owned chart belongs to.
+    ...((row.parentDocumentId ?? null) === null
+      ? {}
+      : { parentDocumentId: row.parentDocumentId }),
     ...itemTimes(row),
     ...ownerField(row.ownerId, row.owner, facts),
   };

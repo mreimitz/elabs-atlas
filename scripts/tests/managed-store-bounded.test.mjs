@@ -333,3 +333,73 @@ test("DG-503: tx.canWrite answers the transaction's mode without an exception, a
   // As `tx.write` does: refused or allowed alike.
   assert.throws(() => kept.write(), { code: "transaction-closed" });
 });
+
+test("DG-574: a failed attempt undoes its own work alone; the transaction commits the rest", async (t) => {
+  const { store, statements } = fakeStore(t);
+  const ran = [];
+  let staged = ["kept"];
+  await store.transaction(async (tx) => {
+    tx.onAttempt(() => {
+      const before = [...staged];
+      return () => (staged = before);
+    });
+    tx.beforeCommit(async () => ran.push("before: save"));
+    tx.afterCommit(async () => ran.push("after: save"));
+    await assert.rejects(
+      tx.attempt(async (inner) => {
+        assert.ok(inner === tx);
+        staged.push("dropped");
+        tx.enqueue({ type: "document.changed", resourceId: "x" });
+        tx.beforeCommit(async () => ran.push("before: attempt"));
+        tx.afterCommit(async () => ran.push("after: attempt"));
+        await tx.query("SELECT FAIL");
+      }),
+      (error) => error.code === "22012",
+    );
+    assert.deepEqual(staged, ["kept"]);
+    // Usable again, and another attempt may follow.
+    await tx.query("SELECT 2 AS next");
+    assert.equal(
+      await tx.attempt(async () => {
+        tx.afterCommit(async () => ran.push("after: second"));
+        return "done";
+      }),
+      "done",
+    );
+  });
+  assert.deepEqual(ran, ["before: save", "after: save", "after: second"]);
+  assert.equal(statements.at(-1), "COMMIT");
+  assert.ok(
+    !statements.some((s) => /INSERT INTO event_outbox/.test(s)),
+    "the attempt's event is not sent",
+  );
+  const undone = statements.indexOf("ROLLBACK TO SAVEPOINT atlas_attempt");
+  assert.equal(statements[undone + 1], "RELEASE SAVEPOINT atlas_attempt");
+});
+
+test("DG-574: an attempt needs a write transaction, runs alone, and may hold a bounded step", async (t) => {
+  const { store } = fakeStore(t);
+  await store.read(async (tx) => {
+    await assert.rejects(
+      tx.attempt(async () => {}),
+      { code: "read-only-transaction" },
+    );
+  });
+  await store.transaction(async (tx) => {
+    await assert.rejects(tx.attempt("no function"), { code: "invalid-input" });
+    await tx.attempt(async () => {
+      await assert.rejects(
+        tx.attempt(async () => {}),
+        { code: "invalid-input" },
+      );
+      const step = await tx.bounded(250, async () => "bounded");
+      assert.deepEqual(step, { finished: true, value: "bounded" });
+    });
+    await tx.bounded(250, async () => {
+      await assert.rejects(
+        tx.attempt(async () => {}),
+        { code: "invalid-input" },
+      );
+    });
+  });
+});

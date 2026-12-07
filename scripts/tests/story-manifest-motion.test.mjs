@@ -522,7 +522,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.76.0 (DG-558) the story scene type chart.
   // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
   // 1.78.0 (DG-560) that link opens with a personal API key too.
-  assert.equal(contract.info.version, "1.78.0");
+  // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
+  assert.equal(contract.info.version, "1.79.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

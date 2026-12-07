@@ -15,6 +15,7 @@ import {
 } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
+import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
 import {
   retiredWhiteboardIds,
   reusedWhiteboardIdProblems,
@@ -304,12 +305,18 @@ export function contentRepositories(tx) {
         ...(kindColumn && whiteboardIds ? [whiteboardIds, placements] : []),
       ],
     );
+    // DG-574: a new document's own charts are created and published once its
+    // first revision is there to belong to, and pinned as published.
+    const dependencies =
+      typeof input.dependencies === "function"
+        ? await input.dependencies()
+        : (input.dependencies ?? []);
     // A manifest's catalog pins live in its snapshots; its ordinary pins are exact sources
     // (`diagram`, DG-137's `doc` for a document's ::include, DG-145's `image` for a
     // Markdown image naming an Image asset and DG-261's `project` for a ::project).
     if (
       input.manifest &&
-      (input.dependencies ?? []).some(
+      dependencies.some(
         (p) =>
           ![
             "diagram",
@@ -324,8 +331,7 @@ export function contentRepositories(tx) {
       )
     )
       throw new StoreError("invalid-input");
-    for (const pin of input.dependencies ?? [])
-      await tx.dependencies.add(id, pin);
+    for (const pin of dependencies) await tx.dependencies.add(id, pin);
     // DG-138: a document's override bases, sealed in this same transaction.
     for (const base of input.overrideBases ?? [])
       await tx.overrideBases.add(id, base);
@@ -341,6 +347,18 @@ export function contentRepositories(tx) {
    */
   async function publishedAsBase(doc) {
     if (!doc.publishedAs) throw new StoreError("invalid-input");
+    // DG-574: a chart of a copy has no proposal of its own; it is published
+    // with its parent as the linked chart of the original, whose current
+    // publication is its base.
+    if ((doc.parentDocumentId ?? null) !== null)
+      return requireRow(
+        (
+          await tx.query(
+            "SELECT publication_id AS id FROM documents WHERE id=$1 AND publication_id IS NOT NULL",
+            [doc.publishedAs],
+          )
+        ).rows[0],
+      ).id;
     const viaProposal = (
       await tx.query(
         "SELECT pub.id FROM proposals p JOIN publications pub ON pub.proposal_id=p.id AND pub.document_id=p.created_document_id WHERE p.submitted_document_id=$1 AND p.created_document_id=$2 AND p.status='approved'",
@@ -420,6 +438,9 @@ export function contentRepositories(tx) {
     kind,
     visibility,
     origin = null,
+    // DG-574: the document, story or whiteboard a chart belongs to. Written
+    // here or never (migration 136); the caller holds the parent's row.
+    parentDocumentId = null,
     catalogSource = null,
     revision: input,
     audit,
@@ -432,9 +453,22 @@ export function contentRepositories(tx) {
     const revisionId = randomUUID();
     if (origin && visibility !== "private")
       throw new StoreError("invalid-input");
+    if (parentDocumentId !== null) requireUuid(parentDocumentId);
+    // A library document names no parent, as before migration 136.
     await tx.query(
-      "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
-      [id, folderId, ownerId, title, kind, visibility, revisionId],
+      parentDocumentId === null
+        ? "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7)"
+        : "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id,parent_document_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+      [
+        id,
+        folderId,
+        ownerId,
+        title,
+        kind,
+        visibility,
+        revisionId,
+        ...(parentDocumentId === null ? [] : [parentDocumentId]),
+      ],
     );
     if (origin)
       await tx.query(
@@ -461,7 +495,8 @@ export function contentRepositories(tx) {
       /**
        * Owner decision 2026-11-04: the live shared originals below the
        * Public root whose head is not their publication (never published,
-       * or saved since), catalog entries aside, as `[{ id, kind, pins }]`
+       * or saved since), catalog entries and owned charts (DG-574: published
+       * only with their parent) aside, as `[{ id, kind, pins }]`
        * (`pins`: the documents the head names), the products and projects
        * last (their defaults and files publish first). Null while a starter content run is in progress: its
        * starters are drafts until the run approves them itself. Only a run
@@ -480,6 +515,7 @@ export function contentRepositories(tx) {
              LEFT JOIN publications p ON p.id=d.publication_id
             WHERE d.deleted_at IS NULL AND d.visibility='shared'
               AND d.kind<>'catalog-entry' AND d.published_as IS NULL
+              AND ${inLibrarySql("d")}
               AND (p.id IS NULL OR p.revision_id<>d.head_revision_id)
             ORDER BY CASE d.kind WHEN 'product' THEN 1 WHEN 'project' THEN 2 ELSE 0 END, d.created_at, d.id
             LIMIT 10001`,
@@ -578,6 +614,41 @@ export function contentRepositories(tx) {
         const result = [];
         for (const id of ordered) result.push(await document(id, true));
         return result;
+      },
+      /** DG-574: the IDs of the charts that belong to document `id`, in order. */
+      async ownedChartIds(id) {
+        requireUuid(id);
+        return (await tx.query(OWNED_IDS_SQL, [id])).rows.map((r) => r.id);
+      },
+      /**
+       * DG-574: whether a published chart and the chart it came from are kept
+       * together: `id` names the one it is published as, or a live shared
+       * chart names `id` so. A private copy's chart does not count: it is
+       * delivered to `id` wherever that is.
+       */
+      async publishedInPair(id) {
+        requireUuid(id);
+        const { rows } = await tx.query(
+          "SELECT 1 FROM documents WHERE (id=$1 AND published_as IS NOT NULL) OR (published_as=$1 AND visibility='shared' AND deleted_at IS NULL) LIMIT 1",
+          [id],
+        );
+        return rows.length > 0;
+      },
+      /**
+       * DG-574: an owned chart becomes a chart of the library, in the folder
+       * its parent is in. What its parent's own sharing allowed ends with it.
+       */
+      async leaveParent({ id, expectedVersion, audit }) {
+        tx.policyWrite();
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        if (d.deletedAt !== null || (d.parentDocumentId ?? null) === null)
+          throw new StoreError("not-found");
+        await tx.query(
+          "UPDATE documents SET parent_document_id=NULL,version=version+1 WHERE id=$1",
+          [id],
+        );
+        return audited(await document(id), audit);
       },
       async setSharedOwner({ id, expectedVersion, ownerId, tenantId, audit }) {
         tx.policyWrite();
@@ -748,6 +819,23 @@ export function contentRepositories(tx) {
       },
       refuseRetiredWhiteboardIds: (revisionId, text) =>
         refuseRetiredWhiteboardIds(revisionId, text),
+      /**
+       * DG-574: the revision of `documentId` that was its last one when
+       * proposal `proposalId` was submitted, or null. A whiteboard pins no
+       * revision, so this is the state of a chart its author proposed.
+       */
+      async atProposal(documentId, proposalId) {
+        requireUuid(documentId);
+        requireUuid(proposalId);
+        return (
+          (
+            await tx.query(
+              "SELECT r.id FROM revisions r JOIN proposals p ON p.id=$2 WHERE r.document_id=$1 AND r.created_at<=p.created_at ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
+              [documentId, proposalId],
+            )
+          ).rows[0]?.id ?? null
+        );
+      },
     },
     dependencies: {
       async add(revisionId, pin) {

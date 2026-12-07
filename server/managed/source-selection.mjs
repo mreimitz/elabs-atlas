@@ -6,6 +6,7 @@ import {
   effectiveDocumentAccess,
   evaluatePolicy,
 } from "./policy.mjs";
+import { outOfTrash, ownedBy } from "./owned-charts.mjs";
 import {
   canonicalMetadata,
   hashMetadata,
@@ -536,8 +537,19 @@ export function createSourceSelection(config) {
    * authority as a client selection: the target's current publication when the saver may read it,
    * else its head revision when the saver may author it, else null. Null for an unknown, trashed
    * or unreadable target alike; a target that can never be pinned is null too.
+   *
+   * DG-574: a chart that belongs to `parentId`, the document being saved, is a part of it: the
+   * save pins the chart's newest saved state, the head, also when an earlier one is published.
+   * A head that is the published revision is pinned as that publication.
    */
-  async function readableTarget(memo, tx, actor, state, documentId, known) {
+  async function readableTarget(
+    memo,
+    tx,
+    actor,
+    state,
+    documentId,
+    { known, parentId = null } = {},
+  ) {
     const row = known ?? (await documentRow(tx, documentId));
     if (!row) return null;
     const kind = assetKind(row.kind)?.dependencySource ?? null;
@@ -550,15 +562,19 @@ export function createSourceSelection(config) {
       documentId: row.id,
       revisionId: row.headRevisionId,
     });
+    const own = ownedBy(row, parentId);
+    let published = null;
     for (const source of attempts) {
       try {
         const got = await selectedOnce(memo, tx, actor, state, source, kind);
-        return { ...got, kind, source };
+        const target = { ...got, kind, source };
+        if (!own || !got.p || got.r.id === row.headRevisionId) return target;
+        published = target;
       } catch (e) {
         if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
       }
     }
-    return null;
+    return published;
   }
   /** The document row `documentId`, null when there is none; infrastructure failures propagate. */
   async function documentRow(tx, documentId) {
@@ -579,12 +595,15 @@ export function createSourceSelection(config) {
    * to the Trash needed); anything else, unknown, unreadable or of a kind that is never a part,
    * is null. Nothing of a target but its kind, status and (for a story) slide embeds is kept.
    * `documentId` is the story itself (its slides come from `yamlText`), or null for a new one.
+   * DG-574: with `saving`, a chart of the story itself counts as `published`: it is published
+   * with the story, so a save does not warn that it is only a draft. An approval asks without
+   * it, after the story's charts were published.
    */
   async function storyEmbeds(
     tx,
     actor,
     state,
-    { yamlText, documentId = null, memo = new Map() },
+    { yamlText, documentId = null, memo = new Map(), saving = false },
   ) {
     return loadStoryEmbeds({
       text: yamlText,
@@ -594,11 +613,16 @@ export function createSourceSelection(config) {
         const kind = assetKind(row?.kind)?.dependencySource ?? null;
         if (!row || !kind) return null;
         if (row.deletedAt == null) {
-          const got = await readableTarget(memo, tx, actor, state, id, row);
+          const got = await readableTarget(memo, tx, actor, state, id, {
+            known: row,
+          });
           return got
             ? {
                 kind,
-                status: got.p ? "published" : "draft",
+                status:
+                  got.p || (saving && ownedBy(row, documentId))
+                    ? "published"
+                    : "draft",
                 text: got.r.yaml,
               }
             : null;
@@ -686,10 +710,7 @@ export function createSourceSelection(config) {
     const decision = evaluatePolicy({
       facts: {
         ...facts,
-        documents: {
-          ...facts.documents,
-          [row.id]: { ...tombstone, deletedAt: null },
-        },
+        documents: outOfTrash(facts.documents, row.id),
       },
       actor,
       now: state.now,
@@ -951,6 +972,7 @@ export function createSourceSelection(config) {
         actor,
         state,
         target.documentId,
+        { parentId: documentId },
       );
       if (got) {
         const accepted = directives.filter((d) =>
@@ -1238,6 +1260,7 @@ export function createSourceSelection(config) {
         actor,
         state,
         target.documentId,
+        { parentId: documentId },
       );
       if (got) {
         const accepted = target.uses.filter((u) =>
@@ -2325,6 +2348,7 @@ export function createSourceSelection(config) {
           yamlText: completion.yamlText,
           documentId: references?.documentId ?? inherited?.r.documentId ?? null,
           memo,
+          saving: true,
         }),
         // DG-294: the linked-section sources the section instance tree reads (L-312, L-314,
         // L-501..L-504).

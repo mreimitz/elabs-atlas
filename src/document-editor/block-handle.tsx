@@ -57,6 +57,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentType,
   type RefObject,
 } from "react";
 import { requestBlockEdit } from "./block-edit";
@@ -80,10 +81,12 @@ import {
 } from "./engine/block-moves";
 import type { AtlasEditorHandle } from "./engine/create-editor";
 import { mediaTargetAt } from "./engine/media";
+import { LEAF, type DirectiveAttributes } from "./engine/schema";
 import { placeOfDom } from "./engine/pointer-move";
 import { turnInto, turnIntoChoices } from "./engine/turn-into";
 import type { WhitepaperInsertId } from "./engine/whitepaper";
 import { shortcutLabel } from "./toolbar/tools";
+import type { BlockMenuItemProps } from "./visual-editor";
 
 export const BLOCK_HANDLE_LABELS = {
   menu: (name: string) => `${name}: actions`,
@@ -133,6 +136,8 @@ export interface BlockHandleProps {
   grip: ComponentProps<"button"> & { ref: RefObject<HTMLButtonElement | null> };
   /** Opens a picture's or reference's settings (the surface's media editor). */
   editSettings: (pos: number) => void;
+  /** DG-574: the page's own entry for a placed reference (`VisualEditorHooks.BlockMenuItem`). */
+  PageItem?: ComponentType<BlockMenuItemProps>;
 }
 
 export function BlockHandle({
@@ -142,6 +147,7 @@ export function BlockHandle({
   barRef,
   grip: { ref: gripRef, ...gripProps },
   editSettings,
+  PageItem,
 }: BlockHandleProps) {
   const [name, setName] = useState<string | null>(null);
   // The block the menu acts on, taken when it opens: the bar may move on afterwards.
@@ -448,6 +454,16 @@ export function BlockHandle({
                 <Link aria-hidden />
                 {L.copyAnchor}
               </DropdownMenuItem>
+            ) : null}
+            {PageItem && place?.node.type.name === LEAF ? (
+              <PageItem
+                handle={handle}
+                pos={place.pos}
+                name={String(place.node.attrs.name)}
+                attributes={
+                  (place.node.attrs.attributes ?? {}) as DirectiveAttributes
+                }
+              />
             ) : null}
             <DropdownMenuSeparator />
             {/* P4: library gap — DropdownMenuItem has no destructive variant; like the

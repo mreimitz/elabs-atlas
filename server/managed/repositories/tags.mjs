@@ -2,6 +2,7 @@ import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
 import { STORE_SCHEMA } from "./common.mjs";
 import { canWrite } from "./read-models.mjs";
+import { inLibrarySql } from "../owned-charts.mjs";
 import { TAG_MAX_COUNT, TAG_SUGGESTION_LIMIT } from "../tag-text.mjs";
 
 /**
@@ -155,7 +156,7 @@ export function tagRepositories(tx) {
         const { rows } = await tx.query(
           `WITH used AS (
              SELECT t.tag_key,t.label FROM document_tags t JOIN documents d ON d.id=t.document_id
-              WHERE d.deleted_at IS NULL AND t.tag_key LIKE $1
+              WHERE d.deleted_at IS NULL AND ${inLibrarySql("d")} AND t.tag_key LIKE $1
                 AND ((d.visibility='shared' AND d.folder_id=ANY($2::uuid[]))
                   OR (d.visibility='shared' AND d.publication_id IS NOT NULL AND d.folder_id=ANY($3::uuid[]))
                   OR (d.visibility='private' AND d.folder_id=ANY($3::uuid[])

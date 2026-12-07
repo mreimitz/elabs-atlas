@@ -71,6 +71,8 @@ const ITEM_ORDER = [
   "mute",
   // Place
   "move",
+  // DG-574: a chart that belongs to a document.
+  "move-to-library",
   "history",
   "used-in",
   // Destructive

@@ -710,10 +710,12 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/documents/{documentId}/component/replace",
     "POST /api/v1/documents/{documentId}/export-records",
     "POST /api/v1/documents/{documentId}/image-assets",
+    "POST /api/v1/documents/{documentId}/local-copy",
     "POST /api/v1/documents/{documentId}/media/folders",
     "POST /api/v1/documents/{documentId}/media/items",
     "POST /api/v1/documents/{documentId}/move",
     "POST /api/v1/documents/{documentId}/move-preview",
+    "POST /api/v1/documents/{documentId}/move-to-library",
     "POST /api/v1/documents/{documentId}/restore",
     "POST /api/v1/documents/{documentId}/restore-deleted",
     "POST /api/v1/documents/{documentId}/revisions",
@@ -2829,6 +2831,7 @@ test("existing aggregate mutations cannot omit revision preconditions; approval 
     "deleteFolder",
     "renameFolder",
     "renameDocument",
+    "moveToLibrary",
     "setDocumentOwner",
     "movefolders",
     "movedocuments",
@@ -4338,7 +4341,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // then (DG-533) the whiteboard: exact YAML, schema version 1, no dependency selections,
   // then (DG-554) the chart: the same, at most the chart format's 1,000,000 bytes.
   const branches = schemas.CreateDocument.oneOf;
-  assert.equal(branches.length, 5);
+  // Last (DG-574) the chart made in a document, story or whiteboard.
+  assert.equal(branches.length, 6);
   const chart = branches[4];
   assert.equal(chart.properties.kind.const, "chart");
   assert.equal(chart.properties.yaml.maxLength, 1000000);
@@ -4982,6 +4986,35 @@ test("principal search and folder deletion: the mounted contract and the server'
     },
   );
 
+  // DG-574: a chart into a document, story or whiteboard, and out of it.
+  for (const [name, status, input] of [
+    ["makeLocalCopy", 201, "MakeLocalCopy"],
+    ["moveToLibrary", 200, "MoveToLibrary"],
+  ]) {
+    const op = operation(name);
+    assert.equal(op["x-status"], "implemented");
+    assert.equal(op["x-authorization-action"], "document.write");
+    assert.equal(
+      op.requestBody.content["application/json"].schema.$ref,
+      `#/components/schemas/${input}`,
+    );
+    assert.equal(schemas[input].additionalProperties, false);
+    assert.equal(
+      op.responses[status].content["application/json"].schema.$ref,
+      "#/components/schemas/Document",
+    );
+    assert.ok(op.responses[409], name);
+  }
+  const charts = schemas.CreateDocument.oneOf.filter(
+    (variant) => variant.properties.kind.const === "chart",
+  );
+  assert.deepEqual(
+    charts.map(({ required }) => required.includes("parentDocumentId")),
+    [false, true],
+  );
+  assert.equal(charts[1].properties.folderId, undefined);
+  assert.ok(!schemas.Document.required.includes("parentDocumentId"));
+
   const removal = operation("deleteFolder");
   assert.equal(removal["x-status"], "implemented");
   assert.equal(removal["x-authorization-action"], "folder.delete");
@@ -5402,7 +5435,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.53.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.54.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5507,7 +5540,8 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.76.0 (DG-558) the story scene type chart.
   // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
   // 1.78.0 (DG-560) that link opens with a personal API key too.
-  assert.equal(contract.info.version, "1.78.0");
+  // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
+  assert.equal(contract.info.version, "1.79.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6111,7 +6145,7 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
   // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.53.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.54.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6159,7 +6193,7 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
   // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.53.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.54.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6252,7 +6286,7 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   // (4.27.0), DG-515's reference target (4.28.0), DG-514's timeline per
   // kind (4.29.0), DG-494's admin_home_featured (4.30.0) and DG-486's
   // comment hits (4.31.0) follow the two reads.
-  assert.equal(mcp.serverInfo.version, "4.53.0");
+  assert.equal(mcp.serverInfo.version, "4.54.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-4), [
     "listNeeds",
@@ -6404,7 +6438,7 @@ test("DG-495 published work: listMyPublished mounted, its limit, the closed Publ
   // No MCP surface change from DG-495: the tool contract stayed at 4.28.0 (DG-515);
   // DG-514 then raised it to 4.29.0, DG-494 to 4.30.0 (the Home featured tool)
   // and DG-486 to 4.31.0 (find comments).
-  assert.equal(mcp.serverInfo.version, "4.53.0");
+  assert.equal(mcp.serverInfo.version, "4.54.0");
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("listMyPublished"));
   const excluded = mcp.exclusions.excluded.find(

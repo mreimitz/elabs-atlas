@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T23:12:43Z"
+timestamp: "2026-12-07T23:32:03Z"
 status: "active"
 ---
 
@@ -104,7 +104,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `planned`
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
-* [DG-574-chart-owned-by-parent](DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `planned`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -564,6 +563,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-571-document-design-print-roles](completed/DG-571-document-design-print-roles/item.md) — Document design print roles · `done`
+* [DG-574-chart-owned-by-parent](completed/DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `done`
 * [DG-575-story-pdf-slide-embeds](completed/DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `done`
 * [DG-576-percent-area-charts](completed/DG-576-percent-area-charts/item.md) — Percent area charts in documents · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

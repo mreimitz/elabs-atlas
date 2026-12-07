@@ -91,6 +91,7 @@ export function VisualPane({
     shown?.document.id ?? null,
     readOnly,
     shown?.document.folderId ?? null,
+    shown?.document.kind,
   );
   const onChange = useCallback((next: string) => {
     markdownTextActions.setText(joinBody(headRef.current, next));

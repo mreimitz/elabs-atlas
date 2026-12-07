@@ -186,6 +186,7 @@ export type ItemActionId =
   | "watch"
   | "mute"
   | "move"
+  | "move-to-library"
   | "history"
   | "used-in"
   | "delete";
@@ -377,6 +378,15 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     Icon: FolderInput,
     dialog: true,
   },
+  // DG-574: a chart that belongs to a document, in place of Move to….
+  {
+    id: "move-to-library",
+    group: "place",
+    label: MANAGED_FILE_LABELS.toLibrary,
+    Icon: Library,
+    dialog: false,
+    kinds: ["chart"],
+  },
   {
     id: "history",
     group: "place",
@@ -419,6 +429,7 @@ const PAGE_ONLY: readonly ItemActionId[] = [
   "replace-content",
   "replace-markdown",
   "publications",
+  "move-to-library",
 ];
 
 /**

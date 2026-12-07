@@ -240,6 +240,9 @@ const digestItem = (i) => ({
   title: i.title,
   folderPath: i.folderPath.map((f) => ({ id: f.id, name: f.name })),
   path: i.path,
+  // DG-574: only on a chart that belongs to a document, so every other plan
+  // keeps its digest.
+  ...(i.parentDocumentId ? { parentDocumentId: i.parentDocumentId } : {}),
 });
 const digestRevision = (r) => ({
   index: r.index,
@@ -548,6 +551,7 @@ export function createOperatorExportServices(config) {
       visibility: d.visibility,
       title: d.title,
       folderPath,
+      parentDocumentId: d.parentDocumentId ?? null,
       bytes,
     };
   }
@@ -635,6 +639,8 @@ export function createOperatorExportServices(config) {
             reads.documents.listCandidates({
               tenantId,
               ...(scoped ? { folderId: scoped } : {}),
+              // DG-574: a document's own charts are exported with it.
+              owned: true,
               after,
               limit: pageSize,
             }),

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T22:51:17Z"
+timestamp: "2026-12-07T23:32:02Z"
 status: "current"
 ---
 
@@ -791,6 +791,23 @@ Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-fig
 - `src/chart/`
 - `src/spec/`
 - `server/managed/chart-operations.mjs`
+
+### DG-574 — Charts owned by a document, story or whiteboard
+
+Completed 2026-12-07. Roadmap item: [DG-574](/Roadmap/completed/DG-574-chart-owned-by-parent/item.md).
+
+**Shipped:** A chart can belong to one document, story or whiteboard instead of a folder. It is made inside its parent, is read, moved, trashed, restored, published, backed up and exported with it, and stays out of lists, search, Home and the Trash. A reader gets only the chart revisions published with the parent. Make a local copy puts a library chart's text into a parent; Move to library keeps the chart's ID, text and history (migration 136, API 1.79.0, MCP 4.54.0). Proof: managed-owned-charts 42 of 42, managed-mcp 33 of 33 and managed-document-resolution 12 of 12 on PostgreSQL, ownedChartWalk and seven neighbouring walk steps (558 checks).
+
+**Planned vs delivered:** Readers get no permission through a pin: an owned chart is published only together with its parent, so another document that shows it opens it for nobody.; A chart saved in Public publishes its parent again in the same transaction, or the whole save is refused.; The interface milestone was reworded: Make a local copy sits in the menu of a chart placed in a document, not on the chart's page.
+
+**Known gaps:** The whiteboard's picker has no New chart entry and a chart on a story slide has no copy or move menu; the API and MCP do both.; Restore and import of charts with their parent link is DG-572; backup and operator export hold the link.; Bringing a private copy up to date merges the text only and does not point out a chart changed on both sides. An owned chart goes to the Trash alone only after Move to library.
+
+**Where the code lives:**
+
+- `server/managed/owned-charts.mjs`
+- `server/managed/owned-chart-cascade.mjs`
+- `server/managed/migrations/136-chart-parents.sql`
+- `src/managed/charts/`
 
 ### DG-575 — Story PDF draws what is placed on a slide
 

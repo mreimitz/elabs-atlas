@@ -193,6 +193,24 @@ test("the File menu leaves out Export YAML for a document and keeps it for every
   assert.ok(!ids("diagram").includes("replace-markdown"));
 });
 
+test("DG-574: a chart of a document offers Move to library and no Access; a library chart the reverse", () => {
+  const ids = (document, permissions = {}) =>
+    ui
+      .managedFileMenuEntries({
+        document: { publicationId: null, kind: "chart", ...document },
+        head: revision(),
+        permissions: { ...PERMISSIONS, ...permissions },
+        settled: true,
+      })
+      .map((entry) => entry.id);
+  const owned = { parentDocumentId: "11111111-1111-4111-8111-111111111111" };
+  assert.ok(ids(owned).includes("move-to-library"));
+  assert.ok(!ids(owned).includes("access"));
+  assert.ok(!ids(owned, { edit: false }).includes("move-to-library"));
+  assert.ok(!ids({}).includes("move-to-library"));
+  assert.ok(ids({}).includes("access"));
+});
+
 test("the File menu offers Copy Markdown after Copy link for a document only (owner 2026-11-29)", () => {
   let copied = 0;
   const entries = (kind, copy) =>

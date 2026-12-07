@@ -7,6 +7,7 @@ import {
   sanitizeSegment,
 } from "./export-paths.mjs";
 import { assetKind } from "./asset-kinds.mjs";
+import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
 
 /**
  * Nightly backup export of every live managed document (owner decisions
@@ -203,7 +204,22 @@ export function planBackup({
     return chain;
   };
   const byArea = new Map(),
-    personalOwners = new Map();
+    personalOwners = new Map(),
+    byId = new Map(documents.map((d) => [d.id, d]));
+  // DG-574: a chart's parent is in the same backup and the same folder, or
+  // the link could not be rebuilt from it.
+  const parentOf = (d) => {
+    const id = d.parentDocumentId ?? null;
+    if (id === null) return null;
+    const parent = byId.get(id);
+    if (
+      d.kind !== OWNED_KIND ||
+      !mayOwnCharts(parent?.kind) ||
+      parent.folderId !== d.folderId
+    )
+      throw inconsistent();
+    return id;
+  };
   for (const d of documents) {
     if (!assetKind(d.kind) || !VISIBILITY.has(d.visibility))
       throw inconsistent();
@@ -238,6 +254,7 @@ export function planBackup({
       folderPath: folderPath.map((f) => ({ id: f.id, name: f.name })),
       fullFolderPath: chain.map((f) => ({ id: f.id, name: f.name })),
       catalogSource: catalog,
+      parentDocumentId: parentOf(d),
     };
     if (!byArea.has(area)) byArea.set(area, []);
     byArea.get(area).push(item);
@@ -277,6 +294,11 @@ export function planBackup({
         folderId: allocated.folderId,
         folderPath: allocated.fullFolderPath,
         catalogSource: allocated.catalogSource,
+        // Only on a chart that belongs to a document, so a backup without
+        // such charts keeps its bytes.
+        ...(allocated.parentDocumentId
+          ? { parentDocumentId: allocated.parentDocumentId }
+          : {}),
         pathAdjustments: allocated.pathAdjustments,
       });
   }
@@ -1933,7 +1955,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   for (let after = null; ;) {
     const rows = (
       await tx.query(
-        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
+        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
         [after, BACKUP_PAGE.metadataRows],
       )
     ).rows;
@@ -1954,6 +1976,8 @@ async function readSnapshot(tx, { limits, tenantId }) {
         kind: r.kind,
         visibility: r.visibility,
         headRevisionId: asId(r.head_revision_id),
+        parentDocumentId:
+          r.parent_document_id === null ? null : asId(r.parent_document_id),
         contentHash: r.content_hash,
         byteLength,
       });

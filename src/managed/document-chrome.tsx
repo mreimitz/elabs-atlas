@@ -45,6 +45,7 @@ import {
 import { pickYamlFile } from "./import-yaml";
 import { prepareProperties } from "./prepare-properties";
 import { openAction } from "./action-host";
+import { moveChartToLibrary } from "./charts/owned-charts";
 import { canMakeCopy, copyMenuLabel, makeCopy } from "./copy-document";
 import { copyDocumentLink } from "./copy-document-link";
 import { copyDocumentMarkdown } from "./document-web/copy-markdown";
@@ -179,7 +180,7 @@ export function managedFileMenuEntries(
       Partial<
         Pick<
           ShownManagedDocument["document"],
-          "kind" | "id" | "title" | "lineage"
+          "kind" | "id" | "title" | "lineage" | "parentDocumentId"
         >
       >;
   },
@@ -213,7 +214,10 @@ export function managedFileMenuEntries(
   const offers: ItemActionOffers = {
     "copy-link": { run: () => void copyDocumentLink(full.document) },
     ...(copyMarkdown ? { "copy-markdown": { run: copyMarkdown } } : {}),
-    access: { run: () => managedDocumentActions.openDialog("access") },
+    // DG-574: a chart of a document has the document's access, set there.
+    ...(shown.document.parentDocumentId
+      ? {}
+      : { access: { run: () => managedDocumentActions.openDialog("access") } }),
     // DG-190: History, Published versions and Used in open the Details panel on their tab.
     publications: { run: () => showDetails(full.document, "published") },
   };
@@ -324,6 +328,13 @@ export function managedFileMenuEntries(
       run: () => openAction({ kind: "copy", document: full.document }),
     };
   if (watch !== null) Object.assign(offers, watchOffers(full.document, watch));
+  if (shown.document.parentDocumentId && permissions.edit)
+    offers["move-to-library"] = {
+      run: () =>
+        void moveChartToLibrary(full.document.id).finally(() =>
+          focusFileMenu(),
+        ),
+    };
   if (permissions.move)
     offers.move = { run: () => managedDocumentActions.openDialog("move") };
   if (permissions.delete)

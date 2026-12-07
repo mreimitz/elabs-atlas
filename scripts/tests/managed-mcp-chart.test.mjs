@@ -56,6 +56,8 @@ const actorFor = (id, now = Date.now()) => ({
   groupIds: [],
 });
 
+const PUBLIC_FOLDER = ID(2);
+
 const STARTER = CHART_STARTERS["chart-only"];
 /** The starter with a mark's value turned into text: refused at `marks[0].value`. */
 const INVALID = STARTER.replace("value: 90,", "value: ninety,");
@@ -78,8 +80,9 @@ async function chartWorld() {
   const revisions = new Map();
   const saves = [];
   const creates = [];
+  const localCopies = [];
   const tag = (revisionId) => `"ch-${revisionId.slice(-4)}"`;
-  const append = (documentId, yaml, title = "On-time delivery") => {
+  const append = (documentId, yaml, title = "On-time delivery", own = {}) => {
     next += 1;
     const revisionId = ID(7000 + next);
     revisions.set(revisionId, yaml);
@@ -88,7 +91,9 @@ async function chartWorld() {
       kind: "chart",
       title,
       folderId: ID(1),
+      visibility: "shared",
       headRevisionId: revisionId,
+      ...own,
     });
     return revisionId;
   };
@@ -121,9 +126,13 @@ async function chartWorld() {
         throw notFound();
       return { id: revisionId, documentId, yaml: revisions.get(revisionId) };
     },
-    // The Public guard asks where a create goes: the Personal top is not Public.
+    // The Public guard asks where a create goes: only PUBLIC_FOLDER is Public.
     getFolder: async ({ folderId }) => ({
-      value: { id: folderId, slot: "personal", parentId: null },
+      value: {
+        id: folderId,
+        slot: folderId === PUBLIC_FOLDER ? "public-assets" : "personal",
+        parentId: null,
+      },
     }),
   };
   const writes = {
@@ -132,7 +141,14 @@ async function chartWorld() {
       refuse(input.yaml);
       creates.push(input);
       const documentId = ID(610 + creates.length);
-      const revisionId = append(documentId, input.yaml, input.title);
+      const revisionId = append(
+        documentId,
+        input.yaml,
+        input.title,
+        input.parentDocumentId
+          ? { parentDocumentId: input.parentDocumentId }
+          : {},
+      );
       return {
         value: structuredClone(docs.get(documentId)),
         etag: tag(revisionId),
@@ -152,6 +168,37 @@ async function chartWorld() {
         value: { id: revisionId, documentId, yaml: input.yaml },
         etag: tag(revisionId),
       };
+    },
+    // DG-574, as the content service answers them.
+    makeLocalCopy: async ({ actor, documentId, input }) => {
+      assert.equal(actor.id, author.id);
+      assert.deepEqual(Object.keys(input).sort(), [
+        "parentDocumentId",
+        "revisionId",
+      ]);
+      if (!revisions.has(input.revisionId)) throw notFound();
+      localCopies.push({ documentId, ...input });
+      const id = ID(650 + localCopies.length);
+      const revisionId = append(
+        id,
+        revisions.get(input.revisionId),
+        docs.get(documentId)?.title,
+        { parentDocumentId: input.parentDocumentId },
+      );
+      return { value: structuredClone(docs.get(id)), etag: tag(revisionId) };
+    },
+    moveToLibrary: async ({ actor, documentId, input, ifMatch }) => {
+      if (!readable(actor, documentId)) throw notFound();
+      assert.deepEqual(input, {});
+      const { parentDocumentId, ...own } = docs.get(documentId);
+      if (parentDocumentId === undefined)
+        throw Object.assign(new StoreError("owned-chart-refused"), {
+          refusal: "not-owned",
+        });
+      if (ifMatch !== tag(own.headRevisionId))
+        throw new StoreError("precondition-failed");
+      docs.set(documentId, own);
+      return { value: structuredClone(own), etag: '"moved"' };
     },
   };
   const rows = new Map();
@@ -218,7 +265,9 @@ async function chartWorld() {
     first,
     saves,
     creates,
+    localCopies,
     docs,
+    append,
     tag,
     stranger,
     tools,
@@ -226,7 +275,7 @@ async function chartWorld() {
   };
 }
 
-test("DG-554: the chart tool sits in the opt-in charts group with its seven verbs", async () => {
+test("DG-554: the chart tool sits in the opt-in charts group with its nine verbs", async () => {
   const { tools } = await chartWorld();
   const entry = tools.find((tool) => tool.name === "chart");
   assert.ok(entry);
@@ -239,6 +288,8 @@ test("DG-554: the chart tool sits in the opt-in charts group with its seven verb
     "validate",
     "write",
     "list",
+    "local-copy",
+    "move-to-library",
   ]);
 });
 
@@ -947,4 +998,168 @@ test("DG-559: contract answers the languages, the formats and the functions of a
     value.formulaFunctions,
     FORMULA_FUNCTIONS.map(([, usage, gives]) => ({ usage, gives })),
   );
+});
+
+/** A document others can own charts in: in Public or outside it. */
+const parentIn = (docs, id, folderId) =>
+  docs.set(id, {
+    id,
+    kind: "markdown",
+    title: "Report",
+    folderId,
+    visibility: "shared",
+    headRevisionId: ID(699),
+  });
+
+test("DG-574: create with parentDocumentId makes the chart in that document; a folder beside it is refused; read names the document", async () => {
+  const { call, creates, docs } = await chartWorld();
+  const parent = ID(690);
+  parentIn(docs, parent, ID(1));
+  const made = await call({
+    verb: "create",
+    parentDocumentId: parent,
+    title: "In the report",
+  });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  assert.equal(creates[0].parentDocumentId, parent);
+  assert.equal("folderId" in creates[0], false);
+  assert.equal(made.value.document.parentDocumentId, parent);
+  const read = await call({
+    verb: "read",
+    documentId: made.value.document.id,
+  });
+  assert.equal(read.value.document.parentDocumentId, parent);
+  const both = await call({
+    verb: "create",
+    parentDocumentId: parent,
+    folderId: ID(1),
+    title: "Twice",
+  });
+  assert.equal(both.ok, false);
+  assert.equal(both.value.code, "invalid-request");
+  assert.match(JSON.stringify(both.value), /at most one of folderId or/);
+  assert.equal(creates.length, 1);
+});
+
+test("DG-574: local-copy copies the head, a named revision or the publication a person reads; a repeat makes no second chart", async () => {
+  const { call, chart, first, docs, append, localCopies, published } =
+    await chartWorld();
+  const parent = ID(690);
+  parentIn(docs, parent, ID(1));
+  const head = append(chart, STARTER.replace("title:", "title: "));
+  const args = {
+    verb: "local-copy",
+    documentId: chart,
+    parentDocumentId: parent,
+    idempotencyKey: ID(900),
+  };
+  const copied = await call(args);
+  assert.equal(copied.ok, true, JSON.stringify(copied.value));
+  assert.equal(copied.value.document.parentDocumentId, parent);
+  assert.equal(copied.value.revisionId, copied.value.document.headRevisionId);
+  assert.equal(typeof copied.value.etag, "string");
+  assert.equal(localCopies[0].revisionId, head);
+  const again = await call(args);
+  assert.equal(again.value.document.id, copied.value.document.id);
+  assert.equal(localCopies.length, 1);
+
+  const older = await call({
+    verb: "local-copy",
+    documentId: chart,
+    parentDocumentId: parent,
+    revisionId: first,
+  });
+  assert.equal(older.ok, true, JSON.stringify(older.value));
+  assert.equal(localCopies[1].revisionId, first);
+
+  // A chart read only as its publication: that revision, and no other.
+  const shared = ID(680);
+  published.set(shared, {
+    document: { id: shared, kind: "chart", title: "Shared" },
+    publication: { id: ID(681), revisionId: first },
+    snapshot: { root: { yaml: STARTER } },
+  });
+  const fromPublication = await call({
+    verb: "local-copy",
+    documentId: shared,
+    parentDocumentId: parent,
+  });
+  assert.equal(fromPublication.ok, true, JSON.stringify(fromPublication.value));
+  assert.equal(localCopies[2].revisionId, first);
+});
+
+test("DG-574: move-to-library needs the etag, answers the new one, and a refusal says what to do", async () => {
+  const { call, chart, first, docs, append, tag } = await chartWorld();
+  const owned = ID(691);
+  const head = append(owned, STARTER, "Owned", { parentDocumentId: ID(690) });
+  const bare = await call({ verb: "move-to-library", documentId: owned });
+  assert.equal(bare.ok, false);
+  assert.equal(bare.value.code, "invalid-request");
+  const stale = await call({
+    verb: "move-to-library",
+    documentId: owned,
+    etag: '"old"',
+  });
+  assert.equal(stale.value.code, "precondition-failed");
+  assert.equal(docs.get(owned).parentDocumentId, ID(690));
+  const moved = await call({
+    verb: "move-to-library",
+    documentId: owned,
+    etag: tag(head),
+  });
+  assert.equal(moved.ok, true, JSON.stringify(moved.value));
+  assert.equal(moved.value.etag, '"moved"');
+  assert.equal("parentDocumentId" in moved.value.document, false);
+  const refused = await call({
+    verb: "move-to-library",
+    documentId: chart,
+    etag: tag(first),
+  });
+  assert.equal(refused.value.code, "conflict");
+  assert.equal(refused.value.error, "This chart is in the library already.");
+});
+
+test("DG-574: in Public a document's chart is made, copied in, changed and moved only with editLive", async () => {
+  const { call, chart, docs, append, tag, creates, localCopies, saves } =
+    await chartWorld();
+  const parent = ID(690);
+  const owned = ID(691);
+  parentIn(docs, parent, PUBLIC_FOLDER);
+  const head = append(owned, STARTER, "Owned", {
+    folderId: PUBLIC_FOLDER,
+    parentDocumentId: parent,
+  });
+  const write = {
+    verb: "write",
+    documentId: owned,
+    etag: tag(head),
+    expectedRevisionId: head,
+    text: CHART_STARTERS["figures-above"],
+  };
+  const changes = [
+    { verb: "create", parentDocumentId: parent, title: "New" },
+    { verb: "local-copy", documentId: chart, parentDocumentId: parent },
+    write,
+    { verb: "move-to-library", documentId: owned, etag: tag(head) },
+  ];
+  for (const args of changes) {
+    const refused = await call(args);
+    assert.equal(refused.ok, false, args.verb);
+    assert.equal(refused.value.code, "conflict", args.verb);
+    assert.equal(refused.value.reason, "public-live-edit-required", args.verb);
+  }
+  assert.deepEqual([creates, localCopies, saves], [[], [], []]);
+  assert.equal(docs.get(owned).parentDocumentId, parent);
+  // The advice for a change of the chart is the document's copy, not the chart's.
+  const advice = await call(write);
+  assert.match(advice.value.hint, /verb local-copy/);
+  const check = await call({ ...write, dryRun: true });
+  assert.equal(check.ok, true, JSON.stringify(check.value));
+  assert.deepEqual(saves, []);
+
+  for (const args of changes.filter((change) => change !== write)) {
+    const live = await call({ ...args, editLive: true });
+    assert.equal(live.ok, true, JSON.stringify(live.value));
+    assert.equal(live.value.live, true, args.verb);
+  }
 });

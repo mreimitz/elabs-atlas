@@ -70,6 +70,8 @@ const BLOCKING = Object.freeze([
   "gate-closed",
 ]);
 const NAMED = 5;
+// DG-574: the charts of a document in the tree go and return with it.
+const WITH_PARENT = Object.freeze({ withParent: true });
 
 // One item's decision gets the whole read budget of the request again: the
 // item caps above bound the total.
@@ -249,21 +251,38 @@ export async function trashFolderTree(
     else found.hiddenFolders++;
   }
   const documents = tree.documents.filter((d) => passed.has(d.folderId));
-  for (const d of documents) {
+  // DG-574: a chart that belongs to a document is decided after it and goes
+  // with it; when that document already blocks, the chart adds no blocker.
+  const refused = new Set();
+  for (const d of [
+    ...documents.filter((x) => x.parentDocumentId === null),
+    ...documents.filter((x) => x.parentDocumentId !== null),
+  ]) {
+    if (refused.has(d.parentDocumentId)) continue;
     const resource = { kind: "document", id: d.id };
     let outcome;
     try {
-      outcome = await decide(tx, c, actor, state, "document.delete", resource);
+      outcome = await decide(
+        tx,
+        c,
+        actor,
+        state,
+        "document.delete",
+        resource,
+        WITH_PARENT,
+      );
     } catch (e) {
       // A document whose facts the person may not load is someone else's
       // private draft: counted, never named.
       if (e instanceof StoreError && e.code === "not-found") {
+        refused.add(d.id);
         found.privateDocuments++;
         continue;
       }
       throw e;
     }
     if (!blocking(outcome.decision)) continue;
+    refused.add(d.id);
     const doc = outcome.facts.documents?.[d.id];
     if (
       !doc ||
@@ -388,7 +407,7 @@ export async function restoreFolderTree(
   // returns with it.
   const documentIds = await tx.folders.trashDocuments(folderId),
     returning = new Set(documentIds),
-    unrestorable = [];
+    unrestorable = new Map();
   for (const id of documentIds) {
     const resource = { kind: "document", id };
     let facts, decision;
@@ -410,19 +429,27 @@ export async function restoreFolderTree(
         now: state.now,
         action: "document.restore",
         resource,
+        operation: WITH_PARENT,
       });
     } catch (e) {
       if (!(e instanceof StoreError && BLOCKING.includes(e.code))) throw e;
       decision = { allowed: false, code: e.code };
     }
     if (blocking(decision))
-      unrestorable.push(
-        facts?.documents?.[id]?.title ??
-          (await tx.documents.lockMany([id]))[0].title,
-      );
+      unrestorable.set(id, (await tx.documents.lockMany([id]))[0]);
   }
-  if (unrestorable.length > 0)
-    throw refusal(name, { ...found, unrestorable }, true);
+  if (unrestorable.size > 0)
+    throw refusal(
+      name,
+      {
+        ...found,
+        // DG-574: a chart is named by the document it belongs to.
+        unrestorable: [...unrestorable.values()]
+          .filter((d) => !unrestorable.has(d.parentDocumentId))
+          .map((d) => d.title),
+      },
+      true,
+    );
   const changes = { catalog: false },
     documentAudit = {
       ...commandAudit(actor, "document.restore", requestId),

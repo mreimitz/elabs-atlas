@@ -70,7 +70,6 @@
 * [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [A design can be released any number of times](DG-573-design-releases-without-limit/) - Browse a design can be released any number of times.
-* [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.
 * [Source editor keeps the first typed character](DG-577-source-editor-first-character/) - Browse source editor keeps the first typed character.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

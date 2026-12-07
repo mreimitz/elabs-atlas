@@ -650,7 +650,7 @@ export function platformRepositories(tx) {
           return null;
         const documents = (
           await tx.query(
-            "SELECT id,folder_id FROM documents WHERE deleted_at IS NULL AND folder_id=ANY($1::uuid[]) ORDER BY id LIMIT $2",
+            "SELECT id,folder_id,to_jsonb(documents)->>'parent_document_id' AS parent_document_id FROM documents WHERE deleted_at IS NULL AND folder_id=ANY($1::uuid[]) ORDER BY id LIMIT $2",
             [folders.map((f) => f.id), maxDocuments + 1],
           )
         ).rows;
@@ -660,6 +660,7 @@ export function platformRepositories(tx) {
           documents: documents.map((d) => ({
             id: d.id,
             folderId: d.folder_id,
+            parentDocumentId: d.parent_document_id ?? null,
           })),
         };
       },
@@ -1324,6 +1325,22 @@ export function platformRepositories(tx) {
               [sourceDocumentId, publicDocumentId],
             )
           ).rows[0]?.submitted_revision_id ?? null
+        );
+      },
+      /**
+       * DG-574: the proposal behind `lastReceived`: the latest one from
+       * `sourceDocumentId` that `publicDocumentId` published, or null.
+       */
+      async lastDelivery(sourceDocumentId, publicDocumentId) {
+        requireUuid(sourceDocumentId);
+        requireUuid(publicDocumentId);
+        return (
+          (
+            await tx.query(
+              "SELECT p.id FROM publications pub JOIN proposals p ON p.id=pub.proposal_id WHERE pub.document_id=$2 AND p.submitted_document_id=$1 ORDER BY pub.number DESC LIMIT 1",
+              [sourceDocumentId, publicDocumentId],
+            )
+          ).rows[0]?.id ?? null
         );
       },
       /**

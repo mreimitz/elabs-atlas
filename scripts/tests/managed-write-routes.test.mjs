@@ -12,6 +12,7 @@ import {
 } from "../../server/managed/app.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { OWNED_CHART_REFUSALS } from "../../server/managed/owned-charts.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { readJsonBody } from "../../server/managed/routes/body.mjs";
@@ -152,6 +153,14 @@ function fakeWrites(state) {
         etag: ETAG,
       };
     },
+    makeLocalCopy: async (input) => {
+      record("makeLocalCopy", input);
+      return { value: { id, parentDocumentId: id }, etag: ETAG };
+    },
+    moveToLibrary: async (input) => {
+      record("moveToLibrary", input);
+      return { value: { id: input.documentId }, etag: ETAG };
+    },
     getDocumentOwner: async (input) => {
       record("getDocumentOwner", input);
       return {
@@ -265,6 +274,15 @@ const routes = {
   renameDocument: {
     method: "PATCH",
     path: `/api/v1/documents/${id}`,
+    ifMatch: true,
+  },
+  makeLocalCopy: {
+    method: "POST",
+    path: `/api/v1/documents/${id}/local-copy`,
+  },
+  moveToLibrary: {
+    method: "POST",
+    path: `/api/v1/documents/${id}/move-to-library`,
     ifMatch: true,
   },
   saveRevision: {
@@ -626,6 +644,8 @@ test("body size limits are per route and enforced before parsing", async (t) => 
     [routes.createFolder, 262145],
     [routes.setFolderGrants, 262145],
     [routes.createDocument, 4 * 1024 * 1024 + 1],
+    [routes.makeLocalCopy, 16 * 1024 + 1],
+    [routes.moveToLibrary, 16 * 1024 + 1],
     [routes.saveRevision, 4 * 1024 * 1024 + 1],
   ])
     assertError(
@@ -941,7 +961,11 @@ test("If-Match and Idempotency-Key follow the contract per operation", async (t)
       428,
       "precondition-required",
     );
-  for (const route of [routes.createFolder, routes.createDocument])
+  for (const route of [
+    routes.createFolder,
+    routes.createDocument,
+    routes.makeLocalCopy,
+  ])
     assertError(
       await write(port, route, { headers: { "If-Match": ETAG } }),
       400,
@@ -1135,7 +1159,7 @@ test("folder grants list carries the folder ETag only when it is stable", async 
   assertError(await get(), 503, "service-unavailable");
 });
 
-test("the write adapter exposes only the eighteen delegating operations", async () => {
+test("the write adapter exposes only the twenty delegating operations", async () => {
   const seen = [];
   const service = (name) =>
     new Proxy(
@@ -1160,6 +1184,8 @@ test("the write adapter exposes only the eighteen delegating operations", async 
     "getAssetGrants",
     "getDocumentOwner",
     "listFolderGrants",
+    "makeLocalCopy",
+    "moveToLibrary",
     "previewFolderGrants",
     "renameDocument",
     "renameFolder",
@@ -1246,6 +1272,15 @@ test("the write adapter exposes only the eighteen delegating operations", async 
     requestId: "r",
     extra: true,
   });
+  for (const name of ["makeLocalCopy", "moveToLibrary"])
+    await adapter[name]({
+      actor,
+      documentId: id,
+      input,
+      ...(name === "moveToLibrary" ? { ifMatch: ETAG } : {}),
+      requestId: "r",
+      extra: true,
+    });
   await adapter.setDocumentOwner({
     actor,
     documentId: id,
@@ -1323,6 +1358,12 @@ test("the write adapter exposes only the eighteen delegating operations", async 
       "rename",
       { actor, documentId: id, input, ifMatch: ETAG, requestId: "r" },
     ],
+    ["content", "localCopy", { actor, documentId: id, input, requestId: "r" }],
+    [
+      "content",
+      "moveToLibrary",
+      { actor, documentId: id, input, ifMatch: ETAG, requestId: "r" },
+    ],
     [
       "folders",
       "setDocumentOwner",
@@ -1347,6 +1388,26 @@ test("the write adapter exposes only the eighteen delegating operations", async 
       },
     ],
   ]);
+});
+
+test("a local copy answers 201 and Move to library 200 with the new ETag; a refusal says what to do", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const copy = await write(port, routes.makeLocalCopy);
+  assert.equal(copy.status, 201, copy.body);
+  assert.equal(copy.json.parentDocumentId, id);
+  assert.equal(copy.headers.etag, undefined);
+  const moved = await write(port, routes.moveToLibrary);
+  assert.equal(moved.status, 200, moved.body);
+  assert.equal(moved.headers.etag, ETAG);
+  for (const [refusal, sentence] of Object.entries(OWNED_CHART_REFUSALS)) {
+    state.fail = Object.assign(new StoreError("owned-chart-refused"), {
+      refusal,
+    });
+    const response = await write(port, routes.moveToLibrary);
+    assertError(response, 409, "conflict");
+    assert.equal(response.json.error, sentence);
+  }
 });
 
 // DG-504 milestone 2: a keyed create's other request under the same key is

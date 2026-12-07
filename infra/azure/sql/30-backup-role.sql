@@ -22,8 +22,9 @@ GRANT SELECT (version) ON public.schema_migrations TO atlas_backup;
 -- Folder tree and Personal areas (names, parents, Personal owner); folders
 -- in the Trash (GitHub #16) are left out.
 GRANT SELECT (id, parent_id, name, personal_owner_id, deleted_at) ON public.folders TO atlas_backup;
--- Live documents and their current head revision.
-GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at) ON public.documents TO atlas_backup;
+-- Live documents and their current head revision, and the document a chart
+-- belongs to (DG-574).
+GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at, parent_document_id) ON public.documents TO atlas_backup;
 -- Exact bytes and hash of the head; root author (first revision's actor).
 GRANT SELECT (id, document_id, parent_revision_id, actor_id, source_bytes, content_hash) ON public.revisions TO atlas_backup;
 -- Owner, author, Personal-area and comment people names, tenant check, and

@@ -716,6 +716,15 @@ export interface CreateDocumentInput {
   dependencySelections: DiagramDependencySelection[];
 }
 
+/** DG-574: a new chart that belongs to a document, story or whiteboard; it takes its folder. */
+export interface CreateOwnedChartInput extends Omit<
+  CreateDocumentInput,
+  "folderId" | "kind"
+> {
+  parentDocumentId: string;
+  kind: "chart";
+}
+
 /** DG-227 `CreateStory`: the server supplies the kind, schema version and pins. */
 export interface CreateStoryInput {
   folderId: string;
@@ -1106,7 +1115,25 @@ export interface ManagedClient {
     etag: string,
     title: string,
   ): Promise<Tagged<ManagedDocument>>;
-  createDocument(input: CreateDocumentInput): Promise<ManagedDocument>;
+  createDocument(
+    input: CreateDocumentInput | CreateOwnedChartInput,
+  ): Promise<ManagedDocument>;
+  /**
+   * DG-574 `POST /api/v1/documents/{id}/local-copy`: a new chart that belongs to
+   * `parentDocumentId`, with the text of exactly `revisionId`. The caller places it.
+   */
+  makeLocalCopy(
+    chartId: string,
+    input: { parentDocumentId: string; revisionId: string },
+  ): Promise<ManagedDocument>;
+  /**
+   * DG-574 `POST /api/v1/documents/{id}/move-to-library` under the chart's `If-Match`: the same
+   * chart, from then on an asset of its folder.
+   */
+  moveToLibrary(
+    chartId: string,
+    etag: string,
+  ): Promise<Tagged<ManagedDocument>>;
   /**
    * DG-319 `GET /api/v1/{documents|folders}/{id}/tags`: the item's tags and whether the
    * caller may change them (404 when the caller may not read it).
@@ -2896,6 +2923,24 @@ export function createManagedClient(
         await command("POST", `${V1}/documents`, { body: input }),
         parseDocument,
       ),
+    makeLocalCopy: async (chartId, input) =>
+      json(
+        await command("POST", `${V1}/documents/${id(chartId)}/local-copy`, {
+          body: input,
+        }),
+        parseDocument,
+      ),
+    moveToLibrary: async (chartId, etag) => {
+      const response = await command(
+        "POST",
+        `${V1}/documents/${id(chartId)}/move-to-library`,
+        { body: {}, etag },
+      );
+      return {
+        value: await json(response, parseDocument),
+        etag: etagOf(response),
+      };
+    },
     listProjects: async ({
       scope,
       q,

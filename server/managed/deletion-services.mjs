@@ -20,6 +20,13 @@ import { recordPartWithdrawn } from "./notification-services.mjs";
 import { SCAN_EXAMINE_FACTOR } from "./read-services.mjs";
 import { profilesPlaceable } from "./profile-placement.mjs";
 import {
+  decideOwned,
+  lockDocument,
+  ownedChartsOf,
+  restoreOwned,
+  trashOwned,
+} from "./owned-chart-cascade.mjs";
+import {
   catalogPlace,
   claimCatalogSlot,
   mayBePublic,
@@ -229,7 +236,10 @@ export function createDeletionServices(config) {
             resource = { kind: "document", id: documentId },
             facts = await c.load(tx, actor, state, "document.delete", resource);
           c.decide(facts, actor, state.now, "document.delete", resource);
-          const locked = (await tx.documents.lockMany([documentId]))[0];
+          // DG-574: its charts go to the Trash with it.
+          const owned = await ownedChartsOf(tx, facts.documents[documentId]);
+          await decideOwned(tx, c, actor, state, "document.delete", owned);
+          const locked = await lockDocument(tx, documentId, owned);
           await c.refresh(tx, actor, state);
           const expectedVersion = preconditions.requireIfMatch({
             ifMatch,
@@ -253,6 +263,7 @@ export function createDeletionServices(config) {
             expectedVersion,
             audit,
           });
+          await trashOwned(tx, { parentId: documentId, ids: owned, audit });
           await recordPartWithdrawn(tx, {
             partId: documentId,
             actorId: actor.id,
@@ -371,7 +382,8 @@ export function createDeletionServices(config) {
             }),
             { tombstone: true },
           );
-          const locked = (await tx.documents.lockMany([documentId]))[0];
+          const owned = await ownedChartsOf(tx, facts.documents[documentId]);
+          const locked = await lockDocument(tx, documentId, owned);
           await c.refresh(tx, actor, state);
           const expectedVersion = preconditions.requireIfMatch({
             ifMatch,
@@ -413,6 +425,10 @@ export function createDeletionServices(config) {
             expectedVersion,
             audit,
           });
+          // DG-574: its charts come back with it, decided now that the
+          // document they belong to is live again.
+          await decideOwned(tx, c, actor, state, "document.restore", owned);
+          await restoreOwned(tx, { parentId: documentId, ids: owned, audit });
           // DG-129, DG-299: an entry restored into the Catalog area takes its slot
           // back (or `catalog-slot-taken`) and projects its publication.
           const d = facts.documents[documentId];

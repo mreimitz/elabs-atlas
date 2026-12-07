@@ -1196,10 +1196,11 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   );
   // DG-145: the generic create never creates an Image asset; DG-533: it
   // creates a whiteboard, blank or from a starter.
-  // DG-554: and a chart, from a starter or a given source.
+  // DG-554: and a chart, from a starter or a given source; DG-574: in a folder
+  // or in the document, story or whiteboard it belongs to.
   assert.deepEqual(
     create.sort(),
-    [...BEFORE_IMAGE, "whiteboard", "chart"].sort(),
+    [...BEFORE_IMAGE, "whiteboard", "chart", "chart"].sort(),
   );
   const sql = readFileSync(
     new URL(

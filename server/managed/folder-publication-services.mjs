@@ -39,6 +39,11 @@ import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
 import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
+import { mayOwnCharts } from "./owned-charts.mjs";
+import {
+  placementIndex,
+  rewritePlacements,
+} from "./whiteboard-placement-index.mjs";
 
 /**
  * DG-181 folder publications (owner decisions 2026-10-19): a person
@@ -194,6 +199,34 @@ export function createFolderPublicationServices(config) {
         engine = undefined;
         throw new StoreError("unavailable", { cause });
       }));
+  /**
+   * DG-574: what names the Public copies in the text of `item`. A whiteboard
+   * places its own charts (those of `items` that belong to it) by ID.
+   */
+  async function referenceEngine(item, items) {
+    const content = await contentEngine();
+    if (assetKind(item.kind)?.format !== "whiteboard") return content;
+    const own = new Map(
+      items
+        .filter((i) => i.sourceParentId === item.sourceDocumentId)
+        .map((i) => [i.sourceDocumentId, i.publicDocumentId]),
+    );
+    return own.size
+      ? {
+          rewriteWsRefs: (text, map) =>
+            rewritePlacements(content.rewriteWsRefs(text, map).text, own),
+        }
+      : content;
+  }
+  /** The pins of `item` on anything but its own charts among `items`. */
+  function pinsBesideOwn(item, items, pins) {
+    const own = new Set(
+      items
+        .filter((i) => i.sourceParentId === item.sourceDocumentId)
+        .map((i) => i.sourceDocumentId),
+    );
+    return own.size ? pins.filter((pin) => !own.has(pin.documentId)) : pins;
+  }
   const tenantId = c.settings.tenantId;
   const etagOf = (row) =>
     preconditions.aggregateEtag({
@@ -665,12 +698,122 @@ export function createFolderPublicationServices(config) {
           pins: [],
           catalogSnapshots: [],
         };
-        items.push(next);
+        const unit = await ownCharts(
+          tx,
+          next,
+          (await fp.ownedCharts(mayOwnCharts(d.kind) ? [d.id] : [])).get(d.id),
+        );
+        if (unit.blockers.length) {
+          blockers.push(...unit.blockers);
+          continue;
+        }
+        if (
+          items.length + unit.charts.length >=
+          MAX_FOLDER_PUBLICATION_DOCUMENTS
+        ) {
+          blockers.push({ code: "too-many-documents" });
+          return added;
+        }
+        next.action = unit.action;
+        items.push(
+          next,
+          ...unit.charts.map((i) => ({ ...i, pins: [], catalogSnapshots: [] })),
+        );
         added.push(d.id);
         if (next.action !== "unchanged") queue.push(next);
       }
     }
     return added;
+  }
+
+  /**
+   * DG-574: the items of the charts among `rows` (the charts that belong to
+   * `item`, from `ownedCharts`) that the document shows: they are published
+   * with it and never without it. A document whose chart is new or changed is
+   * published again (`action`), so that its readers get that chart. A chart it
+   * no longer shows stays behind. `blockers` names each chart that cannot go,
+   * and the document that cannot go without it.
+   */
+  async function ownCharts(tx, item, rows = []) {
+    if (!rows.length)
+      return { action: item.action, charts: [], copies: [], blockers: [] };
+    const fp = tx.folderPublications,
+      revisionId = item.sourceRevisionId,
+      shown = new Set(
+        assetKind(item.kind)?.format === "whiteboard"
+          ? placementIndex(
+              Buffer.from(
+                (await fp.sourceBytes([revisionId])).get(revisionId)
+                  .sourceBytes,
+              ).toString("utf8"),
+            ).map((placed) => placed.asset)
+          : (await pinsOf(tx, [revisionId]))
+              .get(revisionId)
+              .map((pin) => pin.documentId),
+      ),
+      going = rows.filter((d) => shown.has(d.id)),
+      copies = new Map(
+        (await fp.chartCopies(going.map((d) => d.id))).map((copy) => [
+          copy.sourceDocumentId,
+          copy,
+        ]),
+      ),
+      charts = [],
+      blockers = [];
+    for (const d of going) {
+      const copy = copies.get(d.id) ?? null,
+        named = { documentId: d.id, title: d.title };
+      if (!d.headValid)
+        blockers.push({
+          code: "draft-errors",
+          ...named,
+          count: Math.max(1, d.headErrors ?? 0),
+        });
+      else if (copy?.deleted) blockers.push({ code: "copy-deleted", ...named });
+      else if (
+        copy &&
+        (!item.copy ||
+          copy.parentDocumentId !== item.copy.publicDocumentId ||
+          copy.visibility !== "shared" ||
+          !copy.publicationId)
+      )
+        blockers.push({ code: "copy-moved", ...named });
+      else if (titleTooLong(d.title) || titleTooLong(copy?.title))
+        blockers.push({ code: TITLE_TOO_LONG_RULE, ...named });
+      else
+        charts.push({
+          sourceDocumentId: d.id,
+          sourceRevisionId: d.headRevisionId,
+          sourceFolderId: item.sourceFolderId,
+          sourceParentId: item.sourceDocumentId,
+          publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
+          action: !copy
+            ? "create"
+            : copy.publishedSourceRevisionId === d.headRevisionId
+              ? "unchanged"
+              : "update",
+          kind: d.kind,
+          title: d.title,
+          copy,
+        });
+    }
+    if (blockers.length)
+      blockers.push({
+        code: "uses-left-out",
+        documentId: item.sourceDocumentId,
+        title: item.title,
+        uses: shownTitle(blockers[0].title),
+      });
+    return {
+      action:
+        item.action === "unchanged" &&
+        charts.some((i) => i.action !== "unchanged")
+          ? "update"
+          : item.action,
+      charts,
+      copies,
+      blockers,
+    };
   }
 
   /**
@@ -867,6 +1010,9 @@ export function createFolderPublicationServices(config) {
       (await fp.copiesOf(ids)).map((copy) => [copy.sourceDocumentId, copy]),
     );
     const proposed = await fp.openProposals(ids);
+    const charts = await fp.ownedCharts(
+      documents.filter((d) => mayOwnCharts(d.kind)).map((d) => d.id),
+    );
     const profileRefused = await profileRefusals(
       tx,
       slots,
@@ -912,6 +1058,7 @@ export function createFolderPublicationServices(config) {
       else if (
         copy &&
         (copy.folderId !== folderRow.publicFolderId ||
+          (copy.parentDocumentId ?? null) !== null ||
           copy.visibility !== "shared" ||
           copy.kind !== d.kind ||
           !copy.publicationId)
@@ -942,17 +1089,28 @@ export function createFolderPublicationServices(config) {
         leftOut.set(d.id, shownTitle(d.title));
         continue;
       }
-      eligible.push({
-        sourceDocumentId: d.id,
-        sourceRevisionId: d.headRevisionId,
-        sourceFolderId: d.folderId,
-        publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-        action,
-        kind: d.kind,
-        title: d.title,
-        copy,
-      });
+      const item = {
+          sourceDocumentId: d.id,
+          sourceRevisionId: d.headRevisionId,
+          sourceFolderId: d.folderId,
+          publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
+          action,
+          kind: d.kind,
+          title: d.title,
+          copy,
+        },
+        unit = await ownCharts(tx, item, charts.get(d.id));
+      if (unit.blockers.length) {
+        blockers.push(...unit.blockers);
+        for (const b of unit.blockers)
+          leftOut.set(b.documentId, shownTitle(b.title));
+        for (const [id, chartCopy] of unit.copies) copies.set(id, chartCopy);
+        continue;
+      }
+      eligible.push({ ...item, action: unit.action }, ...unit.charts);
     }
+    if (eligible.length > MAX_FOLDER_PUBLICATION_DOCUMENTS)
+      blockers.push({ code: "too-many-documents" });
     // Each round plans what is not left out; a document of the folder that
     // or a part going along with them that a round blocks (its reference
     // cannot be published, it uses a left-out one, it is in a cycle) is left
@@ -964,7 +1122,11 @@ export function createFolderPublicationServices(config) {
         actor,
         state,
         eligible
-          .filter((i) => !leftOut.has(i.sourceDocumentId))
+          .filter(
+            (i) =>
+              !leftOut.has(i.sourceDocumentId) &&
+              !leftOut.has(i.sourceParentId),
+          )
           .map((i) => ({ ...i, pins: [], catalogSnapshots: [] })),
         {
           sourceFolderId,
@@ -1011,6 +1173,8 @@ export function createFolderPublicationServices(config) {
     )
       blockers.push({ code: "nothing-to-publish" });
     const docFolder = new Map(documents.map((d) => [d.id, d.folderId]));
+    for (const [parentId, own] of charts)
+      for (const d of own) docFolder.set(d.id, docFolder.get(parentId));
     // Owner ruling 2026-11-09: a story with an unfinished slide may be sent, and its approval is
     // refused by name; the check says which before anyone sends it (N9). It refuses nothing.
     const unfinishedOf = new Map();
@@ -1099,7 +1263,7 @@ export function createFolderPublicationServices(config) {
       edges.set(item.sourceDocumentId, new Set());
       if (item.action === "unchanged") continue;
       await freeSlug(tx, item, item.copy?.publicDocumentId ?? null);
-      item.pins = pins.get(item.sourceRevisionId);
+      item.pins = pinsBesideOwn(item, items, pins.get(item.sourceRevisionId));
       item.catalogSnapshots = snapshots.get(item.sourceRevisionId);
       const closure = assetKind(item.kind)?.references === "closure";
       for (const pin of item.pins) {
@@ -1144,10 +1308,10 @@ export function createFolderPublicationServices(config) {
       )),
     );
     // Publication order: what stays first, then every document after the
-    // siblings it references.
+    // siblings it references, its own changed charts (DG-574) right before it.
     const ordered = items.filter((i) => i.action === "unchanged"),
       done = new Set(ordered.map((i) => i.sourceDocumentId));
-    let pending = changing;
+    let pending = changing.filter((i) => !i.sourceParentId);
     while (pending.length) {
       const ready = pending.filter((i) =>
         [...edges.get(i.sourceDocumentId)].every((id) => done.has(id)),
@@ -1162,10 +1326,14 @@ export function createFolderPublicationServices(config) {
         ordered.push(...pending);
         break;
       }
-      for (const i of ready) {
-        ordered.push(i);
-        done.add(i.sourceDocumentId);
-      }
+      for (const i of ready)
+        for (const next of [
+          ...changing.filter((x) => x.sourceParentId === i.sourceDocumentId),
+          i,
+        ]) {
+          ordered.push(next);
+          done.add(next.sourceDocumentId);
+        }
       pending = pending.filter((i) => !done.has(i.sourceDocumentId));
     }
     return { ordered, twins, along, blockers };
@@ -1291,7 +1459,7 @@ export function createFolderPublicationServices(config) {
     }
   }
   /** The Public revision of an item's source revision (bytes rewritten). */
-  async function publicBytes(tx, item, idMap) {
+  async function publicBytes(tx, item, items, idMap) {
     const r = await tx.revisions.get(item.sourceRevisionId);
     if (r.documentId !== item.sourceDocumentId)
       throw new StoreError("conflict");
@@ -1299,7 +1467,7 @@ export function createFolderPublicationServices(config) {
       r,
       bytes: copyBytes(
         item.kind,
-        publicRevision(await contentEngine(), r, [], {
+        publicRevision(await referenceEngine(item, items), r, [], {
           ids: idMap,
           pins: new Map(),
         }).sourceBytes,
@@ -1323,13 +1491,11 @@ export function createFolderPublicationServices(config) {
   /**
    * The content hash of each of `items`, by source document id: an
    * unchanged item keeps its copy's hash; a changing one hashes its Public
-   * bytes under `idMap`. No database statement, so it runs outside any lock.
+   * bytes under `idMap`, with its own charts among `all`. No database
+   * statement, so it runs outside any lock.
    */
-  async function snapshotHashes(items, sources, idMap) {
-    const engine = items.some((i) => i.action !== "unchanged")
-        ? await contentEngine()
-        : null,
-      out = new Map();
+  async function snapshotHashes(items, all, sources, idMap) {
+    const out = new Map();
     for (const item of items) {
       if (item.action === "unchanged") {
         out.set(item.sourceDocumentId, item.copy.publicationContentHash);
@@ -1347,7 +1513,7 @@ export function createFolderPublicationServices(config) {
         hashBytes(
           copyBytes(
             item.kind,
-            publicRevision(engine, revision, [], {
+            publicRevision(await referenceEngine(item, all), revision, [], {
               ids: idMap,
               pins: new Map(),
             }).sourceBytes,
@@ -1368,7 +1534,9 @@ export function createFolderPublicationServices(config) {
   /**
    * DG-341: the next batch of `pub`, from what is done: folders `f0` to
    * `f1` (parents first) and items `i0` to `i1` (positions), at most
-   * `batch.units` and never empty. Documents start once every folder is.
+   * `batch.units` and never empty. Documents start once every folder is. A
+   * document and its own changed charts right before it (DG-574) are never
+   * split: neither is published without the other.
    */
   function nextBatch(pub) {
     const f0 = pub.foldersDone ?? 0,
@@ -1381,10 +1549,21 @@ export function createFolderPublicationServices(config) {
       if (f1 > f0 && used + w > batch.units) return { f0, f1, i0, i1 };
       used += w;
     }
-    for (; i1 < pub.items.length; i1++) {
-      const w = pub.items[i1].action === "unchanged" ? 0.25 : 3;
+    const changes = (i) => i.action !== "unchanged";
+    while (i1 < pub.items.length) {
+      let end = i1 + 1;
+      while (
+        end < pub.items.length &&
+        changes(pub.items[end - 1]) &&
+        pub.items[end - 1].sourceParentId
+      )
+        end++;
+      const w = pub.items
+        .slice(i1, end)
+        .reduce((sum, i) => sum + (changes(i) ? 3 : 0.25), 0);
       if ((f1 > f0 || i1 > i0) && used + w > batch.units) break;
       used += w;
+      i1 = end;
     }
     return { f0, f1, i0, i1 };
   }
@@ -1405,10 +1584,19 @@ export function createFolderPublicationServices(config) {
       batchItems = pub.items.slice(i0, i1);
     // The earlier batches' documents are published: their copies stand in
     // for them, as an unchanged document's does.
+    const idsOf = (owned) =>
+      pub.items
+        .slice(0, i1)
+        .filter((i) => Boolean(i.sourceParentId) === owned)
+        .map((i) => i.sourceDocumentId);
     const copies = new Map(
-      (
-        await fp.copiesOf(pub.items.slice(0, i1).map((i) => i.sourceDocumentId))
-      ).map((copy) => [copy.sourceDocumentId, copy]),
+      [
+        ...(await fp.copiesOf(idsOf(false))),
+        ...(await fp.chartCopies(idsOf(true))),
+      ].map((copy) => [copy.sourceDocumentId, copy]),
+    );
+    const publicIds = new Map(
+      pub.items.map((i) => [i.sourceDocumentId, i.publicDocumentId]),
     );
     const lockIds = [
       ...new Set([
@@ -1473,6 +1661,7 @@ export function createFolderPublicationServices(config) {
           !(await tx.revisions.get(item.sourceRevisionId)).valid) ||
         source.lineage !== null ||
         source.kind !== item.kind ||
+        (source.parentDocumentId ?? null) !== (item.sourceParentId ?? null) ||
         refused(item.kind, slots) ||
         profileRefused(item.kind) ||
         (source.publishedAs ?? null) !==
@@ -1487,6 +1676,8 @@ export function createFolderPublicationServices(config) {
         copy.deleted ||
         copy.visibility !== "shared" ||
         copy.kind !== item.kind ||
+        (copy.parentDocumentId ?? null) !==
+          (item.sourceParentId ? publicIds.get(item.sourceParentId) : null) ||
         copy.folderId !== folderOf.get(item.sourceFolderId) ||
         !copy.publicationId ||
         (item.action === "unchanged" &&
@@ -1516,7 +1707,7 @@ export function createFolderPublicationServices(config) {
       );
       changed.push({
         ...item,
-        pins: pins.get(item.sourceRevisionId),
+        pins: pinsBesideOwn(item, pub.items, pins.get(item.sourceRevisionId)),
         catalogSnapshots: snapshots.get(item.sourceRevisionId),
       });
     }
@@ -1652,10 +1843,7 @@ export function createFolderPublicationServices(config) {
       });
     }
     // The documents, in snapshot order: each after the siblings it names.
-    const idMap = new Map([
-      ...pub.items.map((i) => [i.sourceDocumentId, i.publicDocumentId]),
-      ...twins,
-    ]);
+    const idMap = new Map([...publicIds, ...twins]);
     const published = new Map();
     // DG-315: each Public document standing for a Personal part, brought up
     // to its original's head first (the snapshot's hashes name it already).
@@ -1693,8 +1881,9 @@ export function createFolderPublicationServices(config) {
           contentHash: copy.publicationContentHash,
         });
       }
-    const engineModule = await contentEngine();
     for (const item of changed) {
+      // DG-574: an owned chart is published with its document, below.
+      if (item.sourceParentId) continue;
       cursor.position = item.position;
       // Each document is one ordinary approval: it starts from the
       // request's budget, not from what its siblings used.
@@ -1702,33 +1891,69 @@ export function createFolderPublicationServices(config) {
       const r = await tx.revisions.get(item.sourceRevisionId);
       if (r.documentId !== item.sourceDocumentId)
         throw new StoreError("conflict");
-      const pins = new Map();
-      for (const pin of r.dependencies ?? []) {
-        if (
-          authorityType(pin) !== "direct" ||
-          !(inside.has(pin.documentId) || twins.has(pin.documentId))
-        )
-          continue;
-        const s = published.get(pin.documentId);
-        if (!s) throw new StoreError("conflict");
-        pins.set(pin.reference, {
-          ...pinFields(pin),
-          documentId: s.revisionDocumentId,
-          revisionId: s.revisionId,
-          contentHash: s.contentHash,
-          authority: {
-            type: "publication",
-            publicationId: s.publicationId,
-            targetDocumentId: s.publicDocumentId,
-          },
-        });
-      }
-      const next = publicRevision(
-        engineModule,
-        r,
-        tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
-        { ids: idMap, pins },
-      );
+      const copy = current.get(item.sourceDocumentId),
+        engineModule = await referenceEngine(item, pub.items),
+        bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+        own = changed.filter((i) => i.sourceParentId === item.sourceDocumentId),
+        // Its own charts that still wait for the document to be created.
+        waiting = new Set(copy ? [] : own.map((i) => i.sourceDocumentId)),
+        ownIds = new Set(
+          pub.items
+            .filter((i) => i.sourceParentId === item.sourceDocumentId)
+            .map((i) => i.sourceDocumentId),
+        );
+      const asPublished = () => {
+        const pins = new Map();
+        for (const pin of r.dependencies ?? []) {
+          if (
+            waiting.has(pin.documentId) ||
+            !(
+              ownIds.has(pin.documentId) ||
+              (authorityType(pin) === "direct" &&
+                (inside.has(pin.documentId) || twins.has(pin.documentId)))
+            )
+          )
+            continue;
+          const s = published.get(pin.documentId);
+          if (!s) throw new StoreError("conflict");
+          pins.set(pin.reference, {
+            ...pinFields(pin),
+            documentId: s.revisionDocumentId,
+            revisionId: s.revisionId,
+            contentHash: s.contentHash,
+            authority: {
+              type: "publication",
+              publicationId: s.publicationId,
+              targetDocumentId: s.publicDocumentId,
+            },
+          });
+        }
+        return publicRevision(engineModule, r, bases, { ids: idMap, pins });
+      };
+      const publishOwn = async () => {
+        for (const chart of own) {
+          cursor.position = chart.position;
+          const made = await review.ownChartPublication(tx, actor, state, {
+            chartId: chart.sourceDocumentId,
+            revisionId: chart.sourceRevisionId,
+            sourceId: item.sourceDocumentId,
+            publicId: chart.publicDocumentId,
+            parentId: item.publicDocumentId,
+            create: chart.action === "create",
+            title: chart.title,
+            requestId,
+            changes,
+            profile,
+          });
+          if (made.contentHash !== chart.contentHash)
+            throw new StoreError("conflict");
+          published.set(chart.sourceDocumentId, made);
+        }
+        waiting.clear();
+        cursor.position = item.position;
+      };
+      if (copy) await publishOwn();
+      const next = asPublished();
       const stored = copyBytes(
         item.kind,
         next.sourceBytes,
@@ -1736,7 +1961,6 @@ export function createFolderPublicationServices(config) {
       );
       if (hashBytes(stored.bytes) !== item.contentHash)
         throw new StoreError("conflict");
-      const copy = current.get(item.sourceDocumentId);
       const revision = {
         sourceBytes: stored.bytes,
         actorId: pub.requesterId,
@@ -1746,7 +1970,14 @@ export function createFolderPublicationServices(config) {
         valid: r.valid,
         diagnostics: diagnosticsInStored(r.diagnostics, stored.insertions),
         reviewBasePublicationId: copy ? copy.publicationId : null,
-        dependencies: next.dependencies,
+        // DG-574: a new document's own charts are created and published
+        // once it is there, and pinned as published.
+        dependencies: waiting.size
+          ? async () => {
+              await publishOwn();
+              return asPublished().dependencies;
+            }
+          : next.dependencies,
         overrideBases: next.overrideBases,
         manifest: r.manifest.version === 2 ? r.manifest : undefined,
         assetIds: r.assetIds,
@@ -1856,6 +2087,9 @@ export function createFolderPublicationServices(config) {
             : (await tx.revisions.get(made.revisionId)).contentHash,
       });
     }
+    // DG-574: a batch never holds a chart without its document.
+    if (changed.some((i) => !published.has(i.sourceDocumentId)))
+      throw new StoreError("conflict");
     cursor.position = null;
     state.readBudget = { ...budget };
     const complete = f1 === pub.folders.length && i1 === pub.items.length;
@@ -1877,8 +2111,11 @@ export function createFolderPublicationServices(config) {
         requestId,
       ),
     });
-    // Each new copy's source now drafts it.
-    for (const item of batchItems) {
+    // Each new copy's source now drafts it, a document before its own charts.
+    for (const item of [
+      ...batchItems.filter((i) => !i.sourceParentId),
+      ...batchItems.filter((i) => i.sourceParentId),
+    ]) {
       if (item.action !== "create") continue;
       const source = await tx.documents.get(item.sourceDocumentId);
       await tx.documents.linkPublishedAs({
@@ -2029,6 +2266,7 @@ export function createFolderPublicationServices(config) {
     });
     const earlyHashes = await snapshotHashes(
       early.items,
+      early.items,
       early.sources,
       early.idMap,
     );
@@ -2061,6 +2299,7 @@ export function createFolderPublicationServices(config) {
           rest = p.rows.items.filter((i) => !kept(i)),
           hashes = await snapshotHashes(
             rest,
+            p.rows.items,
             await snapshotSources(tx, rest),
             idMap,
           ),
@@ -2558,7 +2797,7 @@ export function createFolderPublicationServices(config) {
       const idMap = new Map(
         pub.items.map((i) => [i.sourceDocumentId, i.publicDocumentId]),
       );
-      const { bytes } = await publicBytes(tx, item, idMap);
+      const { bytes } = await publicBytes(tx, item, pub.items, idMap);
       return validateManagedModel("FolderPublicationItemSnapshot", {
         folderPublicationId: pub.id,
         position: item.position,

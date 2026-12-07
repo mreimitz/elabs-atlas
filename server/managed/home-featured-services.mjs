@@ -18,6 +18,7 @@ import { areaSlotsOf } from "./catalog-documents.mjs";
 import { PUBLIC_ROOT_SLOT } from "./area-slots.mjs";
 import { addDays, dayStart, utcDay } from "./stats-rollup.mjs";
 import { capacity, homeActor, people } from "./home-access.mjs";
+import { inLibrarySql } from "./owned-charts.mjs";
 
 /**
  * DG-494: the publications an administrator features on Home, first in
@@ -160,7 +161,7 @@ export function createHomeFeatured(config) {
    */
   async function featuredItem(tx, actor, state, documentId) {
     const { rows } = await tx.query(
-      "SELECT publication_id, kind FROM public.documents WHERE id = $1 AND deleted_at IS NULL",
+      `SELECT d.publication_id, d.kind FROM public.documents d WHERE d.id = $1 AND d.deleted_at IS NULL AND ${inLibrarySql("d")}`,
       [documentId],
     );
     const publicationId = rows[0]?.publication_id;

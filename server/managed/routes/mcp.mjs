@@ -713,6 +713,13 @@ export function mcpAdapter({
       writes.createDocument({ ...args, revisionKind: "mcp" }),
     saveRevision: (args) =>
       writes.saveRevision({ ...args, revisionKind: "mcp" }),
+    // DG-574 chart (verb local-copy): the new chart's first revision too.
+    ...(typeof writes.makeLocalCopy === "function"
+      ? {
+          makeLocalCopy: (args) =>
+            writes.makeLocalCopy({ ...args, revisionKind: "mcp" }),
+        }
+      : {}),
   });
   // DG-227: the story tools read the brand contract and the story manifest
   // through `stories` and create through the write adapter's createStory,

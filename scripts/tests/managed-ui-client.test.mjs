@@ -377,6 +377,7 @@ test("guards pin each object's exact key set to the contract", () => {
     ],
     Document: [
       "publishedAs",
+      "parentDocumentId",
       "createdAt",
       "updatedAt",
       "owner",
@@ -1270,4 +1271,68 @@ test("Make a copy is offered for published documents the session may copy", asyn
     false,
   );
   assert.equal(copyUnavailable(new Error("x")), false);
+});
+
+test("DG-574: a chart of a document, its local copy and its move send the contract's bodies", async () => {
+  const { createChartAsset } = await load(
+    "src/managed/charts/chart-insert-dialog.tsx",
+  );
+  const parentDocumentId = uuid();
+  const folderId = uuid();
+  const revisionId = uuid();
+  const chart = documentBody({ kind: "chart", parentDocumentId });
+  const { parentDocumentId: _parent, ...moved } = chart;
+  const local = `POST /api/v1/documents/${chart.id}/local-copy`;
+  const library = `POST /api/v1/documents/${chart.id}/move-to-library`;
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    "POST /api/v1/documents": () => respond(201, chart),
+    [local]: () => respond(201, chart),
+    [library]: () => respond(200, moved, { ETag: '"doc-2"' }),
+  });
+  const client = createManagedClient(fetcher);
+  const sent = (key) => JSON.parse(calls.findLast((c) => c.key === key).body);
+  const made = { folderId, name: "Revenue", text: "chart: 1\n" };
+
+  assert.equal(
+    await createChartAsset(client, { ...made, parentId: parentDocumentId }),
+    chart.id,
+  );
+  const owned = sent("POST /api/v1/documents");
+  assert.equal(owned.parentDocumentId, parentDocumentId);
+  assert.ok(!("folderId" in owned), "it takes its parent's folder");
+  assert.equal(managedValidator("CreateDocument")(owned), true);
+  await createChartAsset(client, made);
+  const plain = sent("POST /api/v1/documents");
+  assert.equal(plain.folderId, folderId);
+  assert.ok(!("parentDocumentId" in plain));
+
+  const copy = await client.makeLocalCopy(chart.id, {
+    parentDocumentId,
+    revisionId,
+  });
+  assert.equal(copy.parentDocumentId, parentDocumentId);
+  assert.equal(managedValidator("MakeLocalCopy")(sent(local)), true);
+
+  const answer = await client.moveToLibrary(chart.id, '"doc-1"');
+  assert.equal(answer.etag, '"doc-2"');
+  assert.equal(answer.value.parentDocumentId, undefined);
+  assert.equal(managedValidator("MoveToLibrary")(sent(library)), true);
+});
+
+test("DG-574: a chart of a document is not published, moved, trashed or copied on its own", async () => {
+  const { documentPermissions } = await load(
+    "src/managed/document-permissions.ts",
+  );
+  const session = { capabilities: {} };
+  const library = documentBody({ kind: "chart", publicationId: uuid() });
+  const owned = { ...library, parentDocumentId: uuid() };
+  const own = { submit: false, publish: false, move: false, delete: false };
+  for (const source of ["head", "published"])
+    assert.deepEqual(documentPermissions(session, owned, source), {
+      ...documentPermissions(session, library, source),
+      ...own,
+      copy: false,
+    });
+  assert.equal(documentPermissions(session, library).copy, true);
 });

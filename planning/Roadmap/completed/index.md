@@ -454,6 +454,7 @@
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
+* [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.
 * [Story PDF draws what is placed on a slide](DG-575-story-pdf-slide-embeds/) - Browse story pdf draws what is placed on a slide.
 * [Percent area charts in documents](DG-576-percent-area-charts/) - Browse percent area charts in documents.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

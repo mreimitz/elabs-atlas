@@ -141,6 +141,49 @@ test("revision live: current publication, else head draft, else withdrawn from a
   assert.equal(await partStatus("revision-live", null, p.probe), null);
 });
 
+test("revision live: a chart of the read document is its newest saved state for an editor", async () => {
+  const own = async () => true,
+    status = (p, pin = null) =>
+      partStatus("revision-live", pin, { ...p.probe, own });
+  let p = probe({ current: hit("published", 105), draft: hit("draft", 106) });
+  assert.equal((await status(p)).target.revisionId, id(106));
+  assert.deepEqual(p.calls.at(-1), ["draft", null]);
+  // Nothing saved since the publication: it stays the publication.
+  p = probe({ current: hit("published", 105), draft: hit("draft", 105) });
+  assert.equal((await status(p)).status, "published");
+  // A reader of publications has no draft and sees the publication.
+  p = probe({ current: hit("published", 105), draft: null });
+  assert.equal((await status(p)).status, "published");
+  // Any other part keeps the publication; its draft is not consulted.
+  p = probe({ current: hit("published", 105) });
+  assert.equal(
+    (
+      await partStatus("revision-live", null, {
+        ...p.probe,
+        own: async () => false,
+      })
+    ).status,
+    "published",
+  );
+  // The other views never ask whose chart it is.
+  const never = async () => assert.fail("own consulted");
+  p = probe({ current: hit("published", 106) });
+  assert.equal(
+    (
+      await partStatus("publication-live", pub(5), {
+        ...p.probe,
+        own: never,
+      })
+    ).target.revisionId,
+    id(106),
+  );
+  p = probe({ draft: hit("draft", 41) });
+  await partStatus("revision-pinned", direct(5, 41), {
+    ...p.probe,
+    own: never,
+  });
+});
+
 test("revision pinned: the pin itself; a direct pin is a draft only for an author", async () => {
   let p = probe({});
   assert.equal(await partStatus("revision-pinned", null, p.probe), null);

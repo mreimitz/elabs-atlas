@@ -220,6 +220,8 @@ export interface ManagedDocument {
    * proposals target that document. Absent from servers before DG-128.
    */
   publishedAs?: string | null;
+  /** The document, story or whiteboard a chart belongs to (DG-574); absent in the library. */
+  parentDocumentId?: string;
   deletedAt: null;
   version: string;
   /**
@@ -664,6 +666,8 @@ export const PLANNED_OPTIONAL = {
   ],
   Document: [
     "publishedAs",
+    // DG-574: the document, story or whiteboard an owned chart belongs to.
+    "parentDocumentId",
     "createdAt",
     "updatedAt",
     "owner",
@@ -1113,6 +1117,11 @@ export function parseDocument(
       v.publishedAs,
       `${where}.publishedAs`,
       uuid,
+    );
+  if ("parentDocumentId" in v)
+    document.parentDocumentId = uuid(
+      v.parentDocumentId,
+      `${where}.parentDocumentId`,
     );
   if ("canEdit" in v) {
     if (v.canEdit !== false) fail(`${where}.canEdit`);

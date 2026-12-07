@@ -546,6 +546,24 @@ export function domainWriteAdapter({
       folderServices.rename({ actor, folderId, input, ifMatch, requestId }),
     renameDocument: ({ actor, documentId, input, ifMatch, requestId }) =>
       contentServices.rename({ actor, documentId, input, ifMatch, requestId }),
+    // DG-574: a chart into a document, story or whiteboard, and out of it.
+    // revisionKind (MCP only): the stored kind of the copy's first revision.
+    makeLocalCopy: ({ actor, documentId, input, requestId, revisionKind }) =>
+      contentServices.localCopy({
+        actor,
+        documentId,
+        input,
+        requestId,
+        ...(revisionKind === undefined ? {} : { revisionKind }),
+      }),
+    moveToLibrary: ({ actor, documentId, input, ifMatch, requestId }) =>
+      contentServices.moveToLibrary({
+        actor,
+        documentId,
+        input,
+        ifMatch,
+        requestId,
+      }),
     // DG-276: who owns a shared document now and its ETag, for whoever may change it.
     getDocumentOwner: ({ actor, documentId }) =>
       folderServices.getDocumentOwner({ actor, documentId }),
@@ -1317,11 +1335,29 @@ function composeWith({
           return null;
         }
       };
+      // DG-574: an owned chart's save in Public publishes its parent again in
+      // the save's own transaction. A refused publication leaves the save a
+      // draft and is logged; what must fail the save is raised.
+      let publishSaved = null;
+      const publishSavedOwned = async (tx, args) =>
+        typeof publishSaved === "function"
+          ? publishSaved(tx, {
+              ...args,
+              refused: (error) =>
+                logSafely(logger ?? (() => {}), {
+                  event: "public-auto-publish-failed",
+                  requestId: args.requestId,
+                  documentId: args.documentId,
+                  ...publishBlock(error),
+                }),
+            })
+          : null;
       const contentServices = (
         seams.createContentServices ?? createContentServices
       )({
         ...catalogConfig,
         publishPublic,
+        publishSavedOwned,
         // DG-331: a document save checks its ::catalog lines against the saver's catalog.
         catalogEntries: async ({ actor }) =>
           typeof dependencies.catalog?.readEntries === "function"
@@ -1617,6 +1653,8 @@ function composeWith({
       )({ ...serviceConfig, notifier, shippedIcon, contentServices });
       if (typeof reviewServices.publishPublicHead === "function")
         publishPublicHead = reviewServices.publishPublicHead;
+      if (typeof reviewServices.publishSavedOwned === "function")
+        publishSaved = reviewServices.publishSavedOwned;
       // DG-260 projects: the list, the resolved project, create and the
       // key-by-key edit over the content and folder services, and a
       // project's uses, paged with the read adapter's cursor pagination.

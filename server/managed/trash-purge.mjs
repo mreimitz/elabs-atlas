@@ -94,6 +94,8 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   // Container edges: what lies inside a folder, below a folder, in an entry.
   "documents.documents_folder_id_fkey": "cascade",
   "documents.documents_deleted_with_folder_id_fkey": "cascade",
+  // DG-574: a chart goes with the document, story or whiteboard it belongs to.
+  "documents.documents_parent_document_id_fkey": "cascade",
   "folders.folders_parent_id_fkey": "cascade",
   "folders.folders_deleted_root_id_fkey": "cascade",
   "documents.document_head_fk": "owner",
@@ -640,11 +642,19 @@ async function lockEntry(client, entry, cutoff) {
     const row = (
       await client.query(
         `SELECT id::text FROM public.documents WHERE id=$1 AND deleted_at IS NOT NULL
-          AND deleted_with_folder_id IS NULL AND deleted_at<=$2::timestamptz FOR UPDATE`,
+          AND deleted_with_folder_id IS NULL AND parent_document_id IS NULL
+          AND deleted_at<=$2::timestamptz FOR UPDATE`,
         [entry.id, cutoff],
       )
     ).rows[0];
-    return row ? { documentIds: [row.id], folderIds: [] } : null;
+    if (!row) return null;
+    const owned = (
+      await client.query(
+        `SELECT id::text FROM public.documents WHERE parent_document_id=$1 ORDER BY id FOR UPDATE`,
+        [entry.id],
+      )
+    ).rows.map((chart) => chart.id);
+    return { documentIds: [row.id, ...owned], folderIds: [] };
   }
   const root = (
     await client.query(
@@ -766,7 +776,7 @@ export async function runTrashPurge({
     await client.query(
       `SELECT 'document' AS kind, id::text, deleted_at::text AS deleted_at, 0 AS rank, deleted_at AS at
         FROM public.documents WHERE deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL
-         AND deleted_at<=$1::timestamptz
+         AND parent_document_id IS NULL AND deleted_at<=$1::timestamptz
        UNION ALL
        SELECT 'folder', id::text, deleted_at::text, 1, deleted_at
         FROM public.folders WHERE deleted_root_id=id AND deleted_at<=$1::timestamptz

@@ -175,6 +175,46 @@ const renameDocument = protectedWrite(
   },
 );
 
+/** The two chart commands of DG-574 carry IDs at most: 16 KiB. */
+export const OWNED_CHART_BODY_BYTES = 16 * 1024;
+
+/**
+ * POST /api/v1/documents/{documentId}/local-copy: makeLocalCopy (DG-574), a
+ * new chart of `parentDocumentId` with the text of one revision of this chart.
+ * 201 Document, no ETag, as createDocument. Audited as `document.create`.
+ */
+const makeLocalCopy = protectedWrite(
+  { status: 201 },
+  async ({ actor, params, body, requestId, writes }) => {
+    const { value } = await writes.makeLocalCopy({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/**
+ * POST /api/v1/documents/{documentId}/move-to-library: moveToLibrary (DG-574)
+ * under the chart's If-Match, 200 Document with its new ETag. Audited as
+ * `document.library.move`; advances the policy epoch.
+ */
+const moveToLibrary = protectedWrite(
+  { ifMatch: "required" },
+  async ({ actor, params, body, ifMatch, requestId, writes }) => {
+    const { value, etag } = await writes.moveToLibrary({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
 /** PUT /api/v1/documents/{id}/owner carries only {owner}: 16 KiB. */
 export const DOCUMENT_OWNER_BODY_BYTES = 16 * 1024;
 
@@ -255,6 +295,20 @@ export const documentRoutes = defineRoutes([
     path: "/api/v1/documents/{documentId}/owner",
     maxBodyBytes: DOCUMENT_OWNER_BODY_BYTES,
     handler: setDocumentOwner,
+  },
+  {
+    name: "documents-local-copy",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/local-copy",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: makeLocalCopy,
+  },
+  {
+    name: "documents-move-to-library",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/move-to-library",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: moveToLibrary,
   },
   {
     name: "documents-create",

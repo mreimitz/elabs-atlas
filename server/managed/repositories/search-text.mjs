@@ -211,6 +211,16 @@ export function searchTextRepositories(tx) {
    */
   const pending = new Map();
   let flushing = false;
+  // DG-574: a rolled-back step of the transaction stages nothing.
+  tx.onAttempt?.(() => {
+    const rows = [...pending],
+      queued = flushing;
+    return () => {
+      pending.clear();
+      for (const [key, row] of rows) pending.set(key, row);
+      flushing = queued;
+    };
+  });
   /**
    * `index`'s part rows and words to store for the row `values` names, or
    * none (`index` null). The caller deleted the row's old part rows in this

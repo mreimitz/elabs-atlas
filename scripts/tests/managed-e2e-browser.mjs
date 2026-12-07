@@ -449,6 +449,7 @@ import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
+import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
@@ -98906,6 +98907,25 @@ async function documentPercentAreaWalk(origin, people) {
 }
 
 /**
+ * DG-574: a chart made from a document's reference picker belongs to the document; Move to
+ * library and Make a local copy in the placed chart's menu take it out and bring a copy in
+ * (scripts/tests/helpers/owned-chart-walk.mjs).
+ */
+async function ownedChartWalk(origin, people) {
+  await runOwnedChartWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    openDocumentEditor,
+    openBlockMenu,
+    headOf,
+  });
+}
+
+/**
  * DG-554: a saved chart placed in a document with `::chart-asset` draws its pinned revision with
  * the caption; a newer chart revision shows the stale-pin notice, and Update pins draws the new
  * one (scripts/tests/helpers/chart-place-walk.mjs).
@@ -103240,6 +103260,7 @@ function walkSteps(origin) {
     admin(chartCreateWalk),
     admin(chartInsertWalk),
     adminAndReader(documentPercentAreaWalk),
+    admin(ownedChartWalk),
     admin(chartPlaceWalk),
     adminAndReader(chartEditWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.

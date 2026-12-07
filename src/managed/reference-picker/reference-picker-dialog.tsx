@@ -177,6 +177,8 @@ export const PICKER_LABELS = {
   noResults: "Nothing matches.",
   nothingChosen: "Choose a part on the left to see it here.",
   insert: "Insert",
+  /** DG-574: makes a chart of the document instead of choosing one. */
+  newChart: "New chart",
   cancel: "Cancel",
   tree: "Parts",
   results: "Search results",
@@ -1265,6 +1267,7 @@ export function ReferencePickerDialog({
   onClose,
   onCloseAutoFocus,
   onInsert,
+  onNewChart,
   choose,
   chooseReference,
   slide = false,
@@ -1283,16 +1286,23 @@ export function ReferencePickerDialog({
 } & (
   | {
       onInsert: (spec: DirectiveSpec) => void;
+      /**
+       * DG-574: the document has no fitting chart yet: make one. The caller closes this dialog
+       * and opens the new chart's. Absent: no New chart entry.
+       */
+      onNewChart?: () => void;
       choose?: undefined;
       chooseReference?: undefined;
     }
   | {
       onInsert?: undefined;
+      onNewChart?: undefined;
       choose: ChooseOptions;
       chooseReference?: undefined;
     }
   | {
       onInsert?: undefined;
+      onNewChart?: undefined;
       choose?: undefined;
       chooseReference: ChooseReferenceOptions;
     }
@@ -1487,6 +1497,18 @@ export function ReferencePickerDialog({
           )}
         </DialogBody>
         <DialogFooter>
+          {onNewChart && !(stepped && step === "configure") ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className={stepped ? undefined : "sm:me-auto"}
+              onClick={onNewChart}
+              data-slot="reference-new-chart"
+            >
+              <Plus aria-hidden="true" />
+              {t.newChart}
+            </Button>
+          ) : null}
           {icon ? (
             <span
               className="min-w-0 self-center truncate text-caption text-muted-foreground"

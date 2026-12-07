@@ -1174,10 +1174,11 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // release's create and link in one transaction (gated by the content
     // service's execute of the prepared create, before the link is prepared).
     "project-services.mjs": 8,
-    // Create/save/copy plus document rename (gates directly with c.authenticate(tx)).
     // DG-110 step 1b: one gated save site (saveOne) for link and replace.
     "component-services.mjs": 1,
-    "content-services.mjs": 3,
+    // Create/save/copy plus document rename, and (DG-574) a chart's move to the
+    // library (each gates directly with c.authenticate(tx)).
+    "content-services.mjs": 4,
     // Document delete and restore, and (GitHub #16) the folder restore; each gates
     // directly with c.authenticate(tx).
     "deletion-services.mjs": 3,

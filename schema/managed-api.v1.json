@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.78.0",
+    "version": "1.79.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7415,6 +7415,130 @@
         "x-precondition-resource": "document",
         "x-policy-gate": "G-RETENTION",
         "description": ""
+      }
+    },
+    "/api/v1/documents/{documentId}/local-copy": {
+      "post": {
+        "operationId": "makeLocalCopy",
+        "summary": "make a local copy of a chart in a document",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-574",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MakeLocalCopy" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "Make a new chart that belongs to parentDocumentId (a document, story or whiteboard) with this chart's title and exactly the text of its revision revisionId. The caller may read that revision (document.read) and change the parent (document.write); otherwise 404. The copy is a chart of its own: later changes to either never reach the other. It is not placed: the parent's next save names it. 400 when this document is no chart or the parent's kind owns none; 409 conflict when the parent already owns 200 charts; 422 when the text does not pass today's chart checks. Audited as document.create. A refusal writes nothing."
+      }
+    },
+    "/api/v1/documents/{documentId}/move-to-library": {
+      "post": {
+        "operationId": "moveToLibrary",
+        "summary": "move an owned chart to the library",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-574",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/IfMatch" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MoveToLibrary" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved to the library.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": { "$ref": "#/components/schemas/MutationETag" },
+                "description": "The document's new strong opaque aggregate revision ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "412": { "$ref": "#/components/responses/Error412" },
+          "428": { "$ref": "#/components/responses/Error428" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "x-precondition-resource": "document",
+        "description": "Make a chart that belongs to a document, story or whiteboard a chart of the library, under the chart's If-Match; the body is {}. It stays in the parent's folder and keeps its ID, history and publications, so every reference to it keeps working. The caller may change the chart (document.write, decided as the parent) and add to its folder (document.create). Anyone who may not change it, and an unknown or deleted chart, gets 404. 409 conflict, each with a sentence that says what to do: the chart is in the library already, it belongs to a private copy, it is kept together with the chart it is published as, or the caller may not add to the folder. Afterwards the parent's own sharing no longer reaches the chart. In the Public area the chart is published once the move has committed. Stale If-Match 412, missing 428. Audited as document.library.move; the policy epoch advances. A refusal writes nothing."
       }
     },
     "/api/v1/documents/{documentId}/revisions": {
@@ -32237,6 +32361,32 @@
         "additionalProperties": false,
         "description": "The document's new name, validated like Document.title. It changes what Atlas shows, never the YAML title."
       },
+      "MakeLocalCopy": {
+        "type": "object",
+        "description": "DG-574: the document, story or whiteboard that gets the copy, and the chart revision whose text it takes.",
+        "properties": {
+          "parentDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "revisionId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          }
+        },
+        "required": ["parentDocumentId", "revisionId"],
+        "additionalProperties": false
+      },
+      "MoveToLibrary": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
       "RenameFolder": {
         "type": "object",
         "properties": {
@@ -32542,6 +32692,13 @@
             ],
             "description": "The Public document an approved folder proposal created from this document (DG-128), set once at that approval; null otherwise. Later proposals from this document target that document."
           },
+          "parentDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096,
+            "description": "The document, story or whiteboard this chart belongs to (DG-574). Absent for a chart of the library and for every other kind."
+          },
           "deletedAt": {
             "type": "null"
           },
@@ -32845,6 +33002,46 @@
             },
             "required": [
               "folderId",
+              "title",
+              "kind",
+              "yaml",
+              "schemaVersion",
+              "dependencySelections"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "A chart made in a document, story or whiteboard (DG-574): as a chart above, with `parentDocumentId` naming that parent in place of `folderId`. The chart belongs to the parent: it has the parent's folder, owner, visibility and sharing, is in no list or search, and is published, moved and trashed with it. Creating it does not place it; the parent's next save does, with the ordinary reference to it.",
+            "properties": {
+              "parentDocumentId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": { "const": "chart" },
+              "yaml": { "type": "string", "maxLength": 1000000 },
+              "schemaVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "dependencySelections": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/DependencySelection" },
+                "maxItems": 0,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "parentDocumentId",
               "title",
               "kind",
               "yaml",
@@ -52137,7 +52334,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.53.0"
+      "version": "4.54.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52977,7 +53174,9 @@
           "getPublishedDocument",
           "createDocument",
           "saveRevision",
-          "listDocuments"
+          "listDocuments",
+          "makeLocalCopy",
+          "moveToLibrary"
         ],
         "actions": [
           "mcp.connect",
@@ -52987,7 +53186,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. as csv (DG-560) answers the data of the same version as CSV text, under the same reads. Writes nothing. render (DG-560): the same reads as verb read first, so a chart it refuses is refused the same way and nothing is drawn; then one PNG job of the private render service on the page of exactly the revision (or, for a person who reads only the publication, the publication) that read answered, under a one-job render grant that opens only that version, read-only, rechecking the caller's API key on every read. Answers imageUrl, a link to the picture sealed for the person and valid 5 minutes (getChartRenderImage, with the person's browser session or API key), never the picture itself. A stored text that is no readable chart is validation-failed with its diagnostics. Without a usable render service it is render-unavailable with retryable false, an unreachable or busy one retryable true. Writes nothing and records no export. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
+        "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. as csv (DG-560) answers the data of the same version as CSV text, under the same reads. Writes nothing. render (DG-560): the same reads as verb read first, so a chart it refuses is refused the same way and nothing is drawn; then one PNG job of the private render service on the page of exactly the revision (or, for a person who reads only the publication, the publication) that read answered, under a one-job render grant that opens only that version, read-only, rechecking the caller's API key on every read. Answers imageUrl, a link to the picture sealed for the person and valid 5 minutes (getChartRenderImage, with the person's browser session or API key), never the picture itself. A stored text that is no readable chart is validation-failed with its diagnostics. Without a usable render service it is render-unavailable with retryable false, an unreachable or busy one retryable true. Writes nothing and records no export. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing. DG-574 (4.54.0): create with parentDocumentId is createDocument in that document, story or whiteboard (document.write on it, otherwise not-found), never together with folderId. local-copy: makeLocalCopy (reading the revision and document.write on the parent, otherwise not-found); without revisionId the revision verb read answers; revision kind mcp. move-to-library: moveToLibrary under the caller's etag (If-Match). In a Public document these three and a write of its chart need editLive: true: such a chart has no Personal copy of its own. A refusal of the chart's own rules is conflict with a sentence that says what to do."
       },
       {
         "name": "asset_stats",

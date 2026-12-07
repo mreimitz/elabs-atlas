@@ -94,12 +94,20 @@ export function createReconcileServices({
       // into a text the author is not editing.
       const merge = reconcileMerge(plan.kind);
       if (merge === null) throw new StoreError("invalid-input");
+      // DG-574: a chart of the copy that was published before is another
+      // chart in the target; in the copy's text both are the copy's own.
+      const ids = plan.chartIds ?? {};
+      const inCopy = (text) =>
+        Object.keys(ids).length
+          ? reviewServices.renamedReferences({ kind: plan.kind, text, ids })
+          : text;
       let merged;
       try {
         merged = merge({
-          base: review.base === null ? null : review.base.root.yaml,
+          base:
+            review.base === null ? null : await inCopy(review.base.root.yaml),
           ours: review.submitted.root.yaml,
-          theirs: current.snapshot.root.yaml,
+          theirs: await inCopy(current.snapshot.root.yaml),
         });
       } catch (error) {
         if (error instanceof MergeTooLargeError)

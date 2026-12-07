@@ -49,6 +49,11 @@ import {
 } from "./projections.mjs";
 import { assetShareEmail, shareEmail } from "./atlas-email.mjs";
 import { computeLockout } from "./move-lockout.mjs";
+import {
+  lockDocument,
+  ownedChartsOf,
+  reownOwned,
+} from "./owned-chart-cascade.mjs";
 import { createInvitationEmailLimit } from "./invitation-email.mjs";
 import { trashFolderTree } from "./folder-trash.mjs";
 import { createEmailKeys, unsent } from "./email-keys.mjs";
@@ -2566,7 +2571,9 @@ export function createFolderServices(config) {
       { state, facts: before } = await checkSharedOwner(tx, actor, documentId);
     if (before.documents[documentId].folderId !== saved.folderId)
       throw new StoreError("not-found");
-    const locked = (await tx.documents.lockMany([documentId]))[0];
+    // DG-574: the owner of its charts is always its own.
+    const owned = await ownedChartsOf(tx, before.documents[documentId]);
+    const locked = await lockDocument(tx, documentId, owned);
     await c.refresh(tx, actor, state);
     const expectedVersion = preconditions.requireIfMatch({
       ifMatch,
@@ -2600,16 +2607,20 @@ export function createFolderServices(config) {
       { kind: "document", id: documentId },
       operation,
     );
-    const value = await tx.documents.setSharedOwner({
-      id: documentId,
-      expectedVersion,
+    const change = {
       ownerId: operation.ownerId,
       tenantId: settings.tenantId,
       audit: {
         ...audit,
         details: { ownerId: operation.ownerId, was: locked.ownerId },
       },
+    };
+    const value = await tx.documents.setSharedOwner({
+      id: documentId,
+      expectedVersion,
+      ...change,
     });
+    await reownOwned(tx, { parentId: documentId, ids: owned, ...change });
     return {
       value: authoringDto(await withOwner(tx, settings.tenantId, value)),
       etag: preconditions.aggregateEtag({

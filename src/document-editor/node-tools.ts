@@ -333,6 +333,39 @@ export function replacePictureSource(
   return tr.setSelection(NodeSelection.create(tr.doc, at));
 }
 
+/**
+ * DG-574: the transaction that points a placed chart at another one (`next`), keeping its other
+ * attributes. The text may have changed while the new chart was made, so it takes the chart that
+ * still shows `reference` nearest to `at`. Null when none does.
+ */
+export function replaceChartReference(
+  state: EditorState,
+  at: number,
+  reference: string,
+  next: string,
+): Transaction | null {
+  let found: number | null = null;
+  state.doc.descendants((node, pos) => {
+    if (
+      node.type.name === LEAF &&
+      node.attrs.name === "chart-asset" &&
+      (node.attrs.attributes as Record<string, string> | null)?.ref ===
+        reference &&
+      (found === null || Math.abs(pos - at) < Math.abs(found - at))
+    )
+      found = pos;
+  });
+  if (found === null) return null;
+  const { attrs } = state.doc.nodeAt(found)!;
+  return state.tr.setNodeMarkup(found, undefined, {
+    ...attrs,
+    attributes: {
+      ...(attrs.attributes as Record<string, string>),
+      ref: next,
+    },
+  });
+}
+
 /** Whether "Replace" can pick another target: a reference the page's picker offers. */
 export function nodeReplaceKind(target: NodeTarget): string | null {
   if (target.kind !== "media") return null;

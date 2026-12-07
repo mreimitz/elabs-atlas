@@ -5,6 +5,9 @@
  * folder fixed to the document's own; Create saves the chart there and the caller places it at
  * the caret as `::chart-asset{ref="ws/<id>"}`. The document's save pins its revision.
  *
+ * DG-574: with a `parentId` the new chart belongs to that document or story: it is not listed in
+ * the folder and shares the document's access and publication until it is moved to the library.
+ *
  * Editing a chart already written into a document (`:::chart`) keeps its own dialog until the
  * chart editor replaces it (DG-557).
  */
@@ -45,18 +48,35 @@ export const CHART_INSERT_LABELS = {
     trail
       ? `Saved as a chart in ${trail}, beside this document.`
       : "Saved as a chart beside this document.",
+  /** DG-574: the chart belongs to the document it is inserted in. */
+  ownedDescription:
+    "Start from the reader's question. The chart belongs to this document; move it to the library later to show it in others.",
+  ownedIn: (trail: string) =>
+    trail
+      ? `Saved with this document in ${trail}.`
+      : "Saved with this document.",
   submit: "Create and insert",
   cancel: "Cancel",
   failed: "The chart was not created.",
 } as const;
 
-/** Saves a new chart in `folderId` and returns its id. Throws, with nothing created, on refusal. */
+/**
+ * Saves a new chart, in `parentId` (DG-574) or else in `folderId`, and returns its id. Throws,
+ * with nothing created, on refusal.
+ */
 export async function createChartAsset(
   client: Pick<ManagedClient, "createDocument">,
-  input: { folderId: string; name: string; text: string },
+  input: {
+    folderId: string;
+    parentId?: string | null;
+    name: string;
+    text: string;
+  },
 ): Promise<string> {
   const created = await client.createDocument({
-    folderId: input.folderId,
+    ...(input.parentId
+      ? { parentDocumentId: input.parentId }
+      : { folderId: input.folderId }),
     title: input.name,
     kind: "chart",
     yaml: input.text,
@@ -75,12 +95,15 @@ export const chartAssetDirective = (id: string) => ({
 export function ChartInsertDialog({
   open,
   folderId,
+  parentId = null,
   onClose,
   onCreated,
 }: {
   open: boolean;
   /** The document's folder: the new chart is saved there. */
   folderId: string;
+  /** DG-574: the document or story the new chart belongs to; none: an asset of the folder. */
+  parentId?: string | null;
   onClose: () => void;
   /** Places the new chart (its id) where the dialog was opened for. */
   onCreated: (id: string) => void;
@@ -96,6 +119,7 @@ export function ChartInsertDialog({
       {open ? (
         <ChartInsertContent
           folderId={folderId}
+          parentId={parentId}
           pending={pending}
           setPending={setPending}
           onClose={onClose}
@@ -108,12 +132,14 @@ export function ChartInsertDialog({
 
 function ChartInsertContent({
   folderId,
+  parentId,
   pending,
   setPending,
   onClose,
   onCreated,
 }: {
   folderId: string;
+  parentId: string | null;
   pending: boolean;
   setPending: (pending: boolean) => void;
   onClose: () => void;
@@ -156,6 +182,7 @@ function ChartInsertContent({
     setError(null);
     createChartAsset(managedClient(), {
       folderId,
+      parentId,
       name: trimmed,
       text: made.text,
     }).then(
@@ -178,7 +205,11 @@ function ChartInsertContent({
       size="xl"
       data-slot="chart-insert"
       title={CHART_INSERT_LABELS.title}
-      description={CHART_INSERT_LABELS.description}
+      description={
+        parentId
+          ? CHART_INSERT_LABELS.ownedDescription
+          : CHART_INSERT_LABELS.description
+      }
       onSubmit={() => submit()}
       secondary={{ label: CHART_INSERT_LABELS.cancel, disabled: pending }}
       primary={{
@@ -237,7 +268,9 @@ function ChartInsertContent({
           data-slot="chart-insert-folder"
           className="m-0 text-body text-muted-foreground"
         >
-          {CHART_INSERT_LABELS.savedIn(trail)}
+          {parentId
+            ? CHART_INSERT_LABELS.ownedIn(trail)
+            : CHART_INSERT_LABELS.savedIn(trail)}
         </p>
         <ChartStartFields step={step} />
         {made.error && step.chosen && made.error !== step.dataError ? (

@@ -1,6 +1,7 @@
 import { historySchema, row, requireRow } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
+import { inLibrarySql, OWNED_KIND } from "../owned-charts.mjs";
 
 /**
  * DG-181 folder publications (migration 037): a request or direct
@@ -58,6 +59,11 @@ const uuids = (ids, max) => {
   return ids;
 };
 
+// A source's (`s`) Public copy `d`: its live state and current publication
+// (`pub`, revision `r`), and the source revision a folder publication made
+// that one from.
+const COPY_COLUMNS = `d.folder_id,d.owner_id,d.kind,d.title,d.version,d.head_revision_id,d.visibility,(d.deleted_at IS NOT NULL) AS deleted,d.publication_id,pub.revision_id AS publication_revision_id,pub.revision_document_id AS publication_revision_document_id,r.content_hash AS publication_content_hash,(SELECT i2.source_revision_id FROM folder_publication_items i2 JOIN folder_publications f2 ON f2.id=i2.folder_publication_id AND ${DONE_ITEM("f2", "i2")} WHERE i2.public_document_id=d.id AND i2.source_document_id=s.id AND i2.content_hash=r.content_hash ORDER BY f2.decision_at DESC,f2.id LIMIT 1) AS published_source_revision_id,to_jsonb(d)->>'parent_document_id' AS parent_document_id`;
+
 export function folderPublicationRepositories(tx) {
   // A schema before migration 037 has no folder publications (the upgrade
   // suites run the services against older schemas).
@@ -73,7 +79,8 @@ export function folderPublicationRepositories(tx) {
     ).rows.map(row);
     const items = (
       await tx.query(
-        "SELECT position,source_document_id,source_revision_id,source_folder_id,public_document_id,action,kind,title,content_hash FROM folder_publication_items WHERE folder_publication_id=$1 ORDER BY position",
+        // DG-574: `source_parent_id` is the document an owned chart belongs to.
+        "SELECT i.position,i.source_document_id,i.source_revision_id,i.source_folder_id,i.public_document_id,i.action,i.kind,i.title,i.content_hash,to_jsonb(s)->>'parent_document_id' AS source_parent_id FROM folder_publication_items i LEFT JOIN documents s ON s.id=i.source_document_id WHERE i.folder_publication_id=$1 ORDER BY i.position",
         [id],
       )
     ).rows.map(row);
@@ -586,7 +593,8 @@ export function folderPublicationRepositories(tx) {
        * most `maxFolders + 1` rows and `maxDepth` levels, and the live
        * documents in them, at most `maxDocuments + 1`; one more than a cap
        * tells the caller the cap is exceeded. A subfolder in the Trash
-       * (GitHub #16), and everything below it, is not part of the tree.
+       * (GitHub #16), and everything below it, is not part of the tree. A
+       * document's own charts (DG-574) come with it, from `ownedCharts`.
        */
       async subtree(folderId, { maxFolders, maxDocuments, maxDepth }) {
         requireUuid(folderId);
@@ -602,7 +610,7 @@ export function folderPublicationRepositories(tx) {
         if (!folders.length) throw new StoreError("not-found");
         const documents = (
           await tx.query(
-            "SELECT d.id,d.folder_id,d.owner_id,d.title,d.kind,d.visibility,d.head_revision_id,d.published_as,d.version,(o.document_id IS NOT NULL) AS copied,r.valid AS head_valid,(SELECT count(*)::int FROM jsonb_array_elements(r.diagnostics) e WHERE e->>'severity'='error') AS head_errors FROM documents d JOIN revisions r ON r.id=d.head_revision_id LEFT JOIN copy_origins o ON o.document_id=d.id WHERE d.folder_id=ANY($1::uuid[]) AND d.deleted_at IS NULL ORDER BY d.folder_id,d.title,d.id LIMIT $2",
+            `SELECT d.id,d.folder_id,d.owner_id,d.title,d.kind,d.visibility,d.head_revision_id,d.published_as,d.version,(o.document_id IS NOT NULL) AS copied,r.valid AS head_valid,(SELECT count(*)::int FROM jsonb_array_elements(r.diagnostics) e WHERE e->>'severity'='error') AS head_errors FROM documents d JOIN revisions r ON r.id=d.head_revision_id LEFT JOIN copy_origins o ON o.document_id=d.id WHERE d.folder_id=ANY($1::uuid[]) AND d.deleted_at IS NULL AND ${inLibrarySql("d")} ORDER BY d.folder_id,d.title,d.id LIMIT $2`,
             [folders.map((f) => f.id), maxDocuments + 1],
           )
         ).rows.map(row);
@@ -639,8 +647,43 @@ export function folderPublicationRepositories(tx) {
         if (!sourceIds.length || !(await present())) return [];
         return (
           await tx.query(
-            `SELECT DISTINCT ON (i.source_document_id) i.source_document_id,i.public_document_id,d.folder_id,d.owner_id,d.kind,d.title,d.version,d.head_revision_id,d.visibility,(d.deleted_at IS NOT NULL) AS deleted,d.publication_id,pub.revision_id AS publication_revision_id,pub.revision_document_id AS publication_revision_document_id,r.content_hash AS publication_content_hash,(SELECT i2.source_revision_id FROM folder_publication_items i2 JOIN folder_publications f2 ON f2.id=i2.folder_publication_id AND ${DONE_ITEM("f2", "i2")} WHERE i2.public_document_id=d.id AND i2.source_document_id=i.source_document_id AND i2.content_hash=r.content_hash ORDER BY f2.decision_at DESC,f2.id LIMIT 1) AS published_source_revision_id FROM folder_publication_items i JOIN folder_publications f ON f.id=i.folder_publication_id JOIN documents s ON s.id=i.source_document_id AND s.published_as=i.public_document_id JOIN documents d ON d.id=i.public_document_id LEFT JOIN publications pub ON pub.id=d.publication_id LEFT JOIN revisions r ON r.id=pub.revision_id WHERE i.source_document_id=ANY($1::uuid[]) AND i.action='create' AND ${DONE_ITEM("f", "i")} ORDER BY i.source_document_id,f.decision_at DESC`,
+            `SELECT DISTINCT ON (i.source_document_id) i.source_document_id,i.public_document_id,${COPY_COLUMNS} FROM folder_publication_items i JOIN folder_publications f ON f.id=i.folder_publication_id JOIN documents s ON s.id=i.source_document_id AND s.published_as=i.public_document_id JOIN documents d ON d.id=i.public_document_id LEFT JOIN publications pub ON pub.id=d.publication_id LEFT JOIN revisions r ON r.id=pub.revision_id WHERE i.source_document_id=ANY($1::uuid[]) AND i.action='create' AND ${DONE_ITEM("f", "i")} ORDER BY i.source_document_id,f.decision_at DESC`,
             [sourceIds],
+          )
+        ).rows.map(row);
+      },
+      /**
+       * DG-574: the live charts that belong to the documents `parentIds`,
+       * by parent, in ID order. They are in their parents' folders.
+       */
+      async ownedCharts(parentIds) {
+        uuids(parentIds, 2 * MAX_SNAPSHOT_ITEMS);
+        const out = new Map();
+        if (!parentIds.length) return out;
+        for (const v of (
+          await tx.query(
+            `SELECT c.id,c.title,c.kind,c.head_revision_id,c.published_as,to_jsonb(c)->>'parent_document_id' AS parent_document_id,r.valid AS head_valid,(SELECT count(*)::int FROM jsonb_array_elements(r.diagnostics) e WHERE e->>'severity'='error') AS head_errors FROM documents c JOIN revisions r ON r.id=c.head_revision_id WHERE c.kind='${OWNED_KIND}' AND c.deleted_at IS NULL AND c.folder_id IN (SELECT p.folder_id FROM documents p WHERE p.id=ANY($1::uuid[])) AND to_jsonb(c)->>'parent_document_id'=ANY($1::uuid[]::text[]) ORDER BY c.id`,
+            [parentIds],
+          )
+        ).rows.map(row))
+          out.set(v.parentDocumentId, [
+            ...(out.get(v.parentDocumentId) ?? []),
+            v,
+          ]);
+        return out;
+      },
+      /**
+       * DG-574: `copiesOf` for owned charts: the chart each of `chartIds` was
+       * published as, whether a folder publication or an approval of its
+       * parent made it. An approval leaves `publishedSourceRevisionId` null.
+       */
+      async chartCopies(chartIds) {
+        uuids(chartIds, 2 * MAX_SNAPSHOT_ITEMS);
+        if (!chartIds.length) return [];
+        return (
+          await tx.query(
+            `SELECT s.id AS source_document_id,d.id AS public_document_id,${COPY_COLUMNS} FROM documents s JOIN documents d ON d.id=s.published_as LEFT JOIN publications pub ON pub.id=d.publication_id LEFT JOIN revisions r ON r.id=pub.revision_id WHERE s.id=ANY($1::uuid[]) ORDER BY s.id`,
+            [chartIds],
           )
         ).rows.map(row);
       },
@@ -654,7 +697,7 @@ export function folderPublicationRepositories(tx) {
         uuids(currentIds, 2 * MAX_SNAPSHOT_ITEMS);
         return (
           await tx.query(
-            `SELECT DISTINCT d.id,d.title FROM folder_publication_items i JOIN folder_publications f ON f.id=i.folder_publication_id JOIN documents d ON d.id=i.public_document_id WHERE f.source_folder_id=$1 AND ${DONE_ITEM("f", "i")} AND d.deleted_at IS NULL AND NOT (i.source_document_id=ANY($2::uuid[])) ORDER BY d.title,d.id LIMIT 100`,
+            `SELECT DISTINCT d.id,d.title FROM folder_publication_items i JOIN folder_publications f ON f.id=i.folder_publication_id JOIN documents d ON d.id=i.public_document_id WHERE f.source_folder_id=$1 AND ${DONE_ITEM("f", "i")} AND d.deleted_at IS NULL AND ${inLibrarySql("d")} AND NOT (i.source_document_id=ANY($2::uuid[])) ORDER BY d.title,d.id LIMIT 100`,
             [sourceFolderId, currentIds],
           )
         ).rows.map(row);

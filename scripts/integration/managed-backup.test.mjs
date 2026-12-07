@@ -230,6 +230,8 @@ test("nightly backup of every live document as the atlas_backup role against act
           kind: extra.kind ?? "diagram",
           visibility: extra.visibility ?? "shared",
           catalogSource: extra.catalogSource ?? null,
+          ...(extra.id ? { id: extra.id } : {}),
+          parentDocumentId: extra.parentDocumentId ?? null,
           revision: {
             sourceBytes: Buffer.from(text, "utf8"),
             actorId: who.id,
@@ -854,6 +856,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "documents.id",
       "documents.kind",
       "documents.owner_id",
+      "documents.parent_document_id",
       "documents.publication_id",
       "documents.title",
       "documents.visibility",
@@ -2306,6 +2309,74 @@ test("nightly backup of every live document as the atlas_backup role against act
       ["created"],
     );
     assert.equal(trashApplied.items.length, trashTeam.length);
+
+    // DG-574: the backup alone holds what rebuilds a document's own charts:
+    // each chart's bytes and ID, the document it belongs to, and that
+    // document's text, which names the chart by the same ID.
+    const chartYaml = (title) => `chart: "1"\ntitle: ${title}\n`;
+    const ownCharts = ["Revenue", "Costs"].map((title) => ({
+      id: randomUUID(),
+      title,
+    }));
+    const noteText = `# Note\n\n${ownCharts
+      .map((c) => `::chart-asset{ref=ws/${c.id}}`)
+      .join("\n\n")}\n`;
+    const note = await create(alice, data, "Note", noteText, { kind: "doc" });
+    for (const { id, title } of ownCharts)
+      await create(alice, data, title, chartYaml(title), {
+        id,
+        kind: "chart",
+        parentDocumentId: note.id,
+      });
+    await create(alice, data, "Library chart", chartYaml("Library"), {
+      kind: "chart",
+    });
+    const withCharts = new Map(),
+      chartStore = createBackupStore({
+        connectionString: backupUrl.href,
+        ssl: false,
+      });
+    try {
+      await createBackupExportServices({
+        store: chartStore,
+        tenantId,
+      }).exportBackup({
+        writer: {
+          writeDocument: async (f) =>
+            withCharts.set(f.path, Buffer.from(f.bytes)),
+          writeManifest: async (m) =>
+            withCharts.set(m.name, Buffer.from(m.bytes)),
+          verify: async () => {},
+        },
+      });
+    } finally {
+      await chartStore.close();
+    }
+    const chartManifest = JSON.parse(
+      withCharts.get(BACKUP_MANIFEST_NAME).toString("utf8"),
+    );
+    const linked = chartManifest.items.filter((i) => i.parentDocumentId);
+    assert.deepEqual(
+      linked.map((i) => [i.documentId, i.parentDocumentId]).sort(),
+      (
+        await client.query(
+          "SELECT id, parent_document_id FROM documents WHERE parent_document_id IS NOT NULL",
+        )
+      ).rows
+        .map((r) => [r.id, r.parent_document_id])
+        .sort(),
+    );
+    assert.equal(linked.length, 2);
+    const parentFile = withCharts
+      .get(
+        chartManifest.items.find((i) => i.documentId === note.id)?.path ?? "",
+      )
+      ?.toString("utf8");
+    assert.equal(parentFile, noteText);
+    for (const i of linked) {
+      assert.equal(withCharts.get(i.path).toString("utf8"), chartYaml(i.title));
+      assert.ok(parentFile.includes(`ws/${i.documentId}`));
+    }
   } finally {
     await role?.end();
     await store?.close();

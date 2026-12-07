@@ -9,6 +9,7 @@ import {
 } from "./source-selection.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { evaluatePolicy } from "./policy.mjs";
+import { outOfTrash } from "./owned-charts.mjs";
 import { requireUuid } from "./facts.mjs";
 import { DOCUMENT_BUDGETS } from "./document-references.mjs";
 import { MAX_DOCUMENT_PINS } from "./document-pins.mjs";
@@ -1400,10 +1401,7 @@ function probes(tx, actor, state, sources, c, stats) {
         const decision = evaluatePolicy({
           facts: {
             ...facts,
-            documents: {
-              ...facts.documents,
-              [id]: { ...tombstone, deletedAt: null },
-            },
+            documents: outOfTrash(facts.documents, id),
           },
           actor,
           now: state.now,

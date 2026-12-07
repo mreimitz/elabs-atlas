@@ -457,6 +457,7 @@ function folderWorld(yaml, { status = "submitted", version = "4" } = {}) {
       folderPublications: {
         get: async () => pub,
         copiesOf: async () => [],
+        chartCopies: async () => [],
         foldersPresent: async () => [{ id: "public-team" }],
         sourceBytes: async (ids) =>
           new Map(

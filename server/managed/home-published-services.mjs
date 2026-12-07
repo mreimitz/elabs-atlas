@@ -2,6 +2,7 @@ import { StoreError } from "./store-errors.mjs";
 import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { capacity, homeAccess, homeActor } from "./home-access.mjs";
+import { inLibrarySql } from "./owned-charts.mjs";
 import { addDays, dayStart, windowDays } from "./stats-rollup.mjs";
 // DG-337: the decisions below answer their folder chains and records from
 // memory after one tree read and one set read, as the views batch does.
@@ -75,6 +76,7 @@ const VIEWS_SQL = `WITH mine AS (
     SELECT d.id FROM public.documents d
      WHERE d.owner_id = $1 AND d.deleted_at IS NULL
        AND d.publication_id IS NOT NULL
+       AND ${inLibrarySql("d")}
      ORDER BY d.id
      LIMIT ${PUBLISHED_SCAN}
   ), marked AS (

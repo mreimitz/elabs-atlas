@@ -981,3 +981,107 @@ test("DG-554: the store writes a chart pin; an unknown pin kind is still refused
   );
   assert.equal(inserted.length, 1);
 });
+
+// DG-574: charts that belong to the document being saved ----
+
+const PARENT = "99999999-9999-4999-8999-999999999999";
+const CHART_HEAD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const CHART_PUBLISHED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const CHART_PUBLICATION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+/**
+ * Shared chart `ID` of `parentId`, published at `published` and since saved at
+ * CHART_HEAD; Bob, who writes in its folder, saves. `drafts: false` refuses the head.
+ */
+function ownedChart({
+  parentId = PARENT,
+  published = CHART_PUBLISHED,
+  drafts = true,
+} = {}) {
+  const f = fixture();
+  const record = (id, kind, options) =>
+    (f.facts.documents[id] = {
+      ...f.facts.documents.copy,
+      lineage: null,
+      visibility: "shared",
+      id,
+      kind,
+      ...options,
+    });
+  for (const id of new Set([PARENT, parentId].filter(Boolean)))
+    record(id, "doc", {});
+  const chart = record(ID, "chart", {
+    parentDocumentId: parentId,
+    headRevisionId: CHART_HEAD,
+    publicationId: published && CHART_PUBLICATION,
+  });
+  for (const id of [CHART_HEAD, CHART_PUBLISHED])
+    f.facts.revisions[id] = {
+      ...f.facts.revisions.r4,
+      id,
+      documentId: ID,
+      yaml: "chart: 1\n",
+    };
+  if (published)
+    f.facts.publications[CHART_PUBLICATION] = {
+      id: CHART_PUBLICATION,
+      documentId: ID,
+      revisionId: published,
+    };
+  return {
+    actor: f.actors.bob,
+    now: NOW,
+    get: async () => chart,
+    load: async (_tx, _actor, _state, action) => {
+      if (action === "reference.read" && !drafts)
+        throw new StoreError("not-found");
+      return f.facts;
+    },
+  };
+}
+const chartPins = async (options, documentId = PARENT) => {
+  const captured = await deriveWith({
+    ...options,
+    documentId,
+    text: `::chart-asset{ref=ws/${ID}}\n`,
+  });
+  return captured.dependencies.map((d) => [
+    d.kind,
+    d.revisionId,
+    d.authority.type,
+  ]);
+};
+
+test("DG-574: a save pins the document's own chart at its last saved state, also when an earlier one is published", async () => {
+  assert.deepEqual(await chartPins(ownedChart()), [
+    ["chart", CHART_HEAD, "direct"],
+  ]);
+  // Never published: the head as well.
+  assert.deepEqual(await chartPins(ownedChart({ published: null })), [
+    ["chart", CHART_HEAD, "direct"],
+  ]);
+  // The head is the published state: pinned as that publication.
+  assert.deepEqual(await chartPins(ownedChart({ published: CHART_HEAD })), [
+    ["chart", CHART_HEAD, "publication"],
+  ]);
+  // A saver who may not read the draft gets the publication, never a refusal.
+  assert.deepEqual(await chartPins(ownedChart({ drafts: false })), [
+    ["chart", CHART_PUBLISHED, "publication"],
+  ]);
+});
+
+test("DG-574: a chart of the library or of another document is pinned at its publication, and so is any chart in a new document", async () => {
+  const published = [["chart", CHART_PUBLISHED, "publication"]];
+  assert.deepEqual(await chartPins(ownedChart({ parentId: null })), published);
+  assert.deepEqual(
+    await chartPins(
+      ownedChart({ parentId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }),
+    ),
+    published,
+  );
+  // A new document has no ID yet; it must not match a chart without a parent.
+  assert.deepEqual(
+    await chartPins(ownedChart({ parentId: null }), null),
+    published,
+  );
+});

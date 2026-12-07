@@ -41,7 +41,10 @@ import {
   useCatalogServiceEntry,
 } from "./figures/catalog-card";
 import { useFragments, useLoadedPart } from "./reference-picker/pick-preview";
-import type { VisualEditorHooks } from "../document-editor/visual-editor";
+import type {
+  BlockMenuItemProps,
+  VisualEditorHooks,
+} from "../document-editor/visual-editor";
 import { ASSET_ACCEPT, isAssetContentType } from "./document-assets";
 import {
   IMAGE_LABELS,
@@ -62,6 +65,9 @@ import {
   ChartInsertDialog,
   chartAssetDirective,
 } from "./charts/chart-insert-dialog"; // DG-555
+import { mayOwnCharts } from "./charts/owned-charts"; // DG-574
+import { PlacedChartMenuItem } from "./charts/placed-chart-menu-item";
+import type { DocumentKind } from "./guards";
 import { blockRefOf } from "./document-blocks";
 import { useMentionResults } from "./reference-picker/use-mentions";
 import { managedEditing } from "./editing/use-managed-editing";
@@ -241,6 +247,8 @@ export function useVisualInserts(
   readOnly: boolean,
   /** DG-555: the document's folder, where Insert › Chart saves a new chart. */
   folderId: string | null = null,
+  /** DG-574: a document or story owns the charts made in it. */
+  kind?: DocumentKind,
 ): {
   hooks: VisualEditorHooks;
   plugins: MilkdownPlugin[];
@@ -267,6 +275,7 @@ export function useVisualInserts(
   const [chartInsert, setChartInsert] = useState<AtlasEditorHandle | null>(
     null,
   );
+  const ownsCharts = mayOwnCharts(kind);
   const live = useRef({ documentId, readOnly });
   live.current = { documentId, readOnly };
 
@@ -294,6 +303,13 @@ export function useVisualInserts(
         );
       },
       useReferenceInfo,
+      // DG-574: a placed chart's Make a local copy, or Move to library for a chart of its own.
+      BlockMenuItem: function BlockMenuItem(props: BlockMenuItemProps) {
+        const parentId = live.current.documentId;
+        return props.name === "chart-asset" && parentId ? (
+          <PlacedChartMenuItem {...props} parentId={parentId} />
+        ) : null;
+      },
       // DG-191: the `@` menu lists from the picker's reads and inserts through its insert path
       // (the document itself is never offered).
       mentions: {
@@ -380,6 +396,15 @@ export function useVisualInserts(
           insertDirective(picker.handle, spec);
           picker.inserted?.();
         }}
+        {...(folderId && ownsCharts
+          ? {
+              onNewChart: () => {
+                const handle = picker?.handle;
+                setPicker(null);
+                if (handle) afterMenusClose(() => setChartInsert(handle));
+              },
+            }
+          : {})}
       />
       {documentId ? (
         <BlockInsertDialog
@@ -399,6 +424,7 @@ export function useVisualInserts(
         <ChartInsertDialog
           open={chartInsert !== null}
           folderId={folderId}
+          parentId={ownsCharts ? documentId : null}
           onClose={() => setChartInsert(null)}
           onCreated={(id) => {
             if (chartInsert)

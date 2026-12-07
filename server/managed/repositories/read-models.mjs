@@ -19,6 +19,7 @@ import { DEPENDENCY_COLUMNS } from "./content.mjs";
 import { StoreError, withBudget } from "../store-errors.mjs";
 import { validateCatalogSourceDescriptor } from "../catalog-compatibility.mjs";
 import { assetKind, PERSONAL_ROOT_MARK } from "../asset-kinds.mjs";
+import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 // The additive counters of a read budget and of its consumption (`depth`,
 // the seventh, is a maximum, not a sum). The scan ledger and its prefetch
@@ -165,16 +166,17 @@ const keyOf = (sql, values) => `${sql}\u0000${JSON.stringify(values)}`;
 // both are store-internal and stripped from revision values there, so these
 // reads leave them out.
 export const DOCUMENT_COLUMNS =
-    "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id",
+    "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id,parent_document_id",
   REVISION_COLUMNS =
     "id,document_id,parent_revision_id,restored_from_revision_id,actor_id,created_at,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,creation_xid,revision_kind";
-// The document columns later migrations added (021, 031, 073) are read through
+// The document columns later migrations added (021, 031, 073, 136) are read through
 // the row's JSON, as the proposal read does, so a document reads the same on
 // the older schemas the upgrade suites seed (absent there, hence NULL).
 const LATER_DOCUMENT_COLUMNS = {
   published_as: "uuid",
   updated_at: "timestamptz",
   deleted_with_folder_id: "uuid",
+  parent_document_id: "uuid",
 };
 // The revision column migration 042 added is absent on the older schemas the
 // upgrade suites seed. Revision reads name it unqualified inside a query
@@ -893,6 +895,8 @@ function dropShared(tx, sql) {
   }
   transactionGenerations.set(tx, (transactionGenerations.get(tx) ?? 0) + 1);
 }
+/** DG-574: drops every shared read of `tx`, whose last writes were undone (`tx.attempt`). */
+export const dropSharedReads = (tx) => dropShared(tx);
 // DG-337: a write transaction shares its reads like a read transaction until
 // it writes: every statement it sends through `tx.query` that may change a
 // row drops them (`dropShared`), before and after it runs. False when the
@@ -3193,6 +3197,21 @@ export function readModelRepositories(
           )
         ).rows.map((r) => r.id);
       },
+      /** DG-574: the IDs of the charts that belong to a document, in order. */
+      async listOwnedChartIds({ tenantId, documentId, maxNodes }) {
+        integer(maxNodes, 10000);
+        uuid(tenantId);
+        uuid(documentId);
+        const ids = (
+          await tx.query(`${OWNED_IDS_SQL} LIMIT $2`, [
+            documentId,
+            maxNodes + 1,
+          ])
+        ).rows.map((r) => r.id);
+        if (ids.length > maxNodes) throw new StoreError("read-budget-exceeded");
+        reserveMetadata(BigInt(ids.length) * 36n);
+        return ids;
+      },
       getProjectionRecord(v) {
         input(v, ["tenantId", "id"]);
         return document(v.tenantId, v.id);
@@ -3242,10 +3261,14 @@ export function readModelRepositories(
           "excludeIds",
           "ids",
           "order",
+          "owned",
           "after",
           "limit",
           "prefetch",
         ]);
+        // DG-574: `owned: true` keeps the charts that belong to a document,
+        // story or whiteboard; every list leaves them out.
+        if (v.owned !== undefined && v.owned !== true) bad();
         // DG-480: `ids` (1 to 100 distinct document IDs) keeps only those
         // documents: the ranked search's page, read and checked as any scan.
         if (v.ids !== undefined) {
@@ -3406,7 +3429,9 @@ export function readModelRepositories(
             ids: "ids",
           },
           document,
-          "deleted_at IS NULL",
+          v.owned
+            ? "deleted_at IS NULL"
+            : `deleted_at IS NULL AND ${inLibrarySql("documents")}`,
           prefetchBudget
             ? {
                 prepare: async (ids) =>
@@ -3461,8 +3486,9 @@ export function readModelRepositories(
           { folderId: "folder_id" },
           (tenant, id) => document(tenant, id, true),
           // GitHub #16: a document deleted with its folder is in the Trash
-          // as part of that folder's entry, not as one of its own.
-          "deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL",
+          // as part of that folder's entry, not as one of its own; DG-574:
+          // an owned chart is part of its parent's.
+          `deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL AND ${inLibrarySql("documents")}`,
         );
       },
     },
@@ -3570,7 +3596,7 @@ export function readModelRepositories(
           },
           publication,
           v.currentOnly
-            ? "EXISTS(SELECT 1 FROM documents d WHERE d.id=publications.document_id AND d.publication_id=publications.id AND d.deleted_at IS NULL)"
+            ? `EXISTS(SELECT 1 FROM documents d WHERE d.id=publications.document_id AND d.publication_id=publications.id AND d.deleted_at IS NULL${v.documentId === undefined ? ` AND ${inLibrarySql("d")}` : ""})`
             : "",
           prefetchBudget
             ? {

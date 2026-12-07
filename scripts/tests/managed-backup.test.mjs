@@ -695,6 +695,7 @@ function fakeStore(
               content_hash: d.contentHash,
               byte_length: String(d.byteLength),
               root_actor_ids: [d.authorId],
+              parent_document_id: d.parentDocumentId ?? null,
             })),
         };
       if (sql.includes("FROM subjects"))
@@ -3353,4 +3354,31 @@ test("theme picture rows, bytes and limits fail the export instead of a partial 
       maxTotalBytes: w.documents.reduce((n, d) => n + d.byteLength, 0) + 10,
     },
   });
+});
+
+test("a chart that belongs to a document names it in the manifest (DG-574)", () => {
+  const w = world();
+  const [note, chart, library] = ["doc", "chart", "chart"].map((kind, n) => ({
+    ...w.documents[0],
+    id: id(260 + n),
+    headRevisionId: id(160 + n),
+    title: `Part ${n}`,
+    kind,
+  }));
+  const plan = (documents) => planBackup({ tenantId: tenant, ...w, documents });
+  const own = { ...chart, parentDocumentId: note.id };
+  const items = plan([...w.documents, own, note, library]).items;
+  assert.deepEqual(
+    items
+      .filter((i) => Object.hasOwn(i, "parentDocumentId"))
+      .map((i) => [i.documentId, i.parentDocumentId, i.folderId]),
+    [[chart.id, note.id, note.folderId]],
+  );
+  for (const documents of [
+    [own],
+    [own, { ...note, kind: "diagram" }],
+    [own, { ...note, folderId: id(11) }],
+    [{ ...own, kind: "doc" }, note],
+  ])
+    assert.throws(() => plan(documents), code("backup-inconsistent"));
 });

@@ -1058,7 +1058,9 @@ export function createManagedEditing({
     }
     const theirs = await client().getRevision(id, fresh.value.headRevisionId);
     if (store.get().documentId !== id) return;
-    const own = ownSave(theirs, before.head);
+    // DG-574: the server saved the text this editor started from again (saving a chart of a
+    // Public document publishes the document once more). Nobody's words are in between.
+    const own = ownSave(theirs, before.head) || theirs.yaml === savedText;
     // Nothing of this editor's was stored, and it holds nothing the old head lacks. What was
     // typed during the reads may not be reported yet, so the editor commits it first.
     const untouched =
@@ -1076,8 +1078,9 @@ export function createManagedEditing({
       held.markPersisted(shownFor(theirs.yaml));
       setStatus(SETTLED);
     } else if (own) {
-      // This editor's own save, whose answer was lost: the newer text goes on top of it. When
-      // the text just sent is the stored one, `save` sends what was typed since.
+      // This editor's own save, whose answer was lost, or the same text saved again: the newer
+      // text goes on top of it. When the text just sent is the stored one, `save` sends what was
+      // typed since.
       if (yaml !== theirs.yaml) return send(yaml, retried);
       setStatus(SETTLED);
     } else if (untouched) {

@@ -19,6 +19,9 @@ import { addToDescription } from "./tool-reference.mjs";
  *   back (proposal_submit).
  * - A create in a Public folder without editLive creates in the caller's
  *   Personal top instead and names the proposal into that folder.
+ * - A chart that belongs to a Public document (DG-574) has no copy of its own
+ *   either: without editLive its save is refused, and the advice is to copy
+ *   the document and give that copy a chart of its own.
  * - Every other change of a Public document or folder (rename, trash, move,
  *   history restore, product and project edits, a picture in a Public
  *   folder) has no copy: without editLive it is refused before any write.
@@ -65,6 +68,13 @@ const REFUSALS = Object.freeze({
     "Only an owner, co-owner or administrator of this Public folder may change it live.",
     "Drop editLive: the change is then saved in your own Personal copy, and proposal_submit suggests it back.",
   ],
+  // DG-574: reason `required`, with the way to suggest the change.
+  owned: [
+    409,
+    "conflict",
+    "This chart belongs to a document in Public and has no Personal copy of its own; changing it needs editLive: true.",
+    `${CONFIRM} To suggest a change instead: copy the document, story or whiteboard it belongs to with document_copy, make a local copy of this chart in that copy (chart, verb local-copy), change it, name it in the copy's text in place of this chart, and propose the copy with proposal_submit.`,
+  ],
   unpublished: [
     409,
     "conflict",
@@ -86,7 +96,7 @@ class PublicEditRefusal extends Error {
     super(message);
     this.name = "PublicEditRefusal";
     this.transport = new TransportError(status, code, message);
-    this.reason = PUBLIC_EDIT_REASONS[kind];
+    this.reason = PUBLIC_EDIT_REASONS[kind] ?? PUBLIC_EDIT_REASONS.required;
     this.hint = hint;
   }
 }
@@ -125,7 +135,8 @@ const CREATE_TOOLS = Object.freeze({
  * nothing is created, so no proposal_submit follows; without its folder the
  * verb is told (`personalTop`) to check at the Personal top. A `live` verb
  * (DG-335 E3) has no copy: like LIVE_TOOLS, in Public only with editLive, by
- * an author. A facade carries editLive and its Public sentences in its own
+ * an author. A create with a `within` argument (DG-574: a chart made in a
+ * document) is such a change of that document. A facade carries editLive and its Public sentences in its own
  * schema and verb summaries; its other verbs run unguarded.
  */
 const FACADE_VERBS = Object.freeze({
@@ -134,10 +145,19 @@ const FACADE_VERBS = Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },
   }),
-  // DG-554: a chart save or create in Public, as a board's.
+  // DG-554: a chart save or create in Public, as a board's. DG-574: a chart
+  // made in a Public document, or moved out of it, is a change with no copy.
   chart: Object.freeze({
     write: { kind: "save" },
-    create: { kind: "create", field: "folderId" },
+    create: { kind: "create", field: "folderId", within: "parentDocumentId" },
+    "local-copy": {
+      kind: "live",
+      documents: (args) => [args.parentDocumentId],
+    },
+    "move-to-library": {
+      kind: "live",
+      documents: (args) => [args.documentId],
+    },
   }),
   story: Object.freeze({
     write: { kind: "save" },
@@ -339,6 +359,7 @@ export function publicEditing({
         documentId,
         title: d.title,
         kind: d.kind,
+        owned: typeof d.parentDocumentId === "string",
         author: d.canEdit !== false,
         etag: head.etag,
         headRevisionId: d.headRevisionId,
@@ -359,6 +380,7 @@ export function publicEditing({
       documentId,
       title: d.title,
       kind: d.kind,
+      owned: typeof d.parentDocumentId === "string",
       author: false,
       publicationId: published.publication?.id ?? null,
       publicationRevisionId: published.publication?.revisionId,
@@ -438,11 +460,18 @@ export function publicEditing({
 
   /** A new private copy of the current publication, at the Personal top. */
   async function newCopy(actor, place, requestId) {
-    const { value } = await copies.createCopy({
-      actor,
-      input: { sourcePublicationId: place.publicationId },
-      requestId,
-    });
+    const { value } = await copies
+      .createCopy({
+        actor,
+        input: { sourcePublicationId: place.publicationId },
+        requestId,
+      })
+      .catch((error) => {
+        // DG-574: a publication does not name the document a chart belongs to.
+        throw error?.name === "StoreError" && error.code === "owned-by-parent"
+          ? new PublicEditRefusal("owned")
+          : error;
+      });
     const head = await reads.getDocument({ actor, documentId: value.id });
     return { document: head.value, etag: head.etag };
   }
@@ -484,6 +513,11 @@ export function publicEditing({
       if (!place.author) throw new PublicEditRefusal("refused");
       const result = await run(context);
       return args.dryRun === true ? result : { ...result, live: true };
+    }
+    if (place.owned) {
+      // An author's dry run writes nothing, so it checks the chart itself.
+      if (args.dryRun === true && place.author) return run(context);
+      throw new PublicEditRefusal("owned");
     }
     if (!place.publicationId) throw new PublicEditRefusal("unpublished");
     place = await withPublication(actor, place);
@@ -605,6 +639,8 @@ export function publicEditing({
       }),
       run: async (context) => {
         const memo = new Map();
+        // A refusal before the facade runs is mapped as the verb's own.
+        context.state.verb = context.args?.verb;
         // The facade's own argument checks that need no read come first.
         await tool.precheck?.(context);
         const spec = Object.hasOwn(verbs, context.args?.verb)
@@ -616,6 +652,13 @@ export function publicEditing({
             return await guardedSave(tool, run, context, memo);
           if (spec.kind === "live")
             return await guardedLive(spec, run, context, memo);
+          if (spec.within && context.args[spec.within] !== undefined)
+            return await guardedLive(
+              byDocument(spec.within),
+              run,
+              context,
+              memo,
+            );
           return await guardedCreate(
             spec.field,
             run,

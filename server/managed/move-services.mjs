@@ -27,6 +27,8 @@ import {
 import { isProfileKind, profileRule } from "./profile-checks.mjs";
 import { productChildrenText } from "./product-text.mjs";
 import { computeLockout } from "./move-lockout.mjs";
+import { lockDocument, moveOwned } from "./owned-chart-cascade.mjs";
+import { ownedRefusal } from "./owned-charts.mjs";
 /** Live previews one actor may hold at once (429 `capacity-exceeded` beyond). */
 export const MAX_LIVE_MOVE_PREVIEWS_PER_ACTOR = 50;
 /**
@@ -86,13 +88,15 @@ function digest(facts, exposure) {
  * every other check passed, and repeat what that caller's preview showed:
  * 409 `conflict`. Every other refusal stays the non-leaking mapping (404).
  */
-function moveDecision(decision) {
+function moveDecision(decision, facts, r) {
   if (
     !decision.allowed &&
     ["exposure-blocked", "exposure-unacknowledged"].includes(decision.code)
   )
     throw new StoreError("conflict");
-  requireDecision(decision);
+  requireDecision(decision, {
+    refusal: () => ownedRefusal(facts, "resource.move", r.id),
+  });
   return decision.exposure;
 }
 export function createMoveServices(config) {
@@ -145,10 +149,12 @@ export function createMoveServices(config) {
         resource: r,
         operation,
       }),
+      facts,
+      r,
     );
     return { state, facts, operation, exposure };
   }
-  async function lock(tx, r, destinationFolderId) {
+  async function lock(tx, r, destinationFolderId, owned) {
     const lockedFolders = new Map();
     for (const id of [
       ...new Set([...(r.kind === "folder" ? [r.id] : []), destinationFolderId]),
@@ -157,7 +163,7 @@ export function createMoveServices(config) {
     const source =
       r.kind === "folder"
         ? lockedFolders.get(r.id)
-        : (await tx.documents.lockMany([r.id]))[0];
+        : await lockDocument(tx, r.id, owned);
     return { source, destination: lockedFolders.get(destinationFolderId) };
   }
   /**
@@ -431,7 +437,9 @@ export function createMoveServices(config) {
             r,
             input.destinationFolderId,
           );
-          const locked = await lock(tx, r, input.destinationFolderId);
+          // DG-574: the charts of a moved document move with it.
+          const owned = facts.ownedCharts?.[resourceId] ?? [];
+          const locked = await lock(tx, r, input.destinationFolderId, owned);
           await catalogMove(tx, state, facts, r, input.destinationFolderId);
           await kindMove(tx, state, facts, r, input.destinationFolderId);
           await c.refresh(tx, actor, state);
@@ -499,6 +507,8 @@ export function createMoveServices(config) {
               resource: r,
               operation,
             }),
+            facts,
+            r,
           );
           // DG-132: decided again on the state this transaction changes, so
           // a lockout that appeared after the preview is refused too.
@@ -521,6 +531,12 @@ export function createMoveServices(config) {
                   folderId: input.destinationFolderId,
                   audit,
                 });
+          await moveOwned(tx, {
+            parentId: resourceId,
+            ids: owned,
+            folderId: input.destinationFolderId,
+            audit,
+          });
           if (
             !(await tx.movePreviews.consume({
               tenantId: settings.tenantId,

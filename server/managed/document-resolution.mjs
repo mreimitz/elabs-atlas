@@ -6,6 +6,7 @@ import { StoreError } from "./store-errors.mjs";
 import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { evaluatePolicy } from "./policy.mjs";
+import { OWNED_KIND, outOfTrash, ownedBy } from "./owned-charts.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { factFailure, requireUuid } from "./facts.mjs";
 import {
@@ -60,7 +61,9 @@ import {
  * - `revision-live`: the current publication the reader may read; else the
  *   head draft when the reader may author the part; else, for a trashed part
  *   this revision pins with publication authority, `withdrawn` when the
- *   reader could read that pin were the part not trashed.
+ *   reader could read that pin were the part not trashed. DG-574: a chart of
+ *   the read document itself is its head draft first: whoever may edit the
+ *   document sees its charts as they were last saved.
  * - `revision-pinned`: the revision's own pins. A publication pin is
  *   `published` when readable (`withdrawn` when the part is trashed); a
  *   direct pin is `draft` only when the reader may author the part now.
@@ -229,16 +232,25 @@ const isPublicationPin = (pin) => pin?.authority?.type === "publication";
  * author it, `withdrawn(pin)` the pinned publication of the trashed part
  * when the reader could read it were the part not trashed. `pin` is the
  * containing revision's pin of the part (or null). Null is `restricted`.
+ * DG-574: `own()` (optional) is true for a chart of the read document itself.
  */
 export async function partStatus(view, pin, probe) {
   const sealed = isPublicationPin(pin) ? pin : null;
   switch (view) {
-    case "revision-live":
+    case "revision-live": {
+      const current = await probe.current();
+      if (current && (await probe.own?.())) {
+        const head = await probe.draft(null);
+        return head && head.target.revisionId !== current.target.revisionId
+          ? head
+          : current;
+      }
       return (
-        (await probe.current()) ??
+        current ??
         (await probe.draft(null)) ??
         (sealed ? await probe.withdrawn(sealed) : null)
       );
+    }
     case "revision-pinned":
       if (!pin) return null;
       if (!sealed) return probe.draft(pin.revisionId);
@@ -813,10 +825,7 @@ export function createDocumentResolution(config) {
           // reader read this publication were the part not in the trash?
           const prospective = {
             ...facts,
-            documents: {
-              ...facts.documents,
-              [id]: { ...tombstone, deletedAt: null },
-            },
+            documents: outOfTrash(facts.documents, id),
           };
           const decision = evaluatePolicy({
             facts: prospective,
@@ -845,8 +854,9 @@ export function createDocumentResolution(config) {
           );
         });
       });
+    // `rootId`: the document being read, whose own charts follow its draft.
     const lookupOf =
-      (view) =>
+      (view, rootId = null) =>
       async ({ documentId, pin, directive }) => {
         const found = await partStatus(view, pin, {
           current: async () => {
@@ -859,6 +869,7 @@ export function createDocumentResolution(config) {
             publication(documentId, publicationId),
           draft: (revisionId) => draft(documentId, revisionId),
           withdrawn: (sealed) => withdrawn(documentId, sealed),
+          own: async () => ownedBy(await row(documentId), rootId),
         });
         // DG-142: only a readable `::include` of a document gains its owner
         // and publication number; every other target is left as it is. The
@@ -1078,17 +1089,30 @@ export function createDocumentResolution(config) {
    * `older`, only a pin saved before its head is kept (a proposal's review). A row carries only
    * the reference, the target's id and pin kind, and the pinned and head revision ids,
    * publication ids and save times: nothing of the target's content.
+   *
+   * DG-574: a chart of `documentId` itself needs no such row for its editor, since submitting
+   * the document takes the chart's newest saved state along. With `older` it has one, against
+   * its head: the approver publishes the pinned state, not what was saved since.
    */
   async function staleRows(
     tx,
     actor,
     state,
-    { pins, excludePrivate, older = false },
+    { documentId, pins, excludePrivate, older = false },
   ) {
-    const live = probes(tx, actor, state)("revision-live");
+    const live = probes(tx, actor, state)("revision-live", documentId);
     const rows = [];
     for (const pin of (pins ?? []).slice(0, MAX_DOCUMENT_PINS)) {
       if (typeof pin?.documentId !== "string") continue;
+      if (
+        pin.kind === OWNED_KIND &&
+        !older &&
+        ownedBy(
+          await quietly(() => tx.documents.get(pin.documentId)),
+          documentId,
+        )
+      )
+        continue;
       const head = await live({ documentId: pin.documentId, pin });
       if (!head || (head.status !== "published" && head.status !== "draft"))
         continue;
@@ -1191,7 +1215,7 @@ export function createDocumentResolution(config) {
           text: d.kind === "story" ? storyInlineReferenceText(r.yaml) : r.yaml,
           pins: r.dependencies ?? [],
           path: [documentId],
-          lookup: probe(`revision-${view}`),
+          lookup: probe(`revision-${view}`, documentId),
           revisionId,
           override: overrides(tx, actor, state),
           image: imageDescriber(tx),
@@ -1207,6 +1231,7 @@ export function createDocumentResolution(config) {
           (d.kind === "doc" || d.kind === "story") &&
           (await mayWrite(tx, actor, state, documentId))
             ? await staleRows(tx, actor, state, {
+                documentId,
                 pins: r.dependencies ?? [],
                 excludePrivate: d.visibility !== "private",
               })
@@ -1338,6 +1363,7 @@ export function createDocumentResolution(config) {
           if (d.kind !== "doc") return [];
           const r = await tx.revisions.get(p.submittedRevisionId);
           return staleRows(tx, actor, state, {
+            documentId: d.id,
             pins: r.dependencies ?? [],
             excludePrivate: false,
             older: true,

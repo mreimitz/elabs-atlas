@@ -19,7 +19,7 @@ const BASE = `diagram: "1"\ntitle: Payments\na: 1\nb: 1\n`;
 const OURS = `diagram: "1"\ntitle: Payments\na: 2\nb: 1\n`;
 const THEIRS = `diagram: "1"\ntitle: Payments\na: 1\nb: 2\n`;
 
-function setup({ save, plan = {}, yaml = {} } = {}) {
+function setup({ save, plan = {}, yaml = {}, renamedReferences } = {}) {
   const calls = { save: [] };
   const services = createReconcileServices({
     tenantId,
@@ -42,6 +42,7 @@ function setup({ save, plan = {}, yaml = {} } = {}) {
           ...plan,
         };
       },
+      renamedReferences,
     },
     readServices: {
       async review() {
@@ -131,6 +132,31 @@ test("other save failures pass through unchanged", async () => {
     });
     await assert.rejects(reconcile(), code(failure));
   }
+});
+
+// DG-574: the target's chart that came from the copy is the copy's own chart.
+test("a chart the target got from the copy merges as the copy's own chart", async () => {
+  const mine = randomUUID(),
+    theirs = randomUUID();
+  const text = (chart, first, last) =>
+    `${first}\n\n::chart-asset{ref=ws/${chart}}\n\n${last}\n`;
+  const { reconcile, calls } = setup({
+    plan: { kind: "doc", chartIds: { [theirs]: mine } },
+    yaml: {
+      base: text(theirs, "One.", "Two."),
+      ours: text(mine, "One, mine.", "Two."),
+      theirs: text(theirs, "One.", "Two, theirs."),
+    },
+    renamedReferences: async ({ kind, text: from, ids: names }) => {
+      assert.equal(kind, "doc");
+      return from.replaceAll(theirs, names[theirs]);
+    },
+  });
+  assert.equal((await reconcile()).outcome, "reconciled");
+  assert.equal(
+    calls.save[0].input.yaml,
+    text(mine, "One, mine.", "Two, theirs."),
+  );
 });
 
 // DG-315: a Markdown document merges line by line, never as YAML.

@@ -48,6 +48,8 @@ export const MANAGED_FILE_LABELS = {
   access: "Access…",
   history: "Saved versions",
   move: "Move to…",
+  /** DG-574: a chart of a document becomes an asset of its folder. */
+  toLibrary: "Move to library",
   delete: TRASH_COPY.menu,
   viewOnly: (reason: string) => `View only. ${reason}`,
   unsavedFirst: "Wait until your changes are saved.",
@@ -90,12 +92,33 @@ export function documentPermissions(
   session: ManagedSession | null,
   document: Pick<
     ManagedDocument,
-    "kind" | "publicationId" | "lineage" | "publishedAs" | "canEdit"
+    | "kind"
+    | "publicationId"
+    | "lineage"
+    | "publishedAs"
+    | "canEdit"
+    | "parentDocumentId"
   >,
   source: "head" | "published" = "head",
   inPersonal = false,
   inPlace = true,
 ): ManagedDocumentPermissions {
+  // DG-574: a chart of a document is shared, published, moved and trashed with that document.
+  if (document.parentDocumentId)
+    return {
+      ...documentPermissions(
+        session,
+        { ...document, parentDocumentId: undefined },
+        source,
+        inPersonal,
+        inPlace,
+      ),
+      submit: false,
+      publish: false,
+      move: false,
+      delete: false,
+      copy: false,
+    };
   if (source === "published" || document.canEdit === false)
     return {
       edit: false,

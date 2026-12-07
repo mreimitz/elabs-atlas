@@ -205,6 +205,8 @@ test("the backup-only modules load no HTTP, identity, policy, route or repositor
     "server/managed/backup-export-services.mjs",
     "server/managed/backup-store.mjs",
     "server/managed/export-paths.mjs",
+    // DG-574: which kinds may own charts (pure, no imports).
+    "server/managed/owned-charts.mjs",
     "server/managed/postgres-options.mjs",
     "server/managed/schema-version.mjs",
     "server/managed/store-errors.mjs",

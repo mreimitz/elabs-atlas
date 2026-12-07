@@ -7,6 +7,7 @@ import {
 import { hashMetadata } from "./content-compatibility.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { stackSite } from "./error-chain.mjs";
+import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
 import { validateCatalogSourceDescriptor } from "./catalog-compatibility.mjs";
 import {
   DESIGN_ROOT_SLOT,
@@ -441,11 +442,13 @@ function assetGrantPrincipal(ctx, principal, role) {
 /**
  * The document's own grants (`facts.assetGrants[id]`). Facts without the
  * map, or without an entry for the document, give none: an asset grant only
- * adds access, so missing grants never widen a decision.
+ * adds access, so missing grants never widen a decision. DG-574: a chart
+ * that belongs to a document has no sharing of its own; its parent's counts.
  */
-function assetGrantsOf(ctx, documentId) {
+function assetGrantsOf(ctx, doc) {
   const map = ctx.facts.assetGrants;
   if (map === undefined || map === null) return [];
+  const documentId = parentOf(doc) ?? doc.id;
   requireFact(typeof map === "object" && !Array.isArray(map));
   const grants = own(map, documentId) ? map[documentId] : [];
   requireFact(
@@ -473,7 +476,7 @@ function assetGrantable(ctx, doc, boundaryId) {
 function assetRole(ctx, doc, boundaryId) {
   if (!assetGrantable(ctx, doc, boundaryId)) return null;
   let rank = -1;
-  for (const grant of assetGrantsOf(ctx, doc.id)) {
+  for (const grant of assetGrantsOf(ctx, doc)) {
     const p = grant.principal;
     if (
       (p.type === "user" && p.objectId === ctx.actor.objectId) ||
@@ -750,6 +753,7 @@ function assetSharing(ctx, documentId) {
       (doc.visibility === "private" && doc.authorId === ctx.actor.id),
     "forbidden",
   );
+  notOwned(doc);
   requireFact(
     doc.visibility === "shared" && !publicArea(ctx, folder.boundaryId),
     "gate-closed",
@@ -845,7 +849,7 @@ export function principalReadsDocument({
     }
     // An asset grant of any role reads the current version (`readsDrafts`).
     if (!assetGrantable(ctx, doc, boundaryId)) return;
-    reads = assetGrantsOf(ctx, doc.id).some((g) => {
+    reads = assetGrantsOf(ctx, doc).some((g) => {
       const key = principalKey(g.principal);
       return key === everyone || key === asked;
     });
@@ -936,7 +940,46 @@ function document(ctx, id) {
       own(doc, "lineage") &&
       own(doc, "publicationId"),
   );
+  if (parentOf(doc) !== null) ownedAsParent(ctx, doc);
   return doc;
+}
+/** DG-574: the document a chart belongs to, or null for every other document. */
+function parentOf(doc) {
+  return doc.parentDocumentId ?? null;
+}
+/**
+ * DG-574: an owned chart is decided as its parent. Its place, visibility and
+ * owner are the parent's (the database keeps them equal), so every folder
+ * rule already answers alike; what is left, the document's own sharing, is
+ * read from the parent (`assetGrantsOf`). A parent that is missing, in the
+ * Trash, of a kind that owns no charts or owned itself, and a chart that
+ * disagrees with its parent, deny.
+ */
+function ownedAsParent(ctx, doc) {
+  const parent = record(ctx, "documents", parentOf(doc));
+  requireFact(parent.deletedAt === null, "not-found");
+  requireFact(
+    doc.kind === OWNED_KIND &&
+      mayOwnCharts(parent.kind) &&
+      parentOf(parent) === null &&
+      parent.folderId === doc.folderId &&
+      parent.visibility === doc.visibility &&
+      parent.ownerId === doc.ownerId &&
+      (doc.visibility === "shared" || parent.authorId === doc.authorId),
+  );
+}
+/**
+ * DG-574: what is done to a document as a whole (trash, restore, move, owner,
+ * sharing, copy, proposal) is done to an owned chart only through its parent.
+ * Asked after the caller's authority, so nobody else learns that the chart
+ * is owned. `withParent` is trusted service evidence: the command acts on the
+ * parent in the same transaction.
+ */
+function notOwned(doc, operation) {
+  requireFact(
+    parentOf(doc) === null || operation?.withParent === true,
+    "owned-by-parent",
+  );
 }
 function revision(ctx, documentId, revisionId) {
   const doc = document(ctx, documentId);
@@ -962,7 +1005,7 @@ const PROPOSAL_STATUSES = Object.freeze([
   "withdrawn",
   "approved",
 ]);
-function proposal(ctx, id, current = false) {
+function proposal(ctx, id, current = false, operation = {}) {
   const p = record(ctx, "proposals", id);
   if (p.targetDocumentId === null) return folderProposal(ctx, p, current);
   const target = document(ctx, p.targetDocumentId);
@@ -993,7 +1036,11 @@ function proposal(ctx, id, current = false) {
       publication(ctx, p.expectedPublicationId).target.id === target.id,
       "invalid-scope",
     );
-  if (current)
+  // DG-574: an owned chart is reviewed as a part of its parent, which is held
+  // to its own base. The chart revision the parent pins may have been saved
+  // before the chart's current publication was made.
+  const withParent = operation.withParent === true && parentOf(target) !== null;
+  if (current && !withParent)
     requireFact(p.expectedPublicationId === target.publicationId, "stale-base");
   return { p, target, doc, rev };
 }
@@ -2277,6 +2324,7 @@ function ownerChange(ctx, documentId) {
   requireFact(doc.visibility === "shared", "gate-closed");
   const manages = access(ctx, doc.folderId).role === "folder-owner";
   requireFact(manages || doc.ownerId === ctx.actor.id, "forbidden");
+  notOwned(doc);
   return { doc, manages };
 }
 /**
@@ -2379,6 +2427,7 @@ export function evaluatePolicy({
             : current.role === "folder-owner" || tombstone.ownerId === actor.id,
           "forbidden",
         );
+        notOwned(tombstone, operation);
         const prospective = {
           ...facts,
           documents: {
@@ -2648,6 +2697,7 @@ export function evaluatePolicy({
             : value.role === "folder-owner" || doc.ownerId === actor.id,
           "forbidden",
         );
+        notOwned(doc, operation);
         traverse(ctx, doc.id, doc.headRevisionId, {
           kind: "mutation",
           id: doc.id,
@@ -2708,6 +2758,7 @@ export function evaluatePolicy({
           id: source.pub.id,
           targetFolderId: source.target.folderId,
         });
+        notOwned(source.target, operation);
         return;
       }
       case "proposal.submit":
@@ -2719,6 +2770,7 @@ export function evaluatePolicy({
           ctx,
           resource.id,
           ["proposal.submit", "publication.approve"].includes(action),
+          operation,
         );
         const { p, target, doc, rev } = value;
         if (target.missing) {
@@ -2744,6 +2796,8 @@ export function evaluatePolicy({
             "forbidden",
           );
           traverse(ctx, doc.id, rev.id);
+          notOwned(doc, operation);
+          notOwned(target, operation);
         } else {
           if (action === "proposal.decide") {
             requireFact(p.status === "submitted", "forbidden");
@@ -2759,6 +2813,8 @@ export function evaluatePolicy({
               p.status === "submitted" && isReviewer && rev.valid === true,
               "forbidden",
             );
+            notOwned(doc, operation);
+            notOwned(target, operation);
             const proof = provePublicationAudience({
               ...(target.id === null
                 ? { targetFolderId: target.folderId }
@@ -2926,6 +2982,7 @@ export function evaluatePolicy({
           resource.kind === "document" ? moved.folderId : moved.id,
           "folder-owner",
         );
+        if (resource.kind === "document") notOwned(moved);
         requireFact(string(moved.version) && string(destination.version));
         // Only a Personal area's owner moves content out of that area or into
         // it from elsewhere; a co-owner cannot take it away or push content
@@ -2990,6 +3047,19 @@ export function evaluatePolicy({
           }
         } else {
           docs.push(moved);
+          // DG-574: its charts move with it, so their unpublished drafts
+          // count as the document's own do.
+          if (mayOwnCharts(moved.kind)) {
+            const owned = collection(ctx, "ownedCharts")[moved.id];
+            requireFact(
+              Array.isArray(owned) && owned.length < ctx.limits.maxClosureNodes,
+            );
+            for (const id of owned) {
+              const chart = document(ctx, id);
+              requireFact(parentOf(chart) === moved.id, "invalid-scope");
+              docs.push(chart);
+            }
+          }
           changedFolders.push([moved.folderId, destination.id]);
         }
         // Widening (owner decision 2026-10-03, DG-73): any principal that

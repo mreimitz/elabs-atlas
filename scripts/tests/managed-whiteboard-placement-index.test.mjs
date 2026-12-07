@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   isDocumentId,
   placementIndex,
+  rewritePlacements,
 } from "../../server/managed/whiteboard-placement-index.mjs";
 
 const A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -55,4 +56,41 @@ test("DG-537: the index never refuses a board: an asset that names no document i
       ["p4", 600],
     ],
   );
+});
+
+test("DG-574: placements name another document, and nothing else in the text changes", () => {
+  const B = "bbbbbbbb-0000-4000-8000-00000000000b",
+    C = "cccccccc-0000-4000-8000-00000000000c";
+  const text = (a, upper, b) => `# Keeps ${A}
+whiteboard: 1
+title: Board
+objects:
+  - { id: p1, type: placement, asset: ${a}, resolution: live } # ${A}
+  - id: p2
+    asset: "${upper}"
+    type: placement
+  - { id: p3, type: placement, asset: '${b}' }
+  - { id: n1, type: sticky, text: ${A}, asset: ${A} }
+`;
+  const before = text(A, A.toUpperCase(), B);
+  // Two that swap are each written once.
+  for (const map of [
+    { [A]: B, [B]: A },
+    new Map([
+      [A.toUpperCase(), B],
+      [B, A],
+    ]),
+  ])
+    assert.deepEqual(rewritePlacements(before, map), {
+      text: text(B, B, A),
+      count: 3,
+    });
+  assert.deepEqual(rewritePlacements(before, { [C]: A }), {
+    text: before,
+    count: 0,
+  });
+  assert.deepEqual(rewritePlacements("objects: 3\n", { [A]: B }), {
+    text: "objects: 3\n",
+    count: 0,
+  });
 });

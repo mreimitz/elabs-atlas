@@ -569,6 +569,27 @@ test("409 or 412 with a newer head: conflict keeps my text and pauses autosave",
   }
 });
 
+test("DG-574: the same text saved again by the server is no conflict: my text goes on top", async () => {
+  const { editing, text, saves, answers, theirSave, server } = setup();
+  const before = server.head.yaml;
+  let again;
+  answers.push(() => {
+    again = theirSave(before);
+    return respond(412, errorBody("precondition-failed"));
+  });
+  text.type(V2);
+  await editing.saveNow();
+  assert.notEqual(editing.store.get().status.kind, "conflict");
+  assert.equal(saves.length, 2, "sent once more");
+  assert.equal(server.head.yaml, V2);
+  assert.equal(
+    server.head.parentRevisionId,
+    again.id,
+    "on top of the new head",
+  );
+  assert.equal(editing.dirty(), false);
+});
+
 test("Keep mine saves my text on top of theirs; Use theirs takes their text", async () => {
   const mine = setup();
   mine.answers.push(() => {

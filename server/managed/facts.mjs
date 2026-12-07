@@ -5,6 +5,7 @@ import { canonicalMetadata, hashMetadata } from "./content-compatibility.mjs";
 import { POLICY_ACTIONS, ADMINISTRATION_ACTIONS } from "./policy.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { curatedRootSlot } from "./area-slots.mjs";
+import { mayOwnCharts } from "./owned-charts.mjs";
 
 const uuidPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -873,6 +874,8 @@ export function createFactsLoader(config) {
           // The document a folder proposal's approval created from this
           // one (DG-128), or null.
           publishedAs: d.publishedAs ?? null,
+          // DG-574: the document, story or whiteboard a chart belongs to.
+          parentDocumentId: d.parentDocumentId ?? null,
           catalogSource: d.catalogSource,
           deletedAt: d.deletedAt,
           version: String(d.version),
@@ -895,6 +898,9 @@ export function createFactsLoader(config) {
           },
         }));
         await folders(d.folderId);
+        // DG-574: an owned chart is decided as its parent, one level up.
+        if (facts.documents[id].parentDocumentId !== null)
+          await doc(facts.documents[id].parentDocumentId);
         return facts.documents[id];
       }
       // DG-344: a load of a proposal or a publication reads the documents
@@ -1401,6 +1407,17 @@ export function createFactsLoader(config) {
           facts.subtrees = {
             [resource.id]: { complete: true, folderIds, documentIds },
           };
+        } else if (mayOwnCharts(facts.documents[resource.id].kind)) {
+          // DG-574: the charts of the moved document move with it.
+          const owned = await reads.documents.listOwnedChartIds({
+            tenantId: facts.tenantId,
+            documentId: resource.id,
+            maxNodes: settings.limits.maxClosureNodes - 1,
+          });
+          chargeHeaders();
+          facts.complete.ownedCharts = true;
+          facts.ownedCharts = { [resource.id]: owned };
+          documentIds = [resource.id, ...owned];
         }
         facts.complete.history = true;
         facts.complete.subtrees = true;

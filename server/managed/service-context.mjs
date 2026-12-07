@@ -15,6 +15,7 @@ import {
   transactionFolderMembers,
 } from "./facts.mjs";
 import { evaluatePolicy } from "./policy.mjs";
+import { ownedRefusal } from "./owned-charts.mjs";
 import { actorDigest, createRoleMapCache } from "./role-map-cache.mjs";
 import { canWrite, writeGeneration } from "./repositories/read-models.mjs";
 // DG-337: the Public-area administrator evidence of one transaction, by
@@ -453,18 +454,26 @@ export function validateRequest(name, input) {
   }
   return input;
 }
-export function requireDecision(decision, { tombstone = false } = {}) {
+export function requireDecision(
+  decision,
+  { tombstone = false, refusal = null } = {},
+) {
   if (decision.allowed) return;
   const code =
     decision.code === "authentication-required"
       ? decision.code
       : tombstone
         ? "not-found"
-        : decision.code === "document-in-use"
+        : // Both are reached only by a caller who may do this to the document
+          // (DG-574: to the parent of an owned chart), so they name the cause.
+          ["document-in-use", "owned-by-parent"].includes(decision.code)
           ? decision.code
           : ["policy-unavailable", "capacity-exceeded"].includes(decision.code)
             ? "unavailable"
             : "not-found";
+  // DG-574: `refusal()` says which document the chart belongs to.
+  if (code === "owned-by-parent" && refusal)
+    throw Object.assign(new StoreError(code), refusal());
   if (code !== "unavailable") throw new StoreError(code);
   // A fail-closed decision keeps what failed (the policy's own failure, if
   // any, else the decision code) for the request-failed log (DG-61).
@@ -636,6 +645,7 @@ export function createServiceContext({
     decide(facts, actor, now, action, resource, operation = {}) {
       requireDecision(
         evaluatePolicy({ facts, actor, now, action, resource, operation }),
+        { refusal: () => ownedRefusal(facts, action, resource.id) },
       );
     },
   };

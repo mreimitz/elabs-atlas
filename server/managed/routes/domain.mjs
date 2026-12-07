@@ -8,6 +8,10 @@ import {
 import { IdentityError } from "../identity-errors.mjs";
 import { refusalRule } from "../store-errors.mjs";
 import {
+  OWNED_CHART_REFUSALS,
+  ownedByParentMessage,
+} from "../owned-charts.mjs";
+import {
   TransportError,
   clearedSessionCookies,
   managedCookies,
@@ -532,6 +536,18 @@ export function writeError(error) {
       return withRule(conflict(), error);
     case "document-in-use":
       return new TransportError(409, "conflict", DOCUMENT_IN_USE_MESSAGE);
+    case "owned-by-parent":
+      // DG-574: only someone who may do this to the chart's parent gets this
+      // far (everyone else 404).
+      return new TransportError(409, "conflict", ownedByParentMessage(error));
+    case "owned-chart-refused":
+      return Object.hasOwn(OWNED_CHART_REFUSALS, error.refusal ?? "")
+        ? new TransportError(
+            409,
+            "conflict",
+            OWNED_CHART_REFUSALS[error.refusal],
+          )
+        : conflict();
     case "merge-conflict":
       // DG-315: approval of a stale suggestion whose changes clash with the
       // current publication (or merge into content that is not valid).

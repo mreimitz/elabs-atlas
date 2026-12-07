@@ -14,6 +14,7 @@
  * spike.
  */
 import { FACTS_LIMITS } from "./facts.mjs";
+import { inLibrarySql } from "./owned-charts.mjs";
 import { ID_PATTERN } from "../../src/spec/whiteboard-source.mjs";
 
 /** Contract 2, section 5: the field weights, D C B A. */
@@ -356,10 +357,11 @@ const dateColumn = (field) =>
 /**
  * The filters of a search (contract 3, section 2) as conditions on `t` and
  * `d`: kinds (else the hidden kinds stay out), folder tree, area, tags
- * (every one), and the date range unless `withRange` is false.
+ * (every one), and the date range unless `withRange` is false. A chart that
+ * belongs to a document is never a hit of its own (DG-574).
  */
 function filterSql(at, filters, actorId, { withRange = true } = {}) {
-  const clauses = [];
+  const clauses = [inLibrarySql("d")];
   if (filters.kinds?.length)
     clauses.push(`d.kind=ANY(${at(filters.kinds)}::text[])`);
   else clauses.push(`d.kind<>ALL(${at(HIDDEN_KINDS)}::text[])`);

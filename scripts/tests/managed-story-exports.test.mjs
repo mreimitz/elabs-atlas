@@ -2199,7 +2199,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.76.0 (DG-558) the story scene type chart.
   // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
   // 1.78.0 (DG-560) that link opens with a personal API key too.
-  assert.equal(contract.info.version, "1.78.0");
+  // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
+  assert.equal(contract.info.version, "1.79.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

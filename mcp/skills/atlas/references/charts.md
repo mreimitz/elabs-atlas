@@ -67,7 +67,9 @@ forms are drawn as cards.
 5. `create` with `title` and `text` (or a `starter`, which takes your title) in the folder the
    person chose; the default is the top of their Personal area. A create in a Public folder lands
    in Personal, and a write to a Public chart saves a Personal copy, unless the person confirmed
-   `editLive: true` (Public is live at once; see [the skill](../SKILL.md)).
+   `editLive: true` (Public is live at once; see [the skill](../SKILL.md)). For a chart that only
+   one document, story or whiteboard needs, send its ID as `parentDocumentId` instead of a folder
+   (see "A chart of one document").
 6. `read` the chart for its `etag` and `headRevisionId`, then `write` with `etag`,
    `expectedRevisionId` (the `headRevisionId` of that read), a short `summary` and either
    `operations` (data, parts, rows, texts, narrow sizes and steps; see "Change a saved chart") or the
@@ -483,6 +485,25 @@ validate again before saving.
   "Charts in a document"). On a slide the chart is drawn static; its steps play in a story's chart
   scene. A document's own chart block (`document_block_put` kind `chart`) is a separate, older
   format that does not reference a chart asset.
+
+## A chart of one document
+
+A chart can belong to one document, story or whiteboard. Whoever reads that one reads the chart, it
+is published with it, and `list` and `find` leave it out. `read` names the owner as
+`parentDocumentId`. Use a library chart when several documents show the same chart.
+
+- **Make one:** `create` with `parentDocumentId` (no `folderId`). Nothing is placed yet: place it
+  as above in the document's next save.
+- **Use a library chart as a start:** `local-copy` with the chart's `documentId` and
+  `parentDocumentId` (`revisionId` for an earlier state). The two charts have no tie afterwards.
+  Replace the old reference with the new chart's ID.
+- **Share it with other documents:** `move-to-library` with `documentId` and `etag`. The ID, the
+  history and every reference stay. There is no way back except a local copy.
+- **Trash, move, share or propose it:** not alone. `move-to-library` first; the refusal says so.
+- **In a Public document** all of this, and `write` of its chart, is live at once and needs
+  `editLive: true` after the person confirmed it. To suggest the change instead, copy the document
+  with `document_copy`, make the new or changed chart in the copy (`create` or `local-copy` with
+  the copy's ID), place it there and call `proposal_submit` on the copy.
 
 ## Not possible yet
 

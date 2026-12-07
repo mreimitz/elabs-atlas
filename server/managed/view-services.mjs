@@ -9,6 +9,7 @@ import { requireUuid } from "./facts.mjs";
 import { projectSubjectDisplay, validateManagedModel } from "./projections.mjs";
 import { DOCUMENT_BUDGETS } from "./document-references.mjs";
 import { ASSET_KIND_IDS, assetKind } from "./asset-kinds.mjs";
+import { inLibrarySql } from "./owned-charts.mjs";
 // DG-487: the folder id and display path a person may see, as a search hit
 // and MCP `find` give them.
 import { visibleFolderId, visibleFolderPath } from "./read-services.mjs";
@@ -184,6 +185,7 @@ export const RECENT_CANDIDATES_SQL = `WITH RECURSIVE
            d.owner_id, d.head_revision_id, d.publication_id
       FROM merged m JOIN public.documents d ON d.id=m.document_id
      WHERE d.deleted_at IS NULL
+       AND ${inLibrarySql("d")}
        AND d.kind <> ALL($8::text[])
        AND ($2::text IS NULL OR d.kind=$2::text)
        AND (NOT $3::boolean OR m.action='assistant-edited')

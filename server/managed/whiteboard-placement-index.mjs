@@ -48,3 +48,38 @@ export function placementIndex(text) {
   }
   return list;
 }
+
+/**
+ * DG-574: `text` with every placement of a document `map` names (document ID
+ * to document ID, an object or a Map) naming the other one instead, and how
+ * many were written. Nothing else in the text changes, not a comment or a
+ * quote. The same shape as the content engine's `rewriteWsRefs`, which does
+ * this for the `ws/` references of the other kinds. Pure.
+ */
+export function rewritePlacements(text, map) {
+  const to = new Map(
+    [...(map instanceof Map ? map : Object.entries(map))].map(([from, id]) => [
+      from.toLowerCase(),
+      id.toLowerCase(),
+    ]),
+  );
+  const { value, document } = parseWhiteboard(text);
+  const found = [];
+  if (Array.isArray(value?.objects))
+    value.objects.forEach((o, index) => {
+      if (o?.type !== "placement" || !isDocumentId(o.asset)) return;
+      const id = to.get(o.asset.toLowerCase());
+      const range = document.getIn(["objects", index, "asset"], true)?.range;
+      if (id === undefined || !range) return;
+      // Inside quotes the ID starts after them; written with escapes it is not found.
+      const at = text.slice(range[0], range[1]).indexOf(o.asset);
+      if (at >= 0) found.push([range[0] + at, id]);
+    });
+  let written = "",
+    from = 0;
+  for (const [at, id] of found.sort((a, b) => a[0] - b[0])) {
+    written += text.slice(from, at) + id;
+    from = at + id.length;
+  }
+  return { text: written + text.slice(from), count: found.length };
+}

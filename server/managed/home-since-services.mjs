@@ -2,6 +2,7 @@ import { StoreError } from "./store-errors.mjs";
 import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { capacity, homeAccess, homeActor, people } from "./home-access.mjs";
+import { inLibrarySql } from "./owned-charts.mjs";
 
 /**
  * DG-488 step 4: "Changed since your last visit"
@@ -177,6 +178,7 @@ export function createHomeSince(config) {
                 AND p.author_id <> $4) pb ON true
           WHERE d.folder_id IN (SELECT id FROM tree)
             AND d.deleted_at IS NULL AND d.visibility = 'shared'
+            AND ${inLibrarySql("d")}
             AND (rv.at IS NOT NULL OR pb.at IS NOT NULL)
           ORDER BY greatest(rv.at, pb.at) DESC, d.id
           LIMIT ${FOLDER_DOCUMENTS})

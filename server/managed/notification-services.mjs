@@ -10,6 +10,7 @@ import {
   effectiveDocumentAccess,
   evaluatePolicy,
 } from "./policy.mjs";
+import { outOfTrash } from "./owned-charts.mjs";
 import { requireUuid } from "./facts.mjs";
 import { DOCUMENT_BUDGETS } from "./document-references.mjs";
 import {
@@ -432,7 +433,9 @@ async function overrideSourceChanged(
  * author. Writes a `part-republished` entry per using document, then an
  * `override-source-changed` entry for those whose overridden source text
  * changed (`content` is the content compatibility service or engine; see
- * the module header). Resolves to the number of entries written.
+ * the module header). DG-574: `parentId`, the document an owned chart is
+ * published with, gets no entry: it is published in the same step.
+ * Resolves to the number of entries written.
  */
 export async function recordPartPublished(
   tx,
@@ -443,12 +446,15 @@ export async function recordPartPublished(
     authorId,
     previousPublicationId = null,
     content = null,
+    parentId = null,
   },
 ) {
   requireUuid(partId);
   requireUuid(publicationId);
   if (previousPublicationId !== null) requireUuid(previousPublicationId);
-  const using = await usingDocuments(tx, partId, [approverId, authorId]);
+  const using = (
+    await usingDocuments(tx, partId, [approverId, authorId])
+  ).filter((row) => row.id !== parentId);
   if (!using.length) return 0;
   await insertEntries(tx, using, {
     partId,
@@ -1026,10 +1032,7 @@ export function createInbox(config) {
     const decision = evaluatePolicy({
       facts: {
         ...facts,
-        documents: {
-          ...facts.documents,
-          [partId]: { ...tombstone, deletedAt: null },
-        },
+        documents: outOfTrash(facts.documents, partId),
       },
       actor,
       now: state.now,

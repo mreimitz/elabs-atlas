@@ -221,9 +221,18 @@ test("plan digest covers identity, bytes and paths but not export time", () => {
     { ...base, items: [{ ...a, revisionId: id(78) }] },
     { ...base, items: [{ ...a, contentHash: sha("other") }] },
     { ...base, items: [{ ...a, path: "diagrams/B.yaml" }] },
+    { ...base, items: [{ ...a, parentDocumentId: id(79) }] },
     { ...base, items: [] },
   ])
     assert.notEqual(operatorExportPlanDigest(changed), digest);
+  // A chart of the library and every other document keep their digest.
+  assert.equal(
+    operatorExportPlanDigest({
+      ...base,
+      items: [{ ...a, parentDocumentId: null }],
+    }),
+    digest,
+  );
   const manifest = buildOperatorExportManifest({
     exportId: id(5),
     exportedAt: "2026-10-03T00:00:00.000Z",
@@ -239,6 +248,17 @@ test("plan digest covers identity, bytes and paths but not export time", () => {
   assert.equal(manifest.scope.history, "not-exported");
   assert.equal(manifest.scope.privateDraftsOfOthers, "never");
   assert.equal(JSON.stringify(manifest).includes("secret yaml"), false);
+  assert.equal(Object.hasOwn(manifest.items[0], "parentDocumentId"), false);
+  const owned = buildOperatorExportManifest({
+    exportId: id(5),
+    exportedAt: "2026-10-03T00:00:00.000Z",
+    actorId: actor,
+    tenantId: tenant,
+    folderId: null,
+    planDigest: digest,
+    items: [{ ...a, kind: "chart", parentDocumentId: id(79) }],
+  });
+  assert.equal(owned.items[0].parentDocumentId, id(79));
 });
 
 test("apply requires a reviewed plan digest before touching the store", async () => {

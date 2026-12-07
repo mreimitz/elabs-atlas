@@ -1,8 +1,8 @@
 # Atlas
 
-**One home for the diagrams, illustrations, documents and stories that people and AI assistants make together: in your company's design, under your access control, and outside any single AI tool.**
+**One home for the diagrams, charts, illustrations, whiteboards, documents and stories that people and AI assistants make together: in your company's design, under your access control, and outside any single AI tool.**
 
-Atlas is an open-source workspace you host yourself. People create architecture, data and process diagrams, illustrations, written documents and presentable stories, share them folder by folder with colleagues on the same server, review changes and publish them with their full history. AI assistants work on the same assets through Atlas's MCP endpoint, each one acting as the person whose API key it uses.
+Atlas is an open-source workspace you host yourself. People create architecture, data and process diagrams, charts, illustrations, whiteboards, written documents and presentable stories, share them folder by folder with colleagues on the same server, review changes and publish them with their full history. AI assistants work on the same assets through Atlas's MCP endpoint, each one acting as the person whose API key it uses.
 
 ### Why Atlas
 
@@ -55,7 +55,7 @@ The canvas updates as you type. When you drag things around, Atlas edits the tex
 
 ## Maintain once, reuse everywhere
 
-Draw a diagram once and use it wherever it is needed: as a figure in a document, as a scene in a story, or as a link from another diagram. Every place names the same diagram by its id (the editor's chooser writes it for you), so there is one copy to keep right, not three that drift apart.
+Draw a diagram once and use it wherever it is needed: as a figure in a document, as a scene in a story, or as a link from another diagram. Every place names the same diagram by its id (the editor's chooser writes it for you), so there is one copy to keep right, not three that drift apart. A chart is reused the same way, in documents and on story slides, and a whiteboard shows diagrams, charts, documents, stories and images side by side.
 
 In a **document**, one line draws it between your paragraphs:
 
@@ -120,7 +120,7 @@ A theme sets the colours every slide, page, diagram and illustration uses, and c
 
 ## Connect your AI assistant
 
-Any client that speaks MCP (Claude Code, Claude Desktop, VS Code and others) can read and write your diagrams, documents and stories. It acts as you, with exactly your permissions, and every change it makes is recorded under your name, with the key that made it.
+Any client that speaks MCP (Claude Code, Claude Desktop, VS Code and others) can read and write your diagrams, charts, whiteboards, documents and stories. It acts as you, with exactly your permissions, and every change it makes is recorded under your name, with the key that made it.
 
 1. In Atlas, open **Settings → Personal** and create a personal API key. Copy it; it is shown once.
 2. Open **Settings → MCP connection**. It shows your server's address and a ready-made setup for Claude Code, Claude Desktop and other clients. For Claude Code, with your key in `ATLAS_API_KEY`:
@@ -137,7 +137,7 @@ Connect a second client with its own key and both work on the same assets. Revok
 
 ## What you can build
 
-Every picture is a real Atlas diagram or document, drawn in the hosted app. Atlas also draws trees and tells stories from any of these; **New asset** lists every kind with a starter.
+Every picture is a real Atlas asset, drawn in the hosted app. Atlas also draws trees and tells stories from any of these; **New asset** lists every kind with a starter.
 
 <table>
 <tr>
@@ -151,6 +151,13 @@ Every picture is a real Atlas diagram or document, drawn in the hosted app. Atla
 <tr>
 <td width="50%" valign="top"><img src="docs/images/readme-sequence.png" alt="Sequence diagram of the OAuth 2.0 authorization code flow with PKCE"><br><b>Sequence.</b> The OAuth 2.0 authorization code flow with PKCE, message by message.</td>
 <td width="50%" valign="top"><img src="docs/images/readme-capability-map.png" alt="Capability map in the visual view, with its YAML beside it"><br><b>Marketecture.</b> A capability map for a non-technical audience, with its YAML beside it.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/readme-chart.png" alt="A chart page: a headline, two key figures, a line chart of five teams against an 85 % target with one team highlighted, three small charts and a source line"><br><b>Chart.</b> A headline, key figures and several drawings from one table of data, with a target line and the one team that matters highlighted. Readers can switch to the data.</td>
+<td width="50%" valign="top"><img src="docs/images/readme-chart-editor.png" alt="The same chart in the editor, with its form, columns and parts in a panel on the right"><br><b>Chart editor.</b> Paste data or upload a CSV or Excel file, choose the form and the columns, and edit the chart on its own page.</td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><img src="docs/images/readme-whiteboard.png" alt="A whiteboard in the editor with four frames: a data platform diagram, a line chart, a document beside four sticky notes, and a small decision flow"><br><b>Whiteboard.</b> Put diagrams, charts, documents, stories and images from Atlas beside sticky notes, shapes, connectors and frames. Changes save by themselves. You edit boards on a computer or tablet; on a phone they are read-only.</td>
 </tr>
 <tr>
 <td colspan="2" valign="top"><img src="docs/images/readme-illustrations.png" alt="Nine isometric illustrations: an AI model fed by data sources, an analytics dashboard, a cloud platform, a data warehouse fed from a server, a stack of platform layers, a developer workstation calling an API, an edge device, a compute node beside a data store, and a gauge"><br><b>Illustrations.</b> Isometric figures for documents, stories and slides, drawn in the theme's colours, with labels, a highlighted part and steps a reader can walk through.</td>

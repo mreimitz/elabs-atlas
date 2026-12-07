@@ -1,6 +1,7 @@
 /**
  * DG-537: a source too large for the read budget of one document never fails the board it is
- * placed on (server/managed/whiteboard-placements.mjs). The real service and the real policy run
+ * placed on (server/managed/whiteboard-placements.mjs), and who learns that a source has no
+ * approved version. The real service and the real policy run
  * over a context whose `load` spends a budget as `createServiceContext` does. The same on
  * PostgreSQL, with the real loader: scripts/integration/managed-whiteboard-placement.test.mjs.
  */
@@ -203,6 +204,70 @@ test("the board's own read and the shared set read still refuse the whole answer
       ]),
       (e) => e === fault,
     );
+});
+
+test("an approved placement without a publication says so to a person who reads the head, and to nobody else; the route drops it", async () => {
+  const unpublished = (facts, id) => {
+    facts.documents[id].publicationId = null;
+  };
+  const yaml = boardText([ORDINARY, TWICE]).replaceAll(
+    "resolution: live",
+    "resolution: approved",
+  );
+  const w = world({
+    [ORDINARY]: {},
+    [TWICE]: { change: unpublished },
+    [HIDDEN]: { change: unpublished, hidden: true },
+    [BOARD]: { yaml },
+  });
+  const all = [ORDINARY, TWICE, HIDDEN, UNKNOWN].map((id) =>
+    placement(id, "approved"),
+  );
+  const { resolvedRevisionId: _head, ...noVersion } = head(TWICE);
+  assert.deepEqual(await w.sources("bob", all), [
+    { ...head(ORDINARY), resolvedRevisionId: `r8:${ORDINARY}` },
+    { ...noVersion, unapproved: true },
+    RESTRICTED,
+    RESTRICTED,
+  ]);
+  // alice reads publications only: without one she reads nothing of the document.
+  assert.deepEqual(await w.sources("alice", all), [
+    published(ORDINARY),
+    RESTRICTED,
+    RESTRICTED,
+    RESTRICTED,
+  ]);
+  // A live placement of the same document has its head.
+  assert.deepEqual(await w.sources("bob", [placement(TWICE)]), [head(TWICE)]);
+  assert.deepEqual((await w.placements("bob", BOARD)).placements, [
+    { id: "p0", access: "ok", resolvedRevisionId: `r8:${ORDINARY}` },
+    { id: "p1", access: "ok" },
+  ]);
+});
+
+test("an approved version that a person who reads the head may not read is not reported as none", async () => {
+  // The publication shows a component from a folder bob does not read; the draft does not.
+  const w = world({
+    [ORDINARY]: {},
+    [TWICE]: {
+      change: (facts) => {
+        facts.documents.component.folderId = "restricted";
+      },
+    },
+  });
+  const { resolvedRevisionId: _head, ...noVersion } = head(TWICE);
+  assert.deepEqual(
+    await w.sources("bob", [
+      placement(TWICE),
+      placement(TWICE, "approved"),
+      placement(ORDINARY, "approved"),
+    ]),
+    [
+      head(TWICE),
+      noVersion,
+      { ...head(ORDINARY), resolvedRevisionId: `r8:${ORDINARY}` },
+    ],
+  );
 });
 
 /** Every size limit of the policy's closure, passed by the facts of one document. */

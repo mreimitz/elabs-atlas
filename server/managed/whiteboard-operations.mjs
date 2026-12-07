@@ -2,6 +2,7 @@ import { isMap, isSeq } from "yaml";
 import {
   ID_PATTERN,
   OBJECT_TYPES,
+  RESOLUTIONS,
   parseWhiteboard,
 } from "../../src/spec/whiteboard-source.mjs";
 import {
@@ -73,14 +74,17 @@ import { isMediaId } from "./whiteboard-media.mjs";
  * - `{op: "connect", from, to, style?, ref?}`: a new connector on top; an end
  *   is an object ID (or ref), `{object, anchor?}` or `{point: {x, y}}`.
  *
- * DG-537 adds `{op: "place", assetId, part?, box? | at?, frameId?, ref?}`: a
- * placement of a saved document (or, with `part`, of one part of it) on top,
- * always `resolution: live`. Exactly one of `box` and `at` (`{x, y}`, the
- * top-left corner; the size is the kind's default, `placementSize`). Whether
- * the caller may read the document and whether it has the part is checked by
- * the caller of this module, for `place` and for an `insert` of a placement
- * alike (`placedSource` names what to check); the kinds it found come back in
- * as `options.kinds`.
+ * DG-537 adds `{op: "place", assetId, part?, resolution?, box? | at?, frameId?,
+ * ref?}`: a placement of a saved document (or, with `part`, of one part of it)
+ * on top, `resolution` live (the default) or approved. Exactly one of `box` and
+ * `at` (`{x, y}`, the top-left corner; the size is the kind's default,
+ * `placementSize`). Whether the caller may read the document, whether it has
+ * the part and, for approved, an approved version is checked by the caller of
+ * this module, for `place` and for an `insert` of a placement alike
+ * (`placedSource` names what to check); the kinds it found come back in as
+ * `options.kinds`. An `update` that sets a placement's `asset`, `part` or
+ * `resolution` is applied as any other; when the placement is approved at the
+ * end of the call, the result's `approvals` names it for the same check.
  *
  * DG-536 adds `image`, the pictures of the board's own Media (`mediaId` is the
  * `assetId` of the `media` tool):
@@ -218,6 +222,9 @@ const requireIndex = (index, length) => {
   return index;
 };
 
+/** The keys of a placement that say what it shows; of all operations only `update` changes them. */
+const SOURCE_KEYS = ["asset", "part", "resolution"];
+
 const OPERATIONS = {
   add(doc, op) {
     if (!WHITEBOARD_LISTS.includes(op.list))
@@ -244,6 +251,7 @@ const OPERATIONS = {
     const index = requireIndex(op.index, seq.items.length);
     seq.items.splice(index, 0, doc.createNode(op.item));
   },
+  /** Answers what a placement shows now when `set` names any of it (`SOURCE_KEYS`), else null. */
   update(doc, op, touch) {
     const id = requireId(op.id);
     if (!isPlainObject(op.set) || Object.keys(op.set).length === 0)
@@ -261,6 +269,14 @@ const OPERATIONS = {
       if (value === null) element.delete(key);
       else element.set(key, doc.createNode(value));
     }
+    return element.get("type") === "placement" &&
+      SOURCE_KEYS.some((key) => Object.hasOwn(op.set, key))
+      ? {
+          asset: element.get("asset"),
+          part: element.get("part") ?? null,
+          resolution: element.get("resolution"),
+        }
+      : null;
   },
   remove(doc, op) {
     const id = requireId(op.id);
@@ -288,7 +304,7 @@ const TYPED_KEYS = {
   ungroup: ["ids"],
   frame: ["id", "title", "box", "members", "ref"],
   connect: ["from", "to", "style", "ref"],
-  place: ["assetId", "part", "box", "at", "frameId", "ref"],
+  place: ["assetId", "part", "resolution", "box", "at", "frameId", "ref"],
   image: ["mediaId", "box", "at", "alt", "frameId", "ref", "replace"],
 };
 /** Types `insert` makes; frames, groups and connectors have their own operations. */
@@ -344,18 +360,22 @@ export function unnamedPicture(op) {
 
 /**
  * DG-537: the document and part the typed operation `op` places, `{asset,
- * part}` (part null for the whole document), or null when it places none or
- * names them in a shape the operation itself refuses.
+ * part, resolution}` (part null for the whole document), or null when it places
+ * none or names them in a shape the operation itself refuses.
  */
 export function placedSource(op) {
   const source =
     op?.op === "place"
-      ? { asset: op.assetId, part: op.part }
+      ? { asset: op.assetId, part: op.part, resolution: op.resolution }
       : op?.op === "insert" && op.type === "placement"
-        ? { asset: op.style?.asset, part: op.style?.part }
+        ? op.style
         : null;
   return typeof source?.asset === "string"
-    ? { asset: source.asset, part: source.part ?? null }
+    ? {
+        asset: source.asset,
+        part: source.part ?? null,
+        resolution: source.resolution === "approved" ? "approved" : "live",
+      }
     : null;
 }
 
@@ -455,6 +475,11 @@ function typed(name, text, op, call) {
         refuse("bad-argument", "assetId must be a document's ID.");
       if (op.part != null && (typeof op.part !== "string" || op.part === ""))
         refuse("bad-argument", "part must be a story scene's key.");
+      if (op.resolution !== undefined && !RESOLUTIONS.includes(op.resolution))
+        refuse(
+          "bad-argument",
+          `resolution must be one of ${RESOLUTIONS.join(", ")}.`,
+        );
       requirePlace(op);
       const asset = op.assetId.toLowerCase();
       result = insertObjects(
@@ -464,7 +489,7 @@ function typed(name, text, op, call) {
             type: "placement",
             asset,
             ...(op.part == null ? {} : { part: op.part }),
-            resolution: "live",
+            resolution: op.resolution ?? "live",
             box: op.box ?? {
               ...op.at,
               ...placementSize(call.kinds.get(asset)),
@@ -606,8 +631,11 @@ function typed(name, text, op, call) {
 }
 
 /**
- * `operations` applied in order to `text`: `{ok: true, text, refs}` (`refs`
- * maps each typed operation's `ref` to the ID it made), or the first refusal
+ * `operations` applied in order to `text`: `{ok: true, text, refs, approvals}`
+ * (`refs` maps each typed operation's `ref` to the ID it made; `approvals` lists
+ * `{asset, part, resolution, op, index}` of each placement that an `update` set one
+ * of these keys on and that is approved at the end of the call: its final values and
+ * the last such `update`, lowest index first), or the first refusal
  * `{ok: false, index, op, reason, message}` (reason "unknown-op",
  * "bad-argument", "not-found", "duplicate-id", "locked", "wrong-type",
  * "invalid" or "unreadable" for a text that does not parse as a board's YAML).
@@ -652,6 +680,8 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
   // runs on the text (`current`).
   let edit = null;
   let current = text;
+  // By placement ID, in the order of the last `update` that set what each one shows.
+  const approvals = new Map();
   const lastTyped = operations.findLastIndex(
     (op) => isPlainObject(op) && Object.hasOwn(TYPED_KEYS, op.op),
   );
@@ -696,7 +726,11 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
                 "duplicate-id",
                 `"${id}" is a ref of this call; give the element another ID.`,
               );
-        OPERATIONS[name](edit.document, op, edit.touch);
+        const shows = OPERATIONS[name](edit.document, op, edit.touch);
+        if (shows || name === "remove") approvals.delete(op.id);
+        // An asset that is no text is the save's to refuse.
+        if (shows?.resolution === "approved" && typeof shows.asset === "string")
+          approvals.set(op.id, { ...shows, op: name, index });
         if (name === "add") see(call, op.item);
         if (name === "update") see(call, op.set);
       } else {
@@ -719,5 +753,6 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
     ok: true,
     text: edit ? edit.finish() : current,
     refs: Object.fromEntries(call.refs),
+    approvals: [...approvals.values()],
   };
 }

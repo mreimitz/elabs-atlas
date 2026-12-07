@@ -12,8 +12,10 @@
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, before, after, afterEach } from "node:test";
 import { fileURLToPath } from "node:url";
+import { contrastRatio } from "../../src/spec/colour-contrast.mjs";
 import { installEditorDom } from "./helpers/editor-dom.mjs";
 import { uuid } from "./helpers/managed-ui-fixtures.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
@@ -898,7 +900,7 @@ test("a failed tile keeps its one surface and its box; without room for the word
       assert.doesNotMatch(tile.className, /shadow|border|\bring|elevated/);
       assert.match(
         tile.getAttribute("style"),
-        /background: color-mix\(in oklab, var\(--muted-foreground\) 8%, var\(--canvas\)\)/,
+        /background: color-mix\(in oklab, var\(--muted-foreground\) 8%, transparent\)/,
       );
       const inner = [...tile.querySelectorAll("div, p")];
       assert.ok(
@@ -1298,4 +1300,28 @@ test("progress renders the tiles only, never the board", async () => {
     m.editorRenderProbe.on = null;
   }
   assert.deepEqual([...new Set(seen)], ["uploads"]);
+});
+
+test("the warning of a failed upload reads at 3:1 on the board in Light and Dark", () => {
+  const read = (path) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const icons = [
+    ...read("src/whiteboard/editor/upload-tiles.tsx").matchAll(
+      /<TriangleAlert[^>]*className="[^"]*\btext-([\w-]+)"/g,
+    ),
+  ];
+  assert.equal(icons.length, 2);
+  for (const theme of ["light", "dark"]) {
+    const css = read(`pack/neutral/theme/${theme}.css`);
+    const token = (name, depth = 0) => {
+      const value = new RegExp(`^\\s*--${name}:\\s*([^;]+);`, "m").exec(css)[1];
+      const ref = /^var\(--([\w-]+)\)$/.exec(value);
+      return ref && depth < 8 ? token(ref[1], depth + 1) : value;
+    };
+    for (const [, ink] of icons) {
+      // The soft area takes at most 8% of the muted ink: 3.5 on the canvas leaves 3 on the area.
+      const ratio = contrastRatio(token(ink), token("canvas"));
+      assert.ok(ratio >= 3.5, `${theme} ${ink}: ${ratio?.toFixed(2)}`);
+    }
+  }
 });

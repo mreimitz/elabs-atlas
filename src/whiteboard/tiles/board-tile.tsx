@@ -50,13 +50,14 @@ import { SOFT } from "./soft";
 import { tilePlace, watchCamera, whenStill } from "./tile-camera";
 import {
   MESSAGE,
-  messageLayout,
+  messageLayouts,
   tileMessage,
   type TileMessage,
 } from "./tile-message";
 import {
   TILE_LABELS,
   tileShape,
+  tileApproved,
   tileTitle,
   type TilePicture,
   type TileSource,
@@ -189,7 +190,7 @@ export function BoardTile({
         w={w}
         h={h}
         small={small}
-        approved={held.type === "placement" && held.resolution === "approved"}
+        approved={tileApproved(held)}
         own={held.type === "image"}
         alt={alt}
       />
@@ -244,7 +245,8 @@ export const TileFace = memo(function TileFace({
     return (
       <>
         <Surface w={w} h={h} soft={!settled(view, small, own)} />
-        {title ? (
+        {/* The latest title is not the approved version's: that one comes with its content. */}
+        {title && (!approved || settled(view, small, own)) ? (
           <Card
             w={w}
             h={h}
@@ -539,13 +541,38 @@ function Message({
 }) {
   const hatch = `hatch-${useId().replace(/[^\w-]/g, "")}`;
   useFontsVersion();
-  const { top, first, line, name, lines } = messageLayout(w, h, message);
+  const root = useRef<SVGGElement | null>(null);
+  const at = messageLayouts(w, h, message);
+  // The zoom the words are laid out for; it is set only when they change with it.
+  const [zoom, setZoom] = useState(1);
+  useZoom(root, (_element, k) => {
+    if (at(k) !== at(zoom)) setZoom(k);
+  });
+  const { top, first, line, name, lines } = at(zoom);
   const icon = small ? Math.min(w, h) * 0.5 : MESSAGE.icon;
   return (
-    <>
+    <g ref={root}>
       <Surface w={w} h={h} soft />
       {hatched ? (
         <>
+          {/* No hatching under the words, whatever colour the tile stands on. */}
+          <mask id={`${hatch}-words`}>
+            <rect width={w} height={h} fill="white" />
+            {(small ? [] : lines).map((words, i) => {
+              const wide = textWidth(words, MESSAGE.size, 400) + 8;
+              return (
+                <rect
+                  key={i}
+                  data-tile-unhatched=""
+                  x={(w - wide) / 2}
+                  y={first - MESSAGE.size + i * line}
+                  width={wide}
+                  height={line}
+                  fill="black"
+                />
+              );
+            })}
+          </mask>
           <pattern
             id={hatch}
             width={10}
@@ -561,6 +588,7 @@ function Message({
             height={h}
             rx={RADIUS}
             fill={`url(#${hatch})`}
+            mask={`url(#${hatch}-words)`}
           />
         </>
       ) : null}
@@ -592,15 +620,7 @@ function Message({
         <text
           data-tile-message=""
           textAnchor="middle"
-          style={{
-            ...TEXT,
-            fill: INK,
-            fontSize: MESSAGE.size,
-            // Readable over the hatching.
-            paintOrder: "stroke",
-            stroke: SOFT,
-            strokeWidth: hatched ? 4 : 0,
-          }}
+          style={{ ...TEXT, fill: INK, fontSize: MESSAGE.size }}
         >
           {lines.map((words, i) => (
             <tspan key={i} x={w / 2} y={first + (name ? i + 1 : i) * line}>
@@ -609,7 +629,7 @@ function Message({
           ))}
         </text>
       ) : null}
-    </>
+    </g>
   );
 }
 

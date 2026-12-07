@@ -115,6 +115,7 @@ import { BOARD_MENU, EDITOR_LABELS, menuShortcut } from "./editor-labels";
 import { EditorShape } from "./editor-shapes";
 import { isCreationTool } from "./editor-tools";
 import { atlasPayload } from "./atlas-drop";
+import { pasteOnBoard } from "./atlas-links";
 import type { BoardAssets } from "./board-assets";
 import { createBoardDrop } from "./board-drop";
 import type { BoardImages } from "./board-images";
@@ -741,7 +742,9 @@ const EditorCanvas = memo(function EditorCanvas({
 
   // DG-536: a paste of image files or text while the board has the focus. Browsers aim the event at
   // the selection or the body, not at a focused element without text, so the document listens.
+  // DG-537: Atlas links become placements; nothing does once this editor is gone.
   useEffect(() => {
+    const ended = new AbortController();
     const onPaste = (event: ClipboardEvent) => {
       const element = host.current;
       const active = document.activeElement;
@@ -761,10 +764,13 @@ const EditorCanvas = memo(function EditorCanvas({
         at && at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height;
       const point = seen ? controller.toBoard(at) : null;
       if (files.length > 0) void uploads.add(files, point, true);
-      else controller.placeText(text, point);
+      else void pasteOnBoard(controller, text, point, ended.signal);
     };
     document.addEventListener("paste", onPaste);
-    return () => document.removeEventListener("paste", onPaste);
+    return () => {
+      ended.abort();
+      document.removeEventListener("paste", onPaste);
+    };
   }, [controller, uploads, host]);
 
   // Created once: the canvas's props never change per tool or per gesture.
@@ -1016,10 +1022,11 @@ function EditorTiles({
     store.subscribeOverlay,
     () => store.getOverlay().transforming,
   );
-  const selected = useSyncExternalStore(store.subscribeOverlay, () => {
-    const { selection } = store.getOverlay();
-    return selection.length === 1 ? selection[0]! : null;
-  });
+  const selection = useSyncExternalStore(
+    store.subscribeOverlay,
+    () => store.getOverlay().selection,
+  );
+  const selected = selection.length === 1 ? selection[0]! : null;
   const selecting = useSyncExternalStore(
     store.subscribeTool,
     () => store.getTool().tool === "select",
@@ -1048,6 +1055,7 @@ function EditorTiles({
     <TileOverlay
       tiles={moving ? NO_TILES : spots}
       active={over ?? selected}
+      selected={selection}
       onRemove={onRemove}
       removable={removable}
     />

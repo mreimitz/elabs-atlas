@@ -40,6 +40,8 @@ export interface BoardTiles {
   canOpen(object: WhiteboardObject): boolean;
   /** The kind of a placement's source while this person may read it; null before it is read. */
   kindOf(object: WhiteboardObject): DocumentKind | null;
+  /** Whether a placement's source is known to have an approved version. */
+  hasApproved(object: WhiteboardObject): boolean;
   /** Opens the source's page (a placed scene: its story at that scene); false when it may not. */
   openAsset(object: WhiteboardObject): boolean;
   /**
@@ -69,6 +71,10 @@ export function useBoardTiles(): BoardTiles | null {
         const source = tileSourceOf(object);
         return source && loader.kindOf(source);
       },
+      hasApproved(object) {
+        const source = tileSourceOf(object);
+        return source !== null && loader.hasApproved(source);
+      },
       openAsset(object) {
         const source = tileSourceOf(object);
         if (!source || !canOpen(object)) return false;
@@ -79,7 +85,7 @@ export function useBoardTiles(): BoardTiles | null {
         const source = tileSourceOf(object);
         if (!source) return null;
         if (object.type === "image") return object.alt || null;
-        return tileName(loader.view(source));
+        return tileName(loader.view(source), source);
       },
       retry(object) {
         const source = tileSourceOf(object);

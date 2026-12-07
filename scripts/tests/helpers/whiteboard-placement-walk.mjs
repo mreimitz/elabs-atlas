@@ -5,8 +5,9 @@
  * Chris places on boards in his own Personal area (the parts "A1" to "A11"). For the parts about
  * access, Alex owns a board and its sources and Chris reads them ("A3" to "A14").
  *
- * - A1 (Light, pointer): the same diagram from "Add Atlas asset" and by a drag to a point; the two
- *   placements store the same fields except ID and box, the dragged one's centre is the drop point.
+ * - A1 (Light, pointer): the same diagram from "Add Atlas asset", by a drag to a point and from its
+ *   pasted link; the three placements store the same fields except ID and box, the dragged one's
+ *   centre is the drop point.
  *   While it is dragged, the outline has the tile's size and name. A drag ended with Escape and a
  *   dragged folder place nothing.
  * - Chart: a drag places it live, whole and at its own size.
@@ -20,6 +21,8 @@
  * - A11: page 2 saves while page 1 places an asset: the conflict banner; "Keep mine" stores one.
  * - A3: the board is used while every source is held back; a tile's box is the same once it loads.
  * - A4: a source placed twice is read once, also when one of the two shows only a part.
+ * - A5: of two placements of one approved diagram, one takes "Use approved version" from its menu.
+ *   Once a newer version is saved and not approved, the other shows it and this one does not.
  * - A6: a source Chris may not read: a placeholder, and no title, search hit, kind or content.
  * - A8: access withdrawn while the board is open takes the preview away.
  * - A9: a source in the trash: the sentence, the kept box, and "Remove".
@@ -49,6 +52,8 @@ const WORDS = {
   scene: "Choose scene…",
   open: "Open asset",
   remove: "Remove",
+  useApproved: "Use approved version",
+  approved: "Approved version",
   restricted: "You do not have access to this item.",
   missing: "This item is no longer available.",
   conflict: "Someone else saved this whiteboard while you were editing",
@@ -129,6 +134,18 @@ async function coloursOf({ url, paper }) {
       .map(({ rgb, count }) => ({ rgb, share: count / all }))
       .filter(({ share }) => share >= 0.002),
   };
+}
+
+/** In the page: every pixel of the picture at `url`, as text two equal pictures share. */
+async function pixelsOf(url) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  return canvas.toDataURL();
 }
 
 /** The main colours of `one` (5% of its coloured pixels or more) that `other` does not have. */
@@ -560,7 +577,7 @@ export async function whiteboardPlacementWalk(
   try {
     await wearTheme(author, origin, light);
 
-    await part("A1 picker and drag", author, async () => {
+    await part("A1 picker, drag and link", author, async () => {
       const tag = `${who} (A1, ${light}, pointer)`;
       const id = await board("A1");
       await withSaves(author, id, async (saves) => {
@@ -639,10 +656,8 @@ export async function whiteboardPlacementWalk(
         await verify(`${tag}: the outline goes with the drop`, () =>
           expect(author.locator(OUTLINE)).toHaveCount(0),
         );
-        const [dragged, ...more] = fresh(
-          once,
-          await settled(author, id, saves),
-        );
+        const twice = await settled(author, id, saves);
+        const [dragged, ...more] = fresh(once, twice);
         check(
           `${tag}: the dragged placement stores the picked one's fields, except ID and box`,
           dragged !== undefined &&
@@ -664,6 +679,35 @@ export async function whiteboardPlacementWalk(
           where.body?.folderId,
         );
         await shot(author, "whiteboard-asset-dragged-light");
+
+        const canvas = author.locator(EDITOR);
+        await canvas.focus();
+        // Pasted without the machine's clipboard, which belongs to whoever sits there.
+        await canvas.evaluate((element, link) => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", link);
+          element.dispatchEvent(
+            new ClipboardEvent("paste", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData,
+            }),
+          );
+        }, `${origin}/#m/doc/${diagram}`);
+        const [linked, ...besides] = fresh(
+          twice,
+          await settled(author, id, saves),
+        );
+        check(
+          `${tag}: the pasted link stores the picked one's fields, except ID and box, at the same size`,
+          linked !== undefined &&
+            besides.length === 0 &&
+            sharedFields(linked) === sharedFields(picked) &&
+            linked.box.w === 480 &&
+            linked.box.h === 320,
+          JSON.stringify(linked),
+        );
+        await shot(author, "whiteboard-asset-linked-light");
       });
     });
 
@@ -1437,6 +1481,163 @@ export async function whiteboardPlacementWalk(
         ["p-whole", both],
         ["p-part", both, "a"],
       ]);
+    });
+
+    await part("A5 approved and latest", admin, async () => {
+      const tag = `${owner} (A5, ${light})`;
+      const title = `Approved once ${stamp}`;
+      const asset = await source(readable, title);
+      const read = () => api(admin, "GET", `/api/v1/documents/${asset}`);
+      const revision = (await read()).body.headRevisionId;
+      const proposal = await api(admin, "POST", "/api/v1/proposals", {
+        targetDocumentId: asset,
+        submittedDocumentId: asset,
+        submittedRevisionId: revision,
+        expectedPublicationId: null,
+        summary: "Placed on a whiteboard (end-to-end proof).",
+      });
+      const review = await api(
+        admin,
+        "GET",
+        `/api/v1/proposals/${proposal.body?.id}`,
+      );
+      const approval = await api(
+        admin,
+        "POST",
+        `/api/v1/proposals/${proposal.body?.id}/approve`,
+        {
+          expectedPublicationId: null,
+          submittedRevisionId: revision,
+          comment: "Approved by its author (end-to-end proof).",
+        },
+        { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+      );
+      const approved = await read();
+      check(
+        `Setup: the source's first version is approved`,
+        approval.status < 300 && Boolean(approved.body?.publicationId),
+        `${proposal.status}/${approval.status} ${approval.body?.code ?? ""}`,
+      );
+
+      const placed = ["p-latest", "p-approved"];
+      const id = await placedBoard(
+        "A5",
+        placed.map((object) => [object, asset]),
+      );
+      const start = await storedObjects(admin, id);
+      const mark = admin.locator(
+        '[data-slot="whiteboard-tile-actions"][data-tile-id="p-approved"] [data-slot="whiteboard-tile-approved"]',
+      );
+      await withSaves(admin, id, async (saves) => {
+        await openEditor(admin, id);
+        for (const object of placed) await inState(admin, object, "ready");
+        await camera(admin);
+        const at = await middle(admin, "p-approved");
+        await admin.mouse.click(at.x, at.y);
+        await admin.mouse.click(at.x, at.y, { button: "right" });
+        const entry = admin.locator(
+          `${MENU} [data-menu-entry="board-use-approved"]`,
+        );
+        await expect(entry).toContainText(WORDS.useApproved);
+        await entry.click();
+        const stored = await settled(admin, id, saves);
+        check(
+          `${tag}: "${WORDS.useApproved}" changes the resolution of that placement, nothing else`,
+          JSON.stringify(stored) ===
+            JSON.stringify(
+              start.map((object) =>
+                object.id === "p-approved"
+                  ? { ...object, resolution: "approved" }
+                  : object,
+              ),
+            ),
+          JSON.stringify(stored.filter(({ type }) => type === "placement")),
+        );
+        await inState(admin, "p-approved", "ready");
+        await verify(
+          `${tag}: the selected tile has the mark "${WORDS.approved}"`,
+          async () => {
+            await expect(mark).toHaveText(WORDS.approved);
+            await expect(mark).toBeVisible();
+          },
+        );
+        await shot(admin, "whiteboard-tile-approved-light");
+      });
+
+      const pictures = async () => {
+        const [latest, sealed] = await Promise.all(
+          placed.map(async (object) => {
+            await inState(admin, object, "ready");
+            return admin.evaluate(
+              pixelsOf,
+              await tile(admin, object)
+                .locator("image[data-tile-preview]")
+                .getAttribute("href"),
+            );
+          }),
+        );
+        return { latest, sealed };
+      };
+      // The board's address is the editor's too, so only "Done" leaves the editor.
+      const edit = admin.locator('[data-slot="managed-document-edit"]');
+      await expect(edit).toHaveAccessibleName("Done");
+      await edit.click();
+      const reads = () =>
+        verify(`${tag}: the board is read, not edited`, async () => {
+          await expect(admin.locator(EDITOR)).toHaveCount(0, {
+            timeout: 30000,
+          });
+          await expect(edit).toHaveAccessibleName("Edit", { timeout: 60000 });
+        });
+      await reads();
+      const before = await pictures();
+      check(
+        `${tag}: while the approved version is the latest, both tiles show the same picture`,
+        before.latest === before.sealed,
+      );
+      await admin.mouse.move(1, 1);
+      await verify(`${tag}: no mark stands over content nobody points at`, () =>
+        expect(mark).toBeHidden(),
+      );
+
+      const saved = await api(
+        admin,
+        "POST",
+        `/api/v1/documents/${asset}/revisions`,
+        {
+          expectedRevisionId: revision,
+          yaml: `${diagramText(title)}  - { id: c, title: Not approved }\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+          summary: "A newer version, not approved.",
+          reviewBasePublicationId: approved.body.publicationId,
+        },
+        { "If-Match": approved.etag },
+      );
+      check(
+        `${tag}: a newer version is saved and not approved`,
+        saved.status === 201 &&
+          (await read()).body?.publicationId === approved.body.publicationId,
+        `${saved.status} ${saved.body?.code ?? ""}`,
+      );
+      const apart = async (when) => {
+        let now = null;
+        await verify(`${tag}: ${when}, the latest tile shows it`, () =>
+          expect(async () => {
+            now = await pictures();
+            expect(now.latest === before.latest).toBe(false);
+          }).toPass({ timeout: 120000 }),
+        );
+        check(
+          `${tag}: ${when}, the approved tile still shows the approved version`,
+          now?.sealed === before.sealed,
+        );
+      };
+      await apart("on the open board");
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await reads();
+      await apart("after a reload");
+      await shot(admin, "whiteboard-approved-and-latest-light");
     });
 
     await part("A6 and A10 withheld source", author, async () => {

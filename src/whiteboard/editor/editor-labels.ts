@@ -65,6 +65,8 @@ export const EDITOR_LABELS = Object.freeze({
   /** The selected story tile's button and the menu's entry; also the history name. */
   chooseScene: "Choose scene…",
   changeScene: "Choose a scene",
+  useApproved: "Use approved version",
+  useLatest: "Use latest version",
   scenePicker: {
     title: "Choose scene",
     description: "Show the whole story or one of its scenes on the board.",
@@ -165,6 +167,8 @@ export const BOARD_MENU: readonly {
     group: "edit",
     label: EDITOR_LABELS.chooseScene,
   },
+  { command: "use-approved", group: "edit", label: EDITOR_LABELS.useApproved },
+  { command: "use-latest", group: "edit", label: EDITOR_LABELS.useLatest },
   {
     command: "duplicate",
     group: "edit",

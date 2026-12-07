@@ -184,7 +184,7 @@ function FailedWords({ tile, onRetry, onRemove }: FailedProps) {
       className="flex flex-col items-center gap-2 p-3 text-center text-sm text-foreground"
     >
       <TriangleAlert
-        className="size-5 shrink-0 text-warning"
+        className="size-5 shrink-0 text-warning-text"
         aria-hidden="true"
       />
       <p className="font-medium">{EDITOR_LABELS.imageFailed}</p>
@@ -224,7 +224,7 @@ function FailedIcons({ tile, box, onRetry, onRemove }: FailedProps) {
         style={{ transform: `scale(${Math.max(0, column, row)})` }}
       >
         <TriangleAlert
-          className="size-5 shrink-0 text-warning"
+          className="size-5 shrink-0 text-warning-text"
           aria-hidden="true"
         />
         <div className="flex shrink-0">

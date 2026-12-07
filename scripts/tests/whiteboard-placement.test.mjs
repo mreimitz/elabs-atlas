@@ -574,6 +574,71 @@ test("Choose scene… is for one unlocked story, whole or with a scene, where th
   assert.equal(whole.controller.canChooseScene(whole.id), false);
 });
 
+test("Use approved version and Use latest version change every selected placement as one step", () => {
+  const approved = new Set([A]);
+  const { controller, store, id, changes } = withTile("diagram");
+  controller.host.tiles.hasApproved = ({ asset }) => approved.has(asset);
+  const second = controller.placeAsset({
+    assetId: A,
+    kind: "doc",
+    at: { x: 900, y: 0 },
+  });
+  const other = controller.placeAsset({
+    assetId: B,
+    kind: "doc",
+    at: { x: 1800, y: 0 },
+  });
+  const target = (...ids) => ({ kind: "board-object", ids });
+  const offered = (...ids) =>
+    ["use-approved", "use-latest"].filter((command) =>
+      controller.menuApplies(command, target(...ids)),
+    );
+  const versions = () =>
+    [id, second, other].map((one) => object(store, one).resolution);
+  assert.deepEqual(offered(id), ["use-approved"]);
+  assert.deepEqual(offered(id, second), ["use-approved"]);
+  assert.deepEqual(offered(other), [], "no approved version is known");
+  assert.deepEqual(offered(id, other), [], "nor for every one selected");
+
+  const before = store.text;
+  changes.length = 0;
+  controller.menuRun("use-approved", target(id, second));
+  assert.deepEqual(versions(), ["approved", "approved", "live"]);
+  assert.equal(changes.length, 1);
+  assert.deepEqual(store.getSelection(), [id, second]);
+  assert.deepEqual(offered(id, second), ["use-latest"]);
+  assert.deepEqual(loadWhiteboard(store.text).diagnostics, []);
+  controller.undo();
+  assert.equal(store.text, before, "one undo takes both back");
+  controller.redo();
+
+  // Back to latest needs no approved version, as after one was withdrawn.
+  approved.clear();
+  assert.deepEqual(offered(id, other), ["use-latest"]);
+  controller.menuRun("use-latest", target(id, second));
+  assert.deepEqual(versions(), ["live", "live", "live"]);
+  assert.equal(store.text, before, "the text is the one before the choice");
+  assert.deepEqual(offered(id), []);
+});
+
+test("the version is offered for placements only, and not for a locked one or an empty canvas", () => {
+  const { controller, id } = withTile("diagram");
+  controller.host.tiles.hasApproved = () => true;
+  const offers = (kind, ids) =>
+    controller.menuApplies("use-approved", {
+      kind,
+      ids,
+      point: { x: 0, y: 0 },
+    });
+  assert.equal(offers("board-object", [id]), true);
+  assert.equal(offers("board-canvas", []), false);
+  controller.placeText("Words", { x: 2000, y: 0 });
+  const [words] = controller.store.getSelection();
+  assert.equal(offers("board-object", [id, words]), false);
+  controller.menuRun("lock", { kind: "board-object", ids: [id] });
+  assert.equal(offers("board-object", [id]), false);
+});
+
 test("Add Atlas asset is an entry of the empty canvas and asks for the menu's own point", () => {
   const { controller, id, asked } = withTile("doc");
   const point = { x: 700, y: 300 };

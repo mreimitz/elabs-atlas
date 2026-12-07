@@ -523,7 +523,7 @@ test("DG-537: each kind has its default size; a kind without a preview is a card
   );
 });
 
-test("DG-537: place refuses a wrong shape by index and reason, and takes no resolution yet", () => {
+test("DG-537: place refuses a wrong shape by index and reason, and a resolution that is neither live nor approved", () => {
   const box = { x: 0, y: 0, w: 10, h: 10 };
   for (const op of [
     { box },
@@ -536,7 +536,10 @@ test("DG-537: place refuses a wrong shape by index and reason, and takes no reso
     { assetId: ASSET, at: { x: 0, y: 1, w: 5 } },
     { assetId: ASSET, part: 3, box },
     { assetId: ASSET, part: "", box },
-    { assetId: ASSET, box, resolution: "approved" },
+    { assetId: ASSET, box, resolution: "pinned" },
+    { assetId: ASSET, box, resolution: "" },
+    { assetId: ASSET, box, resolution: null },
+    { assetId: ASSET, box, resolution: ["approved"] },
   ]) {
     const result = applyWhiteboardOperations(BOARD, [
       { op: "remove", id: "n1" },
@@ -554,15 +557,21 @@ test("DG-537: placedSource names what a typed operation places; the generic add 
   assert.deepEqual(placedSource({ op: "place", assetId: "a" }), {
     asset: "a",
     part: null,
+    resolution: "live",
   });
   assert.deepEqual(
-    placedSource({
-      op: "insert",
-      type: "placement",
-      style: { asset: "a", part: "s" },
-    }),
-    { asset: "a", part: "s" },
+    placedSource({ op: "place", assetId: "a", resolution: "approved" }),
+    { asset: "a", part: null, resolution: "approved" },
   );
+  for (const resolution of ["live", "approved"])
+    assert.deepEqual(
+      placedSource({
+        op: "insert",
+        type: "placement",
+        style: { asset: "a", part: "s", resolution },
+      }),
+      { asset: "a", part: "s", resolution },
+    );
   for (const op of [
     null,
     { op: "place" },
@@ -571,6 +580,150 @@ test("DG-537: placedSource names what a typed operation places; the generic add 
     { op: "add", list: "objects", item: { type: "placement", asset: "a" } },
   ])
     assert.equal(placedSource(op), null, JSON.stringify(op));
+});
+
+test("DG-537: place stores the resolution it names, and live without one", () => {
+  const place = { op: "place", assetId: ASSET, at: { x: 0, y: 0 } };
+  const result = applyWhiteboardOperations(BOARD, [
+    place,
+    { ...place, resolution: "live" },
+    { ...place, resolution: "approved", part: "opening" },
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { board, diagnostics } = loadWhiteboard(result.text);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    board.objects
+      .filter((o) => o.type === "placement")
+      .map(({ part, resolution }) => [part, resolution]),
+    [
+      [null, "live"],
+      [null, "live"],
+      ["opening", "approved"],
+    ],
+  );
+  assert.deepEqual(result.approvals, []);
+});
+
+test("DG-537: update changes a placement's resolution alone, keeps it when it is not set, and names each one set to approved", () => {
+  const line = (id, rest) =>
+    `  - { id: ${id}, type: placement, asset: ${ASSET}, ${rest}, box: { x: 0, y: 0, w: 10, h: 10 } } # kept\n`;
+  const text =
+    BOARD +
+    line("p1", "part: opening, resolution: live") +
+    line("p2", "resolution: approved");
+  const update = (id, set) => ({ op: "update", id, set });
+  const run = (...operations) => {
+    const result = applyWhiteboardOperations(text, operations);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result;
+  };
+  const approved = run(
+    update("n1", { text: "Other" }),
+    update("p1", { resolution: "approved" }),
+  );
+  assert.equal(
+    approved.text.includes(line("p1", "part: opening, resolution: approved")),
+    true,
+    approved.text,
+  );
+  assert.deepEqual(approved.approvals, [
+    {
+      asset: ASSET,
+      part: "opening",
+      resolution: "approved",
+      op: "update",
+      index: 1,
+    },
+  ]);
+  const live = run(update("p2", { resolution: "live" }));
+  assert.equal(
+    live.text,
+    text.replace("resolution: approved", "resolution: live"),
+  );
+  assert.deepEqual(live.approvals, []);
+  // Not set: kept, and nothing to check.
+  const moved = run(update("p2", { box: { x: 5, y: 5, w: 10, h: 10 } }));
+  const { board } = loadWhiteboard(moved.text);
+  const p2 = board.objects.find((o) => o.id === "p2");
+  assert.deepEqual([p2.resolution, p2.box.x], ["approved", 5]);
+  assert.deepEqual(moved.approvals, []);
+  // Another type has no version to show: the save refuses the key, no document is named.
+  assert.deepEqual(run(update("n1", { resolution: "approved" })).approvals, []);
+});
+
+test("DG-537: approvals names each placement an update touched by what it shows after the last operation, with the last update that set it", () => {
+  const second = "eeeeeeee-0000-4000-8000-00000000000e";
+  const line = (id, rest) =>
+    `  - { id: ${id}, type: placement, asset: ${ASSET}, ${rest}, box: { x: 0, y: 0, w: 10, h: 10 } }\n`;
+  const text =
+    BOARD +
+    line("live", "part: opening, resolution: live") +
+    line("done", "part: opening, resolution: approved");
+  const update = (id, set) => ({ op: "update", id, set });
+  const remove = (id) => ({ op: "remove", id });
+  const approve = { resolution: "approved" };
+  const move = { box: { x: 5, y: 5, w: 10, h: 10 } };
+  const typed = { op: "arrange", ids: ["n1"], to: "front" };
+  for (const [operations, expected] of [
+    // One of the three keys alone, on a placement that is approved already.
+    [[update("done", { asset: second })], [[second, "opening", 0]]],
+    [[update("done", { part: "closing" })], [[ASSET, "closing", 0]]],
+    [[update("done", { part: null })], [[ASSET, null, 0]]],
+    [[update("done", approve)], [[ASSET, "opening", 0]]],
+    // The final values and the last update that set one, in either order, over a typed
+    // operation, a reorder and an update of another key.
+    [
+      [update("live", approve), update("live", { asset: second })],
+      [[second, "opening", 1]],
+    ],
+    [
+      [
+        update("live", { asset: second }),
+        typed,
+        update("live", approve),
+        update("live", { part: "closing" }),
+        typed,
+        update("live", move),
+        { op: "reorder", id: "live", index: 0 },
+      ],
+      [[second, "closing", 3]],
+    ],
+    // Lowest index first, by the update that is named.
+    [
+      [
+        update("done", { part: "closing" }),
+        update("live", approve),
+        update("done", { asset: second }),
+      ],
+      [
+        [ASSET, "opening", 1],
+        [second, "closing", 2],
+      ],
+    ],
+    // Nothing is left to check: live again, removed, live all along, or only moved.
+    [[update("live", approve), update("live", { resolution: "live" })], []],
+    [[update("live", approve), remove("live")], []],
+    [[update("done", { asset: second }), remove("done")], []],
+    [[update("live", { asset: second, part: "closing" })], []],
+    [[update("done", move)], []],
+  ]) {
+    const result = applyWhiteboardOperations(text, operations);
+    const named = JSON.stringify(operations);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(loadWhiteboard(result.text).diagnostics, [], named);
+    assert.deepEqual(
+      result.approvals,
+      expected.map(([asset, part, index]) => ({
+        asset,
+        part,
+        resolution: "approved",
+        op: "update",
+        index,
+      })),
+      named,
+    );
+  }
 });
 
 const PICTURE = "cccccccc-0000-4000-8000-00000000000c";

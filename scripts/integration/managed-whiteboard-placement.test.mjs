@@ -59,9 +59,13 @@ import {
  *
  * - A6: a reader of the board who may not read a placed diagram gets `restricted` from the
  *   placements route, no search hit for its words, and not-found from its own read routes.
+ * - A5: after a newer, unapproved revision of a source its live placement shows the new revision
+ *   and its approved placement the last approved one; one whose approval is gone still reads.
  * - A7: the same through the reader's key: `whiteboard read` and `find`.
  * - A12: `place` stores one live placement however often its retry key is sent; a reader is
- *   refused; an author who cannot read the source gets the answer of an unknown ID.
+ *   refused; an author who cannot read the source gets the answer of an unknown ID. The same with
+ *   `resolution: approved`, on `place` and on `update`, which a source without an approved version
+ *   refuses.
  * - A13: one reference edge per placement with its part, gone with the placement.
  * - A source in the Trash is `missing` for who sees it there and `restricted` for a former
  *   reader; a person who reads only a publication is a reader; a board the caller may not read
@@ -655,6 +659,224 @@ test("DG-537: documents placed on a whiteboard are shown, hidden, placed and ind
           .box,
         { x: 10, y: 900, w: 480, h: 320 },
       );
+    },
+  );
+
+  await t.test(
+    "A12 with resolution: place stores one approved placement however often its retry key is sent, update changes it alone; a reader is refused, an unreadable source is an unknown ID, and one without an approved version is refused by validate and write alike",
+    async () => {
+      const board = await create(
+        "whiteboard",
+        "Board of approved versions",
+        boardText([{ id: "p-closed", asset: srcRestricted }]),
+      );
+      const draft = await create(
+        "diagram",
+        "Never approved",
+        diagramText("Never approved"),
+      );
+      const overviewOf = async () => (await readBoard(author, board)).overview;
+      const write = (who, at, operation, extra = {}) =>
+        tool(who, "whiteboard", {
+          verb: "write",
+          documentId: board,
+          etag: at.etag,
+          expectedRevisionId: at.headRevisionId,
+          operations: [operation],
+          ...extra,
+        });
+      const first = await overviewOf();
+      const place = {
+        op: "place",
+        assetId: srcStory,
+        part: "s-a",
+        resolution: "approved",
+        box: BOX,
+        ref: "scene",
+      };
+      const idempotencyKey = randomUUID();
+      const once = await write(author, first, place, { idempotencyKey });
+      assert.equal(once.ok, true, once.body);
+      const again = await write(author, first, place, { idempotencyKey });
+      assert.equal(again.value.replayed, true, again.body);
+      const id = once.value.refs.scene;
+      const stored = async () =>
+        (await headBoard(board)).objects.filter((o) => o.asset === srcStory);
+      const expected = {
+        id,
+        type: "placement",
+        asset: srcStory,
+        part: "s-a",
+        resolution: "approved",
+        box: BOX,
+        locked: false,
+      };
+      assert.deepEqual(await stored(), [expected]);
+      assert.equal(await revisionCount(board), 2);
+
+      const update = (set, target = id) => ({ op: "update", id: target, set });
+      const box = { ...BOX, x: 40 };
+      for (const [set, after] of [
+        [{ box }, { ...expected, box }],
+        [{ resolution: "live" }, { ...expected, box, resolution: "live" }],
+        [{ resolution: "approved" }, { ...expected, box }],
+      ]) {
+        const answer = await write(author, await overviewOf(), update(set));
+        assert.equal(answer.ok, true, answer.body);
+        assert.deepEqual(await stored(), [after]);
+      }
+      const count = await revisionCount(board);
+      const now = await overviewOf();
+
+      const forReader = await write(
+        reader,
+        now,
+        update({ resolution: "live" }),
+      );
+      assert.equal(forReader.ok, false, forReader.body);
+      assert.ok(
+        ["forbidden", "not-found"].includes(forReader.value.code),
+        forReader.body,
+      );
+
+      // `requestId` and `idempotencyKey` are made anew for every call, whatever it names.
+      const same = ({ value }) => ({
+        ...value,
+        verb: null,
+        requestId: null,
+        idempotencyKey: null,
+      });
+      const both = async (who, operation) => {
+        const written = await write(who, now, operation);
+        const validated = await tool(who, "whiteboard", {
+          verb: "validate",
+          documentId: board,
+          operations: [operation],
+        });
+        assert.equal(written.ok, false, written.body);
+        assert.equal(validated.ok, false, validated.body);
+        assert.deepEqual(same(validated), same(written));
+        return written;
+      };
+      const placeOf = (assetId) => ({
+        op: "place",
+        assetId,
+        resolution: "approved",
+        box: BOX,
+      });
+      const unknown = await both(writer, placeOf(randomUUID()));
+      assert.equal(unknown.value.code, "not-found", unknown.body);
+      const unreadable = await both(writer, placeOf(srcRestricted));
+      assert.deepEqual(same(unreadable), same(unknown));
+      const unreadableUpdate = await both(
+        writer,
+        update({ resolution: "approved" }, "p-closed"),
+      );
+      assert.equal(unreadableUpdate.value.code, "not-found");
+      for (const answer of [unreadable, unreadableUpdate])
+        for (const hidden of [SECRET_TITLE, srcRestricted])
+          assert.ok(!answer.body.includes(hidden), hidden);
+      const none = await both(author, placeOf(draft));
+      assert.deepEqual(
+        [none.value.code, none.value.operation],
+        [
+          "invalid-request",
+          {
+            index: 0,
+            op: "place",
+            reason: "not-approved",
+            message: "Operation 0: this item has no approved version yet.",
+          },
+        ],
+      );
+      assert.equal(await revisionCount(board), count);
+      // The control: the same document as a live placement, then an update to approved.
+      const live = await write(author, now, {
+        ...placeOf(draft),
+        resolution: "live",
+        ref: "draft",
+      });
+      assert.equal(live.ok, true, live.body);
+      const refusedUpdate = await write(
+        author,
+        await overviewOf(),
+        update({ resolution: "approved" }, live.value.refs.draft),
+      );
+      assert.equal(refusedUpdate.value.operation?.reason, "not-approved");
+      assert.equal(await revisionCount(board), count + 1);
+    },
+  );
+
+  await t.test(
+    "A5: after a newer, unapproved revision the live placement shows it and the approved one the last approved revision; without an approval the approved one still reads, with no revision",
+    async () => {
+      const title = "Approved and live";
+      const source = await create("diagram", title, diagramText(title));
+      await publish(source);
+      const board = await create(
+        "whiteboard",
+        "Board of two versions",
+        boardText([
+          { id: "p-live", asset: source },
+          { id: "p-approved", asset: source, resolution: "approved" },
+        ]),
+      );
+      await publish(board);
+      /** `[live, approved]` for `who`: on the route, and the same in `whiteboard read`. */
+      const shown = async (who) => {
+        const ids = ["p-live", "p-approved"];
+        const pick = (list) =>
+          ids.map((id) => {
+            const { access, resolvedRevisionId } = list.find(
+              (p) => p.id === id,
+            );
+            return [access, resolvedRevisionId];
+          });
+        const route = pick((await states(who, board)).json.placements);
+        assert.deepEqual(pick((await readBoard(who, board)).objects), route);
+        return route;
+      };
+      const approved = await head(source);
+      for (const who of [author, reader])
+        assert.deepEqual(await shown(who), [
+          ["ok", approved],
+          ["ok", approved],
+        ]);
+      await w.save(author, source, diagramText(title, "Gateway, newer"));
+      const newer = await head(source);
+      assert.notEqual(newer, approved);
+      assert.equal(await publishedRevision(source), approved);
+      assert.deepEqual(await shown(author), [
+        ["ok", newer],
+        ["ok", approved],
+      ]);
+      // A reader of publications is shown the approved version by both.
+      assert.deepEqual(await shown(reader), [
+        ["ok", approved],
+        ["ok", approved],
+      ]);
+      // The next approval moves the approved placement.
+      await publish(source);
+      assert.deepEqual(await shown(author), [
+        ["ok", newer],
+        ["ok", newer],
+      ]);
+      // No route takes an approval back; the row is written as if one had, triggers off.
+      await w.db.query("BEGIN");
+      await w.db.query("SET LOCAL session_replication_role = replica");
+      await w.db.query(
+        "UPDATE documents SET publication_id=NULL,version=version+1 WHERE id=$1",
+        [source],
+      );
+      await w.db.query("COMMIT");
+      assert.deepEqual(await shown(author), [
+        ["ok", newer],
+        ["ok", undefined],
+      ]);
+      assert.deepEqual(await shown(reader), [
+        ["restricted", undefined],
+        ["restricted", undefined],
+      ]);
     },
   );
 

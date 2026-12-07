@@ -45,7 +45,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.46.0: DG-537 (whiteboard write's `place`, and a placement's access state in read).
 // 4.47.0: DG-536 (a whiteboard's pictures: media for whiteboards, whiteboard write's `image`,
 // reviewBasePublicationId on write and validate).
-export const MCP_CONTRACT_VERSION = "4.47.0";
+// 4.48.0: DG-537 (whiteboard write's `resolution`: on `place`, and checked on `update`).
+export const MCP_CONTRACT_VERSION = "4.48.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

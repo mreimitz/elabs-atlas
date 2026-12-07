@@ -123,6 +123,7 @@ import {
   type PlacedAsset,
 } from "./placement";
 import type { EditingSnapshot, EditorStore } from "./editor-store";
+import { versionPatches, type VersionCommand } from "./placement-version";
 
 /** One pointer event as the controller reads it. */
 export interface PointerInput {
@@ -179,7 +180,10 @@ export interface EditorHost {
   /** DG-537: what is known about the Atlas assets on the board. */
   assets?: BoardAssets;
   /** DG-537: the board's tiles, which know what this person may read; null where nothing loads them. */
-  tiles?: Pick<BoardTiles, "canOpen" | "openAsset" | "kindOf"> | null;
+  tiles?:
+    | (Pick<BoardTiles, "canOpen" | "openAsset" | "kindOf"> &
+        Partial<Pick<BoardTiles, "hasApproved">>)
+    | null;
   /** DG-537: opens the asset picker (`assets.Picker`) for `request`. */
   openPicker?(request: PickerRequest): void;
   /** DG-536: asks for image files for board point `at`; absent where the board takes none. */
@@ -261,6 +265,7 @@ export type BoardMenuCommand =
   | "edit-text"
   | "open-asset"
   | "choose-scene"
+  | VersionCommand
   | "duplicate"
   | "delete"
   | "group"
@@ -1263,8 +1268,13 @@ export class EditorController {
    * whole, as any new object does; the new tiles are selected and the tool goes back to Select.
    * Past the limit, or with the board itself among them, nothing is placed and the status says why.
    * A text still open is written first, so the first undo takes back the tiles.
+   * `select` false leaves the tool and the selection alone.
    */
-  placeAssets(items: readonly PlacedAsset[], at: Point): string[] {
+  placeAssets(
+    items: readonly PlacedAsset[],
+    at: Point,
+    { select = true }: { select?: boolean } = {},
+  ): string[] {
     if (items.length === 0) return [];
     this.cancel();
     this.finishText(this.typed?.() ?? null);
@@ -1297,9 +1307,13 @@ export class EditorController {
       spanOfBoxes(boxes),
     );
     const ids = result.ok ? [...(result.ids ?? [])] : [];
-    this.store.setTool({ tool: "select" });
+    if (select) this.store.setTool({ tool: "select" });
     this.store.markFresh(ids);
-    return this.run(EDITOR_LABELS.placeAssets(items.length), result, ids)
+    return this.run(
+      EDITOR_LABELS.placeAssets(items.length),
+      result,
+      select ? ids : undefined,
+    )
       ? ids
       : [];
   }
@@ -1366,6 +1380,18 @@ export class EditorController {
     return this.run(EDITOR_LABELS.changeScene, result, [id]);
   }
 
+  /** What "Use approved version" or "Use latest version" changes of `ids`; null: not offered. */
+  private versionPatches(command: VersionCommand, ids: readonly string[]) {
+    const objects = ids.flatMap(
+      (id) => this.store.board?.objects.find((o) => o.id === id) ?? [],
+    );
+    return versionPatches(
+      command,
+      objects,
+      (object) => this.host.tiles?.hasApproved?.(object) ?? false,
+    );
+  }
+
   /** Opens a placed asset's source (Enter, a double-click, "Open asset"); false when it cannot. */
   openAsset(id: string): boolean {
     const placement = this.placementOf(id);
@@ -1380,7 +1406,11 @@ export class EditorController {
    * line breaks. Text of spaces alone adds nothing; text the board has no room for is refused whole
    * and the status says why. Returns the new object's ID, or null.
    */
-  placeText(pasted: string, at: Point | null): string | null {
+  placeText(
+    pasted: string,
+    at: Point | null,
+    { select = true }: { select?: boolean } = {},
+  ): string | null {
     const text = fieldBreaks(pasted);
     if (text.trim() === "") return null;
     this.cancel();
@@ -1401,9 +1431,13 @@ export class EditorController {
     const result = this.inserted(board, [{ type: "text", box, text }], box);
     if (result.ok && tooLong(result.text)) return refuse();
     const id = result.ok ? (result.ids?.[0] ?? null) : null;
-    this.store.setTool({ tool: "select" });
+    if (select) this.store.setTool({ tool: "select" });
     if (id) this.store.markFresh([id]);
-    return this.run(EDITOR_LABELS.pasteText, result, id ? [id] : undefined)
+    return this.run(
+      EDITOR_LABELS.pasteText,
+      result,
+      id && select ? [id] : undefined,
+    )
       ? id
       : null;
   }
@@ -1627,6 +1661,9 @@ export class EditorController {
       }
       case "choose-scene":
         return objects.length === 1 && this.canChooseScene(objects[0]!.id);
+      case "use-approved":
+      case "use-latest":
+        return this.versionPatches(command, target.ids) !== null;
       case "group":
         return objects.length >= 2;
       case "ungroup":
@@ -1656,6 +1693,19 @@ export class EditorController {
         return this.openAsset(target.ids[0]!);
       case "choose-scene":
         return this.chooseScene(target.ids[0]!);
+      case "use-approved":
+      case "use-latest":
+        return this.run(
+          command === "use-approved"
+            ? EDITOR_LABELS.useApproved
+            : EDITOR_LABELS.useLatest,
+          updateObjects(
+            this.store.text,
+            this.versionPatches(command, target.ids) ?? [],
+            this.options(),
+          ),
+          target.ids,
+        );
       case "add-asset":
         return this.addAsset(target.point);
       case "add-image":

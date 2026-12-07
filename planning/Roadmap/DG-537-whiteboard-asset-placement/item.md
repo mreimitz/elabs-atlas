@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-07T17:40:00Z"
+timestamp: "2026-12-07T19:27:16Z"
 status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -28,7 +28,7 @@ Boards earn their place in Atlas by reusing governed content rather than screens
 - [ ] A reader without source access sees a placeholder, and no title, preview, search hit or MCP read reveals derived protected content
 - [ ] Open asset opens the source when the reader may; existing picker callers still work
 - [x] Placement edges recorded at save in the part-level reference table of DG-533, so that Used in can list them
-- [ ] MCP: place by asset and part ID at coordinates or a layout cell; read returns placement resolution and access state
+- [ ] MCP: place by asset and part ID at coordinates, live or approved; read returns placement resolution and access state
 - [ ] Craft review: a named reviewer checks tiles, loading, placeholder and the picker against the mocks in Light and Dark before READY
 
 ## Scope
@@ -49,7 +49,7 @@ Read on 2026-12-05.
 - **Picker:** `ReferencePickerDialog` (props `open`, `selfId`, `onClose`, and one of `onInsert`, `choose`, `chooseReference`) and `ReferencePickerPanel` in `src/managed/reference-picker/reference-picker-dialog.tsx`; `PICKABLE` in `src/managed/reference-picker/model.ts` (diagram, component, doc, project, product, story). The board opens the dialog with `chooseReference` and its own labels ("Add Atlas asset", "Place on board") through `PICKER_LABELS`; no board-specific branch goes inside the panel. Illustrations and images are not in `PICKABLE` today: this item adds them for the board caller only, by a caller-supplied kind list, so the eight existing callers (`block-form.tsx`, `block-dialogs.tsx`, `visual-editor-inserts.tsx` twice, `authoring-aids.tsx`, `use-pick-document.tsx`, `element-links-field.tsx`, `element-edit-modal.tsx` twice) see the same list as before. `referencePickerWalk`, `referencePickerInsertWalk`, `referencePickerSourceWalk` and `referencePickerLoadingWalk` must stay green.
 - **Previews:** `useFragments` and `PickPreview` in `src/managed/reference-picker/pick-preview.tsx`; the embed views `live`, `pinned`, `approved` in `src/managed/document-embeds.ts`. Board tiles fetch each source through the source's own read route, so the source's policy decides, not the board's.
 - **Explorer drag:** `MANAGED_DRAG_TYPE`, `encodeDrag`, `decodeDrag` in `src/managed/drop-move.ts`. Today the only drop targets are folders (`navigation.tsx`, `folder-drop.ts`, `projects-board.tsx`); nothing drops onto an editor. The canvas becomes a new drop target that reads the same payload; `dropAllowed` and `decideDrop` (folder rules) are not reused and not changed. `explorerWalk` and `remoteMoveWalk` must stay green.
-- **Pasted Atlas link:** parsed with the client grammar in `src/routes/use-hash.ts`; a link that does not resolve for the author is pasted as text.
+- **Pasted Atlas link:** parsed with the client grammar in `src/routes/use-hash.ts`; a link that does not resolve for the author is pasted as text. A paste is placed only when every line of it, at most 20, is an Atlas link of this page's own address; otherwise all of it is text. Links are read for at most 10 seconds.
 - **Reference edges:** written in the save transaction beside `indexPublication` (`server/managed/search-text.mjs`); the table and its kind check are widened in DG-533. `SOURCE_KINDS` in `server/managed/used-in-services.mjs` gains the whiteboard in [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md), not here.
 - **Server read:** the board read answers, per placement, `access: "ok" | "restricted" | "missing"` computed with the reader's policy, and never the source's title or text (invariant 6 of DG-533 keeps them out of the source too).
 - **Search:** `src/spec/search-fields.ts` for whiteboards must not index anything derived from a placed asset.
@@ -111,9 +111,9 @@ Proof needed: walk step `whiteboardPlacementWalk`, DB suite `managed-whiteboard-
 
 ## MCP slice
 
-- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, and either `box`, `at` or `cell`: `{layoutId, cellId}` once [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md) has landed), `update` on a placement (`box`), `remove`. For rc.5 a placement is always live; the second part adds an optional `resolution` (live or approved) to `place` and `update` without changing the calls that leave it out.
-- **`read`** answers each placement with `assetId`, `part`, `resolution`, `resolvedRevisionId`, `access`; for `restricted` only `id`, `box` and `access`.
-- **A caller who cannot read the source cannot place it:** same not-found as for a missing asset, so placement is not an existence oracle.
+- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, and either `box` or `at`; placing into a layout cell belongs to [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md)), `update` on a placement, `remove`. In rc.5 `place` always makes a live placement. From MCP 4.48.0 `place` takes an optional `resolution` (`live`, the default, or `approved`), and `update` changes it with `set: {resolution}`; calls that leave it out mean what they meant.
+- **`read`** answers each placement with `asset` (the field of the board's file; only `place` calls it `assetId`), `part`, `resolution`, `resolvedRevisionId`, `access`; for `restricted` only `id`, `box` and `access`.
+- **A caller who cannot read the source cannot place it:** same not-found as for a missing asset, so placement is not an existence oracle. `approved` for a readable source without an approved version is refused with "this item has no approved version yet."
 - **Docs rows:** operation, the access states and the negative cases in `docs/managed-mcp.md`, regenerated.
 - **Versions:** MCP contract next minor; API contract next minor (placement access state in the board read).
 - **Budget:** nothing in the default list; about 1,200 bytes in the `whiteboards` group.
@@ -135,7 +135,7 @@ Tokens, components, save states and the base keyboard map are those of [DG-534](
 | Partial | Text of a document excerpt shows before its pictures; missing pictures are grey blocks of the right size |
 | Error | A soft area with a warning icon, the asset's title, "This preview could not be loaded." and "Try again" |
 | Updated | When a live source changes while the board is open, the preview swaps without moving anything; no toast |
-| Approved | A small "Approved version" mark beside the kind on a typed card; its place on a tile with a preview is open and comes with the approved-version choice |
+| Approved | A small "Approved version" mark beside the kind on a typed card. On a tile with content the mark shows only while the tile is pointed at, focused or selected, at the top left in the row of "Open asset", and goes when there is no room; the tile's accessible name always says it |
 | Restricted | A hatched surface tile with a lock icon and "You do not have access to this item."; too small on screen for words, only the lock. No title, no kind, no preview |
 | Missing | "This item is no longer available." with "Remove" for authors |
 | Read-only board | Tiles as above; no resize handles |

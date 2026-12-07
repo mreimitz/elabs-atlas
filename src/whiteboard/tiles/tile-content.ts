@@ -10,6 +10,9 @@
  * - story, single scene: the scene's sketch from the story's text at once, then the render
  *   service's picture; without that service the sketch stays.
  * - every other kind, and a source with nothing to draw: the typed card.
+ *
+ * An approved placement (`tools.approved`) shows the same from the source's current publication:
+ * its sealed text, and for a scene the picture the render service draws of that publication.
  */
 import {
   markdownCardImages,
@@ -25,22 +28,16 @@ import {
 import { assetUrlFor, type AssetSource } from "../../managed/document-assets";
 import { workspaceImageDrawing } from "../../managed/document-asset-images-extension";
 import type { FigureSource } from "../../managed/figures/figure-renderer";
-import type { RenderSnapshot } from "../../managed/guards";
 import { linkedImage, pictureAddress } from "../../managed/image-asset-page";
 import { createLimiter } from "../../managed/use-managed-compiled";
+import { publishedSource, type HostedSource } from "./tile-hosted-source";
 import {
   GONE,
   type ContentTools,
-  type SourceRead,
   type TileContent,
   type TileTheme,
 } from "./tile-loader";
 import { shapeAspect, type TileBody } from "./tile-model";
-
-/** A source with the published text its read already brought. */
-export interface HostedSource extends SourceRead {
-  readonly snapshot: RenderSnapshot | null;
-}
 
 /** The part of the client the previews read with. */
 export type TileClient = Pick<
@@ -51,6 +48,7 @@ export type TileClient = Pick<
   | "publicationImages"
   | "documentReferences"
   | "publicationReferences"
+  | "getPublishedDocument"
 >;
 
 /** The drawing code (`tile-draw.tsx`), loaded on the first diagram or chart. */
@@ -88,8 +86,29 @@ const sceneLimiter = createLimiter(2);
 const statusOf = (error: unknown) =>
   (error as { status?: unknown } | null)?.status;
 
-/** The text each source was read with: a story and its placed scenes ask for it once. */
-const texts = new WeakMap<HostedSource, Promise<string>>();
+/** What was read with each source: a story and its placed scenes ask for it once. */
+type Reads<T> = WeakMap<HostedSource, Promise<T>>;
+const texts: Reads<string> = new WeakMap();
+const approvals: Reads<HostedSource> = new WeakMap();
+
+async function readOnce<T>(
+  reads: Reads<T>,
+  source: HostedSource,
+  signal: AbortSignal,
+  ask: () => Promise<T>,
+): Promise<T> {
+  // Another tile's request may have ended because that tile left: then this one asks itself.
+  for (let other = reads.get(source); other;) {
+    const answer = await other.catch(() => null);
+    signal.throwIfAborted();
+    if (answer !== null) return answer;
+    const next = reads.get(source);
+    other = next === other ? undefined : next;
+  }
+  const own = ask();
+  reads.set(source, own);
+  return own;
+}
 
 async function sourceText(
   source: HostedSource,
@@ -97,24 +116,52 @@ async function sourceText(
   client: TileClient,
 ): Promise<string> {
   if (source.snapshot) return source.snapshot.root.yaml;
-  // Another tile's request may have ended because that tile left: then this one asks itself.
-  for (let other = texts.get(source); other;) {
-    const text = await other.catch(() => null);
-    tools.signal.throwIfAborted();
-    if (text !== null) return text;
-    const next = texts.get(source);
-    other = next === other ? undefined : next;
-  }
-  const own = tools
-    .request(() =>
+  return readOnce(texts, source, tools.signal, async () => {
+    const revision = await tools.request(() =>
       client.getRevision(source.asset, source.revisionId, tools.signal),
-    )
-    .then((revision) => revision.yaml);
-  texts.set(source, own);
-  return own;
+    );
+    return revision.yaml;
+  });
 }
 
+/** A source in its approved version, with the title it was approved under. */
+const approvedSource = (
+  source: HostedSource,
+  tools: ContentTools,
+  client: TileClient,
+): Promise<HostedSource> =>
+  readOnce(approvals, source, tools.signal, async () =>
+    publishedSource(
+      source.asset,
+      await tools.request(() =>
+        client.getPublishedDocument(source.asset, tools.signal),
+      ),
+    ),
+  );
+
 export async function hostedTileContent(
+  source: HostedSource,
+  part: string | null,
+  tools: ContentTools,
+  deps: TileContentDeps,
+): Promise<TileContent | typeof GONE> {
+  if (!tools.approved && !source.publicationId)
+    return contentOf(source, part, tools, deps);
+  // What is read from a publication keeps that publication's title, in a live placement too: the
+  // source's own title changes before the next content is there, or when that never comes. Who
+  // reads only the published version has it as the source already.
+  const published = source.publicationId
+    ? source
+    : await approvedSource(source, tools, deps.client);
+  tools.signal.throwIfAborted();
+  const { title } = published;
+  const show: ContentTools["show"] = (body, scene) =>
+    tools.show(body, scene, title);
+  const content = await contentOf(published, part, { ...tools, show }, deps);
+  return content === GONE ? GONE : { ...content, title };
+}
+
+async function contentOf(
   source: HostedSource,
   part: string | null,
   tools: ContentTools,
@@ -220,7 +267,11 @@ async function documentContent(
     } else {
       const { images } = await tools.request(() =>
         source.publicationId
-          ? client.publicationReferences(source.publicationId, "live", signal)
+          ? client.publicationReferences(
+              source.publicationId,
+              tools.approved ? "approved" : "live",
+              signal,
+            )
           : client.documentReferences(
               source.asset,
               source.revisionId,
@@ -273,8 +324,8 @@ async function storyContent(
         tools.fetchPicture(
           thumbnailPath({
             documentId: source.asset,
-            // Only an author may name a revision. A reader of the published version asks for the
-            // story's current publication, the one this source was read as.
+            // Only an author may name a revision. The published version is the story's current
+            // publication, the one this source was read as.
             revisionId: source.publicationId ? undefined : source.revisionId,
             scene: sceneId,
             width: SCENE_WIDTH,

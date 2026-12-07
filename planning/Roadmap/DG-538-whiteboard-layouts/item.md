@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T19:27:16Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -26,6 +26,7 @@ Layouts turn a loose board into a readable review artifact. A single geometry mo
 - [ ] One cell-bounds calculation shared by hit testing, connector endpoints, rendering and focus, proven by a test that compares all four
 - [ ] Card look shared with the workspace cards where it takes authored geometry; document gallery and cover grid behavior unchanged
 - [ ] MCP: create and edit layouts, place into a cell ID, read cell geometry
+- [ ] MCP: `place` of an Atlas asset accepts `cell` (`{layoutId, cellId}`) beside `box` and `at`, with the access and version rules of DG-537 (moved from DG-537 on 2026-12-07)
 - [ ] Craft review: a named reviewer checks each preset, cell selection and track handles against the mock in Light and Dark before READY
 
 ## Scope

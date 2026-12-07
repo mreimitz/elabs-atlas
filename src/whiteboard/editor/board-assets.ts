@@ -4,6 +4,7 @@
  * (`EditorHost.tiles`). The hosted page's answers are in `managed-board-assets.ts`; a test passes its own.
  */
 import type { ComponentType } from "react";
+import type { AtlasLink } from "./atlas-links";
 import type { PlacedAsset } from "./placement";
 
 export interface BoardAssets {
@@ -13,6 +14,14 @@ export interface BoardAssets {
   aspectOf(assetId: string): number | null;
   /** Starts reading an image's picture, so that `aspectOf` can answer by the time of the drop. */
   prepareAspect(assetId: string): void;
+  /**
+   * What pasted links name, an image's aspect read as well; null when one of them is nothing this
+   * person can place. Without it a pasted link is text.
+   */
+  readLinks?(
+    links: readonly AtlasLink[],
+    signal: AbortSignal,
+  ): Promise<readonly PlacedAsset[] | null>;
   /** The dialog that chooses an asset or a story's scene; without it neither is offered. */
   readonly Picker?: ComponentType<BoardPickerProps>;
 }

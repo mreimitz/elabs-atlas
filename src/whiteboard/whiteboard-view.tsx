@@ -519,7 +519,11 @@ function WhiteboardCanvas({
           />
         ) : null}
         {tiles ? (
-          <TileOverlay tiles={spots} active={hovered ?? selected} />
+          <TileOverlay
+            tiles={spots}
+            active={hovered ?? selected}
+            selected={selected === null ? undefined : [selected]}
+          />
         ) : null}
       </div>
       <WhiteboardOutline

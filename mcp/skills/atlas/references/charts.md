@@ -398,8 +398,10 @@ validate again before saving.
 
 ## Placing a chart
 
-- A whiteboard places a saved chart as a live tile, never pinned to a revision: `whiteboard` verb
-  `write`, operation `place` with the chart's ID and a `box`, or `at` for the default size of 720×480.
+- A whiteboard places a saved chart as a tile that follows the chart, never pinned to a revision:
+  `whiteboard` verb `write`, operation `place` with the chart's ID and a `box`, or `at` for the
+  default size of 720×480. `resolution: approved` follows its last approved version instead of its
+  latest state.
 - A Markdown document and a story's slide place a saved chart with
   `::chart-asset{ref=ws/<chart id>}`, pinned to its revision at save ([documents](documents.md),
   "Charts in a document"). A document's own chart block (`document_block_put` kind `chart`) is a

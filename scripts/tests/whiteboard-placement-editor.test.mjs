@@ -9,6 +9,7 @@
  *   comes when a read that failed succeeds.
  * - The button is reached with Tab from its tile; its events never reach the board.
  * - The tool row and the menu open the picker, and the picked asset takes the place asked for.
+ * - Pasted Atlas links become the same placements once they are read; what does not open is text.
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ let m;
 let server;
 
 before(async () => {
-  window = installEditorDom();
+  window = installEditorDom({ url: "http://localhost/" });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {
     observe() {}
@@ -68,6 +69,7 @@ before(async () => {
                 `export { WhiteboardView } from "${root}src/whiteboard/whiteboard-view.tsx";`,
                 `export { BoardTilesContext } from "${root}src/whiteboard/tiles/tiles-context.ts";`,
                 `export { createTileLoader, GONE } from "${root}src/whiteboard/tiles/tile-loader.ts";`,
+                `export { setManagedRoutes } from "${root}src/routes/use-hash.ts";`,
                 `export { MANAGED_DRAG_TYPE, encodeDrag, setDragging } from "${root}src/managed/drop-move.ts";`,
               ].join("\n")
             : null,
@@ -91,6 +93,7 @@ before(async () => {
     ],
   });
   m = await server.ssrLoadModule(ENTRY);
+  m.setManagedRoutes(true);
 });
 
 after(async () => {
@@ -119,7 +122,7 @@ async function mount(text = EMPTY, over = {}, reads = "ready") {
   const host = document.createElement("div");
   document.getElementById("root").replaceChildren(host);
   const page = { changes: [], opened: [], picker: null };
-  const assets = {
+  const first = {
     selfId: SELF,
     aspectOf: () => null,
     prepareAspect: () => {},
@@ -136,6 +139,12 @@ async function mount(text = EMPTY, over = {}, reads = "ready") {
   };
   function Page() {
     const [value, setValue] = React.useState(text);
+    const [assets, setAssets] = React.useState(first);
+    /** Another board in the same editor. */
+    page.load = (next, selfId) => {
+      setValue(next);
+      setAssets({ ...first, selfId });
+    };
     return React.createElement(m.WhiteboardEditor, {
       text: value,
       title: "Board",
@@ -529,4 +538,242 @@ test("Enter on the tile opens its source; closing the picker without a choice wr
   await React.act(async () => page.picker.onClose());
   assert.deepEqual(page.changes, []);
   await page.unmount();
+});
+
+// ── Pasted Atlas links ─────────────────────────────────────────────────────
+
+const linkTo = (id) =>
+  `${window.location.origin}${window.location.pathname}#m/doc/${id}`;
+
+async function paste(page, text, target = page.canvas) {
+  if (target === page.canvas) await React.act(async () => target.focus());
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      files: [],
+      getData: (type) => (type === "text/plain" ? text : ""),
+    },
+  });
+  await React.act(async () => target.dispatchEvent(event));
+  await wait(10);
+  return event.defaultPrevented;
+}
+
+/** `readLinks` whose answer the test gives; `asked` holds what it was asked for. */
+function linkReads() {
+  const asked = [];
+  let end;
+  return {
+    asked,
+    readLinks: (links, signal) => {
+      asked.push({ links, signal });
+      return new Promise((resolve, reject) => (end = { resolve, reject }));
+    },
+    known: () =>
+      asked.at(-1).links.map(({ assetId }) => ({
+        assetId,
+        kind: KINDS[assetId],
+      })),
+    answer: async (items) => {
+      await React.act(async () => end.resolve(items));
+      await wait(10);
+    },
+    fail: async () => {
+      await React.act(async () => end.reject(new TypeError("Failed to fetch")));
+      await wait(10);
+    },
+  };
+}
+
+test("A1: a pasted link is the placement a drag makes; several are one row and one step", async () => {
+  const reads = linkReads();
+  const page = await mount(EMPTY, { readLinks: reads.readLinks });
+  await drop(page, [DIAGRAM], 900, 700);
+  assert.equal(await paste(page, linkTo(DIAGRAM)), true);
+  assert.equal(page.objects().length, 1, "nothing before the answer");
+  await reads.answer(reads.known());
+  const [dragged, pasted] = page.objects();
+  assert.deepEqual({ ...pasted, id: dragged.id, box: dragged.box }, dragged);
+  assert.deepEqual(
+    [pasted.box.w, pasted.box.h],
+    [dragged.box.w, dragged.box.h],
+  );
+  assert.equal(page.changes.length, 2);
+
+  const before = page.controller.store.text;
+  await paste(page, `${linkTo(STORY)}\n${linkTo(DIAGRAM)}\n`);
+  await reads.answer(reads.known());
+  const [story, diagram] = page.objects().slice(2);
+  assert.deepEqual([story.asset, diagram.asset], [STORY, DIAGRAM]);
+  assert.equal(diagram.box.x, story.box.x + story.box.w + 16);
+  assert.deepEqual(page.controller.store.getSelection(), [
+    story.id,
+    diagram.id,
+  ]);
+  assert.equal(page.changes.length, 3);
+  await React.act(async () => page.controller.undo());
+  assert.equal(page.controller.store.text, before, "one undo takes back both");
+  await page.unmount();
+});
+
+test("a link that does not open, a failed request, the board itself and other words are pasted as text", async () => {
+  const reads = linkReads();
+  const page = await mount(EMPTY, { readLinks: reads.readLinks });
+  const last = () => page.objects().at(-1);
+  const status = () => page.controller.store.getStatus?.() ?? null;
+  const quiet = status();
+  const both = `${linkTo(DIAGRAM)}\n${linkTo(STORY)}`;
+  await paste(page, both);
+  await reads.answer(null);
+  assert.deepEqual([last().type, last().text], ["text", both]);
+  await paste(page, linkTo(STORY));
+  await reads.fail();
+  assert.deepEqual([last().type, last().text], ["text", linkTo(STORY)]);
+  assert.equal(reads.asked.length, 2);
+  for (const text of [linkTo(SELF), `See ${linkTo(DIAGRAM)}`]) {
+    await paste(page, text);
+    assert.deepEqual([last().type, last().text], ["text", text]);
+  }
+  assert.equal(reads.asked.length, 2, "nothing to ask for");
+  assert.equal(page.objects().length, 4);
+  assert.deepEqual(status(), quiet, "and no message about a source");
+  await page.unmount();
+});
+
+test("the editor closed while a link is read: nothing is placed", async () => {
+  for (const end of ["answer", "fail"]) {
+    const reads = linkReads();
+    const page = await mount(EMPTY, { readLinks: reads.readLinks });
+    await paste(page, linkTo(DIAGRAM));
+    const known = reads.known();
+    const { store } = page.controller;
+    await page.unmount();
+    assert.equal(reads.asked[0].signal.aborted, true);
+    await reads[end](known);
+    assert.deepEqual(page.changes, []);
+    assert.equal(store.text, EMPTY);
+  }
+});
+
+test("a text opened while a link is read is finished first; in a text a link stays text", async () => {
+  const reads = linkReads();
+  const page = await mount(EMPTY, { readLinks: reads.readLinks });
+  await paste(page, linkTo(DIAGRAM));
+  await React.act(async () =>
+    page.controller.menuRun("add-sticky", {
+      kind: "board-canvas",
+      ids: [],
+      point: { x: 0, y: 0 },
+    }),
+  );
+  await wait(10);
+  assert.ok(page.controller.store.getEditing(), "the note is being typed");
+  await reads.answer(reads.known());
+  assert.ok(page.controller.store.getEditing(), "and still is");
+  assert.ok(!page.objects().some(({ type }) => type === "placement"));
+  assert.equal(
+    await paste(page, linkTo(STORY), document.activeElement),
+    false,
+    "the field's own paste",
+  );
+  assert.equal(reads.asked.length, 1);
+  await press(document.activeElement, "Escape");
+  await wait(10);
+  assert.ok(page.objects().some(({ type }) => type === "placement"));
+  await page.unmount();
+});
+
+test("a late answer leaves the tool and the selection the author has taken meanwhile", async () => {
+  const meanwhile = {
+    nothing: () => {},
+    tool: ({ controller }) => controller.setTool("sticky"),
+    selection: ({ controller }) => controller.select(["p1"]),
+  };
+  for (const [what, act] of Object.entries(meanwhile))
+    for (const opens of [true, false]) {
+      const reads = linkReads();
+      const page = await mount(boardOf({ asset: DIAGRAM }, { asset: STORY }), {
+        readLinks: reads.readLinks,
+      });
+      await page.select("p2");
+      await paste(page, linkTo(DIAGRAM));
+      await React.act(async () => act(page));
+      await wait(10);
+      const { controller } = page;
+      const held = [controller.tool, controller.store.getSelection()];
+      await reads.answer(opens ? reads.known() : null);
+      const placed = page.objects().at(-1);
+      assert.equal(page.objects().length, 3);
+      assert.equal(placed.type, opens ? "placement" : "text");
+      assert.deepEqual(
+        [controller.tool, controller.store.getSelection()],
+        what === "nothing" ? ["select", [placed.id]] : held,
+        `${what}, ${placed.type}`,
+      );
+      await page.unmount();
+    }
+});
+
+test("a paste without a request goes to Select and selects its text, whatever the tool", async () => {
+  const page = await mount();
+  await React.act(async () => page.controller.setTool("sticky"));
+  await paste(page, "Only words");
+  assert.equal(page.controller.tool, "select");
+  assert.deepEqual(page.controller.store.getSelection(), [
+    page.objects()[0].id,
+  ]);
+  await page.unmount();
+});
+
+test("links not read after 10 seconds are text, once; the requests end and a later answer places nothing", async () => {
+  const limits = new Map();
+  const { setTimeout: start, clearTimeout: stop } = globalThis;
+  globalThis.setTimeout = (task, ms, ...more) => {
+    if (ms !== 10_000) return start(task, ms, ...more);
+    const key = {};
+    limits.set(key, task);
+    return key;
+  };
+  globalThis.clearTimeout = (key) => limits.delete(key) || stop(key);
+  try {
+    const reads = linkReads();
+    const page = await mount(EMPTY, { readLinks: reads.readLinks });
+    await paste(page, linkTo(DIAGRAM));
+    const { signal } = reads.asked[0];
+    assert.equal(limits.size, 1);
+    assert.equal(signal.aborted, false);
+    await React.act(async () => [...limits.values()][0]());
+    await wait(10);
+    const texts = () => page.objects().map(({ type, text }) => [type, text]);
+    assert.deepEqual(texts(), [["text", linkTo(DIAGRAM)]]);
+    assert.equal(signal.aborted, true);
+    await reads.answer(reads.known());
+    assert.deepEqual(texts(), [["text", linkTo(DIAGRAM)]]);
+    assert.equal(page.changes.length, 1);
+
+    await paste(page, linkTo(STORY));
+    await reads.answer(reads.known());
+    assert.equal(limits.size, 0, "an answer in time ends the limit");
+    assert.equal(page.objects().length, 2);
+    await page.unmount();
+  } finally {
+    globalThis.setTimeout = start;
+    globalThis.clearTimeout = stop;
+  }
+});
+
+test("another board loaded while a link is read: nothing is placed on it", async () => {
+  for (const end of ["answer", "fail"]) {
+    const reads = linkReads();
+    const page = await mount(EMPTY, { readLinks: reads.readLinks });
+    await paste(page, linkTo(DIAGRAM));
+    const other = boardOf({ asset: STORY });
+    await React.act(async () => page.load(other, OTHER_STORY));
+    await wait(10);
+    assert.equal(page.controller.store.text, other);
+    await reads[end](reads.known());
+    assert.equal(page.controller.store.text, other);
+    assert.deepEqual(page.changes, []);
+    await page.unmount();
+  }
 });

@@ -45,7 +45,9 @@ const budgetStop = (e) =>
  * this caller: live, the revision the read rule answers (the head for a person
  * who may edit the source, else the current publication's); approved, the
  * current publication's, and absent while the source has none the caller may
- * read.
+ * read. `sources` says with `unapproved` which of the two it is: the source has
+ * no current publication, which its head's own read (`publicationId`) tells the
+ * same caller. Without it there is one this caller may not read.
  *
  * Cost: the folder tree and the sources' records are read once as sets; each
  * distinct source is then decided once, however often the board places it.
@@ -168,8 +170,10 @@ export function createWhiteboardPlacements(config) {
 
   /**
    * One answer per entry of `placements` (`{asset, resolution}`), in order:
-   * `{access, resolvedRevisionId?}` and, with `ok`, the source's `kind` and the
-   * `source` it is read from ("head" or "publication"), which the route drops.
+   * `{access, resolvedRevisionId?}` and, with `ok`, the source's `kind`, the
+   * `source` it is read from ("head" or "publication") and, for an approved
+   * placement of a source without a publication, `unapproved`; the route drops
+   * these.
    */
   async function decided(tx, actor, state, placements) {
     // Each source's ID, and whether a placement shows its approved version.
@@ -218,6 +222,9 @@ export function createWhiteboardPlacements(config) {
         ...(shown ? { resolvedRevisionId: shown } : {}),
         kind: d.kind,
         source,
+        ...(p.resolution === "approved" && !d.publicationId
+          ? { unapproved: true }
+          : {}),
       };
     });
   }

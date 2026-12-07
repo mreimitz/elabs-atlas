@@ -191,8 +191,11 @@ async function whiteboardWorld() {
     async readDocument() {},
     async readFolder() {},
   };
-  // DG-537: the placed documents this person sees, by ID; any other is restricted.
+  // DG-537: the placed documents this person sees, by ID; any other is restricted. `approvals`
+  // holds what differs for an approved placement, `approvedScenes` a story's approved scenes.
   const sources = new Map();
+  const approvals = new Map();
+  const approvedScenes = new Map();
   const asked = [];
   const views = [];
   // DG-536: the pictures a save accepts, by ID: `{name?}` (a name lists it in the Media), with
@@ -235,15 +238,20 @@ async function whiteboardWorld() {
       },
       // DG-537, the contract of whiteboard-placements.mjs: one state per placement in order.
       async sources({ placements }) {
-        return placements.map(({ asset }) => {
+        return placements.map(({ asset, resolution }) => {
           asked.push(asset);
-          return sources.get(asset) ?? { access: "restricted" };
+          return (
+            (resolution === "approved" ? approvals.get(asset) : undefined) ??
+            sources.get(asset) ?? { access: "restricted" }
+          );
         });
       },
     },
     stories: {
       async manifest({ documentId, view }) {
         views.push([documentId, view]);
+        if (view === "publication-live" && approvedScenes.has(documentId))
+          return { scenes: approvedScenes.get(documentId) };
         return {
           scenes: [
             { id: "opening", status: "ok", title: "Opening" },
@@ -299,6 +307,8 @@ async function whiteboardWorld() {
     retired,
     hidden,
     sources,
+    approvals,
+    approvedScenes,
     asked,
     views,
     published,
@@ -1026,6 +1036,406 @@ test("DG-537: place and an insert of a placement refuse an unreadable, a trashed
   });
   assert.equal(added.value.valid, true, JSON.stringify(added.value));
   assert.deepEqual(asked, []);
+});
+
+/** A source whose head this person reads and which has no approved version. */
+const unapprovedSource = (kind) => ({
+  access: "ok",
+  kind,
+  source: "head",
+  unapproved: true,
+});
+
+test("DG-537 A12: place with resolution approved saves one approved placement, also when the call is repeated; update changes the resolution alone and keeps it when it is not set", async () => {
+  const { call, board, first, tag, saves, docs, sources, asked, views } =
+    await whiteboardWorld();
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const story = ID(611);
+  sources.set(story, okSource("story", 8002));
+  const write = (operations, more) => {
+    const head = docs.get(board).headRevisionId;
+    return call({
+      verb: "write",
+      documentId: board,
+      etag: tag(head),
+      expectedRevisionId: head,
+      operations,
+      ...more,
+    });
+  };
+  const keyed = {
+    etag: tag(first),
+    expectedRevisionId: first,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950f",
+  };
+  const place = [
+    {
+      op: "place",
+      assetId: story,
+      part: "opening",
+      resolution: "approved",
+      box: PLACED_BOX,
+      ref: "tile",
+    },
+  ];
+  const once = await write(place, keyed);
+  assert.equal(once.ok, true, JSON.stringify(once.value));
+  const again = await write(place, keyed);
+  assert.equal(again.value.replayed, true, JSON.stringify(again.value));
+  assert.equal(saves.length, 1);
+  const id = once.value.refs.tile;
+  const stored = () =>
+    loadWhiteboard(saves.at(-1)).board.objects.filter((o) => o.asset === story);
+  const expected = {
+    id,
+    type: "placement",
+    asset: story,
+    part: "opening",
+    resolution: "approved",
+    box: PLACED_BOX,
+    locked: false,
+  };
+  assert.deepEqual(structuredClone(stored()), [expected]);
+  // The scene is looked up in the approved version, though this person reads the head.
+  assert.deepEqual(
+    new Set(views.map(String)),
+    new Set([`${story},publication-live`]),
+  );
+
+  // Not set: kept, and no document is asked for.
+  asked.length = 0;
+  const box = { ...PLACED_BOX, x: 40 };
+  const moved = await write([{ op: "update", id, set: { box } }]);
+  assert.equal(moved.ok, true, JSON.stringify(moved.value));
+  assert.deepEqual(structuredClone(stored()), [{ ...expected, box }]);
+  assert.deepEqual(asked, []);
+  for (const resolution of ["live", "approved"]) {
+    const set = await write([{ op: "update", id, set: { resolution } }]);
+    assert.equal(set.ok, true, JSON.stringify(set.value));
+    assert.deepEqual(structuredClone(stored()), [
+      { ...expected, box, resolution },
+    ]);
+  }
+  assert.deepEqual(asked, [story]);
+});
+
+test("DG-537: approved is refused while the document has no approved version, only for who may know it; validate and write answer alike and nothing is saved", async () => {
+  const {
+    call,
+    board,
+    saves,
+    hidden,
+    sources,
+    approvals,
+    approvedScenes,
+    append,
+    tag,
+    logged,
+  } = await whiteboardWorld();
+  const [draft, story, trashed, unreadable] = [610, 611, 612, 613].map(ID);
+  sources.set(draft, okSource("diagram", 8001));
+  approvals.set(draft, unapprovedSource("diagram"));
+  sources.set(story, okSource("story", 8002));
+  approvedScenes.set(story, [{ id: "closing", status: "ok", title: "End" }]);
+  sources.set(trashed, { access: "missing" });
+  // It has an approved version, which this person may not read.
+  sources.set(unreadable, okSource("diagram", 8003));
+  approvals.set(unreadable, {
+    access: "ok",
+    kind: "diagram",
+    source: "head",
+  });
+  const all = [draft, story, trashed, unreadable, hidden, ID(699)];
+  const head = append(
+    board,
+    `title: B\nwhiteboard: 1\nobjects:\n  - { id: n0, type: sticky, box: { x: 0, y: 0, w: 10, h: 10 }, text: A }\n${[
+      ...all.map((asset) => [`p-${asset.slice(-3)}`, asset, ""]),
+      [`s-opening`, story, "part: opening, "],
+      [`s-closing`, story, "part: closing, "],
+    ]
+      .map(
+        ([id, asset, part]) =>
+          `  - { id: ${id}, type: placement, asset: ${asset}, ${part}resolution: live, box: { x: 0, y: 0, w: 10, h: 10 } }\n`,
+      )
+      .join("")}`,
+  );
+  const shapes = {
+    place: (asset, part, resolution = "approved") => ({
+      op: "place",
+      assetId: asset,
+      box: PLACED_BOX,
+      resolution,
+      ...(part ? { part } : {}),
+    }),
+    insert: (asset, part, resolution = "approved") => ({
+      op: "insert",
+      type: "placement",
+      box: PLACED_BOX,
+      style: { asset, resolution, ...(part ? { part } : {}) },
+    }),
+    update: (asset, part, resolution = "approved") => ({
+      op: "update",
+      id: part ? `s-${part}` : `p-${asset.slice(-3)}`,
+      set: { resolution },
+    }),
+  };
+  const run = async (verb, operation) => {
+    const { ok, value } = await call({
+      verb,
+      documentId: board,
+      ...(verb === "write"
+        ? { etag: tag(head), expectedRevisionId: head }
+        : {}),
+      operations: [{ op: "remove", id: "n0" }, operation],
+    });
+    const { idempotencyKey: _key, verb: _verb, ...rest } = value;
+    return { ok, ...rest };
+  };
+  for (const [op, shape] of Object.entries(shapes)) {
+    const both = async (operation) => {
+      const answers = [
+        await run("validate", operation),
+        await run("write", operation),
+      ];
+      assert.equal(answers[0].ok, false, JSON.stringify(answers[0]));
+      assert.deepEqual(answers[1], answers[0], op);
+      return answers[0];
+    };
+    const none = await both(shape(draft));
+    assert.equal(none.code, "invalid-request", JSON.stringify(none));
+    assert.deepEqual(none.operation, {
+      index: 1,
+      op,
+      reason: "not-approved",
+      message: "Operation 1: this item has no approved version yet.",
+    });
+    const unknown = await both(shape(ID(699)));
+    assert.equal(unknown.code, "not-found", JSON.stringify(unknown));
+    for (const asset of [unreadable, hidden, trashed])
+      assert.deepEqual(await both(shape(asset)), unknown, asset);
+    // The story's head has "opening"; its approved version has only "closing".
+    const scene = await both(shape(story, "opening"));
+    assert.deepEqual(
+      [scene.code, scene.operation.reason, scene.operation.message],
+      [
+        "invalid-request",
+        "not-found",
+        "Operation 1: the story's approved version has no scene with this key.",
+      ],
+    );
+    for (const good of [
+      shape(story),
+      shape(story, "closing"),
+      shape(draft, null, "live"),
+      shape(story, "opening", "live"),
+    ]) {
+      const answer = await run("validate", good);
+      assert.equal(answer.valid, true, JSON.stringify([good, answer]));
+    }
+  }
+  assert.equal(saves.length, 0);
+  assert.equal(logged.join("\n").includes(hidden), false);
+});
+
+test("DG-537: an update of a placement's asset, part or resolution is checked on the finished board; validate, dry run and write answer alike and a refused call saves nothing", async () => {
+  const {
+    call,
+    board,
+    saves,
+    hidden,
+    sources,
+    approvals,
+    approvedScenes,
+    asked,
+    views,
+    append,
+    tag,
+    logged,
+  } = await whiteboardWorld();
+  const [draft, story, good] = [610, 611, 614].map(ID);
+  sources.set(draft, okSource("diagram", 8001));
+  approvals.set(draft, unapprovedSource("diagram"));
+  sources.set(story, okSource("story", 8002));
+  approvedScenes.set(story, [{ id: "closing", status: "ok", title: "End" }]);
+  sources.set(good, okSource("diagram", 8004));
+  const head = append(
+    board,
+    `title: B\nwhiteboard: 1\nobjects:\n${[
+      ["live", good, "resolution: live"],
+      ["done", good, "resolution: approved"],
+      ["scene", story, "part: closing, resolution: approved"],
+      // Its source had an approved version once.
+      ["lost", draft, "resolution: approved"],
+    ]
+      .map(
+        ([id, asset, rest]) =>
+          `  - { id: ${id}, type: placement, asset: ${asset}, ${rest}, box: { x: 0, y: 0, w: 10, h: 10 } }\n`,
+      )
+      .join("")}`,
+  );
+  const update = (id, set) => ({ op: "update", id, set });
+  const approve = (id) => update(id, { resolution: "approved" });
+  const run = async (verb, operations, more) => {
+    const { ok, value } = await call({
+      verb,
+      documentId: board,
+      ...(verb === "write"
+        ? { etag: tag(head), expectedRevisionId: head }
+        : {}),
+      operations,
+      ...more,
+    });
+    const { idempotencyKey: _key, verb: _verb, ...rest } = value;
+    return { ok, ...rest };
+  };
+  const refused = async (...operations) => {
+    const answer = await run("validate", operations);
+    assert.equal(answer.ok, false, JSON.stringify([operations, answer]));
+    for (const more of [{ dryRun: true }, {}])
+      assert.deepEqual(await run("write", operations, more), answer);
+    assert.equal(saves.length, 0);
+    const { code, operation } = answer;
+    return [code, operation.op, operation.reason, operation.message];
+  };
+  const notApproved = (index) => [
+    "invalid-request",
+    "update",
+    "not-approved",
+    `Operation ${index}: this item has no approved version yet.`,
+  ];
+  const notFound = (index) => [
+    "not-found",
+    "update",
+    "not-found",
+    `Operation ${index}: you can read no document with this ID.`,
+  ];
+  const noScene = (index) => [
+    "invalid-request",
+    "update",
+    "not-found",
+    `Operation ${index}: the story's approved version has no scene with this key.`,
+  ];
+  for (const [asset, expected] of [
+    [draft, notApproved],
+    [hidden, notFound],
+    [ID(699), notFound],
+  ]) {
+    const set = { asset };
+    assert.deepEqual(await refused(update("done", set)), expected(0), asset);
+    assert.deepEqual(
+      await refused(approve("live"), update("live", set)),
+      expected(1),
+      asset,
+    );
+    assert.deepEqual(
+      await refused(update("live", set), approve("live")),
+      expected(1),
+      asset,
+    );
+  }
+  assert.deepEqual(
+    await refused(update("scene", { part: "opening" })),
+    noScene(0),
+  );
+  assert.deepEqual(
+    await refused(update("done", { asset: story, part: "opening" })),
+    noScene(0),
+  );
+  // Several fail: the lowest index. `lost` is named by its second update, so `scene` is first.
+  assert.deepEqual(
+    await refused(
+      approve("lost"),
+      update("scene", { part: "opening" }),
+      approve("lost"),
+    ),
+    noScene(1),
+  );
+  // An operation that cannot be applied is reported first, whatever its index.
+  const [, op, , message] = await refused(approve("lost"), {
+    op: "remove",
+    id: "nothing",
+  });
+  assert.deepEqual([op, message.startsWith("Operation 1: ")], ["remove", true]);
+
+  // The finished board is fine, or the update left what the placement shows as it was.
+  const live = { resolution: "live" };
+  const box = { x: 5, y: 5, w: 10, h: 10 };
+  const draftApproved = { asset: draft, resolution: "approved" };
+  for (const [operations, lookups] of [
+    [[update("live", draftApproved), update("live", live)], 0],
+    [[approve("lost"), { op: "remove", id: "lost" }], 0],
+    [[approve("lost"), update("lost", { asset: good })], 1],
+    [
+      [update("scene", { part: "opening" }), update("scene", { part: null })],
+      1,
+    ],
+    [[update("live", { asset: hidden, part: "opening" })], 0],
+    [[update("lost", live)], 0],
+    [[update("lost", { box })], 0],
+    // However often one placement is set, its document is asked for once.
+    [
+      Array.from({ length: 20 }, (_, x) =>
+        update("scene", { resolution: "approved", box: { ...box, x } }),
+      ),
+      1,
+    ],
+  ]) {
+    asked.length = 0;
+    views.length = 0;
+    const answer = await run("validate", operations);
+    assert.equal(answer.valid, true, JSON.stringify([operations, answer]));
+    assert.equal(asked.length, lookups, JSON.stringify(operations));
+    assert.equal(views.length <= lookups, true, JSON.stringify(operations));
+    const dry = await run("write", operations, { dryRun: true });
+    assert.equal(dry.valid, true, JSON.stringify([operations, dry]));
+  }
+  assert.equal(saves.length, 0);
+  const saved = await run("write", [
+    approve("lost"),
+    update("lost", { asset: good }),
+  ]);
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.equal(saves.length, 1);
+  assert.equal(logged.join("\n").includes(hidden), false);
+});
+
+test("DG-537: one call that places a scene live and approved looks it up in both versions", async () => {
+  const { call, board, sources, approvedScenes, views } =
+    await whiteboardWorld();
+  const story = ID(611);
+  sources.set(story, okSource("story", 8002));
+  approvedScenes.set(story, [{ id: "closing", status: "ok", title: "End" }]);
+  const place = (part, resolution) => ({
+    op: "place",
+    assetId: story,
+    part,
+    resolution,
+    box: PLACED_BOX,
+  });
+  const validate = (...operations) =>
+    call({ verb: "validate", documentId: board, operations });
+  // The head has "opening", the approved version has only "closing".
+  const { ok, value } = await validate(
+    place("opening", "live"),
+    place("opening", "approved"),
+  );
+  assert.equal(ok, false, JSON.stringify(value));
+  assert.equal(
+    value.operation.message,
+    "Operation 1: the story's approved version has no scene with this key.",
+  );
+  views.length = 0;
+  const both = await validate(
+    place("closing", "approved"),
+    place("opening", "live"),
+    place("opening", "live"),
+  );
+  assert.equal(both.value.valid, true, JSON.stringify(both.value));
+  assert.deepEqual(views, [
+    [story, "publication-live"],
+    [story, "revision-live"],
+  ]);
 });
 
 test("DG-537: a person who reads only a board's publication reads that revision, its restricted placement without its source", async () => {

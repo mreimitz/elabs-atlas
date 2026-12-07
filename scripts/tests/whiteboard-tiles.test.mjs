@@ -330,7 +330,7 @@ test("a diagram, a chart, an image and a scene's picture stand on the board itse
 });
 
 test("only a tile without content has a visible area, and none has an outline", () => {
-  const soft = "color-mix(in oklab, var(--muted-foreground) 8%, var(--canvas))";
+  const soft = "color-mix(in oklab, var(--muted-foreground) 8%, transparent)";
   const picture = { kind: "picture", picture: PICTURE };
   standsOn(face({ status: "restricted" }), soft);
   standsOn(face({ status: "missing" }), soft);
@@ -375,13 +375,237 @@ test("a failed tile says its whole sentence first, and its name where a line is 
   assert.match(high, /data-tile-title=""[^>]*>Order flow</);
 });
 
-test("Try again and Remove stand under the sentence, inside the tile, at every zoom", async () => {
-  const source = {
-    type: "placement",
-    asset: "src-diagram",
-    part: null,
-    resolution: "live",
+const PLACED = {
+  type: "placement",
+  asset: "src-diagram",
+  part: null,
+  resolution: "live",
+};
+const actions = () => $('[data-slot="whiteboard-tile-actions"]');
+
+/** One tile with its buttons; `zoomTo` moves the camera over it. */
+async function overlay(view, [w, high], more = {}, source = PLACED) {
+  const unmount = await mount(
+    h(
+      "div",
+      null,
+      h(
+        "svg",
+        null,
+        h(
+          "g",
+          {
+            "data-slot": "whiteboard-camera",
+            transform: "translate(0 0) scale(1)",
+          },
+          h(TileFace, { view, w, h: high }),
+        ),
+      ),
+      h(TileOverlay, {
+        tiles: [{ id: "t", box: { x: 0, y: 0, w, h: high }, source }],
+        active: null,
+        onRemove: () => undefined,
+        ...more,
+      }),
+    ),
+    {
+      loader: {
+        view: () => view,
+        kindOf: () => view.kind ?? null,
+        version: () => 0,
+        subscribeAll: () => () => undefined,
+      },
+      open: () => undefined,
+    },
+  );
+  const zoomTo = async (k) => {
+    await act(async () =>
+      $('[data-slot="whiteboard-camera"]').setAttribute(
+        "transform",
+        `translate(0 0) scale(${k})`,
+      ),
+    );
+    await settle();
   };
+  return { unmount, zoomTo };
+}
+
+test("Open asset never covers the name of a failed tile, for a mouse or a finger", async () => {
+  const view = named("diagram", null, "error");
+  const named200 = [];
+  for (const size of [
+    [480, 320],
+    [200, 160],
+    [200, 120],
+    [200, 90],
+  ]) {
+    const { unmount, zoomTo } = await overlay(view, size, { active: "t" });
+    assert.ok($('[data-slot="whiteboard-tile-open"]'));
+    for (const k of [0.5, 0.75, 1, 1.25, 2, 4, 1]) {
+      await zoomTo(k);
+      const why = `${size.join("x")} at ${k}`;
+      const words = $$("[data-tile-message] tspan");
+      assert.equal(
+        words.map((part) => part.textContent).join(" "),
+        TILE_LABELS.failed,
+        why,
+      );
+      const title = $("[data-tile-title]");
+      if (!title) continue;
+      named200.push(why);
+      const top = (Number(title.getAttribute("y")) - 14 * 0.75) * k;
+      // A finger's button ends 44 px under the gap of 8.
+      assert.ok(top >= 52, `${why}: the name begins at ${top}`);
+    }
+    await unmount();
+  }
+  for (const why of ["480x320 at 0.5", "200x160 at 1", "200x160 at 4"])
+    assert.ok(named200.includes(why), why);
+  assert.ok(!named200.includes("200x160 at 0.5"));
+});
+
+test("Remove on a low missing tile is there before the tile is active, clear of the words", async () => {
+  const { unmount, zoomTo } = await overlay({ status: "missing" }, [200, 90]);
+  const remove = $('[data-slot="whiteboard-tile-remove"]');
+  const place = remove.parentElement.classList;
+  assert.equal($$('[data-slot="whiteboard-tile-remove"]').length, 1);
+  for (const name of [
+    "hidden",
+    "group-data-[clear=true]/tile:flex",
+    "group-data-[room=false]/tile:top-2",
+    "group-data-[room=false]/tile:justify-end",
+  ])
+    assert.ok(place.contains(name), name);
+  const seen = {};
+  for (const k of [0.5, 1, 2]) {
+    await zoomTo(k);
+    seen[k] = [actions().dataset.room, actions().dataset.clear];
+    const words = $("[data-tile-message] tspan");
+    const top = (Number(words.getAttribute("y")) - 14 * 0.75) * k;
+    if (actions().dataset.clear === "true") assert.ok(top >= 52, `${k}`);
+  }
+  assert.deepEqual(seen, {
+    0.5: ["false", "false"],
+    1: ["false", "true"],
+    2: ["false", "true"],
+  });
+  assert.equal($('[data-slot="whiteboard-tile-remove"]'), remove);
+  await unmount();
+  const active = await overlay({ status: "missing" }, [200, 90], {
+    active: "t",
+  });
+  const shown = $('[data-slot="whiteboard-tile-remove"]').parentElement;
+  assert.ok(shown.classList.contains("flex"));
+  assert.ok(!shown.classList.contains("hidden"), "active: at every zoom");
+  await active.unmount();
+});
+
+test("the hatching leaves the words of a restricted tile free, without a colour of its own", () => {
+  const html = face({ status: "restricted" }, { w: 200, h: 160 });
+  const free = [...html.matchAll(/data-tile-unhatched=""[^>]* y="([^"]+)"/g)];
+  const lines = [...html.matchAll(/<tspan[^>]* y="([^"]+)"/g)];
+  assert.ok(lines.length > 0);
+  assert.equal(free.length, lines.length);
+  for (const [i, [, y]] of lines.entries())
+    assert.equal(Number(y) - Number(free[i][1]), 14);
+  const [, mask] = /<mask id="([^"]+)"/.exec(html);
+  assert.ok(html.includes(`mask="url(#${mask})"`));
+  assert.doesNotMatch(html, /var\(--canvas\)|paint-order/);
+});
+
+/** Sizes as a browser lays them out; jsdom has none. */
+function withSizes(sizes) {
+  const held = ["offsetWidth", "offsetHeight"].map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, name),
+  ]);
+  for (const [i, [name]] of held.entries())
+    Object.defineProperty(window.HTMLElement.prototype, name, {
+      configurable: true,
+      get() {
+        if (this.dataset.slot === "whiteboard-tile-approved")
+          return sizes.mark[i];
+        return this.querySelector('[data-slot="whiteboard-tile-open"]')
+          ? sizes.row[i]
+          : 0;
+      },
+    });
+  return () => {
+    for (const [name, was] of held)
+      if (was) Object.defineProperty(window.HTMLElement.prototype, name, was);
+      else delete window.HTMLElement.prototype[name];
+  };
+}
+
+test("the mark Approved version shows with content, only while the tile is active or selected", async () => {
+  const source = { ...PLACED, resolution: "approved" };
+  const mark = () => $('[data-slot="whiteboard-tile-approved"]');
+  const ready = named("diagram", { kind: "picture", picture: PICTURE });
+  const shows = async (view, more, from = source) => {
+    const { unmount } = await overlay(view, [480, 320], more, from);
+    const found = mark();
+    const result = found && {
+      text: found.textContent,
+      hidden: found.getAttribute("aria-hidden"),
+      group: actions().getAttribute("aria-label"),
+      classes: found.className,
+      left: found.style.left,
+      top: found.style.top,
+    };
+    await unmount();
+    return result;
+  };
+  assert.equal(await shows(ready, {}), null, "never over resting content");
+  for (const more of [{ active: "t" }, { selected: ["other", "t"] }]) {
+    const seen = await shows(ready, more);
+    assert.equal(seen.text, "Approved version");
+    assert.equal(seen.hidden, "true");
+    assert.equal(seen.group, "Order flow \u00b7 Approved version");
+    assert.deepEqual([seen.left, seen.top], ["8px", "8px"]);
+    assert.match(seen.classes, /\bbg-secondary\b/);
+    assert.doesNotMatch(seen.classes, /border|\bring|shadow/);
+  }
+  assert.equal(await shows(ready, { active: "t" }, PLACED), null);
+  const card = named("whiteboard", { kind: "card" });
+  assert.equal(await shows(card, { active: "t" }), null, "a card has its own");
+  for (const status of ["restricted", "missing"])
+    assert.equal(await shows({ status }, { active: "t" }), null, status);
+});
+
+test("the mark goes where it and Open asset do not both fit", async () => {
+  const restore = withSizes({ mark: [120, 32], row: [90, 32] });
+  try {
+    const source = { ...PLACED, resolution: "approved" };
+    const ready = named("diagram", { kind: "picture", picture: PICTURE });
+    const { unmount, zoomTo } = await overlay(
+      ready,
+      [234, 160],
+      { active: "t" },
+      source,
+    );
+    assert.ok($('[data-slot="whiteboard-tile-open"]'));
+    const seen = [];
+    for (const k of [1, 0.99, 2, 0.5]) {
+      await zoomTo(k);
+      seen.push(actions().dataset.marked);
+    }
+    assert.deepEqual(seen, ["true", "false", "true", "false"]);
+    const mark = $('[data-slot="whiteboard-tile-approved"]').classList;
+    assert.ok(mark.contains("invisible"));
+    assert.ok(mark.contains("group-data-[marked=true]/tile:visible"));
+    await unmount();
+    // Selected with others there is no "Open asset": the mark needs room for itself only.
+    const alone = await overlay(ready, [140, 100], { selected: ["t"] }, source);
+    assert.equal(actions().dataset.marked, "true");
+    await alone.zoomTo(0.9);
+    assert.equal(actions().dataset.marked, "false");
+    await alone.unmount();
+  } finally {
+    restore();
+  }
+});
+
+test("Try again and Remove stand under the sentence, inside the tile, at every zoom", async () => {
   const sizes = [
     [480, 320],
     [200, 320],
@@ -389,41 +613,24 @@ test("Try again and Remove stand under the sentence, inside the tile, at every z
     [200, 90],
   ];
   const under = [];
-  const check = async (view, w, high, k) => {
-    const why = `${view.status} ${w}x${high} at ${k}`;
-    const transform = `translate(0 0) scale(${k})`;
-    const unmount = await mount(
-      h(
-        "div",
-        null,
-        h(
-          "svg",
-          null,
-          h(
-            "g",
-            { "data-slot": "whiteboard-camera", transform },
-            h(TileFace, { view, w, h: high }),
-          ),
-        ),
-        h(TileOverlay, {
-          tiles: [{ id: "t", box: { x: 0, y: 0, w, h: high }, source }],
-          active: null,
-          onRemove: () => undefined,
-        }),
-      ),
-      {
-        loader: {
-          view: () => view,
-          version: () => 0,
-          subscribeAll: () => () => undefined,
-        },
-        open: () => undefined,
-      },
-    );
-    const actions = $('[data-slot="whiteboard-tile-actions"]');
-    if (actions.dataset.room === "true") {
+  const zooms = [0.5, 1, 1.25, 2, 4];
+  // One tile stays mounted while the camera moves, as on a board.
+  const tileAt = async (view, w, high) => {
+    const { unmount, zoomTo } = await overlay(view, [w, high]);
+    const surface = $("[data-tile-surface]");
+    for (const k of zooms) {
+      await zoomTo(k);
+      check(`${view.status} ${w}x${high} at ${k}`, w, high, k);
+    }
+    assert.equal($("[data-tile-surface]"), surface, "still the same tile");
+    await unmount();
+  };
+  const check = (why, w, high, k) => {
+    const buttons = actions();
+    assert.equal(buttons.style.width, `${w * k}px`, why);
+    if (buttons.dataset.room === "true") {
       under.push(why);
-      const top = parseFloat(actions.style.getPropertyValue("--tile-fix"));
+      const top = parseFloat(buttons.style.getPropertyValue("--tile-fix"));
       const last = $$("[data-tile-message] tspan").at(-1);
       // Letters reach about a quarter of their size below the line they stand on.
       const ends = (Number(last.getAttribute("y")) + 14 / 4) * k;
@@ -432,14 +639,12 @@ test("Try again and Remove stand under the sentence, inside the tile, at every z
         `${why}: the button is at ${top}, words to ${ends}`,
       );
       assert.ok(top + 44 <= high * k, `${why}: a finger's button fits`);
-      const place = actions.querySelector("button").parentElement;
+      const place = buttons.querySelector("button").parentElement;
       assert.ok(place.classList.contains("top-(--tile-fix)"), why);
     }
-    await unmount();
   };
   for (const view of [named("diagram", null, "error"), { status: "missing" }])
-    for (const [w, high] of sizes)
-      for (const k of [0.5, 1, 1.25, 2, 4]) await check(view, w, high, k);
+    for (const [w, high] of sizes) await tileAt(view, w, high);
   for (const why of [
     "error 480x320 at 0.5",
     "error 480x320 at 4",

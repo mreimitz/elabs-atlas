@@ -7,6 +7,14 @@
  *   its content once per revision, however often it is placed. Only a story has a content per
  *   placed scene, and a chart one drawing per shape of tile (`tileShape`), all from one read. At
  *   most `TILE_REQUESTS` requests run at once.
+ * - **Latest and approved never mix.** An approved placement has a content of its own, held under
+ *   its own key and renewed only when another version is approved. While there is none, or it may
+ *   not be read, the tile is its name; the latest content never stands in for it.
+ * - **The document's own state and its published version never mix.** When what this person may
+ *   read changes from one to the other, nothing of the old one stays, also while the new one loads
+ *   or when it fails.
+ * - **A refresh tries again.** A content that failed, or an approved version that was refused, is
+ *   asked for once more after each refresh; the tile stays as it is until the content is whole.
  * - **A failed read rests.** After a read that failed without a refusal (offline, 429, 500) a tile
  *   coming near waits `TILE_REST_MS` before it asks again. "Try again" and a refresh ask at once.
  * - **Only near tiles load.** A tile says when it is within a viewport of what is shown (`near`).
@@ -55,6 +63,8 @@ export interface SourceRead {
   readonly revisionId: string;
   /** Set when the person may read the published version only. */
   readonly publicationId: string | null;
+  /** The publication that is its approved version; null or absent when it has none. */
+  readonly approvedId?: string | null;
 }
 
 /** What a content gives back once it is whole. */
@@ -62,6 +72,8 @@ export interface TileContent {
   readonly body: TileBody;
   /** The placed scene's own title. */
   readonly scene?: string | null;
+  /** The title of the publication the content was read from; absent for the document's own state. */
+  readonly title?: string;
   /** True while a part of it is missing for good (a document's picture): the tile says partial. */
   readonly partial?: boolean;
   /** Draws the same content in another theme, without a request. */
@@ -76,6 +88,8 @@ export interface ContentTools {
   readonly theme: TileTheme;
   /** The shape of the tile a chart is laid out for (`tileShape`). */
   readonly shape: number;
+  /** The approved version is asked for, never the latest one. */
+  readonly approved: boolean;
   /** Runs one request in the board's limit. */
   request<T>(task: () => Promise<T>): Promise<T>;
   /** A picture's bytes from its own route, in the board's limit. */
@@ -83,7 +97,7 @@ export interface ContentTools {
   /** A drawn picture, held until its content goes. */
   hold(blob: Blob): Promise<TilePicture>;
   /** Shows what is there already, while the rest still loads. */
-  show(body: TileBody, scene?: string | null): void;
+  show(body: TileBody, scene?: string | null, title?: string): void;
 }
 
 /** One object's state in the board's placement states answer. */
@@ -128,11 +142,17 @@ export interface TileLoaderDeps<S extends SourceRead = SourceRead> {
 interface Held {
   /** The revision (and publication) it shows; "" for a picture the board owns. */
   readonly version: string;
+  /** It holds an approved placement's own content. */
+  readonly approved: boolean;
   readonly controller: AbortController;
   readonly urls: Set<string>;
   status: "loading" | "partial" | "ready" | "error" | "gone";
+  /** The approved version was refused: the tile is its name for now. */
+  refused: boolean;
   body: TileBody | null;
   scene: string | null;
+  /** The title of the publication its content was read from, once it is known. */
+  title: string | null;
   readonly shape: number;
   theme: TileTheme;
   redraw: TileContent["redraw"];
@@ -147,6 +167,8 @@ interface Part {
   rechecked: string | null;
   /** The newer version that failed to load; the next read of the source tries it again. */
   failed: string | null;
+  /** The source was read since the version shown failed or was refused: it may be tried once more. */
+  again: boolean;
 }
 
 /** What one near tile shows. */
@@ -168,7 +190,7 @@ interface Entry<S> {
   reading: {
     promise: Promise<void>;
     controller: AbortController;
-    state: { asked: boolean };
+    state: { asked: boolean; recheck: boolean };
   } | null;
   /** Object IDs of this source on the board, as the placement states name them. */
   readonly objects: Set<string>;
@@ -193,6 +215,8 @@ export interface TileLoader {
    * story whose placed scene is gone shows as missing and is still a readable story.
    */
   kindOf(source: TileSource): DocumentKind | null;
+  /** Whether a tile's source is known to have an approved version; reading it may be refused. */
+  hasApproved(source: TileSource): boolean;
   subscribe(source: TileSource, listener: () => void): () => void;
   /** Hears every change of any tile (the outline's names). */
   subscribeAll(listener: () => void): () => void;
@@ -233,25 +257,41 @@ export function createTileLoader<S extends SourceRead>(
 
   const entryKey = (source: TileSource) =>
     source.type === "image" ? `image ${source.media}` : `asset ${source.asset}`;
+  /**
+   * Whether a tile has the approved version's own content. Who reads only the published version
+   * has one content for both; only a document's pictures follow the placement's choice.
+   */
+  const ownApproved = (entry: Entry<S>, source: TileSource) =>
+    source.type === "placement" &&
+    source.resolution === "approved" &&
+    (!entry.source?.publicationId || entry.source.kind === "doc");
   /** Which content of its source a tile shows, once the source's kind is known. */
-  const contentKey = (entry: Entry<S>, source: TileSource, shape: number) =>
-    source.type === "image"
-      ? ""
-      : entry.source?.kind === "story"
+  const contentKey = (entry: Entry<S>, source: TileSource, shape: number) => {
+    if (source.type === "image") return "";
+    const kind = entry.source?.kind;
+    const key =
+      kind === "story"
         ? (source.part ?? "")
-        : entry.source?.kind === "chart"
+        : kind === "chart"
           ? `shape ${shape}`
           : "";
-  /** An approved placement never shows the live version: it needs the source's name only. */
-  const needsContent = (source: TileSource) =>
-    source.type === "image" || source.resolution === "live";
+    return `${ownApproved(entry, source) ? "approved" : "live"} ${key}`;
+  };
+  /** A placement of an approved version that does not exist needs the source's name only. */
+  const needsContent = (entry: Entry<S>, source: TileSource) =>
+    source.type === "image" ||
+    source.resolution === "live" ||
+    Boolean(entry.source?.approvedId);
   /** The near tiles of `entry` whose content is shown. */
   const shownBy = (entry: Entry<S>) =>
     [...entry.near.values()].filter(
       ({ source, small }) =>
-        needsContent(source) &&
+        needsContent(entry, source) &&
         (!small || source.type === "image" || entry.source?.kind === "image"),
     );
+  /** Whether the version `held` stands for could not be read. */
+  const unread = (held: Held | null) =>
+    held !== null && (held.status === "error" || held.refused);
   const versionOf = (source: S) =>
     `${source.revisionId} ${source.publicationId ?? ""}`;
 
@@ -294,16 +334,26 @@ export function createTileLoader<S extends SourceRead>(
     };
     if (entry.access === "error") return { status: "error", ...named };
     if (entry.access === "unknown") return LOADING;
-    if (!needsContent(source))
+    if (!needsContent(entry, source))
       return { status: "ready", body: { kind: "card" }, ...named };
     let held = entry.parts.get(contentKey(entry, source, shape))?.shown;
-    if (entry.source?.kind === "chart" && (!held || held.status === "loading"))
+    if (
+      entry.source?.kind === "chart" &&
+      (!held || held.status === "loading")
+    ) {
+      const approved = ownApproved(entry, source);
       held =
-        [...entry.parts.values()].find((part) => part.shown?.body)?.shown ??
-        held;
+        [...entry.parts.values()].find(
+          ({ shown }) => shown?.body && shown.approved === approved,
+        )?.shown ?? held;
+    }
     if (!held) return { status: "loading", ...named };
     if (held.status === "gone") return MISSING;
-    const full = { ...named, scene: held.scene };
+    const full = {
+      ...named,
+      title: held.title ?? named.title,
+      scene: held.scene,
+    };
     if (held.status === "error") return { status: "error", ...full };
     if (!held.body) return { status: "loading", ...full };
     return {
@@ -348,6 +398,17 @@ export function createTileLoader<S extends SourceRead>(
     else revokeLater(entry, urls);
   }
 
+  /** Nothing stays of the approved placements' contents, or of the others'. */
+  function dropVersion(entry: Entry<S>, approved: boolean) {
+    for (const [key, { shown, next }] of entry.parts) {
+      if (Boolean((shown ?? next)?.approved) !== approved) continue;
+      drop(entry, next);
+      drop(entry, shown);
+      entry.parts.delete(key);
+      entry.outgrown.delete(key);
+    }
+  }
+
   function dropParts(entry: Entry<S>) {
     for (const part of entry.parts.values()) {
       drop(entry, part.next, true);
@@ -378,6 +439,7 @@ export function createTileLoader<S extends SourceRead>(
       signal,
       theme: inTheme,
       shape: held.shape,
+      approved: held.approved,
       request,
       hold,
       fetchPicture: async (address) =>
@@ -403,43 +465,62 @@ export function createTileLoader<S extends SourceRead>(
 
   function loadPart(entry: Entry<S>, source: TileSource, shape: number) {
     const key = contentKey(entry, source, shape);
-    const wanted = entry.source ? versionOf(entry.source) : "";
+    const approved = ownApproved(entry, source);
+    const wanted = !entry.source
+      ? ""
+      : approved
+        ? `approved ${entry.source.approvedId}`
+        : versionOf(entry.source);
     if (source.type === "placement" && !entry.source) return;
     let part = entry.parts.get(key);
     if (!part) {
-      part = { shown: null, next: null, rechecked: null, failed: null };
+      part = {
+        shown: null,
+        next: null,
+        rechecked: null,
+        failed: null,
+        again: false,
+      };
       entry.parts.set(key, part);
     }
     const slot = part;
     if (slot.next?.version === wanted) return;
     drop(entry, slot.next);
     slot.next = null;
-    if (slot.shown?.version === wanted || slot.failed === wanted) return;
+    const again =
+      slot.again && slot.shown?.version === wanted && unread(slot.shown);
+    slot.again = false;
+    if (!again && (slot.shown?.version === wanted || slot.failed === wanted))
+      return;
     const held: Held = {
       version: wanted,
+      approved,
       controller: new AbortController(),
       urls: new Set(),
       status: "loading",
+      refused: false,
       body: null,
       scene: null,
+      title: null,
       shape,
       theme,
       redraw: undefined,
       redrawing: false,
     };
-    // Beside a preview already shown, the new one waits until it is whole.
-    const first = !slot.shown?.body;
+    // Beside a preview already shown, or a failure tried again, the new one waits until it is whole.
+    const first = !slot.shown?.body && !again;
     if (first) {
       drop(entry, slot.shown);
       slot.shown = held;
       slot.next = null;
     } else slot.next = held;
     const { signal } = held.controller;
-    const tools = toolsFor(held, held.theme, (body, scene) => {
+    const tools = toolsFor(held, held.theme, (body, scene, title) => {
       if (signal.aborted || slot.shown !== held) return;
       held.body = body;
       held.status = "partial";
       held.scene = scene ?? null;
+      held.title = title ?? null;
       changed(entry);
     });
     const load: Promise<TileContent | typeof GONE> =
@@ -452,51 +533,59 @@ export function createTileLoader<S extends SourceRead>(
             entry.source?.kind === "story" ? source.part : null,
             tools,
           );
-    load.then(
-      (content) => {
+    /** The version asked for cannot be read: an approved placement is its name then. */
+    const noVersion: TileContent = { body: { kind: "card" } };
+    const arrived = (answer: TileContent | typeof GONE) => {
+      if (signal.aborted) return;
+      // A scene made after the approval is not gone: it has no approved version.
+      const content = answer === GONE && approved ? noVersion : answer;
+      if (content === GONE) held.status = "gone";
+      else {
+        held.body = content.body;
+        held.scene = content.scene ?? null;
+        held.title = content.title ?? null;
+        held.status = content.partial ? "partial" : "ready";
+        held.redraw = content.redraw;
+      }
+      if (slot.next === held) {
+        const old = slot.shown;
+        slot.shown = held;
+        slot.next = null;
+        changed(entry);
+        drop(entry, old);
+      } else changed(entry);
+      dropOutgrown(entry);
+      redraw(entry, held);
+    };
+    load.then(arrived, (error: unknown) => {
+      if (signal.aborted) return;
+      const fail = () => {
         if (signal.aborted) return;
-        if (content === GONE) held.status = "gone";
-        else {
-          held.body = content.body;
-          held.scene = content.scene ?? null;
-          held.status = content.partial ? "partial" : "ready";
-          held.redraw = content.redraw;
+        // Refused again, the name already shown stays.
+        if (approved && deps.refused(error) && !slot.shown?.refused) {
+          held.refused = true;
+          return arrived(noVersion);
         }
         if (slot.next === held) {
-          const old = slot.shown;
-          slot.shown = held;
+          // The version shown stays; the next refresh tries the new one again.
           slot.next = null;
-          changed(entry);
-          drop(entry, old);
-        } else changed(entry);
-        dropOutgrown(entry);
-        redraw(entry, held);
-      },
-      (error: unknown) => {
-        if (signal.aborted) return;
-        const fail = () => {
-          if (signal.aborted) return;
-          if (slot.next === held) {
-            // The version shown stays; the next refresh tries the new one again.
-            slot.next = null;
-            slot.failed = wanted;
-            drop(entry, held);
-            return;
-          }
-          held.status = "error";
-          held.body = null;
-          changed(entry);
-        };
-        if (
-          source.type === "placement" &&
-          deps.refused(error) &&
-          slot.rechecked !== wanted
-        ) {
-          slot.rechecked = wanted;
-          void read(entry).then(fail);
-        } else fail();
-      },
-    );
+          slot.failed = wanted;
+          drop(entry, held);
+          return;
+        }
+        held.status = "error";
+        held.body = null;
+        changed(entry);
+      };
+      if (
+        source.type === "placement" &&
+        deps.refused(error) &&
+        slot.rechecked !== wanted
+      ) {
+        slot.rechecked = wanted;
+        void read(entry, true).then(fail);
+      } else fail();
+    });
   }
 
   /** Draws a held picture again when the page's theme is not the one it was drawn in. */
@@ -534,7 +623,8 @@ export function createTileLoader<S extends SourceRead>(
 
   // ── The source's own read ─────────────────────────────────────────────────────────────
 
-  function read(entry: Entry<S>): Promise<void> {
+  /** `recheck`: it only tells whether a refused content means lost access, and tries none again. */
+  function read(entry: Entry<S>, recheck = false): Promise<void> {
     const asset = entry.asset;
     if (asset === null) return Promise.resolve();
     if (entry.reading) return entry.reading.promise;
@@ -542,7 +632,7 @@ export function createTileLoader<S extends SourceRead>(
     const controller = new AbortController();
     const { signal } = controller;
     // The limiter may start the request at once, before `entry.reading` is set.
-    const state = { asked: false };
+    const state = { asked: false, recheck };
     /** Nothing of a draft stays, whatever becomes of the published version's read. */
     const draftRefused = () => {
       if (signal.aborted || entry.source?.publicationId !== null) return;
@@ -570,16 +660,25 @@ export function createTileLoader<S extends SourceRead>(
             entry.access === "ok" &&
             before.title === source.title &&
             before.kind === source.kind &&
+            (before.approvedId ?? null) === (source.approvedId ?? null) &&
             versionOf(before) === versionOf(source);
           // Only the published version may be read now: nothing of the draft stays.
           if (before?.publicationId === null && source.publicationId !== null)
             dropParts(entry);
+          // The document's own state may be read now: the published version never stands in for it.
+          if (before && before.publicationId !== null && !source.publicationId)
+            dropVersion(entry, false);
+          if (!source.approvedId) dropVersion(entry, true);
           // An unchanged source stays the same object: what was read with it is still known by it.
           entry.source = same ? before : source;
           entry.access = "ok";
           entry.readAt = deps.now();
           entry.failedAt = null;
-          for (const part of entry.parts.values()) part.failed = null;
+          if (!state.recheck)
+            for (const part of entry.parts.values()) {
+              part.failed = null;
+              part.again = unread(part.shown);
+            }
           if (!same) changed(entry);
           ensure(entry);
           if (entry.again) void read(entry);
@@ -694,6 +793,8 @@ export function createTileLoader<S extends SourceRead>(
     },
     // A refused read drops the source, so nothing is said of one that may not be read.
     kindOf: (source) => entries.get(entryKey(source))?.source?.kind ?? null,
+    hasApproved: (source) =>
+      Boolean(entries.get(entryKey(source))?.source?.approvedId),
     subscribe(source, listener) {
       const key = tileKey(source);
       keyEntries.set(key, entryKey(source));
@@ -755,6 +856,7 @@ export function createTileLoader<S extends SourceRead>(
       const key = contentKey(entry, source, shape);
       const part = entry.parts.get(key);
       if (part?.shown?.status !== "error") return;
+      drop(entry, part.next);
       drop(entry, part.shown);
       entry.parts.delete(key);
       changed(entry);
@@ -768,7 +870,9 @@ export function createTileLoader<S extends SourceRead>(
         if (wanted && !wanted.has(entry.asset)) continue;
         if (nearOnly && entry.near.size === 0) continue;
         // A read still waiting for its turn answers after the change; one already asked may not.
-        if (entry.reading) entry.again ||= entry.reading.state.asked;
+        const queued = entry.reading?.state;
+        if (queued?.asked) entry.again = true;
+        else if (queued) queued.recheck = false;
         else if (entry.access !== "unknown") void read(entry);
       }
     },

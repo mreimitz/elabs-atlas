@@ -24,6 +24,7 @@ import {
 import {
   COLOR_ROLES,
   OBJECT_TYPES,
+  RESOLUTIONS,
   WHITEBOARD_DIAGNOSTIC_CODES,
   WHITEBOARD_LIMITS,
   WHITEBOARD_VERSION,
@@ -428,6 +429,10 @@ export function whiteboardTools({
    * is numbered above them. A deleted ID the caller writes itself is refused by the save
    * (`reused-id`) unless `returnedFromRevisionIds` proves it is the same thing, in validate's
    * dry run and in write alike. `args`: the call's, with documentId and operations.
+   *
+   * DG-537, the order of refusals: first a document that `place` or `insert` names, then an
+   * operation that cannot be applied, and last, on the finished board, the placements an `update`
+   * left approved. Each step reports its lowest operation index.
    */
   async function applied(actor, state, text, args, avoidIds) {
     const kinds = await placedKinds(actor, state, args.operations);
@@ -437,43 +442,65 @@ export function whiteboardTools({
       kinds,
       alts,
     });
-    if (result.ok) return result;
+    if (result.ok) {
+      await checkSources(actor, state, result.approvals);
+      return result;
+    }
     const { ok: _ok, ...operation } = result;
     state.diagnosis = { operation };
     throw new ToolArgumentError([result.message]);
   }
 
   /**
-   * DG-537: the checks of every document a typed operation places (`place`, and `insert` of a
-   * placement), before anything is applied; answers the documents' kinds by ID. A document this
-   * person cannot read and one that does not exist are the same not-found, also in the Trash. A
-   * part must be a scene of the story as this person reads it.
+   * DG-537: the kinds, by ID, of every document a typed operation places (`place`, and `insert`
+   * of a placement), checked before anything is applied.
    */
-  async function placedKinds(actor, state, operations) {
-    const places = operations.flatMap((op, index) => {
-      const source = placedSource(op);
-      return source ? [{ ...source, op: op.op, index }] : [];
-    });
+  const placedKinds = (actor, state, operations) =>
+    checkSources(
+      actor,
+      state,
+      operations.flatMap((op, index) => {
+        const source = placedSource(op);
+        return source ? [{ ...source, op: op.op, index }] : [];
+      }),
+    );
+
+  /**
+   * DG-537: the checks of the documents that operations place, or that a placement shows as
+   * approved after an `update`; answers the documents' kinds by ID. A document this person cannot
+   * read and one that does not exist are the same not-found, also in the Trash, and so is an
+   * approved version this person cannot read. Only who reads the document's own state learns that
+   * it has none. A part must be a scene of the story in the version the placement shows this
+   * person; `update` leaves a part of another kind, which a board's text may hold, as it is.
+   */
+  async function checkSources(actor, state, places) {
     const answers = await sourcesOf(
       actor,
-      places.map(({ asset }) => ({ asset, resolution: "live" })),
+      places.map(({ asset, resolution }) => ({ asset, resolution })),
     );
     const kinds = new Map();
     const scenes = new Map();
-    for (const [at, { asset, part, op, index }] of places.entries()) {
+    for (const [at, place] of places.entries()) {
+      const { asset, part, resolution, op, index } = place;
       const refused = (reason, text) => {
         const message = `Operation ${index}: ${text}`;
         state.diagnosis = { operation: { index, op, reason, message } };
         return message;
       };
-      const { access, kind, source } = answers[at];
-      if (access !== "ok") {
+      const approved = resolution === "approved";
+      const { access, kind, source, resolvedRevisionId, unapproved } =
+        answers[at];
+      if (access !== "ok" || (approved && !resolvedRevisionId && !unapproved)) {
         refused("not-found", "you can read no document with this ID.");
         throw new StoreError("not-found");
       }
+      if (approved && unapproved)
+        throw new ToolArgumentError([
+          refused("not-approved", "this item has no approved version yet."),
+        ]);
       const id = asset.toLowerCase();
       kinds.set(id, kind);
-      if (part === null) continue;
+      if (part === null || (op === "update" && kind !== "story")) continue;
       if (kind !== "story")
         throw new ToolArgumentError([
           refused(
@@ -481,10 +508,17 @@ export function whiteboardTools({
             "only a story has parts to place (its scenes); leave part out for the whole document.",
           ),
         ]);
-      if (!scenes.has(id)) scenes.set(id, await sceneKeys(actor, id, source));
-      if (!scenes.get(id).has(part))
+      const shown = approved ? "publication" : source;
+      const key = `${id} ${shown}`;
+      if (!scenes.has(key)) scenes.set(key, await sceneKeys(actor, id, shown));
+      if (!scenes.get(key).has(part))
         throw new ToolArgumentError([
-          refused("not-found", "the story has no scene with this key."),
+          refused(
+            "not-found",
+            approved
+              ? "the story's approved version has no scene with this key."
+              : "the story has no scene with this key.",
+          ),
         ]);
     }
     return kinds;
@@ -569,6 +603,7 @@ export function whiteboardTools({
         members: { type: "array", items: { type: "string" } },
         assetId: { type: "string" },
         part: { type: "string" },
+        resolution: { type: "string", enum: [...RESOLUTIONS] },
         at: { type: "object" },
         mediaId: { type: "string" },
         alt: { type: "string" },
@@ -577,7 +612,7 @@ export function whiteboardTools({
       required: ["op"],
     },
     description:
-      "Changes, applied in order to expectedRevisionId's text (validate: the head's). Generic, by ID: {op: add, list, item, index?}, {op: update, id, set} (null removes a key; not id or type; set {locked} locks), {op: remove, id}, {op: reorder, id, index}; these do not check locks. Typed, as the browser editor edits (groups, bindings; new IDs are made for you, never a deleted one): {op: insert, type, box, text?, style?, frameId?, ref?}, {op: arrange, ids, to: front|back|forward|backward}, {op: group, ids, ref?}, {op: ungroup, ids}, {op: frame, id? (omit: new), title?, box?, members?, ref?}, {op: connect, from, to, style?, ref?} (an end: an ID, {object, anchor?} or {point: {x, y}}), {op: place, assetId, part?, box or at, frameId?, ref?} (a saved document as a live tile that always shows its latest state; part: a story scene's key; at {x, y}: top-left corner, default size), {op: image, mediaId, box or at, alt?, frameId?, ref?} (a picture of this board's Media: the assetId of media upload, stage or list; at: 480x360, so give a box in its own proportion when you know its size; alt defaults to its name) or {op: image, mediaId, replace: id, alt?} (another picture in that image object, which keeps its place). A document place or insert names must be one you can read, else not-found. A ref names the new object to later operations; write answers refs {ref: id}. arrange, group and ungroup refuse a locked object, ungroup also a group in a locked group, image a locked replace, insert, place, image and frame a locked frame (or taking its member; deleting an object or ungrouping in it is allowed); connect may attach to a locked object. The first that cannot be applied refuses the call. Instead of text.",
+      "Changes, applied in order to expectedRevisionId's text (validate: the head's). Generic, by ID: {op: add, list, item, index?}, {op: update, id, set} (null removes a key; not id or type; set {locked} locks; a placement's version: set {resolution: live|approved}), {op: remove, id}, {op: reorder, id, index}; these do not check locks. Typed, as the browser editor edits (groups, bindings; new IDs are made for you, never a deleted one): {op: insert, type, box, text?, style?, frameId?, ref?}, {op: arrange, ids, to: front|back|forward|backward}, {op: group, ids, ref?}, {op: ungroup, ids}, {op: frame, id? (omit: new), title?, box?, members?, ref?}, {op: connect, from, to, style?, ref?} (an end: an ID, {object, anchor?} or {point: {x, y}}), {op: place, assetId, part?, resolution?, box or at, frameId?, ref?} (a saved document as a tile; resolution: live (default) shows its latest state, approved its last approved version; part: a story scene's key; at {x, y}: top-left corner, default size), {op: image, mediaId, box or at, alt?, frameId?, ref?} (a picture of this board's Media: the assetId of media upload, stage or list; at: 480x360, so give a box in its own proportion when you know its size; alt defaults to its name) or {op: image, mediaId, replace: id, alt?} (another picture in that image object, which keeps its place). A document that place or insert names must be one you can read, else not-found; approved is refused while it has no approved version. An update of a placement's asset, part or resolution is checked the same if the placement is approved after the last operation. A ref names the new object to later operations; write answers refs {ref: id}. arrange, group and ungroup refuse a locked object, ungroup also a group in a locked group, image a locked replace, insert, place, image and frame a locked frame (or taking its member; deleting an object or ungrouping in it is allowed); connect may attach to a locked object. The first that cannot be applied refuses the call. Instead of text.",
   };
   const returnedFromRevisionIds = contractField(
     "SaveRevision",
@@ -626,7 +661,7 @@ export function whiteboardTools({
     result:
       "`contract`: `{verb, version, limits, objectTypes, colorRoles, lists, scopeTypes, operations, diagnosticCodes, starters}`; `read`: first `{verb, document, source, etag, revisionId, headRevisionId, title, scope, counts, frames, steps, areas, bounds, selection?, nextCursor}` (a scope naming nothing: `{verb, documentId, target}`), with cursor `{verb, documentId, revisionId, source, offset, objects, nextCursor}`; `create`: `{verb, document, etag, revisionId, valid, diagnosticCount, diagnostics}`; `validate`: `{verb, valid, checked, diagnosticCount, diagnostics}`; `write`: `{verb, revision, etag, valid, refs?, diagnosticCount, diagnostics}` (unchanged text `{verb, unchanged, revisionId}`; with `dryRun` `{verb, dryRun, valid, diagnosticCount, diagnostics}`)",
     operation:
-      "`contract`: none; `read`: `getDocument` and `getRevision`, or `getPublishedDocument` for a board read only as its publication, a scope through the whiteboard scope resolver, placements by the rule of `getWhiteboardPlacements`; `create`: `createDocument` (kind `whiteboard`), revision kind `mcp`; `validate`: with `documentId`, `getDocument`, `getRevision` and `saveRevision` as a dry run; `write`: `getDocument`, `getRevision` (its `highestRetiredIds` too), `saveRevision`, revision kind `mcp`; `place` (and an `insert` of a placement) first reads the placed document's access by the same rule, a scene through `getStoryManifest`; `image` reads the picture's name through `listMedia`; typed operations and `select` run the browser editor's edit commands and membership code",
+      "`contract`: none; `read`: `getDocument` and `getRevision`, or `getPublishedDocument` for a board read only as its publication, a scope through the whiteboard scope resolver, placements by the rule of `getWhiteboardPlacements`; `create`: `createDocument` (kind `whiteboard`), revision kind `mcp`; `validate`: with `documentId`, `getDocument`, `getRevision` and `saveRevision` as a dry run; `write`: `getDocument`, `getRevision` (its `highestRetiredIds` too), `saveRevision`, revision kind `mcp`; `place` (also an `insert` of a placement, and an `update` of `asset`, `part` or `resolution` that leaves a placement approved) first reads the placed document's access by the same rule, a scene through `getStoryManifest`; `image` reads the picture's name through `listMedia`; typed operations and `select` run the browser editor's edit commands and membership code",
     mapError: domainError,
     maxBodyBytes: MCP_BODY_BYTES,
     verbs: {

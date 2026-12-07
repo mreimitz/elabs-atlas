@@ -21,7 +21,7 @@ import { managedClient } from "../../managed/store";
 import { tabChangeStream } from "../../managed/tab-change-stream";
 import { navigate } from "../../routes/use-hash";
 import { managedPath } from "../../state/managed-path";
-import type { HostedSource } from "./tile-content";
+import { publishedSource, type HostedSource } from "./tile-hosted-source";
 import {
   createTileLoader,
   TILE_FRESH_MS,
@@ -69,17 +69,10 @@ async function readSource(
       kind: read.document.kind,
       revisionId: read.document.headRevisionId,
       publicationId: null,
+      approvedId: read.document.publicationId,
       snapshot: null,
     };
-  const { document, publication, snapshot } = read.published;
-  return {
-    asset,
-    title: document.title,
-    kind: document.kind,
-    revisionId: snapshot.root.revisionId,
-    publicationId: publication.id,
-    snapshot,
-  };
+  return publishedSource(asset, read.published);
 }
 
 async function get(address: string, signal: AbortSignal): Promise<Response> {

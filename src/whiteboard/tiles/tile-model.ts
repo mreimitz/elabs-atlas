@@ -118,11 +118,18 @@ export function tileTitle(view: TileView): string | null {
     : view.title;
 }
 
-/** The tile's accessible name; null while nothing about it is known. */
-export function tileName(view: TileView): string | null {
+/** Whether a tile is placed in its approved version. */
+export const tileApproved = (source: TileSource) =>
+  source.type === "placement" && source.resolution === "approved";
+
+/** The tile's accessible name, with the approved mark; null while nothing about it is known. */
+export function tileName(view: TileView, source?: TileSource): string | null {
   if (view.status === "restricted") return TILE_LABELS.restricted;
   if (view.status === "missing") return TILE_LABELS.missing;
-  return tileTitle(view);
+  const title = tileTitle(view);
+  return title && source && tileApproved(source)
+    ? `${title} · ${TILE_LABELS.approved}`
+    : title;
 }
 
 /** Whether "Open asset" belongs to the tile: its source was read and answered. */

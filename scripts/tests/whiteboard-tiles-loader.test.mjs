@@ -819,6 +819,117 @@ test("author access lost, the published version still readable: the draft goes a
   }
 });
 
+test("the published version and the document's own state never stand in for each other, loading or failed", async () => {
+  const own = doc("a", "r1");
+  const published = doc("a", "r1", { publicationId: "pub", title: "Public" });
+  for (const [from, to] of [
+    [published, own],
+    [own, published],
+  ])
+    for (const fails of [false, true]) {
+      const r = rig();
+      r.loader.near("p1", live("a"), "near");
+      await settle();
+      await r.answer("read a", from);
+      await r.answer("content a - r1", {});
+      const old = r.loader.view(live("a")).body.picture.url;
+      r.loader.refresh();
+      await settle();
+      await r.answer("read a", to);
+      const seen = () => {
+        const { status, body, title } = r.loader.view(live("a"));
+        return [status, body?.picture.url, title];
+      };
+      assert.deepEqual(seen(), ["loading", undefined, to.title]);
+      assert.equal(r.urls.has(old), false, "the old picture is released");
+      if (fails) {
+        await r.answer("content a - r1", OFFLINE);
+        assert.deepEqual(seen(), ["error", undefined, to.title]);
+        r.loader.near("p1", live("a"), "near");
+        await settle();
+        assert.deepEqual(r.waiting(), [], "a tile coming near does not ask");
+        // Each later refresh asks once; the sentence stays until the content is whole.
+        for (const answer of [OFFLINE, {}]) {
+          r.loader.refresh();
+          await settle();
+          await r.answer("read a", to);
+          assert.deepEqual(r.waiting(), ["content a - r1"]);
+          assert.deepEqual(seen(), ["error", undefined, to.title]);
+          await r.answer("content a - r1", answer);
+          assert.deepEqual(r.waiting(), []);
+        }
+      } else await r.answer("content a - r1", {});
+      const [status, url] = seen();
+      assert.equal(status, "ready");
+      assert.deepEqual([...r.urls], [url]);
+    }
+});
+
+test("after a retry that failed, a tile coming near asks for nothing until the next refresh", async () => {
+  const r = rig();
+  r.loader.near("p1", live("a"), "near");
+  await settle();
+  await r.answer("read a", doc("a"));
+  await r.answer("content a - r1", OFFLINE);
+  for (let refresh = 0; refresh < 2; refresh += 1) {
+    r.loader.refresh();
+    await settle();
+    await r.answer("read a", doc("a"));
+    await r.answer("content a - r1", OFFLINE);
+    for (const id of ["p1", "p2"]) {
+      r.loader.near(id, live("a"), "near");
+      await settle();
+      assert.deepEqual(r.waiting(), [], `${id} coming near`);
+    }
+    assert.equal(r.loader.view(live("a")).status, "error");
+  }
+});
+
+test("Try again while a refresh already tries again: one request goes on, one picture is held", async () => {
+  const r = rig();
+  r.loader.near("p1", live("a"), "near");
+  await settle();
+  await r.answer("read a", doc("a"));
+  await r.answer("content a - r1", OFFLINE);
+  r.loader.refresh();
+  await settle();
+  await r.answer("read a", doc("a"));
+  r.loader.retry(live("a"));
+  await settle();
+  assert.equal(r.loader.view(live("a")).status, "loading");
+  assert.deepEqual(r.waiting(), ["content a - r1"]);
+  await r.answer("content a - r1", {});
+  assert.equal(r.loader.view(live("a")).status, "ready");
+  assert.equal(r.urls.size, 1);
+  // What is shown is not asked for again.
+  r.loader.refresh();
+  await settle();
+  await r.answer("read a", doc("a"));
+  assert.deepEqual(r.waiting(), []);
+});
+
+test("a refresh that joins a read still waiting for its turn tries a failed preview again", async () => {
+  const r = rig();
+  const story = doc("a", "r1", { kind: "story" });
+  r.loader.near("p1", live("a"), "near");
+  await settle();
+  await r.answer("read a", story);
+  await r.answer("content a - r1", OFFLINE);
+  r.loader.near("p2", live("a", "s1"), "near");
+  for (let i = 0; i < TILE_REQUESTS; i += 1)
+    r.loader.near(`x${i}`, live(`x${i}`), "near");
+  await settle();
+  // The refused scene has its source read once more; that read waits behind the six others.
+  await r.answer("content a s1 r1", REFUSED);
+  assert.ok(!r.waiting().includes("read a"));
+  r.loader.refresh({ assets: ["a"] });
+  await r.answer("read x0", OFFLINE);
+  await r.answer("read a", story);
+  assert.ok(r.waiting().includes("content a - r1"));
+  await r.answer("content a - r1", {});
+  assert.equal(r.loader.view(live("a")).status, "ready");
+});
+
 test("a new version that failed is not asked for again by a tile coming near", async () => {
   const r = rig();
   await shown(r, "a");

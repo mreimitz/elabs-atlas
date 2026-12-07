@@ -85,8 +85,10 @@ import {
 import {
   heightScale,
   nearestPointIndex,
+  referenceLabelSide,
   sheetHover,
   sheetXIndex,
+  xLabelCount,
   type ChartSheetModel,
   type SheetHover,
   type SheetHoverPanel,
@@ -332,9 +334,15 @@ function MarksUnder({ panel, xType, selected, onSelect }: MarksProps) {
   );
 }
 
+/** The x axis: as many labels as stand beside each other; a panel names the two ends. */
+function XLabels({ split }: { split: boolean }) {
+  const { innerWidth } = useChart();
+  return <XAxis tickCount={split ? 2 : xLabelCount(innerWidth)} />;
+}
+
 /** Over the data lines: the reference lines with their labels, and the notes. */
 function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
-  const { yScale, innerWidth } = useChart();
+  const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   const { beginDrag } = useContext(PlotContext);
   /** Pressing a reference line selects it and starts its drag. */
@@ -368,13 +376,14 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
     <g data-part="chart-marks-over" style={{ fontFamily: "inherit" }}>
       {panel.marks.referenceLines.map((line) => {
         const y = yScale(line.value) ?? 0;
+        const side = referenceLabelSide(line.labelSide, y, innerHeight);
         const on = isSelected(selected, "mark", line.id);
         return (
           <g
             key={line.id}
             data-part="chart-reference-line"
             data-mark={line.id}
-            data-label-side={line.labelSide}
+            data-label-side={side}
             data-value={line.value}
             {...markHandlers(line.id, onSelect)}
             onPointerDown={press(line.id, line.value)}
@@ -408,7 +417,7 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
               <HaloText
                 data-part="chart-reference-label"
                 x={innerWidth}
-                y={line.labelSide === "below" ? y + 14 : y - 5}
+                y={side === "below" ? y + 14 : y - 5}
                 textAnchor="end"
                 fontSize={11}
                 fontWeight={600}
@@ -713,7 +722,7 @@ function PanelChart({
           unit={plot.split ? undefined : (plot.unit ?? undefined)}
           unitOn="last"
         />
-        <XAxis tickCount={plot.split ? 2 : 6} />
+        <XLabels split={plot.split} />
         <EndDots panel={panel} xType={plot.x.type} />
         <HoverSurface model={model} panel={panel}>
           <MarksOver {...marks} />

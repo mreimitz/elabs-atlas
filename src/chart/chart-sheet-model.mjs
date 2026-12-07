@@ -18,6 +18,7 @@
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
  *   chart library's general drawing) or `none` (not drawable yet).
+ * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)` where labels fit in a drawing.
  * - `niceScale(low, high)` the value axis that holds a span (chart-value-scale.mjs).
  * - Hover, for the tooltip and the markers the panels share: `nearestPointIndex(positions, at)`
  *   the point a pointer snaps to, `formatSheetX(x, type)` an x value as a reader reads it,
@@ -114,6 +115,21 @@ export function sheetDrawMode(formId) {
   const form = chartForm(formId);
   if (form?.card && form.buildable) return "card";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
+}
+
+/** How many labels the x axis of a drawing this wide asks for: they do not run into each other. */
+export const xLabelCount = (width) =>
+  Math.max(2, Math.min(6, Math.floor(width / 60) || 0));
+
+/**
+ * The side of a reference line its label stands on, `y` from the top of a drawing `height` high:
+ * the side the model chose, or the other one where the label would leave the drawing.
+ */
+export function referenceLabelSide(side, y, height) {
+  const room = 16;
+  if (side === "below" && y + room > height) return "above";
+  if (side === "above" && y < room) return "below";
+  return side;
 }
 
 /** A shown text slot, filled; null when it is switched off, empty or not there. */

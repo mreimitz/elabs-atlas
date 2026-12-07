@@ -41,6 +41,32 @@ parts:
   - { id: chart, kind: chart, width: full }
 `;
 
+/** In the page: the dates and target labels of each panel that stand on each other. */
+export function labelsThatMeet(panels) {
+  return panels.flatMap((panel) => {
+    const labels = [
+      ...panel.querySelectorAll('span, [data-part="chart-reference-label"]'),
+    ]
+      .filter((node) =>
+        /^(?:[A-Z][a-z]{2} \d\d|Target .*)$/.test(node.textContent),
+      )
+      .map((node) => [node.textContent, node.getBoundingClientRect()])
+      .filter(([, box]) => box.width > 1);
+    return labels.flatMap(([text, a], index) =>
+      labels
+        .slice(index + 1)
+        .filter(
+          ([, b]) =>
+            a.left < b.right &&
+            b.left < a.right &&
+            a.top < b.bottom &&
+            b.top < a.bottom,
+        )
+        .map(([other]) => `${text} / ${other}`),
+    );
+  });
+}
+
 export async function runChartPlaceWalk(
   origin,
   {
@@ -293,4 +319,37 @@ export async function runChartPlaceWalk(
     },
   );
   await shot(author, "chart-place-long-bars");
+
+  // DG-558: on a phone the dates stand apart, and a target on the axis has its label above it.
+  const small = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Small charts ${stamp}`,
+    kind: "chart",
+    yaml: CHART_STARTERS["small-charts"],
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart with small charts`,
+    small.status === 201,
+    `${small.status} ${small.body?.code ?? ""}`,
+  );
+  const viewport = author.viewportSize();
+  await author.setViewportSize({ width: 390, height: 844 });
+  await author.goto(`${origin}/#m/doc/${small.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await verify(
+    `${who}: on a phone no label of a line chart runs into another`,
+    async () => {
+      const panels = page.locator('[data-part="chart-panel"]');
+      await expect(panels).toHaveCount(4, { timeout: 60000 });
+      await expect(panels.last().getByText("Dec 26")).toBeVisible();
+      await expect
+        .poll(() => panels.evaluateAll(labelsThatMeet), { timeout: 15000 })
+        .toEqual([]);
+    },
+  );
+  await shot(author, "chart-place-phone-labels");
+  if (viewport) await author.setViewportSize(viewport);
 }

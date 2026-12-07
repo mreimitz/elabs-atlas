@@ -29,6 +29,12 @@ export declare function sheetDrawMode(formId: string): SheetDrawMode;
 
 export type SheetScale = ValueScale;
 export { niceScale } from "./chart-value-scale.mjs";
+export declare function xLabelCount(width: number): number;
+export declare function referenceLabelSide(
+  side: "above" | "below",
+  y: number,
+  height: number,
+): "above" | "below";
 
 /** A text as shown, and the placeholders in it that have no value now. */
 export interface SheetText {

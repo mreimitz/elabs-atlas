@@ -14,6 +14,8 @@ import {
   formatSheetX,
   nearestPointIndex,
   niceScale,
+  referenceLabelSide,
+  xLabelCount,
   PANEL_MIN_WIDTH,
   PART_SPANS,
   referenceDifference,
@@ -530,6 +532,20 @@ test("a form the library draws is one chart, never panels", () => {
   assert.equal(model.plot.panels.length, 1);
   assert.equal(model.plot.panels[0].series.length, 6);
   assert.equal(model.headline.text, HEADLINE);
+});
+
+test("a narrow drawing asks for fewer x labels, a wide one for six at most", () => {
+  assert.deepEqual(
+    [0, 100, 200, 254, 311, 900].map(xLabelCount),
+    [2, 2, 3, 4, 5, 6],
+  );
+});
+
+test("a reference line's label changes sides where it would leave the drawing", () => {
+  assert.equal(referenceLabelSide("below", 50, 100), "below");
+  assert.equal(referenceLabelSide("below", 100, 100), "above", "on the axis");
+  assert.equal(referenceLabelSide("above", 50, 100), "above");
+  assert.equal(referenceLabelSide("above", 0, 100), "below", "at the top");
 });
 
 test("niceScale: both ends on a nice step, at most a handful of steps", () => {

@@ -505,6 +505,24 @@ is published with it, and `list` and `find` leave it out. `read` names the owner
   with `document_copy`, make the new or changed chart in the copy (`create` or `local-copy` with
   the copy's ID), place it there and call `proposal_submit` on the copy.
 
+## Manage a saved chart
+
+A library chart is managed like every other item, with the shared tools (`tools_enable` with
+`documents` and `diagrams` when they are not listed). Each takes the chart's `documentId`; an `etag`
+comes from your latest read or from the answer before.
+
+- **Rename:** `diagram_rename`. **Move:** `diagram_move` with `resourceType: "document"`, first the
+  preview, then `step: "commit"`.
+- **Share:** `asset_access_get`, then `asset_access_set` with the complete list of grants.
+- **Copy a published one to change it:** `document_copy`.
+- **Earlier versions:** `history_list`, `history_compare`, `history_restore`; `read` with
+  `revisionId` answers the text of one.
+- **Propose for approval:** `proposal_submit` with the revision you saved. After the first approval,
+  `write` with `reviewBasePublicationId` set to the chart's current `publicationId` and propose with
+  the same ID as `expectedPublicationId`.
+- **Trash and bring back:** `diagram_trash`, then `deleted_restore` with the etag it answered.
+- **Find it again:** `list`, `find`, or `activity` verb `recent` with `kind: "chart"`.
+
 ## Not possible yet
 
 - No live data, data connections, filters or refresh: new numbers are a new revision.

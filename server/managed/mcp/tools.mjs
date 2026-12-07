@@ -597,6 +597,13 @@ const DOCUMENT_LIKE = [
   "chart",
 ];
 const OPEN_KINDS = [...DOCUMENT_LIKE, "component"];
+/** What a refused proposal_submit names: the kind's text and its write tool (else diagram_write). */
+const SAVED_WITH = new Map([
+  [DOCUMENT_KIND, ["Markdown", "document_write"]],
+  [STORY_KIND, ["story", "story (verb write)"]],
+  ["whiteboard", ["whiteboard", "whiteboard (verb write)"]],
+  ["chart", ["chart", "chart (verb write)"]],
+]);
 export const PROPOSAL_KINDS = Object.freeze({
   "public-assets": OPEN_KINDS,
   "public-templates": OPEN_KINDS,
@@ -985,18 +992,16 @@ export function createManagedTools({
     const current = known(target?.publicationId)
       ? target.publicationId
       : undefined;
-    // DG-144: a Markdown document is saved with document_write, never
-    // diagram_write; DG-145: an Image asset is saved in Atlas, never through
-    // MCP. The kind comes from the target this person just read.
+    // The kind's own write tool (DG-144), from the target this person just
+    // read; DG-145: an Image asset is saved in Atlas, never through MCP.
     const image = target?.kind === IMAGE_KIND;
-    const save =
-      target?.kind === DOCUMENT_KIND
-        ? "the Markdown yourself with document_write"
-        : image
-          ? "the Image asset yourself in Atlas (MCP does not write one)"
-          : "the YAML yourself with diagram_write";
-    const saveAgain =
-      target?.kind === DOCUMENT_KIND ? "document_write" : "diagram_write";
+    const [what, saveAgain] = SAVED_WITH.get(target?.kind) ?? [
+      "YAML",
+      "diagram_write",
+    ];
+    const save = image
+      ? "the Image asset yourself in Atlas (MCP does not write one)"
+      : `the ${what} yourself with ${saveAgain}`;
     const issues = [];
     if (target && target.visibility !== "shared")
       issues.push(
@@ -2119,7 +2124,7 @@ export function createManagedTools({
       },
       title: "Rename diagram",
       description:
-        'Rename a diagram, component, template or Markdown document (kind "doc") under its etag, as the Rename… menu does. Only the name Atlas shows changes: the title inside its YAML or Markdown and its history stay as they are. Needs the right to save the document (anyone else: not-found). Returns the document and its new etag.',
+        'Rename a diagram, component, template, chart, whiteboard or Markdown document (kind "doc") under its etag, as the Rename… menu does. Only the name Atlas shows changes: the title inside its YAML or Markdown and its history stay as they are. Needs the right to save the document (anyone else: not-found). Returns the document and its new etag.',
       kind: "write",
       maxBodyBytes: withEnvelope(DOCUMENT_RENAME_BODY_BYTES),
       properties: {
@@ -2165,7 +2170,7 @@ export function createManagedTools({
       },
       title: "Move document or folder",
       description:
-        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. A Markdown document (kind "doc") moves like any other document.',
+        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. Charts, whiteboards and Markdown documents (kind "doc") move like any other document.',
       kind: "destructive",
       maxBodyBytes: withEnvelope(MOVE_BODY_BYTES),
       properties: {
@@ -2281,7 +2286,7 @@ export function createManagedTools({
       },
       title: "Delete diagram",
       description:
-        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes a Markdown document (kind "doc") too.',
+        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes charts, whiteboards and Markdown documents (kind "doc") too.',
       kind: "destructive",
       properties: { documentId: ids.document, etag: documentEtag },
       required: ["documentId", "etag"],
@@ -2531,7 +2536,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000001" },
       title: "Item access",
       description:
-        'Who has access to one diagram or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
+        'Who has access to one diagram, chart, whiteboard or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
       mapError: writeError,
       properties: { documentId: ids.document },
       required: ["documentId"],
@@ -2571,7 +2576,7 @@ export function createManagedTools({
       },
       title: "Share one item",
       description:
-        'Replace one diagram\'s or document\'s own complete grant list (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
+        'Replace the own complete grant list of one diagram, chart, whiteboard or document (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
       kind: "destructive",
       maxBodyBytes: withEnvelope(FOLDER_BODY_BYTES),
       properties: {
@@ -2725,7 +2730,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Revision history",
       description:
-        "One page of a document's saved revisions, newest first: metadata only (author, time, summary, validity). Read one with diagram_read and revisionId (an Image asset: history_snapshot).",
+        "One page of a document's saved revisions, newest first: metadata only (author, time, summary, validity). Read one with diagram_read and revisionId (a chart or whiteboard: its own tool's verb read with revisionId; an Image asset: history_snapshot).",
       properties: { documentId: ids.document, ...paging() },
       required: ["documentId"],
       run: async ({ actor, args }) => {
@@ -2759,7 +2764,7 @@ export function createManagedTools({
       },
       title: "Compare revisions",
       description:
-        'Exact YAML diff and structural changes between two revisions of one document. For a document of kind "doc" (Markdown): the exact text diff only (files before.md and after.md), with semanticStatus "unavailable".',
+        'Exact YAML diff and structural changes between two revisions of one document, a chart or whiteboard included. For a document of kind "doc" (Markdown): the exact text diff only (files before.md and after.md), with semanticStatus "unavailable".',
       properties: {
         documentId: ids.document,
         baseRevisionId: uuid("The older revision."),
@@ -2819,7 +2824,7 @@ export function createManagedTools({
       },
       title: "Restore revision",
       description:
-        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes a Markdown document (kind "doc") too.',
+        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes charts, whiteboards and Markdown documents (kind "doc") too.',
       kind: "write",
       maxBodyBytes: withEnvelope(HISTORY_RESTORE_BODY_BYTES),
       properties: {
@@ -2866,7 +2871,7 @@ export function createManagedTools({
       example: {},
       title: "Deleted documents",
       description:
-        "One page of deleted documents the person may restore; folderId narrows it to one folder.",
+        "One page of deleted documents of any kind (charts and whiteboards too) the person may restore; folderId narrows it to one folder.",
       properties: {
         folderId: uuid("Only documents deleted from this folder."),
         ...paging(),
@@ -2928,7 +2933,7 @@ export function createManagedTools({
       },
       title: "Restore deleted document",
       description:
-        'Restore a deleted document, with the same identity, history and folder, under its etag (from diagram_trash or deleted_get). Takes a Markdown document (kind "doc") too.',
+        'Restore a deleted document, with the same identity, history and folder, under its etag (from diagram_trash or deleted_get). Takes charts, whiteboards and Markdown documents (kind "doc") too.',
       kind: "write",
       maxBodyBytes: withEnvelope(DELETED_RESTORE_BODY_BYTES),
       properties: {
@@ -2972,7 +2977,7 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        "Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, expectedPublicationId null. After it, save the revision with diagram_write and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder whose proposalKinds (workspace_tree) contain the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\", saved with document_write) is proposed the same way; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\"), saved only in Atlas, is proposed the same way. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
+        "Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, expectedPublicationId null. After it, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder whose proposalKinds (workspace_tree) contain the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\", saved with document_write) is proposed the same way; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\"), saved only in Atlas, is proposed the same way. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {

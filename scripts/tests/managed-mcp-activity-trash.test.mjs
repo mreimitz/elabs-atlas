@@ -322,6 +322,12 @@ test("recent calls the view statistics adapter's recent as GET /me/recent does a
     ],
   ]);
   assert.equal(activity.mapErrorFor({ verb: "recent" }), domainError);
+  // Charts and whiteboards are found again like every other asset; images and
+  // story templates are never in the list (owner decision 2026-11-30).
+  for (const kind of ["chart", "whiteboard", "story", "doc", "diagram"])
+    assert.equal(valid(activity, { verb: "recent", kind }), true, kind);
+  for (const kind of ["image", "story-template"])
+    assert.equal(valid(activity, { verb: "recent", kind }), false, kind);
   // activity is not a read tool whose answer records an MCP view.
   assert.equal(
     viewedBy("activity", { verb: "recent" }, { items: [{ documentId: DOC }] }),

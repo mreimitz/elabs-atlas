@@ -79,6 +79,7 @@ async function chartWorld() {
   const docs = new Map();
   const revisions = new Map();
   const saves = [];
+  const bases = new Map();
   const creates = [];
   const localCopies = [];
   const tag = (revisionId) => `"ch-${revisionId.slice(-4)}"`;
@@ -124,7 +125,12 @@ async function chartWorld() {
     getRevision: async ({ actor, documentId, revisionId }) => {
       if (!readable(actor, documentId) || !revisions.has(revisionId))
         throw notFound();
-      return { id: revisionId, documentId, yaml: revisions.get(revisionId) };
+      return {
+        id: revisionId,
+        documentId,
+        yaml: revisions.get(revisionId),
+        reviewBasePublicationId: bases.get(revisionId) ?? null,
+      };
     },
     // The Public guard asks where a create goes: only PUBLIC_FOLDER is Public.
     getFolder: async ({ folderId }) => ({
@@ -164,6 +170,13 @@ async function chartWorld() {
       if (dryRun) return { dryRun: true, valid: true };
       saves.push(input.yaml);
       const revisionId = append(documentId, input.yaml);
+      // As the content service: an omitted base is the replaced revision's.
+      bases.set(
+        revisionId,
+        input.reviewBasePublicationId === undefined
+          ? (bases.get(head) ?? null)
+          : input.reviewBasePublicationId,
+      );
       return {
         value: { id: revisionId, documentId, yaml: input.yaml },
         etag: tag(revisionId),
@@ -264,6 +277,7 @@ async function chartWorld() {
     chart,
     first,
     saves,
+    bases,
     creates,
     localCopies,
     docs,
@@ -824,6 +838,44 @@ test("DG-554: write saves a valid text; a dry run and an unchanged text save not
   assert.equal(again.ok, true, JSON.stringify(again.value));
   assert.equal(again.value.replayed, true);
   assert.equal(saves.length, 2);
+});
+
+test("write passes the review base on: the same text on another base is a new revision, on the same base nothing", async () => {
+  const { call, chart, first, saves, bases, docs, tag } = await chartWorld();
+  const publication = ID(8001);
+  const write = (args) => {
+    const head = docs.get(chart).headRevisionId;
+    return call({
+      verb: "write",
+      documentId: chart,
+      etag: tag(head),
+      expectedRevisionId: head,
+      text: STARTER,
+      ...args,
+    });
+  };
+  // What a refused proposal_submit asks for: the chart as it is, on the
+  // current publication.
+  const rebased = await write({ reviewBasePublicationId: publication });
+  assert.equal(rebased.ok, true, JSON.stringify(rebased.value));
+  assert.equal(rebased.value.unchanged, undefined);
+  const second = docs.get(chart).headRevisionId;
+  assert.notEqual(second, first);
+  assert.deepEqual(saves, [STARTER]);
+  assert.equal(bases.get(second), publication);
+  for (const args of [{ reviewBasePublicationId: publication }, {}]) {
+    const same = await write(args);
+    assert.equal(same.ok, true, JSON.stringify(same.value));
+    assert.equal(same.value.unchanged, true);
+    assert.equal(same.value.revisionId, second);
+  }
+  assert.equal(saves.length, 1);
+  // Omitted with a changed text, the base is the replaced revision's.
+  const changed = await write({
+    text: STARTER.replace("label: Target", "label: Goal"),
+  });
+  assert.equal(changed.ok, true, JSON.stringify(changed.value));
+  assert.equal(bases.get(docs.get(chart).headRevisionId), publication);
 });
 
 test("DG-554: the diagram and Markdown tools refuse a chart, naming the chart tool", async () => {

@@ -532,6 +532,14 @@ export function chartTools({
     description:
       "write: true checks the whole save and writes nothing. Default false.",
   };
+  const reviewBasePublicationId = contractField(
+    "SaveRevision",
+    "reviewBasePublicationId",
+    {
+      description:
+        "write: the publication this revision is based on, as document_write takes it: the chart's current publicationId, so that proposal_submit takes the revision of a chart that was approved before. Omitted, the previous revision's base is kept.",
+    },
+  );
   const editLive = {
     type: "boolean",
     description: `write: ${EDIT_LIVE.save} create: ${EDIT_LIVE.create} write of a chart that belongs to a document, create with parentDocumentId, local-copy and move-to-library: ${EDIT_LIVE.live}`,
@@ -773,7 +781,7 @@ export function chartTools({
       },
       write: {
         hint: "write",
-        summary: `Save a new revision of a chart; every save stays in history. Needs the etag and head revision (expectedRevisionId) of your latest read: if someone saved in between it fails with precondition-failed or conflict naming the current revision, so read again. Exactly one of text (the whole chart) or operations (at most ${CHART_OPERATIONS_MAX}; comments and untouched lines stay). An operation that cannot be applied is invalid-request with operation {index, op, reason, message, diagnostics?}; an invalid chart is refused with validation-failed and its diagnostics; nothing is saved. dryRun checks either. A text equal to the replaced revision's saves nothing and returns {unchanged: true, revisionId}. Returns {revision (without text), etag, valid, diagnosticCount, diagnostics}.${PUBLIC_DESCRIBED.save} A chart that belongs to a Public document has no such copy and needs editLive: true.`,
+        summary: `Save a new revision of a chart; every save stays in history. Needs the etag and head revision (expectedRevisionId) of your latest read: if someone saved in between it fails with precondition-failed or conflict naming the current revision, so read again. Exactly one of text (the whole chart) or operations (at most ${CHART_OPERATIONS_MAX}; comments and untouched lines stay). An operation that cannot be applied is invalid-request with operation {index, op, reason, message, diagnostics?}; an invalid chart is refused with validation-failed and its diagnostics; nothing is saved. dryRun checks either. A text equal to the replaced revision's, on the same reviewBasePublicationId, saves nothing and returns {unchanged: true, revisionId}. Returns {revision (without text), etag, valid, diagnosticCount, diagnostics}.${PUBLIC_DESCRIBED.save} A chart that belongs to a Public document has no such copy and needs editLive: true.`,
         properties: {
           documentId,
           etag: chartEtag,
@@ -784,6 +792,7 @@ export function chartTools({
           ),
           text,
           operations,
+          reviewBasePublicationId,
           summary: contractField("SaveRevision", "summary", {
             description: "write: what changed, shown in history.",
           }),
@@ -819,15 +828,13 @@ export function chartTools({
             documentId: args.documentId,
           });
           if (found?.value?.kind !== KIND) throw new StoreError("not-found");
-          let head;
+          let base;
           try {
-            head = (
-              await reads.getRevision({
-                actor,
-                documentId: args.documentId,
-                revisionId: args.expectedRevisionId,
-              })
-            )?.yaml;
+            base = await reads.getRevision({
+              actor,
+              documentId: args.documentId,
+              revisionId: args.expectedRevisionId,
+            });
           } catch (error) {
             // The chart is readable but holds no such revision: a stale or invented
             // expectedRevisionId is the same conflict as a moved head, naming the live one.
@@ -837,10 +844,17 @@ export function chartTools({
               state.diagnosis = changedDiagnosis(current, found.etag);
             throw new StoreError("conflict");
           }
+          const head = base?.yaml;
           const yaml = args.text ?? applied(state, head ?? "", args.operations);
           checkSize(yaml);
           const local = loadChart(yaml).diagnostics;
-          const unchanged = yaml === head;
+          const rebased =
+            args.reviewBasePublicationId !== undefined &&
+            args.reviewBasePublicationId !==
+              (base?.reviewBasePublicationId ?? null);
+          // The same text on another base is a revision of its own: the one a
+          // refused proposal_submit asks for.
+          const unchanged = yaml === head && !rebased;
           let saved;
           try {
             saved = await writes.saveRevision({
@@ -851,6 +865,9 @@ export function chartTools({
                 yaml,
                 schemaVersion: assetKind(KIND).schemaVersion,
                 summary: args.summary ?? "",
+                ...(args.reviewBasePublicationId !== undefined
+                  ? { reviewBasePublicationId: args.reviewBasePublicationId }
+                  : {}),
               },
               ifMatch: args.etag,
               requestId: requestId ?? randomUUID(),

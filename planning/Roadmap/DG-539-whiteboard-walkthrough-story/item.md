@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T22:43:28Z"
 status: "planned"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ The walkthrough is how a board is presented and reused. Sharing one step model b
 
 ## Dependencies
 
-- [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md): steps and thumbnails must show placements and their placeholders.
+- [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md): steps and thumbnails must show placements and their placeholders.
 - [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md): a step may target a layout or cell; focus uses the shared cell geometry.
 - Removed 2026-12-05: [DG-291](/Roadmap/DG-291-present-mode/item.md). See Scope and the log.
 - Not a dependency but a neighbour: [DG-293](/Roadmap/DG-293-story-studio/item.md) (Story studio, blocked) owns map editing; if it lands first, the scene type is added to its chooser too.

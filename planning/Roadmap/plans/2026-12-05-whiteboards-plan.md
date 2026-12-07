@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "planned"
 ---
 
@@ -22,10 +22,10 @@ Research: [RS-40](../../Research/RS-40-atlas-whiteboards/topic.md), in particula
 | 1 | [DG-532](../DG-532-whiteboard-editor-study/item.md) Editor study and foundation decision | none | Versioned fixtures, the timing harness, a measured baseline on a named desktop and tablet, the editor foundation, fixed thresholds. | n/a |
 | 1 | [DG-533](../completed/DG-533-whiteboard-asset-kind/item.md) Whiteboard kind, source contract and lifecycle | none | Exact-YAML board with stable IDs, revisions, search, lifecycle, the scope grammar, the part-level reference edge and the opt-in MCP group. | in-item |
 | 2 | [DG-534](../completed/DG-534-whiteboard-canvas-editing/item.md) Canvas editing: objects, selection, undo and saves | DG-532, DG-533 | Objects, selection, groups, frames, connectors, undo and redo, the save loop with in-session recovery. | in-item |
-| 3 | [DG-545](../DG-545-whiteboard-precision-line-styles/item.md) Precision and line styles | DG-534 | Snapping, guides, exact dimensions, Clean and Sketch, patterns, Add connected item, Tidy selection. | in-item |
+| 3 | [DG-545](../completed/DG-545-whiteboard-precision-line-styles/item.md) Precision and line styles | DG-534 | Snapping, guides, exact dimensions, Clean and Sketch, patterns, Add connected item, Tidy selection. | in-item |
 | 3 | [DG-535](../DG-535-whiteboard-ink/item.md) Ink and Smart assist | DG-534 | Pen, brushes, width, colors, whole-stroke erase, Smart assist. | in-item |
 | 3 | [DG-536](../DG-536-whiteboard-media-clipboard-quick-actions/item.md) Images, clipboard and quick actions | DG-534 | Board-owned media, drops, paste, Paste as stickies, public image link import, quick actions. | in-item |
-| 3 | [DG-537](../DG-537-whiteboard-asset-placement/item.md) Governed asset placement | DG-534 | Picker, Explorer drops, readable tiles, live and approved, placeholders, placement edges. | in-item |
+| 3 | [DG-537](../completed/DG-537-whiteboard-asset-placement/item.md) Governed asset placement | DG-534 | Picker, Explorer drops, readable tiles, live and approved, placeholders, placement edges. | in-item |
 | 3 | [DG-538](../DG-538-whiteboard-layouts/item.md) Layout containers | DG-534 | Grid, Bento, Card, Card grid on one geometry model. | in-item |
 | 3 | [DG-541](../DG-541-whiteboard-review-recovery/item.md) Review and recovery | DG-534 | Scoped links, anchored comments, Used in for board scopes, durable recovery, compare, selective restore. | in-item |
 | 4 | [DG-539](../DG-539-whiteboard-walkthrough-story/item.md) Walkthrough and Story scene | DG-537, DG-538 | One walkthrough per board, native Story scene, thumbnails, Story PDF. | in-item |
@@ -54,7 +54,7 @@ DG-532 and DG-533 start in parallel. Six items can run in parallel once DG-534 l
 
 | Change | Evidence | Effect |
 | --- | --- | --- |
-| DG-534 split; [DG-545](../DG-545-whiteboard-precision-line-styles/item.md) is new | DG-534 carried seven milestones across two concerns: the object model with its save loop, and precision, styles and arrangement. Every level-3 item needs only the first. | Ink, media, placement, layouts and review start one item earlier; precision gets its own acceptance and craft review. |
+| DG-534 split; [DG-545](../completed/DG-545-whiteboard-precision-line-styles/item.md) is new | DG-534 carried seven milestones across two concerns: the object model with its save loop, and precision, styles and arrangement. Every level-3 item needs only the first. | Ink, media, placement, layouts and review start one item earlier; precision gets its own acceptance and craft review. |
 | DG-533 stays independent of DG-532 | The study chooses how the canvas is drawn; the stored format, IDs, revisions and access are the same for all three candidates. DG-533 now lists ten model invariants the study must respect (for example: geometry in board units, stable IDs, no renderer state in the source). | Both still start at once, with the coupling written down instead of assumed. |
 | DG-541 moved before DG-540 (`depends_on` DG-540 became DG-534) | Comments, scoped links, durable recovery, compare and restore use nothing from Stories or Documents. Used in reads the part-level edge defined in DG-533 and is proven with seeded edges. | Review and recovery arrive four levels earlier; DG-540 depends on DG-541 and carries the browser proof with a real Document consumer. |
 | DG-539 no longer depends on DG-291 (Present mode, active) | The scene adapter contract DG-539 needs shipped with DG-289 and is on main (`src/story-player/adapter.ts`). | Story reading, Explore, thumbnails and PDF are not blocked. The presenter-and-audience proof for a board scene is a milestone of DG-544, which waits for DG-291 (owner decision 2026-12-05). |

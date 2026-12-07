@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard editor study and foundation decision"
 description: "Prove on a named desktop and a named physical tablet, through the hosted app, that Atlas can deliver fast, precise and recoverable board editing, and record the editor foundation the later slices build on, with release thresholds set from the measured evidence."
 tags: ["roadmap", "DG-532"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "active"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
@@ -122,7 +122,7 @@ Proof needed: browser script and traces (desktop), real touch and pen (tablet, o
 
 ## Interaction specification
 
-The study implements the specification of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md) (states, keyboard map, pointer, touch and stylus rules) and of [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md) (snapping and guides) far enough to measure them, and reports where the chosen foundation cannot meet a line of either. It adds nothing of its own. A line it changes is changed in those items, with a log entry, before the foundation decision is recorded.
+The study implements the specification of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md) (states, keyboard map, pointer, touch and stylus rules) and of [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md) (snapping and guides) far enough to measure them, and reports where the chosen foundation cannot meet a line of either. It adds nothing of its own. A line it changes is changed in those items, with a log entry, before the foundation decision is recorded.
 
 ## Visual states
 

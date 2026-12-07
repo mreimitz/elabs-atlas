@@ -45,7 +45,6 @@
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
 * [Whiteboard ink and Smart assist](DG-535-whiteboard-ink/) - Browse whiteboard ink and smart assist.
 * [Whiteboard images, clipboard and quick actions](DG-536-whiteboard-media-clipboard-quick-actions/) - Browse whiteboard images, clipboard and quick actions.
-* [Whiteboard governed asset placement](DG-537-whiteboard-asset-placement/) - Browse whiteboard governed asset placement.
 * [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
 * [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
 * [Whiteboard scoped references in Documents](DG-540-whiteboard-document-embeds/) - Browse whiteboard scoped references in documents.
@@ -53,7 +52,6 @@
 * [Whiteboard copy and scoped export](DG-542-whiteboard-copy-export/) - Browse whiteboard copy and scoped export.
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
-* [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
 * [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.
 * [Start a design empty or as a copy of the published one](DG-548-design-start-empty-or-copy/) - Browse start a design empty or as a copy of the published one.
 * [Fonts as files in the theme](DG-549-theme-fonts/) - Browse fonts as files in the theme.

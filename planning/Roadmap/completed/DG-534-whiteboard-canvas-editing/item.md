@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard canvas editing: objects, selection, undo and saves"
 description: "Authors on desktop and tablet edit a board in the hosted editor: text, stickies, shapes, connectors, groups and named frames; universal resize; click, marquee and keyboard selection; undo and redo; and saves that survive failure, a stale revision, a lost acknowledgement and revoked access without losing or duplicating an edit. Precision, line styles and arrange commands follow in DG-545."
 tags: ["roadmap", "DG-534"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "done"
 depends_on: ["DG-532", "DG-533"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ This is the core of the first-release editor. The launch criteria make speed, pl
 - Undo and redo as one operation per command.
 - Save loop inside one editing session: local feedback, background saves, retry, the stale-save banner, the kept edit at session end, and a retry key on every save.
 - MCP object writes sharing the membership and geometry code.
-- Moved out on 2026-12-05 to [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md): snapping, guides, typed geometry, line styles, Add connected item and Tidy selection, and their MCP operations. This item moves and resizes freely with the plain 8-unit grid step on arrow keys and nothing else. Paste as stickies ships with the clipboard in [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md).
+- Moved out on 2026-12-05 to [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md): snapping, guides, typed geometry, line styles, Add connected item and Tidy selection, and their MCP operations. This item moves and resizes freely with the plain 8-unit grid step on arrow keys and nothing else. Paste as stickies ships with the clipboard in [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md).
 
 ### Boundary with review and recovery
 
@@ -147,7 +147,7 @@ Tokens: durations `--t-fast` (120 ms), `--t-base` (160 ms), `--t-slow` (200 ms) 
 | Stale | Banner title "Someone else saved this whiteboard while you were editing", body "Your changes are still here and are not saved. Compare the two versions, then keep yours or take theirs. Both stay in the history.", actions "Compare…", "Keep mine", "Use theirs" |
 | Read-only | No tool row; the shared "View only" plate among the bar's actions, as on every other asset; pan, zoom, outline and select-to-read stay |
 | Editing stopped | Banner "Editing stopped." with "You no longer have edit access to this whiteboard." and "Download a copy"; the canvas becomes read-only in place, nothing is discarded |
-| Restricted placeholder | Defined in [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md); this item renders any object it cannot draw as a neutral box with its ID in the outline, never drops it |
+| Restricted placeholder | Defined in [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md); this item renders any object it cannot draw as a neutral box with its ID in the outline, never drops it |
 
 **Focus order:** breadcrumb and title, tool row left to right, canvas (one tab stop), floating selection bar when a selection exists, right panel tabs, panel content, zoom control. Escape from any panel field returns focus to the canvas with the selection intact.
 
@@ -202,7 +202,7 @@ Letter keys do nothing while a text field has focus. E, P, L and `/` keep their 
 - Editor shell, Light and Dark, desktop and tablet: as described in [DG-532](/Roadmap/DG-532-whiteboard-editor-study/item.md) (mocks: editor-light, editor-dark, tablet-editor).
 - Multi-selection: one bounding box with handles and a count chip; marquee as a translucent rectangle in both themes (no mock; described above).
 - Save failure, stale and editing-stopped banners: the existing banner pattern above the canvas, full width of the canvas pane, never covering the tool row (no mock; the diagram editor's banners are the reference).
-- The tidy preview and line style control moved to [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md).
+- The tidy preview and line style control moved to [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md).
 
 ## Test / gate
 

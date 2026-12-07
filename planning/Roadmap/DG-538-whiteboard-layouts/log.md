@@ -2,7 +2,7 @@
 
 ## 2026-12-07
 
-* **Asset placement into a cell moves here from DG-537 (repo lead, 2026-12-07)**: `place` in `whiteboard write` gets `cell` in this item, because cells do not exist before it. Added as its own milestone. [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md) closes with placement at coordinates.
+* **Asset placement into a cell moves here from DG-537 (repo lead, 2026-12-07)**: `place` in `whiteboard write` gets `cell` in this item, because cells do not exist before it. Added as its own milestone. [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md) closes with placement at coordinates.
 
 ## 2026-12-05
 

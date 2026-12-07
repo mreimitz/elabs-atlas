@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T22:10:49Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "active"
 ---
 
@@ -79,7 +79,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `active`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
-* [DG-537-whiteboard-asset-placement](DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `active`
 * [DG-538-whiteboard-layouts](DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `planned`
 * [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`
@@ -87,7 +86,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
-* [DG-545-whiteboard-precision-line-styles](DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `active`
 * [DG-547-theme-package](DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `planned`
 * [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `planned`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
@@ -553,6 +551,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
+* [DG-537-whiteboard-asset-placement](completed/DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `done`
+* [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`

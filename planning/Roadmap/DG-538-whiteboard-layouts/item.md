@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-07T19:27:16Z"
+timestamp: "2026-12-07T22:43:28Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -116,7 +116,7 @@ Tokens, components, save states and the base keyboard map are those of [DG-534](
 - A full cell refuses a second object: the cell flashes its outline once over `--t-slow` and the status line says "This cell already has content."
 - Moving and resizing the layout moves its content in the same frame; nothing animates.
 
-**States:** read-only shows cells without outlines, handles or plus marks; an empty layout in a read-only board shows nothing but its card surfaces; loading content inside a cell uses the tile states of [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md).
+**States:** read-only shows cells without outlines, handles or plus marks; an empty layout in a read-only board shows nothing but its card surfaces; loading content inside a cell uses the tile states of [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md).
 
 **Touch:** track handles are 44 px targets; cell selection is tap, then tap again.
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-07T17:40:00Z"
+timestamp: "2026-12-07T22:43:28Z"
 status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -122,7 +122,7 @@ Tokens, components, save states and the base keyboard map are those of [DG-534](
 
 **Paste**
 
-- Mod+V: an image goes to the last pointer position on the canvas, or the viewport centre; text becomes one text object; an Atlas link is handed to [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md) when that item has landed and is pasted as text before.
+- Mod+V: an image goes to the last pointer position on the canvas, or the viewport centre; text becomes one text object; an Atlas link is handed to [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md) when that item has landed and is pasted as text before.
 - Mod+Shift+V or "Paste as stickies": ghost stickies appear at their final places with a bar "{n} notes" and the buttons "Cancel" and "Place"; Enter places, Escape cancels.
 - When the browser refuses clipboard reading, the dialog "Paste here" (mock: canvas-paste-fallback) opens: "Press ⌘V or use your device's Paste action. Atlas will place the content where you opened the menu.", with a field labelled "Paste text or an image here". After a paste the dialog closes and a chip confirms "1 image placed" (or "Text placed") for 3 seconds. The key name follows the platform.
 

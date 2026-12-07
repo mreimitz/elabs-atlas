@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-07T19:27:16Z"
-status: "active"
+timestamp: "2026-12-07T22:43:28Z"
+status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -21,15 +21,15 @@ Boards earn their place in Atlas by reusing governed content rather than screens
 
 ## Milestones
 
-- [ ] Add Atlas asset through the shared reference picker; Explorer drops and pasted Atlas links use the same governed insert path in board coordinates
-- [ ] Fixed-size placements load previews in visible batches with deduplicated source reads; layout stays stable when a preview or new source version arrives
+- [x] Add Atlas asset through the shared reference picker; Explorer drops and pasted Atlas links use the same governed insert path in board coordinates
+- [x] Fixed-size placements load previews in visible batches with deduplicated source reads; layout stays stable when a preview or new source version arrives
 - [x] Charts and single story scenes can be placed; a scene shows a flat picture of that scene, never a player
-- [ ] Live and approved resolution per placement; multiple placements and excerpts of one source
-- [ ] A reader without source access sees a placeholder, and no title, preview, search hit or MCP read reveals derived protected content
-- [ ] Open asset opens the source when the reader may; existing picker callers still work
+- [x] Live and approved resolution per placement; multiple placements and excerpts of one source
+- [x] A reader without source access sees a placeholder, and no title, preview, search hit or MCP read reveals derived protected content
+- [x] Open asset opens the source when the reader may; existing picker callers still work
 - [x] Placement edges recorded at save in the part-level reference table of DG-533, so that Used in can list them
-- [ ] MCP: place by asset and part ID at coordinates, live or approved; read returns placement resolution and access state
-- [ ] Craft review: a named reviewer checks tiles, loading, placeholder and the picker against the mocks in Light and Dark before READY
+- [x] MCP: place by asset and part ID at coordinates, live or approved; read returns placement resolution and access state
+- [x] Craft review: a named reviewer checks tiles, loading, placeholder and the picker against the mocks in Light and Dark before READY
 
 ## Scope
 

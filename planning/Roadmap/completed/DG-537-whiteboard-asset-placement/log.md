@@ -2,6 +2,9 @@
 
 ## 2026-12-07
 
+* **Second part proven**: On the tree of `7b555e1aed` (this part plus DG-545): the PostgreSQL suites `managed-whiteboard-placement` 15 of 15 (A5 and A12 included) and `managed-mcp` 34 of 34, and the walk step `whiteboardPlacementWalk` in 174 s, with the pasted link of A1 and the approved tile of A5. The four reference picker steps (A15) pass on `78943f456b`. The second part landed as `805e7ff617`.
+* **Pan timing (A16), met with a deviation**: Frame interval p95 16.7 ms (limit 20) over 1,786 intervals in five runs of 6 s on `b4a6646ebc`; largest gap 33.4 ms; load 6.15 at the start and 3.66 at the end. A first try with shorter gestures had too few samples in one run, with one gap of 233 ms whose cause is not known. Both runs started after all 20 previews were drawn, because the script waits for them. A pan while previews still arrive, as the row asks, was not measured. Product call: this does not hold the item; A3 shows that editing works and no tile moves while previews are held.
+* **Craft review finished**: The Whiteboards lead looked at the pictures of `whiteboardPlacementWalk` on `7cef5c544b` (green in 179 s): the picker, the loading tiles and the restricted tile in Light and Dark, chart tiles in Dark, and approved and latest tiles in Light. Light and Dark of the tiles without a card were looked at in the first part, the phone view on an earlier run. The milestone is met.
 * **Layout cells move to DG-538 (repo lead, 2026-12-07)**: Placing an asset into a layout cell over MCP is now a milestone of [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md), because cells do not exist before that item. The MCP milestone here names what is built: coordinates, live or approved, and the state in `read`.
 * **Pasted links and the version choice in the browser, built**: A pasted Atlas link places its item through the picker's insert path, and the quick menu has "Use approved version" and "Use latest version". Written but not run yet: the walk rows A1 (link) and A5 in `whiteboardPlacementWalk`. No milestone is ticked until they pass.
 * **Pasted links (product call)**: A paste with other text, or with one link that does not open for the author, stays text as a whole, with the same result whatever the reason. Links not read within 10 seconds are pasted as text. An answer that comes later than the author's next step takes neither the tool nor the selection. Links to history, a comparison, one story revision or print stay text.
@@ -28,6 +31,7 @@
 * **MCP placement (product call)**: `at` is the top-left corner. `part` is accepted only for a scene of a story the caller may read. A board saved before this item gets its placement edges at its next save.
 * **Before purge is switched on**: A placement edge blocks the purge of a trashed source (`server/managed/trash-purge.mjs`). Purge is off today; decide this before turning it on.
 * **Known limit**: One board read has no total limit on the work for 200 large sources. Measured once on a shared Mac with 200 sources: slowest call 515 ms, `whiteboard read` at most 197 ms per call.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-05
 

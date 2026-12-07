@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-07T19:04:03Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "current"
 ---
 
@@ -64,3 +64,35 @@ Completed 2026-12-07. Roadmap item: [DG-534](/Roadmap/completed/DG-534-whiteboar
 - `src/whiteboard/`
 - `src/managed/editing/`
 - `server/managed/whiteboard-operations.mjs`
+
+### DG-537 — Whiteboard governed asset placement
+
+Completed 2026-12-07. Roadmap item: [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md).
+
+**Shipped:** Charts, diagrams, documents, stories, single scenes and images stand on a whiteboard with their real content (58326ea926, 805e7ff617). People add them with the picker, by dragging from the Explorer or by pasting Atlas links, and choose the latest or the approved version per tile. A reader without access to a source sees a lock and never its name. MCP places assets at coordinates with either version (MCP 4.48.0). Proof: managed-whiteboard-placement 15 of 15, managed-mcp 34 of 34, whiteboardPlacementWalk and the four reference picker steps.
+
+**Planned vs delivered:** Content stands directly on the board, without a card, outline or title bar (owner decision 2026-12-07).; Placing into a layout cell over MCP moved to DG-538.; The pan was timed with all 20 previews drawn (frame interval p95 16.7 ms, limit 20, on a machine in use), not while they arrive.
+
+**Known gaps:** Not tested: a pan while previews arrive, WebKit, Firefox, real touch, and a screen reader.; Leaving the editor while a pasted link is read drops that paste; up to 20 links are read at once; a link to a scene of a linked section stays text.; An approved tile without content shows the source's current title; other small limits are listed in the item's log.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `server/managed/whiteboard-operations.mjs`
+
+### DG-545 — Whiteboard precision, line styles and arrange commands
+
+Completed 2026-12-07. Roadmap item: [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md).
+
+**Shipped:** Objects on a whiteboard snap to the grid, to other objects, to equal gaps and to reusable ruler guides; size and position can be typed; lines are clean or sketched and solid, dashed or dotted; a selection can be tidied with a preview, and a connected shape added in one step (cbe18b70c2). MCP does the same with the same calculations (MCP 4.51.0). Proof: whiteboardPrecisionWalk, managed-mcp 34 of 34, and a drag with visible guides at a frame interval p95 of 16.8 ms (limit 20, on a machine in use).
+
+**Planned vs delivered:** This item also built the floating selection bar, which DG-534 shipped without.; One MCP call names at most 2,000 objects in align, distribute and tidy operations.
+
+**Known gaps:** An Atlas version from before this item refuses a board whose source has guides; this limits a rollback.; Not tested: WebKit, Firefox, real touch and pen, and a screen reader. No fail-without-fix run is recorded for rows P11 and P12. The rulers cover the canvas's keyboard focus line on the left and top.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/spec/whiteboard-arrange.mjs`
+- `src/spec/whiteboard-line-style.mjs`
+- `src/spec/whiteboard-precision-edit.mjs`

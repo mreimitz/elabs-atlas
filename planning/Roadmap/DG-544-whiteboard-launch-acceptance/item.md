@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard launch acceptance"
 description: "Prove the first Whiteboard release on the integrated hosted build: user and MCP journeys, the 100-object and 500-object fixtures against the thresholds the study fixed, failed-save and retry recovery, keyboard, stylus, phone reading, both themes, scoped thumbnails, live versus approved behavior, and the paired first-use task study."
 tags: ["roadmap", "DG-544"]
-timestamp: "2026-12-06T19:28:42Z"
+timestamp: "2026-12-07T22:43:31Z"
 status: "planned"
 depends_on: ["DG-535", "DG-536", "DG-540", "DG-541", "DG-542", "DG-545", "DG-382", "DG-291"]
 mcp: "n/a: acceptance proof on the integrated build, no hosted capability"
@@ -41,7 +41,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 
 ## Dependencies
 
-- [DG-535](/Roadmap/DG-535-whiteboard-ink/item.md), [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md), [DG-545](/Roadmap/DG-545-whiteboard-precision-line-styles/item.md): the editing slices.
+- [DG-535](/Roadmap/DG-535-whiteboard-ink/item.md), [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md), [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md): the editing slices.
 - [DG-540](/Roadmap/DG-540-whiteboard-document-embeds/item.md): added 2026-12-05. It was reached through DG-541 before the order changed; it brings placement, layouts and the walkthrough with it.
 - [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md), [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md).
 - [DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md): hosted render proof.

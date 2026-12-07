@@ -330,7 +330,8 @@ export function ChartEditor(props: ChartEditorProps) {
     if (text === now.text) return;
     const loaded = loadChart(text);
     if (!loaded.chart) {
-      commit({ ...now, text, diagnostics: loaded.diagnostics }, false);
+      // Reported too: the page holds the typed text as unsaved and asks before it is dropped.
+      commit({ ...now, text, diagnostics: loaded.diagnostics }, true);
       return;
     }
     typedText.set(loaded.chart, text);

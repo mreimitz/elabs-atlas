@@ -51,6 +51,12 @@
  * figure back. A key entry highlights its series in every part and a second press ends it. In the
  * editor a new key figure shows the latest value of the next series; its value and series are
  * changed in the inspector. Done saves both, and after a reload the page draws the figure.
+ *
+ * Unfinished source: on a chart of the author's own, a line the chart format refuses is typed in
+ * the Source view. The page holds it as unsaved: reloading would ask, Done asks before it is
+ * dropped, and Keep editing keeps it. Nothing is saved until the line is put right; Done then
+ * saves it. A second refused line is given up with Discard changes, and the page draws the
+ * saved chart.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -392,6 +398,15 @@ export async function runChartEditWalk(
     folder,
   });
   await runLinked(origin, { author, who, api, check, verify, shot, folder });
+  await runUnfinishedSource(origin, {
+    author,
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+  });
 }
 
 /** Milestone 3: the encoding, a column option and a series' own settings, without text. */
@@ -1506,4 +1521,158 @@ async function runLinked(
     ),
   );
   if (viewport) await author.setViewportSize(viewport);
+}
+
+const UNFINISHED_COMMENT = "# Kept by the unfinished source walk.";
+/** A key the chart format does not have: well-formed YAML, but not a chart. */
+const REFUSED_LINE = "unfinished_line: 1";
+const FINISHED_LINE = "# The line the walk finished.";
+
+/** DG-555: text typed in the Source view is never dropped without a question. */
+async function runUnfinishedSource(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const typed = SETTINGS_CHART.replace(SETTINGS_COMMENT, UNFINISHED_COMMENT);
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart source ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: typed,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart to edit as text`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  const head = async () =>
+    (await api(author, "GET", `/api/v1/documents/${chartId}`)).body
+      ?.headRevisionId;
+  const headText = async () =>
+    String(
+      (
+        await api(
+          author,
+          "GET",
+          `/api/v1/documents/${chartId}/revisions/${await head()}`,
+        )
+      ).body?.yaml ?? "",
+    );
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const sheet = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"] [data-part="chart-sheet"]',
+  );
+  await expect(sheet).toBeVisible({ timeout: 60000 });
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const problems = editor.locator('[data-part="chart-source-problems"]');
+  const question = author.getByRole("alertdialog", {
+    name: "Leave editing and lose your latest changes?",
+  });
+  const code = editor
+    .locator('[data-part="chart-source-view"] .monaco-editor')
+    .first();
+  // Monaco's own input surface; the <textarea> beside it is read-only.
+  const input = code.locator(".native-edit-context");
+  /** Opens the Source view and writes a line of its own at the end of the text. */
+  const typeRefusedLine = async (before = "") => {
+    await toggle.click();
+    await author
+      .locator('[data-slot="chart-view-controls"] [data-chart-view="source"]')
+      .click();
+    // The text is drawn and the editor has the focus before a key is pressed.
+    await expect(code.locator(".view-lines")).toContainText("chart:", {
+      timeout: 30000,
+    });
+    await expect(async () => {
+      await input.focus();
+      await expect(code).toHaveClass(/\bfocused\b/, { timeout: 1000 });
+    }).toPass({ timeout: 30000 });
+    await author.keyboard.press(
+      process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End",
+    );
+    await author.keyboard.insertText(`${before}${REFUSED_LINE}`);
+    await expect(problems).toContainText("unfinished_line", {
+      timeout: 30000,
+    });
+  };
+  /** Whether closing or reloading the tab now would ask the browser's question. */
+  const unloadAsks = () =>
+    author.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+
+  await typeRefusedLine();
+  await shot(author, "chart-source-refused");
+  await verify(
+    `${who}: reloading with a source that is not a chart would ask first`,
+    () => expect.poll(unloadAsks, { timeout: 15000 }).toBe(true),
+  );
+  await toggle.click();
+  await verify(
+    `${who}: Done asks before it drops a source that is not a chart`,
+    async () => {
+      await expect(question).toBeVisible({ timeout: 30000 });
+      await expect(question).toContainText(
+        "a chart is saved only while it has no problems",
+      );
+    },
+  );
+  await shot(author, "chart-source-leave");
+  await question
+    .getByRole("button", { name: "Keep editing", exact: true })
+    .click();
+  await verify(`${who}: Keep editing keeps the typed line`, async () => {
+    await expect(question).toHaveCount(0);
+    await expect(editor.locator(".view-lines").first()).toContainText(
+      REFUSED_LINE,
+    );
+    await expect(problems).toContainText("unfinished_line");
+  });
+  check(
+    `${who}: nothing is saved while the source is not a chart`,
+    (await head()) === firstRevision,
+  );
+
+  // Put right, it saves.
+  await input.focus();
+  await author.keyboard.press("Shift+Home");
+  await author.keyboard.insertText(FINISHED_LINE);
+  await expect(problems).toHaveCount(0);
+  await toggle.click();
+  await verify(
+    `${who}: the source put right is saved with Done, comment included`,
+    async () => {
+      await expect(sheet).toBeVisible({ timeout: 60000 });
+      await expect
+        .poll(headText, { timeout: 30000 })
+        .toBe(`${typed}${FINISHED_LINE}`);
+    },
+  );
+  const finished = await head();
+
+  // Given up, the saved chart is back. The text now ends in the finished line.
+  await typeRefusedLine("\n");
+  await toggle.click();
+  await question
+    .getByRole("button", { name: "Discard changes", exact: true })
+    .click();
+  await verify(
+    `${who}: Discard changes draws the saved chart and saves nothing`,
+    async () => {
+      await expect(sheet).toBeVisible({ timeout: 60000 });
+      await expect.poll(unloadAsks, { timeout: 15000 }).toBe(false);
+      expect(await head()).toBe(finished);
+    },
+  );
 }

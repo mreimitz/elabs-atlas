@@ -17,6 +17,13 @@ type MonacoApi = Parameters<NonNullable<CodeEditorProps["onMount"]>>[1];
 /** Marker owner for `setModelMarkers`: replacing it replaces only these markers. */
 const MARKER_OWNER = "atlas-chart";
 
+/**
+ * As the YAML editor (editor-pane.tsx), no delayed highlight work, which ends in an uncaught
+ * "Canceled" when the view is left. Unlike it, Monaco keeps its own input surface: on the
+ * <textarea> one the first character typed over a selection was lost (seen in Chromium).
+ */
+const EDITOR_OPTIONS = { occurrencesHighlight: "off" } as const;
+
 export interface ChartSourceViewProps {
   text: string;
   /** The problems of `text`; empty when it is a valid chart. */
@@ -74,6 +81,7 @@ export function ChartSourceView({
           path="chart.yaml"
           language="yaml"
           height="100%"
+          options={EDITOR_OPTIONS}
           value={text}
           onChange={(value) => onText(value ?? "")}
           onMount={(editor, monacoApi) => {

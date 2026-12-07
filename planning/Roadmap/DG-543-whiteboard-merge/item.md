@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard merge and consolidation"
 description: "An authorized author merges one board into another in Atlas: a preview of transferred content and affected references, transfer with remapped IDs, updates of every active reference, and retirement of the source only when a transaction-time check finds no blocker; the process is resumable after partial completion."
 tags: ["roadmap", "DG-543"]
-timestamp: "2026-12-05T00:35:24Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-541", "DG-542"]
 mcp: "excluded: board consolidation runs only in Atlas, from preview through source retirement (owner 2026-12-04)"
@@ -117,7 +117,7 @@ Proof needed: unit (plan, map), DB (transfer, retirement, resumability, access),
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 No mock exists for this item.
 

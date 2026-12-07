@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard review and recovery"
 description: "Reviewers share or comment at a specific place on a board; authors check where a board's frames, layouts and steps are used before changing them, recover unsaved edits after a failed save, compare revisions visually and restore a deleted object or group without undoing newer work."
 tags: ["roadmap", "DG-541"]
-timestamp: "2026-12-06T08:38:12Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -32,12 +32,12 @@ Boards change while documents and Stories depend on them. Scoped review, impact 
 ## Scope
 
 - Scoped review links and anchored comments; Used in and readiness for board scopes; durable recovery; visual compare; selective restore; MCP equivalents.
-- **Order changed 2026-12-05.** This item depended on [DG-540](/Roadmap/DG-540-whiteboard-document-embeds/item.md) only because Used in needs consumers. Comments, scoped links, recovery, compare and restore need nothing from Stories or Documents. The part-level reference edge is defined in [DG-533](/Roadmap/completed/DG-533-whiteboard-asset-kind/item.md); this item reads it and proves Used in with edges seeded by the DB suite. Real consumers arrive as they are built: [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md) writes placement edges, [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md) Story scene edges, DG-540 Document embed edges, and DG-540 carries the browser proof that a real Document shows up. This item now depends on [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md) only and can run beside ink, media, placement and layouts.
+- **Order changed 2026-12-05.** This item depended on [DG-540](/Roadmap/DG-540-whiteboard-document-embeds/item.md) only because Used in needs consumers. Comments, scoped links, recovery, compare and restore need nothing from Stories or Documents. The part-level reference edge is defined in [DG-533](/Roadmap/completed/DG-533-whiteboard-asset-kind/item.md); this item reads it and proves Used in with edges seeded by the DB suite. Real consumers arrive as they are built: [DG-537](/Roadmap/DG-537-whiteboard-asset-placement/item.md) writes placement edges, [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md) Story scene edges, DG-540 Document embed edges, and DG-540 carries the browser proof that a real Document shows up. This item now depends on [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md) only and can run beside ink, media, placement and layouts.
 - **Recovery boundary** (table in DG-534): DG-534 keeps edits through failures while the tab stays open. This item adds what does not exist anywhere in Atlas today: a durable store of unsaved edits, and selective restore.
 
 ## Dependencies
 
-- [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md): objects, IDs, the save loop and its in-session recovery.
+- [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md): objects, IDs, the save loop and its in-session recovery.
 - Removed 2026-12-05: [DG-540](/Roadmap/DG-540-whiteboard-document-embeds/item.md), which now depends on this item instead.
 
 ## Affected interfaces
@@ -113,7 +113,7 @@ Proof needed: unit (restore, pending-edit store), walk steps `whiteboardReviewWa
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 No mock exists for this item. The states below are the specification; the craft reviewer's captures in both themes become the reference.
 

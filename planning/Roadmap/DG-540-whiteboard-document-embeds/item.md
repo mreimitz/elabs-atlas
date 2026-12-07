@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard scoped references in Documents"
 description: "Document authors embed a whole board, one walkthrough step or excerpt, or a named or drawn area, choose and edit the scope in the shared picker and figure settings, and resolve live or approved revisions with pins, in Web, Pages and PDF."
 tags: ["roadmap", "DG-540"]
-timestamp: "2026-12-05T00:31:01Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-539", "DG-541"]
 mcp: "in-item"
@@ -109,7 +109,7 @@ Proof needed: unit (directive), walk step `whiteboardEmbedWalk` (desktop and pho
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Scope page of the picker** (mock: embed-area-picker): after choosing a board in the dialog "Insert reference", a second page shows "Show in document" with three radio choices, "Whole board", "Walkthrough excerpt" and "Selected area".
 

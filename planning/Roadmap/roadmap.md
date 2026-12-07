@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T13:52:59Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-534-whiteboard-canvas-editing](DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `active`
 * [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `planned`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `planned`
 * [DG-537-whiteboard-asset-placement](DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `planned`
@@ -559,6 +558,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-526-add-node-chooser-target](completed/DG-526-add-node-chooser-target/item.md) — Element edit: Add node chooser leaves out the open diagram and its includers · `done`
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
+* [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`
 * [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`

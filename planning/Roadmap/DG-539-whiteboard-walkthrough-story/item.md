@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-05T00:38:24Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
@@ -118,7 +118,7 @@ Proof needed: unit (cameras, diagnostics, envelope), walk steps `whiteboardWalkt
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Walkthrough tab** (mock: walkthrough-editor): the right panel's second tab. A list of numbered step cards, each with its title and the target's kind underneath ("1 Current architecture" / "Frame"); the selected card has the accent border and its camera is outlined on the canvas with a 2 px accent rectangle and the step number at its top left. Under the list: "Step title" (text field), "Caption" (text area with a character count), "Save step", and the primary "Preview walkthrough". Above the list: "Add step" (enabled with a selection; otherwise its tooltip reads "Select something, or draw an area, to add a step.") and "Draw area".
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard copy and scoped export"
 description: "Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks."
 tags: ["roadmap", "DG-542"]
-timestamp: "2026-12-06T19:28:42Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-539"]
 mcp: "in-item"
@@ -122,7 +122,7 @@ Proof needed: unit (remap), walk step `whiteboardCopyExportWalk`, render checks,
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 No mock exists for this item.
 

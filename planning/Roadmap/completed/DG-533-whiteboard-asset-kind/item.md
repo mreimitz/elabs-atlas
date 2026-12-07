@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard asset kind, source contract and lifecycle"
 description: "Add a managed whiteboard kind: versioned exact YAML with stable object, frame, layout-cell and step IDs, server validation of geometry and references, revision preconditions, the ordinary lifecycle (create, find, search, move, tag, trash, restore, history, proposals, approval), and the shared scope and authorization contract every later slice uses; reachable through MCP core discovery and the opt-in whiteboard facade."
 tags: ["roadmap", "DG-533"]
-timestamp: "2026-12-06T08:38:12Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -30,7 +30,7 @@ A board must be a first-class governed asset before any editing, reuse or review
 
 - Dialect: a `whiteboard` source with ordered objects, connections, frames, layouts with cell IDs, saved overview and ordered steps; style tokens (line style, pattern, color roles); capacity limits for object count, reference fan-out and nesting.
 - Hosted kind: registration, creation in ordinary folders, blank and starter creation, exact-YAML revisions, `expectedRevisionId` and `etag` preconditions, history, proposals, approval, trash and restore.
-- Stale and repeated saves, as the server really behaves (checked 2026-12-05): a stale save is refused with 412 (If-Match) or 409 (`expectedRevisionId`), and the body is only `{error, code, requestId}`. The server returns neither the head nor the author's edits; the client keeps them. The first-pass wording "returns the author's recoverable edits" was wrong and is removed. A repeated save is answered from the `idempotency_results` ledger only when it carries a retry key; without one the retry gets 412. The whiteboard save therefore always carries a retry key ([DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md) for the browser, this item for MCP).
+- Stale and repeated saves, as the server really behaves (checked 2026-12-05): a stale save is refused with 412 (If-Match) or 409 (`expectedRevisionId`), and the body is only `{error, code, requestId}`. The server returns neither the head nor the author's edits; the client keeps them. The first-pass wording "returns the author's recoverable edits" was wrong and is removed. A repeated save is answered from the `idempotency_results` ledger only when it carries a retry key; without one the retry gets 412. The whiteboard save therefore always carries a retry key ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md) for the browser, this item for MCP).
 - Search and listings: title, tag and authored text indexed; permission-filtered results; picker eligibility.
 - Shared scope contract: one addressing scheme and one server-side check for board, frame, layout, step, named-area and drawn-area scopes, used by later slices for links, embeds, comments, exports and MCP; and the part-level reference edge those slices write (today `reference_edges` holds document-level edges only).
 - MCP: core `find` and `guide`; opt-in `whiteboards` group with the `whiteboard` facade (contract, read, create, validate, write) and a worked example in the guide.

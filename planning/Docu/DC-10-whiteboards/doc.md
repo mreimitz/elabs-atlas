@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-06T08:38:12Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "current"
 ---
 
@@ -44,3 +44,19 @@ Completed 2026-12-06. Roadmap item: [DG-533](/Roadmap/completed/DG-533-whiteboar
 - `src/spec/whiteboard-source.mjs`
 - `server/managed/whiteboard-operations.mjs`
 - `server/managed/mcp/whiteboard-tools.mjs`
+
+### DG-534 — Whiteboard canvas editing: objects, selection, undo and saves
+
+Completed 2026-12-07. Roadmap item: [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md).
+
+**Shipped:** Authors edit a whiteboard in the browser: text, stickies, shapes, connectors, groups and named frames; selection by click, marquee and keyboard; resize, order, undo and redo; and saves that survive a failure, a stale revision, a lost answer and revoked access. MCP writes the same objects through the whiteboard tool (MCP 4.41.0, API 1.73.0). Speed at 5431fb88b, highest p95: feedback 34.1 ms (limit 50), frame interval 16.8 ms (limit 20), cold open 1,023.6 ms for the editor and 939.5 ms for the view (limit 2,000).
+
+**Planned vs delivered:** Snapping, guides, typed geometry, line styles, Add connected item and Tidy selection moved to DG-545; Paste as stickies moved to DG-536.; The speed run was not on a quiet machine (load 5.0 to 10.5) and is not a baseline. It used a production build, one board (representative-v2, whose 20 placements are drawn as plain boxes at this commit), the light theme and headless Chromium. It is repeated on the release head, where placements show their content (DG-537).
+
+**Known gaps:** Not tested: WebKit, Firefox, text rendering on Windows and Linux, a real tablet with touch and pen, a screen reader, and a real input method.; Edits lost to a reload, a crash or a closed tab are not recovered, and objects cannot be compared or restored one by one (DG-541).; Limits of the save after a lost answer, and of very large ink boards, are listed in the item's log.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/managed/editing/`
+- `server/managed/whiteboard-operations.mjs`

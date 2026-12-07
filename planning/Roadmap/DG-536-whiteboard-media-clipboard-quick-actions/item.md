@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-07T08:10:00Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -37,7 +37,7 @@ Capture speed decides whether a board is used for real review work. Reusing the 
 
 ## Dependencies
 
-- [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md)
+- [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)
 
 ## Affected interfaces
 
@@ -110,7 +110,7 @@ Proof needed: unit (splitter), walk step `whiteboardMediaWalk` (desktop clipboar
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Quick menu** (mock: canvas-quick-menu): right-click, Shift+F10 or long-press opens a menu at the point with, in order: "Paste" (shortcut shown), "Paste as stickies", separator, "Sticky note", "Text", "Shape" (submenu), "Frame", separator, "Add Atlas asset", "Image" (submenu: "From file…", "From link…"). On a selection the object entries of DG-534 come first. Arrow keys move, Enter chooses, Escape closes and returns focus to the canvas. The menu opens over `--t-fast`.
 

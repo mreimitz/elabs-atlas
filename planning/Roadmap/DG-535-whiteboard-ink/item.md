@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard ink and Smart assist"
 description: "Authors draw on a board with pen and brushes, stroke width and theme colors, erase whole strokes, and use Smart assist to fit supported lines and shapes while the raw stroke stays recoverable, with stylus and pointer input on desktop and tablet."
 tags: ["roadmap", "DG-535"]
-timestamp: "2026-12-05T00:27:52Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ Basic pen support is an approved first-release capability, and tablet editing is
 
 ## Dependencies
 
-- [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md)
+- [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)
 
 ## Affected interfaces
 
@@ -107,7 +107,7 @@ Proof needed: unit (fit, simplification), walk step `whiteboardInkWalk`, DB and 
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Tools and keys:** D selects the pen (P is the shell's Present), Shift+D cycles brushes, X selects the eraser, 1 to 4 pick a width, Escape returns to Select. While the pen is active, a mouse or pen drag draws; two-finger touch still pans and zooms; one-finger touch draws only when no pen has been seen in this session.
 

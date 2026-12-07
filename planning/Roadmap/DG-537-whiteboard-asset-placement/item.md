@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-05T00:27:52Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ Boards earn their place in Atlas by reusing governed content rather than screens
 
 ## Dependencies
 
-- [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md)
+- [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)
 
 ## Affected interfaces
 
@@ -115,7 +115,7 @@ Proof needed: walk step `whiteboardPlacementWalk`, DB suite `managed-whiteboard-
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Picker** (mock: asset-picker): the shared dialog titled "Add Atlas asset" with the search field "Search Atlas assets…", a result list (name and a kind line), a preview pane on the right, "Cancel" and the primary "Place on board". Focus starts in the search field; arrow keys move in the list; Enter places; Escape closes. Loading, empty ("No assets match.") and error states are the picker's own.
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-05T00:27:52Z"
+timestamp: "2026-12-07T14:15:06Z"
 status: "planned"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -34,7 +34,7 @@ Layouts turn a loose board into a readable review artifact. A single geometry mo
 
 ## Dependencies
 
-- [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md)
+- [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)
 
 ## Affected interfaces
 
@@ -100,7 +100,7 @@ Proof needed: unit (geometry parity, limits), walk step `whiteboardLayoutWalk`, 
 
 ## Interaction specification
 
-Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
+Tokens, components, save states and the base keyboard map are those of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md); only what this item adds is written here. Every transition is instant under reduced motion.
 
 **Adding** (mock: layout-presets): the tool row's Layout button opens a menu with "Frame", a separator, then "Grid", "Bento grid", "Card", "Card grid", each with a small thumbnail of its cells. Choosing one arms the tool: a click places the preset at its default size, a drag draws its box. F stays the Frame key; G opens this menu.
 

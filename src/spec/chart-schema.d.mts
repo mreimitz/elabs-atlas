@@ -63,8 +63,10 @@ export type EmphasisRule =
 export type PartKind = "figure" | "chart" | "text";
 export type FigureWidth = "quarter" | "third" | "half";
 export type ChartPartWidth =
-  "quarter" | "third" | "half" | "two-thirds" | "full";
+  "quarter" | "third" | "half" | "two-thirds" | "three-quarters" | "full";
 export type PartWidth = ChartPartWidth;
+/** How tall a chart part is drawn (DG-562); absent: medium. */
+export type PartHeight = "short" | "medium" | "tall";
 /** The forms a chart part may draw instead of the chart's own (DG-562). */
 export type PartChartForm = "line" | "columns" | "bars";
 export type TextPartWidth = "third" | "half" | "full";
@@ -119,6 +121,7 @@ export declare const PART_DEFAULT_WIDTH: {
   readonly chart: ChartPartWidth;
   readonly text: TextPartWidth;
 };
+export declare const PART_HEIGHTS: readonly PartHeight[];
 export declare const PHONE_MODES: readonly PhoneMode[];
 export declare const TEXT_SLOTS: readonly TextSlot[];
 export declare const FRAME_SWITCHES: readonly FrameSwitch[];
@@ -129,6 +132,10 @@ export declare const SMALL_CHART_WIDTHS: readonly ChartPartWidth[];
 export declare const PART_CHART_FORMS: readonly PartChartForm[];
 /** The parts in rows of twelve columns, in reading order (DG-562). */
 export declare function partRows<T>(parts: readonly T[]): T[][];
+/** The height of a row of `partRows`; null for a row without a chart part (DG-562). */
+export declare function rowHeight(
+  row: readonly { kind: string; height?: PartHeight }[],
+): PartHeight | null;
 export declare function normalFrameText(text: unknown): FrameTexts;
 export declare function frameTextSource(
   text: FrameTexts,

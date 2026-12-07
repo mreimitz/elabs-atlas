@@ -41,9 +41,13 @@ import {
   FIGURE_VALUES,
   FRAME_TEXTS,
   PART_CHART_FORMS,
+  PART_HEIGHTS,
+  partRows,
+  rowHeight,
   type EmphasisRule,
   type FigureValue,
   type PartChartForm,
+  type PartHeight,
 } from "../spec/chart-schema.mjs";
 import { FRAME_TEXT_LABELS } from "./chart-frame.mjs";
 import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
@@ -58,6 +62,7 @@ import {
   computeChartValues,
   fillChartText,
 } from "../spec/chart-values.mjs";
+import { addRefusal, heightParts } from "./chart-arrange.mjs";
 import * as edits from "./chart-edit.mjs";
 import type {
   ChartEditResult,
@@ -104,6 +109,11 @@ export interface ChartInspectorProps {
   stepId: string | null;
   apply: ApplyEdit;
   onSelect: (selection: ChartSheetSelection | null) => void;
+  /**
+   * DG-562: the parts are added, moved and sized on the chart (`chart-editor-arrange.tsx`), so
+   * the same controls are not here too. Off where the chart has none: a narrow preview, cards.
+   */
+  arranging?: boolean;
 }
 
 /** A part of a drawn chart, or a card of a card chart. */
@@ -115,7 +125,7 @@ const partsOf = (chart: Chart) => chart.parts as AnyPart[];
 const FORM_LABELS = new Map(CHART_FORMS.map((form) => [form.id, form.label]));
 export const formLabel = (id: string) => FORM_LABELS.get(id) ?? id;
 
-const FIGURE_LABELS: Record<FigureValue, string> = {
+export const FIGURE_LABELS: Record<FigureValue, string> = {
   "below-count": "Count below the reference line",
   "lowest-last": "Lowest last value",
   "highest-last": "Highest last value",
@@ -141,14 +151,20 @@ const PLACEHOLDER_LABELS: Record<string, string> = {
   "gain.value": "Largest gain",
   "emphasis.name": "Emphasised series, name",
 };
-const WIDTH_LABELS: Record<PartWidth, string> = {
+export const WIDTH_LABELS: Record<PartWidth, string> = {
   quarter: "Quarter",
   third: "Third",
   half: "Half",
   "two-thirds": "Two thirds",
+  "three-quarters": "Three quarters",
   full: "Full",
 };
-const PART_LABELS = {
+export const HEIGHT_LABELS: Record<PartHeight, string> = {
+  short: "Short",
+  medium: "Medium",
+  tall: "Tall",
+};
+export const PART_LABELS = {
   figure: "Key figure",
   card: "Key-figure card",
   chart: "Chart",
@@ -571,7 +587,8 @@ function PartInspector({
   part,
   apply,
   onSelect,
-}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect"> & {
+  arranging,
+}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect" | "arranging"> & {
   part: AnyPart;
 }) {
   const set = (patch: edits.PartPatch, field: string) =>
@@ -631,6 +648,29 @@ function PartInspector({
           onChange={(width) => set({ width }, "width")}
         />
       </Setting>
+      {part.kind === "chart" && !isCardChart(chart) && !arranging ? (
+        <Setting name="Row height">
+          <Choices<PartHeight>
+            label="Row height"
+            value={
+              rowHeight(
+                partRows(chart.parts).find((row) =>
+                  row.some((item) => item.id === part.id),
+                ) ?? [],
+              ) ?? "medium"
+            }
+            options={PART_HEIGHTS.map((value) => ({
+              value,
+              label: HEIGHT_LABELS[value],
+            }))}
+            onChange={(height) =>
+              apply((now) =>
+                edits.setParts(now, heightParts(now.parts, part.id, height)),
+              )
+            }
+          />
+        </Setting>
+      ) : null}
       {part.kind !== "chart" ? (
         <Setting name="On a phone">
           <Choices
@@ -655,24 +695,28 @@ function PartInspector({
               }
         }
       >
-        <IconButton
-          label="Move earlier"
-          icon={<ArrowUp aria-hidden="true" />}
-          variant="ghost"
-          size="icon-sm"
-          disabled={index <= 0}
-          data-move="earlier"
-          onClick={() => apply((now) => edits.movePart(now, part.id, -1))}
-        />
-        <IconButton
-          label="Move later"
-          icon={<ArrowDown aria-hidden="true" />}
-          variant="ghost"
-          size="icon-sm"
-          disabled={index >= chart.parts.length - 1}
-          data-move="later"
-          onClick={() => apply((now) => edits.movePart(now, part.id, 1))}
-        />
+        {arranging ? null : (
+          <>
+            <IconButton
+              label="Move earlier"
+              icon={<ArrowUp aria-hidden="true" />}
+              variant="ghost"
+              size="icon-sm"
+              disabled={index <= 0}
+              data-move="earlier"
+              onClick={() => apply((now) => edits.movePart(now, part.id, -1))}
+            />
+            <IconButton
+              label="Move later"
+              icon={<ArrowDown aria-hidden="true" />}
+              variant="ghost"
+              size="icon-sm"
+              disabled={index >= chart.parts.length - 1}
+              data-move="later"
+              onClick={() => apply((now) => edits.movePart(now, part.id, 1))}
+            />
+          </>
+        )}
       </ActionRow>
     </>
   );
@@ -844,7 +888,7 @@ function StepInspector({
 // ---------------------------------------------------------------- the chart's settings
 
 const NO_PANELS = "__none__";
-const ADD_PARTS = [
+export const ADD_PARTS = [
   ["figure", "Key figure", "One number from the data, with its label"],
   ["text", "Short text", "A few sentences beside or under the chart"],
   ["chart", "Second chart", "The same data again, beside the first"],
@@ -864,15 +908,9 @@ type AddPartKind =
 function addPartEdit(kind: AddPartKind) {
   if (kind !== "small-chart") return (now: Chart) => edits.addPart(now, kind);
   return (now: Chart) => {
-    const taken = new Set(
-      now.parts.flatMap((part) =>
-        part.kind === "chart" && part.series ? [part.series] : [],
-      ),
-    );
-    const series = chartSeries(now).find((item) => !taken.has(item.key));
     return edits.addPart(now, "chart", {
       width: "third",
-      series: series?.key,
+      series: edits.smallChartSeries(now),
     });
   };
 }
@@ -886,7 +924,8 @@ function ChartSettings({
   chart,
   apply,
   onSelect,
-}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect">) {
+  arranging,
+}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect" | "arranging">) {
   const values = computeChartValues(chart);
   const textColumns = chart.data.columns.filter(
     (column) => column.type === "text",
@@ -1005,37 +1044,39 @@ function ChartSettings({
           ...parts.map((part) => PART_LABELS[part.kind]),
         ]}
         end={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={cards ? "Add a card" : "Add a part"}
-                data-add="part"
-              >
-                <Plus aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {(cards ? ADD_CARD_PARTS : ADD_PARTS).map(
-                ([kind, label, detail]) => (
-                  <DropdownMenuItem
-                    key={kind}
-                    data-add-part={kind}
-                    className="flex-col items-start gap-0.5"
-                    onSelect={() =>
-                      setPartRefusal(addAndSelect(addPartEdit(kind), "part"))
-                    }
-                  >
-                    <span>{label}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {detail}
-                    </span>
-                  </DropdownMenuItem>
-                ),
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          arranging ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={cards ? "Add a card" : "Add a part"}
+                  data-add="part"
+                >
+                  <Plus aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {(cards ? ADD_CARD_PARTS : ADD_PARTS).map(
+                  ([kind, label, detail]) => (
+                    <DropdownMenuItem
+                      key={kind}
+                      data-add-part={kind}
+                      className="flex-col items-start gap-0.5"
+                      onSelect={() =>
+                        setPartRefusal(addAndSelect(addPartEdit(kind), "part"))
+                      }
+                    >
+                      <span>{label}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {detail}
+                      </span>
+                    </DropdownMenuItem>
+                  ),
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
         }
       >
         <div className="flex flex-col">
@@ -1051,6 +1092,12 @@ function ChartSettings({
           ))}
         </div>
         <Refusal message={partRefusal} />
+        {arranging ? (
+          <p data-parts-hint="" className="m-0 text-xs text-muted-foreground">
+            {addRefusal(chart) ??
+              "Add, move and size the parts on the chart itself."}
+          </p>
+        ) : null}
       </Section>
 
       {cards ? null : (
@@ -1276,7 +1323,7 @@ function ChartSettings({
 
 /** The body of the inspector: the search field, then what the selection edits. */
 export function ChartInspector(props: ChartInspectorProps) {
-  const { chart, selection, stepId, apply, onSelect } = props;
+  const { chart, selection, stepId, apply, onSelect, arranging } = props;
   const [query, setQuery] = useState("");
   const searchId = useId();
   const mark =
@@ -1299,7 +1346,12 @@ export function ChartInspector(props: ChartInspectorProps) {
     body = stepId ? (
       <StepInspector chart={chart} stepId={stepId} apply={apply} />
     ) : (
-      <ChartSettings chart={chart} apply={apply} onSelect={onSelect} />
+      <ChartSettings
+        chart={chart}
+        apply={apply}
+        onSelect={onSelect}
+        arranging={arranging}
+      />
     );
   else if (selection.kind === "headline" || selection.kind === "subheader")
     body = (
@@ -1352,6 +1404,7 @@ export function ChartInspector(props: ChartInspectorProps) {
         part={part}
         apply={apply}
         onSelect={onSelect}
+        arranging={arranging}
       />
     );
   else if (seriesKey !== undefined)

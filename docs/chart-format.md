@@ -186,27 +186,63 @@ a chart written before these existed is written back unchanged.
 
 An ordered list of at most six parts, in at most three rows, with at least one `chart` part. Each
 part has an `id`. Parts fill a row of twelve columns in reading order (a quarter is 3, a third 4,
-a half 6, two thirds 8, full 12); a part that does not fit what is left of the row starts the
+a half 6, two thirds 8, three quarters 9, full 12); a part that does not fit what is left of the row starts the
 next one (`partRows` in `src/spec/chart-schema.mjs`). The quarter width makes four parts the most
 one row holds. A seventh part or a fourth row is `capacity-exceeded` (limits `parts` and
 `partRows`), with a message that says the work is then a document. A chart stored before the
 rows limit with more than three rows is still drawn for readers (`readChart`); its editor shows
 the problem and a save refuses the chart until it is fixed.
 
-| Kind     | Fields                                                                                                   | Defaults          |
-| -------- | -------------------------------------------------------------------------------------------------------- | ----------------- |
-| `figure` | `value`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                            | `quarter`, `show` |
-| `chart`  | `width?: quarter\|third\|half\|two-thirds\|full`, `form?: line\|columns\|bars`, `series?: <series name>` | `full`            |
-| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`                                                | `full`, `show`    |
+| Kind     | Fields                                                                                                                                                   | Defaults          |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `figure` | `value`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                                                                            | `quarter`, `show` |
+| `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>` | `full`            |
+| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`                                                                                                | `full`, `show`    |
 
 A `chart` part a quarter or a third wide is a small chart: drawn low, as one chart without
 panels. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
 (`bars`) instead of the chart's own form, and its `series` draws that one series only (an
 unknown series is `unknown-reference`). Without either, a chart part draws the whole chart.
 
+A chart part's `height` is `short` (two thirds of the usual height), `medium` (the usual height,
+the default) or `tall` (four thirds). Rows are not written, so a row has no height of its own: it
+is as tall as its tallest chart part (`rowHeight`), and every chart part in it is drawn at that
+height. A part without `height` is written back without it, so a chart from before the field
+existed stays unchanged; setting a row to medium in the editor removes the field. A figure or a text has no `height` (`unknown-prop`).
+
 A figure's `value` is one of `below-count`, `lowest-last`, `highest-last`, `average-last`,
 `largest-gain`. A text part may hold value placeholders. `phone: hide` leaves the part out on a
 phone-width layout.
+
+### Arranging
+
+While a chart is edited at its full width, its parts are arranged on the chart itself
+(`src/chart/chart-editor-arrange.tsx`; the rules are in `src/chart/chart-arrange.mjs`). Readers,
+placements, print, the narrow previews and card charts have none of these controls.
+
+| Control             | Pointer                                                    | Keyboard                                                                             |
+| ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Plus                | adds a part at that place; its menu lists only what fits   | Enter opens the menu                                                                 |
+| Handle above a part | drag: a line shows where the part lands; click: selects it | arrow keys choose a place, Enter moves it there, Escape leaves it, Delete removes it |
+| Divider in a row    | drag: snaps to the widths of the format                    | Left and Right, Home and End                                                         |
+| Lower edge of a row | drag: short, medium or tall                                | Up and Down, Home and End                                                            |
+
+A drag is one undo step, and Escape ends it without a change. A place is offered only when the
+part really lands there, every other part stays in its row and the chart stays within six parts
+in three rows. Where nothing more fits there is no plus, and the inspector's Parts section says
+why. What a landing changes besides the order:
+
+- The part keeps its width where it fits, else it takes the nearest width that does.
+- A part alone in its row makes room for the one that lands beside it.
+- A large chart left alone in its row, or dropped in a row of its own, becomes full width. A
+  small chart stays small.
+- Where the next row would flow up into the gap, a part is widened to keep the rows apart.
+
+A `height` belongs to its chart part and moves with it. Setting the height of a row writes it to
+every chart part of the row. A comment in the source above a part moves with the part.
+
+Where the controls are not on the chart (a narrow preview or a small window), the inspector
+offers adding, moving earlier or later and the row height instead.
 
 ### steps
 

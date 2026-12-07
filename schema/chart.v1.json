@@ -412,7 +412,14 @@
                     "const": "chart"
                   },
                   "width": {
-                    "enum": ["quarter", "third", "half", "two-thirds", "full"]
+                    "enum": [
+                      "quarter",
+                      "third",
+                      "half",
+                      "two-thirds",
+                      "three-quarters",
+                      "full"
+                    ]
                   },
                   "form": {
                     "enum": ["line", "columns", "bars"]
@@ -420,6 +427,9 @@
                   "series": {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "height": {
+                    "enum": ["short", "medium", "tall"]
                   }
                 }
               },

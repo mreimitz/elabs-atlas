@@ -3,6 +3,7 @@ import type {
   ColumnType,
   FigureValue,
   MarkShade,
+  PartWidth,
   PhoneMode,
   RangeAxis,
 } from "../spec/chart-schema.mjs";
@@ -13,6 +14,7 @@ import type {
   ChartDiagnostic,
   ChartEmphasis,
   ChartPanels,
+  ChartPart,
 } from "../spec/chart-source.mjs";
 
 /** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
@@ -30,7 +32,9 @@ export type FrameSwitch = "download" | "logo";
 export type MarkKind = "reference-line" | "range" | "note";
 /** `card` only in a key-figure card chart, which has no `figure` and no `chart` part. */
 export type PartKind = "figure" | "chart" | "text" | "card";
-export type PartWidth = "quarter" | "third" | "half" | "two-thirds" | "full";
+export type { PartWidth };
+/** The parts a plus can add to a drawn chart (DG-562). */
+export type NewPartKind = "figure" | "text" | "chart" | "small-chart";
 
 export interface MarkPatch {
   value?: number;
@@ -120,6 +124,19 @@ export declare function addPart(
    * default) and the one series it draws.
    */
   options?: { measure?: string; width?: PartWidth; series?: string },
+): ChartEditResult;
+/** A part of this kind the chart does not have yet, not added to it (DG-562). */
+export declare function newPart(
+  chart: Chart,
+  kind: NewPartKind,
+  width: PartWidth,
+): ChartPart;
+/** The first series no chart part draws alone yet (DG-562). */
+export declare function smallChartSeries(chart: Chart): string | undefined;
+/** The chart with this list of parts, as chart-arrange.mjs worked it out (DG-562). */
+export declare function setParts(
+  chart: Chart,
+  parts: readonly ChartPart[],
 ): ChartEditResult;
 export declare function removePart(chart: Chart, id: string): ChartEditResult;
 export declare function movePart(

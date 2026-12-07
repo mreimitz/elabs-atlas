@@ -158,10 +158,12 @@ Rules worth knowing:
   chart shows and means. It is read out before the numbers and never drawn, so it has no `show`.
   It takes the same placeholders. Write one whenever the chart has no headline.
 - `parts`: at most six in at most three rows, in reading order, with at least one `chart` part.
-  Parts fill rows of twelve columns (quarter 3, third 4, half 6, two-thirds 8, full 12); one that
-  does not fit starts the next row. A `chart` part takes `width: quarter|third|half|two-thirds|full`
-  (a quarter or a third is a small chart without panels), `form: line|columns|bars` to draw it
-  differently from the chart's own form, and `series: <series>` to draw that one series only;
+  Rows are not written: widths fill twelve columns (quarter 3, third 4, half 6, two-thirds 8,
+  three-quarters 9, full 12) and a part that does not fit starts the next row. A `chart` part takes
+  `width: quarter|third|half|two-thirds|three-quarters|full` (a quarter or a third is a small chart
+  without panels), `height: short|medium|tall` (a row is as tall as its tallest chart; leave it out
+  for medium), `form: line|columns|bars` to draw it differently from the chart's own form, and
+  `series: <series>` to draw that one series only;
   `figure` parts show a computed value (`below-count`, `lowest-last`, `highest-last`,
   `average-last`, `largest-gain`; `width: quarter|third|half`); `text` parts hold a short authored
   note (`width: third|half|full`). `phone: hide` leaves a part out on a phone.

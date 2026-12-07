@@ -13,6 +13,7 @@ import type {
   MarkShade,
   PanelOrder,
   PartChartForm,
+  PartHeight,
   PhoneMode,
   RangeAxis,
   TextPartWidth,
@@ -100,6 +101,8 @@ export type ChartPart =
       form?: PartChartForm;
       /** DG-562: the one series this part draws; absent: every series. */
       series?: string;
+      /** DG-562: how tall it is drawn; absent: medium. A row is as tall as its tallest chart. */
+      height?: PartHeight;
     }
   | {
       id: string;

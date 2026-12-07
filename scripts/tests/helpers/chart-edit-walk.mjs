@@ -36,12 +36,23 @@
  * off the count; the other check leads to the description for screen readers. Done saves one
  * revision that holds both texts and the author's comment. The reader's page has the description
  * for a screen reader, draws none of it, and has no entry to the checks.
+ *
+ * Arranging (DG-562 milestone 3): on a chart of the author's own, the plus at the end of the row
+ * adds a key figure there. Dragging the divider snaps it to a half each and one Undo takes the
+ * whole drag back; Escape during a drag changes nothing. Dragging the figure's handle shows the
+ * line above the chart and dropping moves it there; from the keyboard the arrow keys and Enter
+ * move it back. The lower edge is dragged to tall. Done saves one revision that holds the
+ * arrangement and keeps the author's comment on the chart part; after a reload the page draws
+ * it without any of the controls.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { partRows } from "../../../src/spec/chart-schema.mjs";
 import { loadChart } from "../../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 
+/** The comment above the chart part, which moves and stays with it. */
+const PART_COMMENT = "  # The main chart, kept by the chart arrange walk.";
 const SUBHEADER = "Share of orders delivered on time, by region and month.";
 // No colon: the subheader stays a plain YAML scalar.
 const NEW_SUBHEADER = "Orders delivered on time, edited in the chart editor.";
@@ -332,6 +343,15 @@ export async function runChartEditWalk(
     who,
     reader,
     readerWho,
+    api,
+    check,
+    verify,
+    shot,
+    folder,
+  });
+  await runArranging(origin, {
+    author,
+    who,
     api,
     check,
     verify,
@@ -1025,4 +1045,236 @@ async function runChecks(
       await expect(reader.locator('[data-part="chart-checks"]')).toHaveCount(0);
     },
   );
+}
+
+/**
+ * DG-562 milestone 3: the parts arranged on the chart with a real pointer (plus, divider, handle
+ * and the edge of a row), one Undo per drag, Escape, and the move repeated from the keyboard.
+ */
+async function runArranging(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const chartPart = "  - { id: chart, kind: chart, width: full }";
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart arrange ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: CHART_STARTERS["chart-only"].replace(
+      chartPart,
+      `${PART_COMMENT}\n${chartPart}`,
+    ),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart to arrange`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  // Wide enough for the sheet at its full width beside the sidebar and the inspector.
+  const viewport = author.viewportSize();
+  await author.setViewportSize({ width: 1680, height: 1000 });
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  const controls =
+    "[data-arrange-add], [data-arrange-move], [data-arrange-split], [data-arrange-height]";
+  await verify(`${who}: a chart that is read has no controls`, async () => {
+    await expect(view.locator('[data-part-id="chart"]')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(view.locator(controls)).toHaveCount(0);
+  });
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const undo = author.locator('[data-slot="chart-undo"]');
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+  const chart = editor.locator('[data-part-id="chart"]');
+  const figure = editor.locator('[data-part-id="figure"]');
+  const divider = editor.locator('[data-arrange-split="chart"]');
+  const handle = editor.locator('[data-arrange-move="figure"]');
+  const edge = editor.locator('[data-arrange-height="1"]');
+  const line = editor.locator("[data-arrange-line]");
+  const middle = async (locator) => {
+    const box = await locator.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  /** Presses on `locator` and moves the pointer to `to`, without letting go. */
+  const pull = async (locator, to) => {
+    const from = await middle(locator);
+    await author.mouse.move(from.x, from.y);
+    await author.mouse.down();
+    await author.mouse.move(to.x ?? from.x, to.y ?? from.y, { steps: 12 });
+  };
+
+  // The plus at the end of the row.
+  await verify(
+    `${who}: the chart has a plus at the end of its row`,
+    async () => {
+      await expect(chart).toBeVisible({ timeout: 60000 });
+      await chart.hover();
+      await expect(
+        editor.locator('[data-arrange-add="beside-0-1"]'),
+      ).toBeVisible();
+      // One entry per action: the inspector's Parts section has no Add menu beside it.
+      await expect(inspector.locator("[data-parts-hint]")).toBeVisible();
+    },
+  );
+  await editor.locator('[data-arrange-add="beside-0-1"]').click();
+  await author.locator('[data-arrange-kind="figure"]').click();
+  await verify(
+    `${who}: the key figure lands beside the chart, selected and with the focus on its handle`,
+    async () => {
+      await expect(figure).toBeVisible();
+      await expect(inspector).toHaveAttribute("data-selection", "part");
+      await expect(handle).toBeFocused();
+      await expect(divider).toHaveAttribute(
+        "aria-valuetext",
+        "Three quarters and quarter",
+      );
+    },
+  );
+
+  // The divider snaps; one Undo takes the whole drag back.
+  const half = async () => {
+    const left = await chart.boundingBox();
+    const right = await figure.boundingBox();
+    return { x: (left.x + right.x + right.width) / 2 };
+  };
+  await pull(divider, await half());
+  await author.mouse.up();
+  await verify(`${who}: the dragged divider snaps to a half each`, () =>
+    expect(divider).toHaveAttribute("aria-valuetext", "Half and half"),
+  );
+  await undo.click();
+  await verify(`${who}: one Undo takes the drag back`, async () => {
+    await expect(divider).toHaveAttribute(
+      "aria-valuetext",
+      "Three quarters and quarter",
+    );
+    await expect(figure).toBeVisible();
+  });
+  await pull(divider, await half());
+  await expect(divider).toHaveAttribute("aria-valuetext", "Half and half");
+  await author.keyboard.press("Escape");
+  await author.mouse.up();
+  await verify(
+    `${who}: Escape during a drag changes nothing and stays in the editor`,
+    () =>
+      expect(divider).toHaveAttribute(
+        "aria-valuetext",
+        "Three quarters and quarter",
+      ),
+  );
+
+  // The handle: the line shows where the figure will land.
+  const top = (await chart.boundingBox()).y;
+  await pull(handle, { x: (await middle(chart)).x, y: top - 6 });
+  await verify(
+    `${who}: a line above the row shows where the figure lands`,
+    () => expect(line).toHaveAttribute("data-arrange-line", "row-0"),
+  );
+  await shot(author, "chart-arrange-line");
+  await author.mouse.up();
+  await verify(`${who}: dropped, the figure is in a row above`, async () => {
+    await expect(line).toHaveCount(0);
+    await expect(divider).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const above = await figure.boundingBox();
+        const below = await chart.boundingBox();
+        return above.y + above.height <= below.y;
+      })
+      .toBe(true);
+  });
+
+  // The same move from the keyboard, back to the end of the chart's row.
+  await handle.focus();
+  await author.keyboard.press("ArrowDown");
+  await author.keyboard.press("ArrowDown");
+  await expect(line).toHaveAttribute("data-arrange-line", "beside-1-1");
+  await author.keyboard.press("Enter");
+  await verify(
+    `${who}: the arrow keys and Enter move the figure back, its handle keeps the focus`,
+    async () => {
+      await expect(divider).toHaveAttribute(
+        "aria-valuetext",
+        "Three quarters and quarter",
+      );
+      await expect(handle).toBeFocused();
+    },
+  );
+
+  // The lower edge of the row: one step is a third of its height.
+  const before = (await chart.boundingBox()).height;
+  await pull(edge, { y: (await middle(edge)).y + before / 3 });
+  await author.mouse.up();
+  await verify(`${who}: the dragged edge makes the row tall`, async () => {
+    await expect(edge).toHaveAttribute("aria-valuetext", "Tall");
+    await expect
+      .poll(async () => (await chart.boundingBox()).height)
+      .toBeGreaterThan(before + 40);
+  });
+  await shot(author, "chart-arranged");
+
+  await toggle.click();
+  await verify(
+    `${who}: the head revision holds the arrangement and the comment on the chart part`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            const saved = String(revision.body?.yaml ?? "");
+            const parts = loadChart(saved).chart?.parts ?? [];
+            const lines = saved.split("\n");
+            return {
+              rows: partRows(parts).map((row) =>
+                row.map((part) => `${part.id} ${part.width}`).join(", "),
+              ),
+              height: parts[0]?.height,
+              comment: /id: chart\b/.test(
+                lines[lines.indexOf(PART_COMMENT) + 1] ?? "",
+              ),
+            };
+          },
+          { timeout: 30000 },
+        )
+        .toEqual({
+          rows: ["chart three-quarters, figure quarter"],
+          height: "tall",
+          comment: true,
+        });
+    },
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(
+    `${who}: after a reload the page draws the arrangement without controls`,
+    async () => {
+      await expect(view.locator('[data-part-id="figure"]')).toBeVisible({
+        timeout: 60000,
+      });
+      await expect(view.locator(controls)).toHaveCount(0);
+    },
+  );
+  if (viewport) await author.setViewportSize(viewport);
 }

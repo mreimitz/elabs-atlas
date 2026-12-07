@@ -127,6 +127,7 @@ test("the named part widths are columns of twelve", () => {
     third: 4,
     half: 6,
     "two-thirds": 8,
+    "three-quarters": 9,
     full: 12,
   });
 });
@@ -191,6 +192,7 @@ test("a chart without parts is the chart alone", () => {
       small: false,
       form: "line",
       series: null,
+      height: "medium",
     });
     assert.deepEqual(rest, []);
     // The one chart part draws the sheet's own drawing.

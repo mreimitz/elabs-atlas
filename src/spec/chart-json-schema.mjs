@@ -26,6 +26,7 @@ import {
   FRAME_SWITCHES,
   PANEL_ORDERS,
   PART_CHART_FORMS,
+  PART_HEIGHTS,
   PART_WIDTHS,
   PHONE_MODES,
   RANGE_AXES,
@@ -242,6 +243,7 @@ const drawnChart = {
           part("chart", [], {
             form: { enum: [...PART_CHART_FORMS] },
             series: label,
+            height: { enum: [...PART_HEIGHTS] },
           }),
           part("text", ["text"], {
             text: words,

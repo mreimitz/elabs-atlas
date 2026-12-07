@@ -17,7 +17,9 @@
  *   no longer match the data are dropped (`repairChart`).
  *
  * A drawn chart holds one chart part or more (DG-562): `addPart(chart, "chart", { width, series })`
- * adds a second chart, or a small chart of one series, beside the first.
+ * adds a second chart, or a small chart of one series, beside the first. Arranging the parts on
+ * the chart (chart-arrange.mjs) works out a new list of parts; `setParts` makes it the chart's,
+ * and `newPart` gives the part a plus adds.
  *
  * A key-figure card chart (DG-562) takes the same edits where it has the thing: its name and
  * texts, its parts (`addPart` with `card` or `text`, `removePart`, `movePart`, `setPart`), its
@@ -451,6 +453,51 @@ export function setDesign(chart, path, value) {
 // ---------------------------------------------------------------- parts
 
 /**
+ * A part of `kind` the chart does not have yet, not added to it (DG-562): a figure shows the
+ * first value no figure shows yet, and a `small-chart` is a chart part that draws the first
+ * series no chart part draws alone yet.
+ */
+export function newPart(chart, kind, width) {
+  if (kind === "figure") {
+    const used = new Set(
+      chart.parts.filter((part) => part.kind === "figure").map((p) => p.value),
+    );
+    const value =
+      FIGURE_VALUES.find((name) => !used.has(name)) ?? "average-last";
+    const id = freeId(chart, "figure");
+    return { id, kind, value, width, phone: "show" };
+  }
+  if (kind === "text")
+    return {
+      id: freeId(chart, "text"),
+      kind,
+      text: "A short text beside the chart.",
+      width,
+      phone: "show",
+    };
+  const part = { id: freeId(chart, "chart"), kind: "chart", width };
+  if (kind === "small-chart") {
+    const series = smallChartSeries(chart);
+    if (series !== undefined) part.series = series;
+  }
+  return part;
+}
+
+/** The first series no chart part draws alone yet; undefined when each has its own. */
+export function smallChartSeries(chart) {
+  const taken = new Set(
+    chart.parts.flatMap((part) =>
+      part.kind === "chart" && part.series ? [part.series] : [],
+    ),
+  );
+  return chartSeries(chart).find((item) => !taken.has(item.key))?.key;
+}
+
+/** The chart with this list of parts (chart-arrange.mjs works it out). */
+export const setParts = (chart, parts) =>
+  finish({ ...clone(chart), parts: clone(parts) });
+
+/**
  * A new part. A figure takes the first value no figure shows yet and goes before the chart; a
  * text goes after the chart, which makes room beside it (two thirds and a third). A chart part
  * (DG-562) goes after the last chart part, `options.width` wide (half by default; a full-wide
@@ -462,34 +509,21 @@ export function addPart(chart, kind, options) {
   const next = clone(chart);
   const at = next.parts.findIndex((part) => part.kind === "chart");
   if (kind === "figure") {
-    const used = new Set(
-      chart.parts.filter((part) => part.kind === "figure").map((p) => p.value),
+    next.parts.splice(
+      Math.max(at, 0),
+      0,
+      newPart(chart, kind, PART_DEFAULT_WIDTH.figure),
     );
-    const value =
-      FIGURE_VALUES.find((name) => !used.has(name)) ?? "average-last";
-    next.parts.splice(Math.max(at, 0), 0, {
-      id: freeId(chart, "figure"),
-      kind,
-      value,
-      width: PART_DEFAULT_WIDTH.figure,
-      phone: "show",
-    });
   } else if (kind === "text") {
     if (at >= 0 && next.parts[at].width === "full")
       next.parts[at].width = "two-thirds";
-    next.parts.splice(at + 1, 0, {
-      id: freeId(chart, "text"),
-      kind,
-      text: "A short text beside the chart.",
-      width: "third",
-      phone: "show",
-    });
+    next.parts.splice(at + 1, 0, newPart(chart, kind, "third"));
   } else if (kind === "chart") {
     const width = options?.width ?? "half";
     const last = next.parts.findLastIndex((part) => part.kind === "chart");
     if (width === "half" && last >= 0 && next.parts[last].width === "full")
       next.parts[last].width = "half";
-    const part = { id: freeId(chart, "chart"), kind, width };
+    const part = newPart(chart, kind, width);
     if (options?.series) part.series = String(options.series);
     next.parts.splice(last + 1, 0, part);
   } else

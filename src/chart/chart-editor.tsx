@@ -80,6 +80,7 @@ import {
   settingName,
   useChartChecks,
 } from "./chart-editor-checks";
+import { ChartArrange } from "./chart-editor-arrange";
 import { ChartDataView } from "./chart-editor-data";
 import { RevealContext } from "./chart-editor-fields";
 import {
@@ -264,6 +265,9 @@ export function ChartEditor(props: ChartEditorProps) {
       ? wanted
       : fits(wanted === "full" ? "column" : "phone");
 
+  // DG-562: the chart drawn while a divider or the edge of a row is dragged on it.
+  const [draft, setDraft] = useState<Chart | null>(null);
+
   const commit = (next: EditorState, emit: boolean) => {
     stateRef.current = next;
     setState(next);
@@ -286,6 +290,9 @@ export function ChartEditor(props: ChartEditorProps) {
 
   const chart = state.history?.present ?? null;
   const broken = state.diagnostics.length > 0;
+  // DG-562: the parts are arranged on the chart, where it is drawn as laid out for a wide page.
+  const arranging =
+    chart !== null && !broken && !isCardChart(chart) && fits(width) === "full";
 
   const apply: ApplyEdit = (edit, key) => {
     const now = stateRef.current;
@@ -556,7 +563,7 @@ export function ChartEditor(props: ChartEditorProps) {
         style={{ filter: visionFilter(vision) }}
       >
         <ChartSheet
-          chart={chart}
+          chart={editable && arranging && draft ? draft : chart}
           stepId={editable ? liveStep : null}
           width={preview}
           className="w-full"
@@ -588,6 +595,18 @@ export function ChartEditor(props: ChartEditorProps) {
               : undefined
           }
           onMarkDragEnd={editable && !broken ? seal : undefined}
+          arrange={
+            editable && arranging ? (
+              <ChartArrange
+                chart={chart}
+                draft={draft}
+                onDraft={setDraft}
+                apply={apply}
+                seal={seal}
+                onSelect={select}
+              />
+            ) : undefined
+          }
         />
       </div>
     ) : null;
@@ -870,6 +889,7 @@ export function ChartEditor(props: ChartEditorProps) {
                         stepId={liveStep}
                         apply={apply}
                         onSelect={select}
+                        arranging={arranging}
                       />
                     </RevealContext.Provider>
                   )}

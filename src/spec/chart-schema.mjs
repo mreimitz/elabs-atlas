@@ -99,7 +99,15 @@ export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({
   figure: Object.freeze(["quarter", "third", "half"]),
   // DG-562: a chart part a quarter or a third wide is a small chart, drawn low.
-  chart: Object.freeze(["quarter", "third", "half", "two-thirds", "full"]),
+  // Three quarters is the width beside a quarter, so every split of a full row has a name.
+  chart: Object.freeze([
+    "quarter",
+    "third",
+    "half",
+    "two-thirds",
+    "three-quarters",
+    "full",
+  ]),
   text: Object.freeze(["third", "half", "full"]),
 });
 /**
@@ -111,6 +119,7 @@ export const PART_COLUMNS = Object.freeze({
   third: 4,
   half: 6,
   "two-thirds": 8,
+  "three-quarters": 9,
   full: 12,
 });
 /**
@@ -131,6 +140,11 @@ export const PART_DEFAULT_WIDTH = Object.freeze({
   chart: "full",
   text: "full",
 });
+/**
+ * How tall a chart part is drawn (DG-562), lowest first. Absent: medium, the height every chart
+ * had before. A row is as tall as its tallest chart part (`rowHeight`).
+ */
+export const PART_HEIGHTS = Object.freeze(["short", "medium", "tall"]);
 export const PHONE_MODES = Object.freeze(["show", "hide"]);
 /**
  * The written frame texts, in the order they are drawn (DG-562 adds the note under the parts
@@ -173,6 +187,17 @@ export function partRows(parts) {
     used += span;
   }
   return rows;
+}
+
+/**
+ * The height of one row of `partRows`: the tallest of its chart parts (one without a height is
+ * medium). Null for a row without a chart part, which is as tall as its texts.
+ */
+export function rowHeight(row) {
+  const heights = row
+    .filter((part) => part?.kind === "chart")
+    .map((part) => Math.max(PART_HEIGHTS.indexOf(part.height ?? "medium"), 0));
+  return heights.length > 0 ? PART_HEIGHTS[Math.max(...heights)] : null;
 }
 
 /**

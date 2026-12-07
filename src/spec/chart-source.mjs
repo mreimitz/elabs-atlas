@@ -41,8 +41,9 @@
  *   parts:                        # required; in reading order; at least one `chart`; at most 6,
  *                                 # filling at most 3 rows of 12 columns (`partRows`)
  *     - { id, kind: figure, value: <FIGURE_VALUES>, width?: quarter|third|half, phone?: show|hide }
- *     - { id, kind: chart, width?: quarter|third|half|two-thirds|full, form?: line|columns|bars,
- *         series?: <series> }       # a quarter or a third wide: a small chart
+ *     - { id, kind: chart, width?: quarter|third|half|two-thirds|three-quarters|full,
+ *         form?: line|columns|bars, series?: <series>, height?: short|medium|tall }
+ *         # a quarter or a third wide: a small chart; a row is as tall as its tallest chart
  *     - { id, kind: text, text, width?: third|half|full, phone?: show|hide }
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
@@ -105,6 +106,7 @@ import {
   PANEL_ORDERS,
   PART_CHART_FORMS,
   PART_DEFAULT_WIDTH,
+  PART_HEIGHTS,
   PART_KINDS,
   PART_WIDTHS,
   PHONE_MODES,
@@ -159,7 +161,7 @@ const PART_FIELDS = {
   ],
   chart: [
     ["id", "kind"],
-    ["width", "form", "series"],
+    ["width", "form", "series", "height"],
   ],
   text: [
     ["id", "kind", "text"],
@@ -921,6 +923,8 @@ function checkParts(report, parts, ids, drawn) {
       checkEnum(report, part.form, [...at, "form"], PART_CHART_FORMS);
     if (part.kind === "chart" && !isMissing(part.series))
       checkSeriesName(report, part.series, [...at, "series"], drawn);
+    if (part.kind === "chart" && !isMissing(part.height))
+      checkEnum(report, part.height, [...at, "height"], PART_HEIGHTS);
   }
   if (charts === 0)
     report.add(
@@ -1250,6 +1254,8 @@ export function normalizeChart(value) {
     if (part.kind === "chart" && !isMissing(part.form)) out.form = part.form;
     if (part.kind === "chart" && !isMissing(part.series))
       out.series = part.series;
+    if (part.kind === "chart" && !isMissing(part.height))
+      out.height = part.height;
     return out;
   });
   const steps = (value.steps ?? []).map((step) => {

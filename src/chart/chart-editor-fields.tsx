@@ -453,6 +453,7 @@ export function ActionRow({
   onRemove?: () => void;
   children?: ReactNode;
 }) {
+  if (!onRemove && !children) return null;
   return (
     <div className="flex items-center gap-1 border-t pt-3">
       {children}

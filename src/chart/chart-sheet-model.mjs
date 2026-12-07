@@ -12,7 +12,8 @@
  * - `partChart(chart, part)` the chart one chart part draws: its own form, its one series, and
  *   no panels when it is small or narrowed (DG-562).
  * - `SHEET_WIDTHS` the pixel width of each preview width; `PART_SPANS` the columns, of twelve,
- *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn.
+ *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn;
+ *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
  *   chart library's general drawing) or `none` (not drawable yet).
  * - `niceScale(low, high)` the value axis that holds a span: `{ domain, ticks }`.
@@ -30,6 +31,8 @@ import {
   PART_COLUMNS,
   SMALL_CHART_WIDTHS,
   chartForm,
+  partRows,
+  rowHeight,
 } from "../spec/chart-schema.mjs";
 import { designAxes, designSpec } from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
@@ -56,6 +59,9 @@ export const PART_SPANS = PART_COLUMNS;
 /** The narrowest a panel is drawn, in pixels; at most three panels sit in a row. */
 export const PANEL_MIN_WIDTH = 170;
 const PANEL_MAX_COLUMNS = 3;
+/** DG-562: a row a third lower or a third taller than medium, at every width of the sheet. */
+const HEIGHT_SCALE = Object.freeze({ short: 2 / 3, medium: 1, tall: 4 / 3 });
+export const heightScale = (height) => HEIGHT_SCALE[height] ?? 1;
 
 /**
  * The types the chart library's general drawing takes (`ChartType` of the chart package,
@@ -155,6 +161,12 @@ function layoutParts(chart, claim, drawn, width) {
     chart.parts.length > 0
       ? chart.parts
       : [{ id: "chart", kind: "chart", width: "full" }];
+  // DG-562: a chart is drawn as tall as its row, in the rows of the wide layout at every width.
+  const heights = new Map(
+    partRows(authored).flatMap((row) =>
+      row.map((part) => [part.id, rowHeight(row)]),
+    ),
+  );
   const parts = [];
   for (const part of authored) {
     if (width === "phone" && part.phone === "hide") continue;
@@ -196,6 +208,7 @@ function layoutParts(chart, claim, drawn, width) {
         small,
         form: part.form ?? chart.form,
         series: part.series ?? null,
+        height: heights.get(part.id),
       });
   }
   return parts;

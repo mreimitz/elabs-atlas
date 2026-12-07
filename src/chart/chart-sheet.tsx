@@ -14,7 +14,8 @@
  *
  * Editing (all optional, given by the chart editor): `onSelect` makes every thing a button;
  * `onEditText` lets a double click (or Enter on the selected text) edit a text in place, as
- * authored, with its placeholders; `onMarkValue` lets a reference line be dragged.
+ * authored, with its placeholders; `onMarkValue` lets a reference line be dragged; `arrange`
+ * puts the editor's plus, handles and dividers on the grid of the parts (DG-562).
  *
  * Accessibility: the sheet is a `figure` named by its filled headline; each panel is named by
  * its title and carries a text alternative; a selectable thing is a button; the emphasised
@@ -91,6 +92,11 @@ export interface ChartSheetProps {
   onMarkDragEnd?: (id: string) => void;
   /** The placement hides the headline and the subheader for this place only (DG-562). */
   hideHeading?: boolean;
+  /**
+   * DG-562: the chart editor's controls that arrange the parts (`chart-editor-arrange.tsx`),
+   * placed on the same grid as the parts. Only the editor gives them, at the full width.
+   */
+  arrange?: ReactNode;
   /** Drawn for paper (print, PDF): nothing animates and nothing follows the pointer. */
   paper?: boolean;
   className?: string;
@@ -194,6 +200,7 @@ function DrawnChartSheet({
   onMarkValue,
   onMarkDragEnd,
   hideHeading = false,
+  arrange,
   paper = false,
   className,
 }: ChartSheetProps) {
@@ -209,9 +216,14 @@ function DrawnChartSheet({
       if (part.kind === "chart")
         out.set(
           part.id,
-          part.view.plot === model.plot
+          part.view.plot === model.plot && part.height === "medium"
             ? model
-            : { ...model, form: part.view.form, plot: part.view.plot },
+            : {
+                ...model,
+                form: part.view.form,
+                plot: part.view.plot,
+                rowHeight: part.height,
+              },
         );
     return out;
   }, [model]);
@@ -327,7 +339,11 @@ function DrawnChartSheet({
       <SheetDescription text={model.description?.text} />
       <div
         data-part="chart-parts"
-        className="grid grid-cols-12"
+        className={
+          arrange
+            ? "group/arrange relative grid grid-cols-12"
+            : "grid grid-cols-12"
+        }
         style={{
           gap: "22px 24px",
           marginTop: model.headline || model.subheader ? 22 : 0,
@@ -435,6 +451,7 @@ function DrawnChartSheet({
             </div>
           ),
         )}
+        {arrange}
       </div>
       {model.note ? (
         <p data-part="chart-note" className="m-0 mt-4 text-sm leading-[21px]">

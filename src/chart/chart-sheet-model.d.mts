@@ -5,6 +5,8 @@ import type {
   EmphasisMode,
   FigureValue,
   MarkShade,
+  PartHeight,
+  PartWidth,
   RangeAxis,
 } from "../spec/chart-schema.mjs";
 import type { Chart, ChartCell } from "../spec/chart-source.mjs";
@@ -14,10 +16,10 @@ import type { LibraryInput } from "./chart-encoding.mjs";
 /** The preview widths of a sheet. */
 export type SheetWidth = "full" | "column" | "phone";
 export declare const SHEET_WIDTHS: Readonly<Record<SheetWidth, number>>;
-export declare const PART_SPANS: Readonly<
-  Record<"quarter" | "third" | "half" | "two-thirds" | "full", number>
->;
+export declare const PART_SPANS: Readonly<Record<PartWidth, number>>;
 export declare const PANEL_MIN_WIDTH: number;
+/** How much taller than medium a row height draws its charts (DG-562). */
+export declare function heightScale(height: PartHeight | undefined): number;
 
 /** `line`: the sheet's own drawing; `auto`: the library's general drawing; `none`: not yet. */
 export type SheetDrawMode = "line" | "auto" | "card" | "none";
@@ -61,6 +63,8 @@ export type SheetPart =
       form: string;
       /** The one series it draws; null for every series. */
       series: string | null;
+      /** The height of its row (DG-562). */
+      height: PartHeight;
       /** What this part draws (`partChart`); the sheet's own drawing when it draws the chart. */
       view: SheetDrawing;
     };
@@ -181,6 +185,8 @@ export interface ChartSheetModel {
   /** Every placeholder shown that has no value in the chart as authored. */
   unresolved: string[];
   parts: SheetPart[];
+  /** DG-562: of one chart part's model in the sheet, the height of its row; absent: medium. */
+  rowHeight?: PartHeight;
   plot: {
     /** One small chart per panel, or one chart. */
     split: boolean;

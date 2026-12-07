@@ -3,7 +3,9 @@
  * writes a chart afresh, so its comments, its key order and its quoting would be lost on the
  * first edit. `editChartText` changes only what the edit changed: a value set in place keeps the
  * comment beside it, a key the edit removed goes with its line, a new key is added at the end of
- * its map, and a list keeps its items (and their comments) up to the length it now has.
+ * its map, and a list keeps its items (and their comments) up to the length it now has. In a list
+ * whose items have IDs (parts, marks, steps) an item is known by its ID, so one that moves takes
+ * its comments with it.
  *
  * The result is checked: it must read back as the edited chart. When it does not (an anchor, a
  * merge key, a text that is not a chart), the fresh text of `serializeChart` is the answer, so the
@@ -54,6 +56,26 @@ function replaced(document, old, value) {
 }
 
 /**
+ * For a list whose items all have an ID: which item of the text each item of `after` was, -1 for
+ * a new one. Null when the items stay in their places, or have no IDs to go by.
+ */
+function listOrder(node, after) {
+  const ids = node.items.map((item) => (isMap(item) ? item.get("id") : null));
+  const known = (id) => typeof id === "string" && id !== "";
+  if (!ids.every(known) || new Set(ids).size !== ids.length) return null;
+  if (!after.every((item) => isPlainObject(item) && known(item.id)))
+    return null;
+  const from = after.map((item) => ids.indexOf(item.id));
+  const inPlace =
+    from.length === ids.length &&
+    from.every(
+      (was, at) =>
+        was === at || (was < 0 && !after.some((item) => item.id === ids[at])),
+    );
+  return inPlace ? null : from;
+}
+
+/**
  * `node` (the text's) brought to `after`, where `before` was the chart's value at the same
  * place before the edit. The node returned is `node` itself, changed in place, whenever it can
  * be; it is new only where its shape changes. `flow` says the node sits inside a flow list or
@@ -97,6 +119,24 @@ function merge(document, node, before, after, edits, flow = false) {
   }
   if (Array.isArray(after) && isSeq(node)) {
     const like = node.items[0];
+    const from = listOrder(node, after);
+    if (from) {
+      const was = [...node.items];
+      node.items = after.map((value, at) =>
+        from[at] < 0
+          ? freshNode(document, value, like)
+          : merge(
+              document,
+              was[from[at]],
+              Array.isArray(before) ? before[from[at]] : undefined,
+              value,
+              edits,
+              inner,
+            ),
+      );
+      edits.shaped = true;
+      return node;
+    }
     after.forEach((value, at) => {
       node.items[at] =
         at < node.items.length

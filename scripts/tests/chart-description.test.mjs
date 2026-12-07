@@ -118,6 +118,9 @@ after(() => server.close());
 const { ChartSheet } = await server.ssrLoadModule(
   `${root}src/chart/chart-sheet.tsx`,
 );
+// The sheet loads this one when a card chart is drawn, which took longer than `sheet` waits on a
+// busy machine. Loaded here, it is at hand.
+await server.ssrLoadModule(`${root}src/chart/chart-card-sheet.tsx`);
 const { act, createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ThemeProvider } = await import("@elabs-ai/components-tokens");

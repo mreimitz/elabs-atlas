@@ -294,6 +294,12 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-534: a board text's IDs and its highest retired ones, which server/managed/whiteboard-ids.mjs
   // shares with the browser (SHARED_SPEC_RUNTIME; imports the two whiteboard modules above only).
   "src/spec/whiteboard-ids.mjs",
+  // DG-545: the line style rules the whiteboard source reads (imports nothing), and the
+  // arrangement rules and edits the editor and the MCP whiteboard operations share
+  // (server/managed/whiteboard-operations.mjs; SHARED_SPEC_RUNTIME; whiteboard modules only).
+  "src/spec/whiteboard-line-style.mjs",
+  "src/spec/whiteboard-arrange.mjs",
+  "src/spec/whiteboard-precision-edit.mjs",
   // DG-554: the chart source format server/managed/content-compatibility.mjs checks every chart
   // save with, its constants, and the starters the hosted MCP chart facade's verb create offers
   // (SHARED_SPEC_RUNTIME; the source imports the constants and the runtime dependency yaml only).
@@ -1157,6 +1163,11 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-geometry.mjs",
   // DG-534: a board text's IDs, shared by the server and the browser's save loop.
   "src/spec/whiteboard-ids.mjs",
+  // DG-545: the line style rules the whiteboard source reads, and the arrangement rules and edits
+  // the MCP whiteboard operations share with the editor; they import whiteboard modules only.
+  "src/spec/whiteboard-line-style.mjs",
+  "src/spec/whiteboard-arrange.mjs",
+  "src/spec/whiteboard-precision-edit.mjs",
   // DG-554: the chart source format every chart save is checked with, its constants (the
   // source imports them and the runtime dependency yaml only), and the starters the MCP chart
   // facade's verb create offers. DG-562: the key-figure card reader, constants and starters
@@ -1539,6 +1550,8 @@ export function opsImportAllowed(file) {
       // the design splice it imports; both import the runtime dependency yaml only.
       "src/spec/whiteboard-source.mjs",
       "src/spec/design-splice.mjs",
+      // DG-545: the line style rules the whiteboard source reads (imports nothing).
+      "src/spec/whiteboard-line-style.mjs",
       // DG-534: a board text's IDs, which server/managed/whiteboard-ids.mjs reads, and the edit
       // commands, whose ID prefixes they use.
       "src/spec/whiteboard-ids.mjs",

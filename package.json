@@ -142,7 +142,8 @@
     "patchedDependencies": {
       "monaco-editor@0.55.1": "patches/monaco-editor@0.55.1.patch",
       "@xyflow/react@12.11.1": "patches/@xyflow__react@12.11.1.patch",
-      "@elabs-ai/components-editor@6.0.0": "patches/@elabs-ai__components-editor@6.0.0.patch"
+      "@elabs-ai/components-editor@6.0.0": "patches/@elabs-ai__components-editor@6.0.0.patch",
+      "@elabs-ai/components-charts@6.0.0": "patches/@elabs-ai__components-charts@6.0.0.patch"
     }
   }
 }

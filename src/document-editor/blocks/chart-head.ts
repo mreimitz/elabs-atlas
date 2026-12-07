@@ -13,6 +13,7 @@ import type {
   ChartSpec,
   ChartSpecAnnotation,
 } from "@elabs-ai/components-charts";
+import { stackDomain } from "../../chart/chart-value-scale.mjs";
 import {
   csvNumber,
   type BlockChartType,
@@ -696,5 +697,22 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
   if (Array.isArray(head.annotations))
     annotations.push(...(head.annotations as ChartSpecAnnotation[]));
   if (annotations.length) spec.annotations = annotations;
+  // Every stacked area is drawn as amounts on each other: its axis spans their sums, where the
+  // library would span the single values (chart-value-scale.mjs).
+  if (specType === "area" && spec.stacked)
+    spec.axes = {
+      ...spec.axes,
+      y: {
+        ...spec.axes?.y,
+        domain: stackDomain(
+          data.map((row) => seriesKeys.map((key) => row[key])),
+          annotations.flatMap((mark) =>
+            Object.entries(mark)
+              .filter(([key]) => ["y", "y1", "y2"].includes(key))
+              .map(([, value]) => value),
+          ),
+        ),
+      },
+    };
   return spec;
 }

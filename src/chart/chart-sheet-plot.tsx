@@ -950,6 +950,7 @@ function AutoDrawing({
         label: range.label || undefined,
       })),
     ];
+    const design: Pick<ChartSpec, "axes"> = model.form.design;
     return {
       // The drawing options first: what the chart format itself says always wins.
       ...model.form.design,
@@ -967,6 +968,19 @@ function AutoDrawing({
       series: library.series,
       // DG-562: the sheet writes one colour key for every part that shares the colours.
       ...(model.plot.linked ? { legend: false } : {}),
+      ...(panel.range
+        ? {
+            axes: {
+              ...design.axes,
+              y: {
+                ...design.axes?.y,
+                domain: panel.range,
+                // The range is worked out for a linear axis, the only one a stack can have.
+                scale: "linear" as const,
+              },
+            },
+          }
+        : {}),
       stacked: model.form.stacked || undefined,
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
@@ -1019,7 +1033,7 @@ function AutoDrawing({
     );
   };
   // A new encoding draws a new chart: the library keeps an axis across data changes.
-  const drawingKey = `${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
+  const drawingKey = `${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}|${panel.range?.join(":") ?? ""}`;
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (

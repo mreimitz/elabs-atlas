@@ -1,6 +1,6 @@
 /**
- * DG-562: a chart sheet mounted in the test DOM at a given width, so a test can read what the
- * chart library drew. The test DOM has no layout: every box reports the width asked for.
+ * DG-562: a chart sheet, or a chart block of a document, mounted in the test DOM at a given width,
+ * so a test can read what the chart library drew. The test DOM has no layout: every box reports the width asked for.
  */
 import assert from "node:assert/strict";
 import { after } from "node:test";
@@ -70,44 +70,81 @@ export function chartFrom(source) {
 /** Longer than the library lets bars grow: it writes the values on them only after that. */
 export const GROWN = 1500;
 
-/**
- * Mounts the sheet at a width, hands `read` the library's drawing in it, and takes it down.
- * `settle` is how long the drawing stands before it is read, in milliseconds.
- */
-export async function readDrawing(chart, width, read, settle = 60) {
+/** Mounts a drawing at a width, hands `read` the `found` element in it, and takes it down. */
+async function readMounted(element, found, name, width, read, settle) {
   measured = width;
   const host = document.createElement("div");
   document.body.append(host);
   const mounted = createRoot(host);
   try {
-    await act(async () =>
-      mounted.render(
-        h(
-          ThemeProvider,
-          null,
-          h(ChartSheet, {
-            chart,
-            stepId: null,
-            width: width < 480 ? "phone" : "full",
-          }),
-        ),
-      ),
-    );
+    await act(async () => mounted.render(h(ThemeProvider, null, element)));
     const pause = (time = 60) =>
       act(() => new Promise((done) => setTimeout(done, time)));
     for (let tries = 0; tries < 200; tries += 1) {
-      if (host.querySelector('[data-part="chart-auto"] svg')) break;
+      if (host.querySelector(`${found} svg`)) break;
       await pause();
     }
     await pause(settle);
-    const drawing = host.querySelector('[data-part="chart-auto"]');
-    assert.ok(drawing, `${chart.form} is drawn by the chart library`);
-    assert.ok(drawing.querySelector("svg"), `${chart.form} has a plot`);
+    const drawing = host.querySelector(found);
+    assert.ok(drawing, `${name} is drawn by the chart library`);
+    assert.ok(drawing.querySelector("svg"), `${name} has a plot`);
     return read(drawing);
   } finally {
     await act(async () => mounted.unmount());
     host.remove();
   }
+}
+
+/**
+ * Mounts the sheet at a width, hands `read` the library's drawing in it, and takes it down.
+ * `settle` is how long the drawing stands before it is read, in milliseconds.
+ */
+export const readDrawing = (chart, width, read, settle = 60) =>
+  readMounted(
+    h(ChartSheet, {
+      chart,
+      stepId: null,
+      width: width < 480 ? "phone" : "full",
+    }),
+    '[data-part="chart-auto"]',
+    chart.form,
+    width,
+    read,
+    settle,
+  );
+
+/** The same for a chart block written in a document: `{ type, head, csv, paper? }`. */
+export async function readBlock(block, width, read, settle = 60) {
+  const blocks = `${root}src/document-editor/blocks`;
+  const { chartSpecOf, readChartHead } = await server.ssrLoadModule(
+    `${blocks}/chart-head.ts`,
+  );
+  const { default: ChartSpecView } = await server.ssrLoadModule(
+    `${blocks}/chart-spec-view.tsx`,
+  );
+  const [header, ...rows] = block.csv
+    .split("\n")
+    .map((line) => line.split(","));
+  const head = readChartHead(block.head);
+  const spec = chartSpecOf({
+    type: block.type,
+    title: "Orders",
+    header,
+    rows,
+    head,
+  });
+  return readMounted(
+    h(
+      "div",
+      { "data-part": "chart-block" },
+      h(ChartSpecView, { spec, head, paper: block.paper }),
+    ),
+    '[data-part="chart-block"]',
+    block.type,
+    width,
+    read,
+    settle,
+  );
 }
 
 const WHOLE_NUMBER = /^\d+$/;

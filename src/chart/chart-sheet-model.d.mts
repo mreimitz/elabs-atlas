@@ -1,4 +1,5 @@
 /** Types of chart-sheet-model.mjs: what a chart sheet draws (DG-555). */
+import type { ValueScale } from "./chart-value-scale.mjs";
 import type {
   ChartPlaceholder,
   ColumnType,
@@ -26,11 +27,8 @@ export declare function heightScale(height: PartHeight | undefined): number;
 export type SheetDrawMode = "line" | "auto" | "card" | "none";
 export declare function sheetDrawMode(formId: string): SheetDrawMode;
 
-export interface SheetScale {
-  domain: [number, number];
-  ticks: number[];
-}
-export declare function niceScale(low: number, high: number): SheetScale;
+export type SheetScale = ValueScale;
+export { niceScale } from "./chart-value-scale.mjs";
 
 /** A text as shown, and the placeholders in it that have no value now. */
 export interface SheetText {
@@ -136,6 +134,8 @@ export interface SheetPanel {
    * (chart-encoding.mjs); null for a panel the sheet draws itself.
    */
   library: LibraryInput | null;
+  /** The value range the sheet sets for a stacked area; null where the library chooses it. */
+  range: [number, number] | null;
   marks: {
     referenceLines: SheetReferenceLine[];
     ranges: SheetRange[];

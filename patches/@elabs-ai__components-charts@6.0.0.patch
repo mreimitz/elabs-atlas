@@ -1,0 +1,20 @@
+diff --git a/dist/chunk-26XR66QS.js b/dist/chunk-26XR66QS.js
+index edee5251cb9ef179e09087022f8751ca5b16596a..e46b3da56aafd4d321d1e657e4d5077a224837d2 100644
+--- a/dist/chunk-26XR66QS.js
++++ b/dist/chunk-26XR66QS.js
+@@ -205,8 +205,14 @@ function Area(rawProps) {
+   const stackScale = useMemo(() => {
+     if (!stackBands || stackBands.size === 0) return void 0;
+     const [min, max] = areaStackExtent(stackBands);
++    // Atlas patch: a stack on the zero line is drawn on the chart's own value axis when that axis
++    // spans it (`axes.y.domain`), so the bands agree with the axis, the grid and the marks.
++    if (stackConfig?.offset === "none") {
++      const [low, high] = yScale.domain();
++      if (Math.min(low, high) <= min && Math.max(low, high) >= max) return yScale;
++    }
+     return scaleLinear({ domain: [min, max], range: [innerHeight, 0] });
+-  }, [stackBands, innerHeight]);
++  }, [stackBands, stackConfig, yScale, innerHeight]);
+   const isStacked = Boolean(stackConfig && ownBand && stackScale);
+   const gradientToOpacity = resolveGradientToOpacity(gradientToOpacityProp, isStacked, fillOpacity);
+   const seamOwnsEdge = resolveSeamOwnsEdge(isStacked, stackConfig?.seams);

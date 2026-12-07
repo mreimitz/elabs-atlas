@@ -18,7 +18,7 @@
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
  *   chart library's general drawing) or `none` (not drawable yet).
- * - `niceScale(low, high)` the value axis that holds a span: `{ domain, ticks }`.
+ * - `niceScale(low, high)` the value axis that holds a span (chart-value-scale.mjs).
  * - Hover, for the tooltip and the markers the panels share: `nearestPointIndex(positions, at)`
  *   the point a pointer snaps to, `formatSheetX(x, type)` an x value as a reader reads it,
  *   `referenceDifference(value, line, decimals)` a value against a reference line, and
@@ -38,9 +38,14 @@ import {
   partRows,
   rowHeight,
 } from "../spec/chart-schema.mjs";
-import { designAxes, designSpec } from "./chart-design-options.mjs";
+import {
+  designAxes,
+  designColumnField,
+  designSpec,
+} from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
+import { niceScale, stackDomain } from "./chart-value-scale.mjs";
 import {
   chartFigure,
   chartPanels,
@@ -52,6 +57,8 @@ import {
   formatChartX,
   resolveChartState,
 } from "../spec/chart-values.mjs";
+
+export { niceScale };
 
 /** The width of the sheet, in pixels, at each preview width. */
 export const SHEET_WIDTHS = Object.freeze({
@@ -106,39 +113,6 @@ export function sheetDrawMode(formId) {
   const form = chartForm(formId);
   if (form?.card && form.buildable) return "card";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
-}
-
-/** The smallest of 1, 2, 2.5, 5 times a power of ten that is at least `raw`. */
-function niceStep(raw) {
-  const power = 10 ** Math.floor(Math.log10(raw));
-  for (const factor of [1, 2, 2.5, 5, 10])
-    if (factor * power >= raw * (1 - 1e-9)) return factor * power;
-  return 10 * power;
-}
-
-/** A number freed of the binary noise a multiplication by a decimal step leaves. */
-const clean = (number) => Number(number.toPrecision(12));
-
-/**
- * The value axis that holds `low` to `high`: both ends on a nice step, at most four steps
- * apart where the span allows it. A flat span gets one unit of room on each side.
- */
-export function niceScale(low, high) {
-  if (!Number.isFinite(low) || !Number.isFinite(high))
-    return { domain: [0, 1], ticks: [0, 1] };
-  if (low > high) [low, high] = [high, low];
-  if (low === high) {
-    const room = Math.abs(low) > 0 ? niceStep(Math.abs(low) / 10) : 1;
-    low -= room;
-    high += room;
-  }
-  const step = niceStep((high - low) / 4);
-  const from = clean(Math.floor(low / step + 1e-9) * step);
-  const to = clean(Math.ceil(high / step - 1e-9) * step);
-  const ticks = [];
-  for (let index = 0; clean(from + index * step) <= to; index += 1)
-    ticks.push(clean(from + index * step));
-  return { domain: [from, to], ticks };
 }
 
 /** A shown text slot, filled; null when it is switched off, empty or not there. */
@@ -323,6 +297,28 @@ function extent(numbers) {
 }
 
 /**
+ * The value range of a stacked area: its sums, the marks and the compared column. Null for every
+ * other form, where the library chooses.
+ */
+function stackRange(chart, series, marks) {
+  if (chart.form !== "stacked-area") return null;
+  const atX = new Map();
+  for (const { points } of series)
+    for (const { x, y } of points) atX.set(x, [...(atX.get(x) ?? []), y]);
+  const compared = chart.data.columns.findIndex(
+    (column) =>
+      designColumnField(column.key) === designSpec(chart).comparison?.key,
+  );
+  return stackDomain(
+    [...atX.values()],
+    [
+      ...marks,
+      ...(compared < 0 ? [] : chart.data.rows.map((row) => row[compared])),
+    ],
+  );
+}
+
+/**
  * One drawing of the chart: the rows the sheet reads (`x` and one `s<n>` field per series),
  * its series and the marks drawn in it. Drawn by the library's general drawing (`library`),
  * also what the library reads (chart-encoding.mjs, `libraryInput`).
@@ -424,6 +420,12 @@ function buildPanel({
 
   const single = drawn.length === 1 ? drawn[0] : null;
   const sentences = describeSeries(drawn, values, lines);
+  const onAxis = [
+    ...lines.map((mark) => mark.value),
+    ...ranges
+      .filter((range) => range.axis === "y")
+      .flatMap((range) => [range.from, range.to]),
+  ];
   return {
     key,
     title,
@@ -432,6 +434,7 @@ function buildPanel({
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
     library: library ? libraryInput(chart, drawn, data) : null,
+    range: library ? stackRange(chart, series, onAxis) : null,
     marks: { referenceLines, ranges, notes },
     description: [
       ...sentences,
@@ -439,10 +442,7 @@ function buildPanel({
     ].join(" "),
     values: [
       ...drawn.flatMap((item) => item.points.map((point) => point.y)),
-      ...lines.map((mark) => mark.value),
-      ...ranges
-        .filter((range) => range.axis === "y")
-        .flatMap((range) => [range.from, range.to]),
+      ...onAxis,
     ],
   };
 }

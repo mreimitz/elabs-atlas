@@ -196,6 +196,8 @@ export const DESIGN_OPTIONS = Object.freeze(
       ],
       help: "A bar axis always starts at zero, so bars stay linear.",
       draws: ["area", "scatter", "candlestick", "box", "strip"],
+      // A stack adds its values up, which only a linear axis can show.
+      except: ["stacked-area"],
       more: true,
     },
     {

@@ -455,7 +455,8 @@ function valueSpan(spec: ChartSpec): string {
       low = Math.min(low, value);
       high = Math.max(high, value);
     }
-  return `${keys.join("\u0000")}|${low}|${high}`;
+  const range = spec.axes?.y?.domain?.join(":") ?? "";
+  return `${keys.join("\u0000")}|${low}|${high}|${range}`;
 }
 
 export default function ChartSpecView(props: ChartSpecViewProps) {

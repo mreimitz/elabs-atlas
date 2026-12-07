@@ -1,0 +1,15 @@
+/** Types of chart-linked.mjs: one colour per series across the parts of a chart (DG-562). */
+import type { Chart } from "../spec/chart-source.mjs";
+
+export interface LinkedSeries {
+  key: string;
+  name: string;
+  /** A chart colour of the theme, `var(--chart-1)` to `var(--chart-12)`. */
+  color: string;
+}
+export declare const LINKED_SERIES_MAX: number;
+export declare function partColouredBySeries(
+  chart: Chart,
+  part: { form?: string },
+): boolean;
+export declare function linkedSeries(chart: Chart): LinkedSeries[] | null;

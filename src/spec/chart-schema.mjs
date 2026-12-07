@@ -245,6 +245,20 @@ export const FIGURE_VALUES = Object.freeze([
   "highest-last",
   "average-last",
   "largest-gain",
+  "latest",
+  "change",
+  "peak",
+  "total",
+]);
+/**
+ * The figure values about one series (DG-562): the figure names it in `series`; without one it
+ * is about the first series of the data. Every other value finds its own series.
+ */
+export const SERIES_FIGURE_VALUES = Object.freeze([
+  "latest",
+  "change",
+  "peak",
+  "total",
 ]);
 
 /**

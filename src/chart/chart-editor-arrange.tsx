@@ -65,7 +65,7 @@ import * as edits from "./chart-edit.mjs";
 import type { NewPartKind } from "./chart-edit.mjs";
 import {
   ADD_PARTS,
-  FIGURE_LABELS,
+  figureDetail,
   HEIGHT_LABELS,
   PART_LABELS,
   WIDTH_LABELS,
@@ -96,7 +96,7 @@ type Step =
 /** What a part is called in the names of its controls. */
 const partName = (part: ChartPart) =>
   part.kind === "figure"
-    ? `${PART_LABELS.figure}: ${FIGURE_LABELS[part.value]}`
+    ? `${PART_LABELS.figure}: ${figureDetail(part)}`
     : part.kind === "chart" && part.series
       ? `${PART_LABELS.chart}: ${part.series}`
       : PART_LABELS[part.kind];

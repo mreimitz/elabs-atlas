@@ -444,9 +444,10 @@ test("two parts that meet the same problem with one fix say it once", () => {
   assert.deepEqual(ids(chart), ["phone-categories"]);
 });
 
-test("the colours of a part with its own form are fixed in that part", () => {
+test("the colours of the one part coloured by series are fixed in that part", () => {
+  // Two such parts share one colour per series: chart-linked.test.mjs.
   const chart = seriesChart(["North", "South"], {
-    form: "line",
+    form: "heat-grid",
     parts: [part("chart"), part("bars", { form: "columns" })],
   });
   const found = find(chart, "colours-distinct", {

@@ -195,7 +195,7 @@ the problem and a save refuses the chart until it is fixed.
 
 | Kind     | Fields                                                                                                                                                   | Defaults          |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `figure` | `value`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                                                                            | `quarter`, `show` |
+| `figure` | `value`, `series?: <series name>`, `width?: quarter\|third\|half`, `phone?: show\|hide`                                                                  | `quarter`, `show` |
 | `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>` | `full`            |
 | `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`                                                                                                | `full`, `show`    |
 
@@ -210,9 +210,47 @@ is as tall as its tallest chart part (`rowHeight`), and every chart part in it i
 height. A part without `height` is written back without it, so a chart from before the field
 existed stays unchanged; setting a row to medium in the editor removes the field. A figure or a text has no `height` (`unknown-prop`).
 
-A figure's `value` is one of `below-count`, `lowest-last`, `highest-last`, `average-last`,
-`largest-gain`. A text part may hold value placeholders. `phone: hide` leaves the part out on a
-phone-width layout.
+A figure's `value` is computed from the data, never typed. Five compare the series:
+`below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`. Four are about one
+series, named by `series` (the first series without it; an unknown one is `unknown-reference`):
+
+| `value`  | Shows                                                |
+| -------- | ---------------------------------------------------- |
+| `latest` | the last value, and when                             |
+| `change` | the last value minus the first, with its sign        |
+| `peak`   | the highest value, and when                          |
+| `total`  | the sum of the values, for numbers that can be added |
+
+`series` on any other value is `unknown-prop`. A text part may hold value placeholders.
+`phone: hide` leaves the part out on a phone-width layout.
+
+### Linked parts
+
+Nothing is written for this; it follows from the parts (`src/chart/chart-linked.mjs`).
+
+**One colour per series.** The parts share their colours when the chart has 2 to 12 series and a
+reader has to find a series again in another part: at least two chart parts are coloured by series
+(line, area, stream, bar, scatter and radar drawings without a Colour by column), or one is and a
+`latest`, `change`, `peak` or `total` figure stands beside it. A series then has the theme's chart
+colour of its place in the data, in every part. An emphasised series keeps its colour and the
+others are grey. Any other chart keeps the look of its form.
+
+**One colour key.** It is a line under the subheader; when the key figures name every series,
+their colour marks are the key and the line is left out. It replaces the key each part would draw,
+whatever `design` says about a legend. A chart part that draws one series has that series' name
+above it, with shared colours or without.
+
+**Shared pointing.** Pointing at an x value in one chart part marks the same x value in the others,
+and every key figure shows its value there, as if the data ended at that point. The part under the
+pointer alone shows the tooltip. On a text column the order says nothing, so `change`, `peak`,
+`total` and `largest-gain` stay as they are. Limits: bars report the pointer but not the keyboard;
+sorted bars follow but do not lead; bars grouped by a column, and drawings other than line, area,
+stream and bar, do neither.
+
+**Highlight.** With shared colours a reader can press a series in the key, or a figure about one,
+to keep that series in colour and grey the others in every part; pressing again, or going to
+another step, ends it. It changes no text and no number, is not stored, and is off while the chart
+is edited and on paper.
 
 ### Arranging
 

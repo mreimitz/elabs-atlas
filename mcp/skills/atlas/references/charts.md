@@ -164,9 +164,14 @@ Rules worth knowing:
   without panels), `height: short|medium|tall` (a row is as tall as its tallest chart; leave it out
   for medium), `form: line|columns|bars` to draw it differently from the chart's own form, and
   `series: <series>` to draw that one series only;
-  `figure` parts show a computed value (`below-count`, `lowest-last`, `highest-last`,
-  `average-last`, `largest-gain`; `width: quarter|third|half`); `text` parts hold a short authored
+  `figure` parts show a computed value (`width: quarter|third|half`): `latest`, `change`, `peak` or
+  `total` of one series (`series: <series>`, the first without it; `total` only for numbers that
+  can be added), or `below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`
+  across the series (no `series`); `text` parts hold a short authored
   note (`width: third|half|full`). `phone: hide` leaves a part out on a phone.
+- Linked parts need no field. With 2 to 12 series, two chart parts coloured by series, or one and
+  a figure of one series, share one colour per series and one colour key, and a reader can point
+  at a date or highlight a series in all of them at once. Do not set colours or a legend for this.
 - `steps`: at most 30, each `{id, title?, narration?, state?}`; `state` sets the `marks` shown
   (absent: all, `[]`: none), the `emphasis` and the `panels` (or `off`) for that step only. Three
   to five steps are usually enough: the overview, the yardstick, the answer.

@@ -6,7 +6,9 @@
  * more than one chart (a small chart draws one series, low); the frame texts (note, byline,
  * data download, logo), selectable on the chart while it is edited, and a "Hidden:" line that
  * selects a text switched off; a placement may hide the headline and the subheader
- * (`hideHeading`).
+ * (`hideHeading`). The parts are tied together (`chart-sheet-linked.tsx`): one colour per
+ * series with one colour key, a series a reader highlights in every part, and a point hovered in
+ * one chart part shown in the others and in the key figures.
  *
  * Thin by design: `chart-sheet-model.mjs` works out everything that is drawn, and this file
  * lays it out. The chart itself (`chart-sheet-plot.tsx`) holds the chart library and is loaded
@@ -24,6 +26,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useMemo,
   useState,
   type CSSProperties,
@@ -33,6 +36,7 @@ import { prefersReducedMotion } from "../motion";
 import { isCardChart, type Chart } from "../spec/chart-source.mjs";
 import {
   chartSheetModel,
+  sheetFiguresAt,
   type ChartSheetModel,
   type SheetPart,
   type SheetWidth,
@@ -42,6 +46,7 @@ import {
   SheetDescription,
   SheetFooter,
 } from "./chart-sheet-frame";
+import { SheetColourKey, SheetFigure } from "./chart-sheet-linked";
 import {
   isSheetSelected,
   SHEET_INK,
@@ -204,10 +209,54 @@ function DrawnChartSheet({
   paper = false,
   className,
 }: ChartSheetProps) {
+  // DG-562: the series a reader highlighted, at the step it was picked: a step says itself what
+  // stands out.
+  const [picked, setPicked] = useState<{
+    step: string | null;
+    key: string;
+  } | null>(null);
+  const highlight =
+    picked && picked.step === stepId && !paper && !onSelect ? picked.key : null;
+  const toggle = useCallback(
+    (key: string) =>
+      setPicked((now) =>
+        now?.key === key && now.step === stepId ? null : { step: stepId, key },
+      ),
+    [stepId],
+  );
   const model = useMemo(
     () =>
-      chartSheetModel(chart, { step: stepId, width, heading: !hideHeading }),
-    [chart, stepId, width, hideHeading],
+      chartSheetModel(chart, {
+        step: stepId,
+        width,
+        heading: !hideHeading,
+        highlight,
+      }),
+    [chart, stepId, width, hideHeading, highlight],
+  );
+  // DG-562: the point hovered in one chart part, by its x value, for the other parts.
+  const [pointed, setPointed] = useState<{
+    part: string;
+    x: string | number;
+  } | null>(null);
+  const onHoverX = useCallback(
+    (part: string, x: string | number | null) =>
+      setPointed((now) =>
+        x === null
+          ? now?.part === part
+            ? null
+            : now
+          : now?.part === part && now.x === x
+            ? now
+            : { part, x },
+      ),
+    [],
+  );
+  const sharesHover = model.sharesHover && !paper;
+  const at = useMemo(
+    () =>
+      pointed && sharesHover ? sheetFiguresAt(chart, model, pointed.x) : null,
+    [chart, model, pointed, sharesHover],
   );
   // Each chart part draws its own view: the chart, or a small chart of its own (DG-562).
   const partModels = useMemo(() => {
@@ -337,6 +386,13 @@ function DrawnChartSheet({
         </p>
       ) : null}
       <SheetDescription text={model.description?.text} />
+      {model.linked?.keyLine ? (
+        <SheetColourKey
+          linked={model.linked}
+          onToggle={paper ? undefined : toggle}
+          {...select}
+        />
+      ) : null}
       <div
         data-part="chart-parts"
         className={
@@ -346,7 +402,8 @@ function DrawnChartSheet({
         }
         style={{
           gap: "22px 24px",
-          marginTop: model.headline || model.subheader ? 22 : 0,
+          marginTop:
+            model.headline || model.subheader || model.linked?.keyLine ? 22 : 0,
         }}
       >
         {model.parts.map((part) =>
@@ -359,24 +416,13 @@ function DrawnChartSheet({
               className="min-w-0"
               style={spanOf(part)}
             >
-              <Thing kind="part" id={part.id} block {...select}>
-                <span
-                  className="block text-[28px] leading-8 font-semibold tabular-nums"
-                  style={{
-                    color: part.emphasised ? SHEET_INK.emphasis : undefined,
-                  }}
-                >
-                  {part.value ?? (
-                    <span aria-label="No value in this state">–</span>
-                  )}
-                </span>
-                <span
-                  className="block text-[13px] leading-[18px]"
-                  style={{ color: SHEET_INK.muted }}
-                >
-                  {part.label}
-                </span>
-              </Thing>
+              <SheetFigure
+                part={part}
+                at={at?.get(part.id) ?? null}
+                highlight={highlight}
+                onToggle={paper ? undefined : toggle}
+                {...select}
+              />
             </div>
           ) : part.kind === "text" ? (
             <div
@@ -446,6 +492,11 @@ function DrawnChartSheet({
                   interactive={!paper}
                   onMarkValue={onMarkValue}
                   onMarkDragEnd={onMarkDragEnd}
+                  partId={part.id}
+                  linkedX={
+                    pointed && pointed.part !== part.id ? pointed.x : null
+                  }
+                  onHoverX={sharesHover ? onHoverX : undefined}
                 />
               </Suspense>
             </div>

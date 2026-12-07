@@ -238,7 +238,7 @@ test("panels: order, shared scale, off and on again; a number column is refused"
   ]);
 });
 
-test("add a figure: before the chart, with a value no figure shows yet", () => {
+test("add a figure: before the chart, the latest value of a series no figure shows yet", () => {
   const chart = sample("chart-only");
   const one = ok(edit.addPart(chart, "figure"));
   assert.deepEqual(
@@ -248,13 +248,58 @@ test("add a figure: before the chart, with a value no figure shows yet", () => {
   assert.deepEqual(one.parts[0], {
     id: "figure",
     kind: "figure",
-    value: "below-count",
+    value: "latest",
+    series: "North",
     width: "quarter",
     phone: "show",
   });
   const two = ok(edit.addPart(one, "figure"));
-  assert.equal(two.parts[1].value, "lowest-last");
   assert.equal(two.parts[1].id, "figure-2");
+  assert.deepEqual(
+    [two.parts[1].value, two.parts[1].series],
+    ["latest", "East"],
+    "the next series",
+  );
+});
+
+test("add a figure (DG-562): once each series has its latest value, the first other value", () => {
+  // One series: the figure needs no series of its own.
+  const chart = sample("chart-only");
+  const [x, series, y] = ["month", "region", "on_time"].map((key) =>
+    chart.data.columns.findIndex((column) => column.key === key),
+  );
+  const rows = chart.data.rows
+    .filter((row) => row[series] === "North")
+    .map((row) => [row[x], row[y]]);
+  const single = ok(
+    edit.replaceData(chart, {
+      columns: [chart.data.columns[x], chart.data.columns[y]],
+      rows,
+    }),
+  );
+  const one = ok(edit.addPart(single, "figure"));
+  assert.equal(one.parts[0].value, "latest");
+  assert.ok(!one.parts[0].series);
+  const two = ok(edit.addPart(one, "figure"));
+  assert.notEqual(two.parts[1].value, "latest");
+});
+
+test("a figure's series (DG-562): set, cleared, and dropped with a value that takes none", () => {
+  const chart = ok(edit.addPart(sample("chart-only"), "figure"));
+  const part = (item) => item.parts.find((other) => other.id === "figure");
+  const peak = ok(
+    edit.setPart(chart, "figure", { value: "peak", series: "South" }),
+  );
+  assert.deepEqual([part(peak).value, part(peak).series], ["peak", "South"]);
+  const total = ok(edit.setPart(peak, "figure", { value: "total" }));
+  assert.equal(part(total).series, "South", "kept: a total is about one too");
+  assert.ok(!part(ok(edit.setPart(peak, "figure", { series: "" }))).series);
+  const lowest = ok(edit.setPart(peak, "figure", { value: "lowest-last" }));
+  assert.ok(!part(lowest).series);
+  assert.deepEqual(
+    refused(edit.setPart(peak, "figure", { series: "Nowhere" })),
+    ["unknown-reference"],
+  );
 });
 
 test("add a text: after the chart, which makes room beside it", () => {

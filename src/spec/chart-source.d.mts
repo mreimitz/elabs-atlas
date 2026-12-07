@@ -90,6 +90,8 @@ export type ChartPart =
       id: string;
       kind: "figure";
       value: FigureValue;
+      /** DG-562: the series a `latest`, `change`, `peak` or `total` is about; absent: the first. */
+      series?: string;
       width: FigureWidth;
       phone: PhoneMode;
     }

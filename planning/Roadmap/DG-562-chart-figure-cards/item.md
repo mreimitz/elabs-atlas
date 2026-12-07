@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Combined charts: key figures and charts in one frame"
 description: "The workbench makes combined charts: one frame (headline, subheader, footer) holding key figures and charts as parts in rows, arranged by dragging with snapping, with linked parts, text switches and an automatic narrow arrangement the author can adjust per size."
 tags: ["roadmap", "DG-562"]
-timestamp: "2026-12-07T00:30:00Z"
+timestamp: "2026-12-07T02:33:00Z"
 status: "active"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -24,7 +24,7 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
 - [x] A chart can hold up to six parts in up to three rows (key figure, line, bar, small chart, short text); the story-first start offers illustrated combined arrangements and single figure cards
 - [x] Frame texts (headline, subheader, note, source, byline, data download, logo) switch on and off in one settings list; selecting a text on the chart, or its name in the edit-only "Hidden:" line, opens that entry; a placement can hide headline and subheader for that place only
 - [x] Arranging on the chart: add a part by plus, drag a part with a drop line, dividers snap to quarters, thirds and halves, row height short, medium or tall; every action is also reachable by keyboard
-- [ ] Linked parts: one colour per series and one colour key across parts, shared hover and highlight, key figures computed from the data (latest, change, peak, total)
+- [x] Linked parts: one colour per series and one colour key across parts, shared hover and highlight, key figures computed from the data (latest, change, peak, total)
 - [ ] Narrow places: arrangement follows the container width (wide, medium, narrow) by fixed readable-width rules; per-size overrides for row order, hidden parts and side by side or stacked, marked and reversible with one action
 - [ ] A walkthrough step can focus one part; MCP can create and change parts, rows, text switches and per-size overrides
 
@@ -76,3 +76,15 @@ Owner decision 2026-12-05: a card with key figures and a chart below belongs in 
   - Known limit: the page does not scroll by itself while a part is dragged.
 - 2026-12-07: Milestone 3 ticked after the lead review and the hosted proof. `chartEditWalk`, `chartCreateWalk` and `chartPlaceWalk` passed together (115 of 115 checks) on the hosted server at ad6f57428, with the arranging section run with a real pointer and the keyboard. The database suite `managed-chart` passed on the same head. This also settles the walk milestone 2 still owed: Escape clears the selection and stays in the editor.
   - Not verified: dragging by touch, a real screen reader and printing from the editor.
+- 2026-12-07: Milestone 4 built, stacked on 7aa8a33bd (owner 2026-12-06).
+  - The parts of a combined chart read together. Each series has one colour in every part, one colour key stands over the parts, and a key figure carries the colour of its series. Pointing at a month in one chart part marks it in the others and shows each figure as it stood there. A press on a key entry or a figure draws that series in its colour and the others in grey, in every part; a second press ends it.
+  - Key figures gain `latest`, `change`, `peak` and `total`, each of one series (`series`, else the first). Contracts: `docs/chart-format.md` ("Linked parts"), `docs/chart-checks.md`, `schema/chart.v1.json` and the charts reference of the MCP skill. No migration; the MCP version is assigned at landing.
+  - Product call (chart track), when colours are shared: the chart has two to twelve series, and either two chart parts are coloured by series, or one is and a figure is about one series. Every other chart keeps its look. Twelve is the number of chart colours a theme has.
+  - Product call (chart track), colour: compared a colour per part with a colour by the series' position in the whole chart. Chosen: the position in the whole chart, so a part that draws one series keeps its colour. An emphasis or a highlight keeps that colour and greys the others.
+  - Product call (chart track), colour key: one line under the subheader, left out when the figures already name every series. It replaces the keys the parts would each draw, so the sheet has no second one.
+  - Product call (chart track), highlight: for readers only. It changes no text and no figure, is not saved, and ends with a new step. In the editor the same press selects the series or the part.
+  - Product call (chart track), new figures: a new key figure shows the latest value of the first series that has none yet.
+  - Product call (chart track), checks: with shared colours the two colour checks run once for the whole chart, not once per part.
+  - Known limits: bars follow the pointer but not the keyboard; sorted bars follow but do not lead; bars grouped by a column and drawings other than line, area, stream and bars take no part in the shared pointing. The third colour of the neutral theme is a grey, close to the grey of a highlight.
+  - Proof: `scripts/tests/chart-linked.test.mjs` (12 tests) plus new tests in `chart-edit` and `chart-checks`. Eight single changes to the new rules in `chart-linked.mjs` and `chart-sheet-model.mjs` each made a test fail, and the code was restored after each; two of them were caught only after a test was added. The other changed files had no such trial. `chartCreateWalk` and `chartPlaceWalk` passed on the hosted server; `chartEditWalk`, with the new linked-parts section, failed once and passed on a rerun by itself. Between the two runs only the walk changed: it now keeps moving the pointer, because a pointer that moves in right after loading and then lies still is missed until its next movement. The database suite `managed-chart` passed (11 tests).
+  - Not checked: touch, a real screen reader, the highlight in the dark theme, and anything on top of the current main.

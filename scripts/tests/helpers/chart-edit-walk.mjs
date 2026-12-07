@@ -44,6 +44,13 @@
  * move it back. The lower edge is dragged to tall. Done saves one revision that holds the
  * arrangement and keeps the author's comment on the chart part; after a reload the page draws
  * it without any of the controls.
+ *
+ * Linked parts (DG-562 milestone 4): a chart of lines, columns and a key figure has one colour key
+ * over its parts. Pointing at the lines marks the same month in the columns and shows the figure
+ * as it stood there, pointing at a column does the same the other way, and leaving brings the
+ * figure back. A key entry highlights its series in every part and a second press ends it. In the
+ * editor a new key figure shows the latest value of the next series; its value and series are
+ * changed in the inspector. Done saves both, and after a reload the page draws the figure.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -83,6 +90,32 @@ encoding:
   y: [cost, gain]
 parts:
   - { id: chart, kind: chart, width: full }
+`;
+
+/** Three series in a line part, a column part and a key figure, which share their colours. */
+const LINKED_CHART = `chart: 1
+title: Orders by channel
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: web, label: Web, type: number, unit: k }
+    - { key: shop, label: Shop, type: number, unit: k }
+    - { key: phone, label: Phone, type: number, unit: k }
+  rows:
+    - [2026-01, 10, 30, 5]
+    - [2026-02, 14, 28, 7]
+    - [2026-03, 22, 25, 8]
+    - [2026-04, 20, 24, 6]
+    - [2026-05, 26, 23, 9]
+    - [2026-06, 31, 21, 4]
+encoding:
+  x: month
+  y: [web, shop, phone]
+parts:
+  - { id: web-now, kind: figure, value: latest, series: web, width: quarter }
+  - { id: lines, kind: chart, width: three-quarters }
+  - { id: columns, kind: chart, form: columns, width: three-quarters }
 `;
 
 export async function runChartEditWalk(
@@ -358,6 +391,7 @@ export async function runChartEditWalk(
     shot,
     folder,
   });
+  await runLinked(origin, { author, who, api, check, verify, shot, folder });
 }
 
 /** Milestone 3: the encoding, a column option and a series' own settings, without text. */
@@ -1275,6 +1309,192 @@ async function runArranging(
       });
       await expect(view.locator(controls)).toHaveCount(0);
     },
+  );
+  if (viewport) await author.setViewportSize(viewport);
+}
+
+/**
+ * DG-562 milestone 4: the parts of a combined chart read together (one colour key, a shared
+ * hover, a highlight), and a key figure of one series set in the editor.
+ */
+async function runLinked(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart linked ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: LINKED_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a chart with linked parts`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  const viewport = author.viewportSize();
+  await author.setViewportSize({ width: 1680, height: 1200 });
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  const key = view.locator('[data-part="chart-colour-key"]');
+  const entry = (series) =>
+    key.locator(`[data-part="chart-highlight"][data-series="${series}"]`);
+  const figure = view.locator('[data-part-id="web-now"]');
+  const pointed = figure.locator('[data-part="chart-figure-at"]');
+  const lines = view.locator('[data-part-id="lines"]');
+  const columns = view.locator('[data-part-id="columns"]');
+  /**
+   * Points at a share of a part's width, at half its height, and keeps moving a little until the
+   * figure answers: a chart that is still being drawn in misses a pointer that then lies still.
+   */
+  const pointAt = async (part, share) => {
+    let nudge = 0;
+    await expect(async () => {
+      const box = await part.boundingBox();
+      nudge = nudge === 0 ? 3 : 0;
+      await author.mouse.move(
+        box.x + box.width * share + nudge,
+        box.y + box.height * 0.5,
+        { steps: 4 },
+      );
+      await expect(pointed).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15000 });
+  };
+
+  await verify(
+    `${who}: one colour key names each series once, over the parts`,
+    async () => {
+      await expect(columns.locator("svg").first()).toBeVisible({
+        timeout: 60000,
+      });
+      await expect(lines.locator("svg").first()).toBeVisible();
+      await expect(key).toHaveCount(1);
+      await expect(key.locator("li")).toHaveText(["Web", "Shop", "Phone"]);
+      await expect(figure).toContainText("Web, Jun 2026");
+    },
+  );
+  await verify(
+    `${who}: pointing at the lines marks the month in the columns and in the figure`,
+    async () => {
+      await pointAt(lines, 0.45);
+      await expect(pointed).not.toContainText("Jun 2026");
+      await expect(columns.locator("[data-linked-x]")).toHaveCount(1);
+    },
+  );
+  await shot(author, "chart-linked-hover");
+  await author.mouse.move(2, 2);
+  await verify(`${who}: leaving the lines brings the figure back`, async () => {
+    await expect(pointed).toHaveCount(0);
+    await expect(columns.locator("[data-linked-x]")).toHaveCount(0);
+  });
+  await columns.scrollIntoViewIfNeeded();
+  await verify(
+    `${who}: pointing at a column shows its month in the figure`,
+    async () => {
+      await pointAt(columns, 0.45);
+      await expect(pointed).not.toContainText("Jun 2026");
+    },
+  );
+  await author.mouse.move(2, 2);
+  await expect(pointed).toHaveCount(0);
+
+  const tones = () =>
+    key
+      .locator('[data-part="chart-swatch"]')
+      .evaluateAll((items) => items.map((item) => item.dataset.tone));
+  const resting = await tones();
+  await entry("shop").click();
+  await verify(
+    `${who}: a key entry highlights its series and greys the others`,
+    async () => {
+      await expect(entry("shop")).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(tones).toEqual(["context", "emphasis", "context"]);
+      await expect(
+        figure.locator('[data-part="chart-swatch"]').first(),
+      ).toHaveAttribute("data-tone", "context");
+    },
+  );
+  await shot(author, "chart-linked-highlight");
+  await entry("shop").press("Enter");
+  await verify(`${who}: a second press ends the highlight`, async () => {
+    await expect(entry("shop")).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(tones).toEqual(resting);
+  });
+
+  // The editor: a new figure, its value and its series.
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+  const added = editor.locator('[data-part-id="figure"]');
+  await editor.locator('[data-part-id="columns"]').hover();
+  await editor.locator('[data-arrange-add="beside-1-1"]').click();
+  await author.locator('[data-arrange-kind="figure"]').click();
+  await verify(
+    `${who}: a new key figure shows the latest value of the next series`,
+    async () => {
+      await expect(added).toContainText("21 k");
+      await expect(added).toContainText("Shop, Jun 2026");
+    },
+  );
+  await inspector.locator("[data-figure-value]").click();
+  await author
+    .getByRole("option", { name: "Highest value", exact: true })
+    .click();
+  await inspector.locator("[data-part-series]").click();
+  await author.getByRole("option", { name: "Phone", exact: true }).click();
+  await verify(
+    `${who}: the figure shows the peak of the series chosen in the inspector`,
+    async () => {
+      await expect(added).toContainText("9 k");
+      await expect(added).toContainText("Phone, peak (May 2026)");
+    },
+  );
+  await shot(author, "chart-linked-edit");
+  await toggle.click();
+  await verify(
+    `${who}: the head revision holds the figure's value and series`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}`,
+            );
+            if (head.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+            );
+            const part = loadChart(
+              String(revision.body?.yaml ?? ""),
+            ).chart?.parts.find((item) => item.id === "figure");
+            return part ? [part.value, part.series] : null;
+          },
+          { timeout: 30000 },
+        )
+        .toEqual(["peak", "phone"]);
+    },
+  );
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: after a reload the page draws the figure`, () =>
+    expect(view.locator('[data-part-id="figure"]')).toContainText(
+      "Phone, peak (May 2026)",
+      { timeout: 60000 },
+    ),
   );
   if (viewport) await author.setViewportSize(viewport);
 }

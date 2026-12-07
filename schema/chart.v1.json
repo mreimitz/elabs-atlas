@@ -392,8 +392,17 @@
                       "lowest-last",
                       "highest-last",
                       "average-last",
-                      "largest-gain"
+                      "largest-gain",
+                      "latest",
+                      "change",
+                      "peak",
+                      "total"
                     ]
+                  },
+                  "series": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The series a `latest`, `change`, `peak` or `total` is about; absent: the first. No other value takes it."
                   },
                   "phone": {
                     "enum": ["show", "hide"]

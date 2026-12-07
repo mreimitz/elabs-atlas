@@ -109,7 +109,7 @@ and names it in `detail.part`.
 | `pie-negative`              | blocking | Pie, donut                                                                         | Any value is below zero                                                                                                      | section `form`                                                                                                                                                                                                                  |
 | `source-missing`            | warning  | Every chart, key-figure cards included                                             | The source line is empty or hidden                                                                                           | select `source`                                                                                                                                                                                                                 |
 | `screen-reader-description` | warning  | Every drawn form                                                                   | No headline is shown and `text.description` is empty, so a screen reader says the title but not what the chart shows         | section `screen-readers`                                                                                                                                                                                                        |
-| `colours-distinct`          | warning  | Forms the library colours by series, slice or colour-by value                      | Two of the colours drawn are closer than 5 (Oklab distance times 100), a repeated colour included                            | for series: select the series when each is a value column, or data, the column that names them; for slices setting `slices-kept` (pie) or section `form` (donut); setting `colour-by`; the part, when a part draws its own form |
+| `colours-distinct`          | warning  | Forms the library colours by series, slice or colour-by value; shared colours      | Two of the colours drawn are closer than 5 (Oklab distance times 100), a repeated colour included                            | for series: select the series when each is a value column, or data, the column that names them; for slices setting `slices-kept` (pie) or section `form` (donut); setting `colour-by`; the part, when a part draws its own form |
 | `colours-colour-blind`      | warning  | As above                                                                           | Two colours a reader with normal vision tells apart are closer than 5 under simulated deuteranopia, protanopia or tritanopia | As above                                                                                                                                                                                                                        |
 | `too-many-series`           | warning  | Line, area, stream, bar, radar and scatter forms; not a line chart in panels       | More than 6 series; more than 12 for a line that emphasises one series                                                       | section `panels` for a line, section `form` for another form; the part, when a small part or a part with its own form draws them                                                                                                |
 | `pie-too-many-slices`       | warning  | Pie, donut                                                                         | More than 6 slices drawn, counting Other once when Slices before Other is set                                                | setting `slices-kept` (pie), section `form` (donut)                                                                                                                                                                             |
@@ -139,7 +139,7 @@ and names it in `detail.part`.
   the description, which a card chart can have too, is not asked for.
 - **Forms drawn by the sheet itself.** The form `line` draws every series in one ink, or the
   emphasised series in the accent and the rest in grey, with names at line ends: the colour checks
-  do not read it.
+  do not read it, except in a combined chart with shared colours.
 - **Not yet read by the colour checks:** treemap, heat grid, calendar, filled map and unit
   charts (colour scales rather than one colour per series), and the accent-against-grey pair of a
   line with emphasis.
@@ -147,6 +147,10 @@ and names it in `detail.part`.
   whole. Each chart part is then checked as it is drawn: in its own form, with its one series, and,
   for a small part, without the panels. A form no part draws is not checked. Two parts with the
   same problem and the same fix give one result.
+- **Shared colours.** When the parts share one colour per series
+  ([Linked parts](chart-format.md#linked-parts)), the colour checks read those colours once, for the
+  whole chart, lines included, and lead to the series or the column that names them. With one
+  series emphasised the others are grey, so there is nothing to compare.
 
 ## Known gaps
 
@@ -157,6 +161,6 @@ and names it in `detail.part`.
   server and MCP need the organization's theme colours, which a later milestone resolves.
 - **More than six values of Colour by.** Past six the chart library draws a grey ramp instead of
   the theme's colours, so the colour checks read the wrong colours there.
-- **Combined charts.** Two parts that draw the same series in different colours are not found, and
-  key-figure parts are not checked one by one.
+- **Combined charts.** Past twelve series the parts share no colours, so a series may have another
+  colour in each part; no check says so. Key-figure parts are not checked one by one.
 - **Typed numbers in a headline** that no longer match the data are not yet a check.

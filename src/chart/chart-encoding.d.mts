@@ -19,7 +19,7 @@ export function encodingRoles(chart: Chart): EncodingRoles | null;
 
 export interface LibraryInput {
   data: Record<string, unknown>[];
-  series: { key: string; label: string }[];
+  series: { key: string; label: string; color?: string }[];
   fields: Record<string, unknown>;
 }
 export function libraryInput(
@@ -29,6 +29,11 @@ export function libraryInput(
     name: string;
     dataKey: string;
     points: readonly { x: ChartCell; y: number | null }[];
+    /** The series' shared colour, and how it is drawn (DG-562). */
+    color?: string | null;
+    tone?: "emphasis" | "context" | "plain";
   }[],
   data: readonly Record<string, ChartCell>[],
 ): LibraryInput;
+/** The CSS variable a library drawing reads for a greyed series (DG-562). */
+export declare const LIBRARY_CONTEXT_VARIABLE: string;

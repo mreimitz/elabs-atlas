@@ -39,6 +39,7 @@ import {
   CHART_PLACEHOLDERS,
   EMPHASIS_RULES,
   FIGURE_VALUES,
+  SERIES_FIGURE_VALUES,
   FRAME_TEXTS,
   PART_CHART_FORMS,
   PART_HEIGHTS,
@@ -131,7 +132,14 @@ export const FIGURE_LABELS: Record<FigureValue, string> = {
   "highest-last": "Highest last value",
   "average-last": "Average at the last point",
   "largest-gain": "Largest gain",
+  latest: "Latest value",
+  change: "Change since the first value",
+  peak: "Highest value",
+  total: "Total",
 };
+/** What a key figure shows, with the series it names. */
+export const figureDetail = (part: Extract<ChartPart, { kind: "figure" }>) =>
+  [FIGURE_LABELS[part.value], part.series ?? ""].filter(Boolean).join(" · ");
 const RULE_LABELS: Record<EmphasisRule, string> = {
   "furthest-below-reference": "Furthest below the reference line",
   "highest-last": "Highest last value",
@@ -602,28 +610,8 @@ function PartInspector({
       {part.kind === "card" && isCardChart(chart) ? (
         <CardFields chart={chart} part={part} apply={apply} />
       ) : null}
-      {part.kind === "figure" ? (
-        <Setting name="Value">
-          <FieldRow label="Value">
-            <Select
-              value={part.value}
-              onValueChange={(value) =>
-                set({ value: value as FigureValue }, "value")
-              }
-            >
-              <SelectTrigger data-figure-value="">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FIGURE_VALUES.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {FIGURE_LABELS[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FieldRow>
-        </Setting>
+      {part.kind === "figure" && !isCardChart(chart) ? (
+        <FigurePartFields chart={chart} part={part} set={set} />
       ) : null}
       {part.kind === "chart" && !isCardChart(chart) ? (
         <ChartPartFields chart={chart} part={part} set={set} />
@@ -722,6 +710,89 @@ function PartInspector({
   );
 }
 
+/** The one series a part is about; nothing to choose in a chart of one series (DG-562). */
+function PartSeriesField({
+  chart,
+  none,
+  value,
+  onChange,
+}: {
+  chart: Chart;
+  /** What no series means, when that is a choice of its own. */
+  none?: string;
+  value: string | undefined;
+  onChange: (series: string | null) => unknown;
+}) {
+  const series = chartSeries(chart);
+  if (series.length < 2) return null;
+  return (
+    <Setting name="Series">
+      <FieldRow label="Series">
+        <Select
+          value={value ?? (none ? SAME : series[0]?.key)}
+          onValueChange={(next) => onChange(next === SAME ? null : next)}
+        >
+          <SelectTrigger data-part-series="">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {none ? <SelectItem value={SAME}>{none}</SelectItem> : null}
+            {series.map((item) => (
+              <SelectItem key={item.key} value={item.key}>
+                {item.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </FieldRow>
+    </Setting>
+  );
+}
+
+/** Of a key figure: what it shows, and the series where it is about one. */
+function FigurePartFields({
+  chart,
+  part,
+  set,
+}: {
+  chart: Chart;
+  part: Extract<ChartPart, { kind: "figure" }>;
+  set: (patch: edits.PartPatch, field: string) => unknown;
+}) {
+  return (
+    <>
+      <Setting name="Value">
+        <FieldRow label="Value">
+          <Select
+            value={part.value}
+            onValueChange={(value) =>
+              set({ value: value as FigureValue }, "value")
+            }
+          >
+            <SelectTrigger data-figure-value="">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FIGURE_VALUES.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {FIGURE_LABELS[value]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FieldRow>
+      </Setting>
+      {(SERIES_FIGURE_VALUES as readonly string[]).includes(part.value) ? (
+        <PartSeriesField
+          chart={chart}
+          value={part.series}
+          onChange={(series) => set({ series }, "series")}
+        />
+      ) : null}
+    </>
+  );
+}
+
 const CHART_PART_FORM_LABELS: Record<PartChartForm, string> = {
   line: "Line",
   columns: "Columns",
@@ -742,7 +813,6 @@ function ChartPartFields({
   part: Extract<ChartPart, { kind: "chart" }>;
   set: (patch: edits.PartPatch, field: string) => unknown;
 }) {
-  const series = chartSeries(chart);
   return (
     <>
       <Setting name="Draws as">
@@ -772,30 +842,12 @@ function ChartPartFields({
           </Select>
         </FieldRow>
       </Setting>
-      {series.length > 1 ? (
-        <Setting name="Series">
-          <FieldRow label="Series">
-            <Select
-              value={part.series ?? SAME}
-              onValueChange={(value) =>
-                set({ series: value === SAME ? null : value }, "series")
-              }
-            >
-              <SelectTrigger data-part-series="">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={SAME}>All series</SelectItem>
-                {series.map((item) => (
-                  <SelectItem key={item.key} value={item.key}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FieldRow>
-        </Setting>
-      ) : null}
+      <PartSeriesField
+        chart={chart}
+        none="All series"
+        value={part.series}
+        onChange={(series) => set({ series }, "series")}
+      />
     </>
   );
 }
@@ -937,7 +989,7 @@ function ChartSettings({
   const [formRefusal, setFormRefusal] = useState<string | null>(null);
   const partDetail = (part: AnyPart) =>
     part.kind === "figure"
-      ? FIGURE_LABELS[part.value]
+      ? figureDetail(part)
       : part.kind === "text"
         ? part.text
         : part.kind === "card"

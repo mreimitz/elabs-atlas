@@ -40,7 +40,9 @@
  *     description: { text }                     # read out by a screen reader, never drawn
  *   parts:                        # required; in reading order; at least one `chart`; at most 6,
  *                                 # filling at most 3 rows of 12 columns (`partRows`)
- *     - { id, kind: figure, value: <FIGURE_VALUES>, width?: quarter|third|half, phone?: show|hide }
+ *     - { id, kind: figure, value: <FIGURE_VALUES>, series?: <series>,
+ *         width?: quarter|third|half, phone?: show|hide }
+ *         # `series` only with a value about one series (SERIES_FIGURE_VALUES)
  *     - { id, kind: chart, width?: quarter|third|half|two-thirds|three-quarters|full,
  *         form?: line|columns|bars, series?: <series>, height?: short|medium|tall }
  *         # a quarter or a third wide: a small chart; a row is as tall as its tallest chart
@@ -99,6 +101,7 @@ import {
   EMPHASIS_MODES,
   EMPHASIS_RULES,
   FIGURE_VALUES,
+  SERIES_FIGURE_VALUES,
   FRAME_TEXTS,
   ID_PATTERN,
   MARK_KINDS,
@@ -157,7 +160,7 @@ const MARK_FIELDS = {
 const PART_FIELDS = {
   figure: [
     ["id", "kind", "value"],
-    ["width", "phone"],
+    ["series", "width", "phone"],
   ],
   chart: [
     ["id", "kind"],
@@ -916,6 +919,16 @@ function checkParts(report, parts, ids, drawn) {
       checkEnum(report, part.phone, [...at, "phone"], PHONE_MODES);
     if (part.kind === "figure" && !isMissing(part.value))
       checkEnum(report, part.value, [...at, "value"], FIGURE_VALUES);
+    if (part.kind === "figure" && !isMissing(part.series)) {
+      if (SERIES_FIGURE_VALUES.includes(part.value))
+        checkSeriesName(report, part.series, [...at, "series"], drawn);
+      else if (FIGURE_VALUES.includes(part.value))
+        report.add(
+          "unknown-prop",
+          [...at, "series"],
+          `A figure of \`${part.value}\` finds its own series; \`series\` goes with ${list(SERIES_FIGURE_VALUES)}.`,
+        );
+    }
     if (part.kind === "text" && !isMissing(part.text))
       if (checkText(report, part.text, [...at, "text"]))
         checkPlaceholders(report, part.text, [...at, "text"]);
@@ -1247,6 +1260,9 @@ export function normalizeChart(value) {
   const parts = value.parts.map((part) => {
     const out = { id: part.id, kind: part.kind };
     if (part.kind === "figure") out.value = part.value;
+    // DG-562: the series a figure is about, only when it names one.
+    if (part.kind === "figure" && !isMissing(part.series))
+      out.series = part.series;
     if (part.kind === "text") out.text = part.text;
     out.width = part.width ?? PART_DEFAULT_WIDTH[part.kind];
     if (part.kind !== "chart") out.phone = part.phone ?? "show";

@@ -13,7 +13,7 @@
  * - a removed mark leaves the steps that showed it;
  * - without a reference line, the rule that reads one is switched off (chart and steps);
  * - replaced data keeps the encoding where its columns still exist, and otherwise reads a new
- *   one from the columns; panels, a picked series, notes, periods and a chart part's series that
+ *   one from the columns; panels, a picked series, notes, periods and a part's series that
  *   no longer match the data are dropped (`repairChart`).
  *
  * A drawn chart holds one chart part or more (DG-562): `addPart(chart, "chart", { width, series })`
@@ -39,6 +39,7 @@ import {
   FIGURE_VALUES,
   PART_DEFAULT_WIDTH,
   PART_WIDTHS,
+  SERIES_FIGURE_VALUES,
   chartForm,
 } from "../spec/chart-schema.mjs";
 import { CARD_WIDTHS } from "../spec/chart-card-schema.mjs";
@@ -47,12 +48,17 @@ import {
   normalizeChart,
   validateChart,
 } from "../spec/chart-source.mjs";
-import { chartSeries, resolveChartState } from "../spec/chart-values.mjs";
+import {
+  chartFigure,
+  chartSeries,
+  resolveChartState,
+} from "../spec/chart-values.mjs";
 import {
   addCardPart,
   finishCardChart,
   setCardForm,
 } from "./chart-card-edit.mjs";
+import { LINKED_SERIES_MAX } from "./chart-linked.mjs";
 
 export * from "./chart-card-edit.mjs";
 
@@ -117,7 +123,7 @@ const needsLine = (emphasis) =>
  * Drops what points at something the chart no longer has, in a copy that is already cloned:
  * step marks that are gone, the reference rule without a line, panels on a column that is no
  * text column, a picked series, notes and periods that the data no longer holds, and the one
- * series a chart part draws (DG-562: the part draws all series again).
+ * series a part is about (DG-562: a chart part draws all series again, a figure the first).
  */
 function repair(next) {
   const ids = new Set(next.marks.map((mark) => mark.id));
@@ -150,8 +156,7 @@ function repair(next) {
   const known = new Set(series);
   if (seriesRead)
     for (const part of next.parts)
-      if (part.kind === "chart" && part.series && !known.has(part.series))
-        delete part.series;
+      if (part.series && !known.has(part.series)) delete part.series;
   next.marks = next.marks.filter((mark) => {
     if (mark.kind === "note")
       return mark.at.series === null
@@ -454,17 +459,39 @@ export function setDesign(chart, path, value) {
 
 /**
  * A part of `kind` the chart does not have yet, not added to it (DG-562): a figure shows the
- * first value no figure shows yet, and a `small-chart` is a chart part that draws the first
+ * latest value of the first series that has no such figure yet; once each has one (or past
+ * twelve series, where one of many says little), the first value no figure shows yet and the
+ * chart can compute. A `small-chart` is a chart part that draws the first
  * series no chart part draws alone yet.
  */
 export function newPart(chart, kind, width) {
   if (kind === "figure") {
-    const used = new Set(
-      chart.parts.filter((part) => part.kind === "figure").map((p) => p.value),
-    );
-    const value =
-      FIGURE_VALUES.find((name) => !used.has(name)) ?? "average-last";
     const id = freeId(chart, "figure");
+    const figures = chart.parts.filter((part) => part.kind === "figure");
+    const series = chartSeries(chart);
+    const shown = new Set(
+      figures
+        .filter((part) => part.value === "latest")
+        .map((part) => part.series ?? series[0]?.key),
+    );
+    const next =
+      series.length <= LINKED_SERIES_MAX
+        ? series.find((item) => !shown.has(item.key))
+        : undefined;
+    if (next)
+      return {
+        id,
+        kind,
+        value: "latest",
+        ...(series.length > 1 ? { series: next.key } : {}),
+        width,
+        phone: "show",
+      };
+    const used = new Set(figures.map((part) => part.value));
+    const value =
+      FIGURE_VALUES.find(
+        (name) => !used.has(name) && chartFigure(chart, name).value !== null,
+      ) ?? "average-last";
     return { id, kind, value, width, phone: "show" };
   }
   if (kind === "text")
@@ -498,7 +525,7 @@ export const setParts = (chart, parts) =>
   finish({ ...clone(chart), parts: clone(parts) });
 
 /**
- * A new part. A figure takes the first value no figure shows yet and goes before the chart; a
+ * A new part. A figure (`newPart` picks its value) goes before the chart; a
  * text goes after the chart, which makes room beside it (two thirds and a third). A chart part
  * (DG-562) goes after the last chart part, `options.width` wide (half by default; a full-wide
  * chart then makes room beside it), drawing `options.series` alone when given. In a card chart
@@ -561,7 +588,7 @@ export function movePart(chart, id, by) {
 }
 
 const PART_FIELDS = Object.freeze({
-  figure: ["value", "width", "phone"],
+  figure: ["value", "series", "width", "phone"],
   chart: ["width", "form", "series"],
   text: ["text", "width", "phone"],
   card: ["measure", "title", "sentence", "width", "phone"],
@@ -569,6 +596,7 @@ const PART_FIELDS = Object.freeze({
 
 /**
  * Fields of one part: `width`, and `phone`, `value` or `text` where its kind has them; of a
+ * figure also `series` (null: the first), dropped with a new value that is not about one; of a
  * chart part `form` and `series` (null leaves it to the chart: its form, all its series); of a
  * card `measure`, `title` and `sentence` (an empty title or sentence gives the default again).
  */
@@ -584,10 +612,18 @@ export function setPart(chart, id, patch) {
         `A ${part.kind} part has no field ${key}.`,
         "unknown-prop",
       );
-    if (part.kind === "chart" && key !== "width" && (value ?? "") === "")
-      delete part[key];
+    const optional =
+      key === "series" || (part.kind === "chart" && key === "form");
+    if (optional && (value ?? "") === "") delete part[key];
     else part[key] = value;
   }
+  if (
+    part.kind === "figure" &&
+    patch.value !== undefined &&
+    patch.series === undefined &&
+    !SERIES_FIGURE_VALUES.includes(part.value)
+  )
+    delete part.series;
   return finish(next);
 }
 

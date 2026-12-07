@@ -20,6 +20,13 @@
  * own tooltip follows one chart's pointer and cannot be moved by keys, write a panel's value
  * in its header or stand still while a reference line is dragged. Nothing hovers on paper.
  *
+ * Shared hover (DG-562): with `onHoverX` the part reports the x value pointed at in it, and
+ * `linkedX` is the one pointed at in another part: marked here as a hover of its own is, but
+ * without the tooltip and the spoken sentence, which belong to the part pointed at. A library
+ * drawing over an x axis takes and reports it through the library's hover link. Bars have none:
+ * the bars of the other x values fade, and the pointer is read against the bars' own columns.
+ * Any other library drawing only writes its value there beside its title.
+ *
  * Editing: with `onMarkValue`, a reference line is dragged up and down and reports whole
  * units; the drag is followed on the window, because a changed axis draws a new chart.
  */
@@ -34,6 +41,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -51,20 +59,24 @@ import {
   XAxis,
   YAxis,
   type ChartSpec,
+  type ChartHoverCategory,
   type ChartSpecAnnotation,
   type ChartType,
 } from "@elabs-ai/components-charts";
+import { LIBRARY_CONTEXT_VARIABLE } from "./chart-encoding.mjs";
 import {
   heightScale,
   nearestPointIndex,
   sheetHover,
+  sheetXIndex,
   type ChartSheetModel,
   type SheetHover,
+  type SheetHoverPanel,
   type SheetPanel,
-  type SheetSeries,
 } from "./chart-sheet-model.mjs";
 import {
   isSheetSelected as isSelected,
+  seriesInk,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
@@ -105,13 +117,22 @@ export interface ChartSheetPlotProps {
   onMarkValue?: (id: string, value: number) => void;
   /** The drag of a reference line ended. */
   onMarkDragEnd?: (id: string) => void;
+  /** DG-562: the chart part this draws, named in `onHoverX`. */
+  partId?: string;
+  /** DG-562: the x value pointed at in another part of the sheet. */
+  linkedX?: string | number | null;
+  /** DG-562: the x value pointed at in this part; null when none is. A stable function. */
+  onHoverX?: (partId: string, x: string | number | null) => void;
 }
 
-/** The hovered point: the x value's number, the panel it is told about, and what set it. */
+/**
+ * The hovered point: the x value's number, the panel it is told about, and what set it. A point
+ * hovered in another part (`link`) is told about there, not in a panel here.
+ */
 interface HoverState {
   index: number;
-  panelKey: string;
-  by: "pointer" | "touch" | "key";
+  panelKey: string | null;
+  by: "pointer" | "touch" | "key" | "link";
 }
 /** Where the tooltip stands, in pixels from its panel's corner. */
 interface TooltipAnchor {
@@ -425,9 +446,6 @@ function MarksOver({ panel, xType, selected, onSelect }: MarksProps) {
   );
 }
 
-const strokeOf = (series: SheetSeries) =>
-  series.tone === "context" ? SHEET_INK.context : SHEET_INK.emphasis;
-
 /** The dot on each series' last value; the emphasised one is the larger. */
 function EndDots({ panel, xType }: Pick<MarksProps, "panel" | "xType">) {
   const { yScale } = useChart();
@@ -443,7 +461,7 @@ function EndDots({ panel, xType }: Pick<MarksProps, "panel" | "xType">) {
             cx={x + band / 2}
             cy={yScale(item.last.y) ?? 0}
             r={item.emphasised ? 4 : 3}
-            fill={strokeOf(item)}
+            fill={seriesInk(item)}
           />
         );
       })}
@@ -555,7 +573,7 @@ function HoverSurface({
                 cx={x}
                 cy={yScale(value) ?? 0}
                 r={item.emphasised ? 4.5 : 3.5}
-                fill={strokeOf(item)}
+                fill={seriesInk(item)}
                 stroke="var(--card, var(--background))"
                 strokeWidth={1.5}
               />
@@ -656,7 +674,7 @@ function PanelChart({
             key={item.key}
             dataKey={item.dataKey}
             name={item.name}
-            stroke={strokeOf(item)}
+            stroke={seriesInk(item)}
             // Never by colour alone: the emphasised line is also the heavier one.
             strokeWidth={item.emphasised ? 2.5 : 1.75}
             curve={lineCurve(model)}
@@ -710,14 +728,43 @@ class DrawingBoundary extends Component<
   }
 }
 
+/** The library drawings over an x axis, which mark and report a shared x value themselves. */
+const HOVER_LINKED = ["line", "area", "stream"];
+
+/**
+ * The bar the pointer is over, as the number of its x value; -1 outside the bars. The library
+ * reports no hovered bar: its plot is the first, unseen rectangle of the drawing's group, cut
+ * into one equal column (or row, for lying bars) per x value.
+ */
+function barIndexAt(
+  root: HTMLElement,
+  event: ReactPointerEvent,
+  count: number,
+  lying: boolean,
+): number {
+  const box = root
+    .querySelector('svg > g[transform] > rect[fill="transparent"]:first-child')
+    ?.getBoundingClientRect();
+  if (!box || box.width <= 0 || box.height <= 0 || count === 0) return -1;
+  const across = (event.clientX - box.left) / box.width;
+  const down = (event.clientY - box.top) / box.height;
+  if (across < 0 || across >= 1 || down < 0 || down >= 1) return -1;
+  return Math.floor((lying ? down : across) * count);
+}
+
 /** The chart through the library's general drawing: one chart, every series. */
 function AutoDrawing({
   model,
   panel,
+  shares,
 }: {
   model: ChartSheetModel;
   panel: SheetPanel;
+  /** DG-562: the hovered x value is shared with the other parts. */
+  shares: boolean;
 }) {
+  const { plot } = model;
+  const { hover, setHover } = useContext(PlotContext);
   const library = useMemo(
     () =>
       panel.library ?? {
@@ -769,17 +816,86 @@ function AutoDrawing({
             ? "number"
             : "category",
       series: library.series,
+      // DG-562: the sheet writes one colour key for every part that shares the colours.
+      ...(model.plot.linked ? { legend: false } : {}),
       stacked: model.form.stacked || undefined,
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
     };
   }, [model, panel, library]);
+  const draws = model.form.draws ?? "";
+  const linksHover = shares && HOVER_LINKED.includes(draws);
+  // Bars grouped into blocks have rows of their own between the x values.
+  const linksBars = shares && draws === "bar" && spec.groupBy === undefined;
+  const { key: panelKey } = panel;
+  const onHoverCategory = useCallback(
+    (category: ChartHoverCategory) => {
+      const index = sheetXIndex(plot, category);
+      setHover(index < 0 ? null : { index, panelKey, by: "pointer" });
+    },
+    [plot, panelKey, setHover],
+  );
+  const linkedIndex = hover?.by === "link" ? hover.index : -1;
+  const linkedValue = linkedIndex < 0 ? null : plot.x.values[linkedIndex];
+  const hoverCategory: ChartHoverCategory =
+    linkedValue === null || linkedValue === undefined
+      ? null
+      : plot.x.type === "date"
+        ? new Date(linkedValue)
+        : linkedValue;
+  const selectionStates = useCallback(
+    (category: unknown, _series?: string, row?: Record<string, unknown>) =>
+      linkedIndex < 0 || sheetXIndex(plot, row?.x ?? category) === linkedIndex
+        ? ("associated" as const)
+        : ("excluded" as const),
+    [plot, linkedIndex],
+  );
+  // Sorted bars do not stand in the order of the x values.
+  const readsBars = linksBars && spec.sort === undefined;
+  const readBar = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const index = barIndexAt(
+      event.currentTarget,
+      event,
+      plot.x.values.length,
+      spec.orientation === "horizontal",
+    );
+    setHover(
+      index < 0
+        ? null
+        : {
+            index,
+            panelKey,
+            by: event.pointerType === "touch" ? "touch" : "pointer",
+          },
+    );
+  };
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   return (
-    <div role="group" aria-label={model.name} data-part="chart-auto">
+    <div
+      role="group"
+      aria-label={plot.title ?? model.name}
+      data-part="chart-auto"
+      data-linked-x={linkedValue ?? undefined}
+      // The bars of the x values another part does not point at fade.
+      className={
+        linksBars ? "[&_[data-selection=excluded]]:opacity-30" : undefined
+      }
+      style={{ [LIBRARY_CONTEXT_VARIABLE]: SHEET_INK.context } as CSSProperties}
+      onPointerMove={readsBars ? readBar : undefined}
+      onPointerDown={readsBars ? readBar : undefined}
+      onPointerLeave={
+        readsBars
+          ? (event) => {
+              if (event.pointerType !== "touch") setHover(null);
+            }
+          : undefined
+      }
+    >
       <p className="sr-only">{panel.description}</p>
       <AutoChart
+        {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
+        {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
         // A new encoding draws a new chart: the library keeps an axis across data changes.
         key={`${model.form.id}|${model.plot.x.key}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`}
         spec={spec}
@@ -854,6 +970,84 @@ function AxisButtons({
   );
 }
 
+/**
+ * The line over a small chart: what it shows, and its last value; while a point is hovered, its
+ * value there. A panel is named by its value of the panel column, a chart part that draws one
+ * series by that series (DG-562). Without an order on x there is no last value to write.
+ */
+function PanelHeader({
+  id,
+  model,
+  panel,
+  here,
+  on = false,
+  onSelect,
+}: {
+  id?: string;
+  model: ChartSheetModel;
+  panel: SheetPanel;
+  here: SheetHoverPanel | null;
+  on?: boolean;
+  /** Given, the title is a button that selects the panel. */
+  onSelect?: () => void;
+}) {
+  const { plot } = model;
+  const title = plot.split ? panel.title : plot.title;
+  // With shared colours the series has a colour of its own, and the teal would be another one.
+  const teal =
+    panel.emphasised && !plot.linked ? SHEET_INK.emphasis : undefined;
+  const resting = plot.split || plot.x.type !== "text" ? panel.lastText : null;
+  const value = here?.valueText ?? resting;
+  return (
+    <div className="flex items-baseline justify-between gap-2 text-[13px] leading-[18px]">
+      <h3
+        id={id}
+        data-part="chart-panel-title"
+        className="min-w-0 truncate"
+        style={{
+          // Never by colour alone: the emphasised panel's title is also the heavier one.
+          fontWeight: panel.emphasised
+            ? 700
+            : plot.emphasis.key !== null
+              ? 500
+              : 600,
+          color: teal,
+        }}
+      >
+        {onSelect ? (
+          <button
+            type="button"
+            aria-pressed={on}
+            className="rounded-sm font-[inherit] text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect();
+            }}
+          >
+            {title}
+          </button>
+        ) : (
+          title
+        )}
+      </h3>
+      {value ? (
+        <span
+          data-part="chart-panel-last"
+          // While a point is hovered, the panel's value there stands in for its last value.
+          data-hover={here?.valueText ? "" : undefined}
+          className="shrink-0 tabular-nums"
+          style={{
+            color: panel.emphasised ? teal : SHEET_INK.muted,
+            fontWeight: panel.emphasised ? 600 : 400,
+          }}
+        >
+          {value}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** A panel: its title, its last value, its chart and the marks a keyboard can select. */
 function Panel(
   props: ChartSheetPlotProps & {
@@ -866,6 +1060,7 @@ function Panel(
   const { model, panel, selected, onSelect, told, anchor } = props;
   const titleId = useId();
   const { split } = model.plot;
+  const titled = split || model.plot.title !== null;
   const { hovers, hover, setHover } = useContext(PlotContext);
   const here = told?.panels.find((item) => item.key === panel.key) ?? null;
   const count = model.plot.x.values.length;
@@ -880,7 +1075,7 @@ function Panel(
       next = at === null ? count - 1 : Math.max(0, at - 1);
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = count - 1;
-    else if (event.key === "Escape" && hover) {
+    else if (event.key === "Escape" && hover && hover.by !== "link") {
       // The key cleared the point; it is not also the editor's "clear the selection".
       event.preventDefault();
       event.stopPropagation();
@@ -897,7 +1092,6 @@ function Panel(
     split && onSelect
       ? () => onSelect({ kind: "panel", id: panel.key })
       : undefined;
-  const emphasis = model.plot.emphasis.key !== null;
   const marks = [
     ...panel.marks.referenceLines.map((mark) => ({
       id: mark.id,
@@ -915,8 +1109,8 @@ function Panel(
       data-panel={panel.key}
       data-emphasised={panel.emphasised ? "" : undefined}
       data-selected={on ? "" : undefined}
-      aria-labelledby={split ? titleId : undefined}
-      aria-label={split ? undefined : panel.title}
+      aria-labelledby={titled ? titleId : undefined}
+      aria-label={titled ? undefined : panel.title}
       className="relative min-w-0 rounded-sm"
       style={{
         boxShadow: on ? SHEET_SELECTED_RING : undefined,
@@ -924,49 +1118,15 @@ function Panel(
       }}
       onClick={selectPanel}
     >
-      {split ? (
-        <div className="flex items-baseline justify-between gap-2 text-[13px] leading-[18px]">
-          <h3
-            id={titleId}
-            data-part="chart-panel-title"
-            className="min-w-0 truncate"
-            style={{
-              // Never by colour alone: the emphasised panel's title is also the heavier one.
-              fontWeight: panel.emphasised ? 700 : emphasis ? 500 : 600,
-              color: panel.emphasised ? SHEET_INK.emphasis : undefined,
-            }}
-          >
-            {selectPanel ? (
-              <button
-                type="button"
-                aria-pressed={on}
-                className="rounded-sm font-[inherit] text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  selectPanel();
-                }}
-              >
-                {panel.title}
-              </button>
-            ) : (
-              panel.title
-            )}
-          </h3>
-          {panel.lastText ? (
-            <span
-              data-part="chart-panel-last"
-              // While a point is hovered, the panel's value there stands in for its last value.
-              data-hover={here?.valueText ? "" : undefined}
-              className="shrink-0 tabular-nums"
-              style={{
-                color: panel.emphasised ? SHEET_INK.emphasis : SHEET_INK.muted,
-                fontWeight: panel.emphasised ? 600 : 400,
-              }}
-            >
-              {here?.valueText ?? panel.lastText}
-            </span>
-          ) : null}
-        </div>
+      {titled ? (
+        <PanelHeader
+          id={titleId}
+          model={model}
+          panel={panel}
+          here={here}
+          on={on}
+          onSelect={selectPanel}
+        />
       ) : null}
       {hovers ? (
         <div
@@ -986,7 +1146,10 @@ function Panel(
       ) : (
         <PanelChart {...props} />
       )}
-      {told && here && anchor?.panelKey === panel.key ? (
+      {told &&
+      here &&
+      hover?.panelKey === panel.key &&
+      anchor?.panelKey === panel.key ? (
         <div
           data-part="chart-tooltip"
           // Said once by the sheet's live region.
@@ -1064,6 +1227,9 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
     interactive = true,
     onMarkValue,
     onMarkDragEnd,
+    partId = "",
+    linkedX = null,
+    onHoverX,
   } = props;
   const { plot, form } = model;
   const [only] = plot.panels;
@@ -1091,16 +1257,32 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
         : next,
     );
   }, []);
+  const shares = interactive && onHoverX !== undefined && !dragging;
   const hovers = interactive && form.mode === "line" && !dragging;
   // A point the data no longer has is no hover.
-  const hover =
-    hovers && hoverState && hoverState.index < plot.x.values.length
+  const own =
+    (hovers || shares) && hoverState && hoverState.index < plot.x.values.length
       ? hoverState
       : null;
+  // The part's own hover wins over the one of another part (DG-562).
+  const linkedIndex = shares && !own ? sheetXIndex(plot, linkedX) : -1;
+  const hover = useMemo<HoverState | null>(
+    () =>
+      own ??
+      (linkedIndex < 0
+        ? null
+        : { index: linkedIndex, panelKey: null, by: "link" }),
+    [own, linkedIndex],
+  );
   const told = useMemo(
     () => (hover ? sheetHover(model, hover.index, hover.panelKey) : null),
     [model, hover],
   );
+  const ownX = own ? (plot.x.values[own.index] ?? null) : null;
+  useEffect(() => {
+    onHoverX?.(partId, ownX);
+  }, [onHoverX, partId, ownX]);
+  useEffect(() => () => onHoverX?.(partId, null), [onHoverX, partId]);
 
   // A touch has no "leave": a tap outside the plot ends the hover.
   const byTouch = hover?.by === "touch";
@@ -1110,14 +1292,21 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
       const target = event.target;
       if (
         target instanceof Element &&
-        target.closest('[data-part="chart-hover-surface"]')
+        target.closest(
+          '[data-part="chart-hover-surface"], [data-part="chart-auto"]',
+        ) &&
+        // A tap in another part of the sheet is that part's.
+        (partId === "" ||
+          target
+            .closest('[data-part="chart-plot"]')
+            ?.getAttribute("data-part-id") === partId)
       )
         return;
       setHoverState(null);
     };
     document.addEventListener("pointerdown", end);
     return () => document.removeEventListener("pointerdown", end);
-  }, [byTouch]);
+  }, [byTouch, partId]);
 
   // The drag of a reference line, followed on the window: a changed axis draws a new chart,
   // and the line that was pressed is gone with the old one.
@@ -1180,8 +1369,15 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   const drawing =
     form.mode === "auto" ? (
       <>
+        {plot.title !== null ? (
+          <PanelHeader
+            model={model}
+            panel={only}
+            here={told?.panels[0] ?? null}
+          />
+        ) : null}
         <DrawingBoundary key={form.id} fallback={notDrawn}>
-          <AutoDrawing model={model} panel={only} />
+          <AutoDrawing model={model} panel={only} shares={shares} />
         </DrawingBoundary>
         <SeriesButtons
           panel={only}
@@ -1224,7 +1420,7 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
           aria-live="polite"
           className="sr-only"
         >
-          {told?.sentence ?? ""}
+          {hover?.by === "link" ? "" : (told?.sentence ?? "")}
         </div>
       ) : null}
     </PlotContext.Provider>

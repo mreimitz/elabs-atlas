@@ -12,6 +12,7 @@ import type {
 import type { Chart, ChartCell } from "../spec/chart-source.mjs";
 import type { DesignAxis } from "./chart-design-options.mjs";
 import type { LibraryInput } from "./chart-encoding.mjs";
+import type { LinkedSeries } from "./chart-linked.mjs";
 
 /** The preview widths of a sheet. */
 export type SheetWidth = "full" | "column" | "phone";
@@ -51,6 +52,10 @@ export type SheetPart =
       seriesKey: string | null;
       /** That series is the emphasised one. */
       emphasised: boolean;
+      /** The series' shared colour; null when the colours are not linked (DG-562). */
+      color: string | null;
+      /** How that series is drawn now; `plain` without a colour. */
+      tone: SheetTone;
     }
   | ({ id: string; kind: "text"; span: number } & SheetText)
   | {
@@ -82,6 +87,8 @@ export interface SheetSeries {
   dataKey: string;
   emphasised: boolean;
   tone: SheetTone;
+  /** Its colour in every part of the chart; null when the colours are not linked (DG-562). */
+  color: string | null;
   /** How many values it has. */
   count: number;
   first: SheetPoint | null;
@@ -185,6 +192,16 @@ export interface ChartSheetModel {
   /** Every placeholder shown that has no value in the chart as authored. */
   unresolved: string[];
   parts: SheetPart[];
+  /** DG-562: the series that keep one colour in every part; null when colours are not linked. */
+  linked: {
+    series: (LinkedSeries & { tone: SheetTone })[];
+    /** The series the reader picked; null when none is. */
+    highlight: string | null;
+    /** A line of series names with their colours is drawn: the figures do not name them all. */
+    keyLine: boolean;
+  } | null;
+  /** DG-562: a point hovered in one part is shown in the others. */
+  sharesHover: boolean;
   /** DG-562: of one chart part's model in the sheet, the height of its row; absent: medium. */
   rowHeight?: PartHeight;
   plot: {
@@ -195,6 +212,10 @@ export interface ChartSheetModel {
     sharedScale: boolean;
     /** DG-562: drawn low, as a small chart part. */
     small: boolean;
+    /** DG-562: the name of the one series a chart part draws, written above it; else null. */
+    title: string | null;
+    /** DG-562: drawn in the colours the parts share. */
+    linked: boolean;
     x: {
       key: string;
       label: string;
@@ -214,8 +235,14 @@ export interface ChartSheetOptions {
   width?: SheetWidth;
   /** False: the headline and the subheader are not drawn (a placement hides them, DG-562). */
   heading?: boolean;
-  /** Internal: the model is one chart part's own chart (`partChart`). */
-  part?: boolean;
+  /** DG-562: the series a reader picked, drawn as the emphasised one; needs linked colours. */
+  highlight?: string | null;
+  /** Internal: the model is one chart part's own chart (`partChart`), in the whole's colours. */
+  part?: {
+    linked: LinkedSeries[] | null;
+    emphasisKey: string | null;
+    title: string | null;
+  };
 }
 /** The chart one chart part draws (DG-562); the chart itself when the part draws it as it is. */
 export declare function partChart(
@@ -237,6 +264,24 @@ export declare function formatSheetX(
   x: ChartCell | undefined,
   type: ColumnType,
 ): string;
+/** The number of the x value a library chart names; -1 when the data has none (DG-562). */
+export declare function sheetXIndex(
+  plot: Pick<ChartSheetModel["plot"], "x">,
+  category: unknown,
+): number;
+export interface SheetFigureAt {
+  value: string | null;
+  label: string;
+  seriesKey: string | null;
+  color: string | null;
+  tone: SheetTone;
+}
+/** Every key figure as it stands at an x value of the data, by the part's ID (DG-562). */
+export declare function sheetFiguresAt(
+  chart: Chart,
+  model: ChartSheetModel,
+  x: string | number,
+): Map<string, SheetFigureAt>;
 export interface SheetDifference {
   /** The reference line's ID. */
   id: string;

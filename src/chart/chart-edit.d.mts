@@ -51,8 +51,9 @@ export interface PartPatch {
   phone?: PhoneMode;
   value?: FigureValue;
   text?: string;
-  /** Of a chart part (DG-562): its own form, and the one series it draws; null for the chart's. */
+  /** Of a chart part (DG-562): its own form; null for the chart's. */
   form?: "line" | "columns" | "bars" | null;
+  /** The one series a chart part draws (null: all), or a figure is about (null: the first). */
   series?: string | null;
   /** Of a card part: the measure it states; "" for the default title or sentence. */
   measure?: string;

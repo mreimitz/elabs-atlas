@@ -22,16 +22,19 @@
  * A combined chart (DG-562) may draw several charts: a part in a form of its own, a part of one
  * series, a small part without panels. The checks read each chart as its part draws it
  * (`partChart`), never a chart no part draws. A finding about a part's own form or series leads to
- * that part; one about the chart's form, data or texts leads to the chart's settings, once.
+ * that part; one about the chart's form, data or texts leads to the chart's settings, once. When
+ * its parts share one colour per series (chart-linked.mjs), the colours are checked once, for the
+ * whole chart.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
-import { chartSeries } from "../spec/chart-values.mjs";
+import { chartSeries, computeChartValues } from "../spec/chart-values.mjs";
 import {
   DESIGN_OPTIONS,
   designSpec,
   designValue,
 } from "./chart-design-options.mjs";
 import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
+import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import { partChart } from "./chart-sheet-model.mjs";
 
 /** The severities, the most severe first. */
@@ -98,7 +101,8 @@ export const CHART_CHECKS = Object.freeze(
       group: "colour",
       severity: "warning",
       label: "Colours told apart",
-      applies: "Forms the chart library colours by series, slice or column.",
+      applies:
+        "Forms the chart library colours by series, slice or column, and combined charts whose parts share one colour per series.",
       palette: true,
     },
     {
@@ -106,7 +110,8 @@ export const CHART_CHECKS = Object.freeze(
       group: "colour",
       severity: "warning",
       label: "Colours told apart with colour blindness",
-      applies: "Forms the chart library colours by series, slice or column.",
+      applies:
+        "Forms the chart library colours by series, slice or column, and combined charts whose parts share one colour per series.",
       palette: true,
     },
     {
@@ -285,25 +290,29 @@ function colouredThings(chart, draws, part) {
       fix: "group the small slices as Other, or draw bars",
       route: sliceRoute(draws),
     }));
-  if (SERIES_COLOURED.has(draws)) {
-    // Taking a series off the chart would take it off every part: a part picks its own. A
-    // series named by a column leaves the chart with its rows, so its fix is in the data.
-    const named = chart.encoding.series;
-    return chartSeries(chart).map((series) => ({
-      name: String(series.name),
-      fix: part
-        ? "let this part draw one series"
-        : named
-          ? "keep fewer series in the data"
-          : "show fewer series",
-      route: part
-        ? partRoute(part)
-        : named
-          ? { view: "data", column: named }
-          : { view: "chart", select: { kind: "series", id: series.key } },
-    }));
-  }
-  return [];
+  return SERIES_COLOURED.has(draws) ? seriesThings(chart, part) : [];
+}
+
+/**
+ * The series as things told apart by colour. Taking a series off the chart would take it off
+ * every part: a part picks its own. A series named by a column leaves the chart with its rows, so
+ * its fix is in the data.
+ */
+function seriesThings(chart, part) {
+  const named = chart.encoding.series;
+  return chartSeries(chart).map((series) => ({
+    name: String(series.name),
+    fix: part
+      ? "let this part draw one series"
+      : named
+        ? "keep fewer series in the data"
+        : "show fewer series",
+    route: part
+      ? partRoute(part)
+      : named
+        ? { view: "data", column: named }
+        : { view: "chart", select: { kind: "series", id: series.key } },
+  }));
 }
 
 /** The slices a pie draws: the categories, the smallest grouped as Other past `groupSmall`. */
@@ -368,8 +377,37 @@ function drawings(chart) {
   return out.length > 0 ? out : [{ chart, part: null, small: null }];
 }
 
-/** The checks of one chart as it is drawn (not a key-figure card form). */
-function drawnChecks({ chart, part, small }, options, results, notRun) {
+/** The two colour checks, for things drawn in the palette's colours in their order. */
+function colourChecks(things, part, options, results, notRun) {
+  if (things.length < 2) return;
+  const palette = Array.isArray(options.palette) ? options.palette : [];
+  const skip = (reason) =>
+    notRun.push(
+      { id: "colours-distinct", reason },
+      { id: "colours-colour-blind", reason },
+    );
+  if (palette.length === 0) return skip("no-palette");
+  const normal = closestPair(things, palette, "normal");
+  if (!normal) return skip("palette-unread");
+  if (normal.distance < LIMITS.colourDistance)
+    results.push(colourResult("colours-distinct", things, normal, part));
+  // Only pairs a reader with normal vision tells apart: the others are reported above.
+  const apart = (a, b) =>
+    (colourDistance(a, b, "normal") ?? 0) >= LIMITS.colourDistance;
+  const blind = SIMULATED_VISIONS.map((vision) =>
+    closestPair(things, palette, vision, apart),
+  )
+    .filter(Boolean)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (blind && blind.distance < LIMITS.colourDistance)
+    results.push(colourResult("colours-colour-blind", things, blind, part));
+}
+
+/**
+ * The checks of one chart as it is drawn (not a key-figure card form). `linked`: the parts of the
+ * whole chart share one colour per series.
+ */
+function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
   const form = chartForm(chart.form);
   const draws = form?.draws ?? null;
   const partName = part
@@ -415,35 +453,15 @@ function drawnChecks({ chart, part, small }, options, results, notRun) {
       );
   }
 
-  const palette = Array.isArray(options.palette) ? options.palette : null;
-  const things = colouredThings(chart, draws, part);
-  if (things.length >= 2) {
-    if (!palette || palette.length === 0) {
-      notRun.push({ id: "colours-distinct", reason: "no-palette" });
-      notRun.push({ id: "colours-colour-blind", reason: "no-palette" });
-    } else {
-      const normal = closestPair(things, palette, "normal");
-      if (!normal) {
-        notRun.push({ id: "colours-distinct", reason: "palette-unread" });
-        notRun.push({ id: "colours-colour-blind", reason: "palette-unread" });
-      } else {
-        if (normal.distance < LIMITS.colourDistance)
-          results.push(colourResult("colours-distinct", things, normal, part));
-        // Only pairs a reader with normal vision tells apart: the others are reported above.
-        const apart = (a, b) =>
-          (colourDistance(a, b, "normal") ?? 0) >= LIMITS.colourDistance;
-        const blind = SIMULATED_VISIONS.map((vision) =>
-          closestPair(things, palette, vision, apart),
-        )
-          .filter(Boolean)
-          .sort((a, b) => a.distance - b.distance)[0];
-        if (blind && blind.distance < LIMITS.colourDistance)
-          results.push(
-            colourResult("colours-colour-blind", things, blind, part),
-          );
-      }
-    }
-  }
+  // The parts' shared colours are checked once, for the whole chart (`checkChart`).
+  if (!(linked && partColouredBySeries(chart, { form: chart.form })))
+    colourChecks(
+      colouredThings(chart, draws, part),
+      part,
+      options,
+      results,
+      notRun,
+    );
 
   // Only a line chart draws its panels: on another form they split nothing.
   if (SERIES_READ.has(draws) && !(draws === "line" && chart.panels !== null)) {
@@ -583,8 +601,12 @@ export function checkChart(chart, options = {}) {
       results.push(descriptionResult());
     const found = [];
     const skipped = [];
+    const linked = linkedSeries(chart) !== null;
     for (const drawing of drawings(chart))
-      drawnChecks(drawing, options, found, skipped);
+      drawnChecks(drawing, linked, options, found, skipped);
+    // With one series emphasised the others are grey: there are no colours to mix up.
+    if (linked && computeChartValues(chart).emphasis.key === null)
+      colourChecks(seriesThings(chart, null), null, options, found, skipped);
     // Two parts that meet the same problem, fixed in the same place, say it once.
     const said = new Set();
     const once = (item) => {

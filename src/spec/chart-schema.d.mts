@@ -88,7 +88,11 @@ export type FigureValue =
   | "lowest-last"
   | "highest-last"
   | "average-last"
-  | "largest-gain";
+  | "largest-gain"
+  | "latest"
+  | "change"
+  | "peak"
+  | "total";
 export type ChartPlaceholder =
   | "series.count"
   | "reference.value"
@@ -141,6 +145,8 @@ export declare function frameTextSource(
   text: FrameTexts,
 ): Partial<Record<FrameText | "description", Partial<FrameTextSlot>>>;
 export declare const FIGURE_VALUES: readonly FigureValue[];
+/** The figure values about one series, named in the figure's `series` (DG-562). */
+export declare const SERIES_FIGURE_VALUES: readonly FigureValue[];
 export declare const CHART_PLACEHOLDERS: readonly ChartPlaceholder[];
 export declare const PLACEHOLDER_PATTERN: RegExp;
 export declare function placeholdersIn(text: unknown): string[];

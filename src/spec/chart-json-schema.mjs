@@ -238,6 +238,11 @@ const drawnChart = {
         oneOf: [
           part("figure", ["value"], {
             value: { enum: [...FIGURE_VALUES] },
+            series: {
+              ...label,
+              description:
+                "The series a `latest`, `change`, `peak` or `total` is about; absent: the first. No other value takes it.",
+            },
             phone: { enum: [...PHONE_MODES] },
           }),
           part("chart", [], {

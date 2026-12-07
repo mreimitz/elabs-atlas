@@ -6,9 +6,11 @@
  * component (chart-sheet.tsx, chart-sheet-plot.tsx) draws this model and decides nothing.
  *
  * Exports
- * - `chartSheetModel(chart, { step?, width?, heading? })` the model (see `ChartSheetModel` in the
- *   types). `heading: false` leaves the headline and the subheader out, for a placement that
- *   hides them (DG-562); the sheet keeps the headline as its accessible name.
+ * - `chartSheetModel(chart, { step?, width?, heading?, highlight? })` the model (see
+ *   `ChartSheetModel` in the types). `heading: false` leaves the headline and the subheader out,
+ *   for a placement that hides them (DG-562); the sheet keeps the headline as its accessible
+ *   name. `highlight` is the series a reader picked in a chart with linked colours
+ *   (chart-linked.mjs): it is drawn as the emphasised one in every part.
  * - `partChart(chart, part)` the chart one chart part draws: its own form, its one series, and
  *   no panels when it is small or narrowed (DG-562).
  * - `SHEET_WIDTHS` the pixel width of each preview width; `PART_SPANS` the columns, of twelve,
@@ -21,11 +23,13 @@
  *   the point a pointer snaps to, `formatSheetX(x, type)` an x value as a reader reads it,
  *   `referenceDifference(value, line, decimals)` a value against a reference line, and
  *   `sheetHover(model, index, panelKey?)` every panel's values at one x and the sentence that
- *   says the tooltip.
+ *   says the tooltip. Shared by the parts (DG-562): `sheetFiguresAt(chart, model, x)` every key
+ *   figure as it stands at that x, `sheetXIndex(plot, category)` the number of the x value a
+ *   library chart names.
  *
  * The headline, the subheader, the text parts and the figures are filled from the chart as
- * authored (every mark, the authored emphasis), at every step: a step changes what is drawn,
- * never what the sheet claims.
+ * authored (every mark, the authored emphasis), at every step: a step or a reader's highlight
+ * changes what is drawn, never what the sheet claims.
  */
 import {
   PART_COLUMNS,
@@ -36,13 +40,16 @@ import {
 } from "../spec/chart-schema.mjs";
 import { designAxes, designSpec } from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
+import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import {
   chartFigure,
   chartPanels,
   chartSeries,
   computeChartValues,
+  figureSeriesKey,
   fillChartText,
   formatChartNumber,
+  formatChartX,
   resolveChartState,
 } from "../spec/chart-values.mjs";
 
@@ -144,19 +151,25 @@ function textSlot(slot, values, fill) {
 
 const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
 
-/** The series a figure is about, when it names one. */
-function figureSeries(name, values) {
-  if (name === "lowest-last") return values.lowest?.key ?? null;
-  if (name === "highest-last") return values.highest?.key ?? null;
-  if (name === "largest-gain") return values.gain?.key ?? null;
-  return null;
+/** How a series is drawn while `emphasisKey` is the emphasised one (`plain`: none is). */
+const toneOf = (key, emphasisKey) =>
+  emphasisKey === null ? "plain" : key === emphasisKey ? "emphasis" : "context";
+
+/** The colour and the tone a key figure shows for its series; none when colours are not linked. */
+function figureInk(linked, emphasisKey, seriesKey) {
+  const color = linked?.find((item) => item.key === seriesKey)?.color ?? null;
+  return {
+    color,
+    tone: color === null ? "plain" : toneOf(seriesKey, emphasisKey),
+  };
 }
 
 /**
  * The parts as laid out at a width: which are drawn, and how many columns each takes. Figures
- * and texts read `claim`, the values of the chart as authored; `drawn` is the step's state.
+ * and texts read `claim`, the values of the chart as authored; `emphasisKey` is the series drawn
+ * as the emphasised one now, `linked` the series with their shared colours (or null).
  */
-function layoutParts(chart, claim, drawn, width) {
+function layoutParts(chart, claim, emphasisKey, linked, width) {
   const authored =
     chart.parts.length > 0
       ? chart.parts
@@ -180,8 +193,9 @@ function layoutParts(chart, claim, drawn, width) {
         ? 12
         : PART_SPANS[part.width];
     if (part.kind === "figure") {
-      const figure = chartFigure(chart, part.value, { values: claim });
-      const seriesKey = figureSeries(part.value, claim);
+      const about = { values: claim, series: part.series };
+      const figure = chartFigure(chart, part.value, about);
+      const seriesKey = figureSeriesKey(chart, part.value, about);
       parts.push({
         id: part.id,
         kind: "figure",
@@ -191,7 +205,8 @@ function layoutParts(chart, claim, drawn, width) {
         label: figure.label,
         seriesKey,
         // The colour ties the figure to the series as it is drawn now.
-        emphasised: seriesKey !== null && seriesKey === drawn.emphasis.key,
+        emphasised: seriesKey !== null && seriesKey === emphasisKey,
+        ...figureInk(linked, emphasisKey, seriesKey),
       });
     } else if (part.kind === "text")
       parts.push({
@@ -321,10 +336,11 @@ function buildPanel({
   xValues,
   state,
   values,
+  emphasisKey,
+  linked,
   first,
   split,
 }) {
-  const emphasisKey = values.emphasis.key;
   const drawn = series.map((item, index) => {
     const emphasised = emphasisKey !== null && item.key === emphasisKey;
     return {
@@ -333,8 +349,8 @@ function buildPanel({
       dataKey: `s${index}`,
       emphasised,
       // `plain`: nothing is emphasised, every series is drawn alike.
-      tone:
-        emphasisKey === null ? "plain" : emphasised ? "emphasis" : "context",
+      tone: toneOf(item.key, emphasisKey),
+      color: linked?.find((other) => other.key === item.key)?.color ?? null,
       count: item.points.length,
       first: item.points[0] ?? null,
       last: item.points.at(-1) ?? null,
@@ -446,6 +462,24 @@ export function chartSheetModel(chart, options = {}) {
   const claim = step === null ? values : computeChartValues(chart);
   const form = chartForm(chart.form);
   const mode = sheetDrawMode(chart.form);
+  // DG-562: one colour per series in every part. A part's own chart takes the whole chart's
+  // colours and emphasis: it may hold one series only and cannot know either.
+  const linked = options.part ? options.part.linked : linkedSeries(chart);
+  const highlight =
+    linked?.find((item) => item.key === options.highlight)?.key ?? null;
+  const emphasisKey =
+    options.part && linked
+      ? options.part.emphasisKey
+      : (highlight ?? values.emphasis.key);
+  const coloured =
+    linked !== null && partColouredBySeries(chart, { form: chart.form });
+  const drawn = {
+    state,
+    values,
+    emphasisKey,
+    linked: coloured ? linked : null,
+  };
+  const title = options.part?.title ?? null;
 
   const filledHeadline = textSlot(chart.text.headline, claim, true);
   // A placement may hide the headline and the subheader there (DG-562, `heading=false`).
@@ -464,7 +498,7 @@ export function chartSheetModel(chart, options = {}) {
     claim,
     true,
   );
-  const laid = layoutParts(chart, claim, values, width);
+  const laid = layoutParts(chart, claim, emphasisKey, linked, width);
 
   const xColumn = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
@@ -494,8 +528,7 @@ export function chartSheetModel(chart, options = {}) {
             chart.data.rows.filter((row) => row[by] === name),
           ),
           xValues,
-          state,
-          values,
+          ...drawn,
           first: index === 0,
           split,
         }),
@@ -505,11 +538,10 @@ export function chartSheetModel(chart, options = {}) {
           chart,
           library: mode === "auto",
           key: "chart",
-          title: chart.title,
+          title: title ?? chart.title,
           series: chartSeries(chart),
           xValues,
-          state,
-          values,
+          ...drawn,
           first: true,
           split,
         }),
@@ -579,6 +611,10 @@ export function chartSheetModel(chart, options = {}) {
       sharedScale: shared,
       // DG-562: a small chart part is drawn low (`partChart`).
       small: false,
+      // DG-562: the one series a chart part draws, written above it.
+      title,
+      // DG-562: drawn in the colours the parts share, so it needs no colour key of its own.
+      linked: coloured,
       x: {
         key: xColumn.key,
         label: xColumn.label,
@@ -587,7 +623,7 @@ export function chartSheetModel(chart, options = {}) {
       },
       unit: values.unit,
       decimals: values.decimals,
-      emphasis: { mode: values.emphasis.mode, key: values.emphasis.key },
+      emphasis: { mode: values.emphasis.mode, key: emphasisKey },
       panels,
     },
   };
@@ -602,7 +638,19 @@ export function chartSheetModel(chart, options = {}) {
     );
     // `options.part`: this model is already one part's own chart; it draws as it is.
     if (own === chart || options.part) return { ...part, view: drawing };
-    const sub = chartSheetModel(own, { step, width, part: true });
+    const sub = chartSheetModel(own, {
+      step,
+      width,
+      part: {
+        linked,
+        emphasisKey,
+        title:
+          part.series === null
+            ? null
+            : (chartSeries(chart).find((item) => item.key === part.series)
+                ?.name ?? part.series),
+      },
+    });
     return {
       ...part,
       view: { form: sub.form, plot: { ...sub.plot, small: part.small } },
@@ -627,6 +675,26 @@ export function chartSheetModel(chart, options = {}) {
     logo: chart.text.logo?.show === true,
     unresolved,
     parts,
+    linked:
+      linked === null
+        ? null
+        : {
+            series: linked.map((item) => ({
+              ...item,
+              tone: toneOf(item.key, emphasisKey),
+            })),
+            highlight,
+            // One colour key: the key figures are it when they name every series, else a line.
+            keyLine: linked.some(
+              (item) =>
+                !parts.some(
+                  (part) =>
+                    part.kind === "figure" && part.seriesKey === item.key,
+                ),
+            ),
+          },
+    // Pointing at an x value in one part moves the others: there is another part to move.
+    sharesHover: parts.filter((part) => part.kind !== "text").length > 1,
     plot: drawing.plot,
   };
 }
@@ -651,32 +719,51 @@ export function nearestPointIndex(positions, at) {
   return best;
 }
 
-const MONTHS = Object.freeze([
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]);
-
 /** An x value as a reader reads it: `2026-06` is "Jun 2026", `2026-06-12` is "12 Jun 2026". */
-export function formatSheetX(x, type) {
-  if (x === null || x === undefined) return "";
-  const text = String(x);
-  if (type !== "date") return text;
-  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(text);
-  const month = match?.[2] ? MONTHS[Number(match[2]) - 1] : undefined;
-  if (!match || !month) return text;
-  return match[3]
-    ? `${Number(match[3])} ${month} ${match[1]}`
-    : `${month} ${match[1]}`;
+export const formatSheetX = (x, type) => formatChartX(x, type);
+
+/**
+ * The number of the x value a library chart names as `category`: the value itself, its text, or
+ * (on a time axis) the date the library read it as. -1 when the data has no such value.
+ */
+export function sheetXIndex(plot, category) {
+  if (category === null || category === undefined) return -1;
+  const { values } = plot.x;
+  return category instanceof Date
+    ? values.findIndex(
+        (value) => new Date(value).getTime() === category.getTime(),
+      )
+    : values.findIndex((value) => String(value) === String(category));
+}
+
+/**
+ * Every key figure of the sheet as it stands while the reader points at `x`, an x value of the
+ * data: by the part's ID, the value, the label, and the colour of the series it is about there.
+ */
+export function sheetFiguresAt(chart, model, x) {
+  const claim = computeChartValues(chart);
+  const authored = new Map(chart.parts.map((part) => [part.id, part]));
+  const key = model.plot.emphasis.key;
+  return new Map(
+    model.parts
+      .filter((part) => part.kind === "figure")
+      .map((part) => {
+        const about = {
+          values: claim,
+          series: authored.get(part.id)?.series,
+          at: x,
+        };
+        const seriesKey = figureSeriesKey(chart, part.figure, about);
+        return [
+          part.id,
+          {
+            ...chartFigure(chart, part.figure, about),
+            seriesKey,
+            ...figureInk(model.linked?.series, key, seriesKey),
+          },
+        ];
+      }),
+  );
 }
 
 /**

@@ -15,13 +15,20 @@
  *   walkthrough (no step, or an unknown one: the chart as authored).
  * - `computeChartValues(chart, { step? })` the computed values (see `ChartValues`).
  * - `chartPanels(chart, { step? })` the panel names in the order the panels are drawn.
- * - `chartFigure(chart, name, { step? })` `{ value, label }` of one figure, `value` null when it
- *   cannot be computed.
+ * - `chartFigure(chart, name, { step?, series?, at? })` `{ value, label }` of one figure, `value`
+ *   null when it cannot be computed. `series` is the series of a `latest`, `change`, `peak` or
+ *   `total`; `at` an x value the reader points at: the figure as if the data ended there.
+ * - `figureSeriesKey(chart, name, { values, series?, at? })` the series the figure is about, or null.
+ * - `formatChartX(x, type)` an x value as a reader reads it.
  * - `fillChartText(text, values)` `{ text, unresolved }`: every placeholder replaced by its
  *   value; one that has no value now stays as written and is listed in `unresolved`.
  * - `formatChartNumber(number, values)` a number written with the chart's decimals.
  */
-import { CHART_PLACEHOLDERS, PLACEHOLDER_PATTERN } from "./chart-schema.mjs";
+import {
+  CHART_PLACEHOLDERS,
+  PLACEHOLDER_PATTERN,
+  SERIES_FIGURE_VALUES,
+} from "./chart-schema.mjs";
 
 const MAX_DECIMALS = 3;
 
@@ -208,37 +215,217 @@ export function formatChartNumber(number, values, { signed = false } = {}) {
 const withUnit = (text, values) =>
   values.unit ? `${text} ${values.unit}` : text;
 
-/** One figure: the value as text and the line under it; `value` null when not computable. */
+const MONTHS = Object.freeze([
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]);
+
+/** An x value as a reader reads it: `2026-06` is "Jun 2026", `2026-06-12` is "12 Jun 2026". */
+export function formatChartX(x, type) {
+  if (x === null || x === undefined) return "";
+  const text = String(x);
+  if (type !== "date") return text;
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(text);
+  const month = match?.[2] ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || !month) return text;
+  return match[3]
+    ? `${Number(match[3])} ${month} ${match[1]}`
+    : `${month} ${match[1]}`;
+}
+
+/** From one x value to another: in one year the year stands once, as in "Jan–Jun 2026". */
+function formatChartSpan(from, to, type) {
+  const start = formatChartX(from, type);
+  if (from === to) return start;
+  const end = formatChartX(to, type);
+  const year = / \d{4}$/.exec(end)?.[0];
+  return type === "date" && year && start.endsWith(year)
+    ? `${start.slice(0, -year.length)}–${end}`
+    : `${start}–${end}`;
+}
+
+const xColumnOf = (chart) =>
+  chart.data.columns.find((column) => column.key === chart.encoding.x);
+
+/** The series a figure of one series is about: the named one, else the first. */
+const namedSeries = (chart, key) => {
+  const all = chartSeries(chart);
+  return key === undefined || key === null
+    ? all[0]
+    : all.find((item) => item.key === key);
+};
+
+/**
+ * The series the figure is about, when it is about one. With `at`, the one it is about while
+ * the reader points at that x value: the lowest there may be another series.
+ */
+export function figureSeriesKey(chart, name, options = {}) {
+  if (SERIES_FIGURE_VALUES.includes(name))
+    return namedSeries(chart, options.series)?.key ?? null;
+  const values =
+    options.at === undefined
+      ? (options.values ?? computeChartValues(chart))
+      : computeChartValues(chartAt(chart, options.at, name === "largest-gain"));
+  if (name === "lowest-last") return values.lowest?.key ?? null;
+  if (name === "highest-last") return values.highest?.key ?? null;
+  if (name === "largest-gain") return values.gain?.key ?? null;
+  return null;
+}
+
+/**
+ * The chart with only the rows a figure reads while the reader points at `at`: the rows there,
+ * or (`running`) every row up to there of the series that have a value there. On a text axis
+ * the order of the categories says nothing, so a running figure keeps every row.
+ */
+function chartAt(chart, at, running) {
+  const type = xColumnOf(chart)?.type;
+  if (running && type === "text") return chart;
+  const index = chart.data.columns.findIndex(
+    (column) => column.key === chart.encoding.x,
+  );
+  const order = new Map();
+  for (const row of chart.data.rows)
+    if (row[index] !== null && !order.has(row[index]))
+      order.set(row[index], order.size);
+  const end = order.get(at);
+  const rows = chart.data.rows.filter((row) => {
+    const place = order.get(row[index]);
+    return running ? place !== undefined && place <= end : place === end;
+  });
+  return { ...chart, data: { ...chart.data, rows } };
+}
+
+/** `latest`, `change`, `peak` or `total` of one series. */
+function seriesFigure(chart, name, values, key, at) {
+  const series = namedSeries(chart, key);
+  if (!series || series.points.length === 0)
+    return { value: null, label: "No data" };
+  const column = xColumnOf(chart);
+  const x = (value) => formatChartX(value, column?.type);
+  const pointed =
+    at !== undefined && !(name !== "latest" && column?.type === "text");
+  const points = pointed
+    ? (chartSeries(chartAt(chart, at, true)).find(
+        (item) => item.key === series.key,
+      )?.points ?? [])
+    : series.points;
+  // A series of its own column (several value columns) has that column's unit.
+  const unit =
+    chart.encoding.series === null
+      ? (chart.data.columns.find((item) => item.key === series.key)?.unit ??
+        null)
+      : values.unit;
+  const number = (value, format) =>
+    withUnit(formatChartNumber(value, values, format), { unit });
+  const first = points[0];
+  if (name === "latest") {
+    const last =
+      at === undefined
+        ? series.points.at(-1)
+        : series.points.findLast((point) => point.x === at);
+    return {
+      value: last ? number(last.y) : null,
+      label: `${series.name}, ${x(last ? last.x : at)}`,
+    };
+  }
+  const last = points.at(-1);
+  // The reader points before the series' first value.
+  if (!first) return { value: null, label: `${series.name}, ${x(at)}` };
+  const span = (to) => formatChartSpan(first.x, to, column?.type);
+  if (name === "change") {
+    // A change to a point without a value is not known.
+    const known = !pointed || last.x === at;
+    return {
+      value: known ? number(last.y - first.y, { signed: true }) : null,
+      label: `${series.name}, change ${span(known ? last.x : at)}`,
+    };
+  }
+  if (name === "total")
+    return {
+      value: number(points.reduce((sum, point) => sum + point.y, 0)),
+      label: `${series.name}, total ${span(last.x)}`,
+    };
+  const peak = extreme(points, (point) => point.y, -1);
+  return {
+    value: number(peak.y),
+    label: `${series.name}, peak${pointed ? ` until ${x(at)}` : ""} (${x(peak.x)})`,
+  };
+}
+
+/**
+ * One figure: the value as text and the line under it; `value` null when not computable. With
+ * `at`, an x value of the data, the figure as it stood there (DG-562, the shared hover).
+ */
 export function chartFigure(chart, name, options = {}) {
-  const values = options.values ?? computeChartValues(chart, options);
+  const resting = options.values ?? computeChartValues(chart, options);
+  const { at } = options;
+  if (SERIES_FIGURE_VALUES.includes(name))
+    return seriesFigure(chart, name, resting, options.series, at);
+  const running = name === "largest-gain";
+  const pointed =
+    at !== undefined && !(running && xColumnOf(chart)?.type === "text");
+  // The decimals stay the whole chart's, so a figure does not change its format on the way.
+  const values = pointed
+    ? {
+        ...computeChartValues(chartAt(chart, at, running), options),
+        decimals: resting.decimals,
+      }
+    : resting;
+  const when = pointed ? formatChartX(at, xColumnOf(chart)?.type) : "";
+  const word = (text) =>
+    pointed ? `${text}${running ? " until" : ","} ${when}` : text;
   const number = (value, format) =>
     withUnit(formatChartNumber(value, values, format), values);
-  if (name === "below-count")
+  if (name === "below-count") {
+    const known = values.below && (!pointed || values.average);
     return {
-      value: values.below ? String(values.below.count) : null,
+      value: known ? String(values.below.count) : null,
       label: values.reference
-        ? `of ${values.series.count} below ${values.reference.label || "the reference line"} (${number(values.reference.value)})`
+        ? word(
+            `of ${pointed ? resting.series.count : values.series.count} below ${values.reference.label || "the reference line"} (${number(values.reference.value)})`,
+          )
         : "No reference line is shown",
     };
+  }
   if (name === "lowest-last")
     return {
       value: values.lowest ? number(values.lowest.value) : null,
-      label: values.lowest ? `Lowest: ${values.lowest.name}` : "No data",
+      label: values.lowest
+        ? `${word("Lowest")}: ${values.lowest.name}`
+        : "No data",
     };
   if (name === "highest-last")
     return {
       value: values.highest ? number(values.highest.value) : null,
-      label: values.highest ? `Highest: ${values.highest.name}` : "No data",
+      label: values.highest
+        ? `${word("Highest")}: ${values.highest.name}`
+        : "No data",
     };
   if (name === "average-last")
     return {
       value: values.average ? number(values.average.last) : null,
-      label: values.average ? "Average at the last point" : "No data",
+      label: !values.average
+        ? "No data"
+        : pointed
+          ? word("Average")
+          : "Average at the last point",
     };
   if (name === "largest-gain")
     return {
       value: values.gain ? number(values.gain.value, { signed: true }) : null,
-      label: values.gain ? `Largest gain: ${values.gain.name}` : "No data",
+      label: values.gain
+        ? `${word("Largest gain")}: ${values.gain.name}`
+        : "No data",
     };
   return { value: null, label: "" };
 }

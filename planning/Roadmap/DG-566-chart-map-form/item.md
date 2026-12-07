@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Map charts"
 description: "A filled map is a chart form: regions coloured by a value in steps or a continuous scale, with optional sized symbols, place labels, an inset, emphasis of regions and notes, joined to the data by a region code or name with unmatched rows listed."
 tags: ["roadmap", "DG-566"]
-timestamp: "2026-12-07T18:17:00Z"
+timestamp: "2026-12-07T19:05:00Z"
 status: "planned"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -42,4 +42,5 @@ The owner named the filled map in the complexity yardstick. Where something happ
 - 2026-12-07: Compared both Natural Earth viewpoints against the pinned source and found differences in Crimea, Kosovo, Northern Cyprus, Somaliland, Kashmir and the Golan Heights. The owner will decide how Atlas draws disputed areas. The generator requires an explicit viewpoint and records it in each preview. The ISO preview withholds regional layers that would conflict with its world layer.
 - 2026-12-07: Checked first-level codes against two ISO 3166-2 references. Reviewed code corrections, combined lower-level geometry when it reconstructs the required regions, and recorded known coverage omissions per country. The de facto preview has 125 country layers and 8.73 MB of data. The ISO preview has 120 country layers and 6.93 MB. Some source borders predate reforms, including changes in Estonia and Norway. The milestone remains open pending the viewpoint decision and complete first-level coverage.
 - 2026-12-07: Implemented same-origin loading and managed serving of one boundary file per requested country or the world. Targeted tests cover missing layers, packaged files and exact request names. Generated geometry remains in local review evidence.
-- 2026-12-07: The repository lead approved Natural Earth as the only boundary source for the first version. The map form will explicitly identify countries without regional coverage. Estonia and Kenya are the first candidates for later additions based on current first-level codes and documented reuse terms. Their outlines differ from the world layer. The comparison and audit are in the local chart-helper handoff (`.local/handoff/chart-helper/from-helper.md`) and `.local/evidence/DG-566/supplement-sources/`. The code and tests can land independently of the geometry. The owner’s viewpoint decision is still pending.
+- 2026-12-07: The repository lead approved Natural Earth as the only boundary source for the first version. The map form will explicitly identify countries without regional coverage. Estonia and Kenya are the first candidates for later additions based on current first-level codes and documented reuse terms. Their outlines differ from the world layer. The [boundary source comparison](/Research/RS-42-chart-studio-charts-as/notes/2026-12-07-map-boundary-sources.md) records the licensing and coverage evidence. The code and tests can land independently of the geometry. The owner’s viewpoint decision is still pending.
+- 2026-12-07: When the boundary files ship, add “Made with Natural Earth” and the pinned subdivision code reference’s MIT notice to `NOTICE`, alongside the in-file provenance.

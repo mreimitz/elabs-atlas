@@ -88,6 +88,8 @@ Errors are exactly `{error:string,code:string,requestId:string}`. Unknown/inacce
 
 Opaque authenticated-encrypted (AEAD) cursors bind actor, current identity evidence, policy version, filters and expiry, and encrypt internal scan positions. A signature alone does not hide those positions. Default page size is 50, maximum 100. Reauthorize each page; a changed policy requires a new cursor/restart and must not return stale content. No inaccessible total counts. Define concrete size/expansion/complexity limits through G-CAPACITY before enabling document/asset handlers.
 
+The managed file server serves staged `/assets/map-boundaries/v<n>/<layer>.json` files for `world` and three-character country codes made of uppercase letters or digits, and every other JSON path under `/assets/` returns 404.
+
 ### Public cursor module (B8) — exposed on the mounted list routes
 
 `server/managed/cursors.mjs` implements the cursor format. The mounted list routes (`GET /api/v1/folders`, `GET /api/v1/documents`, `GET /api/v1/documents/{documentId}/revisions` and the others listed under [Mounted read slice](#mounted-read-slice), including principal search, whose directory continuation stays inside the ciphertext) issue and accept these cursors; the composition builds the codec from `ATLAS_CURSOR_KEYS`.

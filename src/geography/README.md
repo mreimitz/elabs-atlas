@@ -40,3 +40,12 @@ The audit CSV records why each world entry has or lacks a country layer. The pre
 3. When adopting a new upstream revision, update the pinned inputs and checksums in the generator. Compare coverage, geography and file sizes against the previous release. Copy the reviewed layers to the next versioned directory under `public/assets/map-boundaries/` and update `MAP_BOUNDARY_DIRECTORY` and the container allowlist in `.dockerignore` to match.
 
 The hosted development server serves the versioned directory. The managed production build stages it explicitly, and the managed file server accepts only the exact staged world and country filenames.
+
+## Generator tests
+
+Run the two Python test files directly from the repository root with the geometry tools environment. The Atlas gate does not run these tests.
+
+```sh
+/path/to/scratch/geometry-tools/bin/python scripts/tests/test_map_boundary_corrections.py
+/path/to/scratch/geometry-tools/bin/python scripts/tests/test_prepare_map_boundaries.py
+```

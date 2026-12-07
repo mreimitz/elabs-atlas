@@ -174,6 +174,7 @@ import {
   createConvertServiceClient,
 } from "./convert-service-client.mjs";
 import { createStoryExports } from "./story-exports.mjs";
+import { createChartRenderImages } from "./chart-render-images.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
@@ -2303,6 +2304,15 @@ function composeWith({
                 }),
               }
             : {}),
+          // DG-560 chart (verb render): read at call time like the story's, because the
+          // render service is composed below.
+          charts: Object.freeze({
+            render: async (args) => {
+              if (typeof dependencies.chartRenderImages?.render !== "function")
+                throw renderSetupError(reasonForRenderStatus(renderStatus));
+              return dependencies.chartRenderImages.render(args);
+            },
+          }),
           // DG-319: tags_get, tags_set and tags_suggest over the tag adapter.
           tags: dependencies.tags,
           // DG-334: the tool groups remembered on the request's API key
@@ -2388,7 +2398,20 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
           clock,
         });
-      // Owner decision 2026-11-07: a picture link also opens with the asking
+      // DG-560 chart (verb render): a chart's picture link, sealed and bound the same way
+      // under its own HKDF info. It opens with the person's browser session only.
+      if (dependencies.storyExports?.configured && dependencies.reads)
+        dependencies.chartRenderImages = createChartRenderImages({
+          keys: cursors.keys,
+          tenantId: identityConfig.tenantId,
+          origin: identityConfig.origin,
+          exports: dependencies.storyExports,
+          reads: dependencies.reads,
+          proposals: dependencies.proposals,
+          logger: (event) => logSafely(logger ?? (() => {}), event),
+          clock,
+        });
+      // Owner decision 2026-11-07: a story's picture link also opens with the asking
       // person's personal API key, checked exactly as /mcp checks it and
       // counted against the same per-key limiter. Without hosted MCP no key
       // is accepted there either.

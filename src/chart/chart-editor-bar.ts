@@ -122,8 +122,10 @@ export function useChartEditorBar<T>(
 export interface ChartReaderState {
   readonly path: string | null;
   readonly view: ChartReaderView;
+  /** DG-560: the drawing's footer offers the data itself, so Export does not while it shows. */
+  readonly dataLink: boolean;
 }
-const UNREAD: ChartReaderState = { path: null, view: "chart" };
+const UNREAD: ChartReaderState = { path: null, view: "chart", dataLink: false };
 export const chartReaderStore = createStore<ChartReaderState>(UNREAD);
 export const chartReaderActions = {
   attach(path: string): void {
@@ -134,6 +136,9 @@ export const chartReaderActions = {
   },
   setView(view: ChartReaderView): void {
     chartReaderStore.set({ view });
+  },
+  setDataLink(dataLink: boolean): void {
+    chartReaderStore.set({ dataLink });
   },
 };
 export function useChartReader(): ChartReaderState {

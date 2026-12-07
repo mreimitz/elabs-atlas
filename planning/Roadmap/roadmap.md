@@ -94,7 +94,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
 * [DG-556-chart-on-chart-editing](DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
-* [DG-560-chart-page-export](DG-560-chart-page-export/item.md) — Chart page and downloads · `planned`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
 * [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`
@@ -560,6 +559,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-558-chart-walkthrough](completed/DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `done`
 * [DG-559-chart-data-upload](completed/DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
+* [DG-560-chart-page-export](completed/DG-560-chart-page-export/item.md) — Chart page and downloads · `done`
 * [DG-562-chart-figure-cards](completed/DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

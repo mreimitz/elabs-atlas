@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T22:10:48Z"
+timestamp: "2026-12-07T22:43:25Z"
 status: "current"
 ---
 
@@ -754,6 +754,25 @@ Completed 2026-12-07. Roadmap item: [DG-559](/Roadmap/completed/DG-559-chart-dat
 - `src/chart/`
 - `src/spec/`
 - `server/managed/chart-operations.mjs`
+
+### DG-560 — Chart page and downloads
+
+Completed 2026-12-07. Roadmap item: [DG-560](/Roadmap/completed/DG-560-chart-page-export/item.md).
+
+**Shipped:** A chart being read has an Export menu: a width, a theme, PNG, SVG, PDF, Data (CSV), Copy as PNG and Interactive HTML. The interactive page is one offline file with the chart, its walkthrough, its numbers as a table and its source line. PNG, SVG, PDF and HTML are recorded with the revision or publication on screen. The MCP `chart` tool reads the data as CSV (`read` with `as: "csv"`) and draws a picture (`render`) behind a private link of about 5 minutes (MCP 4.52.0, API 1.77.0).
+
+**Planned vs delivered:** The page is made from the Export menu, as a diagram's page is, and not from the publish flow. MCP returns a picture and the CSV text, no exported files (owner decision 2026-11-12). The CSV download is not recorded.
+
+**Known gaps:** The link to an assistant's picture opens in the person's signed-in browser only; a personal API key does not open it. A browser that ignores a page size given by the page prints the PDF on its own paper. Not run: an image build, a touch device, a real screen reader.
+
+**Where the code lives:**
+
+- `src/managed/charts/chart-export-menu.tsx`
+- `src/managed/charts/chart-export.tsx`
+- `src/managed/charts/chart-picture-route.tsx`
+- `src/viewer/chart.tsx`
+- `server/managed/chart-render-images.mjs`
+- `server/managed/mcp/chart-tools.mjs`
 
 ### DG-562 — Combined charts: key figures and charts in one frame
 

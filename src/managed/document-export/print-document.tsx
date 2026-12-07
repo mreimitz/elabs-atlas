@@ -66,6 +66,7 @@ import { loadPrintDesign } from "./load-print-design";
 import { designOverrides } from "../../catalog/design-overrides";
 import { insertChapterArt } from "./designs/page-art";
 import { layoutPages } from "./paged-layout";
+import { onePrint, openPrintDialog } from "./print-dialog";
 import {
   abortReason,
   createSettleTracker,
@@ -85,6 +86,8 @@ import {
 } from "./print-view";
 import { authoredContentsOf, type AuthoredContents } from "./contents";
 import { LIGHT_THEME } from "../../themes/app-theme";
+
+export { PrintBusyError } from "./print-dialog";
 
 export interface PrintDocumentInput {
   text: string;
@@ -151,17 +154,6 @@ const printOnlyCss = (run: string) => {
 };
 
 let runs = 0;
-let printing = false;
-
-/** A print was asked for while another one is still being prepared or open. */
-export class PrintBusyError extends Error {
-  constructor() {
-    super(
-      "Atlas is already preparing a print. Finish or cancel that one, then try again.",
-    );
-    this.name = "PrintBusyError";
-  }
-}
 
 /** Whether the laid-out surface still shows anything internal (a customer print refuses it). */
 function showsInternal(surface: HTMLElement): boolean {
@@ -171,8 +163,6 @@ function showsInternal(surface: HTMLElement): boolean {
   );
 }
 
-/** How long `print` waits for the dialog to close before it lets go, ms. */
-const DIALOG_CAP = 10 * 60_000;
 /** How long the print waits for what it draws to load, ms (`settleTimeout`). */
 const SETTLE_TIMEOUT = 60_000;
 /** The longest the print waits for a drawing to stop moving, ms. */
@@ -443,7 +433,7 @@ export async function layoutPrintDocument(
         // Only while its dialog is open (owner report 2026-10-18): the paged view keeps a laid
         // out surface of its own, and two runs each showing only themselves left paper blank.
         document.head.append(printOnly);
-        return openDialog(cover.title, printSignal ?? signal).finally(() =>
+        return openPrintDialog(cover.title, printSignal ?? signal).finally(() =>
           printOnly.remove(),
         );
       },
@@ -458,47 +448,9 @@ export async function layoutPrintDocument(
   }
 }
 
-/** Opens the print dialog with the cover's title as the suggested file name. */
-async function openDialog(title: string, signal?: AbortSignal): Promise<void> {
-  aborted(signal);
-  const before = document.title;
-  document.title = title;
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const finish = () => {
-        window.removeEventListener("afterprint", done);
-        signal?.removeEventListener("abort", stop);
-        clearTimeout(cap);
-      };
-      const done = () => {
-        finish();
-        resolve();
-      };
-      const stop = () => {
-        finish();
-        try {
-          aborted(signal);
-        } catch (error) {
-          reject(error);
-        }
-      };
-      const cap = setTimeout(done, DIALOG_CAP);
-      window.addEventListener("afterprint", done);
-      signal?.addEventListener("abort", stop);
-      // Chrome, Edge and Safari return once the dialog closes; others fire `afterprint`.
-      window.print();
-    });
-  } finally {
-    // Only the title this print set: the page may have named itself meanwhile.
-    if (document.title === title) document.title = before;
-  }
-}
-
 /** Prints the document as a branded, paged PDF (see the module comment for `input`). */
-export async function printDocument(input: PrintDocumentInput): Promise<void> {
-  if (printing) throw new PrintBusyError();
-  printing = true;
-  try {
+export function printDocument(input: PrintDocumentInput): Promise<void> {
+  return onePrint(async () => {
     const layout = await layoutPrintDocument(input);
     try {
       await input.beforePrint?.();
@@ -506,7 +458,5 @@ export async function printDocument(input: PrintDocumentInput): Promise<void> {
     } finally {
       layout.cleanup();
     }
-  } finally {
-    printing = false;
-  }
+  });
 }

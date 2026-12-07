@@ -25,6 +25,9 @@ import {
  * the pages are planned from it (`planRenderPages`, the print page's own plan), and the service's
  * answer is checked against that plan page by page.
  *
+ * - `chart({ actor, documentId, revisionId | publicationId, width, theme })` →
+ *   `{ png, width, height }` (DG-560): one chart from its own page (`chartPicturePageUrl`), under
+ *   a grant that reads exactly that version; chart-render-images.mjs keeps and links it.
  * - `pdf({ actor, storyId, requestId, signal, route?, revisionId? })` →
  *   `{ pdf, pageCount, filename, record }` (owner decision 2026-11-20: any route, in the version
  *   the person is viewing): the route `route` names (a story id; the print page's `&route=`),
@@ -196,6 +199,31 @@ const drawnParts = (manifest, plan) =>
     // DG-575: what the slides place, each asset's resolved ids and state.
     manifest?.placedAssets?.fingerprint ?? null,
   ]);
+
+/** A chart picture's widths in px: the sheet's own (src/chart/chart-sheet-model.mjs SHEET_WIDTHS). */
+export const CHART_PICTURE_WIDTHS = Object.freeze({
+  full: 960,
+  column: 620,
+  phone: 390,
+});
+/** The colour schemes a chart's picture is drawn in. */
+export const CHART_PICTURE_THEMES = Object.freeze(["light", "dark"]);
+/** A chart's one page, as `checkedPages` compares it. */
+const CHART_PLAN = Object.freeze([
+  Object.freeze({ key: "chart", page: "slide" }),
+]);
+
+/** The page the render service draws one chart from (src/managed/charts/chart-picture-route.tsx). */
+export function chartPicturePageUrl(
+  documentId,
+  { revisionId, publicationId, width, theme },
+) {
+  const version =
+    revisionId === undefined
+      ? `publication=${publicationId}`
+      : `revision=${revisionId}`;
+  return `/#chart/${documentId}&${version}&width=${width}&theme=${theme}`;
+}
 
 /** The service's page kind for a planned page. */
 const SERVICE_KIND = Object.freeze({
@@ -444,35 +472,16 @@ export function createStoryExports({
   }
 
   /** One service job for `manifest`, under its own grant, ended when the answer is in. */
-  async function runJob({
-    actor,
-    manifest,
-    kind,
-    width,
-    signal,
-    view,
-    revisionId,
-    scene,
-    route,
-  }) {
-    const release = await personSlot(actor, signal);
+  async function runJob(job) {
+    const release = await personSlot(job.actor, job.signal);
     try {
-      return await drawJob({
-        actor,
-        manifest,
-        kind,
-        width,
-        signal,
-        view,
-        revisionId,
-        scene,
-        route,
-      });
+      return await drawJob(job);
     } finally {
       release();
     }
   }
 
+  /** `pageUrl` (a chart's page, DG-560) instead of the story's print page. */
   async function drawJob({
     actor,
     manifest,
@@ -483,6 +492,7 @@ export function createStoryExports({
     revisionId,
     scene,
     route,
+    pageUrl,
   }) {
     const jobId = randomUUID();
     const { grant } = renderGrants.mint({
@@ -498,11 +508,13 @@ export function createStoryExports({
           jobId,
           kind,
           origin: renderGrants.origin,
-          pageUrl: storyPrintPageUrl(manifest.story, {
-            draft: view === "revision-live",
-            ...(scene === undefined ? {} : { scene }),
-            ...(route === undefined ? {} : { route }),
-          }),
+          pageUrl:
+            pageUrl ??
+            storyPrintPageUrl(manifest.story, {
+              draft: view === "revision-live",
+              ...(scene === undefined ? {} : { scene }),
+              ...(route === undefined ? {} : { route }),
+            }),
           grant,
           ...(width ? { width } : {}),
           deadlineMs,
@@ -698,6 +710,62 @@ export function createStoryExports({
 
   return Object.freeze({
     configured,
+
+    /**
+     * DG-560: one chart as a PNG (chart-render-images.mjs), one job of the person's slots like a
+     * story's. The grant reads exactly the revision or the publication named here, which the
+     * caller has just read as the person. `{ png, width, height }`; nothing is kept here.
+     */
+    async chart({
+      actor,
+      documentId,
+      revisionId,
+      publicationId,
+      width,
+      theme,
+    }) {
+      requireRender();
+      const started = clock();
+      let outcome = "failed";
+      try {
+        const version = { revisionId, publicationId };
+        if (
+          !CANONICAL_UUID.test(documentId ?? "") ||
+          (revisionId === undefined) === (publicationId === undefined) ||
+          !CANONICAL_UUID.test(revisionId ?? publicationId ?? "") ||
+          !Object.hasOwn(CHART_PICTURE_WIDTHS, width ?? "") ||
+          !CHART_PICTURE_THEMES.includes(theme)
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const result = await runJob({
+          actor,
+          manifest: { story: documentId, ...version, scenes: [], sections: [] },
+          kind: "png",
+          width: CHART_PICTURE_WIDTHS[width],
+          pageUrl: chartPicturePageUrl(documentId, {
+            ...version,
+            width,
+            theme,
+          }),
+        });
+        const [page] = checkedPages(result, CHART_PLAN);
+        outcome = "ok";
+        return Object.freeze({
+          png: page.png,
+          width: page.width,
+          height: page.height,
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "chart-render",
+          outcome,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
 
     async pdf({ actor, storyId, requestId, signal, route, revisionId } = {}) {
       requireRender();

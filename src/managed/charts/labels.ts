@@ -23,4 +23,6 @@ export const CHART_LABELS = Object.freeze({
   /** A stored chart the format refuses (only one written before a rule existed). */
   invalid: "This chart cannot be drawn.",
   retry: "Try again",
+  /** An export that waited in vain for the chart to be drawn. */
+  drawTimeout: "The chart took too long to draw. Try again.",
 });

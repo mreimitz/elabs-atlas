@@ -1073,6 +1073,13 @@ export function TopBar() {
                 document={managedPath}
               />
             ) : null}
+            {/* DG-560: a chart's, while it is read: a file is always what is saved. */}
+            {chartReaderOpen && managedPath !== null ? (
+              <ExportMenu
+                compact={compact || exportInMore}
+                chart={managedPath}
+              />
+            ) : null}
             {/* DG-284 (owner decision M1, 2026-10-31): the File items are the bar's More menu,
               last; the compact bar's options menu below holds them instead. */}
             {onDoc && !compact ? (
@@ -1086,6 +1093,8 @@ export function TopBar() {
                         <ExportMenuItems story={presentStoryId} />
                       ) : exportInMore && documentExport ? (
                         <ExportMenuItems document={managedPath} />
+                      ) : exportInMore && chartReaderOpen ? (
+                        <ExportMenuItems chart={managedPath} />
                       ) : null}
                     </>
                   }
@@ -1131,6 +1140,7 @@ export function TopBar() {
                     comments={
                       documentKind === "image" || documentKind === "doc"
                     }
+                    chart={chartBar}
                     chartEditor={edit && chartEditorOpen}
                     chartReader={chartReaderOpen}
                   />
@@ -1296,7 +1306,8 @@ function TitleCrumbs({
       route.view === "document"
         ? TOP_BAR_LABELS.diagram
         : TOP_BAR_LABELS[route.view];
-  else heading = route.name;
+  // A chart's picture page (DG-560) has no bar.
+  else heading = route.kind === "dev" ? route.name : null;
   // Owner 2026-10-10: folder names can be long, so a short bar shows the name alone (and its
   // badge) and the whole path on hover; screen readers still hear the folders.
   // DG-284: with the name on its tab, a short bar keeps the folder the document is in.
@@ -2240,6 +2251,7 @@ function DocumentOptionsMenu({
   profileEditor,
   phone,
   comments,
+  chart = false,
   chartEditor = false,
   chartReader = false,
 }: {
@@ -2253,6 +2265,8 @@ function DocumentOptionsMenu({
   phone: boolean;
   /** DG-218: an Image asset, whose comments show or hide here. */
   comments: boolean;
+  /** DG-560: a chart: its own exports while it is read, none in Edit. */
+  chart?: boolean;
   /** DG-555: a chart in Edit: its views, Undo and Redo lead the menu. */
   chartEditor?: boolean;
   /** DG-554: a chart being read: its drawing or its numbers, at the same place. */
@@ -2299,7 +2313,13 @@ function DocumentOptionsMenu({
           </>
         ) : null}
         <ManagedFileItems path={path} />
-        <ExportMenuItems document={path} />
+        {chart ? (
+          chartReader ? (
+            <ExportMenuItems chart={path} />
+          ) : null
+        ) : (
+          <ExportMenuItems document={path} />
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

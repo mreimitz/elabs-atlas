@@ -32,6 +32,7 @@ import {
   NUMBER_FORMATS,
 } from "../../src/spec/chart-schema.mjs";
 import { FORMULA_FUNCTIONS } from "../../src/spec/chart-formula.mjs";
+import { chartDataCsv } from "../../src/chart/chart-frame.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
@@ -225,7 +226,7 @@ async function chartWorld() {
   };
 }
 
-test("DG-554: the chart tool sits in the opt-in charts group with its six verbs", async () => {
+test("DG-554: the chart tool sits in the opt-in charts group with its seven verbs", async () => {
   const { tools } = await chartWorld();
   const entry = tools.find((tool) => tool.name === "chart");
   assert.ok(entry);
@@ -233,6 +234,7 @@ test("DG-554: the chart tool sits in the opt-in charts group with its six verbs"
   assert.deepEqual(entry.inputSchema.properties.verb.enum, [
     "contract",
     "read",
+    "render",
     "create",
     "validate",
     "write",
@@ -467,6 +469,159 @@ test("DG-554: a person who reads only a chart's publication reads that revision,
     stranger,
   );
   assert.deepEqual([named.ok, named.value.code], [false, "not-found"]);
+});
+
+/** A table whose texts need quoting, with a formula-like text, an empty cell and a computed column. */
+const TABLE = `chart: 1
+title: Orders
+form: bars
+data:
+  columns:
+    - { key: team, label: Team, type: text }
+    - { key: orders, label: "Orders, all", type: number, unit: pcs }
+    - { key: twice, label: Twice, type: number, formula: "orders * 2" }
+  rows:
+    - ["North, east", 4]
+    - ["=1+1", 2.5]
+    - ["South", null]
+encoding: { x: team, y: orders }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+const TABLE_CSV = [
+  'Team,"Orders, all (pcs)",Twice',
+  '"North, east",4,8',
+  "'=1+1,2.5,5",
+  "South,,",
+].join("\r\n");
+
+test("DG-560: read as csv answers the data of exactly the revision asked for, with no text a spreadsheet would run", async () => {
+  const { call, chart, first, tag, docs } = await chartWorld();
+  const saved = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    text: TABLE,
+    idempotencyKey: ID(801),
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved.value));
+  const head = docs.get(chart).headRevisionId;
+  const answer = await call({ verb: "read", documentId: chart, as: "csv" });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.csv, TABLE_CSV);
+  assert.equal("text" in answer.value, false);
+  assert.equal(answer.value.revisionId, head);
+  const earlier = await call({
+    verb: "read",
+    documentId: chart,
+    revisionId: first,
+    as: "csv",
+  });
+  assert.equal(earlier.value.revisionId, first);
+  assert.equal(earlier.value.csv, chartDataCsv(loadChart(STARTER).chart));
+  assert.notEqual(earlier.value.csv, TABLE_CSV);
+});
+
+test("DG-560: the csv follows the rules of reading the chart: no access, no data; a publication's reader never gets the newer draft", async () => {
+  const { call, chart, first, tag, docs, stranger, published } =
+    await chartWorld();
+  const hidden = await call(
+    { verb: "read", documentId: chart, as: "csv" },
+    stranger,
+  );
+  assert.deepEqual([hidden.ok, hidden.value.code], [false, "not-found"]);
+  published.set(chart, {
+    document: { id: chart, kind: "chart", title: "On-time delivery" },
+    publication: { id: ID(960), revisionId: first },
+    snapshot: { root: { yaml: STARTER } },
+  });
+  await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    text: TABLE,
+    idempotencyKey: ID(802),
+  });
+  const draft = docs.get(chart).headRevisionId;
+  assert.notEqual(draft, first);
+  const answer = await call(
+    { verb: "read", documentId: chart, as: "csv" },
+    stranger,
+  );
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(
+    [answer.value.source, answer.value.revisionId, answer.value.csv],
+    ["publication", first, chartDataCsv(loadChart(STARTER).chart)],
+  );
+  for (const revisionId of [draft, first]) {
+    const named = await call(
+      { verb: "read", documentId: chart, revisionId, as: "csv" },
+      stranger,
+    );
+    assert.deepEqual([named.ok, named.value.code], [false, "not-found"]);
+  }
+});
+
+test("DG-560: a stored text that is no chart has no csv: validation-failed with its problems; as text it is still read", async () => {
+  const { call, chart, stranger, published } = await chartWorld();
+  published.set(chart, {
+    document: { id: chart, kind: "chart", title: "On-time delivery" },
+    publication: { id: ID(960), revisionId: ID(7001) },
+    snapshot: { root: { yaml: INVALID } },
+  });
+  const refused = await call(
+    { verb: "read", documentId: chart, as: "csv" },
+    stranger,
+  );
+  assert.deepEqual(
+    [refused.ok, refused.value.code],
+    [false, "validation-failed"],
+  );
+  assert.equal(refused.value.diagnostics[0].path, "marks[0].value");
+  const text = await call({ verb: "read", documentId: chart }, stranger);
+  assert.equal(text.value.text, INVALID);
+});
+
+test("DG-560: a csv past the chart's byte limit is refused with the way out", async () => {
+  const { call, chart, stranger, published } = await chartWorld();
+  // Ten computed columns over the most rows a chart holds: a small text, a large table.
+  const computed = Array.from(
+    { length: 10 },
+    (_, at) =>
+      `    - { key: c${at}, label: C${at}, type: number, formula: "orders / 7" }`,
+  ).join("\n");
+  const yaml = `chart: 1
+title: Orders
+form: bars
+data:
+  columns:
+    - { key: team, label: Team, type: text }
+    - { key: orders, label: Orders, type: number }
+${computed}
+  rows:
+${Array.from({ length: CHART_LIMITS.rows }, (_, at) => `    - ["A team whose name is as long as a whole line of a small table ${at}", ${at + 1}]`).join("\n")}
+encoding: { x: team, y: orders }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+  assert.ok(Buffer.byteLength(yaml) < CHART_LIMITS.bytes);
+  published.set(chart, {
+    document: { id: chart, kind: "chart", title: "Orders" },
+    publication: { id: ID(960), revisionId: ID(7001) },
+    snapshot: { root: { yaml } },
+  });
+  const refused = await call(
+    { verb: "read", documentId: chart, as: "csv" },
+    stranger,
+  );
+  assert.deepEqual(
+    [refused.ok, refused.value.code],
+    [false, "invalid-request"],
+    JSON.stringify(refused.value).slice(0, 400),
+  );
+  assert.match(JSON.stringify(refused.value), /read the chart as text/);
 });
 
 test("DG-554: create makes a chart from the default starter under the given title, or from a text; never both", async () => {

@@ -61,9 +61,15 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  *   refusal of the token, the read or the kept render is the same 404
  *   `not-found`.
  *
- * All three answer `Cache-Control: no-store`. Without the render service
+ * - `GET /api/v1/charts/{documentId}/render-image?token=<link token>`
+ *   (getChartRenderImage, DG-560 chart (verb render)) → 200 `image/png`, the kept picture a
+ *   chart (verb render) call drew, for the person it was drawn for (chart-render-images.mjs
+ *   `serve`). Session cookie only: no API key opens it. Any refusal of the token, the read or
+ *   the kept picture is the same 404 `not-found`.
+ *
+ * All four answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
- * `dependencies.storyRenderImages` either) all three are 503
+ * `dependencies.storyRenderImages` or `chartRenderImages` either) all four are 503
  * `render-unavailable` with the setup reason's message (DG-382: "This
  * deployment has no render service") and no `Retry-After`, because retrying
  * never cures it; web readiness never waits for it. A retryable render
@@ -475,6 +481,45 @@ async function serveStoryRenderImage(
   }
 }
 
+/** GET /api/v1/charts/{documentId}/render-image (getChartRenderImage) → image/png. */
+async function getChartRenderImage({ req, res, params = {}, dependencies }) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity;
+  if (typeof identity?.authenticate !== "function") throw serviceUnavailable();
+  try {
+    const actor = await identity.authenticate({
+      sessionToken: cookies.session,
+    });
+    if (!UUID.test(params.documentId ?? "")) throw invalid();
+    const query = parseQuery(req.url, { token: linkToken }, ["token"]);
+    const images = dependencies.chartRenderImages;
+    if (typeof images?.serve !== "function")
+      throw renderUnavailable(dependencies);
+    const picture = await images.serve({
+      actor,
+      documentId: params.documentId.toLowerCase(),
+      token: query.token,
+    });
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Content-Length": String(picture.png.length),
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Disposition": 'inline; filename="chart.png"',
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    });
+    res.end(req.method === "HEAD" ? undefined : picture.png);
+  } catch (error) {
+    const mapped = storyExportError(error, res);
+    if (publicError(mapped).status === 401 && !res.headersSent)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
 /** DG-226 fragment; mounted through `routes/index.mjs`. */
 export const storyExportRoutes = defineRoutes([
   {
@@ -495,5 +540,11 @@ export const storyExportRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/stories/{documentId}/render-image",
     handler: getStoryRenderImage,
+  },
+  {
+    name: "charts-render-image",
+    method: "GET",
+    path: "/api/v1/charts/{documentId}/render-image",
+    handler: getChartRenderImage,
   },
 ]);

@@ -305,6 +305,7 @@ assert.equal((await request(asset)).status, 200);
 assert.equal((await request('/favicon.svg')).status, 200);
 assert.equal((await request('/viewer.template.json')).status, 200);
 assert.equal((await request('/viewer.live.json')).status, 200);
+assert.equal((await request('/viewer.chart.json')).status, 200);
 for (const path of ['/api/session', '/api/workspace/tree', '/api/catalog/all']) {
   const response = await request(path);
   assert.ok([401, 403, 503].includes(response.status), path + ' returned ' + response.status);

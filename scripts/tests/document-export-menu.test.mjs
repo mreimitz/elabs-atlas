@@ -56,7 +56,10 @@ const plugins = [
     transform(code, id) {
       if (!id.startsWith(`${root}src/`)) return;
       let next = code.replace(/from "react";/g, `from "${REACT}";`);
-      if (id.startsWith(`${root}src/io/export-menu.tsx`))
+      if (
+        id.startsWith(`${root}src/io/export-menu.tsx`) ||
+        id.startsWith(`${root}src/managed/charts/chart-export-menu.tsx`)
+      )
         next = next.replace(
           /from "@elabs-ai\/components-ui";/g,
           `from "${UI}";`,
@@ -113,7 +116,7 @@ const PERMISSIONS = {
 };
 
 /** Shows a managed document of `kind` the way the page does; returns its path. */
-function show(kind) {
+function show(kind, settled = true) {
   const document = documentBody({ id: uuid(800), kind, title: "Notes" });
   const path = ui.managedPath(document.id);
   ui.diagramStore.set({ path, text: "" });
@@ -122,7 +125,7 @@ function show(kind) {
     document,
     head: revision({ id: document.headRevisionId, documentId: document.id }),
     permissions: PERMISSIONS,
-    settled: true,
+    settled,
   });
   ui.updateExternalDocument(path, { title: "Notes", kind });
   window.location.hash = ui.toHash({ kind: "doc", path });
@@ -178,6 +181,15 @@ const DIAGRAM_ENTRIES = [
   "Interactive HTML",
   "Copy as PNG",
   "Transparent background",
+];
+
+const CHART_ENTRIES = [
+  "PNG",
+  "SVG",
+  "PDF",
+  "Interactive HTML",
+  "Data (CSV)",
+  "Copy as PNG",
 ];
 
 function publish(path, document) {
@@ -371,4 +383,79 @@ test("the bar of a document shows the document's Export menu and no diagram cont
   show("diagram");
   const diagram = render(h(ui.TopBar));
   assert.deepEqual(entries(diagram), DIAGRAM_ENTRIES);
+});
+
+test("DG-560: a chart's Export offers its width, its theme and its files in every bar", () => {
+  const { path } = show("chart");
+  ui.chartReaderActions.attach(path);
+  try {
+    globalThis.__exportMenuPhone = false;
+    const wide = render(h(ui.ExportMenu, { compact: false, chart: path }));
+    assert.match(wide, /aria-label="Export"/);
+    const sub = render(h(ui.ExportMenuItems, { chart: path }));
+    assert.deepEqual(entries(sub, "sub-trigger"), ["Export"]);
+    globalThis.__exportMenuPhone = true;
+    const phone = render(h(ui.ExportMenuItems, { chart: path }));
+    assert.match(phone, /role="group" aria-label="Export"/);
+    for (const menu of [wide, sub, phone]) {
+      assert.deepEqual(entries(menu), CHART_ENTRIES);
+      assert.deepEqual(entries(menu, "radio"), [
+        "Full page",
+        "Text column",
+        "Phone",
+        "Light",
+        "Dark",
+      ]);
+      // Copy as PNG alone: Node has no clipboard.
+      assert.equal(disabledEntries(menu), 1);
+    }
+    assert.ok(
+      !render(h(ui.ExportMenu, { compact: true, chart: path })).includes(
+        "data-test-menu",
+      ),
+    );
+    // A chart still being saved or loaded has no revision to name yet.
+    show("chart", false);
+    const waiting = render(h(ui.ExportMenuItems, { chart: path }));
+    assert.equal(disabledEntries(waiting), CHART_ENTRIES.length);
+  } finally {
+    globalThis.__exportMenuPhone = false;
+    ui.chartReaderActions.detach(path);
+  }
+});
+
+test("DG-560: one screen never shows two ways to a chart's data", () => {
+  const { path } = show("chart");
+  const offers = () =>
+    entries(render(h(ui.ExportMenuItems, { chart: path }))).includes(
+      "Data (CSV)",
+    );
+  ui.chartReaderActions.attach(path);
+  try {
+    assert.equal(offers(), true);
+    ui.chartReaderActions.setDataLink(true);
+    assert.equal(offers(), false, "the drawing's own link is on screen");
+    ui.chartReaderActions.setView("data");
+    assert.equal(offers(), true, "the table has no such link");
+  } finally {
+    ui.chartReaderActions.detach(path);
+  }
+});
+
+test("DG-560: the bar offers a chart's Export while it is read, and none in Edit", () => {
+  const { path } = show("chart");
+  ui.modeActions.setMode("view", { confirmed: true });
+  // Not before the page shows a chart it can draw.
+  assert.ok(!render(h(ui.TopBar)).includes('aria-label="Export"'));
+  ui.chartReaderActions.attach(path);
+  try {
+    const reading = render(h(ui.TopBar));
+    assert.equal(reading.split('aria-label="Export"').length - 1, 1);
+    assert.deepEqual(entries(reading), CHART_ENTRIES);
+    ui.modeActions.setMode("edit", { confirmed: true });
+    assert.ok(!render(h(ui.TopBar)).includes('aria-label="Export"'));
+  } finally {
+    ui.modeActions.setMode("view", { confirmed: true });
+    ui.chartReaderActions.detach(path);
+  }
 });

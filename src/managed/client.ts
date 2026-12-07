@@ -624,9 +624,12 @@ export interface StoryPdf {
   readonly filename: string;
 }
 
-/** DG-58: one diagram download (the picture, Copy as PNG, the interactive page). */
+/**
+ * DG-58: one diagram download (the picture, Copy as PNG, the interactive page). DG-560: or one of
+ * a chart, which alone may also be a `pdf`.
+ */
 export type CreateDownloadRecordInput = {
-  format: "png" | "svg" | "html";
+  format: "png" | "svg" | "html" | "pdf";
 } & ({ revisionId: string } | { publicationId: string });
 
 /**

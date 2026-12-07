@@ -19,7 +19,9 @@ import { normalizeKeyring } from "./cursors.mjs";
  * - a render grant (DG-226, render-grant.mjs): `createRenderGrantSeal`,
  *   never stored, opened only by the web server that sealed it;
  * - a story render image link (DG-227 story (verb render), story-render-images.mjs):
- *   `createStoryRenderImageSeal`, never stored, valid a few minutes.
+ *   `createStoryRenderImageSeal`, never stored, valid a few minutes;
+ * - a chart render image link (DG-560 chart (verb render), chart-render-images.mjs):
+ *   `createChartRenderImageSeal`, the same way.
  *
  *   base64url( version | keyIdLength | keyId | salt(16) | nonce(12) | ciphertext | tag(16) )
  *
@@ -45,6 +47,8 @@ export const FEEDBACK_TOKEN_SEAL_INFO = "atlas-feedback-github-token-v1";
 export const RENDER_GRANT_SEAL_INFO = "atlas-render-grant-v1";
 /** A story render image link's own HKDF info string (DG-227 story (verb render)). */
 export const STORY_RENDER_IMAGE_SEAL_INFO = "atlas-story-render-image-v1";
+/** A chart render image link's own HKDF info string (DG-560 chart (verb render)). */
+export const CHART_RENDER_IMAGE_SEAL_INFO = "atlas-chart-render-image-v1";
 /** A secret deployment setting's own HKDF info string (DG-401). */
 export const DEPLOYMENT_SETTING_SEAL_INFO = "atlas-deployment-setting-v1";
 /** HKDF info of the key the setup wizard's tested-values digests are keyed with. */
@@ -253,11 +257,28 @@ export function createRenderGrantSeal(keys) {
   });
 }
 
-function storyRenderImageBinding(tenantId, objectId) {
-  return Buffer.concat([
-    Buffer.from("story-render-image/", "ascii"),
-    person(tenantId, objectId),
-  ]);
+/** A picture link's seal: its own info string, bound to `<kind>/<tenant>/<objectId>`. */
+function renderImageSeal(keys, info, kind) {
+  const sealer = createSealer(keys, info);
+  const binding = (tenantId, objectId) =>
+    Buffer.concat([
+      Buffer.from(`${kind}/`, "ascii"),
+      person(tenantId, objectId),
+    ]);
+  return Object.freeze({
+    /** The sealed text of `claims` (a JSON string) for one person. */
+    seal({ tenantId, objectId, claims }) {
+      return sealer.seal(binding(tenantId, objectId), claims);
+    },
+    /** The claims text sealed for this person, or null. Never throws. */
+    open({ tenantId, objectId, sealed }) {
+      try {
+        return sealer.open(binding(tenantId, objectId), sealed);
+      } catch {
+        return null;
+      }
+    },
+  });
 }
 
 /**
@@ -270,21 +291,25 @@ function storyRenderImageBinding(tenantId, objectId) {
  * kind.
  */
 export function createStoryRenderImageSeal(keys) {
-  const sealer = createSealer(keys, STORY_RENDER_IMAGE_SEAL_INFO);
-  return Object.freeze({
-    /** The sealed text of `claims` (a JSON string) for one person. */
-    seal({ tenantId, objectId, claims }) {
-      return sealer.seal(storyRenderImageBinding(tenantId, objectId), claims);
-    },
-    /** The claims text sealed for this person, or null. Never throws. */
-    open({ tenantId, objectId, sealed }) {
-      try {
-        return sealer.open(storyRenderImageBinding(tenantId, objectId), sealed);
-      } catch {
-        return null;
-      }
-    },
-  });
+  return renderImageSeal(
+    keys,
+    STORY_RENDER_IMAGE_SEAL_INFO,
+    "story-render-image",
+  );
+}
+
+/**
+ * `createChartRenderImageSeal(keys)`: the claims of a chart render image link (DG-560 chart
+ * (verb render), chart-render-images.mjs), as `createStoryRenderImageSeal` with its own info
+ * string and the AAD binding `chart-render-image/<tenant>/<objectId>`, so neither kind of link
+ * ever opens as the other.
+ */
+export function createChartRenderImageSeal(keys) {
+  return renderImageSeal(
+    keys,
+    CHART_RENDER_IMAGE_SEAL_INFO,
+    "chart-render-image",
+  );
 }
 
 const SETTING_KEY = /^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31}){1,3}$/;

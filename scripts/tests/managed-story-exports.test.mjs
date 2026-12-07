@@ -918,6 +918,12 @@ test("DG-382 route: without a render service every render route says so, not ret
       `/api/v1/stories/${STORY}/render-image?token=t`,
       { headers: cookie("alice") },
     ],
+    // chart verb render's image links (DG-560).
+    [
+      "chart render image",
+      `/api/v1/charts/${STORY}/render-image?token=t`,
+      { headers: cookie("alice") },
+    ],
   ];
   for (const [renderStatus, message] of [
     [undefined, "This deployment has no render service"],
@@ -2191,7 +2197,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.74.0 (DG-537) the placement states of a whiteboard,
   // 1.75.0 (DG-536) the pictures a whiteboard owns.
   // 1.76.0 (DG-558) the story scene type chart.
-  assert.equal(contract.info.version, "1.76.0");
+  // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
+  assert.equal(contract.info.version, "1.77.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

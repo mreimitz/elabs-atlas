@@ -45,6 +45,13 @@ import { startManagedTabs } from "./managed/tabs-persistence";
 import { resumeShareEmail } from "./managed/share-email";
 import { useGateSession } from "./shell/sign-in-screen";
 
+/** DG-560: the render service's page of one chart; nobody's reading loads it. */
+const ChartPictureRoute = lazy(() =>
+  import("./managed/charts/chart-picture-route").then((module) => ({
+    default: module.ChartPictureRoute,
+  })),
+);
+
 /**
  * `#dev/settings-preview` (review round 2 of 2026-10-04): the Settings sections that need a
  * hosted Atlas (API keys, Administration), with sample data. Development builds (`pnpm dev`)
@@ -128,6 +135,7 @@ const APP_LABELS = {
   publication: "Published version", // DG-58
   block: "Block", // DG-165
   story: "Story", // DG-289
+  chart: "Chart", // DG-560
   openFailed: (path: string) => `Could not open ${path}`,
   notHosted:
     "This link names a file from a local workspace. Open the document from Home instead.",
@@ -151,6 +159,8 @@ export function routeLabel(route: Route): string {
       return route.name;
     case "story":
       return APP_LABELS.story;
+    case "chart-picture":
+      return APP_LABELS.chart;
     case "doc":
       return route.path ? fileTitle(route.path) : APP_LABELS.appName;
     case "managed":
@@ -442,6 +452,16 @@ function RouteView({ route }: { route: Route }) {
         <DiagramShell>
           <HomeView route={route} />
         </DiagramShell>
+      );
+    case "chart-picture":
+      // DG-560: one chart alone, the page the render service draws it from.
+      return (
+        <Suspense fallback={null}>
+          <ChartPictureRoute
+            key={`${route.id}${route.revision ?? route.publication}${route.width}${route.theme}`}
+            address={route}
+          />
+        </Suspense>
       );
     case "story":
       // DG-289: the story player. Present (DG-291) is the stage alone, full viewport, as a

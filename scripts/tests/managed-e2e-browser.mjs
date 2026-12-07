@@ -452,6 +452,7 @@ import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
+import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
@@ -98975,6 +98976,32 @@ async function chartStoryWalk(origin, people) {
 }
 
 /**
+ * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
+ * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
+ * offline page opens from disk without a network in both themes, on a desktop and a phone, with
+ * its steps, data and source (scripts/tests/helpers/chart-export-walk.mjs).
+ */
+async function chartExportWalk(origin, people) {
+  await runChartExportWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+    mcpClient,
+    renderService: RENDER_SERVICE_CONFIGURED,
+    skip: (message) => {
+      report.skipped.push(message);
+      console.log(`SKIP ${message}`);
+    },
+    evidence: out,
+  });
+}
+
+/**
  * DG-440: the hosted server's CSP, XSS and CSRF protections, proven in a real browser.
  *
  * Under `pnpm dev:managed` the app page itself comes from Vite (hot reload), so the app
@@ -103217,6 +103244,13 @@ function walkSteps(origin) {
     adminAndReader(chartEditWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     adminAndReader(chartStoryWalk, starter),
+    step(chartExportWalk, async (w) =>
+      chartExportWalk(origin, {
+        browser,
+        ...(await w.admin()),
+        ...(await chris(w)),
+      }),
+    ),
     // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
     admin(securityHeadersWalk),
     // DG-401 C2: the setup wizard, on a hosted mode of its own with an empty database.

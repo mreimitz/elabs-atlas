@@ -793,6 +793,7 @@ export function createManagedTools({
   tags,
   blocks,
   whiteboards,
+  charts,
   fileImports,
   toolGroups,
   appOrigin,
@@ -4504,8 +4505,10 @@ export function createManagedTools({
       personalRootId,
     }),
   );
-  // DG-554: the chart facade (contract, read, create, validate, write, list).
-  tools.push(...chartTools({ reads, writes, proposals, personalRootId }));
+  // DG-554: the chart facade (contract, read, render, create, validate, write, list).
+  tools.push(
+    ...chartTools({ reads, writes, proposals, charts, personalRootId }),
+  );
   // DG-205: asset view counts; DG-379: changed since the last visit.
   if (views)
     tools.push(

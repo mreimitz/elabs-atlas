@@ -14,6 +14,9 @@
  * offer "PDF…", which asks which route to print (`StoryPdfDialog`,
  * src/story-player/export/story-pdf-dialog.tsx).
  *
+ * DG-560: on a hosted chart being read (`chart`, its managed path) they offer the chart's files
+ * (`src/managed/charts/chart-export-menu.tsx`).
+ *
  * DG-58: a hosted diagram's PNG, SVG, sheets, interactive page and Copy as PNG carry their
  * source, revision, version and export time in the file's metadata, and each is recorded on the
  * server without waiting (`src/managed/diagram-download.ts`).
@@ -76,6 +79,7 @@ import {
   type PictureScale,
 } from "./export";
 import { stampPngBlob, stampSvg } from "./download-stamp";
+import { EXPORTING, reported as reportedAs } from "./export-report";
 import { catalogService } from "../catalog/catalog-service";
 import {
   diagramDownload,
@@ -83,6 +87,10 @@ import {
   type DiagramDownload,
   type DiagramDownloadFormat,
 } from "../managed/diagram-download";
+import {
+  ChartExportMenu,
+  ChartExportMenuItems,
+} from "../managed/charts/chart-export-menu";
 import {
   managedDocumentStore,
   useShownManagedDocument,
@@ -143,7 +151,7 @@ const EXPORT_LABELS = {
   erdOffline: `One offline, read-only file. ${ERD_PRIVACY}`,
   erdPrivacy: ERD_PRIVACY,
   transparent: "Transparent background",
-  exporting: "Exporting…",
+  exporting: EXPORTING,
   saved: (name: string) => `Saved ${name}`,
   copied: "Picture copied",
   pixels: (width: number, height: number) => `${width} × ${height} px`,
@@ -157,21 +165,12 @@ const SCALES: readonly PictureScale[] = [1, 2, 3];
 /** Copy as PNG draws at this scale: sharp on a slide, small enough to paste anywhere. */
 const COPY_SCALE: PictureScale = 2;
 
-/** One toast per export: "Exporting…" until `work` settles, then its result. */
-async function reported<T>(
+/** One toast per export, as a chart's (`export-report.ts`). */
+function reported<T>(
   work: Promise<T>,
   success: (result: T) => { message: string; description?: string },
 ) {
-  const id = toast.loading(EXPORT_LABELS.exporting);
-  try {
-    const { message, description } = success(await work);
-    toast.success(message, { id, description });
-  } catch (error) {
-    toast.error(EXPORT_LABELS.failed, {
-      id,
-      description: error instanceof Error ? error.message : undefined,
-    });
-  }
+  return reportedAs(work, EXPORT_LABELS.failed, success);
 }
 
 /** "Transparent background": one choice for both bars, kept until the page reloads. */
@@ -708,9 +707,18 @@ export interface ExportMenuProps {
   document?: string;
   /** DG-226: a hosted story's id: its PDF export instead. */
   story?: string;
+  /** DG-560: a hosted chart's path, while it is read: its files instead. */
+  chart?: string;
 }
 
-export function ExportMenu({ compact, document, story }: ExportMenuProps) {
+export function ExportMenu({
+  compact,
+  document,
+  story,
+  chart,
+}: ExportMenuProps) {
+  if (chart !== undefined)
+    return compact ? null : <ChartExportMenu path={chart} />;
   if (document !== undefined)
     return <DocumentExportMenu path={document} compact={compact} />;
   if (story !== undefined)
@@ -770,7 +778,9 @@ function DiagramExportMenu({ compact }: { compact: boolean }) {
 export function ExportMenuItems({
   document,
   story,
-}: { document?: string; story?: string } = {}) {
+  chart,
+}: { document?: string; story?: string; chart?: string } = {}) {
+  if (chart !== undefined) return <ChartExportMenuItems path={chart} />;
   if (document !== undefined)
     return <DocumentExportMenuItems path={document} />;
   if (story !== undefined) return <StoryExportMenuItems story={story} />;

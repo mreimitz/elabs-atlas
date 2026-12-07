@@ -15,6 +15,7 @@ export {
   cancelRestrictedExport,
   publishExportView,
 } from "../../../src/managed/document-export/export-actions";
+export { chartReaderActions } from "../../../src/chart/chart-editor-bar";
 export { modeActions } from "../../../src/shell/mode-store";
 export { managedDocumentActions } from "../../../src/managed/document-store";
 export { managedPath } from "../../../src/state/managed-path";

@@ -199,7 +199,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.74.0 (DG-537) the placement states of a whiteboard,
   // 1.75.0 (DG-536) the pictures a whiteboard owns.
   // 1.76.0 (DG-558) the story scene type chart.
-  assert.equal(managedContract.info.version, "1.76.0");
+  // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
+  assert.equal(managedContract.info.version, "1.77.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );
@@ -370,7 +371,12 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
   // DG-429 to 3.14.0, DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0 and DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 (story template schema, fit=region, render budget) to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-486 (find comments) to 4.31.0, DG-533 (whiteboards) to 4.35.0, DG-554 (charts on story slides) to 4.39.0, DG-562 (combined charts) to 4.40.0, DG-534 (whiteboard editing) to 4.41.0, DG-546 (design read and write) to 4.43.0, DG-571 (print roles) to 4.44.0, a story design in a folder (a person publishes it) to 4.45.0, DG-537 (content on a whiteboard) to 4.46.0, DG-536 (images on a whiteboard) to 4.47.0, DG-537 (the version a placement shows) to 4.48.0; 3.10.0 stays in the history.
   assert.ok(
     mcp.includes(
-      "The hosted tool contract is now `4.51.0`; `4.51.0` (API contract unchanged at 1.76.0, DG-545) adds whiteboard precision operations.",
+      "The hosted tool contract is now `4.52.0`; `4.52.0` (API contract 1.77.0, DG-560) lets an assistant look at a chart and take its data.",
+    ),
+  );
+  assert.ok(
+    mcp.includes(
+      "`4.51.0` (API contract unchanged at 1.76.0, DG-545) adds whiteboard precision operations.",
     ),
   );
   assert.ok(

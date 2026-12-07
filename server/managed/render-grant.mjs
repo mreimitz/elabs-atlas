@@ -56,6 +56,9 @@ import {
  * publications or revisions. An asset that did not resolve for this person is in no grant, and
  * every read of one that did is authorized again by its route.
  *
+ * One chart (DG-560, chart verb render): the job's root is the chart instead of a story, with no
+ * scenes, so the scope is exactly the revision or the publication the person has just read.
+ *
  * A revision grant (DG-226, owner decision 2026-11-07: thumbnails of the draft and of older
  * revisions) also seals `rev`, the story revision the job draws, which must be the root of the
  * manifest it was minted from and so in its scope. Its only story manifest read is the print

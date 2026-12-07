@@ -148,13 +148,19 @@ export async function buildManaged({
   await writeReleaseIcons({ from: root, outDir: output });
   await stageMapBoundaries(root, output);
   // DG-474: the live figure code is a file of its own, fetched only by a figure page's publish.
-  const { live, ...template } = viewer;
+  // DG-560: so is the page of a chart.
+  const { live, chart, ...template } = viewer;
   await writeFile(
     resolve(output, "viewer.template.json"),
     JSON.stringify(template),
   );
   if (typeof live === "string")
     await writeFile(resolve(output, "viewer.live.json"), liveFile(live));
+  if (chart)
+    await writeFile(
+      resolve(output, "viewer.chart.json"),
+      JSON.stringify(chart),
+    );
   // Only complete managed artifacts may be accepted by the managed runtime.
   await writeFile(
     marker,
@@ -325,6 +331,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/chart/chart-edit.mjs",
   // DG-559: what each column is used for; the edits and the operations read it.
   "src/chart/chart-encoding.mjs",
+  // DG-560: the chart's data as CSV text, for the MCP chart facade's verb read.
+  "src/chart/chart-frame.mjs",
   "src/chart/chart-card-edit.mjs",
   "src/chart/chart-arrange.mjs",
   "src/chart/chart-linked.mjs",
@@ -1191,6 +1199,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/chart/chart-edit.mjs",
   // DG-559: what each column is used for; the edits and the operations read it.
   "src/chart/chart-encoding.mjs",
+  // DG-560: the chart's data as CSV text, for the MCP chart facade's verb read.
+  "src/chart/chart-frame.mjs",
   "src/chart/chart-card-edit.mjs",
   "src/chart/chart-arrange.mjs",
   "src/chart/chart-linked.mjs",

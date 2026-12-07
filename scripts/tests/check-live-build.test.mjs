@@ -25,7 +25,7 @@ const STYLE_CHUNKS = {
 };
 const VIEWER_LIVE = `${LIVE};${DOTS};${PENCIL};${WALLS}`;
 
-/** A build: the page, its chunks (name to text) and the two viewer files. */
+/** A build: the page, its chunks (name to text) and the three viewer files. */
 async function build({
   chunks = {
     "index.js": 'import "./shared.js";const f=()=>import("./figure.js");',
@@ -35,6 +35,7 @@ async function build({
   },
   template = { code: "viewer()", css: "body{}" },
   live = { code: VIEWER_LIVE },
+  chart = { code: "chart()", css: "body{}" },
 } = {}) {
   const dist = await mkdtemp(join(tmpdir(), "atlas-live-build-"));
   await mkdir(join(dist, "assets"));
@@ -51,6 +52,8 @@ async function build({
     );
   if (live)
     await writeFile(join(dist, "viewer.live.json"), JSON.stringify(live));
+  if (chart)
+    await writeFile(join(dist, "viewer.chart.json"), JSON.stringify(chart));
   return dist;
 }
 
@@ -113,6 +116,18 @@ test("a viewer template carrying the live code, or a live file without it, fails
   );
   const missing = await check({ live: null });
   assert.ok(missing.errors.includes("viewer.live.json is missing"));
+});
+
+test("DG-560: the page of a chart is there, with its own code only", async () => {
+  const missing = await check({ chart: null });
+  assert.deepEqual(missing.errors, ["viewer.chart.json is missing"]);
+  const carried = await check({ chart: { code: LIVE, css: "", live: LIVE } });
+  assert.ok(
+    carried.errors.includes(
+      "viewer.chart.json has code,css,live, not just code,css",
+    ),
+  );
+  assert.ok(carried.errors.includes("the chart page's code carries three"));
 });
 
 test("DG-476: a shader style in the entry closure, in the engine's chunk or missing fails", async () => {

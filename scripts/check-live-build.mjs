@@ -159,6 +159,19 @@ export function checkLiveBuild(dist) {
       sizes.push(`viewer live figure code: ${sizeOf(code)}`);
     }
   }
+  // DG-560: the page of a chart.
+  const chartFile = join(dist, "viewer.chart.json");
+  if (!existsSync(chartFile)) errors.push("viewer.chart.json is missing");
+  else {
+    const chart = JSON.parse(read(chartFile));
+    const keys = Object.keys(chart).sort().join(",");
+    if (keys !== "code,css")
+      errors.push(`viewer.chart.json has ${keys}, not just code,css`);
+    for (const [what, marker] of MARKERS)
+      if (String(chart.code).includes(marker))
+        errors.push(`the chart page's code carries ${what}`);
+    sizes.push(`viewer chart page file: ${sizeOf(read(chartFile))}`);
+  }
   return { errors, sizes };
 }
 

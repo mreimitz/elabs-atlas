@@ -9,13 +9,17 @@ const run = promisify(execFile);
 const script = fileURLToPath(
   new URL("../scripts/build-viewer.mjs", import.meta.url),
 );
-/** The files one build writes, by the path each is served at (DG-474: the live figure code). */
+/**
+ * The files one build writes, by the path each is served at (DG-474: the live figure code;
+ * DG-560: the page of a chart).
+ */
 const outputs = new Map([
   [
     "/viewer.template.json",
     new URL("../.viewer/template.json", import.meta.url),
   ],
   ["/viewer.live.json", new URL("../.viewer/live.json", import.meta.url)],
+  ["/viewer.chart.json", new URL("../.viewer/chart.json", import.meta.url)],
 ]);
 export function atlasViewer() {
   let cached;
@@ -55,7 +59,7 @@ export function atlasViewer() {
                   maxBuffer: 4_000_000,
                 }),
               )
-              // Both files are read once per build, never while a later build writes them.
+              // The files are read once per build, never while a later build writes them.
               .then(async () => {
                 const files = new Map();
                 for (const [path, file] of outputs)

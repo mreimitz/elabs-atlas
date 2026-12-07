@@ -449,6 +449,7 @@
 * [Chart walkthrough and Story scene](DG-558-chart-walkthrough/) - Browse chart walkthrough and story scene.
 * [Chart data: file upload and column roles](DG-559-chart-data-upload/) - Browse chart data: file upload and column roles.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
+* [Chart page and downloads](DG-560-chart-page-export/) - Browse chart page and downloads.
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

@@ -370,7 +370,40 @@ export type Route =
       scene?: string;
       /** DG-484: `&find=<words>`, as on a document's address. */
       find?: readonly string[];
-    };
+    }
+  /** DG-560: one chart alone on the page, for the render service. */
+  | ({ kind: "chart-picture" } & ChartPictureAddress);
+
+/**
+ * DG-560: the page the render service draws one chart from, a picture for the assistant of the
+ * person who asked (server/managed/story-exports.mjs `chartPicturePageUrl` writes the address).
+ */
+export const CHART_PICTURE_PREFIX = "chart/";
+export interface ChartPictureAddress {
+  id: string;
+  /** Exactly one of the two: the version the render grant reads. */
+  revision?: string;
+  publication?: string;
+  width: "full" | "column" | "phone";
+  theme: "light" | "dark";
+}
+const CHART_PICTURE_ADDRESS =
+  /^chart\/([^&]+)&(revision|publication)=([^&]+)&width=(full|column|phone)&theme=(light|dark)$/;
+
+function chartPictureOf(hash: string): ChartPictureAddress | null {
+  const match = CHART_PICTURE_ADDRESS.exec(hash);
+  if (!match) return null;
+  const [, id, version, versionId, width, theme] = match;
+  if (!isCanonicalUuid(id) || !isCanonicalUuid(versionId)) return null;
+  return {
+    id,
+    ...(version === "revision"
+      ? { revision: versionId }
+      : { publication: versionId }),
+    width: width as ChartPictureAddress["width"],
+    theme: theme as ChartPictureAddress["theme"],
+  };
+}
 
 /** DG-289: the story player's hash prefix (navigation.ts `DEEP_LINK_PREFIX` without the `#`). */
 export const STORY_ROUTE_PREFIX = "story/";
@@ -575,6 +608,10 @@ export function parseRoute(hash: string): Route {
       ...readBundleAddress(id, parts),
     };
   }
+  if (managedRoutes && head.startsWith(CHART_PICTURE_PREFIX)) {
+    const picture = chartPictureOf(hash.replace(/^#/, ""));
+    if (picture) return { kind: "chart-picture", ...picture };
+  }
   if (managedRoutes && head.startsWith(STORY_ROUTE_PREFIX)) {
     const [id = "", ...rest] = head.slice(STORY_ROUTE_PREFIX.length).split("/");
     if (isCanonicalUuid(id)) {
@@ -749,6 +786,8 @@ export function toHash(route: Route): string {
           : "#settings";
     case "dev":
       return `#${DEV_PREFIX}${route.name}`;
+    case "chart-picture":
+      return `#${CHART_PICTURE_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&width=${route.width}&theme=${route.theme}`;
     case "story":
       return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}${storyFind(route.find)}`;
     case "managed":

@@ -23,6 +23,7 @@ import {
 import { publicError } from "../../server/managed/routes/transport.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
+import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 
@@ -1619,6 +1620,65 @@ test("document export records on PostgreSQL", async (t) => {
       assert.deepEqual(
         await refused(ann, diagram.id, { ...picture, revisionId: annHead }),
         [404, "not-found"],
+      );
+      // DG-560: a PDF without an audience is a chart's alone.
+      for (const [documentId, revisionId] of [
+        [diagram.id, diagramHead],
+        [annDoc.id, annHead],
+      ])
+        assert.deepEqual(
+          await refused(ann, documentId, {
+            ...picture,
+            format: "pdf",
+            revisionId,
+          }),
+          [400, "invalid-request"],
+        );
+    },
+  );
+
+  await t.test(
+    "DG-560: a chart download is recorded as a diagram's is, and may be a PDF",
+    async () => {
+      const chart = await create(
+        ann,
+        desk.id,
+        "Ann chart",
+        "chart",
+        CHART_STARTERS["chart-only"],
+      );
+      const chartHead = (await row(chart.id)).head_revision_id;
+      const chartPub = await publish(chart.id, ann);
+      for (const format of ["png", "svg", "html", "pdf"])
+        for (const [source, view] of [
+          [{ revisionId: chartHead }, "pinned"],
+          [{ publicationId: chartPub }, "approved"],
+        ]) {
+          const body = await recorded(ann, chart.id, {
+            acknowledgeUngoverned: true,
+            format,
+            ...source,
+          });
+          assert.equal(body.format, format);
+          assert.equal(body.audience, "internal");
+          assert.equal(body.partsView, view);
+          assert.deepEqual(body.parts, []);
+        }
+      const pdf = {
+        acknowledgeUngoverned: true,
+        format: "pdf",
+        revisionId: chartHead,
+      };
+      // Mal does not read Ann's desk; another document's revision is not found.
+      assert.deepEqual(await refused(mal, chart.id, pdf), [404, "not-found"]);
+      assert.deepEqual(
+        await refused(ann, chart.id, { ...pdf, revisionId: annHead }),
+        [404, "not-found"],
+      );
+      // A document's PDF body is not a chart's.
+      assert.deepEqual(
+        await refused(ann, chart.id, { ...pdf, audience: "internal" }),
+        [400, "invalid-request"],
       );
     },
   );

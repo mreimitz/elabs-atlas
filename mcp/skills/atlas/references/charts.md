@@ -74,6 +74,14 @@ forms are drawn as cards.
    whole changed `text` (anything else; `validate` it first). `dryRun: true` checks the save
    without writing. A `precondition-failed` or
    `conflict` names the current revision: read again, apply the change to that text, write again.
+   To work with the numbers instead of the text (check a total, hand the data on), `read` with
+   `as: "csv"`: the same revision's rows, computed columns included. To change data, use the
+   operations; a CSV is never written back.
+   To see the saved chart, `render` it (`width` full, column or phone; `theme` light or dark). It
+   answers `imageUrl`, a link to the picture that works about 5 minutes in a browser where the
+   person is signed in to Atlas. It does not open with an API key: without such a browser, give
+   the link to the person and do not say you have seen the chart. `render-unavailable` with
+   `retryable: false` means this server draws no pictures; `validate` is the check that remains.
 7. To show the chart inside a Markdown document, place it there with
    `::chart-asset{ref=ws/<chart id>}` ([documents](documents.md)); the document pins the
    revision it saw, and a later chart save shows as a stale pin until the document is repinned.

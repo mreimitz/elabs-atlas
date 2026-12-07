@@ -1,6 +1,6 @@
 /**
- * DG-141 step 7: the published UI package as `src/io/export-menu.tsx` sees it in the export
- * menu tests. The menu parts render inline (the real ones portal their content, which static
+ * DG-141 step 7: the published UI package as `src/io/export-menu.tsx` and a chart's menu see it
+ * in the export menu tests. The menu parts render inline (the real ones portal their content, which static
  * rendering leaves out), so the test reads the entries a menu offers; everything else is the
  * real package. `globalThis.__exportMenuPhone` stands in for a phone's width.
  */
@@ -49,6 +49,8 @@ export const DropdownMenuSubTrigger = part("sub-trigger");
 export const DropdownMenuSubContent = part("sub-content");
 export const DropdownMenuItem = part("item", "menuitem");
 export const DropdownMenuCheckboxItem = part("item", "menuitemcheckbox");
+export const DropdownMenuRadioGroup = part("radios", "group");
+export const DropdownMenuRadioItem = part("radio", "menuitemradio");
 export const DropdownMenuGroup = part("group", "group");
 export const DropdownMenuLabel = part("label");
 export const DropdownMenuSeparator = () =>

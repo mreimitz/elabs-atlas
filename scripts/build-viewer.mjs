@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../server/organization-pack-plugin.mjs";
 import { fontNotices } from "../server/font-notices.mjs";
 import { fileURLToPath } from "node:url";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, relative } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 const require = createRequire(import.meta.url);
 const tailwindEntry = createRequire(
@@ -34,6 +34,20 @@ export const VIEWER_ADAPTERS = Object.freeze({
   // DG-474: the live figure runtime is in the page (only one with a figure), not fetched by it.
   "illustration/live/host-load.mjs": "live-figures",
 });
+
+/**
+ * DG-560: the same for the offline page of a chart (`src/viewer/chart.tsx`). Its one link to the
+ * hosted app is the link a step's narration draws.
+ */
+export const CHART_VIEWER_ADAPTERS = Object.freeze({
+  "interaction/surface-link": "chart-link",
+});
+/**
+ * DG-560: what a chart's page never carries, by path from the repository: the hosted app, its
+ * routes, a server, a canvas.
+ */
+export const CHART_VIEWER_FORBIDDEN =
+  /^(?:src\/(?:managed|workspace|routes|links|panes|catalog|illustration)\/|src\/state\/diagram-store|server\/|\.managed\/)|node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:three|@xyflow|monaco-editor)\//;
 
 /** DG-474: the global the page's live figure code defines (`src/viewer/adapters/live-figures.ts`). */
 export const LIVE_GLOBAL = "AtlasLiveFigures";
@@ -91,13 +105,17 @@ async function buildLiveFigures() {
     throw Error("The live figure code does not carry the reference engine.");
   return code;
 }
-const adapters = new Map(
-  Object.entries(VIEWER_ADAPTERS).map(([source, target]) => [
-    resolve(root, `src/${source}`),
-    resolve(root, `src/viewer/adapters/${target}.ts`),
-  ]),
-);
-export async function buildViewer({ writePublic = false } = {}) {
+const adapterMap = (named) =>
+  new Map(
+    Object.entries(named).map(([source, target]) => [
+      resolve(root, `src/${source}`),
+      resolve(root, `src/viewer/adapters/${target}.ts`),
+    ]),
+  );
+
+/** One offline page's script and styles, with every asset inside them. */
+async function buildPage({ entry, name, adapters: named }) {
+  const adapters = adapterMap(named);
   const result = await build({
     configFile: false,
     root,
@@ -132,9 +150,9 @@ export async function buildViewer({ writePublic = false } = {}) {
       assetsInlineLimit: Infinity,
       cssCodeSplit: false,
       lib: {
-        entry: resolve(root, "src/viewer/main.tsx"),
+        entry: resolve(root, entry),
         formats: ["iife"],
-        name: "AtlasViewer",
+        name,
       },
       rollupOptions: { output: { inlineDynamicImports: true } },
     },
@@ -157,6 +175,32 @@ export async function buildViewer({ writePublic = false } = {}) {
     throw Error(
       `Viewer has external assets: ${extra.map((o) => o.fileName).join(", ")}`,
     );
+  return { outputs, template: { code, css } };
+}
+
+/** DG-560: the offline page of a chart, `viewer.chart.json`. */
+async function buildChartViewer() {
+  const { outputs, template } = await buildPage({
+    entry: "src/viewer/chart.tsx",
+    name: "AtlasChart",
+    adapters: CHART_VIEWER_ADAPTERS,
+  });
+  const forbidden = modulesMatching(outputs, /./)
+    .map((id) => relative(root, id).split("\\").join("/"))
+    .filter((id) => CHART_VIEWER_FORBIDDEN.test(id));
+  if (forbidden.length)
+    throw Error(
+      `The chart page carries more than a chart: ${forbidden.join(", ")}`,
+    );
+  return template;
+}
+
+export async function buildViewer({ writePublic = false } = {}) {
+  const { outputs, template } = await buildPage({
+    entry: "src/viewer/main.tsx",
+    name: "AtlasViewer",
+    adapters: VIEWER_ADAPTERS,
+  });
   const forbidden = outputs
     .filter((o) => o.type === "chunk")
     .flatMap((o) =>
@@ -178,24 +222,30 @@ export async function buildViewer({ writePublic = false } = {}) {
     throw Error(
       `Viewer carries the live figure engine: ${liveOnly.join(", ")}`,
     );
-  const template = { code, css };
   // DG-474: the live figure code is a file of its own (`viewer.live.json`), fetched by a publish
   // only for a page with a figure, so every other publish downloads what it did before.
   const live = await buildLiveFigures();
+  // DG-560: a chart's page is a file of its own too, so a diagram's page does not grow by it.
+  const chart = await buildChartViewer();
   await mkdir(resolve(root, ".viewer"), { recursive: true });
   await writeFile(
     resolve(root, ".viewer/template.json"),
     JSON.stringify(template),
   );
   await writeFile(resolve(root, ".viewer/live.json"), liveFile(live));
+  await writeFile(resolve(root, ".viewer/chart.json"), JSON.stringify(chart));
   if (writePublic) {
     await writeFile(
       resolve(root, "public/viewer.template.json"),
       JSON.stringify(template),
     );
     await writeFile(resolve(root, "public/viewer.live.json"), liveFile(live));
+    await writeFile(
+      resolve(root, "public/viewer.chart.json"),
+      JSON.stringify(chart),
+    );
   }
-  return { ...template, live };
+  return { ...template, live, chart };
 }
 
 /** DG-474: `viewer.live.json`, the live figure code a figure page's publish adds to its script. */

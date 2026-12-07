@@ -61,6 +61,12 @@ import {
  * for it: a failed record never holds the download back (owner decision
  * 2026-10-27).
  *
+ * DG-560: a chart download is recorded exactly as a diagram's. A chart draws
+ * from its own data and pins nothing, so it lists no parts either. It may also
+ * be a `pdf`, the browser's print of the one drawing: a `pdf` without
+ * `audience`, `parts` and `partsView` is such a download, and for any kind but
+ * a chart it is `invalid-input`.
+ *
  * Browser sessions only: a personal API key is `not-found`.
  */
 export const EXPORT_RECORD_AUDIT_ACTION = "export.record";
@@ -106,7 +112,10 @@ export function exportRecordInput(input) {
   for (const key of Object.keys(input))
     if (!INPUT_KEYS.has(key)) throw invalidInput();
   if (input.acknowledgeUngoverned !== true) throw invalidInput();
-  const picture = PICTURE_FORMATS.includes(input.format);
+  const picture =
+    PICTURE_FORMATS.includes(input.format) ||
+    (input.format === "pdf" &&
+      Object.keys(input).every((key) => PICTURE_KEYS.has(key)));
   if (picture) {
     for (const key of Object.keys(input))
       if (!PICTURE_KEYS.has(key)) throw invalidInput();
@@ -412,13 +421,17 @@ export function createExportRecords(config) {
           throw new StoreError("not-found");
         let front, parts;
         if (request.picture) {
-          // DG-58: a drawn kind only; its front matter is not read.
+          // DG-58, DG-560: a drawn kind only; its front matter is not read.
           const { rows } = await tx.query(
             `SELECT kind FROM public.documents WHERE id=$1`,
             [documentId],
           );
           if (rows.length !== 1) throw new StoreError("not-found");
-          if (assetKind(rows[0].kind)?.references !== "closure")
+          if (
+            rows[0].kind !== "chart" &&
+            (request.format === "pdf" ||
+              assetKind(rows[0].kind)?.references !== "closure")
+          )
             throw invalidInput();
           front = { audience: "internal", customer: null };
           parts = [];

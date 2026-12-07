@@ -9,22 +9,25 @@ import { createRequire } from "node:module";
 import { relative, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { VIEWER_ADAPTERS } from "../build-viewer.mjs";
+import {
+  CHART_VIEWER_ADAPTERS,
+  CHART_VIEWER_FORBIDDEN,
+  VIEWER_ADAPTERS,
+} from "../build-viewer.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("vite"))("esbuild");
 
-const adapters = new Map(
-  Object.entries(VIEWER_ADAPTERS).map(([source, target]) => [
-    resolve(root, `src/${source}`),
-    resolve(root, `src/viewer/adapters/${target}.ts`),
-  ]),
-);
-
-async function viewerModules() {
+async function viewerModules(entry, named) {
+  const adapters = new Map(
+    Object.entries(named).map(([source, target]) => [
+      resolve(root, `src/${source}`),
+      resolve(root, `src/viewer/adapters/${target}.ts`),
+    ]),
+  );
   const result = await build({
-    entryPoints: [resolve(root, "src/viewer/main.tsx")],
+    entryPoints: [resolve(root, entry)],
     bundle: true,
     write: false,
     metafile: true,
@@ -62,7 +65,7 @@ async function viewerModules() {
 }
 
 test("the published viewer reaches no comments store, panel, reader or host, and no link layer", async () => {
-  const modules = await viewerModules();
+  const modules = await viewerModules("src/viewer/main.tsx", VIEWER_ADAPTERS);
   // The graph is the viewer's: its entry, an adapter and the shared mark layer are in it.
   // (DG-219: the shell adapter is no longer reached; WORKSPACE_ID lives in interaction/.)
   for (const present of [
@@ -90,4 +93,29 @@ test("the published viewer reaches no comments store, panel, reader or host, and
     "src/managed/store.ts",
   ])
     assert.ok(!modules.has(absent), `${absent} is not in the viewer`);
+});
+
+test("DG-560: a diagram's page carries no chart page, and a chart's page nothing but a chart", async () => {
+  const diagram = await viewerModules("src/viewer/main.tsx", VIEWER_ADAPTERS);
+  for (const absent of [
+    "src/viewer/chart.tsx",
+    "src/viewer/chart-view.tsx",
+    "src/chart/chart-walkthrough.tsx",
+  ])
+    assert.ok(!diagram.has(absent), `${absent} is not in a diagram's page`);
+  const chart = await viewerModules(
+    "src/viewer/chart.tsx",
+    CHART_VIEWER_ADAPTERS,
+  );
+  for (const present of [
+    "src/viewer/adapters/chart-link.ts",
+    "src/chart/chart-walkthrough.tsx",
+    "src/chart/chart-sheet-plot.tsx",
+    "src/chart/chart-data-table.tsx",
+  ])
+    assert.ok(chart.has(present), `${present} is in a chart's page`);
+  assert.deepEqual(
+    [...chart].filter((module) => CHART_VIEWER_FORBIDDEN.test(module)),
+    [],
+  );
 });

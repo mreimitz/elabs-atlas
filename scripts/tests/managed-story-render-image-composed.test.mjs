@@ -431,6 +431,10 @@ test("composition wires story verb render links and the render-image key admissi
   const { storyRenderImages, renderImageKeys, mcp } = w.composed.dependencies;
   assert.equal(typeof storyRenderImages?.render, "function");
   assert.equal(typeof storyRenderImages?.serve, "function");
+  // DG-560: the chart's picture is composed over the same render service.
+  const { chartRenderImages } = w.composed.dependencies;
+  assert.equal(typeof chartRenderImages?.render, "function");
+  assert.equal(typeof chartRenderImages?.serve, "function");
   assert.ok(renderImageKeys, "no render-image key admission");
   assert.ok(Object.isFrozen(renderImageKeys));
   // The same authentication, actor check, Origin rule and limiter as /mcp.

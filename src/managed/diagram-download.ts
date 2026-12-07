@@ -1,5 +1,6 @@
 /**
- * DG-58: a hosted diagram's download (the picture, Copy as PNG, the interactive page) is
+ * DG-58: a hosted diagram's download (the picture, Copy as PNG, the interactive page), and
+ * DG-560 a chart's (the same, and its printed PDF), is
  * recorded on the server and carries where it came from in its own metadata
  * (`src/io/download-stamp.ts`). Owner decision 2026-10-27: no notice on screen, the picture is
  * unchanged, and a record that fails never holds the download back. Markdown documents keep
@@ -13,11 +14,12 @@ import { publicationLinkUrl } from "./publication-link";
 
 export type DiagramDownloadFormat = CreateDownloadRecordInput["format"];
 
-/** The kinds drawn from their own pins: the server records a download of these only. */
+/** The kinds drawn from their own revision: the server records a download of these only. */
 const DRAWN_KINDS: ReadonlySet<DocumentKind> = new Set([
   "diagram",
   "component",
   "catalog-entry",
+  "chart",
 ]);
 
 export interface DiagramDownload {
@@ -27,8 +29,8 @@ export interface DiagramDownload {
 }
 
 /**
- * What a download of the shown document records and carries, or `null` when no hosted diagram
- * is shown (nothing is recorded or stamped). A reader shown a publication downloads that
+ * What a download of the shown document records and carries, or `null` when neither a hosted
+ * diagram nor a chart is shown (nothing is recorded or stamped). A reader shown a publication downloads that
  * publication; everyone else the last saved revision.
  */
 export function diagramDownload(

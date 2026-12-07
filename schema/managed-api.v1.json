@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.76.0",
+    "version": "1.77.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -15792,6 +15792,78 @@
           "503": { "$ref": "#/components/responses/Error503" }
         },
         "description": "DG-226 milestone 5: one scene of the default route of the story's current publication (publication-live), or with revision of that story revision (owner decision 2026-11-07: the draft and older revisions, for the slide sorter, history and compare), as a PNG, drawn by the private render service as the caller, like createStoryPdf. A revision is drawn under a render grant that seals that revision, so it can never draw another, and its pages are kept apart from the publication's. Authorized as the story's own read: an unknown, unpublished or unreadable story is 404 not-found, and so is a scene key the caller's default route does not have; a scene the caller may not read is its placeholder image. Browser session only. Cache-Control no-store: browsers and proxies keep nothing. The server keeps a route's pages for 5 minutes under a key that holds the caller and everything the caller's own manifest granted, and reads the manifest before every lookup, so a caller who may no longer read the story gets 404, never a kept image. A route of more than 30 pages is 422 too-many-pages. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is 503 render-unavailable or 429 capacity-exceeded, with Retry-After. Reads only: no audit or ETag."
+      }
+    },
+    "/api/v1/charts/{documentId}/render-image": {
+      "get": {
+        "operationId": "getChartRenderImage",
+        "summary": "read the picture a chart (verb render) link names",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-560",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The opaque link token of one chart (verb render) imageUrl (MCP), copied as given. It names nothing in plain text.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 2048 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The kept picture of the chart as a PNG.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              },
+              "X-Content-Type-Options": {
+                "schema": { "type": "string", "const": "nosniff" }
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string",
+                  "const": "default-src 'none'; sandbox"
+                }
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": { "type": "string", "const": "same-origin" }
+              },
+              "Referrer-Policy": {
+                "schema": { "type": "string", "const": "no-referrer" }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "const": "inline; filename=\"chart.png\""
+                }
+              },
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-560 chart (verb render) pictures: the picture of one chart a chart (verb render) call drew, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose chart-render-image, the person, the chart, the drawn revision or publication, the kept picture (its width and colour scheme) and an expiry of 5 minutes, the kept picture's own. Browser session only: no personal API key opens it. At request time the read of the chart read verb runs again as the caller: getDocument and getRevision of the sealed revision, or getPublishedDocument, whose publication must still be the sealed one. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another chart than the path's, a chart the caller may no longer read, a publication that is no longer the current one and a picture no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped picture stays 404 until chart (verb render) is called again. Cache-Control no-store (browsers, proxies and shared caches keep nothing); X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382). Reads only: no audit or ETag."
       }
     },
     "/api/v1/stories/{documentId}/render-image": {
@@ -49384,7 +49456,7 @@
         "additionalProperties": false
       },
       "CreateExportRecordRequest": {
-        "description": "The export the browser rendered (the last two variants: a diagram download, DG-58): exactly one of revisionId (the editor's last saved revision) or publicationId (the reading page's publication), the references view it rendered (partsView: absent means live; when present it must be one of the variant's view names) and the part set it rendered. audience must equal the exported revision's front matter audience (customer, otherwise internal).",
+        "description": "The export the browser rendered (the last two variants: a diagram download, DG-58, or a chart download, DG-560, which alone may be a pdf): exactly one of revisionId (the editor's last saved revision) or publicationId (the reading page's publication), the references view it rendered (partsView: absent means live; when present it must be one of the variant's view names) and the part set it rendered. audience must equal the exported revision's front matter audience (customer, otherwise internal).",
         "oneOf": [
           {
             "type": "object",
@@ -49474,7 +49546,7 @@
               },
               "format": {
                 "type": "string",
-                "enum": ["png", "svg", "html"]
+                "enum": ["png", "svg", "html", "pdf"]
               },
               "revisionId": {
                 "type": "string",
@@ -49493,7 +49565,7 @@
               },
               "format": {
                 "type": "string",
-                "enum": ["png", "svg", "html"]
+                "enum": ["png", "svg", "html", "pdf"]
               },
               "publicationId": {
                 "type": "string",
@@ -49528,7 +49600,7 @@
       },
       "ExportRecord": {
         "type": "object",
-        "description": "The stored record of one document export or diagram download (DG-58). Immutable; operators read records in the database and its backups, there is no read or list operation.",
+        "description": "The stored record of one document export, diagram download (DG-58) or chart download (DG-560). Immutable; operators read records in the database and its backups, there is no read or list operation.",
         "properties": {
           "id": {
             "type": "string",
@@ -51469,6 +51541,13 @@
       "actions": ["export.create"],
       "target": "static live figure code of the published viewer (DG-474), fetched by a publish only when the page shows a figure model; carries no managed data; resolved export remains authorized",
       "status": "target-only"
+    },
+    {
+      "transport": "rest",
+      "operation": "GET /viewer.chart.json",
+      "actions": ["export.create"],
+      "target": "static script and styles of a chart's offline page (DG-560), fetched only by that export; carries no managed data; resolved export remains authorized",
+      "status": "target-only"
     }
   ],
   "x-decision-gates": [
@@ -52058,7 +52137,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.51.0"
+      "version": "4.52.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -52908,7 +52987,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. Writes nothing. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
+        "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. as csv (DG-560) answers the data of the same version as CSV text, under the same reads. Writes nothing. render (DG-560): the same reads as verb read first, so a chart it refuses is refused the same way and nothing is drawn; then one PNG job of the private render service on the page of exactly the revision (or, for a person who reads only the publication, the publication) that read answered, under a one-job render grant that opens only that version, read-only, rechecking the caller's API key on every read. Answers imageUrl, a link to the picture sealed for the person and valid 5 minutes (getChartRenderImage, browser session only), never the picture itself. A stored text that is no readable chart is validation-failed with its diagnostics. Without a usable render service it is render-unavailable with retryable false, an unreachable or busy one retryable true. Writes nothing and records no export. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing."
       },
       {
         "name": "asset_stats",
@@ -53603,7 +53682,7 @@
         },
         {
           "family": "raw-bytes",
-          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (the story render verb's imageUrl) instead.",
+          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (the story and chart render verbs' imageUrl) instead.",
           "decided": "2026-11-08",
           "decision": "DG-330 seed exclusion list (item intake 2026-11-08); not a separate owner answer",
           "operations": [
@@ -53611,6 +53690,7 @@
             "getProposalsAssetBytes",
             "getPublicationsAssetBytes",
             "getCommentEntryPicture",
+            "getChartRenderImage",
             "getStoryRenderImage",
             "getStoryThumbnail",
             "getThemeArtwork"

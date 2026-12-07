@@ -152,6 +152,7 @@ const VALID_INPUT = Object.freeze({
   "GET story-contract": { query: "template=story" },
   "GET stories-thumbnail": { query: "scene=intro" },
   "GET stories-render-image": { query: "token=conformance" },
+  "GET charts-render-image": { query: "token=conformance" },
   "GET link-info": { query: "url=https%3A%2F%2Fexample.com%2F" },
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
   "GET mcp-skill-download": { params: { skill: "atlas" } },

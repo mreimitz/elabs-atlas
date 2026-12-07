@@ -175,19 +175,48 @@ export const renderError = (error) =>
  */
 const WITHOUT_RENDERER =
   "Retrying does not help. Check the story with story (verb validate) instead (its text budget check, L-004, needs no renderer), and tell the person the slides were not seen";
-export const RENDER_REASON_HINTS = Object.freeze({
-  "not-configured": `This Atlas server has no render service set up, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must set up the render service.`,
-  "config-invalid": `This Atlas server's render service settings are not valid, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must fix the render service settings.`,
-  "keys-required": `This Atlas server's render service is set up without the keys its render grants need, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must complete the setup.`,
-  unreachable:
-    "The render service could not be reached. Wait a minute, then call story with verb render again; if it keeps failing, tell the person an operator should check the render service.",
-  "browser-unavailable":
-    "The render service's browser is not up (it may be restarting). Wait a minute, then call story with verb render again.",
-  "token-rejected":
-    "The render service refused this Atlas server's credentials. Retrying does not help: tell the person an operator must fix the render service setup.",
-  "wrong-endpoint":
-    "This Atlas server's render service address does not lead to the render service. Retrying does not help: tell the person an operator must fix the render service setup.",
-  cancelled: "The render was cancelled. Call story with verb render again.",
+/** The advice for a facade `tool` whose verb render draws a `tool`; `without` as above. */
+export const renderReasonHints = (tool, without) =>
+  Object.freeze({
+    "not-configured": `This Atlas server has no render service set up, so no ${tool} can be rendered. ${without} and that an operator must set up the render service.`,
+    "config-invalid": `This Atlas server's render service settings are not valid, so no ${tool} can be rendered. ${without} and that an operator must fix the render service settings.`,
+    "keys-required": `This Atlas server's render service is set up without the keys its render grants need, so no ${tool} can be rendered. ${without} and that an operator must complete the setup.`,
+    unreachable: `The render service could not be reached. Wait a minute, then call ${tool} with verb render again; if it keeps failing, tell the person an operator should check the render service.`,
+    "browser-unavailable": `The render service's browser is not up (it may be restarting). Wait a minute, then call ${tool} with verb render again.`,
+    "token-rejected":
+      "The render service refused this Atlas server's credentials. Retrying does not help: tell the person an operator must fix the render service setup.",
+    "wrong-endpoint":
+      "This Atlas server's render service address does not lead to the render service. Retrying does not help: tell the person an operator must fix the render service setup.",
+    cancelled: `The render was cancelled. Call ${tool} with verb render again.`,
+  });
+export const RENDER_REASON_HINTS = renderReasonHints("story", WITHOUT_RENDERER);
+
+/** Runs `draw`; a `render-unavailable` refusal leaves its reason and retryability in `state`. */
+export async function notingRenderRefusal(state, draw) {
+  try {
+    return await draw();
+  } catch (error) {
+    if (state && error instanceof RenderJobError) {
+      if (["render-unavailable", "render-cancelled"].includes(error.code))
+        state.renderReason = renderReasonOf(error);
+      if (error.code === "render-unavailable")
+        // DG-382: a setup reason is never retryable, as on the routes.
+        state.renderRetryable =
+          error.retryable === true &&
+          !RENDER_SETUP_REASONS.includes(renderReasonOf(error));
+    }
+    throw error;
+  }
+}
+
+/** What `notingRenderRefusal` left in `state`, as the refusal's extra keys. */
+export const renderRefusalExtra = (state, hints) => ({
+  ...(state.renderReason
+    ? { reason: state.renderReason, hint: hints[state.renderReason] }
+    : {}),
+  ...(typeof state.renderRetryable === "boolean"
+    ? { retryable: state.renderRetryable }
+    : {}),
 });
 
 /**
@@ -1142,29 +1171,8 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
         // more than the ordinary call budget (protocol.mjs MCP_LONG_CALL_BUDGET_MS).
         longCall: true,
         mapError: renderError,
-        run: async ({ actor, args, state }) => {
-          try {
-            return await renderStory({ actor, args });
-          } catch (error) {
-            if (
-              state &&
-              error instanceof RenderJobError &&
-              (error.code === "render-unavailable" ||
-                error.code === "render-cancelled")
-            )
-              state.renderReason = renderReasonOf(error);
-            if (
-              state &&
-              error instanceof RenderJobError &&
-              error.code === "render-unavailable"
-            )
-              // DG-382: a setup reason is never retryable, as on the routes.
-              state.renderRetryable =
-                error.retryable === true &&
-                !RENDER_SETUP_REASONS.includes(renderReasonOf(error));
-            throw error;
-          }
-        },
+        run: ({ actor, args, state }) =>
+          notingRenderRefusal(state, () => renderStory({ actor, args })),
       },
       readiness: {
         hint: "read",
@@ -1268,17 +1276,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
       // retry can help; a refused create or save carries its diagnostics or operation.
       errorExtra: (state) =>
         state.verb === "render"
-          ? {
-              ...(state.renderReason
-                ? {
-                    reason: state.renderReason,
-                    hint: RENDER_REASON_HINTS[state.renderReason],
-                  }
-                : {}),
-              ...(typeof state.renderRetryable === "boolean"
-                ? { retryable: state.renderRetryable }
-                : {}),
-            }
+          ? renderRefusalExtra(state, RENDER_REASON_HINTS)
           : (state.diagnosis ?? {}),
       // Argument checks that need no read come before the Public guard reads (DG-315).
       precheck: ({ args }) => {

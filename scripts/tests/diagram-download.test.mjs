@@ -204,6 +204,14 @@ test("a download names the last saved revision, or the publication a reader is s
       },
     },
   );
+  // DG-560: a chart draws from its own data, and names the same two sources.
+  assert.deepEqual(diagramDownload(shown("chart"), location, now).source, {
+    revisionId: id(2),
+  });
+  assert.deepEqual(
+    diagramDownload(shown("chart", publication), location, now).source,
+    { publicationId: id(3) },
+  );
   // No hosted document, or one not drawn from its own pins: nothing recorded or stamped.
   assert.equal(diagramDownload(null, location, now), null);
   for (const kind of ["doc", "image", "story", "project"])

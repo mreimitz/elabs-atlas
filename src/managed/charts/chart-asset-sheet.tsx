@@ -34,6 +34,12 @@ export default function ChartAssetSheet({
     chartReaderActions.attach(path);
     return () => chartReaderActions.detach(path);
   }, [readable, path]);
+  // After the effect above, which a new chart resets.
+  const dataLink = loaded.chart?.text.download?.show === true;
+  useEffect(() => {
+    if (readable && path !== undefined)
+      chartReaderActions.setDataLink(dataLink);
+  }, [readable, path, dataLink]);
   if (!loaded.chart)
     return (
       <div

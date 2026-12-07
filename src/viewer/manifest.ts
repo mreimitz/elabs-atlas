@@ -44,6 +44,8 @@ import {
   type ResolvedContentTheme,
 } from "../themes/content-root.mjs";
 import { DARK_THEME, LIGHT_THEME } from "../themes/app-theme";
+import { MAX_SNAPSHOT_BYTES } from "./snapshot-json";
+export { MAX_SNAPSHOT_BYTES, safeSnapshotJson } from "./snapshot-json";
 export interface EmbeddedIcon {
   label: string;
   src: string;
@@ -182,7 +184,6 @@ const CATALOG_KEYS =
     " ",
   );
 export const MAX_DOCUMENTS = 100;
-export const MAX_SNAPSHOT_BYTES = 12_000_000;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 function pick(
@@ -791,12 +792,6 @@ export function publicCatalogEntry(value: CatalogEntry): CatalogEntry {
   // draws.
   if (object(out.tile)) out.tile = pick(out.tile, ["short", "caption"]);
   return out as unknown as CatalogEntry;
-}
-export function safeSnapshotJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
 }
 /** Validate the envelope before any embedded adapter reads it. Rendering validation follows. */
 export function validateSnapshot(

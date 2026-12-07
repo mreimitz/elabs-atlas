@@ -13,8 +13,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  ToggleGroup,
-  ToggleGroupItem,
   Button,
 } from "@elabs-ai/components-ui";
 import { Redo2, Undo2 } from "lucide-react";
@@ -31,9 +29,10 @@ import {
   useChartReader,
   type ChartEditorView,
 } from "./chart-editor-bar";
+import { CHART_VIEWS_LABEL, ChartViewSwitch } from "./chart-view-switch";
 
 export const CHART_BAR_LABELS = {
-  views: "Chart view",
+  views: CHART_VIEWS_LABEL,
   undo: "Undo",
   redo: "Redo",
 } as const;
@@ -53,7 +52,7 @@ export function useChartReaderOpen(path: string | null): boolean {
 export function ChartViewControls() {
   const view = useChartEditorBar((s) => s.view);
   return (
-    <ViewSwitch
+    <ChartViewSwitch
       view={view}
       views={CHART_VIEWS}
       onView={chartEditorBarActions.setView}
@@ -65,42 +64,11 @@ export function ChartViewControls() {
 export function ChartReaderViewControls() {
   const { view } = useChartReader();
   return (
-    <ViewSwitch
+    <ChartViewSwitch
       view={view}
       views={CHART_READER_VIEWS}
       onView={chartReaderActions.setView}
     />
-  );
-}
-
-function ViewSwitch<V extends ChartEditorView>({
-  view,
-  views,
-  onView,
-}: {
-  view: V;
-  views: readonly (readonly [V, string])[];
-  onView: (view: V) => void;
-}) {
-  return (
-    <ToggleGroup
-      type="single"
-      variant="segmented"
-      size="sm"
-      aria-label={CHART_BAR_LABELS.views}
-      value={view}
-      data-slot="chart-view-controls"
-      onValueChange={(value) => {
-        // A click on the active item sends "": it stays.
-        if (value) onView(value as V);
-      }}
-    >
-      {views.map(([id, label]) => (
-        <ToggleGroupItem key={id} value={id} data-chart-view={id}>
-          {label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   );
 }
 

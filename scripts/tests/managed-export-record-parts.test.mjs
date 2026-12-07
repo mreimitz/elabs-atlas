@@ -13,6 +13,7 @@ import {
   exportPartSet,
   samePartSet,
 } from "../../server/managed/export-record-parts.mjs";
+import { exportRecordInput } from "../../server/managed/export-records.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const published = (name, n, extra = {}) => ({
@@ -562,4 +563,38 @@ test("DG-145: the export_parts name check of migration 030 is EXPORT_PART_NAMES"
     assert.equal(again.length, 1, file);
     assert.deepEqual(list(again[0][1]), [...names].sort(), file);
   }
+});
+
+test("DG-560: a PDF with a source alone is one drawing's; with more it is a document's", () => {
+  const body = {
+    acknowledgeUngoverned: true,
+    format: "pdf",
+    revisionId: id(1),
+  };
+  assert.deepEqual(exportRecordInput(body), {
+    format: "pdf",
+    audience: "internal",
+    picture: true,
+    kind: "revision",
+    revisionId: id(1),
+    publicationId: null,
+    partsView: "pinned",
+    parts: [],
+  });
+  assert.equal(
+    exportRecordInput({ ...body, audience: "internal", parts: [] }).picture,
+    false,
+  );
+  for (const refused of [
+    { ...body, audience: "internal" },
+    { ...body, parts: [] },
+    { ...body, partsView: "pinned" },
+    { ...body, publicationId: id(1) },
+    { ...body, acknowledgeUngoverned: false },
+    { ...body, format: "docx" },
+  ])
+    assert.throws(
+      () => exportRecordInput(refused),
+      (error) => error.code === "invalid-input",
+    );
 });
